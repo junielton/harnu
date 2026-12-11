@@ -1,0 +1,1738 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Claude settings before and after D5 (characterization) > builds the same argv for every launch field 1`] = `
+[
+  "--session-id",
+  "00000000-0000-4000-8000-000000000000",
+  "--model",
+  "opus",
+  "--effort",
+  "high",
+  "--permission-mode",
+  "acceptEdits",
+  "--agent",
+  "reviewer",
+  "--name",
+  "review",
+  "--settings",
+  "/work/settings.json",
+  "--setting-sources",
+  "user,project",
+  "--from-pr",
+  "42",
+  "--system-prompt",
+  "You are a reviewer.",
+  "--append-system-prompt",
+  "Be brief.",
+  "--add-dir",
+  "/work/shared",
+  "--allowedTools",
+  "Read",
+  "--disallowedTools",
+  "Write",
+  "--mcp-config",
+  "/work/mcp.json",
+  "--no-chrome",
+  "--ide",
+  "--verbose",
+  "--bare",
+  "--safe-mode",
+  "--strict-mcp-config",
+  "--dangerously-skip-permissions",
+  "--debug",
+  "--",
+  "Start here.",
+]
+`;
+
+exports[`Claude settings before and after D5 (characterization) > keeps the settings.json write allowlist 1`] = `
+[
+  "cleanupPeriodDays",
+  "includeCoAuthoredBy",
+  "model",
+  "permissions.defaultMode",
+  "tui",
+]
+`;
+
+exports[`Claude settings before and after D5 (characterization) > renders the New session dialog with one client and Advanced open unchanged 1`] = `
+"<teleport-stub to="body">
+  <div class="anim-overlay-fade app-no-drag fixed inset-0 flex items-center justify-center" style="background: rgba(0, 0, 0, 0.55); z-index: 60;" role="presentation">
+    <div class="anim-fade-in-scale flex flex-col border border-border-2 bg-surface text-text" style="max-height: 84vh; border-radius: 9px; box-shadow: var(--shadow-pop);" role="dialog" aria-modal="true" aria-labelledby="new-session-dialog-title">
+      <!-- Header -->
+      <header class="flex shrink-0 items-start justify-between border-b border-border" style="padding: 14px 18px 10px;">
+        <div style="min-width: 0px;">
+          <h2 id="new-session-dialog-title" class="text-text" style="font-size: 13.5px; line-height: 20px; font-weight: 600;">New session</h2>
+          <div class="truncate font-mono text-text-4" style="font-size: 11px; margin-top: 2px;" title="/work/example-web">example-web</div>
+        </div><button class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text" style="width: 24px; height: 24px; margin-left: 12px;" type="button" aria-label="Cancel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
+            <path d="M18 6 6 18"></path>
+            <path d="m6 6 12 12"></path>
+          </svg></button>
+      </header><!-- Body -->
+      <div class="scrollable flex-1 overflow-y-auto" style="padding: 14px 18px;">
+        <!--v-if-->
+        <p class="text-text-3" style="font-size: 12px; line-height: 1.5; margin-bottom: 14px;">Start a new Claude session in example-web.</p><!-- Advanced disclosure --><button type="button" data-test="new-session-advanced" class="flex w-full items-center text-left text-text-2 transition hover:text-text" style="gap: 7px; font-size: 12px; font-weight: 500;" aria-expanded="true"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right shrink-0 transition-transform" aria-hidden="true" style="transform: rotate(90deg); transition-duration: var(--dur); transition-timing-function: var(--ease);">
+            <path d="m9 18 6-6-6-6"></path>
+          </svg><span>Advanced — launch options</span></button>
+        <div data-test="claude-boot-form" style="margin-top: 14px;">
+          <div>
+            <!-- "applies to new sessions" note -->
+            <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-bottom: 14px;">Overrides for just this one session. Empty fields inherit the folder and global startup options.</p><!-- Provider (custom Anthropic-compatible endpoint) -->
+            <section style="margin-bottom: 18px;">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Provider</div>
+              <div class="text-text-2" style="font-size: 12px;">Provider</div>
+              <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">Where this session runs. Default is the hosted Anthropic API; a custom endpoint points it at a local or self-hosted Anthropic-compatible server.</div>
+              <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+                <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+              </div>
+              <!--v-if-->
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Model &amp; effort</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+                <div class="text-text-2" style="font-size: 12px;">Model</div>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--model — model alias. A full model id can go in Extra arguments.</div>
+                <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+                  <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                  <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Model" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> opus
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="sonnet (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 font-mono seg-sm">
+                      <!--v-if--> sonnet
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> haiku
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> fable
+                      <!--v-if-->
+                    </button></div>
+                </div>
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+                <div class="text-text-2" style="font-size: 12px;">Effort</div>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--effort — reasoning effort level.</div>
+                <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+                  <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                  <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Effort" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> low
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> medium
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> high
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> xhigh
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> max
+                      <!--v-if-->
+                    </button></div>
+                </div>
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+                <div class="text-text-2" style="font-size: 12px;">Permission mode</div>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--permission-mode — how tool permissions are handled.</div>
+                <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+                  <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                  <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Permission mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> acceptEdits
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> auto
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> bypassPermissions
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> manual
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> dontAsk
+                      <!--v-if-->
+                    </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+                      <!--v-if--> plan
+                      <!--v-if-->
+                    </button></div>
+                </div>
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Integrations</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-text-2" style="font-size: 12px;">Claude in Chrome</div>
+                    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--chrome / --no-chrome — toggle the Chrome integration.</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Claude in Chrome" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-text-2" style="font-size: 12px;">Connect to IDE</div>
+                    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--ide — auto-connect to a running IDE at startup.</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Connect to IDE" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Context &amp; prompt</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Append system prompt</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--append-system-prompt — added after the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">System prompt</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--system-prompt — replaces the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Pre-prompt</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Sent as the first message when the session starts.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Extra directories</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--add-dir — additional directories tools may access.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+                <!--v-if-->
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Tools</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Allowed tools</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--allowedTools — e.g. Bash(git *), Edit.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Disallowed tools</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--disallowedTools — tools to deny.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+                <!--v-if-->
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">MCP</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">MCP config</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--mcp-config — JSON file paths or inline strings.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-text-2" style="font-size: 12px;">Strict MCP config</div>
+                    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--strict-mcp-config — use only the MCP servers above.</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Strict MCP config" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Session</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Agent</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--agent — agent for the session.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Session name</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--name — display name shown in the prompt box and picker.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">From PR</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--from-pr — resume a session linked to a PR (number or URL).</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Settings</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--settings — path to a settings JSON file or an inline JSON string.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Setting sources</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--setting-sources — comma list: user, project, local.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+                <!--v-if-->
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="">
+              <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Advanced</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-text-2" style="font-size: 12px;">Verbose</div>
+                    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--verbose — override the verbose setting.</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Verbose" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-text-2" style="font-size: 12px;">Bare mode</div>
+                    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--bare — skip hooks, LSP, plugins, auto-memory, CLAUDE.md discovery.</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Bare mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-text-2" style="font-size: 12px;">Safe mode</div>
+                    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--safe-mode — start with all customizations disabled (troubleshooting).</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Safe mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <!--v-if-->
+                <!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!-- extraArgs escape hatch --><label class="text-text-2" style="font-size: 12px;">Extra arguments</label>
+                <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Appended verbatim. Session-management flags (--resume, --print, …) are ignored.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="--flag value --other" value="">
+                <!--v-if-->
+              </div>
+            </section>
+            <section style="margin-bottom: 18px;" class="rounded">
+              <div class="text-red" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Danger zone</div>
+              <div style="margin-bottom: 14px;">
+                <!-- boolean (tri-state) — label/hint left, segmented right -->
+                <div class="flex items-start justify-between" style="gap: 12px;">
+                  <div style="flex: 1 1 0%; min-width: 0px;">
+                    <div class="text-red" style="font-size: 12px;">Skip all permission checks</div>
+                    <div class="text-warning" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--dangerously-skip-permissions — bypasses every permission prompt. Only for trusted, sandboxed work.</div>
+                  </div>
+                  <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+                    <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+                    <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Skip all permission checks" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> On
+                        <!--v-if-->
+                      </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+                        <!--v-if--> Off
+                        <!--v-if-->
+                      </button></div>
+                  </div>
+                </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+                <!--v-if-->
+              </div>
+            </section>
+          </div>
+        </div>
+      </div><!-- Footer -->
+      <footer class="flex shrink-0 items-center justify-end border-t border-border" style="padding: 12px 18px; gap: 8px;"><button type="button" class="border border-border bg-transparent text-text-2 transition hover:text-text" style="padding: 7px 14px; font-size: 12.5px; border-radius: 5px; height: 28px;">Cancel</button><button type="button" class="bg-accent text-accent-ink transition" style="padding: 7px 16px; font-size: 12.5px; font-weight: 500; border-radius: 5px; height: 28px; border: medium;">Start session</button></footer>
+    </div>
+  </div>
+</teleport-stub>"
+`;
+
+exports[`Claude settings before and after D5 (characterization) > renders the config pane unchanged 1`] = `
+"<div>
+  <!-- Scope note: v1 edits the global file only and says so. -->
+  <p class="text-text-3" style="font-size: 12px; margin-bottom: 6px;">Edits your global Claude Code settings. Project and .local layers aren't shown here.</p>
+  <p class="text-text-4 truncate" style="font-family: var(--font-mono); font-size: 11px; margin-bottom: 14px;" title="/home/user/.claude/settings.json">/home/user/.claude/settings.json</p>
+  <!--v-if-->
+  <!-- Read error / corrupt-file guard: stay read-only, never offer edits. -->
+  <!--v-if-->
+  <!-- Catalog groups -->
+  <section style="margin-bottom: 18px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">General</div>
+    <div class="flex items-start justify-between gap-4" style="padding: 8px 0px; border-bottom: 1px solid var(--color-border);">
+      <div style="min-width: 0px; flex: 1 1 0%;">
+        <div class="flex items-center gap-1.5"><span class="text-text-2" style="font-size: 12px; font-weight: 500;">Model</span><a href="https://docs.claude.com/en/docs/claude-code/settings" target="_blank" class="text-text-3 hover:text-text transition" aria-label="Open docs"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+              <path d="M15 3h6v6"></path>
+              <path d="M10 14 21 3"></path>
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            </svg></a></div>
+        <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">Override the model Claude Code uses (e.g. sonnet, opus). Leave blank for the account default.</p>
+        <p class="text-text-3" style="font-size: 10.5px; margin-top: 3px;"><span class="text-accent">Set</span></p>
+      </div><!-- Control -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- toggle -->
+        <!-- text --><input type="text" class="bg-surface text-text" style="border: 1px solid var(--color-border); border-radius: 5px; padding: 5px 8px; font-size: 12px; width: 150px;" placeholder="Claude default" value="opus"><!-- reset-to-default --><button type="button" class="text-text-3 hover:text-text transition disabled:opacity-30" aria-label="Reset to default" title="Reset to default"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg></button>
+      </div>
+    </div>
+    <div class="flex items-start justify-between gap-4" style="padding: 8px 0px; border-bottom: 1px solid var(--color-border);">
+      <div style="min-width: 0px; flex: 1 1 0%;">
+        <div class="flex items-center gap-1.5"><span class="text-text-2" style="font-size: 12px; font-weight: 500;">Chat retention (days)</span><a href="https://docs.claude.com/en/docs/claude-code/settings" target="_blank" class="text-text-3 hover:text-text transition" aria-label="Open docs"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+              <path d="M15 3h6v6"></path>
+              <path d="M10 14 21 3"></path>
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            </svg></a></div>
+        <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">How long local chat transcripts are kept before cleanup.</p>
+        <p class="text-text-3" style="font-size: 10.5px; margin-top: 3px;"><span>Default: 30</span></p>
+      </div><!-- Control -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- toggle -->
+        <!-- number --><input type="number" min="1" max="3650" class="bg-surface text-text" style="border: 1px solid var(--color-border); border-radius: 5px; padding: 5px 8px; font-size: 12px; width: 88px; font-family: var(--font-mono);" value=""><!-- reset-to-default --><button type="button" class="text-text-3 hover:text-text transition disabled:opacity-30" disabled="" aria-label="Reset to default" title="Reset to default"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg></button>
+      </div>
+    </div>
+    <div class="flex items-start justify-between gap-4" style="padding: 8px 0px; border-bottom: 1px solid var(--color-border);">
+      <div style="min-width: 0px; flex: 1 1 0%;">
+        <div class="flex items-center gap-1.5"><span class="text-text-2" style="font-size: 12px; font-weight: 500;">Co-authored-by line</span><a href="https://docs.claude.com/en/docs/claude-code/settings" target="_blank" class="text-text-3 hover:text-text transition" aria-label="Open docs"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+              <path d="M15 3h6v6"></path>
+              <path d="M10 14 21 3"></path>
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            </svg></a></div>
+        <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">Add a Co-authored-by trailer to git commits Claude Code makes.</p>
+        <p class="text-text-3" style="font-size: 10.5px; margin-top: 3px;"><span>Default: On</span></p>
+      </div><!-- Control -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- toggle --><button type="button" role="switch" aria-checked="true" aria-label="Co-authored-by line" class="relative shrink-0 rounded-full border border-border-2 disabled:cursor-not-allowed disabled:opacity-40 bg-accent" style="width: 34px; height: 20px; transition: background-color var(--dur) var(--ease);"><span class="absolute rounded-full bg-accent-ink" style="top: 2px; width: 14px; height: 14px; transition: left var(--dur) var(--ease); left: 16px;"></span></button><!-- reset-to-default --><button type="button" class="text-text-3 hover:text-text transition disabled:opacity-30" disabled="" aria-label="Reset to default" title="Reset to default"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg></button>
+      </div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Permissions</div>
+    <div class="flex items-start justify-between gap-4" style="padding: 8px 0px; border-bottom: 1px solid var(--color-border);">
+      <div style="min-width: 0px; flex: 1 1 0%;">
+        <div class="flex items-center gap-1.5"><span class="text-text-2" style="font-size: 12px; font-weight: 500;">Default permission mode</span><a href="https://docs.claude.com/en/docs/claude-code/settings" target="_blank" class="text-text-3 hover:text-text transition" aria-label="Open docs"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+              <path d="M15 3h6v6"></path>
+              <path d="M10 14 21 3"></path>
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            </svg></a></div>
+        <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">The permission mode new sessions start in.</p>
+        <p class="text-text-3" style="font-size: 10.5px; margin-top: 3px;"><span class="text-accent">Set</span></p>
+      </div><!-- Control -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- toggle -->
+        <!-- select → segmented buttons -->
+        <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Default permission mode" aria-disabled="false">
+            <!--v-if--><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Default
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Accept edits
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">
+              <!--v-if--> Plan
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Don't ask
+              <!--v-if-->
+            </button>
+          </div>
+        </div><!-- reset-to-default --><button type="button" class="text-text-3 hover:text-text transition disabled:opacity-30" aria-label="Reset to default" title="Reset to default"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg></button>
+      </div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Interface</div>
+    <div class="flex items-start justify-between gap-4" style="padding: 8px 0px; border-bottom: 1px solid var(--color-border);">
+      <div style="min-width: 0px; flex: 1 1 0%;">
+        <div class="flex items-center gap-1.5"><span class="text-text-2" style="font-size: 12px; font-weight: 500;">Terminal UI mode</span><a href="https://docs.claude.com/en/docs/claude-code/settings" target="_blank" class="text-text-3 hover:text-text transition" aria-label="Open docs"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+              <path d="M15 3h6v6"></path>
+              <path d="M10 14 21 3"></path>
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            </svg></a></div>
+        <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">How the Claude Code TUI is rendered.</p>
+        <p class="text-text-3" style="font-size: 10.5px; margin-top: 3px;"><span>Default: default</span></p>
+      </div><!-- Control -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- toggle -->
+        <!-- select → segmented buttons -->
+        <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Terminal UI mode" aria-disabled="false">
+            <!--v-if--><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">
+              <!--v-if--> Default
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Fullscreen
+              <!--v-if-->
+            </button>
+          </div>
+        </div><!-- reset-to-default --><button type="button" class="text-text-3 hover:text-text transition disabled:opacity-30" disabled="" aria-label="Reset to default" title="Reset to default"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg></button>
+      </div>
+    </div>
+  </section><!-- Advanced / raw: unknown on-disk keys + Harnu-managed subtrees (read-only) -->
+  <section style="margin-bottom: 6px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 8px;">Advanced (raw)</div>
+    <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px; margin-bottom: 8px;">Keys Harnu doesn't have a control for, shown read-only. They're preserved untouched when you save.</p>
+    <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px; margin-bottom: 8px;">hooks and statusLine are managed by Harnu's integrations and aren't editable here.</p>
+    <div style="border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 6px 8px; margin-bottom: 6px; background: var(--color-surface-2);">
+      <div class="text-text-2" style="font-size: 11.5px; font-weight: 500;">permissions</div><pre class="text-text-4 scrollable" style="font-family: var(--font-mono); font-size: 11px; margin-top: 2px; white-space: pre-wrap; overflow-x: auto;">{
+  "allow": [
+    "Bash(git status)"
+  ]
+}</pre>
+    </div>
+    <div style="border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 6px 8px; margin-bottom: 6px; background: var(--color-surface-2);">
+      <div class="text-text-2" style="font-size: 11.5px; font-weight: 500;">someFutureKey</div><pre class="text-text-4 scrollable" style="font-family: var(--font-mono); font-size: 11px; margin-top: 2px; white-space: pre-wrap; overflow-x: auto;">{
+  "nested": [
+    1,
+    2,
+    3
+  ]
+}</pre>
+    </div>
+  </section>
+</div>"
+`;
+
+exports[`Claude settings before and after D5 (characterization) > renders the launch form in the folder scope unchanged 1`] = `
+"<div>
+  <!-- "applies to new sessions" note -->
+  <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-bottom: 14px;">Overrides for this folder. Empty fields inherit the global startup options. Applies to new sessions only.</p><!-- Provider (custom Anthropic-compatible endpoint) -->
+  <section style="margin-bottom: 18px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Provider</div>
+    <div class="text-text-2" style="font-size: 12px;">Provider</div>
+    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">Where this session runs. Default is the hosted Anthropic API; a custom endpoint points it at a local or self-hosted Anthropic-compatible server.</div>
+    <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+      <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+    </div>
+    <!--v-if-->
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Model &amp; effort</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Model</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--model — model alias. A full model id can go in Extra arguments.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Model" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="opus (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 font-mono seg-sm">
+            <!--v-if--> opus
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> sonnet
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> haiku
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> fable
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Effort</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--effort — reasoning effort level.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Effort" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent font-mono seg-sm">
+            <!--v-if--> low
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> medium
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> high
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> xhigh
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> max
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Permission mode</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--permission-mode — how tool permissions are handled.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Permission mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="acceptEdits (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 font-mono seg-sm">
+            <!--v-if--> acceptEdits
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> auto
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> bypassPermissions
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> manual
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> dontAsk
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> plan
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Integrations</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Claude in Chrome</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--chrome / --no-chrome — toggle the Chrome integration.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Claude in Chrome" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="Off (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Connect to IDE</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--ide — auto-connect to a running IDE at startup.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Connect to IDE" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Context &amp; prompt</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Append system prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--append-system-prompt — added after the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Be brief. (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Added after the inherited value — it's kept, not replaced.</div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">System prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--system-prompt — replaces the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Pre-prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Sent as the first message when the session starts.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Extra directories</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--add-dir — additional directories tools may access.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="/work/shared (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Merged with the inherited entries — they're kept, not replaced.</div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Tools</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Allowed tools</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--allowedTools — e.g. Bash(git *), Edit.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="Read (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Merged with the inherited entries — they're kept, not replaced.</div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Disallowed tools</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--disallowedTools — tools to deny.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">MCP</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">MCP config</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--mcp-config — JSON file paths or inline strings.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="/work/mcp.json (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Merged with the inherited entries — they're kept, not replaced.</div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Strict MCP config</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--strict-mcp-config — use only the MCP servers above.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Strict MCP config" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Session</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Agent</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--agent — agent for the session.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="reviewer (inherited)" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Session name</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--name — display name shown in the prompt box and picker.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">From PR</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--from-pr — resume a session linked to a PR (number or URL).</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Settings</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--settings — path to a settings JSON file or an inline JSON string.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Setting sources</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--setting-sources — comma list: user, project, local.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Advanced</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Verbose</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--verbose — override the verbose setting.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Verbose" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="On (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Bare mode</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--bare — skip hooks, LSP, plugins, auto-memory, CLAUDE.md discovery.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Bare mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Safe mode</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--safe-mode — start with all customizations disabled (troubleshooting).</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Safe mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- extraArgs escape hatch --><label class="text-text-2" style="font-size: 12px;">Extra arguments</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Appended verbatim. Session-management flags (--resume, --print, …) are ignored.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="--flag value --other" value="">
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="rounded">
+    <div class="text-red" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Danger zone</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-red" style="font-size: 12px;">Skip all permission checks</div>
+          <div class="text-warning" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--dangerously-skip-permissions — bypasses every permission prompt. Only for trusted, sandboxed work.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Skip all permission checks" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+</div>"
+`;
+
+exports[`Claude settings before and after D5 (characterization) > renders the launch form in the global scope unchanged 1`] = `
+"<div>
+  <!-- "applies to new sessions" note -->
+  <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-bottom: 14px;">Default flags passed to claude when a session starts. Applies to new sessions only.</p><!-- Provider (custom Anthropic-compatible endpoint) -->
+  <section style="margin-bottom: 18px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Provider</div>
+    <div class="text-text-2" style="font-size: 12px;">Provider</div>
+    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">Where this session runs. Default is the hosted Anthropic API; a custom endpoint points it at a local or self-hosted Anthropic-compatible server.</div>
+    <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+      <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+    </div>
+    <!--v-if-->
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Model &amp; effort</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Model</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--model — model alias. A full model id can go in Extra arguments.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Model" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent font-mono seg-sm">
+            <!--v-if--> opus
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> sonnet
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> haiku
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> fable
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Effort</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--effort — reasoning effort level.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Effort" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> low
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> medium
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent font-mono seg-sm">
+            <!--v-if--> high
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> xhigh
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> max
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Permission mode</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--permission-mode — how tool permissions are handled.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Permission mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent font-mono seg-sm">
+            <!--v-if--> acceptEdits
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> auto
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> bypassPermissions
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> manual
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> dontAsk
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> plan
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Integrations</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Claude in Chrome</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--chrome / --no-chrome — toggle the Chrome integration.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Claude in Chrome" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Connect to IDE</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--ide — auto-connect to a running IDE at startup.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Connect to IDE" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Context &amp; prompt</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Append system prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--append-system-prompt — added after the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Claude default" value="Be brief."></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">System prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--system-prompt — replaces the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Claude default" value=""></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Pre-prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Sent as the first message when the session starts.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Claude default" value=""></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Extra directories</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--add-dir — additional directories tools may access.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value="/work/shared"></textarea>
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Tools</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Allowed tools</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--allowedTools — e.g. Bash(git *), Edit.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value="Read"></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Disallowed tools</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--disallowedTools — tools to deny.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">MCP</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">MCP config</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--mcp-config — JSON file paths or inline strings.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value="/work/mcp.json"></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Strict MCP config</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--strict-mcp-config — use only the MCP servers above.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Strict MCP config" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Session</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Agent</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--agent — agent for the session.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Claude default" value="reviewer">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Session name</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--name — display name shown in the prompt box and picker.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Claude default" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">From PR</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--from-pr — resume a session linked to a PR (number or URL).</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Claude default" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Settings</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--settings — path to a settings JSON file or an inline JSON string.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Claude default" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Setting sources</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--setting-sources — comma list: user, project, local.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Claude default" value="">
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Advanced</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Verbose</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--verbose — override the verbose setting.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Verbose" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Bare mode</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--bare — skip hooks, LSP, plugins, auto-memory, CLAUDE.md discovery.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Bare mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Safe mode</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--safe-mode — start with all customizations disabled (troubleshooting).</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Safe mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- extraArgs escape hatch --><label class="text-text-2" style="font-size: 12px;">Extra arguments</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Appended verbatim. Session-management flags (--resume, --print, …) are ignored.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="--flag value --other" value="--debug --resume x">
+      <div class="flex items-start text-warning" style="gap: 6px; font-size: 11px; line-height: 1.5; margin-top: 6px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-triangle-exclamation-point lucide-alert-triangle lucide-triangle-alert shrink-0" aria-hidden="true" style="margin-top: 1px;">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path>
+          <path d="M12 9v4"></path>
+          <path d="M12 17h.01"></path>
+        </svg><span>Ignored (managed by the app): --resume</span></div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="rounded">
+    <div class="text-red" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Danger zone</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-red" style="font-size: 12px;">Skip all permission checks</div>
+          <div class="text-warning" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--dangerously-skip-permissions — bypasses every permission prompt. Only for trusted, sandboxed work.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Skip all permission checks" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Default</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+</div>"
+`;
+
+exports[`Claude settings before and after D5 (characterization) > renders the launch form in the session scope unchanged 1`] = `
+"<div>
+  <!-- "applies to new sessions" note -->
+  <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-bottom: 14px;">Overrides for just this one session. Empty fields inherit the folder and global startup options.</p><!-- Provider (custom Anthropic-compatible endpoint) -->
+  <section style="margin-bottom: 18px;">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Provider</div>
+    <div class="text-text-2" style="font-size: 12px;">Provider</div>
+    <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">Where this session runs. Default is the hosted Anthropic API; a custom endpoint points it at a local or self-hosted Anthropic-compatible server.</div>
+    <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+      <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+    </div>
+    <!--v-if-->
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Model &amp; effort</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Model</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--model — model alias. A full model id can go in Extra arguments.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Model" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="opus (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 font-mono seg-sm">
+            <!--v-if--> opus
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> sonnet
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> haiku
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> fable
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Effort</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--effort — reasoning effort level.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Effort" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent font-mono seg-sm">
+            <!--v-if--> low
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> medium
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> high
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> xhigh
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> max
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- select (effort / permissionMode) — stacked, wrapped option pills -->
+      <div class="text-text-2" style="font-size: 12px;">Permission mode</div>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 7px;">--permission-mode — how tool permissions are handled.</div>
+      <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
+        <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+        <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Permission mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="acceptEdits (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 font-mono seg-sm">
+            <!--v-if--> acceptEdits
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> auto
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> bypassPermissions
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> manual
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> dontAsk
+            <!--v-if-->
+          </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 font-mono seg-sm">
+            <!--v-if--> plan
+            <!--v-if-->
+          </button></div>
+      </div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Integrations</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Claude in Chrome</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--chrome / --no-chrome — toggle the Chrome integration.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Claude in Chrome" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="Off (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Connect to IDE</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--ide — auto-connect to a running IDE at startup.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Connect to IDE" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Context &amp; prompt</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Append system prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--append-system-prompt — added after the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Be brief. (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Added after the inherited value — it's kept, not replaced.</div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">System prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--system-prompt — replaces the default system prompt.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- textarea (multiline) --><label class="text-text-2" style="font-size: 12px;">Pre-prompt</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Sent as the first message when the session starts.</div><textarea rows="3" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.5;" placeholder="Inherit global" value=""></textarea>
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Extra directories</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--add-dir — additional directories tools may access.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="/work/shared (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Merged with the inherited entries — they're kept, not replaced.</div>
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Tools</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Allowed tools</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--allowedTools — e.g. Bash(git *), Edit.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="Read (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Merged with the inherited entries — they're kept, not replaced.</div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">Disallowed tools</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--disallowedTools — tools to deny.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="One per line" value=""></textarea>
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">MCP</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- list (one entry per line) --><label class="text-text-2" style="font-size: 12px;">MCP config</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--mcp-config — JSON file paths or inline strings.</div><textarea rows="2" spellcheck="false" class="scrollable w-full resize-y border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px; line-height: 1.6;" placeholder="/work/mcp.json (inherited)" value=""></textarea>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 5px;">Merged with the inherited entries — they're kept, not replaced.</div>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Strict MCP config</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--strict-mcp-config — use only the MCP servers above.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Strict MCP config" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Session</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Agent</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--agent — agent for the session.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="reviewer (inherited)" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Session name</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--name — display name shown in the prompt box and picker.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">From PR</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--from-pr — resume a session linked to a PR (number or URL).</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Settings</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--settings — path to a settings JSON file or an inline JSON string.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- text (single line, optional suggestions) --><label class="text-text-2" style="font-size: 12px;">Setting sources</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">--setting-sources — comma list: user, project, local.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="Inherit global" value="">
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="">
+    <div class="text-text-3" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Advanced</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Verbose</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--verbose — override the verbose setting.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Verbose" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" title="On (inherited)" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-accent-line text-text-2 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Bare mode</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--bare — skip hooks, LSP, plugins, auto-memory, CLAUDE.md discovery.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Bare mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-text-2" style="font-size: 12px;">Safe mode</div>
+          <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--safe-mode — start with all customizations disabled (troubleshooting).</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Safe mode" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <!--v-if-->
+      <!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!-- extraArgs escape hatch --><label class="text-text-2" style="font-size: 12px;">Extra arguments</label>
+      <div class="text-text-3" style="font-size: 11px; line-height: 1.5; margin: 3px 0px 6px;">Appended verbatim. Session-management flags (--resume, --print, …) are ignored.</div><input type="text" spellcheck="false" class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none" style="padding: 6px 9px; font-size: 12px; border-radius: 5px;" placeholder="--flag value --other" value="">
+      <!--v-if-->
+    </div>
+  </section>
+  <section style="margin-bottom: 18px;" class="rounded">
+    <div class="text-red" style="font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">Danger zone</div>
+    <div style="margin-bottom: 14px;">
+      <!-- boolean (tri-state) — label/hint left, segmented right -->
+      <div class="flex items-start justify-between" style="gap: 12px;">
+        <div style="flex: 1 1 0%; min-width: 0px;">
+          <div class="text-red" style="font-size: 12px;">Skip all permission checks</div>
+          <div class="text-warning" style="font-size: 11px; line-height: 1.5; margin-top: 3px;">--dangerously-skip-permissions — bypasses every permission prompt. Only for trusted, sandboxed work.</div>
+        </div>
+        <div data-v-20f86d44="" class="flex flex-wrap items-center shrink-0" style="gap: 4px;">
+          <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
+         outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
+          <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Skip all permission checks" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Inherit</button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> On
+              <!--v-if-->
+            </button><button data-v-20f86d44="" type="button" role="radio" aria-checked="false" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-surface border-border text-text-3 seg-sm">
+              <!--v-if--> Off
+              <!--v-if-->
+            </button></div>
+        </div>
+      </div><!-- model under a custom provider → free-text id (the aliases don't map) -->
+      <!--v-if-->
+    </div>
+  </section>
+</div>"
+`;
