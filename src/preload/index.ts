@@ -702,6 +702,8 @@ interface PtyCreateOpts {
     posture?: Posture
     /** T545 D3: a new session's first prompt. */
     prompt?: string
+    /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
+    options?: ClientLaunchConfig
   }
   /**
    * T481: the operator's shell pane naming itself, so main's terminal registry knows it and an
