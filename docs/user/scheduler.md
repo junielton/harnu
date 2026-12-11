@@ -114,7 +114,7 @@ With the GitHub Copilot CLI turned on in **Settings → Clients**, a session can
 What a Copilot worker can and cannot do:
 
 - **`observe` only.** Copilot runs it under its own exact list of read-only tools: viewing, searching and listing files, skills, and fetching web pages only if you turned **Network access** on. It also gets the same Harnu read verbs as a Claude worker. An `act` worker on Copilot is refused.
-- **Its own model names.** It needs a Copilot model, such as `claude-haiku-4.5` or `auto`. A Claude Code name like `haiku` is refused rather than guessed at.
+- **Its own model names.** It needs a Copilot model, such as `claude-haiku-4.5` or `auto`. A Claude Code name like `haiku` is refused rather than guessed at. The same holds the other way: a session that moves the worker back to Claude Code has to give it a Claude model, so a Copilot name never reaches Claude Code.
 - **No Harnu extras.** Copilot ticks get no Harnu skills, no companion mod, no hooks and no system prompt. A prompt that names a skill is created, but the skill is reported as not found.
 - **If you turn Copilot off, or it is not installed on this computer**, its workers stay on but every tick is recorded as **skipped**. A skipped tick never counts toward a pause.
 
