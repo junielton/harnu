@@ -616,13 +616,14 @@ export function workerClientRefusal(
     }
   }
   // The form default (`haiku`) is the default client's alias: carrying it to another client would be
-  // the silent remap the spec forbids.
-  const arrivesOnOtherClient =
-    provider !== DEFAULT_SESSION_PROVIDER && (change.isCreate || change.providerSet === true)
-  if (arrivesOnOtherClient && !change.modelSet) {
+  // the silent remap the spec forbids. The same holds the other way: a worker moving back to the
+  // default client would keep a name such as `auto` and run `claude --model auto`.
+  const onDefaultClient = provider === DEFAULT_SESSION_PROVIDER
+  const needsOwnModel = change.providerSet === true || (change.isCreate && !onDefaultClient)
+  if (needsOwnModel && !change.modelSet) {
     return {
       code: 'MODEL_REQUIRED',
-      message: `A worker on ${name} needs a model of its own: pass model, for example auto.`
+      message: `A worker on ${name} needs a model of its own: pass model, for example ${onDefaultClient ? 'haiku' : 'auto'}.`
     }
   }
   if (change.modelSet || change.isCreate || change.providerSet === true) {
