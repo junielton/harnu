@@ -242,6 +242,55 @@ describe('a tick runs on its worker client (T545 D6)', () => {
     expect((await runsFor(w.id))[0].status).toBe('skipped')
   })
 
+  it('a Copilot tick on a failed probe records a CLIENT_UNCHECKED error and starts nothing', async () => {
+    const w = await create({ provider: 'copilot', model: 'auto' })
+    h.copilotManifestPatch = { toolRestrictionExact: false, unchecked: 'probe-failed' }
+    await ipc('scheduler:runNow', w.id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
+    })
+    expect(h.spawn).not.toHaveBeenCalled()
+    const [run] = await runsFor(w.id)
+    expect(run.status).toBe('error')
+    expect(run.result).toContain('CLIENT_UNCHECKED')
+    expect(run.result).toContain('could not check')
+  })
+
+  it('a Copilot tick on a CLI that is not installed is still skipped (plan D-8)', async () => {
+    const w = await create({ provider: 'copilot', model: 'auto' })
+    h.copilotManifestPatch = {
+      cliVersion: null,
+      toolRestrictionExact: false,
+      unchecked: 'not-installed'
+    }
+    await ipc('scheduler:runNow', w.id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
+    })
+    expect(h.spawn).not.toHaveBeenCalled()
+    const [run] = await runsFor(w.id)
+    expect(run.status).toBe('skipped')
+    expect(run.result).toContain('not installed')
+  })
+
+  it('creating or saving a Copilot observe worker on an unchecked probe is refused CLIENT_UNCHECKED', async () => {
+    h.copilotManifestPatch = { toolRestrictionExact: false, unchecked: 'probe-failed' }
+    await expect(create({ provider: 'copilot', model: 'auto' })).rejects.toThrow(
+      /^CLIENT_UNCHECKED: /
+    )
+    h.copilotManifestPatch = {}
+    const w = await create({ provider: 'copilot', model: 'auto' })
+    h.copilotManifestPatch = { toolRestrictionExact: false, unchecked: 'probe-failed' }
+    await expect(
+      shell.updateWorkerForAgent({ id: w.id, set: { model: 'claude-haiku-4.5' } } as never)
+    ).rejects.toThrow(/^CLIENT_UNCHECKED: /)
+    await expect(ipc('scheduler:save', { ...w, mode: 'observe', model: 'gpt-5' })).rejects.toThrow(
+      /^CLIENT_UNCHECKED: /
+    )
+    const stored = (await ipc<Worker[]>('scheduler:list')).find((x) => x.id === w.id)!
+    expect(stored.model).toBe('auto')
+  })
+
   it('a skip the operator did not ask for raises one notice, not one per tick', async () => {
     // A Claude release that drops a declared flag would otherwise stall every worker silently.
     const w = await create()
