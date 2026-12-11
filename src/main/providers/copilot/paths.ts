@@ -4,8 +4,9 @@ import { join } from 'node:path'
 /**
  * Where Copilot CLI keeps its files on this machine: the ONE place these paths are spelled (T545 D1).
  *
- * Pure path arithmetic: no fs call, no cache. Harnu only ever READS under this directory (session
- * listing); it never writes there. Harnu's own hook config lives in Harnu's user-data directory and
+ * Pure path arithmetic: no fs call, no cache. Harnu READS under this directory (session listing)
+ * and writes only `settings.json`, one known key at a time, when the operator edits it in the config
+ * tab (T545 D5, `client-config-writer.ts`). Harnu's own hook config lives in Harnu's user-data directory and
  * reaches a session through `--plugin-dir` (spec §5.11: owned config writes only).
  */
 

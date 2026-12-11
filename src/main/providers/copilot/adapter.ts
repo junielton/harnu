@@ -12,6 +12,7 @@
  * `deliverMessage` (D7) and a headless run (D6).
  */
 import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
+import { copilotConfigDescriptor } from './config-descriptor'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -51,8 +52,8 @@ export const COPILOT_CLIENT_STATICS: ClientStatics = {
   displayName: 'Copilot CLI',
   installCommand: 'npm install -g @github/copilot',
   resumeCommand: 'copilot --resume {id}',
-  // T545 D5: launch options now; the config descriptor follows in D5c.
-  settings: { launch: COPILOT_LAUNCH_CATALOG, config: null }
+  // T545 D5: its launch options and its config file.
+  settings: { launch: COPILOT_LAUNCH_CATALOG, config: copilotConfigDescriptor() }
 }
 
 /**
