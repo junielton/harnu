@@ -5269,7 +5269,8 @@
         "5": "Friday",
         "6": "Saturday"
       }
-    }
+    },
+    "runsWith": "Runs with {client}"
   },
   "mission": {
     "headline": {
