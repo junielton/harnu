@@ -55,7 +55,7 @@ describe('matrixRows', () => {
       fork: 'hidden',
       resume: 'on',
       usagePanels: 'hidden',
-      observeWorker: 'refused',
+      observeWorker: 'on',
       actWorker: 'refused',
       messageSession: 'refused',
       orchestratorGuard: 'refused',
