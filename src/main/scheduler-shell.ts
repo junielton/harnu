@@ -61,6 +61,11 @@ import {
   shouldNotifyRun,
   splitResultLine,
   tickArgv,
+  workerClientRefusal,
+  workerProvider,
+  type ClientForWorker,
+  type WorkerChange,
+  type WorkerClientRefusalCode,
   unpinWorker,
   usefulOf,
   type Effort,
@@ -127,7 +132,7 @@ import {
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
 import type { HeadlessResult } from '../shared/agent-adapter'
-import { adapterFor } from './adapter-registry'
+import { adapterFor, clientInfos, probeManifest } from './adapter-registry'
 
 /** How often the ticker looks for due workers. Not a per-worker timer. */
 const TICK_INTERVAL_MS = 30_000
@@ -1356,6 +1361,8 @@ export interface CreateWorkerAgentInput {
   timeoutSeconds?: number
   /** BUG-166: opt in to WebFetch. Defaults to off. */
   allowNetwork?: boolean
+  /** T545 D6: the client the worker runs on. Omitted: the default client. */
+  provider?: string
 }
 
 /** Result of {@link createWorkerForAgent}. */
@@ -1393,6 +1400,10 @@ export async function createWorkerForAgent(
   const base = newWorker(randomUUID())
   const worker: Worker = {
     ...base,
+    // T545 D6: the default client is stored as no field at all (the store drops it anyway).
+    ...(input.provider !== undefined && input.provider !== workerProvider(base)
+      ? { provider: input.provider }
+      : {}),
     name: input.name,
     prompt: input.prompt,
     folder: input.folder,
@@ -1404,6 +1415,7 @@ export async function createWorkerForAgent(
     allowNetwork: input.allowNetwork === true,
     enabled: true
   }
+  await assertClientTakes(worker, { isCreate: true, modelSet: input.model !== undefined })
   await writeAutomations((s) => ({
     ...s,
     automations: [...s.automations, fromWorker(worker, undefined, { by: 'session' })]
@@ -1463,6 +1475,51 @@ export async function listWorkersForAgent(folder?: string): Promise<AgentWorkerR
 }
 
 /**
+ * T545 D6: thrown by {@link createWorkerForAgent}, {@link updateWorkerForAgent} and the form's save
+ * when the worker's client cannot run it (`workerClientRefusal`). Nothing has been written.
+ */
+export class WorkerClientRefusedError extends Error {
+  constructor(
+    readonly code: WorkerClientRefusalCode,
+    message: string
+  ) {
+    super(`${code}: ${message}`)
+    this.name = 'WorkerClientRefusedError'
+  }
+}
+
+/** Recognise the refusal across module instances (see {@link isWorkerNotFound}). */
+export function isWorkerClientRefused(err: unknown): err is WorkerClientRefusedError {
+  return (err as { name?: unknown } | null)?.name === 'WorkerClientRefusedError'
+}
+
+/**
+ * T545 D6: what `workerClientRefusal` needs about `provider`'s client, from the registry. A client
+ * that is on but not probed yet is probed now (cached per CLI version, so this runs no process twice).
+ */
+export async function clientForWorker(provider: string): Promise<ClientForWorker | null> {
+  const info = clientInfos().find((c) => c.provider === provider)
+  if (!info) return null
+  const manifest = info.manifest ?? (info.enabled ? await probeManifest(provider) : null)
+  if (!manifest) return null
+  if (!info.enabled) return { displayName: info.displayName, enabled: false, manifest }
+  const adapter = adapterFor(provider)
+  return {
+    displayName: info.displayName,
+    enabled: true,
+    manifest,
+    ...(adapter.validateModel ? { validateModel: (m) => adapter.validateModel!(m) } : {})
+  }
+}
+
+/** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
+async function assertClientTakes(w: Worker, change: WorkerChange): Promise<void> {
+  const client = await clientForWorker(workerProvider(w))
+  const refusal = workerClientRefusal(w, client, change)
+  if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
+}
+
+/**
  * Thrown by {@link updateWorkerForAgent} / {@link deleteWorkerForAgent} when
  * `id` names no worker. A typed error, not a silent no-op, so the MCP handler
  * can say precisely why nothing changed — same convention as
@@ -1519,6 +1576,7 @@ export type UpdateWorkerPatch = Partial<
     | 'extraReadCommands'
     | 'systemPrompt'
     | 'allowNetwork'
+    | 'provider'
   >
 >
 
@@ -1571,9 +1629,29 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
+  // T545 D6: judged on the worker the edit would leave, before anything is written.
+  const next: Worker = { ...target, ...safeSet }
+  if (next.provider === workerProvider({})) delete next.provider
+  await assertClientTakes(next, {
+    isCreate: false,
+    modelSet: safeSet.model !== undefined,
+    providerSet: safeSet.provider !== undefined && safeSet.provider !== workerProvider(target),
+    modeSet: safeSet.mode !== undefined && safeSet.mode !== target.mode,
+    systemPromptSet: safeSet.systemPrompt !== undefined
+  })
   // The worker is an interval automation that may carry event triggers too, so `mode: 'act'` is
   // held to R-10 like `update_automation` holds it.
-  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }), { judge: true })
+  const updated = await changeWorker(
+    input.id,
+    (w) => {
+      const changed: Worker = { ...w, ...safeSet }
+      // Back on the default client: no field, as for every other default-client worker.
+      if (changed.provider === undefined || changed.provider === workerProvider({}))
+        delete changed.provider
+      return changed
+    },
+    { judge: true }
+  )
   if (!updated) throw new WorkerNotFoundError(input.id)
   emitChanged()
 
