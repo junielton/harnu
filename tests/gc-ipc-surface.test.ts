@@ -16,6 +16,8 @@ const REQUESTS = [
   'gc:archives:delete',
   'gc:archives:gc',
   'gc:clean',
+  'gc:cleanOnPrMerge:get',
+  'gc:cleanOnPrMerge:set',
   'gc:docker:ack',
   'gc:docker:watch:ack',
   'gc:guide',
