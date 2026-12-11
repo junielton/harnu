@@ -5408,7 +5408,8 @@
         "5": "sexta-feira",
         "6": "sábado"
       }
-    }
+    },
+    "runsWith": "Executa com {client}"
   },
   "mission": {
     "headline": {
