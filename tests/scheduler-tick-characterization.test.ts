@@ -7,8 +7,12 @@
  * "No behaviour change for existing workers"). A snapshot change in this file is a behaviour
  * change for every Claude worker, never a refresh.
  */
-import { describe, it, expect } from 'vitest'
-import { tickArgv, type TickContext, type Worker } from '../src/main/scheduler-core'
+import { describe, it, expect, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => '' } }))
+
+import { tickArgv, tickPlan, type TickContext, type Worker } from '../src/main/scheduler-core'
+import { createClaudeAdapter } from '../src/main/providers/claude/adapter'
 
 function worker(over: Partial<Worker> = {}): Worker {
   return {
@@ -68,4 +72,46 @@ describe('every Claude tick argv, as before T545 D6', () => {
       })
     }
   }
+})
+
+describe('a Claude tick through the adapter (T545 D6)', () => {
+  const adapter = createClaudeAdapter({
+    resolveCommand: async () => '/usr/bin/claude',
+    resolveVersion: async () => null
+  })
+
+  for (const [wName, w] of Object.entries(WORKERS)) {
+    for (const [cName, ctx] of Object.entries(CONTEXTS)) {
+      it(`runHeadless with the tick plan of ${wName} × ${cName} is today's argv`, async () => {
+        const plan = tickPlan(w, ctx)
+        const spec = await adapter.runHeadless!({
+          cwd: w.folder,
+          model: plan.model,
+          effort: plan.effort,
+          prompt: { at: 'end', text: plan.prompt },
+          tick: plan
+        })
+        expect(spec).toEqual({
+          command: '/usr/bin/claude',
+          args: tickArgv(w, ctx),
+          cwd: w.folder,
+          env: {},
+          secretEnv: []
+        })
+      })
+    }
+  }
+
+  it('the plan names tools neutrally; Claude spells them as OBSERVE_TOOLS', () => {
+    expect(tickPlan(WORKERS.observe, {}).tools).toEqual(['read', 'grep', 'glob', 'skill'])
+    expect(tickPlan(WORKERS['observe-network'], {}).tools).toEqual([
+      'read',
+      'grep',
+      'glob',
+      'skill',
+      'web-fetch'
+    ])
+    expect(tickPlan(WORKERS.act, {}).tools).toEqual([])
+    expect(tickPlan(WORKERS.steward, {}).mode).toBe('observe')
+  })
 })
