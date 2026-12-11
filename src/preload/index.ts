@@ -2735,6 +2735,18 @@ const api = {
   claudeSettingsRead: (): Promise<ClaudeSettingsRead> => ipcRenderer.invoke('claudeSettings:read'),
   claudeSettingsPatch: (wire: ClaudeSettingsWire): Promise<ClaudeSettingsPatchResult> =>
     ipcRenderer.invoke('claudeSettings:patch', wire),
+  /**
+   * T545 D5: any client's config file. The default client goes through the calls above; another is
+   * read with a tolerant parser and edited one key at a time, keeping every other byte. `readOnly`
+   * is true while the client is outside the range Harnu was tested against.
+   */
+  clientSettingsRead: (provider: ProviderId): Promise<ClaudeSettingsRead & { readOnly: boolean }> =>
+    ipcRenderer.invoke('clientSettings:read', provider),
+  clientSettingsPatch: (
+    provider: ProviderId,
+    wire: ClaudeSettingsWire
+  ): Promise<ClaudeSettingsPatchResult> =>
+    ipcRenderer.invoke('clientSettings:patch', provider, wire),
 
   // ---- Custom endpoint registry (local-provider-endpoints spec) ------------
   // Global list of Anthropic-compatible endpoints (local model fallback). A

@@ -113,6 +113,7 @@
     "electron-updater": "^6.8.11",
     "fuse.js": "^7.4.2",
     "ignore": "^7.0.6",
+    "jsonc-parser": "3.3.1",
     "lowlight": "^3.3.0",
     "markdown-it": "^14.3.0",
     "node-pty": "^1.1.0",
