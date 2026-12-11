@@ -1493,7 +1493,8 @@
       "containers": "Containers",
       "prStack": "PR Stack",
       "githubApi": "GitHub API",
-      "voice": "Voice"
+      "voice": "Voice",
+      "clientConfig": "Client config"
     },
     "search": {
       "placeholder": "Search settings…",
@@ -6127,6 +6128,58 @@
         "extraArgs": {
           "label": "Extra arguments",
           "hint": "Added to the command line. Flags Harnu manages (--resume, --session-id, --prompt, …) are ignored."
+        }
+      }
+    }
+  },
+  "clientConfig": {
+    "scopeNote": "Edits {client}'s user settings. Keys Harnu doesn't know stay as they are.",
+    "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Model",
+          "desc": "The model new sessions start with. Copilot also changes it with /model."
+        },
+        "effortLevel": {
+          "label": "Reasoning effort",
+          "desc": "For models that support it. Unset uses the model's own default."
+        },
+        "defaultPermissionMode": {
+          "label": "Default permission mode",
+          "desc": "What new interactive sessions start in. allow-all approves everything without asking."
+        },
+        "includeCoAuthoredBy": {
+          "label": "Co-authored-by trailer",
+          "desc": "Ask the agent to add a Co-authored-by trailer to its commits."
+        },
+        "memory": {
+          "label": "Memory",
+          "desc": "Let the agent store and recall facts across sessions."
+        },
+        "autoUpdate": {
+          "label": "Auto update",
+          "desc": "Download new CLI versions in the background. Harnu turns it off for the sessions it starts."
+        },
+        "theme": {
+          "label": "Theme",
+          "desc": "The color palette of the terminal output."
+        },
+        "banner": {
+          "label": "Banner",
+          "desc": "How often the animated startup banner shows."
+        },
+        "renderMarkdown": {
+          "label": "Render Markdown",
+          "desc": "Render Markdown in the terminal."
+        },
+        "beep": {
+          "label": "Beep",
+          "desc": "Beep when your attention is needed."
+        },
+        "notifications": {
+          "label": "Notifications",
+          "desc": "Show OS notifications when your attention is needed and when the agent finishes."
         }
       }
     }

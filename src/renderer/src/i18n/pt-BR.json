@@ -1493,7 +1493,8 @@
       "containers": "Containers",
       "prStack": "PR Stack",
       "githubApi": "API do GitHub",
-      "voice": "Voz"
+      "voice": "Voz",
+      "clientConfig": "Config do cliente"
     },
     "search": {
       "placeholder": "Buscar configurações…",
@@ -6127,6 +6128,58 @@
         "extraArgs": {
           "label": "Argumentos extras",
           "hint": "Adicionados à linha de comando. Flags que o Harnu gerencia (--resume, --session-id, --prompt, …) são ignoradas."
+        }
+      }
+    }
+  },
+  "clientConfig": {
+    "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
+    "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "desc": "O modelo com que as sessões novas começam. O Copilot também o troca com /model."
+        },
+        "effortLevel": {
+          "label": "Esforço de raciocínio",
+          "desc": "Para modelos que suportam. Sem valor, usa o padrão do próprio modelo."
+        },
+        "defaultPermissionMode": {
+          "label": "Modo de permissão padrão",
+          "desc": "Como as sessões interativas novas começam. allow-all aprova tudo sem perguntar."
+        },
+        "includeCoAuthoredBy": {
+          "label": "Trailer Co-authored-by",
+          "desc": "Pede ao agente que adicione um trailer Co-authored-by aos commits."
+        },
+        "memory": {
+          "label": "Memória",
+          "desc": "Deixa o agente guardar e lembrar fatos entre sessões."
+        },
+        "autoUpdate": {
+          "label": "Atualização automática",
+          "desc": "Baixa versões novas do CLI em segundo plano. O Harnu desliga isso nas sessões que inicia."
+        },
+        "theme": {
+          "label": "Tema",
+          "desc": "A paleta de cores da saída no terminal."
+        },
+        "banner": {
+          "label": "Banner",
+          "desc": "Com que frequência o banner animado de abertura aparece."
+        },
+        "renderMarkdown": {
+          "label": "Renderizar Markdown",
+          "desc": "Renderiza Markdown no terminal."
+        },
+        "beep": {
+          "label": "Bipe",
+          "desc": "Emite um bipe quando sua atenção é necessária."
+        },
+        "notifications": {
+          "label": "Notificações",
+          "desc": "Mostra notificações do sistema quando sua atenção é necessária e quando o agente termina."
         }
       }
     }
