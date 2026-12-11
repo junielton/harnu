@@ -6,15 +6,10 @@ import ToggleSwitch from './ui/ToggleSwitch.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
 import type { ClaudeSettingsRead } from '../../../preload'
-import {
-  SETTINGS_CATALOG,
-  SETTING_GROUPS,
-  knownTopLevelKeys,
-  catalogPaths,
-  getAtPath,
-  type SettingDef,
-  type SettingGroup
-} from './claude-config-catalog'
+import { knownTopLevelKeys, catalogPaths, getAtPath } from './claude-config-catalog'
+import type { ConfigDescriptor, ConfigKeyDef } from '../../../shared/client-settings'
+import { useClientsStore } from '../stores/clients'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
 /**
  * "Claude config" Settings tab (issue #16, Phases 1–2; design §6 → Settings
@@ -27,6 +22,14 @@ import {
  */
 
 const { t } = useI18n()
+const clients = useClientsStore()
+
+type SettingDef = ConfigKeyDef
+/** The client's config descriptor (T545 D5): its known keys and the keys Harnu manages. */
+const EMPTY: ConfigDescriptor = { files: [], groups: [], known: [], ownedKeys: [], writable: [] }
+const descriptor = computed<ConfigDescriptor>(
+  () => clients.infoFor(DEFAULT_SESSION_PROVIDER)?.settings?.config ?? EMPTY
+)
 
 /** Draft sentinel: this field is queued for deletion (reset to default). */
 const UNSET = Symbol('draft-unset')
@@ -84,8 +87,8 @@ function resetField(path: string): void {
   else delete draft[path]
 }
 
-function fieldsFor(group: SettingGroup): SettingDef[] {
-  return SETTINGS_CATALOG.filter((d) => d.group === group)
+function fieldsFor(group: string): SettingDef[] {
+  return descriptor.value.known.filter((d) => d.group === group)
 }
 
 // --- control helpers -------------------------------------------------------
@@ -154,7 +157,7 @@ function selectOptions(def: SettingDef): { value: string; label: string }[] {
 function uncoveredValue(key: string): unknown {
   const value = settings.value[key]
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const covered = catalogPaths()
+  const covered = catalogPaths(descriptor.value)
   const out: Record<string, unknown> = {}
   for (const sub of Object.keys(value as Record<string, unknown>)) {
     if (!covered.has(`${key}.${sub}`)) out[sub] = (value as Record<string, unknown>)[sub]
@@ -163,10 +166,10 @@ function uncoveredValue(key: string): unknown {
 }
 
 const unknownKeys = computed<string[]>(() => {
-  const known = knownTopLevelKeys()
+  const known = knownTopLevelKeys(descriptor.value)
   return Object.keys(settings.value).filter((k) => !known.has(k) && uncoveredValue(k) !== undefined)
 })
-const hasManaged = computed(() => 'hooks' in settings.value || 'statusLine' in settings.value)
+const hasManaged = computed(() => descriptor.value.ownedKeys.some((k) => k in settings.value))
 function rawValue(key: string): string {
   return JSON.stringify(uncoveredValue(key), null, 2)
 }
@@ -256,7 +259,7 @@ defineExpose({ dirty, saving, save, discard })
 
     <template v-if="read && !read.corrupt">
       <!-- Catalog groups -->
-      <section v-for="group in SETTING_GROUPS" :key="group" style="margin-bottom: 18px">
+      <section v-for="group in descriptor.groups" :key="group" style="margin-bottom: 18px">
         <div
           class="text-text-3"
           style="
