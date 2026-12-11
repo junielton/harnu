@@ -45,6 +45,7 @@ import type {
 } from '../shared/browser-tabs'
 import type { SpawnKind } from '../shared/spawn-kind'
 import type { ClientInfo, Posture, ProviderId } from '../shared/agent-adapter'
+import type { ClientLaunchConfig } from '../shared/client-settings'
 import type { ReviewCorrective } from '../main/review-corrective'
 import type { ResponderMode } from '../main/responder-dispatch'
 import type { ShadowEntry } from '../main/responder-registry'
@@ -2644,6 +2645,20 @@ const api = {
     ipcRenderer.invoke('claudeConfig:getResolved', folderPath),
   claudeConfigSetFolder: (folderPath: string, cfg: ClaudeBootConfig): Promise<ClaudeBootConfig> =>
     ipcRenderer.invoke('claudeConfig:setFolder', folderPath, cfg),
+  /**
+   * T545 D5: another client's launch defaults (the default client uses the calls above). No folder
+   * path = the global scope. Values are checked against the client's catalog in main.
+   */
+  clientBootGet: (provider: ProviderId, folderPath?: string): Promise<ClientLaunchConfig> =>
+    ipcRenderer.invoke('clientBoot:get', provider, folderPath),
+  /** What a new session of this client inherits: global ⊕ folder (global only without a path). */
+  clientBootGetResolved: (provider: ProviderId, folderPath?: string): Promise<ClientLaunchConfig> =>
+    ipcRenderer.invoke('clientBoot:getResolved', provider, folderPath),
+  clientBootSet: (
+    provider: ProviderId,
+    folderPath: string | undefined,
+    cfg: ClientLaunchConfig
+  ): Promise<ClientLaunchConfig> => ipcRenderer.invoke('clientBoot:set', provider, folderPath, cfg),
 
   // ---- Harnu self-awareness (T55) -------------------------------------------
   // Toggle for injecting the versioned `docs/harnu-features.md` environment doc
