@@ -95,6 +95,7 @@ describe('parseGhPrList', () => {
       reviewDecision: 'APPROVED',
       ci: 'passing',
       mergedAt: '2026-07-01T00:00:00Z',
+      closedAt: null,
       headRefOid: null,
       baseRefName: null,
       mergeCommitOid: null
@@ -105,6 +106,7 @@ describe('parseGhPrList', () => {
       reviewDecision: null,
       ci: 'failing',
       mergedAt: null,
+      closedAt: null,
       headRefOid: null,
       baseRefName: null,
       mergeCommitOid: null
@@ -126,6 +128,7 @@ describe('parseGhPrList', () => {
         number: 1,
         state: 'OPEN',
         mergedAt: null,
+        closedAt: null,
         reviewDecision: null,
         statusCheckRollup: [{ state: 'SUCCESS' }, { state: 'PENDING' }]
       }
@@ -140,6 +143,7 @@ describe('parseGhPrList', () => {
         number: 1,
         state: 'OPEN',
         mergedAt: null,
+        closedAt: null,
         reviewDecision: null,
         statusCheckRollup: []
       }
@@ -155,6 +159,7 @@ describe('parseGhPrList', () => {
           number: 1,
           state: 'OPEN',
           mergedAt: null,
+          closedAt: null,
           reviewDecision: null,
           statusCheckRollup: rollup
         }
@@ -182,6 +187,7 @@ describe('parseGhPrList', () => {
         number: 200,
         state: 'OPEN',
         mergedAt: null,
+        closedAt: null,
         reviewDecision: null,
         statusCheckRollup: [],
         headRepository: { id: 'FORK_REPO' },
@@ -192,6 +198,7 @@ describe('parseGhPrList', () => {
         number: 92,
         state: 'MERGED',
         mergedAt: '2026-07-01T00:00:00Z',
+        closedAt: null,
         reviewDecision: 'APPROVED',
         statusCheckRollup: [],
         headRepository: { id: 'ORIGIN_REPO' },
@@ -210,6 +217,7 @@ describe('parseGhPrList', () => {
         number: 2,
         state: 'OPEN',
         mergedAt: null,
+        closedAt: null,
         reviewDecision: null,
         statusCheckRollup: []
       },
@@ -218,6 +226,7 @@ describe('parseGhPrList', () => {
         number: 1,
         state: 'MERGED',
         mergedAt: '2026-01-01T00:00:00Z',
+        closedAt: null,
         reviewDecision: 'APPROVED',
         statusCheckRollup: []
       }
@@ -259,6 +268,7 @@ function prRow(branch: string, over: Record<string, unknown> = {}): Record<strin
     number: 7,
     state: 'MERGED',
     mergedAt: '2026-01-02T00:00:00Z',
+    closedAt: null,
     reviewDecision: 'APPROVED',
     statusCheckRollup: [{ state: 'SUCCESS' }],
     ...over
@@ -1034,6 +1044,7 @@ describe('resolvePrForBranch (BUG-93)', () => {
     reviewDecision: 'APPROVED',
     ci: 'passing',
     mergedAt: '2026-07-01T00:00:00Z',
+    closedAt: null,
     headRefOid: 'c107c902',
     ...over
   })
@@ -1091,6 +1102,7 @@ describe('buildRepoItems — BUG-93 wiring', () => {
       reviewDecision: 'APPROVED',
       ci: 'passing',
       mergedAt: '2026-07-01T00:00:00Z',
+      closedAt: null,
       headRefOid: 'c107c902'
     }
     const input = baseInput({
@@ -1133,6 +1145,7 @@ describe('prLandedInDefault (U1)', () => {
     reviewDecision: null,
     ci: 'unknown',
     mergedAt: 'x',
+    closedAt: null,
     headRefOid: 'basehead',
     baseRefName: 'main',
     mergeCommitOid: 'm97',
@@ -1209,6 +1222,7 @@ describe('buildRepoItems merged-PR containment facts (U1)', () => {
     reviewDecision: null,
     ci: 'unknown',
     mergedAt: '2026-07-01T00:00:00Z',
+    closedAt: null,
     headRefOid: 'prhead',
     baseRefName: 'main',
     mergeCommitOid: 'merge84'
