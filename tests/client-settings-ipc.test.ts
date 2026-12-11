@@ -37,7 +37,12 @@ describe('clientSettings IPC for another client', () => {
     const r = await readClientSettings('copilot')
     expect(r).toMatchObject({ path: file, corrupt: false, settings: { theme: 'dim' } })
     expect(typeof r.readOnly).toBe('boolean')
-    if (r.readOnly) return // an installed Copilot outside the tested range: writes are refused
+    if (r.readOnly) {
+      // No probed manifest in a test, so main refuses the write and leaves the file alone.
+      expect((await patchClientSettings('copilot', { set: { theme: 'github' } })).ok).toBe(false)
+      expect(readFileSync(file, 'utf8')).toBe(before)
+      return
+    }
     expect((await patchClientSettings('copilot', { set: { theme: 'github' } })).ok).toBe(true)
     expect(readFileSync(file, 'utf8')).toBe(before.replace('"dim"', '"github"'))
   })
@@ -45,5 +50,18 @@ describe('clientSettings IPC for another client', () => {
   it('refuses a key the descriptor does not declare', async () => {
     const r = await patchClientSettings('copilot', { set: { hooks: { x: 1 } } })
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('configReadOnly (review finding 2)', () => {
+  it('is read-only until a manifest says the client is in its tested range', async () => {
+    const { configReadOnly } = await import('../src/main/claude-settings-ipc')
+    const manifest = (withinTestedRange: boolean) =>
+      ({ withinTestedRange }) as unknown as import('../src/shared/agent-adapter').CapabilityManifest
+    expect(configReadOnly(undefined)).toBe(true)
+    expect(configReadOnly({ enabled: true, manifest: null })).toBe(true)
+    expect(configReadOnly({ enabled: false, manifest: manifest(true) })).toBe(true)
+    expect(configReadOnly({ enabled: true, manifest: manifest(false) })).toBe(true)
+    expect(configReadOnly({ enabled: true, manifest: manifest(true) })).toBe(false)
   })
 })
