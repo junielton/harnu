@@ -15,7 +15,7 @@
  * Where ADR-0028 names a type without spelling it out, the type below is its narrowest reading; the
  * reason for each is in its doc comment and in the mission log of T545 C2.
  */
-import type { ClientSettings } from './client-settings'
+import type { ClientLaunchConfig, ClientSettings } from './client-settings'
 
 // ── §2 Identity ───────────────────────────────────────────────────────────────────────────────────
 
@@ -171,7 +171,12 @@ export interface LaunchRequest {
   mcp?: { name: string; url: string; headers: Record<string, string> }
   /** The tool policy to start under; applied per `toolCallGate` and `toolRestriction`. */
   toolPolicy?: ToolPolicy
-  /** Appended verbatim after Harnu's own arguments; never parsed. */
+  /**
+   * T545 D5: the client's own launch options (rows of its launch catalog that name a flag), resolved
+   * global ⊕ folder ⊕ one-shot and checked against the catalog. Normalized fields stay above.
+   */
+  options?: ClientLaunchConfig
+  /** Appended after Harnu's own arguments, minus the catalog's reserved flags; never parsed further. */
   extraArgs?: string[]
   /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
   prompt?: string

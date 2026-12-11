@@ -8,6 +8,8 @@
  * refused here rather than silently dropped.
  */
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import { buildCatalogArgs, stripReserved } from '../../../shared/client-settings'
+import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
 
 export type CopilotSessionStart =
   { kind: 'new'; nativeId: string } | { kind: 'resume'; nativeId: string }
@@ -69,6 +71,8 @@ export function copilotLaunchArgs(
   args.push(...posture)
   // One `--flag=value` argument, so a prompt starting with a dash is never read as a flag.
   if (start.kind === 'new' && req.prompt) args.push(`--interactive=${req.prompt}`)
-  args.push(...(req.extraArgs ?? []))
+  args.push(...buildCatalogArgs(COPILOT_LAUNCH_CATALOG, req.options ?? {}))
+  // Extra arguments never carry a flag Harnu owns (T545 D5, D-5).
+  args.push(...stripReserved(req.extraArgs ?? [], COPILOT_LAUNCH_CATALOG.reservedFlags))
   return args
 }
