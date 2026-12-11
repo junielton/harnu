@@ -17,10 +17,12 @@ import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
 import {
   catalogRows,
+  dropGatedOff,
   resolveLaunchPosture,
   type ClientLaunchConfig,
   type LaunchCatalog
 } from '../shared/client-settings'
+import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 
 export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME'
 
@@ -56,6 +58,8 @@ export interface LaunchDefaults {
   resolved: ClientLaunchConfig
   /** The postures the client's manifest lists now. */
   postures: readonly Posture[]
+  /** The client's gates now: a saved value whose field is gated off is not launched. */
+  gates?: CapabilityGates
 }
 
 export interface AgentLaunch {
@@ -90,7 +94,8 @@ async function savedLaunchDefaults(
   return {
     catalog,
     resolved: await resolveClientLaunchConfig(provider, catalog, cwd, oneShot),
-    postures: manifest?.launch.postures ?? []
+    postures: manifest?.launch.postures ?? [],
+    ...(manifest ? { gates: capabilityGates(manifest) } : {})
   }
 }
 
@@ -115,6 +120,8 @@ function launchFields(
   opts: AgentLaunchOptions,
   d: LaunchDefaults | null
 ): Pick<LaunchRequest, 'model' | 'effort' | 'posture' | 'options' | 'extraArgs'> {
+  // What the form hides is never launched either (review finding 1).
+  if (d?.gates) d = { ...d, resolved: dropGatedOff(d.catalog, d.resolved, d.gates) }
   const rows = d ? catalogRows(d.catalog) : []
   const postureRow = rows.find((r) => r.normalized === 'posture')
   const extraRow = rows.find((r) => r.type === 'extra')
