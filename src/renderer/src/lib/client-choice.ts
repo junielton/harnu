@@ -6,7 +6,7 @@
  * last-used choice is a per-folder map in `localStorage`. A client's chip lists what it lacks, read
  * from its gates, in the order Settings → Clients draws its capability matrix.
  */
-import type { ClientInfo, Posture, ProviderId } from '../../../shared/agent-adapter'
+import type { ClientInfo, ProviderId } from '../../../shared/agent-adapter'
 import type { CapabilityGates, Gate } from '../../../shared/capability-gates'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
@@ -115,19 +115,4 @@ export function clientIconTitle(
 /** The labels of the features `gates` turns off, in {@link CLIENT_FEATURES} order. */
 export function missingFeatures(gates: CapabilityGates, t: (key: string) => string): string[] {
   return CLIENT_FEATURES.filter((k) => !(gates[k] as Gate).on).map((k) => t(`clients.feature.${k}`))
-}
-
-/** What a client's launch options show (D-10): its model field, whether it takes effort, its postures. */
-export interface ClientLaunchFields {
-  model: string[] | 'free-text'
-  effort: boolean
-  postures: Posture[]
-}
-
-export function clientLaunchFields(gates: CapabilityGates): ClientLaunchFields {
-  return {
-    model: gates.modelChoices,
-    effort: gates.effortField.on,
-    postures: [...gates.postures]
-  }
 }

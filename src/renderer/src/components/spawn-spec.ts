@@ -1,3 +1,4 @@
+import type { ClientLaunchConfig } from '../../../shared/client-settings'
 import { isForkSynthetic, type Session, type SpawnOrigin } from '../stores/sessions'
 import type { ClaudeBootConfig } from '../../../preload'
 import type { SpawnKind as SharedSpawnKind } from '../../../shared/spawn-kind'
@@ -55,6 +56,8 @@ export interface SpawnSpec {
     posture?: Posture
     /** T545 D3: a new session's first prompt. */
     prompt?: string
+    /** T545 D5: the New session dialog's one-shot launch options for this client. */
+    options?: ClientLaunchConfig
   }
 }
 
@@ -163,7 +166,11 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
         ...(o?.model ? { model: o.model } : {}),
         ...(o?.effort ? { effort: o.effort } : {}),
         ...(posture ? { posture } : {}),
-        ...(o?.prePrompt ? { prompt: o.prePrompt } : {})
+        ...(o?.prePrompt ? { prompt: o.prePrompt } : {}),
+        // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.
+        ...(sessionEntry.clientOptions
+          ? { options: JSON.parse(JSON.stringify(sessionEntry.clientOptions)) }
+          : {})
       },
       ...spawnedByField(sessionEntry)
     }

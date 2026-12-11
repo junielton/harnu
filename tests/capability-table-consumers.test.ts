@@ -94,12 +94,13 @@ const CONSUMERS: Record<string, Consumer> = {
     test: 'tests/client-settings.test.ts'
   },
   modelChoices: {
-    owner: 'D4 Task 13',
-    why: 'Only the New session dialog offers models; it is built in D4.'
+    owner: 'T545 D5',
+    why: "The launch form's model row is free text for every client today; a client with a model list would feed the row's suggestions."
   },
   postures: {
-    owner: 'D4 Task 13',
-    why: 'Only the New session dialog offers postures; it is built in D4.'
+    file: 'src/shared/client-settings.ts',
+    match: 'gates.postures',
+    test: 'tests/client-settings.test.ts'
   },
   companionMod: {
     owner: 'D2 Task 4',

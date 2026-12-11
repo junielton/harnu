@@ -71,6 +71,15 @@ describe('resolveSpawnSpec for a new session of another client (T545 D3)', () =>
     expect(spec('plan')).toEqual({ kind: 'shell', agent: { provider: 'copilot', posture: 'plan' } })
     expect(spec('bypassPermissions')).toEqual({ kind: 'shell', agent: { provider: 'copilot' } })
   })
+  it("carries the New session dialog's one-shot launch options as a plain object (T545 D5)", () => {
+    const options = { addDirs: ['/x'], posture: 'plan' }
+    const spec = resolveSpawnSpec(
+      row({ sessionId: SYN, synthetic: true, provider: 'copilot', clientOptions: options }),
+      SYN
+    )
+    expect(spec).toEqual({ kind: 'shell', agent: { provider: 'copilot', options } })
+    expect(spec.agent?.options).not.toBe(options)
+  })
   it('a bare new session carries only its provider', () => {
     expect(
       resolveSpawnSpec(row({ sessionId: SYN, synthetic: true, provider: 'copilot' }), SYN)
