@@ -51,6 +51,16 @@ describe('parseCopilotHeadlessOutput', () => {
     ).toEqual({ ok: false, reason: 'unparseable' })
   })
 
+  it("a failed run with no reply says the CLI's own error (stderr rides the same stream)", () => {
+    const out =
+      '{"type":"session.start","data":{}}\nError: Model "claude-haiku-4.5" does not support reasoning effort configuration (requested: "low").\n{"type":"result","exitCode":1}\n'
+    expect(parseCopilotHeadlessOutput(out)).toMatchObject({
+      ok: true,
+      isError: true,
+      text: 'Error: Model "claude-haiku-4.5" does not support reasoning effort configuration (requested: "low").'
+    })
+  })
+
   it('skips a stray non-JSON line in the stream', () => {
     const out =
       'warning: something\n{"type":"assistant.message","data":{"content":"fine"}}\n{"type":"result","exitCode":0}\n'
