@@ -21,7 +21,14 @@ import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
 import { pauseGate, type WorkerPause } from './scheduler-failure-core'
-import type { NeutralTool, ProviderId, TickPlan } from '../shared/agent-adapter'
+import type {
+  CapabilityManifest,
+  ModelCheck,
+  NeutralTool,
+  ProviderId,
+  TickPlan
+} from '../shared/agent-adapter'
+import { capabilityGates } from '../shared/capability-gates'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
@@ -502,6 +509,115 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
   rejected: string[]
 } {
   return { accepted: [], rejected: [...(rules ?? [])] }
+}
+
+// ── which client may run a worker (T545 D6) ─────────────────────────────────
+
+/** Why a worker cannot run on its client. One list for `create_worker`, `update_worker` and the form. */
+export type WorkerClientRefusalCode =
+  | 'UNKNOWN_PROVIDER'
+  | 'CLIENT_DISABLED'
+  | 'HEADLESS_NOT_SUPPORTED'
+  | 'OBSERVE_NOT_SUPPORTED'
+  | 'ACT_NOT_SUPPORTED'
+  | 'MODEL_REQUIRED'
+  | 'MODEL_NOT_RECOGNIZED'
+  | 'SYSTEM_PROMPT_NOT_SUPPORTED'
+
+/** What the rule needs to know about the worker's client. `null`: Harnu ships no such client. */
+export interface ClientForWorker {
+  /** What the operator calls it ("Copilot CLI"); the provider id when absent. */
+  displayName?: string
+  /** The flag turned it on (always true for the default client). */
+  enabled: boolean
+  manifest: CapabilityManifest
+  validateModel?: (model: string) => ModelCheck
+}
+
+/** What the call that produced the worker changed. A create judges everything. */
+export interface WorkerChange {
+  isCreate: boolean
+  /** The call named a model (an omitted one takes the form default on create). */
+  modelSet: boolean
+  providerSet?: boolean
+  modeSet?: boolean
+  systemPromptSet?: boolean
+}
+
+/**
+ * Whether `w` (the worker as the call would leave it) may run on its client, and why not. Pure and
+ * asked only at create and update (spec §5.9): a stored worker is never refused after the fact, and an
+ * edit that leaves the client, mode, model and system prompt alone is never refused, so a worker
+ * whose client was turned off can still be paused or renamed. Every capability is read through
+ * `capabilityGates()`; the model is the adapter's to judge, never remapped.
+ */
+export function workerClientRefusal(
+  w: Worker,
+  client: ClientForWorker | null,
+  change: WorkerChange
+): { code: WorkerClientRefusalCode; message: string } | null {
+  const touchesClient =
+    change.isCreate ||
+    change.modelSet ||
+    change.providerSet === true ||
+    change.modeSet === true ||
+    change.systemPromptSet === true
+  if (!touchesClient) return null
+  const provider = workerProvider(w)
+  if (!client) {
+    return {
+      code: 'UNKNOWN_PROVIDER',
+      message: `Harnu has no client "${provider}". Leave provider out to run on the default client.`
+    }
+  }
+  const name = client.displayName ?? client.manifest.provider
+  if (!client.enabled) {
+    return {
+      code: 'CLIENT_DISABLED',
+      message: `${name} is off. The operator turns it on in Settings → Clients, and it applies after a restart.`
+    }
+  }
+  const gates = capabilityGates(client.manifest)
+  if (!client.manifest.headless) {
+    return {
+      code: 'HEADLESS_NOT_SUPPORTED',
+      message: `${name} cannot run a Scheduler worker: Harnu has no headless run for it.`
+    }
+  }
+  if (w.mode === 'act') {
+    if (!gates.actWorker.on) {
+      return {
+        code: 'ACT_NOT_SUPPORTED',
+        message: `act workers run on the default client only. Use mode: 'observe' on ${name}.`
+      }
+    }
+  } else if (!gates.observeWorker.on) {
+    return {
+      code: 'OBSERVE_NOT_SUPPORTED',
+      message: `${name} has no exact tool allowlist, so it cannot run a read-only (observe) worker.`
+    }
+  }
+  if (w.systemPrompt && client.manifest.instructionInjection === 'none') {
+    return {
+      code: 'SYSTEM_PROMPT_NOT_SUPPORTED',
+      message: `${name} takes no system prompt. Put the instructions in the prompt instead.`
+    }
+  }
+  // The form default (`haiku`) is the default client's alias: carrying it to another client would be
+  // the silent remap the spec forbids.
+  const arrivesOnOtherClient =
+    provider !== DEFAULT_SESSION_PROVIDER && (change.isCreate || change.providerSet === true)
+  if (arrivesOnOtherClient && !change.modelSet) {
+    return {
+      code: 'MODEL_REQUIRED',
+      message: `A worker on ${name} needs a model of its own: pass model, for example auto.`
+    }
+  }
+  if (change.modelSet || change.isCreate || change.providerSet === true) {
+    const check = client.validateModel?.(w.model) ?? { ok: true as const }
+    if (!check.ok) return { code: 'MODEL_NOT_RECOGNIZED', message: check.reason }
+  }
+  return null
 }
 
 /** T545 D6: the observe built-ins, neutrally named. {@link OBSERVE_TOOLS} is their Claude spelling. */
