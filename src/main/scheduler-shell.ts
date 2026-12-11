@@ -87,6 +87,8 @@ import {
 import type { Scope } from './mcp/scope'
 import type { HeadlessResult, ProcessSpec } from '../shared/agent-adapter'
 import { adapterFor, clientInfos, probeManifest } from './adapter-registry'
+import { isCliNotInstalled } from './cli-not-installed'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /** State pushed to the renderer on every change (`scheduler:changed`). */
 export interface SchedulerState {
@@ -635,14 +637,17 @@ async function startTick(worker: Worker): Promise<void> {
       tick: plan
     })
   } catch (err) {
-    // A missing CLI, or a plan the client cannot spell: an error run, as a missing `claude` always was.
+    // A plan the client cannot spell is an error run, and so is a missing `claude`, as it always
+    // was. Another client's missing CLI is skipped (plan D-8): the operator never installed it,
+    // which is not the worker failing.
+    const notInstalled = provider !== DEFAULT_SESSION_PROVIDER && isCliNotInstalled(err)
     await completeTick(
       worker,
       runForOutcome(
         worker.id,
         startedAt,
         Date.now(),
-        'error',
+        notInstalled ? 'skipped' : 'error',
         err instanceof Error ? err.message : String(err)
       ),
       skillRejected.map(skillRejectionText)

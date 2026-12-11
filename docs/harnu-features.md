@@ -1,4 +1,4 @@
-<!-- harnu-features v181 (2026-12-11) -->
+<!-- harnu-features v182 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -522,8 +522,8 @@ mod or hooks, so every `/skill` mention comes back in the ACK's `warning`. Refus
 anything is written: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
 `OBSERVE_NOT_SUPPORTED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`, `MODEL_NOT_RECOGNIZED`,
 `SYSTEM_PROMPT_NOT_SUPPORTED`. The `create_worker` and `update_worker` ACKs carry `provider`.
-If the operator later turns the client off, the worker's ticks are recorded `skipped` and never
-count as failures.
+If the operator later turns the client off, or its CLI is not installed, the worker's ticks are
+recorded `skipped` and never count as failures.
 
 **List workers — `list_workers({ folder? })`.** Returns id, name, a redacted `folderAlias`,
 `mode`, `provider`, `everyMinutes`, `enabled`, the last run outcome, and `agentControllable`. Omit
