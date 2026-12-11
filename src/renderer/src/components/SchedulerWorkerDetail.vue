@@ -359,7 +359,7 @@ const NOTIFY_OPTIONS = computed<{ value: NotifyOn; label: string }[]>(() => [
         <span
           class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-3"
         >
-          {{ worker.model }} · {{ worker.effort }}
+          {{ clientName ? worker.model : `${worker.model} · ${worker.effort}` }}
         </span>
         <span
           v-if="clientName"

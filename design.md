@@ -14592,7 +14592,8 @@ prompts.` and a `Clear filter` ghost button (`22px`, `0 8px`, `border border-bor
   out of view) → **Run now** (`btn-sm`) → the enable `ToggleSwitch`.
   **Runs with (T545 D6):** a worker on a client other than Claude Code adds, after the model·effort
   badge, a Badge **Default** with the `bot` glyph 10px and "Runs with {client}" ("Runs with Copilot
-  CLI"). Read-only: there is no client picker in the form yet (a later unit), and on such a worker the
+  CLI"), and the model badge drops its `· {effort}` (a Copilot tick runs at its model's own effort).
+  Read-only: there is no client picker in the form yet (a later unit), and on such a worker the
   Settings tab shows the model as plain text instead of the Claude model choices, which its client
   would refuse.
 - **Save refused (T545 D6):** when main refuses a form save because the worker's client cannot run it
