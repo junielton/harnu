@@ -10,7 +10,7 @@ import {
 } from './claude-settings'
 import { clientInfos, configDescriptorFor } from './adapter-registry'
 import { patchClientConfig, readClientConfig } from './client-config-writer'
-import type { ProviderId } from '../shared/agent-adapter'
+import type { CapabilityManifest, ProviderId } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /**
@@ -113,9 +113,20 @@ export interface ClientSettingsRead extends ClaudeSettingsRead {
   readOnly: boolean
 }
 
+/**
+ * Whether another client's config file is read-only: it is, unless the client is enabled and its
+ * probed manifest says it is inside the tested range. A probe that has not answered yet is not a
+ * yes (spec §5.11: config writes stop out of range).
+ */
+export function configReadOnly(
+  info: { enabled: boolean; manifest: CapabilityManifest | null } | undefined
+): boolean {
+  if (!info?.enabled || !info.manifest) return true
+  return !info.manifest.withinTestedRange
+}
+
 function readOnlyFor(provider: ProviderId): boolean {
-  const manifest = clientInfos().find((c) => c.provider === provider)?.manifest
-  return manifest ? !manifest.withinTestedRange : false
+  return configReadOnly(clientInfos().find((c) => c.provider === provider))
 }
 
 /**
