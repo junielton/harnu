@@ -605,6 +605,44 @@ describe('useSessionsStore reload coalescing + in-place reconcile (sidebar-freez
     expect(after.sessions.some((s) => s.sessionId === synthId)).toBe(false)
   })
 
+  it("T545 D3: a synthetic collapses into a real row stamped 'claude', never into another client's", async () => {
+    const store = useSessionsStore()
+    await store.init()
+
+    const synthId = store.createNewSession('/repos/alpha')!
+    const synth = store.folders
+      .find((f) => f.path === '/repos/alpha')!
+      .sessions.find((s) => s.sessionId === synthId)!
+
+    // Main stamps `provider: 'claude'` on every real Claude row (fleet-model stampProvider).
+    disk = [
+      folder([
+        session({ provider: 'claude' }),
+        session({
+          sessionId: 'copilot-row',
+          provider: 'copilot',
+          fullPath: '',
+          created: synth.created,
+          modified: synth.created
+        }),
+        session({
+          sessionId: 'claude-twin',
+          provider: 'claude',
+          fullPath: '/repos/alpha/claude-twin.jsonl',
+          created: synth.created,
+          modified: synth.created
+        })
+      ])
+    ]
+    cb.onIndexUpdated!({ slug: 'x' })
+    await flushDebounce()
+
+    const after = store.folders.find((f) => f.path === '/repos/alpha')!
+    expect(after.sessions.some((s) => s.sessionId === synthId)).toBe(false)
+    expect(after.sessions.some((s) => s.sessionId === 'claude-twin')).toBe(true)
+    expect(after.sessions.find((s) => s.sessionId === 'copilot-row')?.provider).toBe('copilot')
+  })
+
   it('T459 AC-7: a synthetic collapsing into its disk twin keeps its Needs attention position', async () => {
     // A second folder holds a session created just AFTER the synthetic (T0+1s) —
     // in another folder, so it can never be mistaken for the synthetic's twin.
