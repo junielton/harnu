@@ -32,6 +32,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A notice when a card is added to your board.** When an agent creates a card on the open Roadmap board, a notice in the corner names it, shows a small picture of it landing in Backlog, and offers **Open card** and **Open board**. Cards you create yourself show no notice.
 - **The Usage Dashboard now shows tokens, not only cost.** A new **Tokens today** card sits next to Cost today; it counts input, output and cache-write tokens, with today's cache reads on its foot line. The main chart has a **Tokens** metric that stacks each day by token type (input, output, cache write) or, one click away, by model; the model chips filter it like Cost. Cache reads stay out of the bars and the range total until you tick **Include cache reads**, because they are about nine tokens in ten and would hide everything else; hovering a bar still shows the day's cache reads. The activity calendar gains a **Tokens** metric and its day summary includes the day's tokens, and **Top models** shows each model's tokens and cached tokens under its bars, with a thin bar of its token mix. Each theme has four new colors for the token types.
+- **The activity calendar's cost follows the model chips.** With a model chip turned off, the calendar's Cost cells and the day summary now count only the visible models, the same as its tokens, so the two numbers always cover the same models.
 
 ### Changed
 
