@@ -88,12 +88,16 @@ xterm that sees every byte the client prints) against P1, with one busy session'
 full-screen redraws (truecolor SGR, cursor moves).
 
 - Fed in 16 KiB chunks, one per turn of the loop, as a PTY delivers them: no busy run of 50 ms or more. Measured
-  2026-12-11 on an Apple-silicon laptop: longest busy run 12 to 24 ms, about 13 ms of CPU per MB, no backlog pause.
+  2026-12-11 and 2026-12-12 on Apple-silicon laptops: longest busy run between 12 and 37 ms across runs (31.7 ms in
+  the review's run, 37 ms inside the full perf suite on a loaded machine), 13 to 15 ms of CPU per MB, no backlog
+  pause. The margin under 50 ms is real but not wide.
 - Written all at once, faster than it parses: the unparsed backlog passes 4 MB (`BACKLOG_HIGH_BYTES`), the model
   asks pty.ts to pause that PTY's reads, and resumes it once the backlog is under 1 MB; the parse still yields
   (longest busy run about 30 ms). The pause is what bounds the model's memory and its cost per session.
 
-The cost is per message-tool session and grows with its output, not with the fleet. `@xterm/headless` and
+The cost is per message-tool session and grows with its output, not with the fleet; but every busy session parses
+its own output, so the total main-thread CPU grows with the number of busy Copilot sessions at once (ten sessions
+each printing 1 MB in a second cost about 130 to 150 ms of that second). `@xterm/headless` and
 `@xterm/xterm` are pinned to the same exact version (`tests/xterm-versions-pinned.test.ts`), so the model parses
 bytes the way the pane the operator sees does.
 

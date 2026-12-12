@@ -140,6 +140,7 @@ import {
   terminalRegistry,
   type TerminalOrigin
 } from './terminal-registry'
+import { isPointerMotionOrWheel } from './message-notice-guard'
 import { terminalLeases } from './terminal-lease'
 import {
   ScreenModel,
@@ -944,7 +945,11 @@ function dropSessionScreen(ptyId: string): void {
  * IPC handler, or the host's note for one that went on the data port.
  */
 function noteSessionWrite(id: string, data: string): void {
-  if (sessionScreens.has(id) && !isTerminalReply(data))
+  // T545 D7: a key the notice guard must not send or erase. Not counted: the emulator's replies to
+  // the client's queries, and pointer motion and wheel reports (clicks still count). A modified F3
+  // (`ESC[1;5R`) has the shape of a cursor-position reply, so it is not counted either: one key, and
+  // never text that could ride along with Enter.
+  if (sessionScreens.has(id) && !isTerminalReply(data) && !isPointerMotionOrWheel(data))
     sessionOperatorWrites.set(id, operatorWritesTo(id) + 1)
 }
 
