@@ -119,7 +119,7 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
 </script>
 
 <template>
-  <div class="grid gap-2.5" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr))">
+  <div class="grid grid-cols-6 gap-2.5 max-[900px]:grid-cols-2">
     <!-- 5h window -->
     <div class="anim-fade-in flex flex-col gap-1.5 rounded-lg border border-border bg-surface p-3">
       <div class="text-[11px] uppercase tracking-wide text-text-3">
