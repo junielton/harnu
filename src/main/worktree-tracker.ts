@@ -31,12 +31,16 @@
  *   when it reappears; a `null` filename (macOS) on either watch stats the
  *   `worktrees` dir, re-lists only when its `mtimeMs` moved, and releases the
  *   `worktrees` watch only when the dir is gone.
+ * - Member watches (T24): an `rm -rf` of a linked worktree leaves `<repoId>/worktrees/<name>` in
+ *   place, so the two watches above never hear it. The parent directory of each member other than
+ *   the probe path is watched too (at most 32 per repo), filtered to that member's basename (or a
+ *   `null` filename): a hit re-lists, and git then reports the entry `prunable`.
  * - A watch that fails with anything but `ENOENT` (`ENOSPC`/`EMFILE`/`EPERM`),
  *   at arm time or later through the watcher's `'error'` event, makes that repo
  *   re-list on window focus, at most once per 30 s. There is no interval timer
  *   anywhere.
  */
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { WorktreeListEntry } from './worktree-core'
 
 export interface TrackedRepo {
@@ -85,6 +89,7 @@ const MAX_REPOS = 64
 const LIST_CONCURRENCY = 4
 const DEBOUNCE_MS = 500
 const FOCUS_THROTTLE_MS = 30_000
+const MAX_MEMBER_WATCHES = 32
 
 interface Watch {
   close(): void
@@ -95,6 +100,8 @@ interface RepoState {
   closed: boolean
   parentWatch: Watch | null
   worktreesWatch: Watch | null
+  /** Parent dir of a linked member → its watch and the member basenames it stands for. */
+  memberWatches: Map<string, { watch: Watch | null; names: Set<string> }>
   timer: ReturnType<typeof setTimeout> | null
   listing: Promise<void> | null
   rerun: boolean
@@ -328,6 +335,46 @@ export function createWorktreeTracker(
     armWorktreesWatch(s)
   }
 
+  /** Arm the parent-dir watch of every linked member, close the ones no member needs any more. */
+  function syncMemberWatches(s: RepoState): void {
+    if (s.closed) return
+    const wanted = new Map<string, Set<string>>()
+    for (const m of s.repo.memberPaths) {
+      if (m === s.repo.probePath) continue
+      const parent = dirname(m)
+      if (parent === m) continue
+      const names = wanted.get(parent)
+      if (names) names.add(basename(m))
+      else if (wanted.size < MAX_MEMBER_WATCHES) wanted.set(parent, new Set([basename(m)]))
+    }
+    for (const [dir, w] of s.memberWatches) {
+      if (wanted.has(dir)) continue
+      w.watch?.close()
+      s.memberWatches.delete(dir)
+    }
+    for (const [dir, names] of wanted) {
+      const have = s.memberWatches.get(dir)
+      if (have) {
+        have.names = names
+        continue
+      }
+      const entry: { watch: Watch | null; names: Set<string> } = { watch: null, names }
+      entry.watch = tryWatch(
+        s,
+        dir,
+        (_event, filename) => {
+          if (filename === null || entry.names.has(filename)) schedule(s)
+        },
+        (w) => {
+          if (entry.watch !== w) return
+          w.close()
+          entry.watch = null
+        }
+      )
+      s.memberWatches.set(dir, entry)
+    }
+  }
+
   const offFocus = deps.onFocus(() => {
     const now = deps.now()
     for (const s of repos.values()) {
@@ -344,6 +391,8 @@ export function createWorktreeTracker(
     s.parentWatch?.close()
     s.parentWatch = null
     closeWorktreesWatch(s)
+    for (const w of s.memberWatches.values()) w.watch?.close()
+    s.memberWatches.clear()
   }
 
   return {
@@ -370,6 +419,7 @@ export function createWorktreeTracker(
           const probeChanged = s.repo.probePath !== r.probePath
           const membersChanged = s.repo.memberPaths.join('\0') !== r.memberPaths.join('\0')
           s.repo = r
+          if (membersChanged || probeChanged) syncMemberWatches(s)
           // Forgetting what was sent makes the next publish send it, cached or fresh.
           if (options?.replay) s.last = null
           if (probeChanged) void list(s)
@@ -381,6 +431,7 @@ export function createWorktreeTracker(
           closed: false,
           parentWatch: null,
           worktreesWatch: null,
+          memberWatches: new Map(),
           timer: null,
           listing: null,
           rerun: false,
@@ -394,6 +445,7 @@ export function createWorktreeTracker(
         }
         repos.set(r.repoId, fresh)
         armWatches(fresh)
+        syncMemberWatches(fresh)
         void list(fresh)
       }
     },

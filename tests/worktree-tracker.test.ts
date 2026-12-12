@@ -548,4 +548,31 @@ describe('worktree tracker', () => {
     expect(listCalls(deps).length).toBe(n + 1)
     t.close()
   })
+
+  it('T24: an rm -rf of a linked worktree, which leaves the admin dir alone, re-lists through its parent', async () => {
+    vi.useFakeTimers()
+    const wtPath = '/r/.claude/worktrees/a'
+    const listing: Record<string, WorktreeListEntry[]> = { '/r': [wt('/r', 'main'), wt(wtPath)] }
+    const { deps, watchers, closed } = fakeDeps(listing)
+    const emitted: TrackedWorktree[][] = []
+    const t = createWorktreeTracker(deps, (_id, e) => emitted.push(e))
+    t.track([{ repoId: '/r/.git', probePath: '/r', memberPaths: ['/r', wtPath] }])
+    await vi.advanceTimersByTimeAsync(10)
+    expect(emitted.at(-1)!.map((e) => e.path)).toEqual(['/r', wtPath])
+    // The main worktree's own parent is never watched: only linked members are.
+    expect([...watchers.keys()]).not.toContain('/')
+    // `rm -rf`: git now reports the entry prunable, and only the parent dir hears about it.
+    listing['/r'] = [wt('/r', 'main'), { ...wt(wtPath), prunable: true }]
+    const parent = watchers.get('/r/.claude/worktrees')!
+    parent('rename', 'other') // a sibling that is not a member changes nothing
+    await vi.advanceTimersByTimeAsync(600)
+    expect(emitted).toHaveLength(1)
+    parent('rename', 'a')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(emitted.at(-1)!.map((e) => e.path)).toEqual(['/r'])
+    // A member that leaves the set takes its parent watch with it.
+    t.track([{ repoId: '/r/.git', probePath: '/r', memberPaths: ['/r'] }])
+    expect(closed).toContain('/r/.claude/worktrees')
+    t.close()
+  })
 })
