@@ -16,6 +16,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Experimental: the first piece of Antigravity CLI support, off and hidden by default.** With `HARNU_EXPERIMENTAL_CLIENTS=antigravity` (or `"experimentalClients": ["antigravity"]` in Harnu's `settings.json`), Harnu finds the installed `agy`, reads its version and what it supports, and checks again whenever `agy` updates itself. It cannot start Antigravity sessions yet, and Settings → Clients does not offer it yet. With the flag off, nothing changes.
 
+### Changed
+
+- Groundwork for agent programs that name their own session ids: Harnu can now link such a session to its sidebar row from the first thing it reports, and an agent that starts one must give it a first prompt. Nothing is visible yet: the only client that works this way, Antigravity, cannot start sessions yet.
+
 ## 2026-12-11
 
 ### Added
