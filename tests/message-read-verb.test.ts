@@ -83,12 +83,15 @@ const recipientScope = (sessionId: string): Scope => ({
   folder: repo
 })
 
+// A minute before the test runs: the store reads the real clock, and a body is only readable for 24 hours.
+const SENT_AT = Date.now() - 60_000
+
 function putMessage(id: string, recipient: string, body: string): void {
   sharedMessageStore().put({
     envelope: { kind: 'peer', title: 'Rebase done', origin: 'example-web · 3f2a91bc', id },
     recipient,
     body,
-    sentAt: Date.parse('2026-12-11T10:00:00Z')
+    sentAt: SENT_AT
   })
 }
 
@@ -153,7 +156,7 @@ describe('message_read', () => {
       kind: 'peer',
       title: 'Rebase done',
       origin: 'example-web · 3f2a91bc',
-      sentAt: '2026-12-11T10:00:00.000Z',
+      sentAt: new Date(SENT_AT).toISOString(),
       body: 'Please re-run the tests.\nThen push.',
       note: MESSAGE_BODY_NOTE
     })
