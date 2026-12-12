@@ -5175,6 +5175,7 @@
       "timesADayAll": "{n} times a day",
       "between": "Between {from} and {to}",
       "runsOn": "{model}, {effort} effort, up to {n} minute | {model}, {effort} effort, up to {n} minutes",
+      "runsOnClient": "{model} on {client}, up to {n} minute | {model} on {client}, up to {n} minutes",
       "effort": {
         "low": "low",
         "medium": "medium",

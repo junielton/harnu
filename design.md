@@ -14586,6 +14586,13 @@ reads "Skill not found: /name" instead (`automations.list.skillNotFound`, severa
 ", "), in `--color-warning`, with the same text as its tooltip. The run still starts; it is not a
 Needs you row (PRD §10). A name refused for a reason (it declares hooks) was found, and is not listed.
 
+**Client icon (T545 D6).** An automation that runs on a client other than Claude Code (Copilot CLI)
+ends its name line with the client icon (§6 "Client icon"): lucide `bot` 10, stroke 1.6,
+`--color-text-4`, `flex: none`, 6 after the name, with the `title` and `aria-label` "{client} ·
+Experimental" (`clients.icon.title`). The name still ellipsises first; the icon never shrinks. A Claude
+Code automation's row is unchanged. The icon is drawn only on such rows, so the one-instance-per-card
+rule above still holds for the common case.
+
 **Right slot:** time since the last useful run ("3h", "4d", Number role), replaced by a word only
 when it is not normal: **Running** (green dot), **Paused** (red), **Off**. Nothing before the first
 useful run. **Off rows** sit last in their group at 55% opacity, everything except the word.
@@ -14646,11 +14653,17 @@ crumb. States drawn: `default`, `run-open`, `failing`, `off`, `edit`, `delete`.
 | **What it did**                 | Days (Eyebrow: Today, Yesterday, then the date), rows 34 high: time 40 wide · avatar 18 · project 84 wide (wide) · what it did · chevron                                                             |
 | Last line of each day           | `automations.detail.quiet` ("Checked {n} times, found nothing new."): one line, however many quiet runs there were                                                                                   |
 | Open row                        | Block 50 px from the left, radius 7, `--color-surface`, padding 10 / 12: the result, then why it ran, model and time. One open at a time                                                             |
-| **The rule**                    | Pairs of icon 14, caption and sentence, 8 above and below, 1 px line: When · Only if · Do · Allowed to · Tells you · Runs on                                                                         |
+| **The rule**                    | Pairs of icon 14, caption and sentence, 8 above and below, 1 px line: When · Only if · Do · Allowed to · Tells you · Runs on. On another client, Runs on draws `bot` instead of `cpu` (T545 D6)      |
 | **In {n} projects**             | Rows 34: avatar 18 · name · "{n} this week" (or Paused in `--color-red`)                                                                                                                             |
 
 The strip shows the same cause as its Needs-you row and its button is that row's solving action
-(Copy command, Try again, Choose folder); for an automation that is only off, **Turn on**. A run in
+(Copy command, Try again, Choose folder); for an automation that is only off, **Turn on**.
+**Another client (T545 D6).** The dialog has no client choice: an agent puts an automation on another
+client (`create_automation` / `update_automation` with `provider`). When a save would leave an automation
+its client cannot run (Make changes on Copilot CLI, a model or a system prompt it does not take, or the
+client turned off), main refuses it with a code and the dialog's red save line says why in the
+operator's language (`scheduler.refusal.*`, naming the client); nothing is written. Renaming, pausing or
+any edit that leaves the mode, model and system prompt alone always saves. A run in
 progress is the first row of _What it did_: the running dot in place of the time, what it is doing,
 and **Stop** (`xs`). _The rule_'s sentences and each row's "{when}" come from one function,
 `describeAutomation`, so the row, the detail and the dialog's preview never disagree.
@@ -14686,6 +14699,7 @@ rule_ and the dialog's preview call it, so they never disagree. Keys are written
 | Allowed to                       | Make changes without asking you · Read only                                                                          | `rule.act`; read-only automations use the dialog's `form.readOnly`                                                                                 |
 | Tells you                        | Only when it cannot work                                                                                             | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`                                               |
 | Runs on                          | sonnet, high effort, up to 20 minutes · opus, extra high effort, up to 20 minutes · opus, max effort, up to 1 minute | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high` · `rule.effort.xhigh` · `rule.effort.max` |
+| Runs on, another client (D6)     | auto on Copilot CLI, up to 5 minutes                                                                                 | `rule.runsOnClient` (plural on the minutes): no effort, which that client's runs ignore                                                            |
 | Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra                                                           | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                                                             |
 | Since, in a Needs-you source     | 21m ago                                                                                                              | `ago` around the short duration (`sinceShort`), so a locale can put the word first                                                                 |
 | 14-day bars label                | Last 14 days: 11 useful runs, 1 failure · Last 14 days: 1 useful run, 3 failures                                     | `bars.label`, a pipe plural on the useful runs; `bars.labelOneFailure` when there is exactly one failure                                           |
