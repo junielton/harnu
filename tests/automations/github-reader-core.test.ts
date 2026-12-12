@@ -233,6 +233,10 @@ describe('parseNotifications', () => {
     expect(text).not.toContain('\\n')
   })
 
+  it('keeps every repo when given null', () => {
+    expect(parseNotifications(body, null).map((n) => n.id)).toEqual(['901', '902', '903'])
+  })
+
   it('is empty on a body that is not a list', () => {
     expect(parseNotifications('{"message":"x"}', new Set(['org/repo']))).toEqual([])
     expect(parseNotifications('not json', new Set(['org/repo']))).toEqual([])
