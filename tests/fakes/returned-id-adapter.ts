@@ -147,14 +147,18 @@ export function createReturnedIdAdapter(): ReturnedIdAdapter {
       })
       return { spec: spec(req, [`--conversation=${req.nativeId}`]), nativeId: req.nativeId }
     },
-    async release() {},
+    async release() {
+      // Nothing to free: the fake holds no process.
+    },
 
     foldHook(input: HookInput): AdapterEvent[] {
       const state = STATE_OF[input.event]
       if (!state) return []
       return [{ ref: { nativeId: input.sessionId }, at: input.ts, type: 'state.changed', state }]
     },
-    forgetHook() {},
+    forgetHook() {
+      // The fold keeps no per-session state.
+    },
     normalizeHook: normalizeReturnedHook,
     serializeDecision: (_gate, decision) =>
       decision ? JSON.stringify({ decision: decision.permissionDecision }) : '{}'
