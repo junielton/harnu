@@ -300,14 +300,12 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
 // ── The process-wide router ───────────────────────────────────────────────────────────────────────
 
 /**
- * `mintsSessionId` per provider, from the manifest probed in the background at start. Until a probe
- * answers, the provider's declared default (T545 E1): a client either takes Harnu's id or returns its
- * own whatever its version, so Claude and Copilot route every event at once from the first second,
- * as before, and a returned-id client buffers from its first launch, not only after its probe.
+ * `mintsSessionId` per provider: the factory's declared value, never a probe's (T545 E1). A client
+ * either takes Harnu's id or returns its own, whatever its version, so Claude and Copilot route
+ * every event at once, as before, and a returned-id client buffers from its first launch, not only
+ * after its probe lands.
  */
-const MINTS = new Map<ProviderId, boolean>()
-const mintsSessionId = (provider: ProviderId): boolean =>
-  MINTS.get(provider) ?? mintsSessionIdFor(provider)
+const mintsSessionId = (provider: ProviderId): boolean => mintsSessionIdFor(provider)
 
 /**
  * `liveness.firstEventMs` per provider (M, ADR-0028 §5), from the same probe. Until it answers, a
@@ -323,7 +321,6 @@ let router = createAdapterRouter({ now: () => Date.now(), mintsSessionId })
 /** Test-only: a fresh router and fresh adapters (an adapter keeps its hook fold's memory). */
 export function resetAdapterRouterForTests(): void {
   router = createAdapterRouter({ now: () => Date.now(), mintsSessionId })
-  MINTS.clear()
   FIRST_EVENT_MS.clear()
   resetAdaptersForTests()
 }
@@ -376,7 +373,6 @@ export async function startAdapterRouter(
     void adapter
       .probe()
       .then((m) => {
-        MINTS.set(provider, m.mintsSessionId)
         FIRST_EVENT_MS.set(provider, m.liveness.firstEventMs)
       })
       .catch(() => undefined)
