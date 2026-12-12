@@ -8,6 +8,7 @@ import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { SessionSummary } from '../../../shared/agent-adapter'
+import { sameFolder } from '../../../shared/same-folder'
 import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { COPILOT_PROVIDER_ID } from './provider-id'
 
@@ -333,7 +334,7 @@ export async function listCopilotSessions(
   // T545 D8: the sort over the whole store is the listing's one synchronous segment (P9).
   return withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'list'), 'job', () => {
     const all = summaries
-      .filter((s) => req.cwd === undefined || s.cwd === req.cwd)
+      .filter((s) => req.cwd === undefined || sameFolder(s.cwd, req.cwd, process.platform))
       .sort((a, b) => b.modifiedAt - a.modifiedAt || a.nativeId.localeCompare(b.nativeId))
     const after = req.cursor ? all.filter((s) => before(s, req.cursor as string)) : all
     const page = after.slice(0, Math.max(1, req.limit ?? LIST_LIMIT_DEFAULT))
