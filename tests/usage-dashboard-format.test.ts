@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   modelColor,
+  tokenMixTitle,
   stackSegmentPx,
   STACK_SEGMENT_MIN_PX,
   deltaBadge,
@@ -673,5 +674,19 @@ describe('stackSegmentPx', () => {
   it('gives an empty segment or an empty bar no height', () => {
     expect(stackSegmentPx(0, 100, 200, 190)).toBe(0)
     expect(stackSegmentPx(5, 0, 200, 190)).toBe(0)
+  })
+})
+
+describe('tokenMixTitle', () => {
+  it('names every slice with its share, under the heading', () => {
+    const mix = tokenMix(tok(5, 1800, 200, 8000))
+    const label = (type: string): string => type.toUpperCase()
+    expect(tokenMixTitle('Token mix', mix, label)).toBe(
+      ['Token mix', 'INPUT <1%', 'OUTPUT 18%', 'CACHEWRITE 80%', 'CACHEREAD 2%'].join('\n')
+    )
+  })
+
+  it('is just the heading for an empty mix', () => {
+    expect(tokenMixTitle('Token mix', [], (x) => x)).toBe('Token mix')
   })
 })

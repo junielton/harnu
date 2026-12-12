@@ -22,6 +22,7 @@ import {
   fmtTok,
   freshTokens,
   tokenMix,
+  tokenMixTitle,
   projectBasename,
   DEFAULT_TOKEN_CHART_OPTIONS,
   type ChartMetric,
@@ -135,22 +136,27 @@ const topModelRows = computed<RankRow[]>(() => {
     .slice()
     .sort((a, b) => b.costUsd - a.costUsd)
     .slice(0, TOP_RANK_CAP)
-    .map((m) => ({
-      key: m.model,
-      name: m.model,
-      color: modelColor(m.model),
-      value: m.costUsd,
-      valueLabel: formatCostUsd(m.costUsd),
-      secondaryLabel: '',
-      detailLabel: t('usageDashboard.rankList.modelSecondary', {
-        requests: fmtInt(m.requestCount),
-        tokens: fmtTok(freshTokens(m.tokens)),
-        cached: fmtTok(m.tokens?.cacheReadTokens ?? 0)
-      }),
-      mix: m.tokens ? tokenMix(m.tokens) : [],
-      mixTitle: t('usageDashboard.rankList.tokenMix'),
-      dimmed: !visibleModels.value.has(m.model)
-    }))
+    .map((m) => {
+      const mix = m.tokens ? tokenMix(m.tokens) : []
+      return {
+        key: m.model,
+        name: m.model,
+        color: modelColor(m.model),
+        value: m.costUsd,
+        valueLabel: formatCostUsd(m.costUsd),
+        secondaryLabel: '',
+        detailLabel: t('usageDashboard.rankList.modelSecondary', {
+          requests: fmtInt(m.requestCount),
+          tokens: fmtTok(freshTokens(m.tokens)),
+          cached: fmtTok(m.tokens?.cacheReadTokens ?? 0)
+        }),
+        mix,
+        mixTitle: tokenMixTitle(t('usageDashboard.rankList.tokenMix'), mix, (type) =>
+          t(`usageDashboard.chart.tokenType.${type}`)
+        ),
+        dimmed: !visibleModels.value.has(m.model)
+      }
+    })
 })
 const topProjectRows = computed<RankRow[]>(() => {
   if (!snapshot.value) return []

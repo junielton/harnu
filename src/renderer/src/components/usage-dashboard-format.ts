@@ -724,6 +724,21 @@ export function tokenMix(t: TokenBreakdown): TokenMixSlice[] {
     .filter((x) => x.pct > 0)
 }
 
+/**
+ * Hover text for a token-mix bar: the heading, then one line per slice with its share
+ * (`Input <1%`), so the four colors read without a legend. Shares under 1% say `<1%`.
+ */
+export function tokenMixTitle(
+  heading: string,
+  mix: readonly TokenMixSlice[],
+  labelOf: (type: TokenType) => string
+): string {
+  const lines = mix.map(
+    (slice) => `${labelOf(slice.type)} ${slice.pct < 1 ? '<1' : Math.round(slice.pct)}%`
+  )
+  return [heading, ...lines].join('\n')
+}
+
 export interface ModelTableRow {
   model: ModelCostRollup
   avgPerRequest: number

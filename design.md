@@ -2207,7 +2207,8 @@ reset time)` — the account API keeps echoing the old window's high
   tokens being input + output + cache writes; the right column then shows only
   the `$` value — and a thin 3px **token-mix bar** under the proportion bar (input / output /
   cache write / cache read, the `--color-tok-*` tokens, widths by share of the
-  model's total; `title` "Token mix"). Clicking a model row toggles the matching
+  model's total; its `title` is "Token mix" then one line per type with its
+  share, e.g. "Input <1%", since the bar has no legend). Clicking a model row toggles the matching
   filter chip (same state as the filter bar); clicking a session selects it
   in the anatomy chart below (smooth scroll to the card).
 
