@@ -19,7 +19,7 @@ import {
   isProviderSessionId,
   parseSessionId
 } from '../../shared/session-id'
-import { adapterExists, knownProviders } from '../adapter-registry'
+import { adapterExists, adapterFor, knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import { clientNameForSessionId, gatesForSessionId, LIVE_CLIENT_CHECK_DEPS } from '../session-gates'
 import { adapterBindings } from '../adapter-router'
@@ -82,6 +82,7 @@ import {
   ShelvedRestoreError,
   discardTerminalPty,
   ensureTerminalScreenModel,
+  launchedWithMessageTool,
   liveSessionKeys,
   sessionOwnedByHarnu,
   spawnOriginForSession,
@@ -142,9 +143,22 @@ import {
   type ReadOptions
 } from '../terminal-screen'
 import { peerAddressForSession, sendPeerMessage } from '../messaging'
-import { sharedMessageStore } from '../message-delivery'
+import {
+  recipientLabel,
+  recipientSessionKey,
+  sharedMessageDelivery,
+  sharedMessageStore,
+  type SendOutcome
+} from '../message-delivery'
+import {
+  mintMessageId,
+  originAlias,
+  validateTitle,
+  type MessageEnvelope
+} from '../../shared/message-envelope'
 import {
   activityDescription,
+  bodyHashPrefix,
   isMessageableOwner,
   MESSAGE_MAX_CHARS,
   messageAuditSummary
@@ -2886,6 +2900,9 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   if (!sessionId) return steerError('SESSION_NOT_FOUND', ctx.folder)
   if (!message) return errorResult('BAD_ARGS: message is required')
   if (message.length > MESSAGE_MAX_CHARS) return steerError('MESSAGE_TOO_LARGE', ctx.folder)
+  // T545 D7: the notice's title, checked before anything else is looked at (D-9).
+  const title = validateTitle(strField(args, 'title'))
+  if (!title.ok) return errorResult(`BAD_TITLE: ${title.reason}.`)
 
   // 1. Known at all? The scan lists sessions with a transcript on disk; a
   //    live born-synthetic has none, so both in-flight registries are consulted
@@ -2893,14 +2910,24 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   if (!sessionKnown(sessionId, ctx)) return steerError('SESSION_NOT_FOUND', ctx.folder)
 
   // 2b. T545 D2: a client that cannot receive a message is refused before any ownership work or wake.
-  if (!gatesForSessionId(sessionId).messageSession.on) {
-    return steerError(`RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)}`, ctx.folder)
+  //     D7 (D-5): the refusal says why, after the client's name.
+  const cannot = cannotReceiveWhy(sessionId)
+  if (cannot) {
+    return steerError(
+      `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | ${cannot}`,
+      ctx.folder
+    )
   }
+
+  // T545 D7: another client's row (a qualified id, `copilot:<uuid>`) is keyed in the PTY index and the
+  // park registry by its native or launch id; a Claude row by its own id, exactly as before.
+  const otherClient = parseSessionId(sessionId)?.qualified === true
+  const key = otherClient ? recipientSessionKey(sessionId) : sessionId
 
   // 3. The recipient predicate. An index hit is causal proof Harnu spawned the
   //    process and it is still alive; the parked arm covers the gap
   //    `hibernateSession` opens by removing the index entry before flagging.
-  if (!sessionOwnedByHarnu(sessionId)) {
+  if (!sessionOwnedByHarnu(key)) {
     return steerError('RECIPIENT_NOT_HARNU_SPAWNED', ctx.folder)
   }
 
@@ -2908,14 +2935,39 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   //    agent-dispatched session from one the operator opened in Harnu — both go
   //    through the same spawn — so the origin is stamped at the spawn site and
   //    read back here. Fails closed: an unmarked recipient is the operator's.
-  if (!isMessageableOwner(spawnOriginForSession(sessionId))) {
+  if (!isMessageableOwner(spawnOriginForSession(key))) {
     return steerError('RECIPIENT_OPERATOR_OWNED', ctx.folder)
+  }
+
+  if (otherClient) {
+    // 4b. D-4: a recipient that can read a body only through Harnu needs the tool it was launched with.
+    if (!launchedWithMessageTool(key)) {
+      return steerError(
+        `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | no-tool`,
+        ctx.folder
+      )
+    }
+    // 4c. D-8: over the queue's caps nothing is stored and the daily cap is not charged.
+    if (!sharedMessageDelivery().hasRoom(sessionId)) {
+      return errorResult(
+        `MESSAGE_QUEUE_FULL: ${MESSAGE_QUEUE_FULL_TEXT} Nothing was sent or stored, and this call does not count against the daily cap.`
+      )
+    }
   }
 
   if (takePeerMessageSlot(sessionId, Date.now()) === null) {
     return errorResult(
       `PEER_MESSAGE_RATE_LIMIT: this recipient already received ${PEER_MESSAGE_LIMIT_PER_DAY} brokered messages today — the cap resets at UTC midnight. It is a loop-abandon backstop, not a normal ceiling; if the two sessions genuinely need to talk more, ask the operator.`
     )
+  }
+
+  if (otherClient) {
+    return deliverToOtherClient(args, ctx, {
+      sessionId,
+      key,
+      message,
+      title: title.title
+    })
   }
 
   // 5. Wake a parked recipient. `session.wake` is HEADLESS: the renderer
@@ -2942,7 +2994,8 @@ const messageSessionHandler: Handler = async (args, ctx) => {
     if (!address) return steerError('PEER_NO_SOCKET', ctx.folder)
   }
 
-  const sent = await sendPeerMessage(sessionId, message)
+  // T545 D7: through the recipient's adapter, which writes to the same socket with the same bytes.
+  const sent = await deliverToClaudeInbox(sessionId, message, title.title)
   if (!sent.ok) return steerError(sent.code, ctx.folder)
 
   // The audit row `handleToolCall` already wrote for this call carries only the
@@ -2999,6 +3052,139 @@ const messageSessionHandler: Handler = async (args, ctx) => {
     status: 'queued',
     woke,
     bytes: sent.bytes
+  })
+}
+
+// ---- T545 D7: delivery through the recipient's adapter ----------------------------
+
+/** The tail of `MESSAGE_QUEUE_FULL` (plan D-8). */
+const MESSAGE_QUEUE_FULL_TEXT =
+  'that session already has 10 messages waiting for it to be idle, or 100 wait across all sessions. A message waits at most 60 minutes.'
+
+/**
+ * Why a recipient cannot receive a message at all (plan D-5), or `null`. The codes are spelled out by
+ * `deny-hint.ts`: `client-off`, `no-delivery`, `no-read`.
+ */
+function cannotReceiveWhy(sessionId: string): string | null {
+  if (gatesForSessionId(sessionId).messageSession.on) {
+    const provider = parseSessionId(sessionId)?.provider
+    return provider && adapterFor(provider).deliverMessage ? null : 'no-delivery'
+  }
+  const provider = parseSessionId(sessionId)?.provider
+  if (provider && !LIVE_CLIENT_CHECK_DEPS.isEnabled(provider)) return 'client-off'
+  return 'no-read'
+}
+
+/** The envelope of one message (plan D-9): its kind, title, sender alias and a fresh id. */
+function envelopeFor(
+  title: string,
+  fromSessionId: string | undefined,
+  ctx: ToolHandlerCtx
+): MessageEnvelope {
+  const sender = fromSessionId
+    ? ctx.folders.find((f) => f.sessions.some((s) => canonicalIdOf(s) === fromSessionId))
+    : undefined
+  return {
+    kind: 'peer',
+    title,
+    origin: originAlias(
+      sender && fromSessionId ? { folder: sender.path, sessionId: fromSessionId } : null
+    ),
+    id: mintMessageId(() => randomBytes(4).toString('hex'))
+  }
+}
+
+/**
+ * A Claude recipient: the socket write `message_session` has always made, through the adapter. The
+ * envelope is not shown to Claude (its inbox holds the body itself); it only satisfies the contract.
+ */
+async function deliverToClaudeInbox(
+  sessionId: string,
+  message: string,
+  title: string
+): Promise<{ ok: true; pid: number; socket: string; bytes: number } | { ok: false; code: string }> {
+  const provider = parseSessionId(sessionId)?.provider
+  const adapter = provider ? adapterFor(provider) : undefined
+  if (!adapter?.deliverMessage) {
+    const sent = await sendPeerMessage(sessionId, message)
+    return sent.ok ? sent : { ok: false, code: sent.code }
+  }
+  const envelope: MessageEnvelope = {
+    kind: 'peer',
+    title,
+    origin: originAlias(null),
+    id: mintMessageId(() => randomBytes(4).toString('hex'))
+  }
+  const r = await adapter.deliverMessage({ harnuSessionId: sessionId }, envelope, message)
+  if (r.outcome === 'delivered' && r.receipt) return { ok: true, ...r.receipt }
+  return { ok: false, code: r.outcome === 'refused' ? r.reason : 'SOCKET_WRITE_FAILED' }
+}
+
+/**
+ * A recipient on another client (plan D-6 to D-13): the body goes to the store, the recipient's adapter
+ * pastes its own one-line notice when the session is idle, and otherwise it waits in the queue. A
+ * parked recipient is queued, never woken (D-7).
+ */
+async function deliverToOtherClient(
+  args: Record<string, unknown>,
+  ctx: ToolHandlerCtx,
+  m: { sessionId: string; key: string; message: string; title: string }
+): Promise<CallToolResult> {
+  const envelope = envelopeFor(m.title, strField(args, 'fromSessionId'), ctx)
+  const parsed = parseSessionId(m.sessionId)
+  const label = recipientLabel(ctx.folder, m.sessionId)
+  const outcome: SendOutcome = await sharedMessageDelivery().send({
+    recipient: m.sessionId,
+    ref: {
+      harnuSessionId: m.sessionId,
+      ...(parsed ? { nativeId: parsed.nativeId } : {})
+    },
+    envelope,
+    body: m.message,
+    folder: ctx.folder,
+    label,
+    parked: isHibernated(m.key)
+  })
+  if (outcome.status === 'refused') {
+    if (outcome.reason === 'MESSAGE_QUEUE_FULL') {
+      return errorResult(`MESSAGE_QUEUE_FULL: ${MESSAGE_QUEUE_FULL_TEXT} Nothing was sent.`)
+    }
+    return errorResult(
+      `DELIVERY_FAILED: the notice could not be put at that session's prompt (${outcome.reason}). Nothing was sent.`
+    )
+  }
+  appendAudit({
+    ts: Date.now(),
+    tool: 'message_session',
+    folder: ctx.folder,
+    verdict: 'allow',
+    disclosedPayloadSummary:
+      `message_session → ${m.sessionId} (${envelope.id}) ${outcome.status}, ` +
+      `${m.message.length} chars, sha256:${bodyHashPrefix(m.message)}`,
+    result: 'ok'
+  })
+  if (ctx.bridge) {
+    void ctx.bridge
+      .dispatch('notify.push', {
+        folderPath: ctx.folder,
+        title: `Message → ${label}`,
+        description: activityDescription(m.message),
+        kind: 'info',
+        sessionId: m.sessionId
+      })
+      .catch(() => {})
+  }
+  return textResult({
+    ok: true,
+    op: 'message_session',
+    sessionId: m.sessionId,
+    provider: parsed?.provider,
+    messageId: envelope.id,
+    status: outcome.status,
+    woke: false,
+    ...(outcome.status === 'queued'
+      ? { waitingFor: outcome.waitingFor, expiresAt: outcome.expiresAt }
+      : {})
   })
 }
 

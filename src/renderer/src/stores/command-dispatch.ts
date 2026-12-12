@@ -168,6 +168,28 @@ export function buildDispatchActions(): CommandRouterActions {
     // T569 U2 `session.userTurn`: a page event (later a comment) becomes a user turn in the owner session, else
     // the folder's selected one. Same paste + quiescence-submit path as a lesson result (`MarkdownPane`).
     deliverUserTurn: ({ sessionId, folder, text, source }) => {
+      // T545 D7: a message notice goes to exactly its recipient, never to the folder's selected
+      // session; main keeps it queued while this answers `parked`, and main writes the Activity row.
+      if (source === 'message') {
+        const ptyId = sessionId === null ? null : livePtyIdOf(sessionId)
+        if (sessionId === null || !ptyId) return { held: true }
+        return pasteWhenOperatorQuiet(
+          {
+            tracker: operatorInput,
+            now: () => Date.now(),
+            setTimer: (fn, ms) => setTimeout(fn, ms),
+            paste: (id, body) => {
+              if (livePtyIdOf(sessionId) !== id) return false
+              pasteAndSubmit(id, body)
+              return true
+            }
+          },
+          ptyId,
+          text
+        ).then((pasted): UserTurnResult =>
+          pasted ? { delivered: true, sessionId } : { parked: true, sessionId }
+        )
+      }
       const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
       const selected = sessions.selectedId
       const selectedHere =

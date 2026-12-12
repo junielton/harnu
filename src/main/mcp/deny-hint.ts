@@ -97,7 +97,10 @@ export function shapeDenial(
   // T545 D2: a feature the session's client cannot support (ADR-0028 §8). The detail names the client.
   const lacks = /^(CLIENT_LACKS_CAPABILITY|RECIPIENT_CANNOT_RECEIVE)(?:: ([\s\S]*))?$/.exec(result)
   if (lacks) {
-    const client = lacks[2] ? lacks[2] : 'That client'
+    // T545 D7 (plan D-5): `<client> | <why>` names why a recipient cannot receive.
+    const [named, why] = (lacks[2] ?? '').split(' | ')
+    const client = named ? named : 'That client'
+    if (lacks[1] === 'RECIPIENT_CANNOT_RECEIVE' && why) return cannotReceive(client, why, at)
     return lacks[1] === 'CLIENT_LACKS_CAPABILITY'
       ? {
           error: 'CLIENT_LACKS_CAPABILITY',
@@ -635,5 +638,39 @@ export function shapeDenial(
       }
     default:
       return null
+  }
+}
+
+/** T545 D7 (plan D-5): the refusal of a recipient that cannot receive, by reason. */
+function cannotReceive(client: string, why: string, at: string): SteerableDenial {
+  const notify = {
+    do: 'Use notify to tell the operator, who can type into that session.',
+    why: 'Harnu has no way to put a message into that session between its turns.'
+  }
+  const sentence: Record<string, string> = {
+    'client-off': `${client} is turned off in Settings → Clients${at}, so its sessions cannot receive messages.`,
+    'no-delivery': `${client} has no way to deliver a message${at}.`,
+    'no-read': `${client} cannot read a message body through Harnu${at}: the installed CLI lacks what it needs.`,
+    'no-tool': `That ${client} session was started without Harnu's message tool${at}, so it could not read the message. Start a new session for it.`
+  }
+  return {
+    error: 'RECIPIENT_CANNOT_RECEIVE',
+    message: `${sentence[why] ?? `${client} sessions cannot receive messages${at}.`} Nothing was sent and nothing was woken.`,
+    nextActions:
+      why === 'no-tool'
+        ? [
+            {
+              do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
+              why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'
+            }
+          ]
+        : why === 'client-off'
+          ? [
+              {
+                do: 'Ask the operator to turn the client on in Settings → Clients, or use notify.',
+                why: 'An off client has no Harnu features at all.'
+              }
+            ]
+          : [notify]
   }
 }

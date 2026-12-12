@@ -187,6 +187,7 @@ import {
   type SessionRegistryWatcherHandle
 } from './session-registry-watch'
 import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from './memory-digest'
+import { setMessageDeliveryBridge } from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
   registerOrchestratorGuard,
@@ -880,6 +881,8 @@ app.whenReady().then(async () => {
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
+  // T545 D7: a message notice for another client's session is pasted over this bridge.
+  setMessageDeliveryBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.
   registerTerminalIpc(cmdBridge.bridge, isRendererUrl)

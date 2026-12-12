@@ -847,6 +847,10 @@ export interface MessageSessionArgs {
   sessionId: string
   /** The message body (1..{@link MESSAGE_MAX_CHARS} chars). */
   message: string
+  /** T545 D7: the notice's title, checked by the handler (BAD_TITLE). */
+  title?: string
+  /** T545 D7: the sender's own id, self-declared, shown as an alias. */
+  fromSessionId?: string
   /**
    * The RECIPIENT's owning folder — the gate anchor, resolved upstream from
    * `sessionId`. Absent when the id resolved to no known folder, in which case
@@ -858,6 +862,8 @@ export interface MessageSessionArgs {
 const MessageSessionSchema = z.object({
   sessionId: z.string().min(1),
   message: z.string().min(1).max(MESSAGE_MAX_CHARS),
+  title: z.string().max(MESSAGE_MAX_CHARS).optional(),
+  fromSessionId: z.string().max(200).optional(),
   folder: absolutePathSchema.optional()
 })
 
@@ -870,8 +876,10 @@ const MessageSessionSchema = z.object({
 export function parseMessageSession(input: unknown): ParseResult<MessageSessionArgs> {
   const parsed = MessageSessionSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  const { sessionId, message, folder } = parsed.data
+  const { sessionId, message, title, fromSessionId, folder } = parsed.data
   const value: MessageSessionArgs = { sessionId, message }
+  if (title !== undefined) value.title = title
+  if (fromSessionId !== undefined) value.fromSessionId = fromSessionId
   if (folder !== undefined) value.folder = folder
   return { ok: true, value }
 }

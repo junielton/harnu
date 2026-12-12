@@ -38,6 +38,7 @@ import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-ses
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
+import { messagePromptPort } from './message-delivery'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -102,6 +103,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
       startAdapterRouter(knownProviders(), {
         dataDir: app.getPath('userData'),
         log,
+        // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
+        prompt: messagePromptPort,
         runFile: (file, args, opts) => runFile(file, args, opts)
       })
     )

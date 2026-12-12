@@ -219,6 +219,7 @@ describe('message_session to a Claude recipient (pinned at 384b1c0d)', () => {
     `)
   })
 
+  // The one case D7 changes on purpose (plan D-5): not a Claude recipient, and the refusal now says why.
   it('a Copilot id with the client off is RECIPIENT_CANNOT_RECEIVE', async () => {
     const native = '0f8fad5b-d9cb-469f-a165-70867728950e'
     const f = folders(native)
@@ -229,11 +230,11 @@ describe('message_session to a Claude recipient (pinned at 384b1c0d)', () => {
         "isError": true,
         "json": {
           "error": "RECIPIENT_CANNOT_RECEIVE",
-          "message": "Copilot CLI sessions cannot receive messages yet (/w/example-web). Nothing was sent and nothing was woken.",
+          "message": "Copilot CLI is turned off in Settings → Clients (/w/example-web), so its sessions cannot receive messages. Nothing was sent and nothing was woken.",
           "nextActions": [
             {
-              "do": "Use notify to tell the operator, who can type into that session.",
-              "why": "Harnu has no way to put a message into that client between its turns.",
+              "do": "Ask the operator to turn the client on in Settings → Clients, or use notify.",
+              "why": "An off client has no Harnu features at all.",
             },
           ],
         },

@@ -760,6 +760,19 @@ const sessionIndex = new PtySessionIndex()
 const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
 
 /**
+ * T545 D7 (plan D-4): the session keys whose process was launched with Harnu's message tool (a
+ * `recipient` credential), so a client that reads a message body only through Harnu can be told one.
+ * Stamped at spawn beside the spawn origin, carried across a rekey like it, and overwritten on the next
+ * spawn of the key. A Claude session never needs it: its inbox holds the message itself.
+ */
+const sessionMessageTool = new Set<string>()
+
+/** Whether the live or last process of `sessionKey` was launched with Harnu's message tool. */
+export function launchedWithMessageTool(sessionKey: string): boolean {
+  return sessionMessageTool.has(sessionKey)
+}
+
+/**
  * session key -> epoch ms the operator last selected it (T119). The renderer is the only
  * thing that knows about focus, so it pushes over `pty:touchFocus`.
  *
@@ -1041,6 +1054,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       sessionSpawnOrigins.delete(fromKey)
       sessionSpawnOrigins.set(toKey, origin)
     }
+    // T545 D7: the message-tool stamp follows the same key.
+    if (sessionMessageTool.delete(fromKey)) sessionMessageTool.add(toKey)
     // BUG-65: the index moved, but every enumeration path (fleetSnapshot, pty:list,
     // livePtyDescriptors) reads `rec.sessionKey`/`rec.kind` off the PTY record itself,
     // not the index. Without this, those paths go on reporting the stale synthetic key
@@ -1708,6 +1723,8 @@ async function createPtyUnguarded(
   // dirs Harnu itself put on the argv (what the sideload retry may take off again).
   let companionPlan: CompanionSpawnPlan | null = null
   let agentRoute: PtyRec['agent'] | undefined
+  /** T545 D7: the client was launched with Harnu's message tool (set where the launch adds it). */
+  const messageToolLaunched = false
   let injectedDirs: string[] = []
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -2118,6 +2135,8 @@ async function createPtyUnguarded(
     // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
     markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
+    if (messageToolLaunched) sessionMessageTool.add(opts.sessionKey)
+    else sessionMessageTool.delete(opts.sessionKey)
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)
     // and gate agent-prompt injection without knowing keys ahead of time.
