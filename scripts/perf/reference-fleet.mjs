@@ -66,33 +66,39 @@ function prepareTree(repo, ref, label, overlays) {
   }
   const dir = join(tmpdir(), `harnu-perf-${label}-${process.pid}`)
   git(repo, 'worktree', 'add', '--detach', dir, ref)
-  const overlaid = []
-  for (const f of REPORTING_FILES) {
-    if (!readFileSync(join(dir, f), 'utf8').includes('reportLine')) {
-      writeFileSync(join(dir, f), readFileSync(join(repo, f)))
-      overlaid.push(f)
-    }
-  }
-  for (const o of overlays) {
-    writeFileSync(join(dir, o.path), git(repo, 'show', `${o.ref}:${o.path}`) + '\n')
-    overlaid.push(`${o.path}@${git(repo, 'rev-parse', '--short', o.ref)}`)
-  }
-  const lockHere = readFileSync(join(repo, 'package-lock.json'), 'utf8')
-  const lockThere = readFileSync(join(dir, 'package-lock.json'), 'utf8')
-  let deps
-  if (lockHere === lockThere && existsSync(join(repo, 'node_modules'))) {
-    symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir')
-    deps = 'linked from the measuring checkout (identical package-lock.json)'
-  } else {
-    execFileSync('npm', ['ci', '--ignore-scripts'], { cwd: dir, stdio: 'inherit' })
-    deps = 'npm ci --ignore-scripts'
-  }
   const cleanup = () => {
     // A link is removed as a link (rmSync never follows it); an installed tree is removed whole.
     rmSync(join(dir, 'node_modules'), { recursive: true, force: true })
     git(repo, 'worktree', 'remove', '--force', dir)
   }
-  return { dir, overlaid, deps, cleanup }
+  // From here on a failure (a bad --overlay, a failed install) removes the worktree it added.
+  try {
+    const overlaid = []
+    for (const f of REPORTING_FILES) {
+      if (!readFileSync(join(dir, f), 'utf8').includes('reportLine')) {
+        writeFileSync(join(dir, f), readFileSync(join(repo, f)))
+        overlaid.push(f)
+      }
+    }
+    for (const o of overlays) {
+      writeFileSync(join(dir, o.path), git(repo, 'show', `${o.ref}:${o.path}`) + '\n')
+      overlaid.push(`${o.path}@${git(repo, 'rev-parse', '--short', o.ref)}`)
+    }
+    const lockHere = readFileSync(join(repo, 'package-lock.json'), 'utf8')
+    const lockThere = readFileSync(join(dir, 'package-lock.json'), 'utf8')
+    let deps
+    if (lockHere === lockThere && existsSync(join(repo, 'node_modules'))) {
+      symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir')
+      deps = 'linked from the measuring checkout (identical package-lock.json)'
+    } else {
+      execFileSync('npm', ['ci', '--ignore-scripts'], { cwd: dir, stdio: 'inherit' })
+      deps = 'npm ci --ignore-scripts'
+    }
+    return { dir, overlaid, deps, cleanup }
+  } catch (err) {
+    cleanup()
+    throw err
+  }
 }
 
 function readLines(file) {
