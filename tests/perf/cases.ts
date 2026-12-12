@@ -291,8 +291,10 @@ const lineageCase: PerfCase = {
 
 /**
  * T545 D8: the same sidebar pass with the Copilot client on. The listing hands the fleet up to 1,000
- * Copilot rows (`MAX_SESSIONS`), each in the folder Copilot was started in; the fixture spreads them
- * over the worktrees, as the store does.
+ * Copilot rows (`MAX_SESSIONS`), each in the folder Copilot was started in. They go to the ordinary
+ * (not pinned, not git-listed) folders, where the zone pass reads a folder's sessions: a git-listed
+ * worktree is `active` before any session is read. In the counting pass every read of a Copilot
+ * row's `sessionId` or `modified` is counted, on top of the folder paths.
  */
 const copilotGroupingCase: PerfCase = {
   id: 'renderer/zones-with-copilot',
@@ -300,15 +302,29 @@ const copilotGroupingCase: PerfCase = {
   fixture: { copilot: true },
   describes: 'sidebar zones and repo grouping of the whole fleet, with 1,000 Copilot rows in it',
   prepare(ctx) {
-    const { folders } = fleetFolders(ctx.fixture, ctx.counting ? ctx.reads : undefined)
-    const worktrees = folders.filter((fo) => fo.gitListed)
+    const reads = ctx.counting ? ctx.reads : undefined
+    const { folders } = fleetFolders(ctx.fixture, reads)
+    const plain = folders.filter((fo) => !fo.pinned && !fo.gitListed)
     const rows = Math.min(1_000, ctx.fixture.copilotSessionIds.length)
     for (let n = 0; n < rows; n++) {
-      worktrees[n % worktrees.length].sessions.push({
+      const row: FleetSession = {
         sessionId: ctx.fixture.copilotSessionIds[n],
         status: 'idle',
-        modified: new Date(1_760_000_000_000 - n * 60_000).toISOString()
-      })
+        // Older than the active window, so the pass reads every row of a folder before it decides.
+        modified: new Date(1_750_000_000_000 - n * 60_000).toISOString()
+      }
+      if (reads) {
+        for (const key of ['sessionId', 'modified'] as const) {
+          const value = row[key]
+          Object.defineProperty(row, key, {
+            get() {
+              reads.n++
+              return value
+            }
+          })
+        }
+      }
+      plain[n % plain.length].sessions.push(row)
     }
     const zoneCtx = {
       nowMs: 1_760_000_000_000,
