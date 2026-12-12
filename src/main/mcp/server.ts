@@ -1563,7 +1563,11 @@ async function runToolCall(
   // asking the operator about a call that will then fail is a question with no right answer.
   if (plan.shouldConfirm) {
     const refused = await clientRefusalBeforeConfirm(def.op, args)
-    if (refused) return refused
+    if (refused) {
+      // The plan's record said a confirm was needed; this one says how it ended.
+      auditConfirmDeny(def.name, gateFolder ?? '', 'CLIENT_REFUSED')
+      return refused
+    }
   }
 
   // Mutations needing a human: park the fail-closed confirm (T44 S4 — async). T72:

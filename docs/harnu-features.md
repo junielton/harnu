@@ -1,4 +1,4 @@
-<!-- harnu-features v189 (2026-12-11) -->
+<!-- harnu-features v190 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -534,6 +534,8 @@ checked the installed CLI (not installed, or its help pages did not answer), so 
 trust the allowlist; tell the operator what the message says, never retry in a loop (each
 attempt checks again). An edit is judged on the automation as its write finds it, so one that only
 names `provider` and `model` is refused `ACT_NOT_SUPPORTED` if the operator made it `act` meanwhile.
+An edit that keeps meeting another client (other edits keep moving it) is refused `CLIENT_CHANGED`:
+read the automation again with `list_automations`, then retry once.
 The `create_automation`, `update_automation`, `create_worker` and
 `update_worker` ACKs carry `provider`, and so does every `list_automations` and `list_workers` row.
 A `provider` change alone never confirms. The operator's Automations dialog has no client choice and

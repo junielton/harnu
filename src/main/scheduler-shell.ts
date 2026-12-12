@@ -1502,6 +1502,7 @@ async function writeJudged<T>(
   for (let attempt = 0; ; attempt++) {
     const want = provider
     const client = await clientForWorker(want)
+    await beforeJudgedAttempt?.(attempt)
     try {
       return await run((w, change) => {
         if (workerProvider(w) !== want) throw new ClientMovedSignal(workerProvider(w))
@@ -1509,10 +1510,35 @@ async function writeJudged<T>(
         if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
       })
     } catch (err) {
-      if (!(err instanceof ClientMovedSignal) || attempt >= 3) throw err
+      if (!(err instanceof ClientMovedSignal)) throw err
+      // Another edit keeps moving it: say so with a code, never let the signal escape.
+      if (attempt >= 3)
+        throw new WorkerClientRefusedError(
+          'CLIENT_CHANGED',
+          'The automation moved to another client while this change was being saved. Read it again, then retry.'
+        )
       provider = err.provider
     }
   }
+}
+
+/** Test seam: runs in {@link writeJudged} after each attempt's client lookup, before its write. */
+let beforeJudgedAttempt: ((attempt: number) => Promise<void>) | null = null
+
+/** Test only: set (or clear, with null) the {@link writeJudged} attempt seam. */
+export function _setBeforeJudgedAttemptForTest(
+  fn: ((attempt: number) => Promise<void>) | null
+): void {
+  beforeJudgedAttempt = fn
+}
+
+/**
+ * T545 D6: throw what a write would throw before the store can take it (not loaded yet, or a file
+ * from a newer Harnu), so a call refused for that never meets the client rule first.
+ */
+export async function assertAutomationsWritable(): Promise<void> {
+  await ready
+  writableStore()
 }
 
 /**
@@ -1894,8 +1920,10 @@ export async function updateAutomationForAgent(input: {
   let found = false
   // T545 D6: judged on the automation the edit leaves, inside the write, so a concurrent edit (the
   // dialog's save) cannot slip between the check and the write (see writeJudged).
-  await writeJudged(workerProvider(withAgentFields(target, input.set)), (judge) =>
-    writeAutomations((s) =>
+  await writeJudged(workerProvider(withAgentFields(target, input.set)), (judge) => {
+    // Each attempt reads the store afresh: an automation deleted between attempts is not found.
+    found = false
+    return writeAutomations((s) =>
       replaceAutomation(s, input.id, (a) => {
         found = true
         const next = withAgentFields(a, input.set)
@@ -1903,7 +1931,7 @@ export async function updateAutomationForAgent(input: {
         return next
       })
     )
-  )
+  })
   if (!found) throw new WorkerNotFoundError(input.id)
   emitChanged()
   const automation = findAutomation(input.id) as StoredAutomation

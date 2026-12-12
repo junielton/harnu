@@ -313,6 +313,7 @@ import {
 } from '../roadmap-ipc'
 import {
   automationProjectState,
+  assertAutomationsWritable,
   clientRefusalForAutomationUpdate,
   clientRefusalForCreate,
   clientRefusalForWorkerUpdate,
@@ -3425,8 +3426,17 @@ export async function clientRefusalBeforeConfirm(
   op: string,
   args: Record<string, unknown>
 ): Promise<CallToolResult | undefined> {
+  if (!CLIENT_RULE_OPS.has(op)) return undefined
   const asError = (r: ClientRefusal | null): CallToolResult | undefined =>
     r ? errorResult(`${r.code}: ${r.message}`) : undefined
+  // The answers the handler gives before the client rule come first here too: a store that cannot
+  // take the write (not loaded yet, or from a newer Harnu) and a trigger or condition kind that does
+  // not run, so a refused call says the same thing on this path as on the dialog's.
+  try {
+    await assertAutomationsWritable()
+  } catch (err) {
+    return automationRefusal(err)
+  }
   try {
     switch (op) {
       case 'create_worker': {
@@ -3449,6 +3459,8 @@ export async function clientRefusalBeforeConfirm(
       case 'create_automation': {
         const parsed = parseCreateAutomation(args)
         if (!parsed.ok) return undefined
+        const kind = automationKindRefusal(parsed.value)
+        if (kind) return errorResult(kind)
         const f = agentFields(parsed.value as unknown as Record<string, unknown>)
         return asError(
           await clientRefusalForCreate({
@@ -3462,6 +3474,8 @@ export async function clientRefusalBeforeConfirm(
       case 'update_automation': {
         const parsed = parseUpdateAutomation(args)
         if (!parsed.ok) return undefined
+        const kind = automationKindRefusal(parsed.value)
+        if (kind) return errorResult(kind)
         return asError(
           await clientRefusalForAutomationUpdate(
             parsed.value.id,
@@ -3477,6 +3491,14 @@ export async function clientRefusalBeforeConfirm(
     return undefined
   }
 }
+
+/** The verbs {@link clientRefusalBeforeConfirm} judges. */
+const CLIENT_RULE_OPS: ReadonlySet<string> = new Set([
+  'create_worker',
+  'update_worker',
+  'create_automation',
+  'update_automation'
+])
 
 const deleteAutomationHandler: Handler = async (args) => {
   const id = strField(args, 'id')
