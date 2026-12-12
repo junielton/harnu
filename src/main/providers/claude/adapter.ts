@@ -13,11 +13,12 @@
  * never needs the pre-binding buffer. The hook bridge's POSTs reach it as a {@link HookSource}
  * (`providers/claude/hook-events.ts`). `dispose` and `release` do nothing.
  *
- * Not routed yet: the manifest declares `answersApprovals`, `toolCallGate: 'per-call'` and
- * `receivesMessages` because Claude has them, but this adapter has no `answerApproval`,
- * `applyToolPolicy` or `deliverMessage`. Harnu still reaches those through its existing paths (the
- * hook bridge, the launch flags, the peer socket), so a caller must not invoke them through the
- * adapter until they are added here. `tests/claude-adapter.test.ts` pins that they are absent.
+ * Not routed yet: the manifest declares `answersApprovals` and `toolCallGate: 'per-call'` because
+ * Claude has them, but this adapter has no `answerApproval` or `applyToolPolicy`. Harnu still reaches
+ * those through its existing paths (the hook bridge, the launch flags), so a caller must not invoke
+ * them through the adapter until they are added here. `tests/claude-adapter.test.ts` pins that they
+ * are absent. `deliverMessage` (T545 D7) is the cross-session socket write `message_session` has
+ * always made, body inline, moved behind the adapter unchanged.
  *
  * `sessionExists` (C6) answers the orchestrator guard's boot sweep: a session exists while its
  * transcript, `<nativeId>.jsonl`, is anywhere under `~/.claude/projects`. Concurrent calls share
@@ -42,7 +43,8 @@ import type {
   Posture,
   ProcessSpec,
   SessionRef,
-  ClientStatics
+  ClientStatics,
+  DeliveryResult
 } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../../../shared/session-id'
 import { homedir } from 'node:os'
@@ -423,6 +425,25 @@ export function createClaudeAdapter(
       })
       return { command: await command(), args, cwd: req.cwd, env: {}, secretEnv: [] }
     },
-    parseHeadlessOutput: parseClaudeHeadlessOutput
+    parseHeadlessOutput: parseClaudeHeadlessOutput,
+
+    /**
+     * T545 D7: Claude's inbox is a structured channel (its own cross-session socket), so the body
+     * travels inline, framed exactly as before D7; the envelope adds nothing to it. A write that
+     * fails is `refused` with the failure code `message_session` has always answered.
+     */
+    async deliverMessage(ref, _envelope, body): Promise<DeliveryResult> {
+      const key = ref.harnuSessionId ?? ref.nativeId
+      if (!key) return { outcome: 'refused', reason: 'PEER_NO_SOCKET' }
+      // Loaded at call time: the socket shell imports the PTY host, which this module must not load
+      // at import (the hook bridge reaches it through the router).
+      const { sendPeerMessage } = await import('../../messaging')
+      const sent = await sendPeerMessage(key, body)
+      if (!sent.ok) return { outcome: 'refused', reason: sent.code }
+      return {
+        outcome: 'delivered',
+        receipt: { pid: sent.pid, socket: sent.socket, bytes: sent.bytes }
+      }
+    }
   }
 }

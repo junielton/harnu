@@ -1,0 +1,524 @@
+/**
+ * T545 D7: delivering a message to a session of any client (spec §5.15, plan Task 4).
+ *
+ * Harnu's side of delivery, for a recipient whose client has no structured inbox (Copilot CLI):
+ *
+ * - the body store `message_read` serves, to the recipient's credential only;
+ * - the queue of messages waiting for that recipient to be idle at its prompt (plan D-6, D-8). It is
+ *   event-driven: one task-state observer looks at the edges of recipients that have something
+ *   queued, and one timer is armed for the earliest deadline (re-armed, never an interval);
+ * - the {@link PromptPort} the adapters receive in their context: the hub's hook-set state, and a
+ *   paste through the renderer's user-turn path that targets exactly one session.
+ *
+ * The adapter builds the line it pastes from the envelope (`providers/<client>/message-line.ts`);
+ * nothing here formats text for a prompt, and the body never leaves the store except as a
+ * `message_read` result. Claude's socket delivery does not pass through the queue: its inbox holds
+ * the message itself (`messageSessionHandler`).
+ */
+import * as path from 'node:path'
+import type { DeliveryResult, PromptPort, SessionRef, SessionState } from '../shared/agent-adapter'
+import type { MessageEnvelope } from '../shared/message-envelope'
+import { parseSessionId } from '../shared/session-id'
+import { adapterBindings } from './adapter-router'
+import { adapterFor } from './adapter-registry'
+import { addTaskEventObserver, getTaskState, type HookTaskEvent } from './detect/task-state-hub'
+import { isHibernated } from './hibernation'
+import { appendAudit } from './mcp/audit-log'
+import { createMessageQueue, type MessageQueue } from './message-queue-core'
+import { createMessageStore, type MessageStore } from './message-store'
+import { bodyHashPrefix } from './messaging-socket'
+import {
+  livePtyIdForSession,
+  operatorWritesTo,
+  sessionOwnedByHarnu,
+  sessionScreenFor,
+  writeHarnuBytes
+} from './pty'
+import { createNoticeGuard } from './message-notice-guard'
+
+// ---- the body store ------------------------------------------------------------
+
+let store: MessageStore | null = null
+
+/** The process-wide body store. */
+export function sharedMessageStore(): MessageStore {
+  store ??= createMessageStore({ now: () => Date.now() })
+  return store
+}
+
+// ---- the queue -------------------------------------------------------------------
+
+/**
+ * How long until a message the renderer could not paste is tried again while its session stays idle
+ * (review of #563): an unsent draft, or the operator still typing. A session that is not idle needs no
+ * timer: its next idle edge flushes it.
+ */
+export const MESSAGE_RETRY_MS = 15_000
+
+/** Why a queued message is waiting (plan D-13). */
+export type WaitingFor = 'working' | 'needs-input' | 'unknown' | 'parked'
+
+/** A message waiting for its recipient's next idle edge. */
+interface Pending {
+  envelope: MessageEnvelope
+  /** The recipient's canonical row id (`copilot:<uuid>`), the key the hub reports its state under. */
+  recipient: string
+  ref: SessionRef
+  folder: string
+  label: string
+  chars: number
+  hash: string
+  expiresAt: number
+}
+
+export type SendOutcome =
+  | { status: 'delivered' }
+  | { status: 'queued'; waitingFor: WaitingFor; expiresAt: number }
+  | {
+      status: 'refused'
+      reason: string
+      /** The notice may be at the recipient's prompt, so the body stays readable until it expires. */
+      bodyKept?: true
+    }
+
+export interface SendRequest {
+  recipient: string
+  ref: SessionRef
+  envelope: MessageEnvelope
+  body: string
+  /** The recipient's folder, for the audit and Activity rows. */
+  folder: string
+  /** A label the operator recognizes: folder basename and a short id. */
+  label: string
+  /** A parked recipient is queued, never woken (plan D-7). */
+  parked: boolean
+}
+
+/** One finished or dropped delivery, for the audit log and Activity. */
+export interface DeliveryNotice {
+  outcome: 'delivered' | 'expired'
+  recipient: string
+  messageId: string
+  folder: string
+  label: string
+  chars: number
+  hash: string
+  /** Why an expired message never reached the prompt. */
+  why?: 'timeout' | 'session-ended' | 'refused'
+  /** For `refused`: the adapter's reason. */
+  reason?: string
+}
+
+export interface MessageDeliveryDeps {
+  now(): number
+  store: MessageStore
+  /** The recipient's adapter's `deliverMessage`. */
+  deliver(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
+  stateOf(recipient: string): SessionState | undefined
+  /** A queued message reached the prompt, or expired: one audit row, and Activity for an expiry. */
+  report(notice: DeliveryNotice): void
+  setTimer(fn: () => void, ms: number): unknown
+  clearTimer(handle: unknown): void
+}
+
+export interface MessageDelivery {
+  /** Whether one more message for `recipient` fits under the caps (checked before anything is charged). */
+  hasRoom(recipient: string): boolean
+  send(req: SendRequest): Promise<SendOutcome>
+  /** A folded task-state edge from the hub. */
+  onTaskEvent(ev: Pick<HookTaskEvent, 'sessionId' | 'taskState'>): void
+  /** How many messages wait for `recipient`. */
+  queued(recipient: string): number
+  dispose(): void
+}
+
+function waitingForOf(state: SessionState | undefined): WaitingFor {
+  return state === 'working' || state === 'needs-input' ? state : 'unknown'
+}
+
+export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDelivery {
+  const queue: MessageQueue<Pending> = createMessageQueue<Pending>({ now: deps.now })
+  /** Recipients with a delivery attempt in flight: one paste at a time per session. */
+  const busy = new Set<string>()
+  /** One retry timer per recipient whose notice was refused while it stayed idle. */
+  const retries = new Map<string, unknown>()
+  let timer: unknown = null
+  let timerAt: number | undefined
+
+  function expired(entries: Array<{ item: Pending }>, why: 'timeout' | 'session-ended'): void {
+    for (const { item } of entries) {
+      deps.store.drop(item.envelope.id)
+      deps.report({ ...notice(item, 'expired'), why })
+    }
+  }
+
+  function notice(item: Pending, outcome: DeliveryNotice['outcome']): DeliveryNotice {
+    return {
+      outcome,
+      recipient: item.recipient,
+      messageId: item.envelope.id,
+      folder: item.folder,
+      label: item.label,
+      chars: item.chars,
+      hash: item.hash
+    }
+  }
+
+  /** Arm one timer for the earliest deadline, or none. */
+  function arm(): void {
+    const at = queue.earliestDeadline()
+    if (at === timerAt) return
+    if (timer !== null) deps.clearTimer(timer)
+    timer = null
+    timerAt = at
+    if (at === undefined) return
+    timer = deps.setTimer(
+      () => {
+        timer = null
+        timerAt = undefined
+        expired(queue.expire(), 'timeout')
+        arm()
+      },
+      Math.max(0, at - deps.now())
+    )
+  }
+
+  function enqueue(item: Pending, state: SessionState | undefined, parked: boolean): SendOutcome {
+    if (queue.enqueue(item.recipient, item) === 'full') {
+      deps.store.drop(item.envelope.id)
+      return { status: 'refused', reason: 'MESSAGE_QUEUE_FULL' }
+    }
+    arm()
+    return {
+      status: 'queued',
+      waitingFor: parked ? 'parked' : waitingForOf(state),
+      expiresAt: item.expiresAt
+    }
+  }
+
+  /** Try again later while the session is idle but the notice could not be pasted. */
+  function retryLater(recipient: string): void {
+    if (retries.has(recipient) || queue.count(recipient) === 0) return
+    if (deps.stateOf(recipient) !== 'idle') return
+    retries.set(
+      recipient,
+      deps.setTimer(() => {
+        retries.delete(recipient)
+        if (deps.stateOf(recipient) === 'idle') void flushOne(recipient)
+      }, MESSAGE_RETRY_MS)
+    )
+  }
+
+  /** The oldest queued message of `recipient` still in time; the expired ones are reported. */
+  function nextLive(recipient: string): Pending | undefined {
+    for (;;) {
+      const item = queue.shift(recipient)
+      if (!item || item.expiresAt > deps.now()) return item
+      expired([{ item }], 'timeout')
+    }
+  }
+
+  /** Deliver the oldest queued message of `recipient`, once. */
+  async function flushOne(recipient: string): Promise<void> {
+    if (busy.has(recipient)) return
+    const item = nextLive(recipient)
+    if (!item) {
+      arm()
+      return
+    }
+    const body = deps.store.read(item.envelope.id, recipient)
+    if (typeof body === 'string') {
+      // The body was swept (24 h, or the store's cap): nothing left to deliver.
+      deps.report({ ...notice(item, 'expired'), why: 'timeout' })
+      arm()
+      return
+    }
+    busy.add(recipient)
+    try {
+      const r = await deps.deliver(item.ref, item.envelope, body.body)
+      if (r.outcome === 'delivered') deps.report(notice(item, 'delivered'))
+      else if (r.outcome === 'queued') {
+        queue.requeueFront(recipient, item)
+        retryLater(recipient)
+      } else {
+        if (!r.keepBody) deps.store.drop(item.envelope.id)
+        deps.report({ ...notice(item, 'expired'), why: 'refused', reason: r.reason })
+      }
+    } finally {
+      busy.delete(recipient)
+      arm()
+    }
+  }
+
+  return {
+    hasRoom: (recipient) => queue.hasRoom(recipient),
+
+    async send(req): Promise<SendOutcome> {
+      if (!queue.hasRoom(req.recipient)) return { status: 'refused', reason: 'MESSAGE_QUEUE_FULL' }
+      deps.store.put({
+        envelope: req.envelope,
+        recipient: req.recipient,
+        body: req.body,
+        sentAt: deps.now()
+      })
+      const item: Pending = {
+        envelope: req.envelope,
+        recipient: req.recipient,
+        ref: req.ref,
+        folder: req.folder,
+        label: req.label,
+        chars: req.body.length,
+        hash: bodyHashPrefix(req.body),
+        expiresAt: queue.deadline()
+      }
+      const state = deps.stateOf(req.recipient)
+      // Behind what already waits, so the order is the order of the calls; a parked session is
+      // never woken for a message (D-7).
+      if (req.parked || queue.count(req.recipient) > 0 || busy.has(req.recipient)) {
+        return enqueue(item, state, req.parked)
+      }
+      busy.add(req.recipient)
+      let r: DeliveryResult
+      try {
+        r = await deps.deliver(req.ref, req.envelope, req.body)
+      } finally {
+        busy.delete(req.recipient)
+      }
+      if (r.outcome === 'delivered') return { status: 'delivered' }
+      if (r.outcome === 'queued') {
+        // Ahead of anything that queued during the attempt: the order is the order of the calls.
+        let out: SendOutcome
+        if (queue.count(req.recipient) === 0)
+          out = enqueue(item, deps.stateOf(req.recipient), false)
+        else {
+          queue.requeueFront(req.recipient, item)
+          arm()
+          out = {
+            status: 'queued',
+            waitingFor: waitingForOf(deps.stateOf(req.recipient)),
+            expiresAt: item.expiresAt
+          }
+        }
+        retryLater(req.recipient)
+        return out
+      }
+      if (r.keepBody) return { status: 'refused', reason: r.reason, bodyKept: true }
+      deps.store.drop(req.envelope.id)
+      return { status: 'refused', reason: r.reason }
+    },
+
+    onTaskEvent(ev) {
+      if (queue.count(ev.sessionId) === 0) return
+      if (ev.taskState === 'completed' || ev.taskState === 'stopped') {
+        const retry = retries.get(ev.sessionId)
+        if (retry !== undefined) deps.clearTimer(retry)
+        retries.delete(ev.sessionId)
+        expired(
+          queue.clear(ev.sessionId).map((item) => ({ item })),
+          'session-ended'
+        )
+        arm()
+        return
+      }
+      if (ev.taskState === 'idle') void flushOne(ev.sessionId)
+    },
+
+    queued: (recipient) => queue.count(recipient),
+
+    dispose() {
+      for (const t of retries.values()) deps.clearTimer(t)
+      retries.clear()
+      if (timer !== null) deps.clearTimer(timer)
+      timer = null
+      timerAt = undefined
+    }
+  }
+}
+
+// ---- the process-wide wiring -----------------------------------------------------
+
+interface Bridge {
+  dispatch(command: string, payload: unknown): Promise<unknown>
+}
+
+let bridge: Bridge | null = null
+
+/** Wired once from `src/main/index.ts`, after the command bridge exists. */
+export function setMessageDeliveryBridge(b: Bridge | null): void {
+  bridge = b
+}
+
+/**
+ * The key Harnu's PTY index and park registry know a row by. A Claude row is keyed by its own id; a
+ * row of another client is keyed by its native id when Harnu resumed it, or by the synthetic id
+ * Harnu launched it under, bound to the native id when the client announced it (the same lookup
+ * `get_fleet`'s `owner` uses). Falls back to the row id.
+ */
+export function recipientSessionKey(rowId: string): string {
+  const parsed = parseSessionId(rowId)
+  if (!parsed?.qualified) return rowId
+  const candidates = [
+    parsed.nativeId,
+    ...adapterBindings()
+      .filter((b) => b.provider === parsed.provider && b.nativeId === parsed.nativeId)
+      .map((b) => b.harnuSessionId)
+  ]
+  return (
+    candidates.find((key) => sessionOwnedByHarnu(key)) ??
+    candidates.find((key) => isHibernated(key)) ??
+    rowId
+  )
+}
+
+/**
+ * How a notice reaches a terminal (review and re-review of #563): the renderer waits for the operator to
+ * stop typing, then main pastes and submits it only while the client's own screen, read by its adapter,
+ * shows an empty composer at an idle prompt. See `message-notice-guard.ts`.
+ */
+export const noticeGuard = createNoticeGuard({
+  stateOf: (address) => getTaskState(address),
+  ptyIdFor: livePtyIdForSession,
+  screenOf: sessionScreenFor,
+  composerOf: (address, screen) => {
+    const provider = parseSessionId(address)?.provider
+    const read = provider ? adapterFor(provider)?.readComposer : undefined
+    return read ? read(screen) : { kind: 'unknown' }
+  },
+  operatorWrites: operatorWritesTo,
+  write: writeHarnuBytes,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now()
+})
+
+/** The paste half of the prompt port: the renderer's user-turn path, exact session only. */
+async function pasteAt(
+  ref: SessionRef,
+  line: string
+): Promise<'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused'> {
+  if (!bridge) return 'no-pty'
+  if (ref.harnuSessionId === undefined) return 'refused'
+  const sessionId = recipientSessionKey(ref.harnuSessionId)
+  noticeGuard.arm(sessionId, ref.harnuSessionId)
+  const ack = await bridge
+    .dispatch('session.userTurn', { sessionId, folder: '', text: line, source: 'message' })
+    .catch(() => null)
+    .finally(() => noticeGuard.disarm(sessionId))
+  // No answer (the bridge timed out, the renderer went away): if the notice was already typed it may
+  // still be at the prompt, so that is `stranded`, never a clean refusal.
+  if (typeof ack !== 'object' || ack === null)
+    return noticeGuard.typed(sessionId) ? 'stranded' : 'refused'
+  const a = ack as Record<string, unknown>
+  if (a.delivered === true) return 'pasted'
+  if (a.busy === true) return 'busy'
+  if (a.stranded === true) return 'stranded'
+  if (a.parked === true || a.held === true) return 'no-pty'
+  return 'refused'
+}
+
+/** `message:deliverNotice`: the renderer hands a notice to {@link noticeGuard} once the operator is quiet. */
+export function registerMessageNoticeIpc(
+  handle: (channel: string, fn: (...args: unknown[]) => unknown) => void
+): void {
+  handle('message:deliverNotice', async (_e, raw) => {
+    const a = (raw ?? {}) as { sessionKey?: unknown; ptyId?: unknown; line?: unknown }
+    if (
+      typeof a.sessionKey !== 'string' ||
+      typeof a.ptyId !== 'string' ||
+      typeof a.line !== 'string'
+    )
+      return 'gone'
+    return noticeGuard.deliver(a.sessionKey, a.ptyId, a.line)
+  })
+}
+
+/** The {@link PromptPort} every adapter's context carries. */
+export const messagePromptPort: PromptPort = {
+  stateOf: (ref) =>
+    ref.harnuSessionId === undefined ? undefined : getTaskState(ref.harnuSessionId),
+  paste: pasteAt
+}
+
+/** Why a message waited out its hour, from the last time Harnu tried to type its notice. */
+function expiredWhy(recipient: string): string {
+  switch (noticeGuard.lastHold(recipient)) {
+    case 'unreadable':
+      return "Harnu could not find an empty prompt on the session's screen: a picker or dialog stayed open, the pane was too narrow to show the whole prompt, or this Copilot version draws it in a way Harnu does not read."
+    case 'not-empty':
+      return 'The prompt kept holding text that was not sent.'
+    default:
+      return 'It waited 60 minutes without the session being idle at its prompt.'
+  }
+}
+
+function reportNotice(n: DeliveryNotice): void {
+  appendAudit({
+    ts: Date.now(),
+    tool: 'message_session',
+    folder: n.folder,
+    verdict: 'allow',
+    disclosedPayloadSummary:
+      `message_session → ${n.recipient} (${n.messageId}) ${n.outcome}` +
+      `${n.why ? ` (${n.why})` : ''}, ${n.chars} chars, sha256:${n.hash}`,
+    result: n.outcome === 'delivered' ? 'ok' : 'expired'
+  })
+  if (n.outcome !== 'expired' || !bridge) return
+  void bridge
+    .dispatch('notify.push', {
+      folderPath: n.folder,
+      title:
+        n.why === 'refused'
+          ? `Message to ${n.label} could not be delivered`
+          : `Message to ${n.label} expired before the session was idle`,
+      description:
+        n.why === 'refused'
+          ? `Harnu could not deliver it: ${n.reason ?? 'the delivery was refused'}.`
+          : n.why === 'session-ended'
+            ? 'The session ended before the message reached its prompt.'
+            : expiredWhy(n.recipient),
+      kind: 'warning',
+      sessionId: n.recipient
+    })
+    .catch(() => {})
+}
+
+let delivery: MessageDelivery | null = null
+let unsubscribe: (() => void) | null = null
+
+/** The process-wide delivery, subscribed to the task-state hub on first use. */
+export function sharedMessageDelivery(): MessageDelivery {
+  if (delivery) return delivery
+  const d = createMessageDelivery({
+    now: () => Date.now(),
+    store: sharedMessageStore(),
+    deliver: async (ref, envelope, body) => {
+      const provider =
+        ref.harnuSessionId === undefined ? undefined : parseSessionId(ref.harnuSessionId)?.provider
+      const adapter = provider ? adapterFor(provider) : undefined
+      if (!adapter?.deliverMessage) return { outcome: 'refused', reason: 'no delivery path' }
+      return adapter.deliverMessage(ref, envelope, body)
+    },
+    stateOf: (recipient) => getTaskState(recipient),
+    report: reportNotice,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
+  })
+  unsubscribe = addTaskEventObserver((ev) => d.onTaskEvent(ev))
+  delivery = d
+  return d
+}
+
+/** A label the operator recognizes in Activity: the folder's basename and a short id. */
+export function recipientLabel(folder: string, rowId: string): string {
+  const id = parseSessionId(rowId)?.nativeId ?? rowId
+  return `${path.basename(folder) || 'session'} · ${id.slice(0, 8)}`
+}
+
+/** Tests only. */
+export function resetMessageDeliveryForTests(): void {
+  delivery?.dispose()
+  unsubscribe?.()
+  delivery = null
+  unsubscribe = null
+  store = null
+  bridge = null
+}
