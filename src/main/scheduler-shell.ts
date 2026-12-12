@@ -29,6 +29,7 @@ import { promises as fs, existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { noteTickSession } from './automations/tick-sessions'
 import type { CommandBridge } from './command-bridge'
 import { resolveClaudePath } from './claude-cli'
 import { stageSkillsForTick } from './bundled-skills'
@@ -840,7 +841,14 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
   // run. Sensor-only (trust `tick`).
   const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
 
+  // Automations P5 S-2 (R-7): the run's session id is chosen here and noted before the spawn, so
+  // its own Stop can never trigger an automation, with or without the companion. The companion
+  // still feeds the set when a `/clear` re-keys the binding.
+  const sessionId = randomUUID()
+  noteTickSession(sessionId)
+
   const ctx: TickContext = {
+    sessionId,
     ...(companionPlan ? { companionPluginDir: companionPlan.pluginDir } : {}),
     ...(staged ? { pluginDir: staged.dir } : {}),
     ...(mcpConfigPath ? { mcpConfigPath } : {}),
