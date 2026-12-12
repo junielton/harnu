@@ -57,6 +57,8 @@ describe('copilotMessageLine', () => {
     )
   })
   it('holds no line break, carriage return or escape', () => {
+    // The escape byte is the point of this check.
+    // eslint-disable-next-line no-control-regex
     expect(copilotMessageLine(ENVELOPE)).not.toMatch(/[\n\r\x1b]/)
   })
   it('throws for an envelope Harnu could not have built', () => {
