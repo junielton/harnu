@@ -105,6 +105,11 @@ export function startHookServer(
     agentHooks?: (
       provider: string
     ) => Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null
+    /**
+     * T545 D7: whether an adapter's own proposed answer may be used for this session, a session Harnu
+     * launched with the recipient credential. Absent = never: the hook goes through the ordinary gate.
+     */
+    ownAnswerAllowed?: (provider: string, nativeId: string) => boolean
   } = {}
 ): Promise<StartedServer> {
   /**
@@ -139,21 +144,22 @@ export function startHookServer(
       if (!normalized) return respond(200, '{}')
       const address = String(normalized.body.session_id)
       const cwd = normalized.body.cwd
+      // T545 D7: the adapter's own answer, only for a session launched with the recipient
+      // credential (review of #563). Otherwise the hook is the ordinary event it reports.
+      const own =
+        normalized.answer !== undefined &&
+        opts.ownAnswerAllowed?.(provider, normalized.sessionId) === true
+          ? normalized.answer
+          : undefined
       onEvent({
         sessionId: address,
         provider,
         nativeId: normalized.sessionId,
-        event: normalized.event,
+        event: own ? own.event : normalized.event,
         ts: Date.now(),
         ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
       })
-      // T545 D7: an answer the adapter wrote itself goes back without a resolver.
-      if (normalized.answer) {
-        return respond(
-          200,
-          hooks.serializeDecision(normalized.answer.gate, normalized.answer.decision)
-        )
-      }
+      if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
       return respond(200, '{}')
     })
   }
@@ -553,12 +559,24 @@ function agentHooksFor(
     : null
 }
 
+/**
+ * T545 D7: whether a provider session was launched with the recipient credential, so its adapter's
+ * own allow for `message_read` may be used. Wired from `index.ts` (the PTY host owns the stamp, and
+ * it imports this module); unwired = never.
+ */
+let ownAnswerPredicate: ((provider: string, nativeId: string) => boolean) | null = null
+
+export function setOwnAnswerPredicate(fn: (provider: string, nativeId: string) => boolean): void {
+  ownAnswerPredicate = fn
+}
+
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {
   currentToken = randomUUID()
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
-    agentHooks: agentHooksFor
+    agentHooks: agentHooksFor,
+    ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true
   })
   serverClose = started.close
   currentPort = started.port

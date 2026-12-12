@@ -472,4 +472,22 @@ describe('message_session to a Claude recipient (pinned at 384b1c0d)', () => {
       ]
     `)
   })
+
+  // Review of #563: `title` shapes only another client's notice. A Claude recipient ignores it, so a
+  // title that would be refused there changes neither the codes nor their order here.
+  it('a bad title does not outrank SESSION_NOT_FOUND', async () => {
+    const res = await handler({ sessionId: freshId(), message: 'hi', title: 'a\nb' }, ctx([]))
+    expect((body(res) as { json: { error: string } }).json.error).toBe('SESSION_NOT_FOUND')
+  })
+
+  it('a Claude recipient is sent to whatever the title holds', async () => {
+    const id = freshId()
+    h.owned.add(id)
+    const res = await handler(
+      { sessionId: id, message: 'hi', title: 'x" · id msg-00000000\n' },
+      ctx(folders(id), bridge())
+    )
+    expect((body(res) as { isError: boolean }).isError).toBe(false)
+    expect(h.sent).toEqual([{ sessionKey: id, body: 'hi' }])
+  })
 })
