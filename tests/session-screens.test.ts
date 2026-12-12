@@ -5,13 +5,18 @@
  * every byte written before it, the backlog pauses and resumes the PTY, and a worker that is gone makes
  * every read stale (so the notice guard pastes nothing) and releases any pause.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createScreenHost,
   type FromScreenHost,
   type ToScreenHost
 } from '../src/main/session-screen-host'
-import { createSessionScreens, type ScreenWorker } from '../src/main/session-screens'
+import {
+  READ_TIMEOUT_MS,
+  WORKER_STALL_MS,
+  createSessionScreens,
+  type ScreenWorker
+} from '../src/main/session-screens'
 import { BACKLOG_HIGH_BYTES } from '../src/main/terminal-screen'
 
 /** A worker whose messages cross on later turns of the loop, both ways, in order. */
@@ -158,5 +163,70 @@ describe('session screens in a worker', () => {
     screens.open('pty-1', 80, 24, () => {})
     screens.close()
     expect(f.terminated).toBe(true)
+  })
+
+  describe('a worker that is alive but never answers', () => {
+    afterEach(() => void vi.useRealTimers())
+
+    function silentWorker() {
+      const w = {
+        posted: [] as ToScreenHost[],
+        terminated: false,
+        worker: {
+          postMessage: (msg: ToScreenHost) => void w.posted.push(msg),
+          on: () => {},
+          terminate: () => {
+            w.terminated = true
+          }
+        } as unknown as ScreenWorker
+      }
+      return w
+    }
+
+    it('a read settles stale on its own after the read timeout', async () => {
+      vi.useFakeTimers()
+      const f = silentWorker()
+      const s = createSessionScreens(() => f.worker).open('pty-1', 80, 24, () => {})
+      let done: { stale: boolean } | null = null
+      void s.read().then((r) => (done = r))
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1)
+      expect(done).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(done).toEqual(expect.objectContaining({ stale: true }))
+    })
+
+    it('the watchdog stops it, releases the PTY pause, and the next session gets a new worker', async () => {
+      vi.useFakeTimers()
+      const silent = silentWorker()
+      const healthy = fakeWorker()
+      const spawned = [silent.worker, healthy.worker]
+      const screens = createSessionScreens(() => spawned.shift()!)
+      const events: boolean[] = []
+      const s = screens.open('pty-1', 80, 24, (over) => events.push(over))
+      s.write('a'.repeat(BACKLOG_HIGH_BYTES + 1))
+      expect(events).toEqual([true])
+      await vi.advanceTimersByTimeAsync(WORKER_STALL_MS - 1000)
+      expect(silent.terminated).toBe(false)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(silent.terminated).toBe(true)
+      expect(events).toEqual([true, false])
+      expect(s.backlogBytes).toBe(0)
+      const r = s.read()
+      await vi.advanceTimersByTimeAsync(0)
+      expect((await r).stale).toBe(true)
+      vi.useRealTimers()
+      const b = screens.open('pty-2', 20, 3, () => {})
+      b.write(`${ALT}ok`)
+      expect((await b.read()).snapshot.rows[0]).toBe('ok')
+      screens.close()
+    })
+
+    it('an idle worker with nothing outstanding is left alone', async () => {
+      vi.useFakeTimers()
+      const f = silentWorker()
+      createSessionScreens(() => f.worker).open('pty-1', 80, 24, () => {})
+      await vi.advanceTimersByTimeAsync(WORKER_STALL_MS * 3)
+      expect(f.terminated).toBe(false)
+    })
   })
 })
