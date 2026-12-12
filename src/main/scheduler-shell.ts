@@ -565,7 +565,7 @@ async function noticeClientSkip(worker: Worker, client: string, cause: string): 
   await notifySelf(
     worker,
     {
-      text: `Ticks are being skipped: ${client} can't run this worker right now. The Runs tab says why.`,
+      text: `Runs are being skipped: ${client} can't run this automation right now. Its run history says why.`,
       key: 'scheduler.notice.clientSkipped',
       params: { client }
     },
@@ -1858,6 +1858,25 @@ export async function updateAutomationForAgent(input: {
       ? await skillReport(prompt, automation.folders[0] ?? '', automation.mode, automation.provider)
       : { missingSkills: [], rejectedSkills: [] }
   return { automation, tickInFlight, ...skills }
+}
+
+/**
+ * T545 D6: the Automations dialog's save, judged by the same client rule as update_automation before
+ * anything is written. The dialog has no client choice (plan D-10), so `next` keeps `prev`'s client;
+ * a new automation is judged whole.
+ */
+export async function assertAutomationClient(
+  prev: StoredAutomation | undefined,
+  next: StoredAutomation
+): Promise<void> {
+  const change: WorkerChange = prev
+    ? automationChange(
+        prev,
+        { model: next.model, mode: next.mode, systemPrompt: next.systemPrompt ?? '' },
+        true
+      )
+    : { isCreate: true, modelSet: true }
+  await assertClientTakes(clientView(next), change)
 }
 
 /**
