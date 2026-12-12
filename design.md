@@ -2183,14 +2183,14 @@ reset time)` — the account API keeps echoing the old window's high
       reset drop and rejects those stragglers (`usage-history-core.ts`).
   - **Activity calendar** (`UsageDashboardCalendar`, NEW): current-month
     grid, week starting Monday, 5–6 rows × 7 columns. Selectable metric
-    (`SegmentedControl`: Peak % / Cost / Tokens / Sessions — Tokens is input
-    - output + cache writes) tints each cell on a
-      3-point green→amber→red ramp (`color-mix`, no raw color) by relative
-      position within the visible month's min/max. Clicking a populated cell
-      **highlights the matching bar** in the stacked chart above (same day)
-      and shows a one-line summary below the grid (peak, cost, tokens, sessions,
-      dominant model) — clicking again deselects.
-      Days with no data stay empty/neutral (never a colored "0").
+    (`SegmentedControl`: Peak % / Cost / Tokens / Sessions — Tokens is
+    input + output + cache writes) tints each cell on a
+    3-point green→amber→red ramp (`color-mix`, no raw color) by relative
+    position within the visible month's min/max. Clicking a populated cell
+    **highlights the matching bar** in the stacked chart above (same day)
+    and shows a one-line summary below the grid (peak, cost, tokens, sessions,
+    dominant model) — clicking again deselects.
+    Days with no data stay empty/neutral (never a colored "0").
   - **"When you use it" heatmap — direct reuse of `UsageHeatmap`.** Same
     component as the Settings tab (weekday × hour grid, 7×12), fed by the
     snapshot's `heatmap` block. Note below: "Busiest slot: {day}
