@@ -151,7 +151,11 @@ export async function treeRssKb(pid) {
   let grew = true
   while (grew) {
     grew = false
-    for (const r of rows) if (keep.has(r.ppid) && !keep.has(r.pid)) (keep.add(r.pid), (grew = true))
+    for (const r of rows)
+      if (keep.has(r.ppid) && !keep.has(r.pid)) {
+        keep.add(r.pid)
+        grew = true
+      }
   }
   const mine = rows.filter((r) => keep.has(r.pid))
   return { total: mine.reduce((a, r) => a + r.rss, 0), procs: mine }
@@ -214,7 +218,9 @@ export async function tuiWait(name, re, { timeoutMs = 20000, what } = {}) {
 export async function tuiKill(name) {
   try {
     await tmux('kill-session', '-t', name)
-  } catch {}
+  } catch {
+    // best effort
+  }
 }
 
 export async function tuiPanePid(name) {
@@ -226,7 +232,9 @@ export async function cleanup() {
   for (const c of started) await stopChild(c)
   try {
     await pexec('tmux', ['-L', TMUX_SOCK, 'kill-server'])
-  } catch {}
+  } catch {
+    // best effort
+  }
 }
 
 export async function readJsonl(p) {

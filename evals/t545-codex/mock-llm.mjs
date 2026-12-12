@@ -59,7 +59,9 @@ const server = http.createServer((req, res) => {
     let j = {}
     try {
       j = JSON.parse(body || '{}')
-    } catch {}
+    } catch {
+      // best effort
+    }
     const input = j.input || []
     const last = input[input.length - 1] || {}
     const user = lastUserText(input)
