@@ -287,6 +287,35 @@ jobs:
             -d "${{ github.workflow }}/${{ github.job }} failed on main @ ${{ github.sha }} — https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             "https://ntfy.sh/$NTFY_TOPIC" || true
 
+  # T545 D8 (plan D-11): the agent-client tests on Windows. Every other job runs on Linux, and Copilot
+  # CLI's Windows paths (finding the CLI behind an npm shim, the PowerShell hook, folder matching)
+  # cannot be checked there. This runs the provider tests on windows-latest, the PowerShell hook for
+  # real against a local server. It is not the full suite, a Windows build or a Windows e2e: those
+  # are still missing (docs/dev/windows-check-T545-copilot.md).
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      # Pure node: no Electron binary and no native rebuild (node-pty needs build tools here).
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Agent-client tests on Windows
+        run: >-
+          npx vitest run
+          tests/copilot-
+          tests/claude-cli
+          tests/hook-bridge-provider-route.test.ts
+          tests/session-folder-match.test.ts
+
   # Performance contract (T697, P1/P4/P8 of docs/dev/performance-contract.md): every periodic main-process job and fleet-wide
   # renderer computed runs against a generated reference fleet (1,000 slugs, 10,000 transcripts,
   # 2,000 known sessions, 60 worktrees, 50 open missions, 15 live sessions) at two sizes, and the

@@ -50,7 +50,7 @@ describe('the plugin declares the PowerShell hook', () => {
       const [entry] = hooks[event]
       expect(entry.bash).toContain(`harnu-hook.sh' ${event}`)
       expect(entry.powershell).toBe(
-        `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '/data/plugin/harnu-hook.ps1' ${event}`
+        `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '${join('/data/plugin', 'harnu-hook.ps1')}' ${event}`
       )
     }
     expect(files['harnu-hook.ps1'].content).toBe(COPILOT_HOOK_PS1)
@@ -59,9 +59,8 @@ describe('the plugin declares the PowerShell hook', () => {
   it('quotes a path with a space, a quote and a dollar sign as one literal', () => {
     const files = copilotPluginFiles("/Users/José O'Neil/$data/plugin")
     const entry = JSON.parse(files['hooks/hooks.json'].content).hooks.preToolUse[0]
-    expect(entry.powershell).toContain(
-      "-File '/Users/José O''Neil/$data/plugin/harnu-hook.ps1' preToolUse"
-    )
+    const path = join("/Users/José O'Neil/$data/plugin", 'harnu-hook.ps1').replace(/'/g, "''")
+    expect(entry.powershell).toContain(`-File '${path}' preToolUse`)
   })
 
   it('never writes the token to an output stream', () => {

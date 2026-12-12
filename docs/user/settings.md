@@ -149,6 +149,11 @@ installed (no auto-update), and never reuses an id Copilot already has. If the r
 sets `disableAllHooks: true`, Harnu logs a warning: Copilot then runs none of Harnu's hooks in that
 folder, so its tool calls there do not reach the Inbox.
 
+**On Windows** the Copilot client is not checked yet. Harnu finds Copilot CLI there, including an
+npm install, and runs its approval hook through Windows PowerShell, but nobody has run a Copilot
+session on a Windows machine with it so far. If you try it, the
+[Windows check](../dev/windows-check-T545-copilot.md) lists what to look at.
+
 Harnu's hooks come in a small Copilot plugin that Harnu writes to its own user-data folder and passes
 to the sessions it starts. The plugin finds Harnu through a file only your user can read, which
 Harnu removes when it quits.
