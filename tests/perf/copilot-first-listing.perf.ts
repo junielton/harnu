@@ -1,7 +1,8 @@
 /**
  * The first Copilot listing after start (T545 D8, review of #562): the index has nothing to compare
- * against, so it reads the whole store once. That is boot work, judged the way the contract judges
- * boot (P1, `cold-boot.perf.ts`): no busy run of 50 ms or more on the main thread while it runs. The
+ * against, so it reads the whole store once, in bounded batches with a pause between them
+ * (`runInBatches`). That is boot work, judged the way the contract judges boot (P1,
+ * `cold-boot.perf.ts`): no busy run of 50 ms or more on the main thread while it runs. The
  * 250 ms CPU budget is for a job that repeats (`main/adapter-sessions-refresh` holds the 30 s tick to
  * it); this file records the first listing's CPU and fs calls in the report instead of failing on
  * them, so the cost is measured, published and comparable from run to run.
