@@ -218,13 +218,20 @@ reference fleet (10,000 Copilot sessions, 2026-12-11, medians of 3 runs, `docs/s
 start still reads the whole store once: 51,001 fs calls and about 1 s of CPU (all threads) at 1×. Done in one
 go, its worst busy run was 32 ms at 1× and 68 ms at 0.25×, over the 50 ms limit (`copilot-index-3.jsonl`, load
 average 14). Every listing now works in batches (`runInBatches`): at most 200 sessions and 16 ms each, with an
-8 ms pause so the loop goes idle in between, and a listing that lands mid-fill shares the one running. Measured
-2026-12-12 (medians of 3 runs, `copilot-fill.folded.json`): the first listing's worst busy run is 6.0 ms at 1×
-and 6.0 ms at 0.25×, with 51,001 fs calls, 1,021 ms of CPU and 730 ms of wall time at 1×, so the sessions fill in
-under a second after start (`main/copilot-first-listing`, `tests/perf/copilot-first-listing.perf.ts`). The 30 s
-tick keeps 3,801 fs calls; its CPU read 77 ms in that fold, and an A/B of four runs each (same machine, same
-hour) put the batches at about 72 ms against 63 ms in one go, with the tick's worst busy run down from 5 to 19 ms
-to 4 ms. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
+8 ms pause so the loop goes idle in between. A listing that lands while one runs waits for it and for one
+follow-up refresh, shared by every such call, so a session started during the first fill is in its answer.
+Measured 2026-12-12 (medians of 3 runs, `copilot-fill.folded.json`): the first listing's worst busy run is
+6.0 ms at 1× and 6.0 ms at 0.25×, with 51,001 fs calls, 1,021 ms of CPU and 730 ms of wall time at 1×, so the
+sessions fill in under a second after start (`main/copilot-first-listing`, `tests/perf/copilot-first-listing.perf.ts`).
+Those runs were taken at f41ad9cd, before the branch was rebased; b523f8de, merged in 8c8fc43a, holds the same
+`session-store.ts`. The batches cost the 30 s tick some CPU and save it its busy runs: an A/B at c285872e, the
+same cases with and without them (`copilot-tick-batched.folded.json` against `copilot-tick-one-go.folded.json`,
+the latter with `session-store.ts` overlaid from 3c57e085, the last commit before the batches; medians of 3, run
+one after the other), put the tick at 3,801 fs calls either way, 75 ms of CPU and a worst busy run of 3.8 ms
+batched against 56 ms and 16 ms in one go. In the same A/B the first listing without batches reached 74 ms at
+0.25× in one run (`copilot-tick-one-go-1.jsonl`). Every run's meta records `exitCode` 1 because
+`cold-boot.perf.ts` fails on the measuring Mac in every run, at the baseline commit too, and passes on CI; no
+Copilot case failed in a batched run. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
 computed that reads the fleet.
 
 **How it is checked.** _Enforced_ through P4 for every job that has a perf case (the locator is driven by
