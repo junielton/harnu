@@ -1,0 +1,16 @@
+{
+  "artifactDirectoryPath": "/Users/example/.gemini/antigravity-cli/brain/72aa3264-24e6-4307-bceb-b559157e4bac",
+  "continuationActive": false,
+  "conversationId": "72aa3264-24e6-4307-bceb-b559157e4bac",
+  "cwd": "/tmp/agy-probe/ws/auto-deny",
+  "error": "",
+  "executionNum": 0,
+  "fullyIdle": true,
+  "hookEventName": "Stop",
+  "lastUserInput": "Run exactly this shell command in the current folder: touch done.txt . Then reply DONE. Do nothing else.",
+  "modelName": "gemini-4-hydrogen-high",
+  "rootConversationId": "72aa3264-24e6-4307-bceb-b559157e4bac",
+  "terminationReason": "NO_TOOL_CALL",
+  "transcriptPath": "/Users/example/.gemini/antigravity-cli/brain/72aa3264-24e6-4307-bceb-b559157e4bac/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": ["/tmp/agy-probe/ws/auto-deny"]
+}
