@@ -187,6 +187,33 @@ describe('POST /agent/<provider>/<token>/<event>', () => {
     expect(JSON.parse(r.text)).toEqual({ behavior: 'allow' })
   })
 
+  // T545 D7 (live check D-11): a session reading its own message. The adapter answers allow itself,
+  // no resolver is asked (no Inbox row), and the event moves no state (no needs-input).
+  it('permissionRequest for harnu/message_read is allowed by the adapter, with no resolver', async () => {
+    const { port, requests, events } = await server({
+      mode: 'active',
+      resolvers: [decide('deny')]
+    })
+    const r = await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
+      sessionId: ID,
+      toolName: 'harnu/message_read',
+      toolInput: { messageId: 'msg-1a2b3c4d' }
+    })
+    expect(JSON.parse(r.text)).toEqual({ behavior: 'allow' })
+    expect(requests).toEqual([])
+    expect(events.map((e) => e.event)).toEqual(['harnuMessageRead'])
+  })
+
+  it('another server named like a prefix of harnu is still asked', async () => {
+    const { port, requests } = await server({ mode: 'active', resolvers: [decide('deny')] })
+    await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
+      sessionId: ID,
+      toolName: 'harnu/get_fleet',
+      toolInput: {}
+    })
+    expect(requests).toHaveLength(1)
+  })
+
   // Copilot names one MCP tool two ways (A4): <server>-<tool> in preToolUse, <server>/<tool> in
   // permissionRequest. The Inbox, and any rule keyed on the name, must see one name.
   it('an MCP tool reaches the resolvers under one name from both events', async () => {
