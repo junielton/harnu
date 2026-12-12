@@ -173,7 +173,7 @@ async function buildCopilotStore(
           await writeFile(
             join(dir, 'workspace.yaml'),
             `id: ${id}\ncwd: ${cwd}\nname: Session ${n}\nbranch: card/T${100 + (n % 60)}-slice\n` +
-              `created_at: 2026-12-01T09:00:00.000Z\nupdated_at: 2026-12-01T09:${hex(n % 60, 2)}:00.000Z\n`
+              `created_at: 2026-12-01T09:00:00.000Z\nupdated_at: ${new Date(Date.UTC(2026, 11, 1, 9) + (n % 60) * 60_000).toISOString()}\n`
           )
         }
         if (liveSet.has(id)) await writeFile(join(dir, `inuse.${40000 + n}.lock`), '')

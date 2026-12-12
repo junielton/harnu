@@ -85,6 +85,19 @@ describe('the reference fleet with a Copilot session store', () => {
     expect(yaml.id).toBe(second)
   })
 
+  it('writes a valid ISO updated_at in every workspace.yaml', async () => {
+    const f = await build(true)
+    for (const id of f.copilotSessionIds.slice(1, 70)) {
+      const text = await readFile(join(f.copilotStateRoot, id, 'workspace.yaml'), 'utf8').catch(
+        () => null
+      )
+      if (text === null) continue
+      const raw = /^updated_at: (.+)$/m.exec(text)?.[1] ?? ''
+      expect(new Date(raw).toISOString()).toBe(raw)
+      expect(readWorkspaceYaml(text).updatedAt).toBe(Date.parse(raw))
+    }
+  })
+
   it('gives each live session a lock of its own', async () => {
     const f = await build(true)
     expect(f.copilotLiveIds).toHaveLength(SMALL.copilotLive)
