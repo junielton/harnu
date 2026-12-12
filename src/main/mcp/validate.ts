@@ -876,6 +876,22 @@ export function parseMessageSession(input: unknown): ParseResult<MessageSessionA
   return { ok: true, value }
 }
 
+/** Validated args for the `message_read` read (T545 D7). */
+export interface MessageReadArgs {
+  messageId: string
+}
+
+const MessageReadSchema = z.object({
+  messageId: z.string().regex(/^msg-[0-9a-f]{8}$/)
+})
+
+/** Validate `message_read` args (T545 D7): a message id of the shape Harnu mints. */
+export function parseMessageRead(input: unknown): ParseResult<MessageReadArgs> {
+  const parsed = MessageReadSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: { messageId: parsed.data.messageId } }
+}
+
 /** Scheduler worker mode — mirrors `scheduler-core.ts`'s `WorkerMode`. */
 export type WorkerModeArg = 'observe' | 'act'
 
@@ -2252,6 +2268,7 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   delete_card: parseDeleteCard,
   submit_manifest: parseSubmitManifest,
   message_session: parseMessageSession,
+  message_read: parseMessageRead,
   speak: parseSpeak,
   create_worker: parseCreateWorker,
   list_workers: parseListWorkers,
