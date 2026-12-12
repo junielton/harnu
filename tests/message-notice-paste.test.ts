@@ -107,8 +107,10 @@ describe('the notice delivery in main', () => {
       }
     }
     const screen = {
-      barrier: async () => h.stale,
-      snapshotNow: () => ({ rows: [], cursor: { row: 0, col: 0 }, altScreen: true })
+      read: async () => ({
+        stale: h.stale,
+        snapshot: { rows: [], cursor: { row: 0, col: 0 }, altScreen: true }
+      })
     }
     const g = createNoticeGuard({
       stateOf: () => h.state as never,
