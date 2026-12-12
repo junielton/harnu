@@ -1,16 +1,16 @@
 /**
  * Automations P5 S-3 — where the notifications cursor waits while Harnu is closed (R-9).
  */
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { readCursorFile, writeCursorFile } from '../../src/main/automations/github-cursor-file'
+import { mkRealTmp } from '../helpers/tmp'
 
 let file: string
 
 beforeEach(() => {
-  file = join(mkdtempSync(join(tmpdir(), 'harnu-cursor-')), 'automations-github.json')
+  file = join(mkRealTmp('harnu-cursor-'), 'automations-github.json')
 })
 
 describe('the notifications cursor file', () => {
