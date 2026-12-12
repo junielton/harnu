@@ -48,7 +48,12 @@ import {
   pinWorker,
   runNotificationText,
   shouldNotifyRun,
-  tickArgv,
+  tickPlan,
+  workerClientRefusal,
+  workerProvider,
+  type ClientForWorker,
+  type WorkerChange,
+  type WorkerClientRefusalCode,
   unpinWorker,
   type Effort,
   type Run,
@@ -80,6 +85,10 @@ import {
   type SignInService
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
+import type { HeadlessResult, ProcessSpec } from '../shared/agent-adapter'
+import { adapterFor, clientInfos, probeManifest } from './adapter-registry'
+import { isCliNotInstalled } from './cli-not-installed'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /** State pushed to the renderer on every change (`scheduler:changed`). */
 export interface SchedulerState {
@@ -93,30 +102,23 @@ const TICK_INTERVAL_MS = 30_000
 /** `runOnBoot` workers are staggered by this much, in list order (spec §4.6). */
 const BOOT_STAGGER_MS = 5_000
 
-/** Roll `permission_denials` up as "Tool ×N", newest tool order preserved. */
-function rollupDenials(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const counts = new Map<string, number>()
-  for (const d of raw) {
-    const name = (d as { tool_name?: string })?.tool_name
-    if (typeof name !== 'string') continue
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  }
-  return [...counts].map(([tool, n]) => `${tool} ×${n}`)
-}
-
 /**
  * Interpret one finished tick. Pure: the spawn is env-bound but *reading what
  * the process said* is where the bugs live, so it is unit-tested separately.
- * A non-zero exit is an error even when the JSON parsed — a `claude` that
+ * A non-zero exit is an error even when the output parsed — a CLI that
  * printed a result and then failed is not a healthy tick.
+ *
+ * T545 D6: `parse` is the worker's adapter's `parseHeadlessOutput`, so the
+ * record no longer assumes Claude's envelope. What a client does not report
+ * stays at zero.
  */
 export function runFromResult(
   workerId: string,
   startedAt: number,
   endedAt: number,
   stdout: string,
-  exitCode: number
+  exitCode: number,
+  parse: (stdout: string) => HeadlessResult
 ): Run {
   const base = {
     workerId,
@@ -128,10 +130,8 @@ export function runFromResult(
     numTurns: 0,
     costUsd: 0
   }
-  let doc: Record<string, unknown> | undefined
-  try {
-    doc = JSON.parse(stdout.trim().split('\n').pop() ?? '') as Record<string, unknown>
-  } catch {
+  const doc = parse(stdout)
+  if (!doc.ok) {
     return {
       ...base,
       status: 'error',
@@ -139,22 +139,22 @@ export function runFromResult(
       terminalReason: 'unparseable'
     }
   }
-  const usage = (doc.usage ?? {}) as Record<string, number>
-  const failed = doc.is_error === true || exitCode !== 0
+  const usage = doc.usage
+  const failed = doc.isError || exitCode !== 0
   return {
     ...base,
     status: failed ? 'error' : 'ok',
-    result: typeof doc.result === 'string' ? capResult(doc.result) : '',
-    terminalReason: typeof doc.terminal_reason === 'string' ? doc.terminal_reason : '',
-    numTurns: typeof doc.num_turns === 'number' ? doc.num_turns : 0,
-    costUsd: typeof doc.total_cost_usd === 'number' ? doc.total_cost_usd : 0,
+    result: capResult(doc.text),
+    terminalReason: doc.stopReason ?? '',
+    numTurns: doc.turns ?? 0,
+    costUsd: usage?.costUsd ?? 0,
     tokens: {
-      in: usage.input_tokens ?? 0,
-      out: usage.output_tokens ?? 0,
-      cacheRead: usage.cache_read_input_tokens ?? 0,
-      cacheWrite: usage.cache_creation_input_tokens ?? 0
+      in: usage?.inputTokens ?? 0,
+      out: usage?.outputTokens ?? 0,
+      cacheRead: usage?.cacheReadTokens ?? 0,
+      cacheWrite: usage?.cacheWriteTokens ?? 0
     },
-    denials: rollupDenials(doc.permission_denials)
+    denials: doc.denials ?? []
   }
 }
 
@@ -163,7 +163,7 @@ function runForOutcome(
   workerId: string,
   startedAt: number,
   endedAt: number,
-  status: Extract<RunStatus, 'timeout' | 'stopped' | 'error'>,
+  status: Extract<RunStatus, 'timeout' | 'stopped' | 'error' | 'skipped'>,
   result: string
 ): Run {
   return {
@@ -198,7 +198,12 @@ interface LiveTick {
   companionOwner?: SpawnOwner
   /** BUG-169: mentions the stager refused for this tick, shown in the run's denials. */
   skillRejections: string[]
+  /** T545 D6: the worker's client's reader for what the tick printed. */
+  parse: (stdout: string) => HeadlessResult
 }
+
+/** A client with no headless reader: every output reads as unparseable, and is kept as text. */
+const UNREADABLE = (): HeadlessResult => ({ ok: false, reason: 'unparseable' })
 
 /**
  * T389: the companion mod's spawn provider for ticks (the same one `pty.ts` uses). `null` — the
@@ -368,6 +373,25 @@ async function notifySelf(
   }
 }
 
+/**
+ * T545 D6: one warning when a worker's ticks start being skipped because its client cannot run it
+ * (a gate the CLI no longer passes, a CLI that is gone). A skipped run never notifies on its own,
+ * so without this a client release that drops a declared flag would stall every worker silently.
+ * Keyed per worker and cause, so it is said once a week, not once a tick.
+ */
+async function noticeClientSkip(worker: Worker, client: string, cause: string): Promise<void> {
+  await notifySelf(
+    worker,
+    {
+      text: `Ticks are being skipped: ${client} can't run this worker right now. The Runs tab says why.`,
+      key: 'scheduler.notice.clientSkipped',
+      params: { client }
+    },
+    'warning',
+    `scheduler:${worker.id}:client-skip:${cause}`
+  )
+}
+
 /** The notice a failure step owes, as text the renderer can translate (`scheduler.notice.*`). */
 function failureNoticeText(notice: FailureNotice, service: SignInService | undefined): NoticeText {
   switch (notice) {
@@ -522,7 +546,7 @@ function finishLiveTick(id: string, exitCode: number | null): void {
   } else if (live.outcome === 'stopped') {
     run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout)
   } else {
-    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
+    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, live.parse)
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
   void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000))
@@ -552,9 +576,24 @@ async function startTick(worker: Worker): Promise<void> {
     return
   }
 
-  const claudePath = await resolveClaudePath()
   const startedAt = Date.now()
-  if (!claudePath) {
+
+  // T545 D6: the tick runs on its worker's client. A client that was turned off, or can no longer
+  // run this worker (its allowlist stopped being exact), skips the tick: the operator's switch is
+  // not the worker failing, so it neither counts toward a pause nor disables anything.
+  const provider = workerProvider(worker)
+  const client = await clientForWorker(provider).catch(() => null)
+  const refusal = workerClientRefusal(worker, client, {
+    isCreate: false,
+    modelSet: false,
+    modeSet: true,
+    systemPromptSet: true
+  })
+  // An installed client Harnu could not check is an error run, not a skip: nothing starts, and the
+  // run says why. A client that is not installed stays a skip (plan D-8).
+  const uncheckedFailure =
+    refusal?.code === 'CLIENT_UNCHECKED' && client?.manifest.unchecked !== 'not-installed'
+  if (uncheckedFailure) {
     await completeTick(
       worker,
       runForOutcome(
@@ -562,11 +601,30 @@ async function startTick(worker: Worker): Promise<void> {
         startedAt,
         Date.now(),
         'error',
-        'Could not find the `claude` CLI on PATH.'
+        `${refusal.code}: ${refusal.message}`
       )
     )
     return
   }
+  if (refusal || !client) {
+    await completeTick(
+      worker,
+      runForOutcome(
+        worker.id,
+        startedAt,
+        Date.now(),
+        'skipped',
+        refusal?.message ?? `Harnu has no client "${provider}".`
+      )
+    )
+    // The operator's own switch needs no notice; anything else would stall the worker silently.
+    if (refusal?.code !== 'CLIENT_DISABLED') {
+      await noticeClientSkip(worker, client?.displayName ?? provider, refusal?.code ?? 'UNKNOWN')
+    }
+    return
+  }
+  const adapter = adapterFor(provider)
+  const extensions = client.manifest.extensions
 
   // T305: the prompt's `/skill` mentions are staged alongside the folder's
   // enabled bundled skills. Derived from `worker.prompt` HERE, at spawn time —
@@ -574,11 +632,15 @@ async function startTick(worker: Worker): Promise<void> {
   // text the model reads from ever disagreeing.
   // BUG-169: an observe tick is staged in observe mode — bundled names resolve to the bundled
   // skill, and a skill that declares hooks is refused and reported on the run.
-  const { staged, rejected: skillRejected } = await stageSkillsForTick(
-    worker.folder,
-    parseSkillMentions(worker.prompt),
-    stageModeOf(worker.mode)
-  ).catch(() => ({ staged: null, rejected: [] }))
+  // T545 D6: Harnu's bundled skills and companion mod are Claude Code plugins; a client whose
+  // manifest does not list them gets neither.
+  const { staged, rejected: skillRejected } = extensions.includes('bundled-skills')
+    ? await stageSkillsForTick(
+        worker.folder,
+        parseSkillMentions(worker.prompt),
+        stageModeOf(worker.mode)
+      ).catch(() => ({ staged: null, rejected: [] }))
+    : { staged: null, rejected: [] }
   const lastResult = worker.carryLastResult ? await lastResultFor(worker.id) : undefined
   const mcpConfigPath = await tickMcpConfigFor(worker)
 
@@ -590,7 +652,9 @@ async function startTick(worker: Worker): Promise<void> {
 
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
-  const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+  const companionPlan = extensions.includes('companion-mod')
+    ? await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+    : null
 
   const ctx: TickContext = {
     ...(companionPlan ? { companionPluginDir: companionPlan.pluginDir } : {}),
@@ -600,15 +664,51 @@ async function startTick(worker: Worker): Promise<void> {
     ...(hookSettingsJson ? { hookSettingsJson } : {})
   }
 
-  const argv = tickArgv(worker, ctx)
+  const plan = tickPlan(worker, ctx)
+  let spec: ProcessSpec
+  try {
+    if (!adapter.runHeadless)
+      throw new Error(`${client.displayName ?? provider} has no headless run.`)
+    spec = await adapter.runHeadless({
+      cwd: worker.folder,
+      model: plan.model,
+      effort: plan.effort,
+      prompt: { at: 'end', text: plan.prompt },
+      tick: plan
+    })
+  } catch (err) {
+    // A plan the client cannot spell is an error run, and so is a missing `claude`, as it always
+    // was. Another client's missing CLI is skipped (plan D-8): the operator never installed it,
+    // which is not the worker failing.
+    const notInstalled = provider !== DEFAULT_SESSION_PROVIDER && isCliNotInstalled(err)
+    if (notInstalled)
+      await noticeClientSkip(worker, client.displayName ?? provider, 'NOT_INSTALLED')
+    await completeTick(
+      worker,
+      runForOutcome(
+        worker.id,
+        startedAt,
+        Date.now(),
+        notInstalled ? 'skipped' : 'error',
+        err instanceof Error ? err.message : String(err)
+      ),
+      skillRejected.map(skillRejectionText)
+    )
+    return
+  }
+
   const companionOwner: SpawnOwner | undefined = companionPlan
     ? { kind: 'tick', workerId: worker.id, runId: `${worker.id}-${startedAt}` }
     : undefined
-  const env = tickEnv(
+  const tokenEnv = tickEnv(
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  const child = spawnChild(claudePath, argv, {
+  // The client's own variables over the tick's. A client that adds none (Claude) leaves the env
+  // exactly as it always was: inherited unless a token changed it.
+  const env =
+    Object.keys(spec.env).length > 0 ? { ...(tokenEnv ?? process.env), ...spec.env } : tokenEnv
+  const child = spawnChild(spec.command, spec.args, {
     cwd: worker.folder,
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
@@ -630,6 +730,7 @@ async function startTick(worker: Worker): Promise<void> {
     settled: false,
     timeoutHandle,
     skillRejections: skillRejected.map(skillRejectionText),
+    parse: adapter.parseHeadlessOutput ?? UNREADABLE,
     ...(companionOwner ? { companionOwner } : {})
   }
   liveTicks.set(worker.id, live)
@@ -796,6 +897,8 @@ export interface CreateWorkerAgentInput {
   timeoutSeconds?: number
   /** BUG-166: opt in to WebFetch. Defaults to off. */
   allowNetwork?: boolean
+  /** T545 D6: the client the worker runs on. Omitted: the default client. */
+  provider?: string
 }
 
 /** Result of {@link createWorkerForAgent}. */
@@ -833,6 +936,10 @@ export async function createWorkerForAgent(
   const base = newWorker(randomUUID())
   const worker: Worker = {
     ...base,
+    // T545 D6: the default client is stored as no field at all (the store drops it anyway).
+    ...(input.provider !== undefined && input.provider !== workerProvider(base)
+      ? { provider: input.provider }
+      : {}),
     name: input.name,
     prompt: input.prompt,
     folder: input.folder,
@@ -844,6 +951,7 @@ export async function createWorkerForAgent(
     allowNetwork: input.allowNetwork === true,
     enabled: true
   }
+  await assertClientTakes(worker, { isCreate: true, modelSet: input.model !== undefined })
   workersCache = [...workersCache, worker]
   await persistWorkers()
   emitChanged()
@@ -851,7 +959,10 @@ export async function createWorkerForAgent(
   const mentions = parseSkillMentions(worker.prompt)
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
-  if (mentions.length > 0) {
+  if (mentions.length > 0 && !(await takesHarnuSkills(worker))) {
+    // T545 D6: a client that takes no Harnu skills stages none, so every mention is unresolved.
+    missingSkills = mentions
+  } else if (mentions.length > 0) {
     const out = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
       () => null
     )
@@ -868,6 +979,8 @@ export interface AgentWorkerRow {
   name: string
   folder: string
   mode: WorkerMode
+  /** T545 D6: the client it runs on. */
+  provider: string
   everyMinutes: number
   enabled: boolean
   lastRun?: { status: RunStatus; startedAt: number }
@@ -891,6 +1004,7 @@ export async function listWorkersForAgent(folder?: string): Promise<AgentWorkerR
         name: w.name,
         folder: w.folder,
         mode: w.mode,
+        provider: workerProvider(w),
         everyMinutes: w.everyMinutes,
         enabled: w.enabled
       }
@@ -898,6 +1012,59 @@ export async function listWorkersForAgent(folder?: string): Promise<AgentWorkerR
       return row
     })
   )
+}
+
+/**
+ * T545 D6: thrown by {@link createWorkerForAgent}, {@link updateWorkerForAgent} and the form's save
+ * when the worker's client cannot run it (`workerClientRefusal`). Nothing has been written.
+ */
+export class WorkerClientRefusedError extends Error {
+  constructor(
+    readonly code: WorkerClientRefusalCode,
+    message: string
+  ) {
+    super(`${code}: ${message}`)
+    this.name = 'WorkerClientRefusedError'
+  }
+}
+
+/** Recognise the refusal across module instances (see {@link isWorkerNotFound}). */
+export function isWorkerClientRefused(err: unknown): err is WorkerClientRefusedError {
+  return (err as { name?: unknown } | null)?.name === 'WorkerClientRefusedError'
+}
+
+/**
+ * T545 D6: what `workerClientRefusal` needs about `provider`'s client, from the registry. A client
+ * that is on but not probed yet is probed now (cached per CLI version, so this runs no process twice),
+ * and so is one whose last probe could not check it: a failed probe is not cached, so this asks again.
+ */
+export async function clientForWorker(provider: string): Promise<ClientForWorker | null> {
+  const info = clientInfos().find((c) => c.provider === provider)
+  if (!info) return null
+  const needsProbe = info.enabled && (!info.manifest || info.manifest.unchecked !== undefined)
+  const manifest = needsProbe ? await probeManifest(provider) : info.manifest
+  if (!manifest) return null
+  if (!info.enabled) return { displayName: info.displayName, enabled: false, manifest }
+  const adapter = adapterFor(provider)
+  return {
+    displayName: info.displayName,
+    enabled: true,
+    manifest,
+    ...(adapter.validateModel ? { validateModel: (m) => adapter.validateModel!(m) } : {})
+  }
+}
+
+/** T545 D6: whether `w`'s client loads Harnu's bundled skills (a Claude Code plugin). */
+async function takesHarnuSkills(w: Worker): Promise<boolean> {
+  const client = await clientForWorker(workerProvider(w)).catch(() => null)
+  return client?.manifest.extensions.includes('bundled-skills') ?? false
+}
+
+/** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
+async function assertClientTakes(w: Worker, change: WorkerChange): Promise<void> {
+  const client = await clientForWorker(workerProvider(w))
+  const refusal = workerClientRefusal(w, client, change)
+  if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
 }
 
 /**
@@ -957,6 +1124,7 @@ export type UpdateWorkerPatch = Partial<
     | 'extraReadCommands'
     | 'systemPrompt'
     | 'allowNetwork'
+    | 'provider'
   >
 >
 
@@ -1006,6 +1174,20 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
+  // T545 D6: judged on the worker the edit would leave, before anything is written.
+  const next: Worker = { ...target, ...safeSet }
+  if (next.provider === workerProvider({})) delete next.provider
+  await assertClientTakes(next, {
+    isCreate: false,
+    modelSet: safeSet.model !== undefined,
+    providerSet: safeSet.provider !== undefined && safeSet.provider !== workerProvider(target),
+    modeSet: safeSet.mode !== undefined && safeSet.mode !== target.mode,
+    systemPromptSet: safeSet.systemPrompt !== undefined
+  })
+  if (safeSet.provider !== undefined && safeSet.provider === workerProvider({})) {
+    // Back on the default client: no field, as for every other default-client worker.
+    safeSet.provider = undefined
+  }
   const updated = updateWorker(input.id, safeSet)
   if (!updated) throw new WorkerNotFoundError(input.id)
   await persistWorkers()
@@ -1013,9 +1195,11 @@ export async function updateWorkerForAgent(
 
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
-  if (input.set.prompt !== undefined) {
+  if (input.set.prompt !== undefined || input.set.provider !== undefined) {
     const mentions = parseSkillMentions(updated.prompt)
-    if (mentions.length > 0) {
+    if (mentions.length > 0 && !(await takesHarnuSkills(updated))) {
+      missingSkills = mentions
+    } else if (mentions.length > 0) {
       const out = await stageSkillsForTick(
         updated.folder,
         mentions,
@@ -1404,12 +1588,26 @@ export function registerScheduler(
     // T483: a draft never moves the pin — `scheduler:setPinned` is the only door. The renderer's
     // debounced draft is built from a snapshot, so honoring its `pinnedAt` could undo a pin made
     // after the snapshot was taken.
-    const { pinnedAt: _draftPin, paused: _draftPause, ...draftWithoutPin } = draft
+    // T545 D6: nor the client: the form has no client choice (plan D-10), and a draft that carried
+    // `provider: undefined` would move the worker back to the default client.
+    const {
+      pinnedAt: _draftPin,
+      paused: _draftPause,
+      provider: _draftProvider,
+      ...draftWithoutPin
+    } = draft
     void _draftPin
+    void _draftProvider
     // Automations P1: nor the pause — only the engine and `scheduler:tryAgain` move it, for the
     // same snapshot reason.
     void _draftPause
     const merged: Worker = { ...base, ...draftWithoutPin, id }
+    await assertClientTakes(merged, {
+      isCreate: existingIdx < 0,
+      modelSet: merged.model !== base.model,
+      modeSet: merged.mode !== base.mode,
+      systemPromptSet: (merged.systemPrompt ?? '') !== (base.systemPrompt ?? '')
+    })
     if (existingIdx >= 0) workersCache[existingIdx] = merged
     else workersCache = [...workersCache, merged]
     await persistWorkers()

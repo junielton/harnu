@@ -24,9 +24,12 @@ import {
   Clock,
   ListChecks,
   TriangleAlert,
-  ChevronRight
+  ChevronRight,
+  Bot
 } from '@lucide/vue'
 import { useSchedulerStore } from '../stores/scheduler'
+import { useClientsStore } from '../stores/clients'
+import { refusalMessageKey, workerClientName } from '../lib/scheduler-client'
 import { useSessionsStore } from '../stores/sessions'
 import { relativeTime } from '../composables/useRelativeTime'
 import { formatCost, formatDuration } from './scheduler-format'
@@ -47,6 +50,19 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const scheduler = useSchedulerStore()
+const clients = useClientsStore()
+/** T545 D6: the client this worker runs on, or null for the default client (nothing changes). */
+const clientName = computed(() =>
+  workerClientName(props.worker.provider, clients.infoFor(props.worker.provider))
+)
+/** T545 D6: why main refused the last save, in the operator's language (main only sends the code). */
+const saveRefusal = computed(() => {
+  const code = scheduler.saveRefusal(props.worker.id)
+  if (!code) return null
+  const client =
+    clients.infoFor(props.worker.provider)?.displayName ?? props.worker.provider ?? 'Claude Code'
+  return t(refusalMessageKey(code), { client })
+})
 const sessions = useSessionsStore()
 
 const activeTab = ref<'runs' | 'settings'>('runs')
@@ -343,7 +359,15 @@ const NOTIFY_OPTIONS = computed<{ value: NotifyOn; label: string }[]>(() => [
         <span
           class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-3"
         >
-          {{ worker.model }} · {{ worker.effort }}
+          {{ clientName ? worker.model : `${worker.model} · ${worker.effort}` }}
+        </span>
+        <span
+          v-if="clientName"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-3"
+          data-worker-client
+        >
+          <Bot :size="10" :stroke-width="1.6" />
+          {{ t('scheduler.runsWith', { client: clientName }) }}
         </span>
         <span class="flex-1" />
         <button
@@ -387,6 +411,9 @@ const NOTIFY_OPTIONS = computed<{ value: NotifyOn; label: string }[]>(() => [
           @update:model-value="onEnabledChange"
         />
       </div>
+      <p v-if="saveRefusal" class="text-[11px] text-red" role="alert" data-save-refusal>
+        {{ saveRefusal }}
+      </p>
       <div class="flex gap-3.5 border-b border-border">
         <button
           type="button"
@@ -800,7 +827,10 @@ const NOTIFY_OPTIONS = computed<{ value: NotifyOn; label: string }[]>(() => [
               {{ t('scheduler.settings.model') }}
             </div>
             <div class="flex min-w-0 flex-1 items-center">
-              <SegmentedControl v-model="modelField" :options="MODEL_OPTIONS" size="sm" />
+              <span v-if="clientName" class="pt-2 text-[12px] text-text" data-worker-model>{{
+                worker.model
+              }}</span>
+              <SegmentedControl v-else v-model="modelField" :options="MODEL_OPTIONS" size="sm" />
             </div>
           </div>
           <div class="flex items-start gap-3">

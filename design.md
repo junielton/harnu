@@ -14500,6 +14500,10 @@ min-width 0):
   bypassed; the colour is the only signal, kept from the T295 badge) — starting at the row's left padding
   (under the pin slot, not under the name), and the **run ticks** in a **fixed `48px` box**
   (10 ticks × 3px + 9 gaps × 2px), right-aligned on the same edge as the state above it.
+- **Client glyph (T545 D6).** A worker that runs on a client other than Claude Code (Copilot CLI) ends the
+  meta with the D4 client icon (§6 "Client icon"): lucide `bot` 10px, stroke 1.6, `--text-4`, `shrink-0`,
+  after the mode, with the `title` and `aria-label` "{client} · Experimental". A Claude Code worker's row
+  is unchanged.
 - **What shrinks:** only the name — it ellipsises first. The state, the meta and the ticks **never
   shrink** (`flex-shrink: 0`; the meta clips only as a last resort). There is **no last-result line**, **no
   cycle bar**, and the folder is not repeated on the row (the group header carries it).
@@ -14586,6 +14590,15 @@ prompts.` and a `Clear filter` ghost button (`22px`, `0 8px`, `border border-bor
   variant: `--accent` icon on `bg-accent-soft` with a `border-accent-line`
   border, so the detail tells the truth about the pin even when the row is
   out of view) → **Run now** (`btn-sm`) → the enable `ToggleSwitch`.
+  **Runs with (T545 D6):** a worker on a client other than Claude Code adds, after the model·effort
+  badge, a Badge **Default** with the `bot` glyph 10px and "Runs with {client}" ("Runs with Copilot
+  CLI"), and the model badge drops its `· {effort}` (a Copilot tick runs at its model's own effort).
+  Read-only: there is no client picker in the form yet (a later unit), and on such a worker the
+  Settings tab shows the model as plain text instead of the Claude model choices, which its client
+  would refuse.
+- **Save refused (T545 D6):** when main refuses a form save because the worker's client cannot run it
+  (`act` on Copilot CLI, a model or a system prompt it does not take), a line under the title row,
+  11px `--red`, gives the reason, and the fields show what main kept. The next accepted save clears it.
 - **Tabs:** `Runs` / `Settings`, `border-bottom border-border`, the active tab
   underlined in `--accent` (`margin-bottom: -1px`, overlapping the row's own
   border) — the standard tab idiom, no new pattern.

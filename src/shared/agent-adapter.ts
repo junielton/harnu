@@ -201,10 +201,48 @@ export type HeadlessPrompt =
   | { at: 'stdin' }
 
 /**
+ * A built-in tool a Scheduler tick may load, named neutrally (T545 D6). Each adapter spells it in
+ * its own CLI's names (Claude `Read`, Copilot `view`); a name an adapter cannot spell refuses the
+ * run rather than loading something else.
+ */
+export type NeutralTool = 'read' | 'grep' | 'glob' | 'skill' | 'web-fetch'
+
+/**
+ * One Scheduler tick, described without any CLI's flags (T545 D6, spec §5.9). Built by
+ * `scheduler-core.ts#tickPlan`; the worker's adapter turns it into a {@link ProcessSpec}.
+ */
+export interface TickPlan {
+  /** The full prompt: the previous result already carried, legacy mentions already rewritten. */
+  prompt: string
+  model: string
+  effort: string
+  /** `act` bypasses permissions with the full toolset; `observe` loads only {@link tools}. */
+  mode: 'observe' | 'act'
+  /** `observe`: the exact built-in allowlist. Empty for `act`. */
+  tools: NeutralTool[]
+  /** Harnu's control server for this tick, when it is up. */
+  mcp?: {
+    /** A config file Harnu wrote (it carries a token, so never inline). */
+    configPath: string
+    /** The server name the tools are registered under. */
+    server: string
+    /** `observe`: the verbs the tick may call, bare. Ignored for `act`. */
+    allowVerbs: readonly string[]
+  }
+  /** Replaces the CLI's system prompt. */
+  systemPrompt?: string
+  /** Harnu's companion mod, staged for this tick. */
+  companionPluginDir?: string
+  /** The folder's staged bundled skills. */
+  skillsPluginDir?: string
+  /** Harnu's hook settings, for a CLI that takes them inline. */
+  hookSettingsJson?: string
+}
+
+/**
  * `HeadlessSpec` from `claude-headless.ts` made provider-neutral (ADR-0028 §4), plus the `cwd` a
- * {@link ProcessSpec} needs. `flags` stay in the provider's own syntax, built with that provider's
- * helpers (`headlessFlag` for Claude): no second provider runs headless yet, so no neutral flag
- * vocabulary exists to translate from.
+ * {@link ProcessSpec} needs. Either `flags`, in the provider's own syntax (built with its helpers,
+ * `headlessFlag` for Claude), or a neutral `tick` (T545 D6), which the adapter translates. Not both.
  */
 export interface HeadlessRequest {
   cwd: string
@@ -212,6 +250,7 @@ export interface HeadlessRequest {
   effort?: string
   prompt: HeadlessPrompt
   flags?: readonly string[]
+  tick?: TickPlan
 }
 
 /**
@@ -219,8 +258,22 @@ export interface HeadlessRequest {
  * the provider itself reports as failed is `ok: true, isError: true`.
  */
 export type HeadlessResult =
-  | { ok: true; isError: boolean; text: string; usage?: UsageReading }
+  | {
+      ok: true
+      isError: boolean
+      text: string
+      usage?: UsageReading
+      /** How many turns the run took, when the CLI says. */
+      turns?: number
+      /** Why the run stopped, in the CLI's own words (Claude's `terminal_reason`). */
+      stopReason?: string
+      /** Tool calls the CLI refused, rolled up as "Tool ×N". */
+      denials?: string[]
+    }
   | { ok: false; reason: 'unparseable' }
+
+/** Whether a client takes a model name, and why not (T545 D6). */
+export type ModelCheck = { ok: true } | { ok: false; reason: string }
 
 /** The subset of `SessionEntry` (`claude-reader.ts`) that `listSessions` can fill, neutrally named. */
 export interface SessionSummary {
@@ -299,6 +352,11 @@ export interface AgentAdapter {
   release(ref: SessionRef, why: 'stop' | 'park' | 'archive'): Promise<void>
 
   runHeadless?(req: HeadlessRequest): Promise<ProcessSpec>
+  /**
+   * Whether this client takes `model` (T545 D6). Asked when a Scheduler worker is created or
+   * updated, never at load or tick time. Absent: any non-empty name is taken.
+   */
+  validateModel?(model: string): ModelCheck
   parseHeadlessOutput?(stdout: string): HeadlessResult
   listSessions?(req: {
     cwd?: string
@@ -346,6 +404,13 @@ export interface CapabilityManifest {
     postures: Posture[]
   }
   extensions: AdapterExtension[]
+  /**
+   * Set when no probe of the installed CLI succeeded (T545 D6): `not-installed` when there is no CLI
+   * to check, `probe-failed` when its help pages could not be read. Such a manifest is the adapter's
+   * defaults minus every claim only a probe can verify, so it never claims an exact allowlist.
+   * Absent: the manifest comes from a probe that succeeded, or from a client that sets no such mark.
+   */
+  unchecked?: 'not-installed' | 'probe-failed'
 }
 
 // ── What the renderer learns about each client (T545 D2, D-2) ─────────────────────────────────────

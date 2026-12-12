@@ -34,6 +34,7 @@ export type CopilotGate =
   | 'toolRestrictionExact'
   | 'launch.effort'
   | 'launch.postures'
+  | 'headless'
 
 /** The version `surface.json` and the A4 and D1 probes were captured from. */
 export const COPILOT_TESTED_VERSION = '1.0.124'
@@ -48,6 +49,7 @@ export const COPILOT_TESTED_RANGE = { min: '1.0.124', max: '1.0.124' } as const
 export const COPILOT_SURFACE_SUBCOMMANDS = ['plugin'] as const
 
 const LAUNCH = 'providers/copilot/adapter.ts (launch and resume)'
+const TICK = 'providers/copilot/headless-args.ts (a Scheduler observe tick, T545 D6)'
 
 /** Where the D5 launch options come from. */
 const CATALOG = 'providers/copilot/launch-catalog.ts'
@@ -62,12 +64,38 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   },
   {
     flag: '--available-tools',
-    usedBy: 'not passed in D1; the exact allowlist observe workers rely on (D6)',
-    gates: ['toolRestriction', 'toolRestrictionExact']
+    usedBy: `${TICK}: the exact allowlist (A4 checks 7 and 8)`,
+    gates: ['toolRestriction', 'toolRestrictionExact', 'headless']
   },
-  { flag: '--no-auto-update', usedBy: `${LAUNCH}: keep the tested binary (spec §9)` },
-  { flag: '--model', usedBy: LAUNCH },
-  { flag: '--reasoning-effort', usedBy: LAUNCH, gates: ['launch.effort'] },
+  {
+    flag: '--no-auto-update',
+    usedBy: `${LAUNCH} and ${TICK}: keep the tested binary (spec §9)`,
+    gates: ['headless']
+  },
+  { flag: '--model', usedBy: `${LAUNCH} and ${TICK}`, gates: ['headless'] },
+  {
+    flag: '--reasoning-effort',
+    usedBy: LAUNCH,
+    gates: ['launch.effort']
+  },
+  { flag: '--prompt', usedBy: `${TICK}: print mode`, gates: ['headless'] },
+  { flag: '--output-format', usedBy: `${TICK}: JSONL output`, gates: ['headless'] },
+  { flag: '--no-ask-user', usedBy: `${TICK}: nobody answers a question form`, gates: ['headless'] },
+  {
+    flag: '--disable-builtin-mcps',
+    usedBy: `${TICK}: no GitHub MCP server started for a tick; ${CATALOG}: no built-in MCP servers`,
+    gates: ['headless']
+  },
+  {
+    flag: '--additional-mcp-config',
+    usedBy: `${TICK}: Harnu's observer-scoped verbs, from a file`,
+    gates: ['headless']
+  },
+  {
+    flag: '--yolo',
+    usedBy: `${TICK}: runs the allowlisted tools without a prompt; safe only under --available-tools`,
+    gates: ['headless']
+  },
   { flag: '--interactive', usedBy: `${LAUNCH}: the first prompt (T545 D3)` },
   { flag: '--plan', usedBy: `${LAUNCH}: the plan posture`, gates: ['launch.postures'] },
   { flag: '--allow-all', usedBy: `${LAUNCH}: the bypass posture`, gates: ['launch.postures'] },
@@ -78,7 +106,6 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--no-custom-instructions', usedBy: `${CATALOG}: skip AGENTS.md and related files` },
   { flag: '--allow-tool', usedBy: `${CATALOG}: tool allow rules`, gates: ['toolRestriction'] },
   { flag: '--deny-tool', usedBy: `${CATALOG}: tool deny rules`, gates: ['toolRestriction'] },
-  { flag: '--disable-builtin-mcps', usedBy: `${CATALOG}: no built-in MCP servers` },
   { flag: '--experimental', usedBy: `${CATALOG}: experimental features on` },
   { flag: '--no-experimental', usedBy: `${CATALOG}: experimental features off` },
   { flag: '--log-level', usedBy: `${CATALOG}: log level` }

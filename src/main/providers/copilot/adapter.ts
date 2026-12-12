@@ -9,10 +9,11 @@
  *
  * Not claimed, on purpose: `fork` (Copilot forks only from its own UI), `answerApproval` (approvals
  * are answered on the hook bridge, with the hook's own reply), `applyToolPolicy` (D2),
- * `deliverMessage` (D7) and a headless run (D6).
+ * and `deliverMessage` (D7). A headless run is a Scheduler `observe` tick only (D6).
  */
 import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
 import { copilotConfigDescriptor } from './config-descriptor'
+import { parseCopilotHeadlessOutput } from './headless-output'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +29,7 @@ import type {
 } from '../../../shared/agent-adapter'
 import { sanitizeSpawnEnv } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
+import { CliNotInstalledError } from '../../cli-not-installed'
 import { providerProbeStore } from '../probe-store'
 import { resolveCopilotPath, resolveCopilotVersion } from './cli'
 import { COPILOT_SESSION_LOCK, COPILOT_TESTED_RANGE } from './contract/contract'
@@ -42,6 +44,7 @@ import {
 } from './hook-events'
 import type { HookSource } from '../../hook-source'
 import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
+import { copilotTickArgs, validateCopilotModel } from './headless-args'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
 export { COPILOT_PROVIDER_ID } from './provider-id'
@@ -79,7 +82,8 @@ export const COPILOT_MANIFEST_DEFAULTS: ManifestDefaults = {
   toolCallGate: 'per-call',
   instructionInjection: 'none',
   mcpRegistration: 'none',
-  headless: false,
+  // T545 D6: `copilot -p` runs Scheduler observe ticks under the exact allowlist.
+  headless: true,
   answersApprovals: true,
   externalSessions: 'all',
   receivesMessages: false,
@@ -351,6 +355,22 @@ export function createCopilotAdapter(
 
     async release(ref): Promise<void> {
       if (ref.nativeId !== undefined) watches.get(ref.nativeId)?.()
-    }
+    },
+
+    async runHeadless(req): Promise<ProcessSpec> {
+      // T545 D6: only a Scheduler tick, which the adapter spells itself; raw flags are Claude's.
+      if (!req.tick) throw new Error('A Copilot CLI headless run takes a tick plan')
+      const command = await deps.resolveCommand()
+      if (!command) throw new CliNotInstalledError(MISSING_CLI)
+      return {
+        command,
+        args: copilotTickArgs(req.tick),
+        cwd: req.cwd,
+        env: { COPILOT_AUTO_UPDATE: 'false' },
+        secretEnv: []
+      }
+    },
+    validateModel: validateCopilotModel,
+    parseHeadlessOutput: parseCopilotHeadlessOutput
   }
 }

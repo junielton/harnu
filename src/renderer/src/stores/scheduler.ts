@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { Run, SchedulerState, Worker } from '../../../preload'
+import { clientRefusalCode, type WorkerClientRefusalCode } from '../lib/scheduler-client'
 
 /**
  * Scheduler workers — renderer store (T294 / T291 U4). Thin write-through
@@ -19,6 +20,7 @@ import type { Run, SchedulerState, Worker } from '../../../preload'
  */
 export const useSchedulerStore = defineStore('scheduler', () => {
   const workers = ref<Worker[]>([])
+  const refusals = ref<Record<string, WorkerClientRefusalCode>>({})
   const runsByWorker = ref<Record<string, Run[]>>({})
   const runningIds = ref<string[]>([])
   const selectedId = ref<string | null>(null)
@@ -80,8 +82,28 @@ export const useSchedulerStore = defineStore('scheduler', () => {
     const draft = pendingDrafts.get(id)
     pendingDrafts.delete(id)
     if (!draft) return
-    const result = await window.api.schedulerSave(toPlain(draft))
+    let result: Worker[]
+    try {
+      result = await window.api.schedulerSave(toPlain(draft))
+    } catch (err) {
+      // T545 D6: the worker's client refused the change. Say why, and drop the optimistic echo
+      // by re-reading what main kept.
+      const reason = clientRefusalCode(err)
+      if (reason === null) throw err
+      refusals.value = { ...refusals.value, [id]: reason }
+      workers.value = await window.api.schedulerList()
+      return
+    }
+    if (id in refusals.value) {
+      const { [id]: _cleared, ...rest } = refusals.value
+      refusals.value = rest
+    }
     workers.value = result
+  }
+
+  /** T545 D6: the code of why main refused worker `id`'s last save, or null. */
+  function saveRefusal(id: string): WorkerClientRefusalCode | null {
+    return refusals.value[id] ?? null
   }
 
   /**
@@ -169,6 +191,7 @@ export const useSchedulerStore = defineStore('scheduler', () => {
   }
 
   return {
+    saveRefusal,
     workers,
     runsByWorker,
     runningIds,

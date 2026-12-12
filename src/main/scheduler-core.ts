@@ -21,6 +21,15 @@ import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
 import { pauseGate, type WorkerPause } from './scheduler-failure-core'
+import type {
+  CapabilityManifest,
+  ModelCheck,
+  NeutralTool,
+  ProviderId,
+  TickPlan
+} from '../shared/agent-adapter'
+import { capabilityGates } from '../shared/capability-gates'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
 export type { WorkerPause, PauseReason } from './scheduler-failure-core'
@@ -109,6 +118,17 @@ export interface Worker {
    * operator sets it (`scheduler:setPinned`); `update_worker` can neither set nor clear it.
    */
   pinnedAt?: number
+  /**
+   * T545 D6: the client the tick runs on. Absent = the default client (Claude Code), and the store
+   * writes it only for another client, so a store of Claude workers is never migrated or rewritten.
+   * Read it through {@link workerProvider}.
+   */
+  provider?: ProviderId
+}
+
+/** T545 D6: the client `w` runs on. A worker stored without one runs on the default client. */
+export function workerProvider(w: Pick<Worker, 'provider'>): ProviderId {
+  return w.provider ?? DEFAULT_SESSION_PROVIDER
 }
 
 /** T483: pin `w` at `now`. Already pinned keeps its original time, so the order never jumps. */
@@ -491,28 +511,207 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
   return { accepted: [], rejected: [...(rules ?? [])] }
 }
 
+// ── which client may run a worker (T545 D6) ─────────────────────────────────
+
+/** Why a worker cannot run on its client. One list for `create_worker`, `update_worker` and the form. */
+export type WorkerClientRefusalCode =
+  | 'UNKNOWN_PROVIDER'
+  | 'CLIENT_DISABLED'
+  | 'HEADLESS_NOT_SUPPORTED'
+  | 'OBSERVE_NOT_SUPPORTED'
+  | 'CLIENT_UNCHECKED'
+  | 'ACT_NOT_SUPPORTED'
+  | 'MODEL_REQUIRED'
+  | 'MODEL_NOT_RECOGNIZED'
+  | 'SYSTEM_PROMPT_NOT_SUPPORTED'
+
+/** What the rule needs to know about the worker's client. `null`: Harnu ships no such client. */
+export interface ClientForWorker {
+  /** What the operator calls it ("Copilot CLI"); the provider id when absent. */
+  displayName?: string
+  /** The flag turned it on (always true for the default client). */
+  enabled: boolean
+  manifest: CapabilityManifest
+  validateModel?: (model: string) => ModelCheck
+}
+
+/** What the call that produced the worker changed. A create judges everything. */
+export interface WorkerChange {
+  isCreate: boolean
+  /** The call named a model (an omitted one takes the form default on create). */
+  modelSet: boolean
+  providerSet?: boolean
+  modeSet?: boolean
+  systemPromptSet?: boolean
+}
+
 /**
- * The complete argv for one tick, minus the binary. Pure on purpose: every
- * permission decision in the spec is an assertion in `tests/scheduler-argv.ts`
- * with nothing spawned, so the security contract is a test rather than a
- * comment.
+ * Whether `w` (the worker as the call would leave it) may run on its client, and why not. Pure and
+ * asked only at create and update (spec §5.9): a stored worker is never refused after the fact, and an
+ * edit that leaves the client, mode, model and system prompt alone is never refused, so a worker
+ * whose client was turned off can still be paused or renamed. Every capability is read through
+ * `capabilityGates()`; the model is the adapter's to judge, never remapped.
  */
-export function tickArgv(worker: Worker, ctx: TickContext): string[] {
+export function workerClientRefusal(
+  w: Worker,
+  client: ClientForWorker | null,
+  change: WorkerChange
+): { code: WorkerClientRefusalCode; message: string } | null {
+  const touchesClient =
+    change.isCreate ||
+    change.modelSet ||
+    change.providerSet === true ||
+    change.modeSet === true ||
+    change.systemPromptSet === true
+  if (!touchesClient) return null
+  const provider = workerProvider(w)
+  if (!client) {
+    return {
+      code: 'UNKNOWN_PROVIDER',
+      message: `Harnu has no client "${provider}". Leave provider out to run on the default client.`
+    }
+  }
+  const name = client.displayName ?? client.manifest.provider
+  if (!client.enabled) {
+    return {
+      code: 'CLIENT_DISABLED',
+      message: `${name} is off. The operator turns it on in Settings → Clients, and it applies after a restart.`
+    }
+  }
+  const gates = capabilityGates(client.manifest)
+  if (!client.manifest.headless) {
+    return {
+      code: 'HEADLESS_NOT_SUPPORTED',
+      message: `${name} cannot run a Scheduler worker: Harnu has no headless run for it.`
+    }
+  }
+  if (w.mode === 'act') {
+    if (!gates.actWorker.on) {
+      return {
+        code: 'ACT_NOT_SUPPORTED',
+        message: `act workers run on the default client only. Use mode: 'observe' on ${name}.`
+      }
+    }
+  } else if (client.manifest.unchecked) {
+    // A read-only tick is safe only under an allowlist Harnu checked against the installed CLI.
+    return {
+      code: 'CLIENT_UNCHECKED',
+      message:
+        client.manifest.unchecked === 'not-installed'
+          ? `${name} is not installed, so Harnu could not check it for a read-only (observe) worker. Install it, then try again.`
+          : `Harnu could not check the installed ${name}, so it cannot tell that its tool allowlist is exact for a read-only (observe) worker. Make sure \`${client.manifest.provider} --help\` runs in a terminal, then try again.`
+    }
+  } else if (!gates.observeWorker.on) {
+    return {
+      code: 'OBSERVE_NOT_SUPPORTED',
+      message: `${name} has no exact tool allowlist, so it cannot run a read-only (observe) worker.`
+    }
+  }
+  if (w.systemPrompt && client.manifest.instructionInjection === 'none') {
+    return {
+      code: 'SYSTEM_PROMPT_NOT_SUPPORTED',
+      message: `${name} takes no system prompt. Put the instructions in the prompt instead.`
+    }
+  }
+  // The form default (`haiku`) is the default client's alias: carrying it to another client would be
+  // the silent remap the spec forbids. The same holds the other way: a worker moving back to the
+  // default client would keep a name such as `auto` and run `claude --model auto`.
+  const onDefaultClient = provider === DEFAULT_SESSION_PROVIDER
+  const needsOwnModel = change.providerSet === true || (change.isCreate && !onDefaultClient)
+  if (needsOwnModel && !change.modelSet) {
+    return {
+      code: 'MODEL_REQUIRED',
+      message: `A worker on ${name} needs a model of its own: pass model, for example ${onDefaultClient ? 'haiku' : 'auto'}.`
+    }
+  }
+  if (change.modelSet || change.isCreate || change.providerSet === true) {
+    const check = client.validateModel?.(w.model) ?? { ok: true as const }
+    if (!check.ok) return { code: 'MODEL_NOT_RECOGNIZED', message: check.reason }
+  }
+  return null
+}
+
+/** T545 D6: the observe built-ins, neutrally named. {@link OBSERVE_TOOLS} is their Claude spelling. */
+export const OBSERVE_TICK_TOOLS: readonly NeutralTool[] = ['read', 'grep', 'glob', 'skill']
+
+/** T545 D6: the one network tool, neutrally named; {@link OBSERVE_NETWORK_TOOLS} in Claude's names. */
+export const OBSERVE_TICK_NETWORK_TOOLS: readonly NeutralTool[] = ['web-fetch']
+
+/** T545 D6: the Harnu verbs an observe tick may call, bare, for every client. */
+export const OBSERVE_TICK_VERBS: readonly string[] = OBSERVE_ALLOW_VERBS
+
+/** How Claude Code names each neutral tool. */
+const CLAUDE_TOOL_NAMES: Record<NeutralTool, string> = {
+  read: 'Read',
+  grep: 'Grep',
+  glob: 'Glob',
+  skill: 'Skill',
+  'web-fetch': 'WebFetch'
+}
+
+/**
+ * One tick, described without any CLI's flags (T545 D6). Pure: the worker's adapter turns it into
+ * a process (`runHeadless`), so the permission decisions here hold for every client.
+ */
+export function tickPlan(worker: Worker, ctx: TickContext): TickPlan {
   const workerPrompt = migrateLegacySkillMentions(worker.prompt)
   const prompt =
     worker.carryLastResult && ctx.lastResult
       ? `Last run: ${ctx.lastResult}\n\n${workerPrompt}`
       : workerPrompt
+  const mode = worker.mode === 'act' ? 'act' : 'observe'
+  // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
+  // Only the literal `true` opts in to the network (BUG-166).
+  const tools: NeutralTool[] =
+    mode === 'act'
+      ? []
+      : [...OBSERVE_TICK_TOOLS, ...(worker.allowNetwork === true ? OBSERVE_TICK_NETWORK_TOOLS : [])]
+  return {
+    prompt,
+    model: worker.model,
+    effort: worker.effort,
+    mode,
+    tools,
+    ...(ctx.mcpConfigPath
+      ? {
+          mcp: {
+            configPath: ctx.mcpConfigPath,
+            server: MCP_SERVER_NAMES[0],
+            allowVerbs: OBSERVE_TICK_VERBS
+          }
+        }
+      : {}),
+    ...(worker.systemPrompt
+      ? { systemPrompt: migrateLegacySkillMentions(worker.systemPrompt) }
+      : {}),
+    ...(ctx.companionPluginDir ? { companionPluginDir: ctx.companionPluginDir } : {}),
+    ...(ctx.pluginDir ? { skillsPluginDir: ctx.pluginDir } : {}),
+    ...(ctx.hookSettingsJson ? { hookSettingsJson: ctx.hookSettingsJson } : {})
+  }
+}
 
+/**
+ * The complete argv for one tick, minus the binary. Pure on purpose: every
+ * permission decision in the spec is an assertion in `tests/scheduler-argv.ts`
+ * with nothing spawned, so the security contract is a test rather than a
+ * comment. Claude Code's spelling of {@link tickPlan}; `tests/scheduler-tick-characterization.test.ts`
+ * pins it byte for byte to the argv every Claude worker had before T545 D6.
+ */
+export function tickArgv(worker: Worker, ctx: TickContext): string[] {
+  return claudeTickArgv(tickPlan(worker, ctx))
+}
+
+/** T545 D6: a {@link TickPlan} as a `claude -p` argv. The Claude adapter's `runHeadless` uses it. */
+export function claudeTickArgv(plan: TickPlan): string[] {
   const flags: string[] = []
 
-  if (ctx.companionPluginDir) flags.push(...headlessFlag.pluginDir(ctx.companionPluginDir))
-  if (ctx.pluginDir) flags.push(...headlessFlag.pluginDir(ctx.pluginDir))
+  if (plan.companionPluginDir) flags.push(...headlessFlag.pluginDir(plan.companionPluginDir))
+  if (plan.skillsPluginDir) flags.push(...headlessFlag.pluginDir(plan.skillsPluginDir))
 
   // Born lean: the user's MCP servers and settings are dropped, and the Harnu
   // preamble is never injected — it describes UI a headless tick cannot use.
   flags.push(...headlessFlag.strictMcpConfig())
-  if (ctx.mcpConfigPath) flags.push(...headlessFlag.mcpConfig(ctx.mcpConfigPath))
+  if (plan.mcp) flags.push(...headlessFlag.mcpConfig(plan.mcp.configPath))
   flags.push(...headlessFlag.settingSources(''))
   flags.push(...headlessFlag.noSessionPersistence())
   // Always `json` (BUG-115). The alternative branch selected `stream-json` for
@@ -522,32 +721,29 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // that only made the reader wrong is not an option worth keeping.
   flags.push(...headlessFlag.outputFormat('json'))
 
-  if (worker.mode === 'act') {
+  if (plan.mode === 'act') {
     flags.push(...headlessFlag.permissionMode('bypassPermissions'))
-    if (ctx.mcpConfigPath) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
+    if (plan.mcp) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
   } else {
-    // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
-    // Only the literal `true` opts in to the network (BUG-166).
-    const builtIns = [
-      ...OBSERVE_TOOLS,
-      ...(worker.allowNetwork === true ? OBSERVE_NETWORK_TOOLS : [])
-    ]
+    const builtIns = plan.tools.map((t) => CLAUDE_TOOL_NAMES[t])
     const allow = [...builtIns]
     // The built-in tool set is an allowlist, not "everything minus a deny list".
     flags.push(...headlessFlag.tools(builtIns))
-    if (ctx.mcpConfigPath) allow.push(...OBSERVE_MCP_ALLOW)
+    if (plan.mcp) allow.push(...underAllServerNames(plan.mcp.allowVerbs))
     flags.push(...headlessFlag.allowedTools(allow))
     // Denying the non-allowed Harnu verbs by name, not just leaving them unallowed, drops them
     // from the roster the CLI shows the model: an unallowed verb is otherwise still listed and
     // only refused when called.
     const deny = [...OBSERVE_TOOLS_DENY]
-    if (worker.allowNetwork !== true) deny.push(...OBSERVE_NETWORK_TOOLS)
-    if (ctx.mcpConfigPath) deny.push(...OBSERVE_MCP_DENY)
+    if (!plan.tools.includes('web-fetch')) deny.push(...OBSERVE_NETWORK_TOOLS)
+    if (plan.mcp) {
+      const allowed = plan.mcp.allowVerbs
+      deny.push(...underAllServerNames(CATALOG_VERBS.filter((verb) => !allowed.includes(verb))))
+    }
     flags.push(...headlessFlag.disallowedTools(deny))
   }
 
-  if (worker.systemPrompt)
-    flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
+  if (plan.systemPrompt) flags.push(...headlessFlag.systemPrompt(plan.systemPrompt))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no
@@ -556,9 +752,9 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // that flag instead of literal text — confirmed against the live `claude`
   // binary. Same fix as `claude-args.ts`'s `prePrompt` (`OPTIONS_END`).
   const argv = headlessArgv({
-    model: worker.model,
-    effort: worker.effort,
-    prompt: { at: 'end', text: prompt },
+    model: plan.model,
+    effort: plan.effort,
+    prompt: { at: 'end', text: plan.prompt },
     flags
   })
 
@@ -571,7 +767,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // observation-only and read-only with respect to disk, so it costs nothing
   // to give both. `injectHookSettings` is separator-aware: it rewrites only
   // the option portion and re-appends the `--` and the prompt untouched.
-  if (ctx.hookSettingsJson) return injectHookSettings(argv, ctx.hookSettingsJson)
+  if (plan.hookSettingsJson) return injectHookSettings(argv, plan.hookSettingsJson)
 
   return argv
 }

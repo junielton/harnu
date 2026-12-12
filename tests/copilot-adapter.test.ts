@@ -76,7 +76,8 @@ describe('the Copilot manifest defaults', () => {
       toolCallGate: 'per-call',
       instructionInjection: 'none',
       mcpRegistration: 'none',
-      headless: false,
+      // T545 D6: Scheduler observe ticks.
+      headless: true,
       answersApprovals: true,
       externalSessions: 'all',
       receivesMessages: false,
@@ -95,6 +96,38 @@ describe('probe', () => {
     expect(m.cliVersion).toBeNull()
     expect(m.answersApprovals).toBe(true)
     expect(d.runs).toEqual([])
+  })
+
+  it('with no CLI installed: unchecked, and no exact allowlist is claimed (T545 D6)', async () => {
+    const d = deps({ resolveVersion: async () => null, resolveCommand: async () => null })
+    const m = await createCopilotAdapter(d).probe()
+    expect(m.unchecked).toBe('not-installed')
+    expect(m.toolRestrictionExact).toBe(false)
+  })
+
+  it('a version but no binary path: unchecked, no exact allowlist (T545 D6)', async () => {
+    const d = deps({ resolveCommand: async () => null })
+    const m = await createCopilotAdapter(d).probe()
+    expect(m.unchecked).toBe('probe-failed')
+    expect(m.toolRestrictionExact).toBe(false)
+  })
+
+  it('a probe that throws: unchecked, no exact allowlist, and the next probe tries again (T545 D6)', async () => {
+    let fail = true
+    const d = deps()
+    const ok = d.runHelp
+    d.runHelp = async (b, a) => {
+      if (fail) throw new Error('timed out')
+      return ok(b, a)
+    }
+    const adapter = createCopilotAdapter(d)
+    const failed = await adapter.probe()
+    expect(failed.unchecked).toBe('probe-failed')
+    expect(failed.toolRestrictionExact).toBe(false)
+    fail = false
+    const checked = await adapter.probe()
+    expect(checked.unchecked).toBeUndefined()
+    expect(checked.toolRestrictionExact).toBe(true)
   })
 
   it('1.0.124 is within the tested range and keeps every capability', async () => {
@@ -143,12 +176,17 @@ describe('probe', () => {
     expect(second.runs).toEqual([])
   })
 
-  it('a help page it cannot read falls back to the defaults and is not stored', async () => {
+  it('a help page it cannot read falls back to the defaults, unchecked and not exact, and is not stored', async () => {
     const store = memoryStore()
     const m = await createCopilotAdapter(
       deps({ probeStore: store, runHelp: async () => 'garbage\n' })
     ).probe()
-    expect(m).toEqual({ ...COPILOT_MANIFEST_DEFAULTS, cliVersion: '1.0.124' })
+    expect(m).toEqual({
+      ...COPILOT_MANIFEST_DEFAULTS,
+      cliVersion: '1.0.124',
+      toolRestrictionExact: false,
+      unchecked: 'probe-failed'
+    })
     expect(await store.read()).toBeNull()
   })
 })
@@ -161,17 +199,15 @@ describe('the adapter claims only what it has', () => {
     expect(a.displayName).toBe('Copilot CLI')
   })
 
-  it('has no fork, answerApproval, applyToolPolicy, deliverMessage or headless run', () => {
+  it('has no fork, answerApproval, applyToolPolicy or deliverMessage', () => {
     const r = a as unknown as Record<string, unknown>
-    for (const k of [
-      'fork',
-      'answerApproval',
-      'applyToolPolicy',
-      'deliverMessage',
-      'runHeadless',
-      'parseHeadlessOutput'
-    ])
+    for (const k of ['fork', 'answerApproval', 'applyToolPolicy', 'deliverMessage'])
       expect(r[k]).toBeUndefined()
+  })
+
+  it('runs a Scheduler tick headless (T545 D6)', () => {
+    expect(typeof a.runHeadless).toBe('function')
+    expect(typeof a.validateModel).toBe('function')
   })
 })
 

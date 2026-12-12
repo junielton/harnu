@@ -6,7 +6,8 @@
  *
  * Cost (P12): one probe per installed binary, version and contract, persisted under the `copilot`
  * key of the shared probe store, so a boot with the same CLI runs no process. A failed probe is
- * not persisted and falls back to the defaults. The store is read-modify-write and Claude's probe
+ * not persisted, is tried again on the next call, and falls back to {@link uncheckedManifest}: the
+ * defaults marked `unchecked`, with no exact allowlist claimed (T545 D6). The store is read-modify-write and Claude's probe
  * shares it: if the two first probes race, one entry can be lost, which only costs a second probe
  * on the next boot.
  */
@@ -58,9 +59,24 @@ export function applyCopilotGates(
       case 'launch.postures':
         m.launch.postures = []
         break
+      case 'headless':
+        m.headless = false
+        break
     }
   }
   return m
+}
+
+/**
+ * The defaults when no probe succeeded (T545 D6): marked `unchecked`, and with every claim only a
+ * probe can verify switched off. Today that is the exact allowlist, which a read-only Scheduler
+ * worker relies on: an unverified CLI could run a tick with tools Harnu never listed.
+ */
+export function uncheckedManifest(
+  defaults: ManifestDefaults,
+  why: NonNullable<CapabilityManifest['unchecked']>
+): ManifestDefaults {
+  return { ...applyCopilotGates(defaults, ['toolRestrictionExact']), unchecked: why }
 }
 
 /** FNV-1a over the declared usage: a contract change re-probes every machine once. */
@@ -131,12 +147,14 @@ export function createCopilotProber(deps: CopilotProbeDeps): {
       }
       surface = buildCopilotSurface({ version, topHelp, subcommandHelp })
     } catch {
-      deps.log?.('[copilot adapter] capability probe failed; using the defaults')
+      deps.log?.('[copilot adapter] capability probe failed; no exact allowlist is claimed')
       return null
     }
     // A help page we cannot read is a failed probe, not a CLI that dropped every flag.
     if (surface.options.length === 0) {
-      deps.log?.('[copilot adapter] capability probe read no options; using the defaults')
+      deps.log?.(
+        '[copilot adapter] capability probe read no options; no exact allowlist is claimed'
+      )
       return null
     }
     const missing = missingCopilotDeclared(surface)
@@ -163,10 +181,11 @@ export function createCopilotProber(deps: CopilotProbeDeps): {
   return {
     async probe(defaults) {
       const cliVersion = await deps.resolveVersion()
-      if (!cliVersion) return { ...structuredClone(defaults), cliVersion: null }
+      if (!cliVersion) return { ...uncheckedManifest(defaults, 'not-installed'), cliVersion: null }
       const withinTestedRange = withinCopilotRange(cliVersion, defaults.testedRange)
       const bin = await deps.resolveCommand()
-      if (!bin) return { ...structuredClone(defaults), cliVersion, withinTestedRange }
+      if (!bin)
+        return { ...uncheckedManifest(defaults, 'probe-failed'), cliVersion, withinTestedRange }
 
       const key = `${bin}@${cliVersion}#${fingerprint}`
       let pending = memo.get(key)
@@ -175,7 +194,12 @@ export function createCopilotProber(deps: CopilotProbeDeps): {
         memo.set(key, pending)
       }
       const missing = await pending
-      const off = missing ? [...new Set(missing.flatMap((m) => m.gates))] : []
+      if (!missing) {
+        // Not kept: a probe that timed out or read nothing is asked again next time.
+        if (memo.get(key) === pending) memo.delete(key)
+        return { ...uncheckedManifest(defaults, 'probe-failed'), cliVersion, withinTestedRange }
+      }
+      const off = [...new Set(missing.flatMap((m) => m.gates))]
       return { ...applyCopilotGates(defaults, off), cliVersion, withinTestedRange }
     }
   }
