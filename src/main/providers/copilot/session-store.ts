@@ -6,6 +6,7 @@
  */
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { SessionSummary } from '../../../shared/agent-adapter'
 import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { COPILOT_PROVIDER_ID } from './provider-id'
@@ -19,22 +20,59 @@ export const LIST_LIMIT_DEFAULT = 200
 /** Sessions summarized at once: a large store must not open every session's files together. */
 export const LIST_CONCURRENCY = 16
 
-/** `fn` over `items`, at most `limit` at once, results in input order. */
-async function mapBounded<T, R>(
+/**
+ * Sessions one batch of a refresh reads at most (P1). The first refresh after start reads every
+ * session (10,000 on the reference fleet, about 1 s of CPU): in one go that kept the main thread busy
+ * past 50 ms, a flood of short fs completions with no idle moment between them. A batch is at most
+ * this many sessions and at most {@link FILL_SLICE_MS} of wall time, then the refresh pauses
+ * {@link FILL_GAP_MS} so the loop goes idle before the next batch. The reference store fills in over
+ * about a second; a refresh that only compares sizes and times (every 30 s) is a few batches.
+ */
+export const FILL_BATCH = 200
+/** A batch starts no new session once this long has passed since it began (a slow or busy machine). */
+export const FILL_SLICE_MS = 16
+/** The pause between two batches: long enough for the loop to idle on both the app's probe and the suite's. */
+export const FILL_GAP_MS = 8
+
+export interface BatchOptions {
+  batch?: number
+  sliceMs?: number
+  gapMs?: number
+  concurrency?: number
+  /** Called once per batch with how many items it ran (tests). */
+  onBatch?(size: number): void
+}
+
+/**
+ * `fn` over every item exactly once, in batches: at most `batch` items and `sliceMs` of wall time each,
+ * at most `concurrency` at once inside a batch, with a `gapMs` pause between batches.
+ */
+export async function runInBatches<T>(
   items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<R>
-): Promise<R[]> {
-  const out = new Array<R>(items.length)
+  fn: (item: T) => Promise<void>,
+  opts: BatchOptions = {}
+): Promise<void> {
+  const batch = Math.max(1, opts.batch ?? FILL_BATCH)
+  const sliceMs = opts.sliceMs ?? FILL_SLICE_MS
+  const gapMs = opts.gapMs ?? FILL_GAP_MS
+  const concurrency = Math.max(1, opts.concurrency ?? LIST_CONCURRENCY)
   let next = 0
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await fn(items[i])
+  while (next < items.length) {
+    const startedAt = performance.now()
+    const end = Math.min(items.length, next + batch)
+    let ran = 0
+    const worker = async (): Promise<void> => {
+      // The first item of a batch always runs, so a slow machine still makes progress.
+      while (next < end && (ran === 0 || performance.now() - startedAt < sliceMs)) {
+        const item = items[next++]
+        ran++
+        await fn(item)
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(concurrency, end - next) }, worker))
+    opts.onBatch?.(ran)
+    if (next < items.length) await sleep(gapMs)
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return out
 }
 
 export interface WorkspaceYaml {
@@ -185,7 +223,9 @@ interface IndexEntry {
  * yet (a session caught half-written shows as soon as its files are), and a rotating tenth of the rest. A
  * session that comes back to life outside Harnu after sitting past the newest 1,000 shows within
  * {@link INDEX_COLD_ROUNDS} refreshes; one Harnu starts or resumes is a new folder or a hot one. The
- * first refresh after start reads the whole store once.
+ * first refresh after start reads the whole store once, in batches ({@link runInBatches}), so the
+ * sessions fill in over about a second and no batch holds the main thread. A listing that arrives
+ * while it runs shares it: no session is read twice or listed twice.
  */
 class SessionIndex {
   private readonly entries = new Map<string, IndexEntry>()
@@ -206,7 +246,7 @@ class SessionIndex {
     for (const id of [...this.entries.keys()]) if (!present.has(id)) this.entries.delete(id)
     const fresh = names.filter((n) => !this.entries.has(n))
     const known = withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'list'), 'job', () => this.toCheck())
-    await mapBounded([...fresh, ...known], LIST_CONCURRENCY, async (id) => {
+    await runInBatches([...fresh, ...known], async (id) => {
       const dir = join(this.root, id)
       const sig = await signature(dir)
       const had = this.entries.get(id)
