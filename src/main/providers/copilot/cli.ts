@@ -15,7 +15,7 @@
  */
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, win32 } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { sanitizeSpawnEnv, spawnEnvOnce } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
 import { parseCopilotVersion } from './version'
@@ -29,10 +29,11 @@ export const COPILOT_WINDOWS_BINARY = 'copilot.exe'
 let cachedPath: string | null | undefined
 let cachedVersion: Promise<string | null> | null = null
 
+/** macOS and Linux install locations: POSIX paths, built as such whatever platform runs this. */
 function commonPathsPosix(home: string): string[] {
   return [
-    join(home, '.local', 'bin', 'copilot'),
-    join(home, '.npm-global', 'bin', 'copilot'),
+    posix.join(home, '.local', 'bin', 'copilot'),
+    posix.join(home, '.npm-global', 'bin', 'copilot'),
     '/opt/homebrew/bin/copilot',
     '/usr/local/bin/copilot',
     '/usr/bin/copilot'

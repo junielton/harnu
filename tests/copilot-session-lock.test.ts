@@ -75,41 +75,48 @@ describe('sessionLockBreaks', () => {
   })
 })
 
-describe('probeSessionLock (the drift job, against a stand-in CLI)', () => {
-  const dirs: string[] = []
-  afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
-  })
-  /** A fake `copilot` that takes `--session-id <id>` and does `body` with $D its session folder. */
-  function fakeCli(body: string): string {
-    const dir = mkRealTmp('harnu-fake-copilot-')
-    dirs.push(dir)
-    const bin = join(dir, 'copilot')
-    writeFileSync(bin, `#!/bin/sh\nD="$COPILOT_HOME/session-state/$2"\nmkdir -p "$D"\n${body}\n`)
-    chmodSync(bin, 0o755)
-    return bin
-  }
-  const fast = { claimMs: 3000, exitMs: 5000 }
-
-  it('a CLI that claims and releases its lock under a terminal: claimed and released', async () => {
-    const bin = fakeCli(
-      '[ -t 0 ] || exit 3\ntouch "$D/inuse.$$.lock"\ntrap \'rm -f "$D/inuse.$$.lock"; exit 0\' HUP\nwhile :; do sleep 0.05; done'
-    )
-    expect(await probeSessionLock(bin, fast)).toEqual({ claimed: true, released: true })
-  }, 15_000)
-
-  it('a CLI that never writes the lock: not claimed', async () => {
-    const bin = fakeCli("trap 'exit 0' HUP\nwhile :; do sleep 0.05; done")
-    expect(await probeSessionLock(bin, { ...fast, claimMs: 500 })).toEqual({
-      claimed: false,
-      released: true
+// POSIX only: the probe runs Copilot under Python's `pty` module and the stand-in CLI is a `#!/bin/sh`
+// script; neither exists on Windows, and the drift job that calls the probe runs on Linux. The app's own
+// lock detection (`locksIn` in adapter.ts, a readdir and a name match) is covered on every platform by
+// the boot-watch tests in copilot-adapter.test.ts.
+describe.skipIf(process.platform === 'win32')(
+  'probeSessionLock (the drift job, against a stand-in CLI)',
+  () => {
+    const dirs: string[] = []
+    afterEach(() => {
+      for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
     })
-  }, 15_000)
+    /** A fake `copilot` that takes `--session-id <id>` and does `body` with $D its session folder. */
+    function fakeCli(body: string): string {
+      const dir = mkRealTmp('harnu-fake-copilot-')
+      dirs.push(dir)
+      const bin = join(dir, 'copilot')
+      writeFileSync(bin, `#!/bin/sh\nD="$COPILOT_HOME/session-state/$2"\nmkdir -p "$D"\n${body}\n`)
+      chmodSync(bin, 0o755)
+      return bin
+    }
+    const fast = { claimMs: 3000, exitMs: 5000 }
 
-  it('a CLI that leaves its lock behind at exit: claimed, not released', async () => {
-    const bin = fakeCli(
-      'touch "$D/inuse.$$.lock"\ntrap \'exit 0\' HUP\nwhile :; do sleep 0.05; done'
-    )
-    expect(await probeSessionLock(bin, fast)).toEqual({ claimed: true, released: false })
-  }, 15_000)
-})
+    it('a CLI that claims and releases its lock under a terminal: claimed and released', async () => {
+      const bin = fakeCli(
+        '[ -t 0 ] || exit 3\ntouch "$D/inuse.$$.lock"\ntrap \'rm -f "$D/inuse.$$.lock"; exit 0\' HUP\nwhile :; do sleep 0.05; done'
+      )
+      expect(await probeSessionLock(bin, fast)).toEqual({ claimed: true, released: true })
+    }, 15_000)
+
+    it('a CLI that never writes the lock: not claimed', async () => {
+      const bin = fakeCli("trap 'exit 0' HUP\nwhile :; do sleep 0.05; done")
+      expect(await probeSessionLock(bin, { ...fast, claimMs: 500 })).toEqual({
+        claimed: false,
+        released: true
+      })
+    }, 15_000)
+
+    it('a CLI that leaves its lock behind at exit: claimed, not released', async () => {
+      const bin = fakeCli(
+        'touch "$D/inuse.$$.lock"\ntrap \'exit 0\' HUP\nwhile :; do sleep 0.05; done'
+      )
+      expect(await probeSessionLock(bin, fast)).toEqual({ claimed: true, released: false })
+    }, 15_000)
+  }
+)

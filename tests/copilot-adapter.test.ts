@@ -253,7 +253,8 @@ describe('Copilot versions and paths', () => {
 
   it('copilotHome honours COPILOT_HOME, else ~/.copilot', () => {
     expect(copilotHome({ COPILOT_HOME: '/tmp/x' }, '/home/u')).toBe('/tmp/x')
-    expect(copilotHome({}, '/home/u')).toBe('/home/u/.copilot')
+    // The platform's own separator: `\\home\\u\\.copilot` on Windows.
+    expect(copilotHome({}, '/home/u')).toBe(join('/home/u', '.copilot'))
   })
 })
 
