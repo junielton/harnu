@@ -12,18 +12,24 @@ import { realTmpdir } from './helpers/tmp'
 const yamlReads = vi.hoisted(() => ({ n: 0 }))
 /** Paths whose `open` fails as if the file went away between its `stat` and its `open`. */
 const vanishing = vi.hoisted(() => new Set<string>())
+/** Paths whose `open` or `readFile` fails once more with a transient error (EMFILE) while listed here. */
+const busy = vi.hoisted(() => new Set<string>())
+const emfile = (): Error =>
+  Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...real,
     readFile: (async (...args: Parameters<typeof real.readFile>) => {
       yamlReads.n++
+      if (busy.has(String(args[0]))) throw emfile()
       return real.readFile(...args)
     }) as typeof real.readFile,
     open: (async (...args: Parameters<typeof real.open>) => {
       if (vanishing.has(String(args[0]))) {
         throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' })
       }
+      if (busy.has(String(args[0]))) throw emfile()
       return real.open(...args)
     }) as typeof real.open
   }
@@ -59,6 +65,7 @@ beforeEach(() => {
   root = mkdtempSync(join(realTmpdir(), 'harnu-copilot-index-'))
   yamlReads.n = 0
   vanishing.clear()
+  busy.clear()
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
@@ -133,6 +140,31 @@ describe('the Copilot session index', () => {
     vanishing.add(join(dir, 'events.jsonl'))
     const { sessions } = await listCopilotSessions(root, {})
     expect(sessions.map((s) => s.nativeId)).toEqual([idOf(1)])
+  })
+
+  it('a session log that fails with a transient error shows once the error clears, though nothing changed', async () => {
+    session(1, { mtimeS: 1_000 })
+    const dir = join(root, idOf(2))
+    mkdirSync(dir)
+    const events = join(dir, 'events.jsonl')
+    writeFileSync(events, '{"type":"session.start","data":{"context":{"cwd":"/work/portal"}}}\n')
+    busy.add(events)
+    const first = await listCopilotSessions(root, {})
+    expect(first.sessions.map((s) => s.nativeId)).toEqual([idOf(1)])
+    busy.clear()
+    const second = await listCopilotSessions(root, {})
+    expect(second.sessions.map((s) => s.nativeId).sort()).toEqual([idOf(1), idOf(2)].sort())
+  })
+
+  it('a workspace.yaml that fails with a transient error shows once the error clears, though nothing changed', async () => {
+    session(1, { mtimeS: 1_000 })
+    session(2, { name: 'Busy one', mtimeS: 2_000 })
+    busy.add(join(root, idOf(2), 'workspace.yaml'))
+    const first = await listCopilotSessions(root, {})
+    expect(first.sessions.map((s) => s.nativeId)).toEqual([idOf(1)])
+    busy.clear()
+    const second = await listCopilotSessions(root, {})
+    expect(second.sessions[0]).toMatchObject({ nativeId: idOf(2), title: 'Busy one' })
   })
 
   it(`a session past the newest ${INDEX_HOT} that comes back shows within ${INDEX_COLD_ROUNDS} listings`, async () => {
