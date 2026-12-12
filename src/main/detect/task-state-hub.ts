@@ -20,7 +20,13 @@ import { isHibernated } from '../hibernation'
 import { noteSubagentActivity } from '../subagent-activity'
 import type { ProviderErrorKind, ProviderId } from '../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../shared/session-id'
-import { forgetHook, ingestHook, resetAdapterRouterForTests } from '../adapter-router'
+import {
+  bindHookIdentity,
+  forgetHook,
+  ingestHook,
+  resetAdapterRouterForTests,
+  type RoutedEvent
+} from '../adapter-router'
 import { noteSessionSign } from '../session-signal'
 
 /**
@@ -56,6 +62,11 @@ export interface BridgeEvent {
    */
   provider?: ProviderId
   nativeId?: string
+  /**
+   * T545 E1: Harnu's row id, when the provider's hook carried it (a client that returns its own id).
+   * Only a post that passed the bridge's token check gets here.
+   */
+  harnuSessionId?: string
 }
 
 // Per-session task-state, folded in main so the renderer never imports the reducer from src/main —
@@ -235,6 +246,12 @@ const isTerminalEdge = (ev: BridgeEvent): boolean =>
  */
 export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): void {
   if (deps.isHibernated(ev.sessionId)) return
+  // T545 E1: the hook names Harnu's row and its own id: bind them before anything else, so no verdict
+  // below can leave a launched session unbound. Binds only a row still awaiting its identity.
+  const replayed: RoutedEvent[] =
+    ev.provider !== undefined && ev.harnuSessionId !== undefined && ev.nativeId !== undefined
+      ? bindHookIdentity(ev.provider, ev.harnuSessionId, ev.nativeId)
+      : []
   // T545 C5: any hook is a sign the event channel works, whatever the arbiter decides below.
   noteSessionSign(ev.nativeId ?? ev.sessionId)
   // T547: a subagent's own tool call is a sign of life for its PARENT even though
@@ -264,6 +281,11 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
   // The fold is the adapter's: one hook in, the events it means out (T545 C4).
   let next: TaskState | undefined
   let errorKind: ProviderErrorKind | undefined
+  // The hooks that outran the binding were folded but held; their last state stands unless this
+  // hook moves one.
+  for (const { event } of replayed) {
+    if (event.type === 'state.changed' && event.state !== 'unknown') next = event.state
+  }
   for (const { event } of ingestHook(ev.provider ?? HOOK_PROVIDER, {
     sessionId: ev.nativeId ?? ev.sessionId,
     event: ev.event,

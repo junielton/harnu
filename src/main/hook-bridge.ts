@@ -101,6 +101,7 @@ export function routeAgentHook(
       sessionId: String(n.body.session_id),
       provider,
       nativeId: n.sessionId,
+      ...(n.harnuSessionId !== undefined ? { harnuSessionId: n.harnuSessionId } : {}),
       event: own ? own.event : n.event,
       ts: Date.now(),
       ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
