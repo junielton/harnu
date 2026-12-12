@@ -3153,6 +3153,15 @@ const api = {
   // Session-ready gate (single channel; payload carries the sessionKey).
   onSessionReady: (cb: (p: SessionReadyWire) => void): (() => void) =>
     subscribe('pty:sessionReady', cb),
+  /**
+   * T545 D7: write a message notice's bytes into `ptyId`, which main does only if the session is still
+   * idle in that tick. `busy` = it was not (nothing written), `gone` = not that session's terminal.
+   */
+  messageWriteNotice: (args: {
+    sessionKey: string
+    ptyId: string
+    data: string
+  }): Promise<'written' | 'busy' | 'gone'> => ipcRenderer.invoke('message:writeNotice', args),
   /** Resolve the live PTY id for a session key, or `null` if none is running. */
   ptyIdForSession: (sessionKey: string): Promise<string | null> =>
     ipcRenderer.invoke('pty:idForSession', sessionKey),

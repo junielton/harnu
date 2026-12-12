@@ -27,7 +27,8 @@ import { appendAudit } from './mcp/audit-log'
 import { createMessageQueue, type MessageQueue } from './message-queue-core'
 import { createMessageStore, type MessageStore } from './message-store'
 import { bodyHashPrefix } from './messaging-socket'
-import { sessionOwnedByHarnu } from './pty'
+import { livePtyIdForSession, sessionOwnedByHarnu, writeHarnuBytes } from './pty'
+import { createNoticeGuard } from './message-notice-guard'
 
 // ---- the body store ------------------------------------------------------------
 
@@ -40,6 +41,13 @@ export function sharedMessageStore(): MessageStore {
 }
 
 // ---- the queue -------------------------------------------------------------------
+
+/**
+ * How long until a message the renderer could not paste is tried again while its session stays idle
+ * (review of #563): an unsent draft, or the operator still typing. A session that is not idle needs no
+ * timer: its next idle edge flushes it.
+ */
+export const MESSAGE_RETRY_MS = 15_000
 
 /** Why a queued message is waiting (plan D-13). */
 export type WaitingFor = 'working' | 'needs-input' | 'unknown' | 'parked'
@@ -119,6 +127,8 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
   const queue: MessageQueue<Pending> = createMessageQueue<Pending>({ now: deps.now })
   /** Recipients with a delivery attempt in flight: one paste at a time per session. */
   const busy = new Set<string>()
+  /** One retry timer per recipient whose notice was refused while it stayed idle. */
+  const retries = new Map<string, unknown>()
   let timer: unknown = null
   let timerAt: number | undefined
 
@@ -173,11 +183,36 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     }
   }
 
+  /** Try again later while the session is idle but the notice could not be pasted. */
+  function retryLater(recipient: string): void {
+    if (retries.has(recipient) || queue.count(recipient) === 0) return
+    if (deps.stateOf(recipient) !== 'idle') return
+    retries.set(
+      recipient,
+      deps.setTimer(() => {
+        retries.delete(recipient)
+        if (deps.stateOf(recipient) === 'idle') void flushOne(recipient)
+      }, MESSAGE_RETRY_MS)
+    )
+  }
+
+  /** The oldest queued message of `recipient` still in time; the expired ones are reported. */
+  function nextLive(recipient: string): Pending | undefined {
+    for (;;) {
+      const item = queue.shift(recipient)
+      if (!item || item.expiresAt > deps.now()) return item
+      expired([{ item }], 'timeout')
+    }
+  }
+
   /** Deliver the oldest queued message of `recipient`, once. */
   async function flushOne(recipient: string): Promise<void> {
     if (busy.has(recipient)) return
-    const item = queue.shift(recipient)
-    if (!item) return
+    const item = nextLive(recipient)
+    if (!item) {
+      arm()
+      return
+    }
     const body = deps.store.read(item.envelope.id, recipient)
     if (typeof body === 'string') {
       // The body was swept (24 h, or the store's cap): nothing left to deliver.
@@ -189,8 +224,10 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     try {
       const r = await deps.deliver(item.ref, item.envelope, body.body)
       if (r.outcome === 'delivered') deps.report(notice(item, 'delivered'))
-      else if (r.outcome === 'queued') queue.requeueFront(recipient, item)
-      else {
+      else if (r.outcome === 'queued') {
+        queue.requeueFront(recipient, item)
+        retryLater(recipient)
+      } else {
         deps.store.drop(item.envelope.id)
         deps.report({ ...notice(item, 'expired'), why: 'session-ended' })
       }
@@ -235,7 +272,23 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
         busy.delete(req.recipient)
       }
       if (r.outcome === 'delivered') return { status: 'delivered' }
-      if (r.outcome === 'queued') return enqueue(item, deps.stateOf(req.recipient), false)
+      if (r.outcome === 'queued') {
+        // Ahead of anything that queued during the attempt: the order is the order of the calls.
+        let out: SendOutcome
+        if (queue.count(req.recipient) === 0)
+          out = enqueue(item, deps.stateOf(req.recipient), false)
+        else {
+          queue.requeueFront(req.recipient, item)
+          arm()
+          out = {
+            status: 'queued',
+            waitingFor: waitingForOf(deps.stateOf(req.recipient)),
+            expiresAt: item.expiresAt
+          }
+        }
+        retryLater(req.recipient)
+        return out
+      }
       deps.store.drop(req.envelope.id)
       return { status: 'refused', reason: r.reason }
     },
@@ -243,6 +296,9 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     onTaskEvent(ev) {
       if (queue.count(ev.sessionId) === 0) return
       if (ev.taskState === 'completed' || ev.taskState === 'stopped') {
+        const retry = retries.get(ev.sessionId)
+        if (retry !== undefined) deps.clearTimer(retry)
+        retries.delete(ev.sessionId)
         expired(
           queue.clear(ev.sessionId).map((item) => ({ item })),
           'session-ended'
@@ -256,6 +312,8 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     queued: (recipient) => queue.count(recipient),
 
     dispose() {
+      for (const t of retries.values()) deps.clearTimer(t)
+      retries.clear()
       if (timer !== null) deps.clearTimer(timer)
       timer = null
       timerAt = undefined
@@ -298,19 +356,51 @@ export function recipientSessionKey(rowId: string): string {
   )
 }
 
+/**
+ * The last check before a notice's bytes reach a terminal (review of #563): the renderer waits for the
+ * operator, then asks main to write, and main writes only if the session is still idle in that tick.
+ */
+export const noticeGuard = createNoticeGuard({
+  stateOf: (address) => getTaskState(address),
+  ptyIdFor: livePtyIdForSession,
+  write: writeHarnuBytes
+})
+
 /** The paste half of the prompt port: the renderer's user-turn path, exact session only. */
-async function pasteAt(ref: SessionRef, line: string): Promise<'pasted' | 'no-pty' | 'refused'> {
+async function pasteAt(
+  ref: SessionRef,
+  line: string
+): Promise<'pasted' | 'busy' | 'no-pty' | 'refused'> {
   if (!bridge) return 'no-pty'
   if (ref.harnuSessionId === undefined) return 'refused'
   const sessionId = recipientSessionKey(ref.harnuSessionId)
+  noticeGuard.arm(sessionId, ref.harnuSessionId)
   const ack = await bridge
     .dispatch('session.userTurn', { sessionId, folder: '', text: line, source: 'message' })
     .catch(() => null)
+    .finally(() => noticeGuard.disarm(sessionId))
   if (typeof ack !== 'object' || ack === null) return 'refused'
   const a = ack as Record<string, unknown>
   if (a.delivered === true) return 'pasted'
+  if (a.busy === true) return 'busy'
   if (a.parked === true || a.held === true) return 'no-pty'
   return 'refused'
+}
+
+/** `message:writeNotice`: the renderer's write of a notice, through {@link noticeGuard}. */
+export function registerMessageNoticeIpc(
+  handle: (channel: string, fn: (...args: unknown[]) => unknown) => void
+): void {
+  handle('message:writeNotice', (_e, raw) => {
+    const a = (raw ?? {}) as { sessionKey?: unknown; ptyId?: unknown; data?: unknown }
+    if (
+      typeof a.sessionKey !== 'string' ||
+      typeof a.ptyId !== 'string' ||
+      typeof a.data !== 'string'
+    )
+      return 'gone'
+    return noticeGuard.write(a.sessionKey, a.ptyId, a.data)
+  })
 }
 
 /** The {@link PromptPort} every adapter's context carries. */

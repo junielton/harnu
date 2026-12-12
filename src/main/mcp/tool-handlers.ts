@@ -2859,6 +2859,12 @@ function takePeerMessageSlot(sessionId: string, now: number): number | null {
   return next
 }
 
+/** Give back a slot {@link takePeerMessageSlot} took for a message that was then not sent (D7). */
+function returnPeerMessageSlot(sessionId: string, now: number): void {
+  const existing = peerMessageCounters.get(sessionId)
+  if (existing && existing.day === utcDayKey(now) && existing.count > 0) existing.count -= 1
+}
+
 /** Resolve once the peer's socket answers, or `null` after the poll window. */
 async function pollPeerSocket(
   sessionKey: string,
@@ -2900,10 +2906,6 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   if (!sessionId) return steerError('SESSION_NOT_FOUND', ctx.folder)
   if (!message) return errorResult('BAD_ARGS: message is required')
   if (message.length > MESSAGE_MAX_CHARS) return steerError('MESSAGE_TOO_LARGE', ctx.folder)
-  // T545 D7: the notice's title, checked before anything else is looked at (D-9).
-  const title = validateTitle(strField(args, 'title'))
-  if (!title.ok) return errorResult(`BAD_TITLE: ${title.reason}.`)
-
   // 1. Known at all? The scan lists sessions with a transcript on disk; a
   //    live born-synthetic has none, so both in-flight registries are consulted
   //    too — the same widening the gate folder needed.
@@ -2938,6 +2940,11 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   if (!isMessageableOwner(spawnOriginForSession(key))) {
     return steerError('RECIPIENT_OPERATOR_OWNED', ctx.folder)
   }
+
+  // T545 D7 (D-9): the notice's title shapes only another client's line. A Claude recipient ignores
+  // it, so its codes and their order stay exactly as they were (review of #563).
+  const title = otherClient ? validateTitle(strField(args, 'title')) : validateTitle(undefined)
+  if (!title.ok) return errorResult(`BAD_TITLE: ${title.reason}.`)
 
   if (otherClient) {
     // 4b. D-4: a recipient that can read a body only through Harnu needs the tool it was launched with.
@@ -3090,7 +3097,16 @@ function envelopeFor(
     origin: originAlias(
       sender && fromSessionId ? { folder: sender.path, sessionId: fromSessionId } : null
     ),
-    id: mintMessageId(() => randomBytes(4).toString('hex'))
+    id: freshMessageId()
+  }
+}
+
+/** A message id no body in the store holds (review of #563: a collision would overwrite one). */
+function freshMessageId(): string {
+  const store = sharedMessageStore()
+  for (;;) {
+    const id = mintMessageId(() => randomBytes(4).toString('hex'))
+    if (!store.has(id)) return id
   }
 }
 
@@ -3146,6 +3162,8 @@ async function deliverToOtherClient(
     parked: isHibernated(m.key)
   })
   if (outcome.status === 'refused') {
+    // Nothing was sent or stored: the daily cap is not charged (review of #563).
+    returnPeerMessageSlot(m.sessionId, Date.now())
     if (outcome.reason === 'MESSAGE_QUEUE_FULL') {
       return errorResult(`MESSAGE_QUEUE_FULL: ${MESSAGE_QUEUE_FULL_TEXT} Nothing was sent.`)
     }

@@ -322,7 +322,12 @@ export type DeliveryResult =
  */
 export interface PromptPort {
   stateOf(ref: SessionRef): SessionState | undefined
-  paste(ref: SessionRef, line: string): Promise<'pasted' | 'no-pty' | 'refused'>
+  /**
+   * `busy` (review of #563): nothing was written, because the operator has an unsent draft there, kept
+   * typing past the cap, or the session left `idle` before the write (Harnu re-reads the state in the
+   * same tick it writes). The adapter keeps the message queued.
+   */
+  paste(ref: SessionRef, line: string): Promise<'pasted' | 'busy' | 'no-pty' | 'refused'>
 }
 
 /** A logger that scrubs every `secretEnv` value before it writes. */

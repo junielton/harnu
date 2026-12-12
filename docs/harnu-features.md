@@ -384,15 +384,18 @@ what it needs, or the session was started without Harnu's message tool; nothing 
 capped at 4 KiB — for more, `open_file` a report and message the path.
 
 **A recipient on another client (Copilot CLI).** It gets only a one-line `[harnu-message]` notice
-at its prompt, pasted when a hook last said it is idle, and reads the body with `message_read`.
+at its prompt, pasted only while it is still idle at the moment of the write and its composer holds
+no unsent text of the operator's, and reads the body with `message_read`.
 The ACK carries `provider`, `messageId` and `status: 'delivered'` (the notice was pasted, not
 read) or `'queued'` with `waitingFor` (`working`, `needs-input`, `unknown`, `parked`) and
-`expiresAt`. A queued message waits up to 60 minutes, 10 per recipient and 100 in all
+`expiresAt` (`queued` with `waitingFor: 'unknown'` also when the operator is typing there).
+A queued message waits up to 60 minutes, 10 per recipient and 100 in all
 (`MESSAGE_QUEUE_FULL` over that, nothing stored or counted), one per idle turn, and is lost if
 Harnu restarts; a parked recipient is not woken, and one that has not finished a turn since it
-started holds the message until it does. Optional `title` (one line, at most 80 characters,
-`BAD_TITLE` otherwise) and `fromSessionId` (your own id, self-declared, shown as a folder and
-short-id alias) shape that notice; a Claude recipient ignores both.
+started holds the message until it does. Optional `title` (one line, at most 80 characters, no
+`"` and no `·`, `BAD_TITLE` otherwise) and `fromSessionId` (your own id, self-declared, shown as a
+folder and short-id alias) shape that notice; a Claude recipient ignores both and its title is never
+checked. A refused delivery is not counted against the 200 a day.
 
 **Got a `[harnu-message]` line? Read it with `message_read({ messageId })`.** It answers only the
 session the message was sent to (`NOT_THE_RECIPIENT` for anyone else, `MESSAGE_NOT_FOUND` after 24
