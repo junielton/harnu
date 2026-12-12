@@ -8,8 +8,9 @@
  * land in the next D1 units.
  *
  * Not claimed, on purpose: `fork` (Copilot forks only from its own UI), `answerApproval` (approvals
- * are answered on the hook bridge, with the hook's own reply), `applyToolPolicy` (D2),
- * and `deliverMessage` (D7). A headless run is a Scheduler `observe` tick only (D6).
+ * are answered on the hook bridge, with the hook's own reply) and `applyToolPolicy` (D2). A headless
+ * run is a Scheduler `observe` tick only (D6). `deliverMessage` (D7) pastes a one-line notice at the
+ * prompt of an idle session; the body is read through Harnu's `message_read`.
  */
 import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
 import { copilotConfigDescriptor } from './config-descriptor'
@@ -25,7 +26,8 @@ import type {
   LaunchRequest,
   LaunchResult,
   ProcessSpec,
-  ClientStatics
+  ClientStatics,
+  DeliveryResult
 } from '../../../shared/agent-adapter'
 import { sanitizeSpawnEnv } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
@@ -45,6 +47,8 @@ import {
 import type { HookSource } from '../../hook-source'
 import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
 import { copilotTickArgs, validateCopilotModel } from './headless-args'
+import { copilotMessageLine } from './message-line'
+import { readCopilotComposer } from './composer-screen'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
 export { COPILOT_PROVIDER_ID } from './provider-id'
@@ -86,7 +90,10 @@ export const COPILOT_MANIFEST_DEFAULTS: ManifestDefaults = {
   headless: true,
   answersApprovals: true,
   externalSessions: 'all',
-  receivesMessages: false,
+  // T545 D7: a one-line notice pasted at an idle prompt, the body read through `message_read` (a
+  // per-session credential passed with --additional-mcp-config). `probe()` turns it off when that
+  // flag or the hooks that report `idle` are missing.
+  receivesMessages: true,
   subagents: 'none',
   // The first event is the adapter's boot signal (Copilot's session lock, pinned in the contract),
   // not a hook: an interactive session sends none until the first prompt. Spawn → lock, measured
@@ -371,6 +378,32 @@ export function createCopilotAdapter(
       }
     },
     validateModel: validateCopilotModel,
-    parseHeadlessOutput: parseCopilotHeadlessOutput
+    parseHeadlessOutput: parseCopilotHeadlessOutput,
+
+    /**
+     * T545 D7 (plan D-6, D-10): paste the notice only while a hook last said `idle`. Working, a
+     * permission prompt (`needs-input`, where a paste would answer it), `unknown` and no state at all
+     * queue it. `body` is never written: the session reads it with `message_read`.
+     */
+    async deliverMessage(ref, envelope): Promise<DeliveryResult> {
+      const line = copilotMessageLine(envelope)
+      const prompt = ctx?.prompt
+      if (!prompt) return { outcome: 'refused', reason: 'no prompt port' }
+      if (prompt.stateOf(ref) !== 'idle') return { outcome: 'queued' }
+      const pasted = await prompt.paste(ref, line)
+      if (pasted === 'pasted') return { outcome: 'delivered' }
+      if (pasted === 'no-pty' || pasted === 'busy') return { outcome: 'queued' }
+      if (pasted === 'stranded')
+        return {
+          outcome: 'refused',
+          reason:
+            'the notice was typed at the prompt but could not be submitted, and may still be there',
+          // If the operator sends it later, message_read must still find the body.
+          keepBody: true
+        }
+      return { outcome: 'refused', reason: 'the paste was refused' }
+    },
+
+    readComposer: readCopilotComposer
   }
 }

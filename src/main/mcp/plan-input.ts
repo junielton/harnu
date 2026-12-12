@@ -321,6 +321,11 @@ const translateMessageSession: Translator = (args, gateFolder) => {
   if (gateFolder) input.folder = gateFolder
   const message = strField(args, 'message')
   if (message !== undefined) input.message = message
+  // T545 D7: shape the notice a recipient on another client receives.
+  const title = strField(args, 'title')
+  if (title !== undefined) input.title = title
+  const fromSessionId = strField(args, 'fromSessionId')
+  if (fromSessionId !== undefined) input.fromSessionId = fromSessionId
   return input
 }
 
@@ -557,6 +562,8 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   delete_card: translateDeleteCard,
   submit_manifest: translateSubmitManifest,
   message_session: translateMessageSession,
+  // T545 D7: the gate folder is the recipient credential's own (scope.ts sets `folder`).
+  message_read: (args) => ({ messageId: strField(args, 'messageId') ?? '' }),
   speak: translateSpeak,
   create_worker: translateCreateWorker,
   list_workers: translateListWorkers,

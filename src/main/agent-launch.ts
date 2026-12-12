@@ -11,7 +11,13 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LaunchRequest, Posture, ProcessSpec, ProviderId } from '../shared/agent-adapter'
-import { adapterExists, adapterFor, clientInfos, launchCatalogFor } from './adapter-registry'
+import {
+  adapterExists,
+  adapterFor,
+  clientInfos,
+  launchCatalogFor,
+  probeManifest
+} from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
 import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
@@ -49,6 +55,12 @@ export interface AgentLaunchOptions {
   prompt?: string
   /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
   options?: unknown
+  /**
+   * T545 D7: write the config that lets this session read its own messages, for the session's address
+   * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
+   * Passed only for a session Harnu starts for an agent.
+   */
+  messageTool?: (address: string) => Promise<string | undefined>
 }
 
 /** A client's saved launch defaults for one launch (T545 D5, D-2). */
@@ -67,6 +79,8 @@ export interface AgentLaunch {
   nativeId: string
   /** The repository's settings switch every hook off, Harnu's included. */
   hooksDisabledByRepo: boolean
+  /** T545 D7: the session was launched with Harnu's message tool. */
+  messageTool: boolean
 }
 
 export interface AgentLaunchDeps {
@@ -75,6 +89,8 @@ export interface AgentLaunchDeps {
   adapterFor: typeof adapterFor
   repoDisablesHooks: (cwd: string) => Promise<boolean>
   warn: (message: string) => void
+  /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
+  receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -99,12 +115,24 @@ async function savedLaunchDefaults(
   }
 }
 
+/**
+ * T545 D7: the probed manifest's `receivesMessages`. Before the boot-time warm probe has run there is
+ * no manifest yet, so this probes once (cached per CLI version): otherwise an agent's session started
+ * in Harnu's first seconds would launch without the tool and stay unreachable for its whole life.
+ */
+export async function manifestReceivesMessages(provider: ProviderId): Promise<boolean> {
+  const kept = clientInfos().find((c) => c.provider === provider)?.manifest
+  const manifest = kept ?? (await probeManifest(provider).catch(() => null))
+  return manifest?.receivesMessages === true
+}
+
 const DEFAULT_DEPS: AgentLaunchDeps = {
   hasAdapter: adapterExists,
   isClientEnabled,
   adapterFor,
   repoDisablesHooks,
   warn: (m) => console.warn(m),
+  receivesMessages: manifestReceivesMessages,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -192,18 +220,26 @@ export async function resolveAgentLaunch(
     cwd: opts.cwd,
     ...launchFields(opts, defaults)
   }
-  let nativeId: string
+  if (opts.resumeNativeId && !adapter.resume) {
+    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+  }
+  const nativeId = opts.resumeNativeId ?? randomUUID()
+  // T545 D7: the credential names the session, so it is written once the native id is known.
+  const configPath =
+    opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+      ? await opts.messageTool(`${opts.provider}:${nativeId}`)
+      : undefined
+  const withTool = configPath ? { ...req, messageTool: { configPath } } : req
   let spec: ProcessSpec
-  if (opts.resumeNativeId) {
-    if (!adapter.resume) {
-      throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
-    }
-    nativeId = opts.resumeNativeId
-    spec = (await adapter.resume({ ...req, nativeId })).spec
+  if (opts.resumeNativeId && adapter.resume) {
+    spec = (await adapter.resume({ ...withTool, nativeId })).spec
   } else {
-    nativeId = randomUUID()
     spec = (
-      await adapter.launch({ ...req, nativeId, ...(opts.prompt ? { prompt: opts.prompt } : {}) })
+      await adapter.launch({
+        ...withTool,
+        nativeId,
+        ...(opts.prompt ? { prompt: opts.prompt } : {})
+      })
     ).spec
   }
   const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
@@ -212,5 +248,5 @@ export async function resolveAgentLaunch(
       `[agent-launch] ${opts.cwd} sets disableAllHooks: ${adapter.displayName} runs no Harnu hook there, so its tool calls never reach the Approval Inbox.`
     )
   }
-  return { spec, nativeId, hooksDisabledByRepo }
+  return { spec, nativeId, hooksDisabledByRepo, messageTool: configPath !== undefined }
 }

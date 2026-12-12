@@ -149,7 +149,7 @@ import {
   readUserProjects,
   setUserProjectInheritAgentControl
 } from '../user-projects'
-import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
+import { setMcpArgsProvider, setRecipientConfigWriter, setScopedMcpArgsProvider } from '../pty'
 import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
@@ -365,6 +365,9 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
         ? `observer-${createHash('sha256').update(scope.folder).digest('hex').slice(0, 16)}`
         : scope.role === 'run'
           ? `run-${scope.sessionId}`
+          : scope.role === 'recipient'
+            ? // A key like `copilot:<uuid>`: a colon is not a file-name character on Windows.
+              `recipient-${scope.sessionId.replace(/[^A-Za-z0-9-]/g, '-')}`
           : `${scope.sessionId}`
     const doc = buildHarnuMcpConfig({ port: listeningPort, token: mintScopedBearer(token, scope) })
     await fs.mkdir(scopedDir(), { recursive: true, mode: 0o700 })
@@ -1001,7 +1004,10 @@ export async function actuate(
   if (!def.handler) return errorResult('NO_HANDLER')
   // BUG-296: a step's session is born attached, even when it calls before its dispatch bound it.
   const proven = callerOfCall.getStore()
-  if (proven?.kind === 'scoped' && proven.scope.role !== 'observer') {
+  if (
+    proven?.kind === 'scoped' &&
+    (proven.scope.role === 'worker' || proven.scope.role === 'verifier')
+  ) {
     await ensureScopedAttached(proven.scope)
   }
 
@@ -2211,6 +2217,7 @@ export async function registerMcpServer(
   setScopedMcpArgsProvider(scopedMcpArgsFor)
   // ...and the observe tick's: its observer credential, for its folder.
   setObserverMcpConfigWriter(writeScopedMcpConfig)
+  setRecipientConfigWriter(writeScopedMcpConfig)
 
   ipcMain.handle('mcp:status', async () => ({
     enabled: await readMcpEnabled(),

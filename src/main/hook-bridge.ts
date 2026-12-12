@@ -105,20 +105,26 @@ export function startHookServer(
     agentHooks?: (
       provider: string
     ) => Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null
+    /**
+     * T545 D7: whether an adapter's own proposed answer may be used for this session, a session Harnu
+     * launched with the recipient credential. Absent = never: the hook goes through the ordinary gate.
+     */
+    ownAnswerAllowed?: (provider: string, nativeId: string) => boolean
   } = {}
 ): Promise<StartedServer> {
   /**
    * T545 D1: one POST on the provider route. The provider's adapter puts the body in the bridge's
    * words and the event is observed under the session's address. Harnu no longer answers
-   * permission prompts (native interception was removed), so every POST, a gate included, answers
-   * `200 {}`: the CLI's own prompt asks, never an allow Harnu did not give.
+   * permission prompts (native interception was removed): a gate answers `200 {}` and the CLI's
+   * own prompt asks, never an allow Harnu did not give. The one exception is an answer the adapter
+   * wrote itself (`normalized.answer`, T545 D7), sent back in the provider's shape.
    */
   function handleAgentHook(
     req: IncomingMessage,
     respond: (code: number, body?: string) => void,
     provider: string,
     event: string,
-    hooks: Required<Pick<HookSource, 'normalizeHook'>>
+    hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>>
   ): void {
     let raw = ''
     req.on('data', (c) => {
@@ -138,14 +144,22 @@ export function startHookServer(
       if (!normalized) return respond(200, '{}')
       const address = String(normalized.body.session_id)
       const cwd = normalized.body.cwd
+      // T545 D7: the adapter's own answer, only for a session launched with the recipient
+      // credential (review of #563). Otherwise the hook is the ordinary event it reports.
+      const own =
+        normalized.answer !== undefined &&
+        opts.ownAnswerAllowed?.(provider, normalized.sessionId) === true
+          ? normalized.answer
+          : undefined
       onEvent({
         sessionId: address,
         provider,
         nativeId: normalized.sessionId,
-        event: normalized.event,
+        event: own ? own.event : normalized.event,
         ts: Date.now(),
         ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
       })
+      if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
       return respond(200, '{}')
     })
   }
@@ -180,8 +194,11 @@ export function startHookServer(
 
       if (isAgent) {
         const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
-        if (!hooks?.normalizeHook) return respond(404)
-        handleAgentHook(req, respond, parts[1], parts[3], { normalizeHook: hooks.normalizeHook })
+        if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
+        handleAgentHook(req, respond, parts[1], parts[3], {
+          normalizeHook: hooks.normalizeHook,
+          serializeDecision: hooks.serializeDecision
+        })
         return
       }
 
@@ -542,12 +559,24 @@ function agentHooksFor(
     : null
 }
 
+/**
+ * T545 D7: whether a provider session was launched with the recipient credential, so its adapter's
+ * own allow for `message_read` may be used. Wired from `index.ts` (the PTY host owns the stamp, and
+ * it imports this module); unwired = never.
+ */
+let ownAnswerPredicate: ((provider: string, nativeId: string) => boolean) | null = null
+
+export function setOwnAnswerPredicate(fn: (provider: string, nativeId: string) => boolean): void {
+  ownAnswerPredicate = fn
+}
+
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {
   currentToken = randomUUID()
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
-    agentHooks: agentHooksFor
+    agentHooks: agentHooksFor,
+    ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true
   })
   serverClose = started.close
   currentPort = started.port
