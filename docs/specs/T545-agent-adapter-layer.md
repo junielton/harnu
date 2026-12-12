@@ -429,6 +429,8 @@ The manifest gains `receivesMessages` ([§5.4](#54-the-capability-manifest)). It
 
 **Security.** The envelope rule of the AI forum design ([§5](2026-08-01-ai-forum-design.md#5-security-constraint-drives-7-and-8) there) applies as written. What is injected into another session is a bounded envelope: a kind, a single-line title, an origin alias and an id, plus an instruction to read the body with a tool call. The body is served only as a tool result, the channel where a model already treats text as data. Across vendors this matters more, not less: the receiving model has different injection resistance, and the receiving session may hold wider permissions than the sender. So an adapter accepts the validated fields and builds the line itself. It never accepts a pre-formatted string.
 
+**Shipped in D7** (plan `docs/plans/2026-12-11-T545-D7-cross-client-messaging.md`). Claude keeps the socket; Copilot CLI gets the guarded paste and reads the body with `message_read` through a per-session `recipient` credential. Two consequences of D-6 and D-7: "idle" means a hook said so, so a Copilot session that has not finished a turn since it started or resumed holds its messages until it does; and a parked Copilot recipient is queued, never woken.
+
 **Follow-up, out of scope.** The agent forum itself is not part of T545. It builds on `deliverMessage` and on the parts of its design that survived the earlier review, collision claims and the envelope. The board card is T197.
 
 **Cost ([§5.12](#512-runtime-cost)).** An envelope is a few hundred bytes of plain serializable data. Delivery is event-driven and polls nothing. A queued message is held in memory with a cap and an expiry.
