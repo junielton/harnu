@@ -33,7 +33,7 @@ import { sessionTitle } from '../lib/session-label'
 import { speech } from '../lib/speech'
 import { livePtyIdOf } from '../lib/live-pty-resolver'
 import { pasteAndSubmit } from '../components/prompt-inject'
-import { operatorInput, pasteWhenOperatorQuiet } from '../lib/operator-input'
+import { operatorInput, pasteNoticeWhenSafe, pasteWhenOperatorQuiet } from '../lib/operator-input'
 import { hostViews, visibleSessions } from '../lib/visible-sessions'
 
 /**
@@ -131,8 +131,8 @@ export function buildDispatchActions(): CommandRouterActions {
     // synthetic entry → the spawn used the operator's global model while the MCP
     // ACK still echoed the requested one. The router (command-router.ts) passes
     // bootOverride as the 3rd arg; this env-bound shell must relay it verbatim.
-    insertAgentSession: (session, prePrompt, bootOverride) =>
-      sessions.insertAgentSession(session, prePrompt, bootOverride),
+    insertAgentSession: (session, prePrompt, bootOverride, opts) =>
+      sessions.insertAgentSession(session, prePrompt, bootOverride, opts),
     // Every action below is the AGENT path — the only way a pane reaches the
     // store without a human click (the strip menus' Explorer, FolderMenu,
     // TabPaneLayer drag-drop all call the store directly). `origin: 'agent'`
@@ -168,6 +168,33 @@ export function buildDispatchActions(): CommandRouterActions {
     // T569 U2 `session.userTurn`: a page event (later a comment) becomes a user turn in the owner session, else
     // the folder's selected one. Same paste + quiescence-submit path as a lesson result (`MarkdownPane`).
     deliverUserTurn: ({ sessionId, folder, text, source }) => {
+      // T545 D7: a message notice goes to exactly its recipient, never to the folder's selected
+      // session; main keeps it queued while this answers `parked`, and main writes the Activity row.
+      // Review of #563: the renderer only waits for the operator to stop typing; main pastes and
+      // submits it, and only while the client's own screen shows an empty composer at an idle prompt.
+      if (source === 'message') {
+        const ptyId = sessionId === null ? null : livePtyIdOf(sessionId)
+        if (sessionId === null || !ptyId) return { held: true }
+        const key = sessionId
+        return pasteNoticeWhenSafe(
+          {
+            tracker: operatorInput,
+            now: () => Date.now(),
+            setTimer: (fn, ms) => setTimeout(fn, ms),
+            deliver: async (id, line) =>
+              livePtyIdOf(key) !== id
+                ? 'gone'
+                : window.api.messageDeliverNotice({ sessionKey: key, ptyId: id, line })
+          },
+          ptyId,
+          text
+        ).then((r): UserTurnResult => {
+          if (r === 'pasted') return { delivered: true, sessionId: key }
+          if (r === 'busy') return { busy: true, sessionId: key }
+          if (r === 'stranded') return { stranded: true, sessionId: key }
+          return { parked: true, sessionId: key }
+        })
+      }
       const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
       const selected = sessions.selectedId
       const selectedHere =
@@ -236,12 +263,13 @@ export function buildDispatchActions(): CommandRouterActions {
     // T113 (background drain): the board-dispatch spawn WITHOUT selection — the
     // synthetic boots via the BUG-23 background runner, so the drain never yanks
     // the operator's focus; the reaper still surfaces a boot that never PTYs.
-    dispatchCardSession: (folderPath, prompt, bootOverride) => {
+    dispatchCardSession: (folderPath, prompt, bootOverride, opts) => {
       // BUG-40 §3.2: dispatchCardSession now returns a discriminated result;
       // this bridge's own external contract (CommandRouterActions) stays
       // `string | null` — unwrap here rather than widen every consumer.
       const result = sessions.dispatchCardSession(folderPath, prompt, bootOverride, {
-        select: false
+        select: false,
+        ...(opts?.provider ? { provider: opts.provider } : {})
       })
       if (!result.ok) return null
       sessions.enqueueAgentBoot(result.sessionId)

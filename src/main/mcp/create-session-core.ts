@@ -13,7 +13,13 @@
  * held until the spawn resolves (see the timeout branch below).
  */
 
-import { isBareSessionUuid, qualifiedSessionId } from '../../shared/session-id'
+import type { ProviderId } from '../../shared/agent-adapter'
+import type { CapabilityGates } from '../../shared/capability-gates'
+import {
+  DEFAULT_SESSION_PROVIDER,
+  isBareSessionUuid,
+  qualifiedSessionId
+} from '../../shared/session-id'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { asRecord, dispatchSucceeded, steerError, textResult } from './tool-result'
 
@@ -68,6 +74,98 @@ export interface CreateSessionDeps {
 export interface CreateSessionAckExtras {
   effectiveModel?: string | null
   effectiveEffort?: string | null
+  /** T545 D3: the client the session runs on, absent for the default client. */
+  provider?: ProviderId
+}
+
+/**
+ * T545 D3: the longest first prompt another client takes. It starts with the prompt on its command
+ * line and has no paste after boot, so a longer one is refused up front instead of failing the spawn.
+ * The same budget as a Claude boot prompt in argv.
+ */
+export const CLIENT_PROMPT_MAX_CHARS = 24_000
+
+/** What {@link checkClient} reads about the clients Harnu has (T545 D3). */
+export interface ClientCheckDeps {
+  hasAdapter: (provider: ProviderId) => boolean
+  isEnabled: (provider: ProviderId) => boolean
+  displayName: (provider: ProviderId) => string
+  gates: (provider: ProviderId) => CapabilityGates
+  /** Every provider Harnu has an adapter for, on or off. */
+  known: () => ProviderId[]
+}
+
+/** {@link checkClient}'s answer: the client to stamp (none for the default), or the refusal. */
+export type ClientCheck =
+  { ok: true; provider?: ProviderId } | { ok: false; code: string; result: CallToolResult }
+
+function clientRefusal(error: string, message: string, next: string, why: string): ClientCheck {
+  const denial = { error, message, nextActions: [{ do: next, why }] }
+  return {
+    ok: false,
+    code: error,
+    result: { content: [{ type: 'text', text: JSON.stringify(denial) }], isError: true }
+  }
+}
+
+/**
+ * T545 D3: whether a session may start on `provider`, decided before anything is reserved or
+ * dispatched. One rule for `create_session` and a card dispatch. No provider, or the default one, is
+ * today's call and is never checked: it is always there.
+ */
+export function checkClient(
+  provider: ProviderId | undefined,
+  req: {
+    missionId?: string
+    bootOverride?: { model?: string; effort?: string }
+    prePrompt?: string
+  },
+  deps: ClientCheckDeps
+): ClientCheck {
+  if (provider === undefined || provider === DEFAULT_SESSION_PROVIDER) return { ok: true }
+  if (!deps.hasAdapter(provider)) {
+    return clientRefusal(
+      'UNKNOWN_PROVIDER',
+      `Harnu has no client named "${provider}". Known: ${deps.known().join(', ')}`,
+      'Pass one of the known clients, or leave provider out for the default one.',
+      'A session can only start on a client Harnu has an adapter for.'
+    )
+  }
+  const name = deps.displayName(provider)
+  if (!deps.isEnabled(provider)) {
+    return clientRefusal(
+      'CLIENT_DISABLED',
+      `${name} is an experimental client and is off. The operator turns it on in Settings → Clients and restarts Harnu`,
+      'Ask the operator to turn the client on, or leave provider out.',
+      'An experimental client starts nothing until the operator turns it on.'
+    )
+  }
+  const gates = deps.gates(provider)
+  if (req.missionId !== undefined && !gates.mcpVerbs.on) {
+    return clientRefusal(
+      'CLIENT_NO_MCP',
+      `${name} has no Harnu verbs, so a session on it cannot work a mission step`,
+      'Start the step on the default client, or start this session without missionId and stepId.',
+      'A session started for a step reports through the mission verbs, which this client does not get.'
+    )
+  }
+  if (req.bootOverride?.effort !== undefined && !gates.effortField.on) {
+    return clientRefusal(
+      'INVALID_BOOT_OVERRIDE',
+      `${name} takes no effort: pass bootOverride without effort`,
+      'Pass bootOverride with model only, or leave it out.',
+      'This client has no effort setting, so the value would be dropped without a word.'
+    )
+  }
+  if (req.prePrompt !== undefined && req.prePrompt.trim().length > CLIENT_PROMPT_MAX_CHARS) {
+    return clientRefusal(
+      'PROMPT_TOO_LARGE',
+      `${name} takes a first prompt of at most ${CLIENT_PROMPT_MAX_CHARS} characters (this one is ${req.prePrompt.trim().length})`,
+      'Send a shorter prePrompt, or put the details in a file and point the prompt at it.',
+      'This client starts with its first prompt on its command line and has no paste after boot.'
+    )
+  }
+  return { ok: true, provider }
 }
 
 /**
@@ -149,6 +247,12 @@ export async function runCreateSession(
         hint = undefined
       }
     }
+    // T545 D3: another client's native id is qualified with its client, never read as Claude's.
+    const qualifiedId = isBareSessionUuid(mat.sessionId)
+      ? ack.provider
+        ? `${ack.provider}:${mat.sessionId}`
+        : qualifiedSessionId(mat.sessionId)
+      : null
     return textResult({
       ok: true,
       op: 'create_session',
@@ -156,9 +260,7 @@ export async function runCreateSession(
         ...asRecord(result),
         sessionId: mat.sessionId,
         // T545 C3: the same id as `provider:nativeId`, once it is a real session id.
-        ...(isBareSessionUuid(mat.sessionId)
-          ? { qualifiedId: qualifiedSessionId(mat.sessionId) }
-          : {})
+        ...(qualifiedId ? { qualifiedId } : {})
       },
       ...ack,
       ...(bound ?? {}),

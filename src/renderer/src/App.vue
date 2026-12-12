@@ -69,6 +69,7 @@ import TooltipLayer from './components/TooltipLayer.vue'
 import TakeoverHost from './components/TakeoverHost.vue'
 import { useThemeStore } from './stores/theme'
 import { useSessionsStore } from './stores/sessions'
+import { useClientsStore } from './stores/clients'
 import { useWalkStore } from './stores/walk'
 import { formatWindowTitle } from './stores/attention'
 import { useUiStore, SETTINGS_TAB_IDS } from './stores/ui'
@@ -142,6 +143,7 @@ const layout = useLayoutStore()
 const settings = useSettingsStore()
 const claudeChangelog = useClaudeChangelogStore()
 const companion = useCompanionStore()
+const clients = useClientsStore()
 // T1 P2: resolved keybindings (defaults ← keybindings.json). Seeded with
 // defaults synchronously; `keybindings.init()` (main.ts) loads the file, and
 // `useShortcuts` below re-keys its renderer watchers whenever `resolved` changes.
@@ -711,7 +713,8 @@ useShortcuts(
       // calls the same helper so the two routes stay in lockstep. Silent
       // no-op (with a console.warn) when the sidebar is empty.
       handler: () => {
-        sessions.newSessionInCurrentContext()
+        // T545 D4: on the folder's default client (Claude unless the Startup dialog names another).
+        void sessions.newSessionWithFolderDefault()
       }
     },
     {
@@ -1753,6 +1756,8 @@ onMounted(() => {
   void claudeChangelog.init()
   // T389 P1W4: the Harnu mod state, and the one-time notice that precedes loading it.
   void companion.init()
+  // T545 D2: each client's capabilities, which the session menu, dots and footer read.
+  void clients.load()
   unsubscribeChangelogActivate = window.api.onClaudeChangelogActivate(() => {
     ui.openSettings('claudeCode')
   })

@@ -1,0 +1,257 @@
+// @vitest-environment jsdom
+/**
+ * T545 D4 (design.md §6 Settings dialog → Clients): the clients list with the experimental switch,
+ * the restart hint, the Unmanaged list, and the capability matrix.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createI18n } from 'vue-i18n'
+import ClientsPane from '../src/renderer/src/components/ClientsPane.vue'
+import en from '../src/renderer/src/i18n/en.json'
+import { useClientsStore } from '../src/renderer/src/stores/clients'
+import { setUnmanagedClientsEnabled } from '../src/renderer/src/lib/unmanaged-clients'
+import type { ClientInfo } from '../src/shared/agent-adapter'
+import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
+import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+
+const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+
+const CLAUDE: ClientInfo = {
+  provider: 'claude',
+  displayName: 'Claude Code',
+  installCommand: null,
+  resumeCommand: 'claude --resume {id}',
+  experimental: false,
+  enabled: true,
+  enabledAfterRestart: true,
+  installed: true,
+  cliVersion: '2.1.300',
+  manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
+}
+const COPILOT_OFF: ClientInfo = {
+  provider: 'copilot',
+  displayName: 'Copilot CLI',
+  installCommand: 'npm install -g @github/copilot',
+  resumeCommand: 'copilot --resume {id}',
+  experimental: true,
+  enabled: false,
+  enabledAfterRestart: false,
+  installed: true,
+  cliVersion: '1.0.124',
+  manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
+}
+
+let list: ClientInfo[] = []
+const setEnabled = vi.fn()
+function stubApi(): void {
+  ;(globalThis as unknown as { window: Window }).window.api = {
+    clientsList: vi.fn().mockImplementation(async () => list),
+    onClientsChanged: vi.fn().mockReturnValue(() => {}),
+    clientsProbe: vi.fn().mockResolvedValue(undefined),
+    clientsSetEnabled: setEnabled
+  } as unknown as Window['api']
+}
+
+let wrappers: VueWrapper[] = []
+async function open(): Promise<VueWrapper> {
+  stubApi()
+  await useClientsStore().load()
+  const w = mount(ClientsPane, { global: { plugins: [i18n] } })
+  wrappers.push(w)
+  await flushPromises()
+  return w
+}
+const row = (w: VueWrapper, provider: string) => w.get(`[data-client-row="${provider}"]`)
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  localStorage.clear()
+  setUnmanagedClientsEnabled(false)
+  setEnabled.mockReset()
+  list = [CLAUDE, COPILOT_OFF]
+})
+afterEach(() => {
+  for (const w of wrappers) w.unmount()
+  wrappers = []
+})
+
+describe('ClientsPane', () => {
+  it('lists every client: Claude with no switch, Copilot with its badge and a labelled switch', async () => {
+    const w = await open()
+    expect(row(w, 'claude').text()).toContain('Claude Code')
+    expect(row(w, 'claude').find('[role="switch"]').exists()).toBe(false)
+    const copilot = row(w, 'copilot')
+    expect(copilot.text()).toContain('Experimental')
+    expect(copilot.text()).toContain('1.0.124')
+    expect(copilot.get('[role="switch"]').attributes('aria-label')).toBe('Use Copilot CLI')
+  })
+
+  it('turning Copilot on saves it and says it applies after a restart', async () => {
+    const w = await open()
+    expect(w.text()).not.toContain('Applies after you restart Harnu.')
+    setEnabled.mockResolvedValueOnce({ ok: true })
+    list = [CLAUDE, { ...COPILOT_OFF, enabledAfterRestart: true }]
+    await row(w, 'copilot').get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(setEnabled).toHaveBeenCalledWith({ provider: 'copilot', on: true })
+    expect(w.text()).toContain('Applies after you restart Harnu.')
+  })
+
+  it('a client with no CLI shows its install command to copy', async () => {
+    list = [CLAUDE, { ...COPILOT_OFF, installed: false, cliVersion: null }]
+    const w = await open()
+    const copilot = row(w, 'copilot')
+    expect(copilot.text()).toContain('Not installed')
+    expect(copilot.text()).toContain('npm install -g @github/copilot')
+    expect(copilot.get('[data-test="copy-install"]').attributes('aria-label')).toBe(
+      'Copy install command'
+    )
+  })
+
+  it('checks a client whose CLI was never probed, so its version shows', async () => {
+    list = [CLAUDE, { ...COPILOT_OFF, installed: null, cliVersion: null }]
+    await open()
+    expect(window.api.clientsProbe).toHaveBeenCalledWith({ provider: 'copilot' })
+    expect(window.api.clientsProbe).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks again a client last seen not installed, so an install shows without a restart', async () => {
+    list = [CLAUDE, { ...COPILOT_OFF, installed: false, cliVersion: null }]
+    await open()
+    expect(window.api.clientsProbe).toHaveBeenCalledWith({ provider: 'copilot' })
+  })
+
+  it('says so when the switch could not be saved', async () => {
+    const w = await open()
+    setEnabled.mockResolvedValueOnce({ ok: false, error: 'WRITE_FAILED' })
+    await row(w, 'copilot').get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test="save-failed"]').text()).toBe(
+      "Couldn't save this. Check that Harnu's settings.json is valid JSON."
+    )
+    expect(w.text()).not.toContain('Applies after you restart Harnu.')
+  })
+
+  it('lists the Unmanaged CLIs only while that setting is on', async () => {
+    let w = await open()
+    expect(w.find('[data-test="unmanaged-clients"]').exists()).toBe(false)
+    w.unmount()
+    setUnmanagedClientsEnabled(true)
+    w = await open()
+    const u = w.get('[data-test="unmanaged-clients"]')
+    expect(u.text()).toContain('Codex')
+    expect(u.text()).toContain('Aider')
+  })
+
+  it('draws the matrix from the gates: a check for on, the fallback for off', async () => {
+    const w = await open()
+    const matrix = w.get('[data-test="client-matrix"]')
+    expect(matrix.findAll('tbody tr')).toHaveLength(12)
+    const fork = matrix.get('[data-row="fork"]')
+    expect(fork.get('[data-cell="claude"] [aria-label="Available"]').exists()).toBe(true)
+    expect(fork.get('[data-cell="copilot"]').text()).toBe('Hidden')
+  })
+})
+
+describe('ClientMenu → a client not checked yet', () => {
+  it('is listed as checking, under no heading, never as installed', async () => {
+    const { default: ClientMenu } = await import('../src/renderer/src/components/ClientMenu.vue')
+    const unchecked = { ...COPILOT_OFF, enabled: true, installed: null, cliVersion: null }
+    const w = mount(ClientMenu, {
+      props: { clients: [CLAUDE, unchecked] },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    wrappers.push(w)
+    expect(w.get('[data-group="installed"]').text()).not.toContain('Copilot CLI')
+    expect(w.get('[data-group="checking"]').text()).toContain('Copilot CLI')
+    expect(w.get('[data-group="checking"]').text()).toContain('Checking…')
+  })
+})
+
+describe('ClientMenu → placement', () => {
+  /** A rect for the "+" and a measured height for the menu (jsdom lays nothing out). */
+  function layout(plus: DOMRect, menuHeight: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      if ((this as HTMLElement).dataset?.test === 'client-menu')
+        return { ...plus, top: 0, bottom: menuHeight, height: menuHeight, width: 260 } as DOMRect
+      return plus
+    })
+  }
+  const rect = (left: number, top: number): DOMRect =>
+    ({
+      left,
+      top,
+      right: left + 24,
+      bottom: top + 24,
+      width: 24,
+      height: 24,
+      x: left,
+      y: top
+    }) as DOMRect
+
+  async function openMenu(): Promise<HTMLElement> {
+    const { default: ClientMenu } = await import('../src/renderer/src/components/ClientMenu.vue')
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const w = mount(ClientMenu, {
+      props: { clients: [CLAUDE, COPILOT_OFF], anchor },
+      global: { plugins: [i18n] },
+      attachTo: host
+    })
+    wrappers.push(w)
+    await flushPromises()
+    return document.querySelector('[data-test="client-menu"]') as HTMLElement
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('leaves the dialog: rendered under body, fixed 4px under the +', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true })
+    layout(rect(500, 300), 200)
+    const menu = await openMenu()
+    expect(menu.parentElement).toBe(document.body)
+    expect(menu.classList.contains('fixed')).toBe(true)
+    expect(menu.style.top).toBe('328px')
+    expect(menu.style.left).toBe('500px')
+  })
+
+  it('opens above the + when it does not fit below, held 8px inside the window', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 700, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true })
+    layout(rect(500, 600), 300)
+    const menu = await openMenu()
+    expect(menu.style.top).toBe('296px')
+  })
+
+  it('never runs off the right edge of the window', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 700, configurable: true })
+    layout(rect(600, 300), 200)
+    const menu = await openMenu()
+    expect(menu.style.left).toBe('432px')
+  })
+})
+
+describe('ClientMenu → Turn on', () => {
+  it('an installed client that is off offers Turn on, which opens Settings → Clients', async () => {
+    const { default: ClientMenu } = await import('../src/renderer/src/components/ClientMenu.vue')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const ui = useUiStore()
+    const opened = vi.spyOn(ui, 'openSettings').mockImplementation(() => {})
+    const w = mount(ClientMenu, {
+      props: { clients: [CLAUDE, COPILOT_OFF] },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    wrappers.push(w)
+    expect(w.findAll('[data-test="client-turn-on"]')).toHaveLength(1)
+    await w.get('[data-test="client-turn-on"]').trigger('click')
+    expect(opened).toHaveBeenCalledWith('clients')
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+})

@@ -34,6 +34,8 @@ import {
   resolveCardSubstrate
 } from '../stores/dispatch-substrate'
 import { resolveDocPath, unansweredQuestionCount } from '../lib/card-detail'
+import { cardDispatchLaunch, otherClientOf } from '../lib/card-dispatch-client'
+import { useClientsStore } from '../stores/clients'
 import {
   DEFAULT_FILTER_STATE,
   deriveExecutedBranch,
@@ -71,15 +73,6 @@ const MODEL_OPTIONS = ['opus', 'sonnet', 'haiku', 'fable']
 const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /**
- * The `dispatched-with` audit line (T97 §10.1 Q13) — renderer-local mirror of
- * `routing-policy.ts#formatDispatchedWith` (main is a node module; the
- * codebase's convention is to mirror the wire shape rather than cross-import).
- */
-function formatDispatchedWith(r: ResolvedRouting): string {
-  return `dispatched-with: ${r.model}·${r.effort}`
-}
-
-/**
  * Roadmap Kanban board (T80 S1 §4). A WIDE, per-repo main-pane view over
  * `.harnu/memory/roadmap/` — NOT a sidebar mode (design.md §6 reserves the
  * sidebar Fleet board for a narrow vertical stack; side-by-side columns are this
@@ -112,6 +105,7 @@ const roadmap = useRoadmapStore()
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 const ui = useUiStore()
+const clients = useClientsStore()
 const repoLabel = computed(() => props.repoLabel)
 const missionGrants = useMissionGrants()
 
@@ -702,10 +696,32 @@ interface DispatchConfirm {
   artifact?: ArtifactKey
 }
 const dispatchConfirm = ref<DispatchConfirm | null>(null)
+/** T545 D3: the display name of the confirm's card client when it is not the default one. */
+const dispatchConfirmClient = computed(() => {
+  const card = dispatchConfirm.value?.card
+  const provider = card ? otherClientOf(card) : null
+  return provider ? (clients.infoFor(provider)?.displayName ?? provider) : null
+})
 const dispatching = ref(false)
 
 function writeError(code: RoadmapWriteCode): string {
   return t(`roadmap.dispatch.error.${code}`)
+}
+
+/** A refused plan as a danger toast; a refused client (T545 D3) says which client and why. */
+function toastPlanRefusal(
+  res:
+    { ok: false; code: RoadmapWriteCode } | { ok: false; code: 'client-refused'; message: string }
+): void {
+  if (res.code === 'client-refused') {
+    ui.pushToast({
+      kind: 'danger',
+      title: t('roadmap.dispatch.error.clientRefused'),
+      description: res.message
+    })
+    return
+  }
+  ui.pushToast({ kind: 'danger', title: writeError(res.code) })
 }
 
 /**
@@ -780,7 +796,11 @@ async function spawnAndBind(
     }
   }
 
-  const dispatch = sessions.dispatchCardSession(spawnFolder, prompt, routing)
+  // T545 D3: another client launches with its own model and effort, and is named on the spawn.
+  const launch = cardDispatchLaunch(card, routing)
+  const dispatch = sessions.dispatchCardSession(spawnFolder, prompt, launch.bootOverride, {
+    ...(launch.provider ? { provider: launch.provider } : {})
+  })
   if (!dispatch.ok) {
     // BUG-40 §3.2: surface the real cause instead of a bare `null`.
     ui.pushToast({
@@ -793,9 +813,7 @@ async function spawnAndBind(
   const sessionId = dispatch.sessionId
   if (!bind) return sessionId
   const teammateOf = target.kind === 'same-folder' ? target.teammateOf : undefined
-  const note = teammateOf
-    ? `${formatDispatchedWith(routing)}\nteammate-of: ${teammateOf}`
-    : formatDispatchedWith(routing)
+  const note = teammateOf ? `${launch.note}\nteammate-of: ${teammateOf}` : launch.note
   // T190: the OWNER stamp — the worktree case already knows its branch
   // synchronously (the name it was just created with); the same-folder case
   // reads the live folder model's `gitBranch` (empty/detached ⇒ omitted, never
@@ -828,7 +846,7 @@ async function offerDispatch(card: RoadmapCard): Promise<void> {
   if (wipWouldExceed()) warnWip()
   const res = await roadmap.planDispatch(card.slug, bootLabels())
   if (!res.ok) {
-    ui.pushToast({ kind: 'danger', title: writeError(res.code) })
+    toastPlanRefusal(res)
     return
   }
   // T97: resolve the routing table BEFORE branching — both the auto path and
@@ -918,7 +936,7 @@ async function offerGenerate(card: RoadmapCard, artifact: ArtifactKey): Promise<
   }
   const res = await roadmap.planGenerate(card.slug, artifact, generatorLabels())
   if (!res.ok) {
-    ui.pushToast({ kind: 'danger', title: writeError(res.code) })
+    toastPlanRefusal(res)
     return
   }
   const routing = await roadmap.resolveRouting(card.kind)
@@ -1594,7 +1612,11 @@ async function doClose(card: RoadmapCard): Promise<void> {
         <!-- T97: the routing table's resolution (kind → table → hardcoded
                default), editable for this one dispatch only — the picked value is
                what actually launches AND what gets recorded on the card. -->
-        <div class="flex flex-col gap-1.5">
+        <!-- T545 D3: another client skips the routing table, so no picker is offered for it. -->
+        <p v-if="dispatchConfirmClient" class="text-[12px] text-text-3">
+          {{ $t('roadmap.dispatch.clientOwnDefaults', { client: dispatchConfirmClient }) }}
+        </p>
+        <div v-else class="flex flex-col gap-1.5">
           <span class="eyebrow text-text-4">{{ $t('roadmap.dispatch.routingLabel') }}</span>
           <div class="flex flex-wrap items-center gap-3">
             <SegmentedControl

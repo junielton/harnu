@@ -1,20 +1,21 @@
 name: Provider drift
 
-# The drift watcher (T545 C7, spec §5.11 layer 3). Once a day it installs the latest Claude Code,
-# reads its surface (`--help`, `plugin --help`, and the hook list of the Agent SDK of the same
-# release), diffs it against the contract's snapshot
-# (`src/main/providers/claude/contract/surface.json`) and files at most two deduplicated issues
-# per drift: `provider-break` when something Harnu declares it uses is gone,
-# `provider-new-capability` when something was added. A change outside the declared usage only
-# shows in the run summary. See docs/dev/provider-drift.md.
+# The drift watcher (T545 C7, spec §5.11 layer 3; Copilot CLI added in D1). Once a day it
+# installs the latest Claude Code and the latest Copilot CLI and reads each one's surface: for
+# Claude Code `--help`, `plugin --help` and the hook list of the Agent SDK of the same release; for
+# Copilot CLI `--help` and `plugin --help` (it lists no hooks). Each surface is diffed against its
+# contract's snapshot (`src/main/providers/<id>/contract/surface.json`), and at most two
+# deduplicated issues are filed per provider and drift: `provider-break` when something Harnu
+# declares it uses is gone, `provider-new-capability` when something was added. A change outside
+# the declared usage only shows in the run summary. See docs/dev/provider-drift.md.
 #
 # It is never a required check and never runs on a pull request or a push: drift is a report,
 # and a release upstream must not turn main red. A job fails only when the watcher itself cannot
 # run (the CLI did not install, or printed no help).
 #
-# No secret is used. The `probe` job runs code downloaded from npm with a read-only token and no
-# persisted git credentials; only the `report` job, which runs no downloaded code, may write
-# issues.
+# No secret is used. The `probe` and `probe-copilot` jobs run code downloaded from npm with a
+# read-only token and no persisted git credentials; only the `report` job, which runs no
+# downloaded code, may write issues.
 on:
   schedule:
     - cron: '23 6 * * *'
@@ -78,17 +79,67 @@ jobs:
           path: ${{ runner.temp }}/drift
           retention-days: 30
 
+  probe-copilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # Outside the checkout. Copilot is never signed in here: `--version` and the help pages are
+      # read, and one interactive session is started under a pty (python3) to check its session
+      # lock, all under an empty HOME and COPILOT_HOME, with the auto-updater off.
+      - name: Install the latest Copilot CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/copilot"
+          npm install --prefix "$RUNNER_TEMP/copilot" --no-audit --no-fund --no-save \
+            @github/copilot@latest
+
+      - name: Compare with the contract
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          npx vite-node scripts/provider-drift/copilot-drift.ts -- check \
+            --bin "$RUNNER_TEMP/copilot/node_modules/.bin/copilot" \
+            --out-dir "$RUNNER_TEMP/drift" \
+            --run-url "$RUN_URL"
+          cat "$RUNNER_TEMP/drift/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the drift report
+        uses: actions/upload-artifact@v7
+        with:
+          name: copilot-drift
+          path: ${{ runner.temp }}/drift
+          retention-days: 30
+
   report:
-    needs: probe
+    needs: [probe, probe-copilot]
+    # One provider's failed probe must not stop the other's issues from being filed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
-      - name: Download the drift report
+      # Every provider's report, one directory each (drift/claude-drift, drift/copilot-drift). A
+      # provider whose probe failed has no artifact and is skipped.
+      - name: Download the drift reports
         uses: actions/download-artifact@v8
         with:
-          name: claude-drift
+          pattern: '*-drift'
           path: drift
 
       # One issue per kind and drift: the diff is always against the same snapshot, so each body
@@ -103,27 +154,30 @@ jobs:
           # A step with no `shell:` runs under `bash -e` without pipefail: a failing
           # `gh issue list` would hand jq empty input and file the same issue again.
           set -o pipefail
-          count=$(jq 'length' drift/issues.json)
-          if [ "$count" -eq 0 ]; then
-            echo "Nothing to file." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           gh label create provider-break --color B60205 \
             --description 'A provider release dropped something Harnu uses' 2>/dev/null || true
           gh label create provider-new-capability --color 0E8A16 \
             --description 'A provider release added to its surface' 2>/dev/null || true
-          for i in $(seq 0 $((count - 1))); do
-            title=$(jq -r ".[$i].title" drift/issues.json)
-            label=$(jq -r ".[$i].label" drift/issues.json)
-            # The marker comes from the script (driftIssueMarker), never rebuilt here.
-            marker=$(jq -r ".[$i].marker" drift/issues.json)
-            jq -r ".[$i].body" drift/issues.json > body.md
-            existing=$(gh issue list --state all --limit 200 --label "$label" --json body \
-              | jq --arg m "$marker" 'map(select(.body | contains($m))) | length')
-            if [ "$existing" -gt 0 ]; then
-              echo "Already filed (same drift): $title" >> "$GITHUB_STEP_SUMMARY"
+          for report in drift/*/issues.json; do
+            [ -f "$report" ] || continue
+            count=$(jq 'length' "$report")
+            if [ "$count" -eq 0 ]; then
+              echo "Nothing to file for $(dirname "$report")." >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            url=$(gh issue create --title "$title" --label "$label" --body-file body.md)
-            echo "Filed: $url" >> "$GITHUB_STEP_SUMMARY"
+            for i in $(seq 0 $((count - 1))); do
+              title=$(jq -r ".[$i].title" "$report")
+              label=$(jq -r ".[$i].label" "$report")
+              # The marker comes from the script (driftIssueMarker), never rebuilt here.
+              marker=$(jq -r ".[$i].marker" "$report")
+              jq -r ".[$i].body" "$report" > body.md
+              existing=$(gh issue list --state all --limit 200 --label "$label" --json body \
+                | jq --arg m "$marker" 'map(select(.body | contains($m))) | length')
+              if [ "$existing" -gt 0 ]; then
+                echo "Already filed (same drift): $title" >> "$GITHUB_STEP_SUMMARY"
+                continue
+              fi
+              url=$(gh issue create --title "$title" --label "$label" --body-file body.md)
+              echo "Filed: $url" >> "$GITHUB_STEP_SUMMARY"
+            done
           done

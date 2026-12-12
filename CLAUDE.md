@@ -286,6 +286,10 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Helper pane (a terminal tab's pane)                 | `src/renderer/src/components/HelperPane.vue`                                     |
 | Agent connection chip (pane header, T474 U1)        | `src/renderer/src/components/AgentConnectionChip.vue` + `lib/agent-chip.ts`      |
 | Unmanaged badge (terminal-only tier, §6 — T544)     | `src/renderer/src/components/UnmanagedBadge.vue` + `lib/unmanaged-clients.ts`    |
+| Client picker, Run with (§6 — T545 D4)              | `src/renderer/src/components/ClientPicker.vue` + `lib/client-choice.ts`          |
+| Client menu (§6 — T545 D4)                          | `src/renderer/src/components/ClientMenu.vue`                                     |
+| Settings → Clients pane (§6 — T545 D4)              | `src/renderer/src/components/ClientsPane.vue`                                    |
+| Client capability matrix (§6 — T545 D4)             | `src/renderer/src/components/ClientMatrix.vue` + `lib/client-matrix.ts`          |
 | Image lightbox (Pasted-images gallery, §6)          | `src/renderer/src/components/ImageLightbox.vue`                                  |
 | Tooltip (app-wide, §6 — Tooltip)                    | `src/renderer/src/components/TooltipLayer.vue` + `lib/tooltip.ts`                |
 | Toast status-change art (§6 — Toast, T874)          | `src/renderer/src/components/CardMoveArt.vue` + `lib/card-move-toast.ts`         |
@@ -297,6 +301,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Approval Inbox row (§6)                             | `src/renderer/src/components/ApprovalRow.vue`                                    |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
+| Client config pane, generic (§6 — T545 D5)          | `src/renderer/src/components/ClientConfigPane.vue` + the client's descriptor     |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |
 | Plan usage meter row (§6 — Footer popover)          | `src/renderer/src/components/UsageMeter.vue`                                     |
 | Usage history pane (§6 — Settings tab)              | `src/renderer/src/components/UsageHistoryPane.vue` + `usage-history-format.ts`   |
@@ -308,6 +313,8 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Usage weekday×hour heatmap (§6 — T47 P4)            | `src/renderer/src/components/UsageHeatmap.vue`                                   |
 | Footer / status bar (§6 — Footer)                   | `src/renderer/src/components/StatusFooter.vue`                                   |
 | Claude Boot launch-options form (§6)                | `src/renderer/src/components/ClaudeBootForm.vue`                                 |
+| Client launch form, generic (§6 — T545 D5)          | `src/renderer/src/components/ClientLaunchForm.vue` + `shared/client-settings.ts` |
+| Client chips on Startup screens (§6 — T545 D5)      | `src/renderer/src/components/ClientLaunchScope.vue`                              |
 | Claude Boot per-folder dialog (§6)                  | `src/renderer/src/components/ClaudeBootDialog.vue`                               |
 | New session launch dialog (§6)                      | `src/renderer/src/components/NewSessionDialog.vue`                               |
 | Endpoints registry pane (§6)                        | `src/renderer/src/components/EndpointsPane.vue`                                  |

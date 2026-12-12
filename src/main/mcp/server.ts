@@ -57,7 +57,12 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { parseMcpRequest, BODY_MAX } from './http-guard'
 import { type McpOp, type McpToolDef } from './tool-catalog'
-import { WIRED_TOOLS, type HandlerCaller, type ToolHandlerCtx } from './tool-handlers'
+import {
+  WIRED_TOOLS,
+  clientRefusalBeforeConfirm,
+  type HandlerCaller,
+  type ToolHandlerCtx
+} from './tool-handlers'
 import { getContainersService } from '../containers/containers-ipc'
 import { containersConfirmPrompt } from './containers-listing'
 import { updateAutomationConfirmPrompt } from './automation-confirm'
@@ -144,7 +149,7 @@ import {
   readUserProjects,
   setUserProjectInheritAgentControl
 } from '../user-projects'
-import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
+import { setMcpArgsProvider, setRecipientConfigWriter, setScopedMcpArgsProvider } from '../pty'
 import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
@@ -357,7 +362,10 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
     const name =
       scope.role === 'observer'
         ? `observer-${createHash('sha256').update(scope.folder).digest('hex').slice(0, 16)}`
-        : `${scope.sessionId}`
+        : scope.role === 'recipient'
+          ? // A key like `copilot:<uuid>`: a colon is not a file-name character on Windows.
+            `recipient-${scope.sessionId.replace(/[^A-Za-z0-9-]/g, '-')}`
+          : `${scope.sessionId}`
     const doc = buildHarnuMcpConfig({ port: listeningPort, token: mintScopedBearer(token, scope) })
     await fs.mkdir(scopedDir(), { recursive: true, mode: 0o700 })
     const file = path.join(scopedDir(), `${name}.json`)
@@ -993,7 +1001,10 @@ export async function actuate(
   if (!def.handler) return errorResult('NO_HANDLER')
   // BUG-296: a step's session is born attached, even when it calls before its dispatch bound it.
   const proven = callerOfCall.getStore()
-  if (proven?.kind === 'scoped' && proven.scope.role !== 'observer') {
+  if (
+    proven?.kind === 'scoped' &&
+    (proven.scope.role === 'worker' || proven.scope.role === 'verifier')
+  ) {
     await ensureScopedAttached(proven.scope)
   }
 
@@ -1552,6 +1563,17 @@ async function runToolCall(
       ts: Date.now()
     })
     return res
+  }
+
+  // T545 D6: an automation call its client cannot run is refused here, before a confirm is raised:
+  // asking the operator about a call that will then fail is a question with no right answer.
+  if (plan.shouldConfirm) {
+    const refused = await clientRefusalBeforeConfirm(def.op, args)
+    if (refused) {
+      // The plan's record said a confirm was needed; this one says how it ended.
+      auditConfirmDeny(def.name, gateFolder ?? '', 'CLIENT_REFUSED')
+      return refused
+    }
   }
 
   // Mutations needing a human: park the fail-closed confirm (T44 S4 — async). T72:
@@ -2264,6 +2286,7 @@ export async function registerMcpServer(
   setScopedMcpArgsProvider(scopedMcpArgsFor)
   // ...and the observe tick's: its observer credential, for its folder.
   setObserverMcpConfigWriter(writeScopedMcpConfig)
+  setRecipientConfigWriter(writeScopedMcpConfig)
 
   ipcMain.handle('mcp:status', async () => ({
     enabled: await readMcpEnabled(),

@@ -115,6 +115,7 @@ export type ShortcutActionId =
   | 'view.settings.push'
   | 'view.settings.voice'
   | 'view.settings.mcp'
+  | 'view.settings.clients'
   | 'view.settings.skills'
   | 'view.settings.mods'
   | 'view.settings.memory'
@@ -435,6 +436,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('view.settings.push', 'views', null),
   def('view.settings.voice', 'views', null),
   def('view.settings.mcp', 'views', null),
+  def('view.settings.clients', 'views', null),
   def('view.settings.skills', 'views', null),
   def('view.settings.mods', 'views', null),
   def('view.settings.memory', 'views', null),

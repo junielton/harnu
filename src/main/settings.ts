@@ -1,6 +1,6 @@
 import { app, dialog, shell, BrowserWindow, ipcMain } from 'electron'
 import { join, dirname, resolve, relative, isAbsolute } from 'path'
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'fs/promises'
 import { readFileSync, writeFileSync } from 'fs'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { effectiveEditorSetting, sanitizeEditorSetting, type EditorSetting } from './editor-launch'
@@ -255,6 +255,54 @@ export async function readEditorSetting(): Promise<EditorSetting> {
   } catch {
     return effectiveEditorSetting(undefined)
   }
+}
+
+/**
+ * The raw `experimentalClients` value of the app's settings.json (T545 D1), validated by
+ * `experimental-clients.ts`. Written only by `writeExperimentalClientsSetting` (Settings → Clients)
+ * or by hand: `writeSettings` keeps it on every save because it merges into the existing file. Undefined for a missing or
+ * invalid file.
+ */
+export async function readExperimentalClientsSetting(): Promise<unknown> {
+  try {
+    const parsed = JSON.parse(await readFile(currentSettingsPath(), 'utf8')) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    return (parsed as { experimentalClients?: unknown }).experimentalClients
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Save the `experimentalClients` list (T545 D4, Settings → Clients). Every other key of the file is
+ * kept as it is, and the file is replaced in one rename. An empty list removes the key. An unreadable
+ * file is left alone (throws), so a hand edit with a typo is never overwritten.
+ */
+export async function writeExperimentalClientsSetting(list: readonly string[]): Promise<void> {
+  const path = currentSettingsPath()
+  await mkdir(dirname(path), { recursive: true })
+  let existing: Record<string, unknown> = {}
+  let raw: string | null = null
+  try {
+    raw = await readFile(path, 'utf8')
+  } catch (err) {
+    // Only a missing file starts empty: any other read error (EACCES, EIO, …) would drop every key.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+    raw = null
+  }
+  if (raw !== null) {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('settings: settings.json is not an object')
+    }
+    existing = parsed as Record<string, unknown>
+  }
+  const next: Record<string, unknown> = { ...existing }
+  if (list.length > 0) next.experimentalClients = [...list]
+  else delete next.experimentalClients
+  const tmp = `${path}.${process.pid}.tmp`
+  await writeFile(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8')
+  await rename(tmp, path)
 }
 
 /** Serialize with 2-space indent + trailing newline, VSCode-style. */

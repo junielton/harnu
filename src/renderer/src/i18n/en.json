@@ -1036,6 +1036,7 @@
   "newSession": {
     "title": "New session",
     "intro": "Start a new Claude session in {folder}.",
+    "introClient": "Start a new {client} session in {folder}.",
     "advanced": "Advanced — launch options",
     "cancel": "Cancel",
     "start": "Start session"
@@ -1293,6 +1294,7 @@
   },
   "cloudSession": {
     "title": "This session lives in the cloud",
+    "titleNothingYet": "Nothing to resume yet",
     "body": "Its conversation is mirrored to claude.ai and has no local transcript to resume here. Open it on claude.ai/code to continue.",
     "bodyNoBridge": "This session has no local conversation to resume — there's nothing recorded on disk yet.",
     "resumeAnyway": "Resume anyway"
@@ -1478,6 +1480,7 @@
       "endpoints": "Endpoints",
       "push": "Remote notifications",
       "mcp": "MCP",
+      "clients": "Clients",
       "skills": "Skills",
       "mods": "Mods",
       "memory": "Memory",
@@ -1806,6 +1809,7 @@
       "view_settings_push": "Open Settings: Remote notifications",
       "view_settings_voice": "Open Settings: Voice",
       "view_settings_mcp": "Open Settings: MCP",
+      "view_settings_clients": "Open Settings: Clients",
       "view_settings_skills": "Open Settings: Skills",
       "view_settings_mods": "Open Settings: Mods",
       "view_settings_memory": "Open Settings: Memory",
@@ -2829,6 +2833,7 @@
       "generateHint": "Drafts from card + codebase + memory. Assumptions made explicit; open questions parked below."
     },
     "dispatch": {
+      "clientOwnDefaults": "Runs on {client} with the client's own model and effort.",
       "title": "Dispatch an agent for this card?",
       "generateTitle": "Generate {artifact} for this card?",
       "folder": "Target folder",
@@ -2860,6 +2865,7 @@
       "allow": "Dispatch",
       "cancel": "Cancel",
       "error": {
+        "clientRefused": "The card cannot start on its client",
         "bad-args": "Couldn't dispatch — invalid card.",
         "not-found": "That card no longer exists.",
         "bad-status": "Invalid status.",
@@ -5169,6 +5175,7 @@
       "timesADayAll": "{n} times a day",
       "between": "Between {from} and {to}",
       "runsOn": "{model}, {effort} effort, up to {n} minute | {model}, {effort} effort, up to {n} minutes",
+      "runsOnClient": "{model} on {client}, up to {n} minute | {model} on {client}, up to {n} minutes",
       "effort": {
         "low": "low",
         "medium": "medium",
@@ -5241,7 +5248,8 @@
       "title": "Automations: {name}",
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the automation resumes by itself within 5 minutes.",
-      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour."
+      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.",
+      "clientSkipped": "Runs are being skipped: {client} can't run this automation right now. Its run history says why."
     },
     "readOnly": "Automations are read-only.",
     "days": {
@@ -5263,6 +5271,19 @@
         "5": "Friday",
         "6": "Saturday"
       }
+    },
+    "runsWith": "Runs with {client}",
+    "refusal": {
+      "unknownProvider": "Harnu has no client for this automation. Move it back to Claude Code to run it.",
+      "clientDisabled": "{client} is off. Turn it on in Settings → Clients. It applies after a restart.",
+      "headlessNotSupported": "{client} can't run an automation.",
+      "observeNotSupported": "{client} has no exact list of read-only tools, so it can't run a read-only automation.",
+      "clientUnchecked": "Harnu couldn't check {client}: it isn't installed, or its help pages didn't answer. Without that check it can't trust the read-only tool list, so the automation wasn't saved. Make sure {client} runs in a terminal, then save again.",
+      "actNotSupported": "Automations that make changes run on Claude Code only. Keep this one read only.",
+      "modelRequired": "An automation on {client} needs a model of its own.",
+      "modelNotRecognized": "{client} doesn't recognize that model.",
+      "systemPromptNotSupported": "{client} takes no system prompt. Put the instructions in the prompt instead.",
+      "clientChanged": "This automation moved to another client while you were saving. Close the dialog, open it again, then save."
     }
   },
   "mission": {
@@ -6111,5 +6132,206 @@
     "tabHint": "Unmanaged: no state, no approvals",
     "rowLabel": "{client} · {n}",
     "otherClient": "Other CLI"
+  },
+  "sessionLimits": {
+    "title": "With {client}: {limits}",
+    "approvalsInClient": "approvals are answered in the client",
+    "noEnvironmentDoc": "no environment doc",
+    "noMcpVerbs": "no Harnu verbs"
+  },
+  "clients": {
+    "runWith": "Run with",
+    "experimental": "Experimental",
+    "addClient": "Add a client",
+    "missing": "Not available: {list}",
+    "notInstalled": "Not installed",
+    "restartToApply": "Applies after you restart Harnu.",
+    "feature": {
+      "approvalInbox": "Approval Inbox",
+      "fork": "Fork",
+      "resume": "Resume",
+      "usagePanels": "Usage and cost",
+      "observeWorker": "Read-only automations",
+      "actWorker": "Automations that make changes",
+      "messageSession": "Messages between sessions",
+      "orchestratorGuard": "Orchestrator guard",
+      "sentinelAutoDeny": "Sentinel",
+      "environmentDoc": "Harnu environment doc",
+      "mcpVerbs": "Harnu agent verbs",
+      "activeElsewhere": "Sessions started elsewhere"
+    },
+    "menu": {
+      "label": "Clients",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "unmanaged": "Unmanaged",
+      "copyInstall": "Copy install command",
+      "turnOn": "Turn on",
+      "checking": "Checking…"
+    },
+    "launch": {
+      "model": "Model",
+      "modelPlaceholder": "The client's default",
+      "effort": "Effort",
+      "posture": "Posture",
+      "default": "Default"
+    },
+    "posture": {
+      "ask": "Ask",
+      "accept-edits": "Accept edits",
+      "auto": "Auto",
+      "read-only": "Read only",
+      "plan": "Plan",
+      "bypass": "Bypass"
+    },
+    "pane": {
+      "title": "Clients",
+      "hint": "The agent CLIs Harnu can run sessions with. An experimental client stays off until you turn it on here.",
+      "version": "Installed · {version}",
+      "use": "Use {client}",
+      "unmanaged": "Unmanaged CLIs",
+      "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them.",
+      "saveFailed": "Couldn't save this. Check that Harnu's settings.json is valid JSON."
+    },
+    "matrix": {
+      "title": "What each client can do",
+      "feature": "Feature",
+      "on": "Available",
+      "off": {
+        "hidden": "Hidden",
+        "unknown": "Unknown",
+        "refused": "Refused",
+        "approvals-in-client": "In the client",
+        "not-delivered": "Not delivered",
+        "not-registered": "Not registered",
+        "own-sessions-only": "Own sessions only",
+        "never-parked": "Never parked",
+        "no-children": "No children"
+      }
+    },
+    "icon": {
+      "title": "{client} · Experimental"
+    },
+    "defaultClient": "Default client",
+    "defaultPill": "{client} (default)"
+  },
+  "clientLaunch": {
+    "optionsHeading": "{client} options",
+    "chooseClient": "Options for",
+    "globalIntro": "Default flags passed to {client} when a session starts. Applies to new sessions only.",
+    "unsetPlaceholder": "{client} default",
+    "sections": {
+      "model": "Model & effort",
+      "context": "Context",
+      "tools": "Tools",
+      "advanced": "Advanced"
+    },
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Model",
+          "hint": "--model — any model your Copilot plan offers. Empty uses Copilot's default."
+        },
+        "effort": {
+          "label": "Effort",
+          "hint": "--reasoning-effort — the levels a model supports depend on the model."
+        },
+        "posture": {
+          "label": "Posture",
+          "hint": "Ask confirms each tool call, Plan plans before acting (--plan), Bypass allows everything (--allow-all)."
+        },
+        "addDirs": {
+          "label": "Extra directories",
+          "hint": "--add-dir — more directories Copilot may read and write, one per line."
+        },
+        "agent": {
+          "label": "Agent",
+          "hint": "--agent — a custom agent to start with."
+        },
+        "noCustomInstructions": {
+          "label": "Skip custom instructions",
+          "hint": "--no-custom-instructions — do not load AGENTS.md and related files."
+        },
+        "toolAllow": {
+          "label": "Allowed tools",
+          "hint": "--allow-tool — rules Copilot runs without asking, one per line, like shell(npm:*)."
+        },
+        "toolDeny": {
+          "label": "Denied tools",
+          "hint": "--deny-tool — rules Copilot never runs, one per line. A deny wins over every allow."
+        },
+        "disableBuiltinMcps": {
+          "label": "No built-in MCP servers",
+          "hint": "--disable-builtin-mcps — start without Copilot's own MCP servers."
+        },
+        "experimental": {
+          "label": "Experimental features",
+          "hint": "--experimental / --no-experimental."
+        },
+        "logLevel": {
+          "label": "Log level",
+          "hint": "--log-level."
+        },
+        "extraArgs": {
+          "label": "Extra arguments",
+          "hint": "Added to the command line. Flags Harnu manages (--resume, --session-id, --prompt, …) are ignored."
+        }
+      }
+    }
+  },
+  "clientConfig": {
+    "tabLabel": "Client config",
+    "scopeNote": "Edits {client}'s user settings. Keys Harnu doesn't know stay as they are.",
+    "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
+    "checking": "Checking {client}'s version. Read only until it answers.",
+    "saveFirst": "Save or discard your changes to switch clients",
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Model",
+          "desc": "The model new sessions start with. Copilot also changes it with /model."
+        },
+        "effortLevel": {
+          "label": "Reasoning effort",
+          "desc": "For models that support it. Unset uses the model's own default."
+        },
+        "defaultPermissionMode": {
+          "label": "Default permission mode",
+          "desc": "What new interactive sessions start in. allow-all approves everything without asking."
+        },
+        "includeCoAuthoredBy": {
+          "label": "Co-authored-by trailer",
+          "desc": "Ask the agent to add a Co-authored-by trailer to its commits."
+        },
+        "memory": {
+          "label": "Memory",
+          "desc": "Let the agent store and recall facts across sessions."
+        },
+        "autoUpdate": {
+          "label": "Auto update",
+          "desc": "Download new CLI versions in the background. Harnu turns it off for the sessions it starts."
+        },
+        "theme": {
+          "label": "Theme",
+          "desc": "The color palette of the terminal output."
+        },
+        "banner": {
+          "label": "Banner",
+          "desc": "How often the animated startup banner shows."
+        },
+        "renderMarkdown": {
+          "label": "Render Markdown",
+          "desc": "Render Markdown in the terminal."
+        },
+        "beep": {
+          "label": "Beep",
+          "desc": "Beep when your attention is needed."
+        },
+        "notifications": {
+          "label": "Notifications",
+          "desc": "Show OS notifications when your attention is needed and when the agent finishes."
+        }
+      }
+    }
   }
 }

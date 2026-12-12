@@ -59,7 +59,8 @@ import {
   setCompanionSpawnProvider,
   dropOperatorScreenModels,
   livePtyDescriptors,
-  waitForSessionReady
+  waitForSessionReady,
+  launchedWithMessageTool
 } from './pty'
 import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
 import {
@@ -89,6 +90,8 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { refreshAllAdapterSessions } from './adapter-sessions'
+import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -99,8 +102,10 @@ import {
   lastScanOk,
   setPinnedPathsProvider,
   onFleetChanged,
-  requestFullRescan
+  requestFullRescan,
+  getFleetFolders
 } from './fleet-model'
+import { gatesForFleetRow } from './session-gates'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -163,6 +168,7 @@ import { registerClaudeSettingsHandlers } from './claude-settings-ipc'
 import { registerUsageHandlers, closeUsagePoller } from './usage'
 import {
   registerHookBridge,
+  setOwnAnswerPredicate,
   setPrCreateHandler,
   closeHookBridge,
   hookSettingsBlobJson,
@@ -183,6 +189,11 @@ import {
   type SessionRegistryWatcherHandle
 } from './session-registry-watch'
 import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from './memory-digest'
+import {
+  recipientSessionKey,
+  registerMessageNoticeIpc,
+  setMessageDeliveryBridge
+} from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
   registerOrchestratorGuard,
@@ -776,6 +787,13 @@ app.whenReady().then(async () => {
   // T545 C4: the adapter router — starts the adapters' event sources and streams each launched
   // session's `identity.bound` to the renderer. Before the first spawn, so no binding is missed.
   registerAdapterRouter(() => mainWindow)
+  // T545 D2: each client's manifest, for the renderer's gates.
+  registerClientsIpc(() => mainWindow)
+  // T545 D7: a Copilot session's own `message_read` is answered by Harnu only when the session was
+  // launched with the recipient credential (review of #563).
+  setOwnAnswerPredicate((provider, nativeId) =>
+    launchedWithMessageTool(recipientSessionKey(`${provider}:${nativeId}`))
+  )
   void registerHookBridge(() => mainWindow)
     .then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
@@ -874,6 +892,10 @@ app.whenReady().then(async () => {
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
+  // T545 D7: a message notice for another client's session is pasted over this bridge.
+  setMessageDeliveryBridge(cmdBridge.bridge)
+  // T545 D7 (review of #563): a message notice reaches a terminal only through main's idle check.
+  registerMessageNoticeIpc((channel, fn) => ipcMain.handle(channel, fn))
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.
   registerTerminalIpc(cmdBridge.bridge, isRendererUrl)
@@ -1124,7 +1146,7 @@ app.whenReady().then(async () => {
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
   ipcMain.handle('claude:rescan', async (e) => {
-    const folders = await requestFullRescan()
+    const [folders] = await Promise.all([requestFullRescan(), refreshAllAdapterSessions()])
     // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
     if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
     return folders
@@ -1361,6 +1383,12 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
+      // T545 D2: the menu hides the toggle for a client Harnu cannot hold to the guard; refuse here too.
+      if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
+        throw new Error(
+          'CLIENT_LACKS_CAPABILITY: Harnu cannot hold this client to the orchestrator guard yet'
+        )
+      }
       await armOrchestrator(sessionId, folder)
     }
   )

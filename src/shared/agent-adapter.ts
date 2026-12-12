@@ -15,6 +15,8 @@
  * Where ADR-0028 names a type without spelling it out, the type below is its narrowest reading; the
  * reason for each is in its doc comment and in the mission log of T545 C2.
  */
+import type { ClientLaunchConfig, ClientSettings } from './client-settings'
+import type { MessageEnvelope } from './message-envelope'
 
 // ── §2 Identity ───────────────────────────────────────────────────────────────────────────────────
 
@@ -141,6 +143,16 @@ export interface ProcessSpec {
 /** A permission posture a session can start under. `launch.postures` lists the ones a provider has. */
 export type Posture = 'ask' | 'accept-edits' | 'auto' | 'read-only' | 'plan' | 'bypass'
 
+/** Every {@link Posture}, for checking a value that came over IPC or from a saved config. */
+export const POSTURES: readonly Posture[] = [
+  'ask',
+  'accept-edits',
+  'auto',
+  'read-only',
+  'plan',
+  'bypass'
+]
+
 /** Ordered rules, first match wins, the shape OpenCode 2 and the orchestrator guard both express. */
 export interface ToolPolicy {
   rules: Array<{ action: string; pattern: string; decision: 'allow' | 'deny' | 'ask' }>
@@ -158,10 +170,23 @@ export interface LaunchRequest {
   instructions?: string
   /** Harnu's MCP server; applied per `mcpRegistration`. */
   mcp?: { name: string; url: string; headers: Record<string, string> }
+  /**
+   * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential
+   * that reads only its own messages. Set only when the manifest says `receivesMessages` and Harnu
+   * launches the session for an agent; a client whose messages travel inline never receives it.
+   */
+  messageTool?: { configPath: string }
   /** The tool policy to start under; applied per `toolCallGate` and `toolRestriction`. */
   toolPolicy?: ToolPolicy
-  /** Appended verbatim after Harnu's own arguments; never parsed. */
+  /**
+   * T545 D5: the client's own launch options (rows of its launch catalog that name a flag), resolved
+   * global ⊕ folder ⊕ one-shot and checked against the catalog. Normalized fields stay above.
+   */
+  options?: ClientLaunchConfig
+  /** Appended after Harnu's own arguments, minus the catalog's reserved flags; never parsed further. */
   extraArgs?: string[]
+  /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
+  prompt?: string
 }
 
 export interface LaunchResult {
@@ -183,10 +208,53 @@ export type HeadlessPrompt =
   | { at: 'stdin' }
 
 /**
+ * A built-in tool a Scheduler tick may load, named neutrally (T545 D6). Each adapter spells it in
+ * its own CLI's names (Claude `Read`, Copilot `view`); a name an adapter cannot spell refuses the
+ * run rather than loading something else.
+ */
+export type NeutralTool = 'read' | 'grep' | 'glob' | 'skill' | 'web-fetch'
+
+/**
+ * One Scheduler tick, described without any CLI's flags (T545 D6, spec §5.9). Built by
+ * `scheduler-core.ts#tickPlan`; the worker's adapter turns it into a {@link ProcessSpec}.
+ */
+export interface TickPlan {
+  /** The full prompt: the previous result already carried, legacy mentions already rewritten. */
+  prompt: string
+  model: string
+  effort: string
+  /** `act` bypasses permissions with the full toolset; `observe` loads only {@link tools}. */
+  mode: 'observe' | 'act'
+  /** `observe`: the exact built-in allowlist. Empty for `act`. */
+  tools: NeutralTool[]
+  /** Harnu's control server for this tick, when it is up. */
+  mcp?: {
+    /** A config file Harnu wrote (it carries a token, so never inline). */
+    configPath: string
+    /** The server name the tools are registered under. */
+    server: string
+    /** `observe`: the verbs the tick may call, bare. Ignored for `act`. */
+    allowVerbs: readonly string[]
+  }
+  /** Replaces the CLI's system prompt. */
+  systemPrompt?: string
+  /**
+   * Appended after the system prompt (Automations P4: the `result:` line instruction). A CLI with
+   * no system-prompt flag appends it to the prompt instead.
+   */
+  appendSystemPrompt?: string
+  /** Harnu's companion mod, staged for this tick. */
+  companionPluginDir?: string
+  /** The folder's staged bundled skills. */
+  skillsPluginDir?: string
+  /** Harnu's hook settings, for a CLI that takes them inline. */
+  hookSettingsJson?: string
+}
+
+/**
  * `HeadlessSpec` from `claude-headless.ts` made provider-neutral (ADR-0028 §4), plus the `cwd` a
- * {@link ProcessSpec} needs. `flags` stay in the provider's own syntax, built with that provider's
- * helpers (`headlessFlag` for Claude): no second provider runs headless yet, so no neutral flag
- * vocabulary exists to translate from.
+ * {@link ProcessSpec} needs. Either `flags`, in the provider's own syntax (built with its helpers,
+ * `headlessFlag` for Claude), or a neutral `tick` (T545 D6), which the adapter translates. Not both.
  */
 export interface HeadlessRequest {
   cwd: string
@@ -194,6 +262,7 @@ export interface HeadlessRequest {
   effort?: string
   prompt: HeadlessPrompt
   flags?: readonly string[]
+  tick?: TickPlan
 }
 
 /**
@@ -201,8 +270,22 @@ export interface HeadlessRequest {
  * the provider itself reports as failed is `ok: true, isError: true`.
  */
 export type HeadlessResult =
-  | { ok: true; isError: boolean; text: string; usage?: UsageReading }
+  | {
+      ok: true
+      isError: boolean
+      text: string
+      usage?: UsageReading
+      /** How many turns the run took, when the CLI says. */
+      turns?: number
+      /** Why the run stopped, in the CLI's own words (Claude's `terminal_reason`). */
+      stopReason?: string
+      /** Tool calls the CLI refused, rolled up as "Tool ×N". */
+      denials?: string[]
+    }
   | { ok: false; reason: 'unparseable' }
+
+/** Whether a client takes a model name, and why not (T545 D6). */
+export type ModelCheck = { ok: true } | { ok: false; reason: string }
 
 /** The subset of `SessionEntry` (`claude-reader.ts`) that `listSessions` can fill, neutrally named. */
 export interface SessionSummary {
@@ -219,17 +302,45 @@ export interface SessionSummary {
  * RFC §5.15: a bounded envelope, never free text. The adapter builds the injected line from these
  * validated fields itself; the body is read by the recipient with a tool call.
  */
-export interface MessageEnvelope {
-  kind: string
-  /** One line. */
-  title: string
-  /** The sender's origin alias. */
-  origin: string
-  id: string
-}
+export type { MessageEnvelope } from './message-envelope'
 
+/**
+ * What `deliverMessage` answers (T545 D7). `delivered` means the bytes reached the recipient's
+ * channel, never that the message was read; a structured inbox (Claude's socket) adds a `receipt`.
+ * `queued` means "not now": the recipient is not at its prompt, and Harnu holds the message.
+ */
 export type DeliveryResult =
-  { outcome: 'delivered' } | { outcome: 'queued' } | { outcome: 'refused'; reason: string }
+  | { outcome: 'delivered'; receipt?: { pid: number; socket: string; bytes: number } }
+  | { outcome: 'queued' }
+  | {
+      outcome: 'refused'
+      reason: string
+      /**
+       * T545 D7: the recipient may still act on what was written (a notice left at its prompt), so the
+       * body stays readable until it expires instead of being dropped with the refusal.
+       */
+      keepBody?: true
+    }
+
+/**
+ * The prompt port a terminal-only adapter delivers through (T545 D7, plan D-12). The adapter
+ * decides; Harnu acts. `stateOf` is the task-state hub's latest state for the session, set only by
+ * hooks. `paste` puts one line at the session's prompt and submits it, waiting until the operator
+ * has stopped typing there; `no-pty` means the session has no live terminal.
+ */
+export interface PromptPort {
+  stateOf(ref: SessionRef): SessionState | undefined
+  /**
+   * `busy` (review of #563): nothing of the notice is at the prompt, because the operator kept typing,
+   * the client's screen did not show an empty composer at an idle prompt, or Enter could not go out and
+   * the notice was cleared; the adapter keeps the message queued. `stranded`: the notice was typed and
+   * could neither be submitted nor safely cleared, so it may still be at the prompt.
+   */
+  paste(
+    ref: SessionRef,
+    line: string
+  ): Promise<'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused'>
+}
 
 /** A logger that scrubs every `secretEnv` value before it writes. */
 export interface AdapterLogger {
@@ -252,6 +363,8 @@ export interface AdapterContext {
     args: readonly string[],
     opts?: { cwd?: string; env?: Record<string, string>; timeout?: number; stdin?: string }
   ): Promise<{ stdout: string; stderr: string }>
+  /** T545 D7: where a terminal-only adapter delivers a message. Absent: it cannot. */
+  prompt?: PromptPort
 }
 
 export interface AgentAdapter {
@@ -281,14 +394,46 @@ export interface AgentAdapter {
   release(ref: SessionRef, why: 'stop' | 'park' | 'archive'): Promise<void>
 
   runHeadless?(req: HeadlessRequest): Promise<ProcessSpec>
+  /**
+   * Whether this client takes `model` (T545 D6). Asked when a Scheduler worker is created or
+   * updated, never at load or tick time. Absent: any non-empty name is taken.
+   */
+  validateModel?(model: string): ModelCheck
   parseHeadlessOutput?(stdout: string): HeadlessResult
   listSessions?(req: {
     cwd?: string
     cursor?: string
+    /** At most this many sessions in the page; the adapter's own default when absent. */
+    limit?: number
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
-  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
+  /**
+   * Deliver a message (T545 D7, spec §5.15). `body` is for a structured inbox only (Claude frames it
+   * into its socket, as before D7); an adapter that writes to a terminal builds its own one-line
+   * notice from `envelope` and never writes `body` anywhere.
+   */
+  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
+  /**
+   * What the client's own screen says about its composer (T545 D7, re-review of #563). A terminal-only
+   * adapter that delivers messages implements it: Harnu pastes a notice only into `empty` and submits it
+   * only while the composer holds exactly that notice. `unknown` pastes nothing.
+   */
+  readComposer?(screen: ScreenSnapshot): ComposerState
 }
+
+/** A terminal's visible screen, resolved: one string per row, the cursor on the visible screen. */
+export interface ScreenSnapshot {
+  rows: string[]
+  cursor: { row: number; col: number }
+  altScreen: boolean
+}
+
+/**
+ * The composer of a terminal client, read from its screen. `empty`: an idle prompt with nothing typed.
+ * `text`: something is in the composer (the operator's draft, a recalled line, a pasted notice).
+ * `unknown`: no composer is recognizable (a picker, a dialog, a running turn, an unfamiliar layout).
+ */
+export type ComposerState = { kind: 'empty' } | { kind: 'text'; text: string } | { kind: 'unknown' }
 
 // ── §9 The capability manifest ────────────────────────────────────────────────────────────────────
 
@@ -326,4 +471,41 @@ export interface CapabilityManifest {
     postures: Posture[]
   }
   extensions: AdapterExtension[]
+  /**
+   * Set when no probe of the installed CLI succeeded (T545 D6): `not-installed` when there is no CLI
+   * to check, `probe-failed` when its help pages could not be read. Such a manifest is the adapter's
+   * defaults minus every claim only a probe can verify, so it never claims an exact allowlist.
+   * Absent: the manifest comes from a probe that succeeded, or from a client that sets no such mark.
+   */
+  unchecked?: 'not-installed' | 'probe-failed'
+}
+
+// ── What the renderer learns about each client (T545 D2, D-2) ─────────────────────────────────────
+
+/** The static facts a client declares about itself, before and without a probe. */
+export interface ClientStatics {
+  displayName: string
+  installCommand: string | null
+  /** How the operator resumes a session in their own terminal: `{id}` stands for the native id. Null when it cannot resume. */
+  resumeCommand: string | null
+  /** The client's launch catalog and config descriptor (T545 D5, spec §5.13); null when it declares none. */
+  settings: ClientSettings | null
+}
+
+/** One client Harnu ships an adapter for, as `clients:list` reports it. */
+export interface ClientInfo extends ClientStatics {
+  provider: ProviderId
+  experimental: boolean
+  /** The flag turned it on (always true for a non-experimental client). */
+  enabled: boolean
+  /** What the next start turns on (T545 D4, D-6): Settings → Clients saved it, or the environment names it. */
+  enabledAfterRestart: boolean
+  /** From the cached probe: null until probed, false when no CLI is installed. */
+  installed: boolean | null
+  cliVersion: string | null
+  /**
+   * What the client can do. Null for an enabled client whose probe has not landed yet: its rows read
+   * all-off until it does. A disabled client is described from its static defaults.
+   */
+  manifest: CapabilityManifest | null
 }

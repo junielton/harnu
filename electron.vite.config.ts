@@ -25,7 +25,9 @@ export default defineConfig({
           'spawn-helper': resolve('src/main/spawn-helper.ts'),
           // The usage scan, started by usage-cost.ts as a worker thread so transcripts are never parsed
           // on the main thread.
-          'usage-scan-worker': resolve('src/main/usage-scan-worker.ts')
+          'usage-scan-worker': resolve('src/main/usage-scan-worker.ts'),
+          // T545 D7: the screen models of message-tool sessions, parsed off the main thread (P1).
+          'session-screen-worker': resolve('src/main/session-screen-worker.ts')
         }
       }
     }

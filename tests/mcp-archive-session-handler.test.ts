@@ -116,6 +116,27 @@ describe('archive_session handler', () => {
     expect(handler).toBeTypeOf('function')
   })
 
+  it("T545 D2: archives another client's row by the id get_fleet gives, under the key the sidebar reads", async () => {
+    const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const folders = [
+      {
+        path: ALPHA,
+        alias: 'alpha',
+        sessions: [{ sessionId: UUID, provider: 'copilot', projectPath: ALPHA }]
+      } as unknown as FolderEntry
+    ]
+    const c = { folder: '', folders, denyFolders: [], bridge: undefined }
+    const res = await handler({ sessionIds: [`copilot:${UUID}`] }, c)
+    expect(rowsOf(res)).toEqual([{ sessionId: `copilot:${UUID}`, outcome: 'archived' }])
+    const archive = await openSessionArchive(path.join(dir, 'archived-sessions.json'))
+    expect([...archive.ids()]).toEqual([UUID])
+    // The bare uuid is the default client's id form: it does not reach the row.
+    const bare = await handler({ sessionIds: [UUID], unarchive: true }, c)
+    expect(rowsOf(bare)).toEqual([{ sessionId: UUID, outcome: 'notFound' }])
+    const restored = await handler({ sessionIds: [`copilot:${UUID}`], unarchive: true }, c)
+    expect(rowsOf(restored)).toEqual([{ sessionId: `copilot:${UUID}`, outcome: 'restored' }])
+  })
+
   it('idempotent: archive, archive again, restore, restore again', async () => {
     const first = await handler({ sessionIds: ['s-1', 's-2'] }, ctx())
     expect(rowsOf(first).map((r) => r.outcome)).toEqual(['archived', 'archived'])

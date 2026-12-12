@@ -124,3 +124,28 @@ describe('Skill not found, in the copy deck and design.md', () => {
     )
   })
 })
+
+describe('the client icon on the row (T545 D6)', () => {
+  it('an automation on another client ends its name line with the client icon; a Claude row has none', async () => {
+    const { createPinia, setActivePinia } = await import('pinia')
+    setActivePinia(createPinia())
+    const groups = groupAutomations(
+      [auto({ id: 'copilot', provider: 'copilot', model: 'auto' }), auto({ id: 'claude' })],
+      'subject',
+      name,
+      0
+    )
+    const w = mount(AutomationGroup, {
+      props: { group: groups[0], grouping: 'subject', nameOf: name },
+      global: { plugins: [i18n] }
+    })
+    const rows = w.findAll('[data-dsqa-part="automation-row"]')
+    const byId = (id: string) => rows.find((r) => r.attributes('data-automation-id') === id)!
+    const icon = byId('copilot').find('[data-dsqa-part="client-icon"]')
+    expect(icon.exists()).toBe(true)
+    expect(icon.attributes('aria-label')).toBe('copilot · Experimental')
+    expect(icon.attributes('title')).toBe('copilot · Experimental')
+    expect(byId('claude').find('[data-dsqa-part="client-icon"]').exists()).toBe(false)
+    w.unmount()
+  })
+})

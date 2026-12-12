@@ -605,6 +605,44 @@ describe('useSessionsStore reload coalescing + in-place reconcile (sidebar-freez
     expect(after.sessions.some((s) => s.sessionId === synthId)).toBe(false)
   })
 
+  it("T545 D3: a synthetic collapses into a real row stamped 'claude', never into another client's", async () => {
+    const store = useSessionsStore()
+    await store.init()
+
+    const synthId = store.createNewSession('/repos/alpha')!
+    const synth = store.folders
+      .find((f) => f.path === '/repos/alpha')!
+      .sessions.find((s) => s.sessionId === synthId)!
+
+    // Main stamps `provider: 'claude'` on every real Claude row (fleet-model stampProvider).
+    disk = [
+      folder([
+        session({ provider: 'claude' }),
+        session({
+          sessionId: 'copilot-row',
+          provider: 'copilot',
+          fullPath: '',
+          created: synth.created,
+          modified: synth.created
+        }),
+        session({
+          sessionId: 'claude-twin',
+          provider: 'claude',
+          fullPath: '/repos/alpha/claude-twin.jsonl',
+          created: synth.created,
+          modified: synth.created
+        })
+      ])
+    ]
+    cb.onIndexUpdated!({ slug: 'x' })
+    await flushDebounce()
+
+    const after = store.folders.find((f) => f.path === '/repos/alpha')!
+    expect(after.sessions.some((s) => s.sessionId === synthId)).toBe(false)
+    expect(after.sessions.some((s) => s.sessionId === 'claude-twin')).toBe(true)
+    expect(after.sessions.find((s) => s.sessionId === 'copilot-row')?.provider).toBe('copilot')
+  })
+
   it('T459 AC-7: a synthetic collapsing into its disk twin keeps its Needs attention position', async () => {
     // A second folder holds a session created just AFTER the synthetic (T0+1s) —
     // in another folder, so it can never be mistaken for the synthetic's twin.
@@ -2681,6 +2719,70 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       sid: 'R1',
       via: 'identity-bound'
     })
+  })
+
+  it('T545 D3: a new session of another client is stamped with its client, and never reuses a Claude synthetic', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const claude = store.createNewSession(ALPHA)!
+    const copilot = store.createNewSession(ALPHA, undefined, undefined, { provider: 'copilot' })!
+    expect(copilot).not.toBe(claude)
+    expect(store.findSessionById(copilot)?.provider).toBe('copilot')
+    expect(store.findSessionById(claude)?.provider).toBeUndefined()
+    // A second Copilot ask surfaces the live Copilot synthetic.
+    expect(store.createNewSession(ALPHA, undefined, undefined, { provider: 'copilot' })).toBe(
+      copilot
+    )
+  })
+
+  it("T545 D3: an agent's session on another client is stamped, carries its whole first prompt, and no Claude transcript takes it", async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const long = 'x'.repeat(30_000)
+    store.insertAgentSession(agent(1), long, undefined, { provider: 'copilot' })
+    const row = store.findSessionById('synthetic-agent-1')!
+    expect(row.provider).toBe('copilot')
+    expect(row.bootOverride?.prePrompt).toBe(long)
+    store.armAgentCorrelationForBoot('synthetic-agent-1')
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    await land('R1')
+    expect(migrated).toEqual([])
+    expect(rowsOf(store)).toContain('synthetic-agent-1')
+  })
+
+  it('T545 D3: a card dispatched on another client is stamped and carries its whole first prompt', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const long = 'y'.repeat(30_000)
+    const res = store.dispatchCardSession(ALPHA, long, undefined, {
+      select: false,
+      provider: 'copilot'
+    })
+    expect(res.ok).toBe(true)
+    const row = store.findSessionById(res.ok ? res.sessionId : '')!
+    expect(row.provider).toBe('copilot')
+    expect(row.bootOverride?.prePrompt).toBe(long)
+    const plain = store.dispatchCardSession(ALPHA, 'p', undefined, { select: false })
+    expect(store.findSessionById(plain.ok ? plain.sessionId : '')?.provider).toBeUndefined()
+  })
+
+  it("T545 D3: a bound synthetic of another client becomes the client's row when the fleet lists it", async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const s1 = store.createNewSession(ALPHA, undefined, undefined, { provider: 'copilot' })!
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    boundTo(s1, 'N1')
+    disk = [
+      folder(ALPHA, [
+        session({ sessionId: 'N1', provider: 'copilot', fullPath: '', projectPath: ALPHA })
+      ])
+    ]
+    cb.onFleetChanged!({ version: 2, slugs: [], full: true })
+    await flushDebounce()
+    expect(rowsOf(store)).toEqual(['N1'])
+    expect(migrated).toEqual([[s1, 'N1']])
   })
 
   it('T545 C4: a bound synthetic is never taken by another transcript landing in its folder', async () => {

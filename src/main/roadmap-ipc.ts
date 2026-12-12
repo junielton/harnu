@@ -54,6 +54,8 @@ import {
   childrenOf,
   compareCards,
   computeCardApprovalHash,
+  CLIENT_EFFORT_RE,
+  CLIENT_MODEL_RE,
   decideDispatchGate,
   diffApprovalFields,
   formatCardCloseEntry,
@@ -95,9 +97,12 @@ import {
   noticeVerifierRefused
 } from './missions/dispatch'
 import { withPageFileLock } from './mcp/memory-store'
+import { checkClient } from './mcp/create-session-core'
+import { LIVE_CLIENT_CHECK_DEPS } from './session-gates'
 import { pushShadowEntry } from './responder-registry'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
 import { DATA_DIR, mkdirDataDir, onDataDirMigrated } from './data-dir'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { runFile as runGit } from './spawn-runner'
 
 /** A card-name segment: filesystem-safe, no traversal, no separators. */
@@ -138,6 +143,8 @@ export type RoadmapDispatchPlan =
       staleFields?: ApprovalStaleField[]
     }
   | { ok: false; code: RoadmapWriteCode }
+  /** T545 D3: the card's client is refused; `message` names the code, the card and the client. */
+  | { ok: false; code: 'client-refused'; message: string }
 
 /**
  * Merge-evidence for a card's branch (T80 S3 §3.5): how many commits it carries
@@ -1013,7 +1020,7 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
   ipcMain.handle(
     'roadmap:planDispatch',
     async (_e, args: { folder: string; slug: string; labels: BootPromptLabels }) => {
-      const plan = await planDispatchCore(args?.folder ?? '', args?.slug, args?.labels)
+      const plan = await planDispatchWithClient(args?.folder ?? '', args?.slug, args?.labels)
       // Missions v4 S-26: a card that is the work of a step spawns a session holding that step's verbs.
       if (plan.ok && typeof args?.slug === 'string') {
         await noteBoardCardSpawn(args?.folder ?? '', args.slug, undefined, plan.prompt)
@@ -1027,7 +1034,12 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
   // for the requested artifact, not the card's own boot prompt.
   ipcMain.handle(
     'roadmap:planGenerate',
-    (_e, args: { folder: string; slug: string; artifact: string; labels: GeneratorPromptLabels }) =>
+    async (
+      _e,
+      args: { folder: string; slug: string; artifact: string; labels: GeneratorPromptLabels }
+    ) =>
+      // T545 D3: a generator session runs on the card's client too, so it is checked the same way.
+      (await cardClientRefusal(args?.folder ?? '', args?.slug)) ??
       planGenerateCore(args?.folder ?? '', args?.slug, args?.artifact, args?.labels)
   )
 
@@ -1373,6 +1385,32 @@ async function gateAndReserve(
  * `manifest-drain-shell.ts`) and the board's IPC decide through the exact same
  * code.
  */
+/**
+ * T545 D3: the board's Dispatch plan, refusing a card whose client is unknown, off, or (for a mission
+ * step) has no Harnu verbs, before {@link planDispatchCore} reserves a grant unit.
+ */
+export async function planDispatchWithClient(
+  folder: string,
+  slug: unknown,
+  labels: BootPromptLabels
+): Promise<RoadmapDispatchPlan> {
+  const refused = await cardClientRefusal(folder, slug)
+  if (refused) return refused
+  return planDispatchCore(folder, slug, labels)
+}
+
+/** T545 D3: the refusal of a card whose client may not start a session now, or null. */
+async function cardClientRefusal(
+  folder: string,
+  slug: unknown
+): Promise<{ ok: false; code: 'client-refused'; message: string } | null> {
+  if (typeof slug !== 'string') return null
+  const found = await readCard(folder, slug)
+  if (!found.ok || found.card.provider === undefined) return null
+  const refused = manifestClientRefusal(found.card.slug, found.card.provider, found.card.mission)
+  return refused ? { ok: false, code: 'client-refused', message: refused } : null
+}
+
 export async function planDispatchCore(
   folder: string,
   slug: unknown,
@@ -1679,8 +1717,15 @@ export interface ManifestCardResolved {
   kind?: string
   complexity?: string
   substrate?: string
+  /** T545 D3: the client the card runs on (the entry's, else the card's); absent for none. */
+  provider?: string
   model?: string
   effort?: string
+  /**
+   * T545 D3 (D-5): for another client, what the stamp writes as the card's launch model and effort
+   * (null clears what an earlier stamp left). Absent for a Claude card: its routing table decides.
+   */
+  clientLaunch?: { model: string | null; effort: string | null }
   gaps: string[]
   prompt: string
   bodyHash: string
@@ -1692,13 +1737,50 @@ export interface ManifestCardRequest {
   substrate?: CardSubstrate
   model?: string
   effort?: string
+  /** T545 D3: the client this dispatch runs on; overrides the card's. */
+  provider?: string
+  /** T545 D3: set when the entry is a mission step, which needs a client with Harnu's verbs. */
+  missionId?: string
 }
 
 /** Why `buildManifestDisclosure` refused to build a row for one card (T104 AC-1). */
-export type ManifestBuildError = {
-  ok: false
-  code: RoadmapWriteCode | 'verifier-role'
-  slug: string
+export type ManifestBuildError =
+  | {
+      ok: false
+      code: RoadmapWriteCode | 'verifier-role'
+      slug: string
+    }
+  | {
+      ok: false
+      /** T545 D3: the entry's client is refused; `message` names the code, the slug and the client. */
+      code: 'client-refused'
+      slug: string
+      message: string
+    }
+
+/**
+ * T545 D3: why a card may not dispatch on `provider`, as one line naming the card, or null. The rule
+ * is `checkClient`'s, the one `create_session` applies.
+ */
+export function manifestClientRefusal(
+  slug: string,
+  provider: string | undefined,
+  missionId: string | undefined
+): string | null {
+  const check = checkClient(provider, missionId ? { missionId } : {}, LIVE_CLIENT_CHECK_DEPS)
+  if (check.ok) return null
+  const code = check.code
+  const p = provider ?? ''
+  if (code === 'UNKNOWN_PROVIDER') {
+    return `UNKNOWN_PROVIDER: card "${slug}" asks for ${p}, which Harnu has no client for. Known: ${LIVE_CLIENT_CHECK_DEPS.known().join(', ')}`
+  }
+  if (code === 'CLIENT_DISABLED') {
+    return `CLIENT_DISABLED: card "${slug}" asks for ${p}, which is off. The operator turns it on in Settings → Clients and restarts Harnu`
+  }
+  if (code === 'CLIENT_NO_MCP') {
+    return `CLIENT_NO_MCP: card "${slug}" is a mission step and ${p} has no Harnu verbs`
+  }
+  return `${code}: card "${slug}" cannot dispatch on ${p}`
 }
 
 /**
@@ -1744,8 +1826,30 @@ export async function buildManifestDisclosure(
     if (card.complexity) row.complexity = card.complexity
     const substrate = entry.substrate ?? card.substrate
     if (substrate) row.substrate = substrate
+    const provider = entry.provider ?? card.provider
+    // A card already bound to a step is a step's work even when the entry names no mission.
+    const refused = manifestClientRefusal(card.slug, provider, entry.missionId ?? card.mission)
+    if (refused) return { ok: false, code: 'client-refused', slug: entry.slug, message: refused }
+    if (provider) row.provider = provider
     if (entry.model) row.model = entry.model
     if (entry.effort) row.effort = entry.effort
+    if (provider && provider !== DEFAULT_SESSION_PROVIDER) {
+      const bad =
+        entry.model && !CLIENT_MODEL_RE.test(entry.model)
+          ? `model "${entry.model}" is not a model name`
+          : entry.effort && !CLIENT_EFFORT_RE.test(entry.effort)
+            ? `effort "${entry.effort}" is not an effort level`
+            : null
+      if (bad) {
+        return {
+          ok: false,
+          code: 'client-refused',
+          slug: entry.slug,
+          message: `BAD_ARGS: card "${card.slug}": ${bad}.`
+        }
+      }
+      row.clientLaunch = { model: entry.model ?? null, effort: entry.effort ?? null }
+    }
     resolved.push(row)
   }
   return { ok: true, resolved }
@@ -1788,11 +1892,18 @@ export async function stampManifestApprovals(
     const approvedAt = new Date(now + offset).toISOString()
     offset += 1
     const override = substrateOverrides[row.slug]
-    const updates: Record<string, string> = {
+    const updates: Record<string, string | null> = {
       approved: approvedAt,
       approvedBodyHash: row.bodyHash
     }
     if (override !== undefined && isCardSubstrate(override)) updates.substrate = override
+    // T545 D3: the client goes on the card with its stamp; the card has no session yet, so it is writable.
+    if (row.provider !== undefined) {
+      updates.provider = row.provider
+      // D-5: another client launches with the entry's model and effort; a Claude card carries neither.
+      updates.clientModel = row.clientLaunch?.model ?? null
+      updates.clientEffort = row.clientLaunch?.effort ?? null
+    }
     const res = await writeCardFields(folder, row.slug, updates)
     if (res.ok) stamped.push(row.slug)
     else failed.push(row.slug)

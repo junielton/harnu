@@ -1,0 +1,325 @@
+/**
+ * T545 D1: the PTY host launches an experimental agent client through `resolveAgentLaunch`, spawns
+ * exactly the spec its adapter built (with the adapter's env over the sanitized base), and routes
+ * `session.ended` under the client's own provider when the process ends. The harness is
+ * `pty-session-ended-routing.test.ts`'s; `resolveAgentLaunch` is replaced by a fake that announces
+ * the row the way the Copilot adapter does.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+  /** One killable fake per spawn, in spawn order. */
+  spawned: [] as Array<{
+    kill: ReturnType<typeof import('vitest').vi.fn>
+    exit: (evt: { exitCode: number; signal?: number }) => void
+    command: string
+    args: string[]
+    env: Record<string, string>
+  }>,
+  launches: [] as Array<Record<string, unknown>>,
+  /** What the login-shell PATH capture returns; null is a failed capture. */
+  loginPath: null as string | null,
+  failLaunch: false,
+  sent: [] as Array<{ channel: string; payload: unknown }>,
+  userDataDir: '',
+  /** Set to make the next `spawn` throw, as node-pty does when posix_spawnp fails. */
+  failNextSpawn: false,
+  /** Set to hold the next `resolveClaudeBootArgs` until the promise it returns resolves. */
+  holdBootArgs: undefined as Promise<void> | undefined
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (channel: string, fn: (...args: unknown[]) => void): void => {
+      h.listeners.set(channel, fn)
+    }
+  }
+}))
+
+vi.mock('node-pty', async () => {
+  const { vi: v } = await import('vitest')
+  return {
+    spawn: (command: string, args: string[], opts: { env: Record<string, string> }): unknown => {
+      if (h.failNextSpawn) {
+        h.failNextSpawn = false
+        throw new Error('posix_spawnp failed.')
+      }
+      const fake = {
+        pid: 4000 + h.spawned.length,
+        exit: (_evt: { exitCode: number; signal?: number }): void => {},
+        onData: (): void => {},
+        onExit: (fn: (evt: { exitCode: number; signal?: number }) => void): void => {
+          fake.exit = fn
+        },
+        write: (): void => {},
+        resize: (): void => {},
+        kill: v.fn(),
+        command,
+        args,
+        env: opts.env,
+        pause: (): void => {},
+        resume: (): void => {}
+      }
+      h.spawned.push(fake)
+      return fake
+    }
+  }
+})
+
+// The environment probes around the spawn, as in `pty-spawn-mcp-withholding.test.ts`.
+vi.mock('../src/main/claude-cli', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+}))
+vi.mock('../src/main/claude-config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudeBootArgs: async (
+    _cwd: string | undefined,
+    base: string[]
+  ): Promise<{ args: string[]; env: Record<string, string> }> => {
+    const hold = h.holdBootArgs
+    h.holdBootArgs = undefined
+    if (hold) await hold
+    return { args: [...base], env: {} }
+  },
+  getResolvedConfig: async (): Promise<Record<string, unknown>> => ({})
+}))
+vi.mock('../src/main/user-projects', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getUserProjectAutoOrganize: async (): Promise<boolean> => false,
+  getUserProjectOrchestratorDefault: async (): Promise<boolean> => false
+}))
+vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isArmed: async (): Promise<boolean> => false,
+  arm: async (): Promise<void> => {},
+  shouldArmAtSpawn: (): boolean => false
+}))
+vi.mock('../src/main/extensions/extensions-loader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveModeContract: async (): Promise<string> => ''
+}))
+vi.mock('../src/main/agent-launch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveAgentLaunch: async (opts: {
+    provider: string
+    harnuSessionId: string
+    cwd: string
+    messageTool?: (address: string) => Promise<string | undefined>
+  }): Promise<unknown> => {
+    h.launches.push(opts)
+    if (h.failLaunch) {
+      h.failLaunch = false
+      throw new Error('CLIENT_DISABLED')
+    }
+    const nativeId = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const { routeAdapterEvent } = await import('../src/main/adapter-router')
+    const ref = { harnuSessionId: opts.harnuSessionId, nativeId }
+    routeAdapterEvent(opts.provider, {
+      ref,
+      at: Date.now(),
+      type: 'session.started',
+      provider: opts.provider,
+      cwd: opts.cwd
+    })
+    routeAdapterEvent(opts.provider, {
+      ref,
+      at: Date.now(),
+      type: 'identity.bound',
+      harnuSessionId: opts.harnuSessionId,
+      nativeId
+    })
+    return {
+      spec: {
+        command: '/opt/bin/copilot',
+        args: ['--session-id', nativeId, '--no-auto-update'],
+        cwd: opts.cwd,
+        env: { COPILOT_AUTO_UPDATE: 'false' },
+        secretEnv: []
+      },
+      nativeId,
+      hooksDisabledByRepo: false,
+      // As the real one: the writer is called with the session's address (T545 D7).
+      messageTool: opts.messageTool
+        ? (await opts.messageTool(`${opts.provider}:${nativeId}`)) !== undefined
+        : false
+    }
+  }
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<string | null> => h.loginPath
+}))
+
+import type { RoutedEvent } from '../src/main/adapter-router'
+
+const NATIVE = '0f8fad5b-d9cb-469f-a165-70867728950e'
+let cwd: string
+let stopSweep: () => void = () => {}
+const routed: RoutedEvent[] = []
+
+beforeAll(async () => {
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-agent-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-agent-cwd-'))
+  const pty = await import('../src/main/pty')
+  const router = await import('../src/main/adapter-router')
+  router.addRouterSink((e) => routed.push(e))
+  stopSweep = pty.stopHibernationSweep
+  const window = { webContents: { send: (): void => {} } }
+  pty.registerPtyHandlers(() => window as never)
+})
+
+afterAll(() => {
+  stopSweep()
+})
+
+function create(opts: Record<string, unknown>): Promise<string> {
+  const handler = h.handlers.get('pty:create')
+  if (!handler) throw new Error('pty:create was not registered')
+  return handler({}, { cwd, cols: 80, rows: 24, ...opts }) as Promise<string>
+}
+
+describe('an experimental agent client in the PTY host', () => {
+  it('never asks the Claude-only providers (MCP, preamble, hooks, skills, companion) — T545 D2', async () => {
+    const pty = await import('../src/main/pty')
+    const asked: string[] = []
+    pty.setMcpArgsProvider(() => (asked.push('mcp'), []))
+    pty.setScopedMcpArgsProvider(async () => (asked.push('scopedMcp'), []))
+    pty.setHarnuPreambleProvider(() => (asked.push('preamble'), ''))
+    pty.setHookSettingsProvider(() => (asked.push('hooks'), null))
+    pty.setBundledSkillsArgsProvider(async () => (asked.push('skills'), []))
+    pty.setCompanionSpawnProvider(async () => (asked.push('companion'), null))
+    await create({ agent: { provider: 'copilot' } })
+    expect(asked).toEqual([])
+    // The same harness asks them for a Claude launch, so the empty list above is not vacuous.
+    await create({ kind: 'claude-new' })
+    expect(asked).toEqual(expect.arrayContaining(['preamble', 'skills']))
+  })
+
+  it('T545 D3: hands a new session its first prompt, and a resume none', async () => {
+    await create({ agent: { provider: 'copilot', prompt: 'say hi' } })
+    expect(h.launches.at(-1)).toMatchObject({ provider: 'copilot', prompt: 'say hi' })
+    await create({ agent: { provider: 'copilot' } })
+    expect(h.launches.at(-1)).not.toHaveProperty('prompt')
+  })
+
+  it("spawns the adapter's spec, with its env over the sanitized base", async () => {
+    await create({ agent: { provider: 'copilot', model: 'gpt-5', posture: 'plan' } })
+    expect(h.launches.at(-1)).toMatchObject({
+      provider: 'copilot',
+      cwd,
+      model: 'gpt-5',
+      posture: 'plan'
+    })
+    expect(String(h.launches.at(-1)!.harnuSessionId)).toMatch(/^synthetic-/)
+    const fake = h.spawned.at(-1)!
+    expect(fake.command).toBe('/opt/bin/copilot')
+    expect(fake.args).toEqual(['--session-id', NATIVE, '--no-auto-update'])
+    expect(fake.env.COPILOT_AUTO_UPDATE).toBe('false')
+    expect(fake.env.PATH).toBeDefined()
+  })
+
+  // A Dock- or Finder-launched Harnu inherits launchd's minimal PATH. Copilot signs in through `gh`
+  // (and its hooks run `bash` and `curl`), so it needs the login-shell PATH, as Claude gets it.
+  it('gets the login-shell PATH ahead of the inherited one, as a Claude session does', async () => {
+    const saved = process.env.PATH
+    h.loginPath = '/opt/homebrew/bin:/Users/someone/.local/bin:/usr/bin'
+    process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+    try {
+      await create({ agent: { provider: 'copilot' } })
+    } finally {
+      process.env.PATH = saved
+      h.loginPath = null
+    }
+    expect(h.spawned.at(-1)!.env.PATH).toBe(
+      '/opt/homebrew/bin:/Users/someone/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+    )
+  })
+
+  it('routes session.ended for copilot:<id> when the process exits, and releases the binding', async () => {
+    routed.length = 0
+    await create({ agent: { provider: 'copilot' } })
+    const harnuSessionId = String(h.launches.at(-1)!.harnuSessionId)
+    const router = await import('../src/main/adapter-router')
+    expect(router.adapterBindings().some((b) => b.harnuSessionId === harnuSessionId)).toBe(true)
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    const ended = routed.filter((r) => r.event.type === 'session.ended')
+    expect(ended).toHaveLength(1)
+    expect(ended[0]).toMatchObject({ provider: 'copilot', address: `copilot:${NATIVE}` })
+    expect(ended[0].event).toMatchObject({ reason: 'natural', exitCode: 0 })
+    expect(router.adapterBindings().some((b) => b.harnuSessionId === harnuSessionId)).toBe(false)
+  })
+
+  it('a refused launch spawns nothing', async () => {
+    const before = h.spawned.length
+    h.failLaunch = true
+    await expect(create({ agent: { provider: 'copilot' } })).rejects.toThrow(/CLIENT_DISABLED/)
+    expect(h.spawned.length).toBe(before)
+  })
+
+  it('a spawn that fails after the announcement routes session.ended failed under copilot', async () => {
+    routed.length = 0
+    h.failNextSpawn = true
+    await expect(create({ agent: { provider: 'copilot' } })).rejects.toThrow(/posix_spawnp/)
+    const ended = routed.filter((r) => r.event.type === 'session.ended')
+    expect(ended).toHaveLength(1)
+    expect(ended[0]).toMatchObject({ provider: 'copilot' })
+    expect(ended[0].event).toMatchObject({ reason: 'failed' })
+  })
+
+  it('refuses an agent launch with a Claude kind', async () => {
+    await expect(create({ agent: { provider: 'copilot' }, kind: 'claude-new' })).rejects.toThrow(
+      /no Claude kind/
+    )
+  })
+
+  // T545 D2: a sidebar row of another client opens under its own key, like a Claude row.
+  it('T545 D7: an agent spawn gets the recipient credential and the stamp; an operator spawn neither', async () => {
+    const pty = await import('../src/main/pty')
+    const scopes: unknown[] = []
+    pty.setRecipientConfigWriter(async (scope) => (scopes.push(scope), '/u/recipient.json'))
+    await create({
+      agent: { provider: 'copilot' },
+      sessionKey: 'synthetic-d7-agent',
+      spawnedBy: 'agent'
+    })
+    expect(scopes).toEqual([{ role: 'recipient', sessionId: `copilot:${NATIVE}`, folder: cwd }])
+    expect(pty.launchedWithMessageTool('synthetic-d7-agent')).toBe(true)
+    await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-d7-operator' })
+    expect(scopes).toHaveLength(1)
+    expect(pty.launchedWithMessageTool('synthetic-d7-operator')).toBe(false)
+  })
+
+  it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
+    const pty = await import('../src/main/pty')
+    const before = h.spawned.length
+    const first = await create({
+      agent: { provider: 'copilot', resumeNativeId: NATIVE },
+      sessionKey: NATIVE
+    })
+    expect(h.launches.at(-1)).toMatchObject({ harnuSessionId: NATIVE, resumeNativeId: NATIVE })
+    expect(pty.sessionOwnedByHarnu(NATIVE)).toBe(true)
+    const second = await create({
+      agent: { provider: 'copilot', resumeNativeId: NATIVE },
+      sessionKey: NATIVE
+    })
+    expect(second).toBe(first)
+    expect(h.spawned.length).toBe(before + 1)
+  })
+})

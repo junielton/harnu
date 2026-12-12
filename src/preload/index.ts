@@ -44,6 +44,8 @@ import type {
   BrowserTabResult
 } from '../shared/browser-tabs'
 import type { SpawnKind } from '../shared/spawn-kind'
+import type { ClientInfo, Posture, ProviderId } from '../shared/agent-adapter'
+import type { ClientLaunchConfig } from '../shared/client-settings'
 import type { ReviewCorrective } from '../main/review-corrective'
 import type { ResponderMode } from '../main/responder-dispatch'
 import type { ShadowEntry } from '../main/responder-registry'
@@ -703,6 +705,22 @@ interface PtyCreateOpts {
    * treats it as `'operator'` (fail closed).
    */
   spawnedBy?: 'operator' | 'agent'
+  /**
+   * T545 D1: launch an experimental agent client (one the `experimentalClients` flag turned on)
+   * through its adapter. Only with the default `kind`; with a `sessionKey` (a sidebar row of that
+   * client, T545 D2) it is deduped under that key. Mirrors `agent` in `src/main/pty.ts`.
+   */
+  agent?: {
+    provider: ProviderId
+    resumeNativeId?: string
+    model?: string
+    effort?: string
+    posture?: Posture
+    /** T545 D3: a new session's first prompt. */
+    prompt?: string
+    /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
+    options?: ClientLaunchConfig
+  }
   /**
    * T481: the operator's shell pane naming itself, so main's terminal registry knows it and an
    * agent may read it once the folder opts in. Only honored for `kind === 'shell'` with a `cwd`;
@@ -2481,6 +2499,21 @@ const api = {
     subscribe('adapter:identity-released', cb),
   // Every binding main holds (re-hydrates the store's binder on renderer reload).
   identityBindings: (): Promise<IdentityBoundWire[]> => ipcRenderer.invoke('adapter:bindings'),
+
+  // ---- Clients (T545 D2) -------------------------------------------------------
+  // Every client Harnu ships an adapter for, with its capability manifest (no process runs).
+  clientsList: (): Promise<ClientInfo[]> => ipcRenderer.invoke('clients:list'),
+  // Stream: a probe changed the client list; re-read it.
+  onClientsChanged: (cb: () => void): (() => void) => subscribe('clients:changed', cb),
+  // T545 D4: save an experimental client as on or off for the next start (Settings → Clients).
+  clientsSetEnabled: (args: {
+    provider: string
+    on: boolean
+  }): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('clients:setEnabled', args),
+  // T545 D4: check whether a client's CLI is installed; the list changes through `clients:changed`.
+  clientsProbe: (args: { provider: string }): Promise<void> =>
+    ipcRenderer.invoke('clients:probe', args),
   // Stream (T545 C5): a session's "no signal" verdict or its `unknown` state flipped.
   onSessionSignal: (cb: (w: SessionSignalWire) => void): (() => void) =>
     subscribe('adapter:signal', cb),
@@ -2614,6 +2647,20 @@ const api = {
     ipcRenderer.invoke('claudeConfig:getResolved', folderPath),
   claudeConfigSetFolder: (folderPath: string, cfg: ClaudeBootConfig): Promise<ClaudeBootConfig> =>
     ipcRenderer.invoke('claudeConfig:setFolder', folderPath, cfg),
+  /**
+   * T545 D5: another client's launch defaults (the default client uses the calls above). No folder
+   * path = the global scope. Values are checked against the client's catalog in main.
+   */
+  clientBootGet: (provider: ProviderId, folderPath?: string): Promise<ClientLaunchConfig> =>
+    ipcRenderer.invoke('clientBoot:get', provider, folderPath),
+  /** What a new session of this client inherits: global ⊕ folder (global only without a path). */
+  clientBootGetResolved: (provider: ProviderId, folderPath?: string): Promise<ClientLaunchConfig> =>
+    ipcRenderer.invoke('clientBoot:getResolved', provider, folderPath),
+  clientBootSet: (
+    provider: ProviderId,
+    folderPath: string | undefined,
+    cfg: ClientLaunchConfig
+  ): Promise<ClientLaunchConfig> => ipcRenderer.invoke('clientBoot:set', provider, folderPath, cfg),
 
   // ---- Harnu self-awareness (T55) -------------------------------------------
   // Toggle for injecting the versioned `docs/harnu-features.md` environment doc
@@ -2688,6 +2735,18 @@ const api = {
   claudeSettingsRead: (): Promise<ClaudeSettingsRead> => ipcRenderer.invoke('claudeSettings:read'),
   claudeSettingsPatch: (wire: ClaudeSettingsWire): Promise<ClaudeSettingsPatchResult> =>
     ipcRenderer.invoke('claudeSettings:patch', wire),
+  /**
+   * T545 D5: any client's config file. The default client goes through the calls above; another is
+   * read with a tolerant parser and edited one key at a time, keeping every other byte. `readOnly`
+   * is true while the client is outside the range Harnu was tested against.
+   */
+  clientSettingsRead: (provider: ProviderId): Promise<ClaudeSettingsRead & { readOnly: boolean }> =>
+    ipcRenderer.invoke('clientSettings:read', provider),
+  clientSettingsPatch: (
+    provider: ProviderId,
+    wire: ClaudeSettingsWire
+  ): Promise<ClaudeSettingsPatchResult> =>
+    ipcRenderer.invoke('clientSettings:patch', provider, wire),
 
   // ---- Custom endpoint registry (local-provider-endpoints spec) ------------
   // Global list of Anthropic-compatible endpoints (local model fallback). A
@@ -3094,6 +3153,16 @@ const api = {
   // Session-ready gate (single channel; payload carries the sessionKey).
   onSessionReady: (cb: (p: SessionReadyWire) => void): (() => void) =>
     subscribe('pty:sessionReady', cb),
+  /**
+   * T545 D7: paste and submit a message notice in `ptyId`. Main does it only while the client's own
+   * screen shows an empty composer at an idle prompt; see `src/main/message-notice-guard.ts`.
+   */
+  messageDeliverNotice: (args: {
+    sessionKey: string
+    ptyId: string
+    line: string
+  }): Promise<'pasted' | 'busy' | 'gone' | 'stranded'> =>
+    ipcRenderer.invoke('message:deliverNotice', args),
   /** Resolve the live PTY id for a session key, or `null` if none is running. */
   ptyIdForSession: (sessionKey: string): Promise<string | null> =>
     ipcRenderer.invoke('pty:idForSession', sessionKey),

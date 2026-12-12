@@ -9,6 +9,13 @@
  * Reference scale (what the real fleet measured on 2026-11-11, see the input-lag investigation):
  * 1,000 slugs, 10,000 transcripts, 2,000 known sessions, 60 worktrees, 50 open missions, 15 live
  * sessions. `scaled(spec, 0.25)` is the small size of the super-linear check.
+ *
+ * T545 D8 (plan D-3): a case that measures the Copilot adapter asks for a Copilot session store as
+ * well (`{ copilot: true }`): `$COPILOT_HOME/session-state/<id>/` folders with `workspace.yaml` and an
+ * `events.jsonl` whose first line is `session.start`, 10,000 at reference scale (as many as Claude's
+ * transcripts: a heavy user who moved all their work to Copilot) and 15 live. No real heavy Copilot
+ * fleet has been measured, so this is the worst case, not a measurement. A case that does not ask
+ * gets exactly the fixture it got before D8.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -27,6 +34,10 @@ export interface ScaleSpec {
   worktrees: number
   missions: number
   liveSessions: number
+  /** Copilot sessions in `$COPILOT_HOME/session-state` (built only with `{ copilot: true }`). */
+  copilotSessions: number
+  /** Copilot sessions Harnu launched and still holds (each has its `inuse.<pid>.lock`). */
+  copilotLive: number
 }
 
 export const REFERENCE_SCALE: ScaleSpec = {
@@ -35,7 +46,9 @@ export const REFERENCE_SCALE: ScaleSpec = {
   knownSessions: 2_000,
   worktrees: 60,
   missions: 50,
-  liveSessions: 15
+  liveSessions: 15,
+  copilotSessions: 10_000,
+  copilotLive: 15
 }
 
 /** The spec at `factor` of the reference scale; every dimension keeps at least 1 (live sessions at least 3). */
@@ -47,7 +60,9 @@ export function scaled(spec: ScaleSpec, factor: number): ScaleSpec {
     knownSessions: f(spec.knownSessions),
     worktrees: f(spec.worktrees),
     missions: f(spec.missions),
-    liveSessions: f(spec.liveSessions, 3)
+    liveSessions: f(spec.liveSessions, 3),
+    copilotSessions: f(spec.copilotSessions),
+    copilotLive: f(spec.copilotLive, 3)
   }
 }
 
@@ -70,7 +85,24 @@ export interface ScaleFixture {
   repoRoot: string
   worktrees: FixtureWorktree[]
   missionFiles: string[]
+  /** `$COPILOT_HOME`; its `session-state` is empty unless the fixture was built with `{ copilot: true }`. */
+  copilotHome: string
+  /** `$COPILOT_HOME/session-state`. */
+  copilotStateRoot: string
+  copilotSessionIds: string[]
+  /** The Copilot sessions Harnu holds: each folder has a lock of a running Copilot. */
+  copilotLiveIds: string[]
   cleanup(): Promise<void>
+}
+
+export interface FixtureOptions {
+  /** Build the Copilot session store too (T545 D8). */
+  copilot?: boolean
+  /**
+   * Build here instead of a fresh temp dir: an empty or missing directory, for a fleet a live run
+   * keeps (`scripts/perf/materialize-fleet.mjs`, which checks the path first).
+   */
+  root?: string
 }
 
 const hex = (n: number, width: number): string => n.toString(16).padStart(width, '0')
@@ -89,8 +121,75 @@ async function writeAll(files: string[], body: string): Promise<void> {
   }
 }
 
-export async function buildScaleFixture(spec: ScaleSpec): Promise<ScaleFixture> {
-  const root = await mkdtemp(join(realTmpdir(), 'harnu-perf-'))
+/** A Copilot session id, deterministic in `n` and never equal to a Claude one. */
+export const copilotIdOf = (n: number): string =>
+  `${hex(n, 8)}-c0d1-4000-8000-${hex(n * 104729 + 7, 12)}`
+
+/**
+ * Copilot's session store, in the shapes of Copilot CLI 1.0.124 (A4 study, the committed
+ * `tests/fixtures/copilot/print-json-1.0.124-*.jsonl`). Every 10th session has no `workspace.yaml`
+ * (the listing falls back to the log's first line), every 50th a lock left by a Copilot that is
+ * gone, and the live ones a lock of their own. Folders are spread over the fixture's worktrees.
+ */
+async function buildCopilotStore(
+  stateRoot: string,
+  spec: ScaleSpec,
+  folders: string[]
+): Promise<{ ids: string[]; live: string[] }> {
+  await mkdir(stateRoot, { recursive: true })
+  const ids = Array.from({ length: spec.copilotSessions }, (_, n) => copilotIdOf(n))
+  const live = ids.slice(-spec.copilotLive)
+  const liveSet = new Set(live)
+  const BATCH = 64
+  for (let i = 0; i < ids.length; i += BATCH) {
+    await Promise.all(
+      ids.slice(i, i + BATCH).map(async (id, k) => {
+        const n = i + k
+        const dir = join(stateRoot, id)
+        const cwd = folders[n % folders.length]
+        await mkdir(dir, { recursive: true })
+        const start = {
+          type: 'session.start',
+          data: {
+            sessionId: id,
+            version: 1,
+            producer: 'copilot-agent',
+            copilotVersion: '1.0.124',
+            startTime: '2026-12-01T09:00:00.000Z',
+            selectedModel: 'auto',
+            context: { cwd },
+            alreadyInUse: false
+          },
+          id: `${hex(n, 8)}-e000-4000-8000-${hex(n, 12)}`,
+          timestamp: '2026-12-01T09:00:00.050Z',
+          parentId: null
+        }
+        const turn = { type: 'user.message', data: { content: 'Run the tests' }, id: `u-${n}` }
+        await writeFile(
+          join(dir, 'events.jsonl'),
+          JSON.stringify(start) + '\n' + JSON.stringify(turn) + '\n'
+        )
+        if (n % 10 !== 0) {
+          await writeFile(
+            join(dir, 'workspace.yaml'),
+            `id: ${id}\ncwd: ${cwd}\nname: Session ${n}\nbranch: card/T${100 + (n % 60)}-slice\n` +
+              `created_at: 2026-12-01T09:00:00.000Z\nupdated_at: ${new Date(Date.UTC(2026, 11, 1, 9) + (n % 60) * 60_000).toISOString()}\n`
+          )
+        }
+        if (liveSet.has(id)) await writeFile(join(dir, `inuse.${40000 + n}.lock`), '')
+        else if (n % 50 === 0) await writeFile(join(dir, `inuse.${90000 + n}.lock`), '')
+      })
+    )
+  }
+  return { ids, live }
+}
+
+export async function buildScaleFixture(
+  spec: ScaleSpec,
+  opts: FixtureOptions = {}
+): Promise<ScaleFixture> {
+  const root = opts.root ?? (await mkdtemp(join(realTmpdir(), 'harnu-perf-')))
+  if (opts.root) await mkdir(root, { recursive: true })
   const home = join(root, 'home')
   const projectsRoot = join(home, '.claude', 'projects')
   const slugs = Array.from({ length: spec.slugs }, (_, i) => slugOf(i))
@@ -151,10 +250,24 @@ export async function buildScaleFixture(spec: ScaleSpec): Promise<ScaleFixture> 
     missionFiles.push(file)
   }
 
+  const copilotHome = join(root, 'copilot')
+  const copilotStateRoot = join(copilotHome, 'session-state')
+  const copilot = opts.copilot
+    ? await buildCopilotStore(
+        copilotStateRoot,
+        spec,
+        worktrees.map((w) => w.path)
+      )
+    : { ids: [], live: [] }
+
   return {
     spec,
     home,
     projectsRoot,
+    copilotHome,
+    copilotStateRoot,
+    copilotSessionIds: copilot.ids,
+    copilotLiveIds: copilot.live,
     slugs,
     knownSessionIds,
     liveSessionIds,

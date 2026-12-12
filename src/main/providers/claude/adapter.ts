@@ -13,11 +13,12 @@
  * never needs the pre-binding buffer. The hook bridge's POSTs reach it as a {@link HookSource}
  * (`providers/claude/hook-events.ts`). `dispose` and `release` do nothing.
  *
- * Not routed yet: the manifest declares `answersApprovals`, `toolCallGate: 'per-call'` and
- * `receivesMessages` because Claude has them, but this adapter has no `answerApproval`,
- * `applyToolPolicy` or `deliverMessage`. Harnu still reaches those through its existing paths (the
- * hook bridge, the launch flags, the peer socket), so a caller must not invoke them through the
- * adapter until they are added here. `tests/claude-adapter.test.ts` pins that they are absent.
+ * Not routed yet: the manifest declares `answersApprovals` and `toolCallGate: 'per-call'` because
+ * Claude has them, but this adapter has no `answerApproval` or `applyToolPolicy`. Harnu still reaches
+ * those through its existing paths (the hook bridge, the launch flags), so a caller must not invoke
+ * them through the adapter until they are added here. `tests/claude-adapter.test.ts` pins that they
+ * are absent. `deliverMessage` (T545 D7) is the cross-session socket write `message_session` has
+ * always made, body inline, moved behind the adapter unchanged.
  *
  * `sessionExists` (C6) answers the orchestrator guard's boot sweep: a session exists while its
  * transcript, `<nativeId>.jsonl`, is anywhere under `~/.claude/projects`. Concurrent calls share
@@ -41,7 +42,9 @@ import type {
   LaunchResult,
   Posture,
   ProcessSpec,
-  SessionRef
+  SessionRef,
+  ClientStatics,
+  DeliveryResult
 } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../../../shared/session-id'
 import { homedir } from 'node:os'
@@ -50,6 +53,7 @@ import { buildClaudeArgs, forceReadOnlyPermission, type ClaudeBootConfig } from 
 import { resolveClaudePath, resolveClaudeVersion } from '../../claude-cli'
 import type { ClaudeVersion } from '../../claude-cli-version'
 import { headlessArgv } from '../../claude-headless'
+import { claudeTickArgv } from '../../scheduler-core'
 import { runFile } from '../../spawn-runner'
 import { providerProbeStore } from '../probe-store'
 import { CLAUDE_TESTED_RANGE } from './contract/contract'
@@ -57,9 +61,19 @@ import { createClaudeProber, type ProbeStore } from './probe'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
 import { claudeProjectsRoot } from './paths'
+import { CLAUDE_LAUNCH_CATALOG } from './launch-catalog'
+import { claudeConfigDescriptor } from './config-descriptor'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
+
+/** What the client list says about Claude Code before any probe (T545 D2). */
+export const CLAUDE_CLIENT_STATICS: ClientStatics = {
+  displayName: 'Claude Code',
+  installCommand: 'npm install -g @anthropic-ai/claude-code',
+  resumeCommand: 'claude --resume {id}',
+  settings: { launch: CLAUDE_LAUNCH_CATALOG, config: claudeConfigDescriptor() }
+}
 
 const MISSING_CLI =
   'Could not find the `claude` CLI on PATH or in common install locations. ' +
@@ -171,6 +185,17 @@ export function claudeLaunchArgs(start: ClaudeSessionStart, req: LaunchRequest):
   return [...buildClaudeArgs(claudeSessionArgs(start), cfg), ...(req.extraArgs ?? [])]
 }
 
+/** Roll Claude's `permission_denials` up as "Tool ×N", in first-seen order. */
+function rollupDenials(raw: unknown[]): string[] {
+  const counts = new Map<string, number>()
+  for (const d of raw) {
+    const name = (d as { tool_name?: unknown } | null)?.tool_name
+    if (typeof name !== 'string') continue
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts].map(([tool, n]) => `${tool} ×${n}`)
+}
+
 /** Read the `--output-format json` envelope of a `claude -p` run: the last line of stdout. */
 export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
   let doc: unknown
@@ -203,6 +228,11 @@ export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
     ok: true,
     isError: d.is_error === true,
     text: typeof d.result === 'string' ? d.result : '',
+    ...(typeof d.num_turns === 'number' ? { turns: d.num_turns } : {}),
+    ...(typeof d.terminal_reason === 'string' ? { stopReason: d.terminal_reason } : {}),
+    ...(Array.isArray(d.permission_denials)
+      ? { denials: rollupDenials(d.permission_denials) }
+      : {}),
     ...(hasUsage
       ? {
           usage: Object.fromEntries(
@@ -326,7 +356,7 @@ export function createClaudeAdapter(
 
   return {
     id: CLAUDE_PROVIDER_ID,
-    displayName: 'Claude Code',
+    displayName: CLAUDE_CLIENT_STATICS.displayName,
 
     probe(): Promise<CapabilityManifest> {
       return prober.probe(CLAUDE_MANIFEST_DEFAULTS)
@@ -376,6 +406,17 @@ export function createClaudeAdapter(
     },
 
     async runHeadless(req: HeadlessRequest): Promise<ProcessSpec> {
+      if (req.tick) {
+        if (req.flags) throw new Error('A headless run takes flags or a tick plan, not both')
+        // T545 D6: a Scheduler tick. The argv every Claude worker has always had.
+        return {
+          command: await command(),
+          args: claudeTickArgv(req.tick),
+          cwd: req.cwd,
+          env: {},
+          secretEnv: []
+        }
+      }
       const args = headlessArgv({
         model: req.model,
         effort: req.effort,
@@ -384,6 +425,25 @@ export function createClaudeAdapter(
       })
       return { command: await command(), args, cwd: req.cwd, env: {}, secretEnv: [] }
     },
-    parseHeadlessOutput: parseClaudeHeadlessOutput
+    parseHeadlessOutput: parseClaudeHeadlessOutput,
+
+    /**
+     * T545 D7: Claude's inbox is a structured channel (its own cross-session socket), so the body
+     * travels inline, framed exactly as before D7; the envelope adds nothing to it. A write that
+     * fails is `refused` with the failure code `message_session` has always answered.
+     */
+    async deliverMessage(ref, _envelope, body): Promise<DeliveryResult> {
+      const key = ref.harnuSessionId ?? ref.nativeId
+      if (!key) return { outcome: 'refused', reason: 'PEER_NO_SOCKET' }
+      // Loaded at call time: the socket shell imports the PTY host, which this module must not load
+      // at import (the hook bridge reaches it through the router).
+      const { sendPeerMessage } = await import('../../messaging')
+      const sent = await sendPeerMessage(key, body)
+      if (!sent.ok) return { outcome: 'refused', reason: sent.code }
+      return {
+        outcome: 'delivered',
+        receipt: { pid: sent.pid, socket: sent.socket, bytes: sent.bytes }
+      }
+    }
   }
 }

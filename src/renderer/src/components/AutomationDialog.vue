@@ -23,6 +23,8 @@ import SchedulerPromptField from './SchedulerPromptField.vue'
 import TriggerPicker from './TriggerPicker.vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
+import { useClientsStore } from '../stores/clients'
+import { clientRefusalCode, refusalMessageKey, workerClientName } from '../lib/scheduler-client'
 import {
   draftFrom,
   draftToSave,
@@ -426,10 +428,29 @@ async function onSave(): Promise<void> {
     await store.save(draftToSave(draft.value))
     store.closeDialog()
   } catch (err) {
-    saveError.value = err instanceof Error ? err.message : String(err)
+    saveError.value = saveErrorText(err)
   } finally {
     saving.value = false
   }
+}
+
+const clients = useClientsStore()
+/** What the default client is called before the client list has loaded. */
+const DEFAULT_CLIENT_NAME = 'Claude Code'
+
+/**
+ * T545 D6: a save main refused for the automation's client, said in the operator's language (main
+ * sends English with the code in front); any other failure as main said it.
+ */
+function saveErrorText(err: unknown): string {
+  const code = clientRefusalCode(err)
+  if (!code) return err instanceof Error ? err.message : String(err)
+  const provider = editing.value?.provider
+  const client =
+    workerClientName(provider, clients.infoFor(provider)) ??
+    clients.infoFor(undefined)?.displayName ??
+    DEFAULT_CLIENT_NAME
+  return t(refusalMessageKey(code), { client })
 }
 
 async function onConfirmDelete(): Promise<void> {

@@ -14,6 +14,7 @@ import AutomationsView from '../../src/renderer/src/components/AutomationsView.v
 import { i18n } from '../../src/renderer/src/i18n'
 import { GROUPING_KEY, useAutomationsStore } from '../../src/renderer/src/stores/automations'
 import {
+  describeRule,
   groupAutomations,
   headerSummary,
   rightSlot,
@@ -359,5 +360,27 @@ describe('grouping', () => {
     expect(byProject[0].rows.map((r) => r.automation.id)).toEqual(['a', 'b'])
     const bySubject = groupAutomations(list, 'subject', name, NOW)
     expect(bySubject.map((g) => g.subject)).toEqual(['upkeep'])
+  })
+})
+
+describe('Runs on names another client (T545 D6)', () => {
+  const runsOn = (client: string | null, locale = 'en'): string => {
+    const before = i18n.global.locale.value
+    i18n.global.locale.value = locale as typeof before
+    try {
+      const a = auto({ id: 'x', model: 'auto', effort: 'high', timeoutSeconds: 300 })
+      return describeRule(a, t, client).find((l) => l.key === 'runsOn')!.text
+    } finally {
+      i18n.global.locale.value = before
+    }
+  }
+
+  it('says the client instead of an effort its runs ignore', () => {
+    expect(runsOn('Copilot CLI')).toBe('auto on Copilot CLI, up to 5 minutes')
+    expect(runsOn('Copilot CLI', 'pt-BR')).toBe('auto no Copilot CLI, até 5 minutos')
+  })
+
+  it('is unchanged on the default client', () => {
+    expect(runsOn(null)).toBe('auto, high effort, up to 5 minutes')
   })
 })

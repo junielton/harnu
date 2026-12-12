@@ -12,7 +12,6 @@
  * them.
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   addReleaseSink,
   addRouterSink,
@@ -29,6 +28,17 @@ import {
   type SessionSignalWire
 } from './session-signal'
 import { runFile } from './spawn-runner'
+import {
+  adapterFor,
+  knownProviders,
+  MANIFEST_WARM_DELAY_MS,
+  probeManifest
+} from './adapter-registry'
+import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
+import { applyProviderSessions } from './fleet-model'
+import { loadExperimentalClients } from './experimental-clients'
+import { readExperimentalClientsSetting } from './settings'
+import { messagePromptPort } from './message-delivery'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -41,6 +51,8 @@ export interface IdentityBoundWire {
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
+    // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
+    void refreshAdapterSessions(provider)
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     const wire: IdentityBoundWire = {
@@ -85,9 +97,39 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     warn: (m: string) => console.warn(`[adapter] ${m}`),
     error: (m: string) => console.error(`[adapter] ${m}`)
   }
-  void startAdapterRouter([DEFAULT_SESSION_PROVIDER], {
-    dataDir: app.getPath('userData'),
-    log,
-    runFile: (file, args, opts) => runFile(file, args, opts)
-  }).catch((err) => console.error('[adapter-router] start failed', err))
+  // The experimental-clients flag (T545 D1) decides which adapters exist, so it is read first.
+  void loadExperimentalClients(readExperimentalClientsSetting)
+    .then(() =>
+      startAdapterRouter(knownProviders(), {
+        dataDir: app.getPath('userData'),
+        log,
+        // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
+        prompt: messagePromptPort,
+        runFile: (file, args, opts) => runFile(file, args, opts)
+      })
+    )
+    .then(() => {
+      // T545 D2: other clients' own sessions join the fleet, after the manifests are warmed.
+      const timer = setTimeout(() => {
+        startAdapterSessionSource({
+          providers: knownProviders,
+          manifest: probeManifest,
+          list: (provider, req) => {
+            const adapter = adapterFor(provider)
+            return adapter.listSessions
+              ? adapter.listSessions(req)
+              : Promise.reject(new Error('no listing'))
+          },
+          liveNativeIds: (provider) =>
+            new Set(
+              adapterBindings()
+                .filter((b) => b.provider === provider)
+                .map((b) => b.nativeId)
+            ),
+          apply: applyProviderSessions
+        })
+      }, MANIFEST_WARM_DELAY_MS)
+      timer.unref?.()
+    })
+    .catch((err) => console.error('[adapter-router] start failed', err))
 }

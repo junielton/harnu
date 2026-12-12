@@ -667,6 +667,11 @@ options (legacy config, a newer Claude version, a deleted endpoint still
 referenced), the component **renders a synthetic pill** with the raw value so
 the active state never shows as "nothing selected".
 
+An option can also carry a **`badge`** (T545 D4, the client picker): a short word drawn after the
+label as the compact Default badge (the Unmanaged badge's shape, §6 "Badges": `bg-surface`,
+`text-text-3`, `border border-border`, `rounded-full`, `h-4`, `px-1.5`, 10px weight 500, `ml-1.5`),
+the same in the selected and idle pill. It is part of the option's label, not a control.
+
 **`SettingHint`** — the **only** "help text" (the description line below a
 label). Always `--text-3` (never `--text-4`, which fades out in low-contrast
 themes), `11px` / line-height `1.5` (`sm` = `10.5px`). `--text-4` stays
@@ -1581,6 +1586,13 @@ on it is the row's click.
 - With the setting off, or while no CLI is detected, the row and the tab are unchanged: terminal
   icon, "Terminal N", no badge. The dot never reads idle for an Unmanaged terminal (ADR-0028 §8).
 
+**Experimental badge (client, T545 D4).** A client Harnu supports but ships behind the
+experimental flag (Copilot CLI) carries an **Experimental** badge wherever the client is named as a
+choice: its chip in the New session dialog, its row in the client menu, and its row in Settings →
+Clients. Same shape and colors as the Unmanaged badge (Default variant, compacted: `h-4`, `px-1.5`,
+10px weight 500), visible text "Experimental", no `title` of its own (the chip's hover says what is
+missing). Claude Code carries no badge.
+
 **Provenance badge (provider custom).** When the selected session runs on a
 custom endpoint (≠ Anthropic), the footer shows a **Warning** badge (`border
 --warning` + `text --warning`) with a `server` icon 10px + the endpoint name
@@ -2434,6 +2446,12 @@ idle row.
 glyph: the 6px dot (working, needs input, failed, stuck, idle, archived) or an 11px icon (`check`
 completed, `cloud` non-resumable, `moon` hibernated). **No age, no context %, no branch** on the
 row: the hover preview is their only home. See [Session name](#session-name) for the title.
+
+**Client icon (T545 D4).** A session that runs on a client other than Claude Code (Copilot CLI)
+draws lucide `bot` 12px, `--text-4` (`--text-2` when selected), stroke 1.6, in the trailing 14px icon
+slot, with the `title` and `aria-label` "{client} · Experimental" ("Copilot CLI · Experimental"). The
+slot otherwise holds the orchestrator crown, which such a row never gets. A generic glyph, never a
+vendor logo. Claude Code rows are unchanged.
 
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),
 which sit left of the mission chip together with the StopFailure badge; the old leading 12px toggle
@@ -3551,7 +3569,9 @@ the agent's `submit_manifest` can **suggest** a model/effort per card in the dis
 table, never from the agent's suggestion (the "ROUTE gate" is never a gate an agent
 walks through). Auto-dispatch (grant/manifest drain, below) resolves the SAME table
 **without** showing the picker (no confirm = no editing), but writes the same audit
-line.
+line. A card that runs on another client (T545 D3, its `provider` is not `claude`) skips the
+table: the confirm shows no pickers, only one `--text-3` 12px line in their place, "Runs on {client}
+with the client's own model and effort.", and the audit line reads `dispatched-with: copilot · default`.
 
 **Dispatch substrate (T102 — where the work runs).** Right below the Model · effort
 picker, the confirm shows a **Where it runs** line (eyebrow +
@@ -8837,13 +8857,36 @@ content, the card was widened to `min(92vw, 940px)`.
     (Claude Boot / Claude config / Endpoints / MCP) appear only as a **tab
     match** (via keywords), not as a setting result. Search resets on every open.
 - **Tabs** (`General`, `Interceptor`, `Appearance`, `Startup`, `Claude config`,
-  `Endpoints`, `MCP`, `Memory`, `Usage history`, `Changelog`, `Claude Code`): each is a
+  `Endpoints`, `MCP`, `Clients`, `Memory`, `Usage history`, `Changelog`, `Claude Code`): each is a
   full-width row (Inter 12.5px/500, `padding 8px 12px`, `text-left`) with a
   **2px accent bar on the left** (`border-l-2`): active = `border-l --accent`
   - `bg-surface-2` + `text --text`; inactive = `border-l-transparent` + `--text-3`
     → hover `--text-2` + `bg-surface-2`. Always opens on `General`. **No
     new token** — reuses `--accent`, `--surface-2`, and the text tokens.
 
+- **Clients** (T545 D4, `ClientsPane.vue`): the agent CLIs Harnu can run sessions with.
+  - **One row per client** (the Bundled skills pane's row anatomy: name 12.5px/500 `--text`, the
+    Experimental badge when it has one, a `SettingHint` line with the installed CLI version or "Not
+    installed", and the client's install command as a copyable code chip when it is not installed).
+    An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
+    Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
+    `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
+    until the restart (the switch shows the saved value; the running app keeps the value it booted
+    with). When the write is refused (a `settings.json` that does not parse, which Harnu never
+    overwrites), the same place shows a `--warning` `SettingHint` "Couldn't save this. Check that
+    Harnu's settings.json is valid JSON." instead. Opening the pane re-checks every client not known
+    to be installed, so an install made while Harnu runs shows its version.
+  - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
+    the terminal-only tier recognizes, each with the Unmanaged badge, no action.
+  - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
+    (11.5px, header row 10.5px/500 `--text-4`, `border-t border-border` rows, `py-1.5`): one row per
+    capability (Approval Inbox, Fork, Resume, Usage and cost, Scheduler watch workers, Scheduler act
+    workers, Messages between sessions, Orchestrator guard, Sentinel, Harnu environment doc, Harnu
+    agent verbs, Sessions started elsewhere), one column per client. An "on" cell is a lucide `check`
+    12px in `--green` (with an `aria-label` "Available"); an "off" cell is the feature's fallback in
+    `--text-3` ("Hidden", "Unknown", "Refused", "In the client", "Not delivered", "Not registered",
+    "Own sessions only", "Never parked", "No children"). Every cell is read from the client's
+    manifest, never written by hand, so the table cannot disagree with what the app does.
 - **General:** the remaining settings (Interface — UI language + scale —,
   Terminal, Editor, Integrations — Session state hooks/statusLine/OS notifications/Sound —,
   Intelligence, Sidebar, Storage).
@@ -9007,6 +9050,20 @@ the editor's state).
   when there's a pending edit. **Discard** (ghost text) + **Save** (`bg-accent` `--accent-ink`,
   radius `5px`). One toggle = a one-key diff.
 
+**Every client's config (T545 D5, `ClientConfigPane.vue`).** The pane renders the **config
+descriptor** the client declares (`ClientInfo.settings.config`): its file, groups and typed keys, in
+the anatomy above. While two or more enabled clients declare one, the tab is labelled **Client
+config** and opens with the same **Options for** chip row as Startup (an UPPERCASE eyebrow and a
+`SegmentedControl` `size="sm"`, Claude Code first and selected); the pane below follows the chip.
+With one, the tab is **Claude config** and exactly as above.
+
+- **Another client's file** is written by the span writer (`client-config-writer.ts`): it edits the
+  text of the one key that changed and keeps every other byte, comments and trailing commas
+  included. A key Harnu doesn't know (`hooks`, for Copilot) shows only in the read-only raw block.
+- **Out of range** (`withinTestedRange` false): the pane is read-only, with a `--text-3` 12px line
+  above the groups, "{client} {version}, tested up to {max}. Read only until Harnu is updated." Every
+  control is shown but disabled, and the Save bar never appears.
+
 ### Claude Boot (Startup)
 
 Form for **`claude` startup options** — controls the flags passed when a session
@@ -9036,10 +9093,34 @@ entry points:
   other dialogs via `ui.dialog === 'claudeBoot'` + `ui.claudeBootPath`), opened
   from the **"Startup options…"** item in `FolderMenu`. Persisted in
   `claude-boot.json` → `folders[<normalized path>]`. Empty fields **inherit** the
-  global.
+  global. While two or more clients are enabled (T545 D4), the dialog opens with a **Default
+  client** row above the form: an UPPERCASE eyebrow and a `SegmentedControl` `size="sm"`
+  `allowDefault` (neutral pill "Claude Code (default)"), one option per enabled client with the
+  Experimental badge where it applies. It is saved as `client` in the folder scope; ⌘N (`session.new`)
+  starts a session on it, and the New session dialog preselects it when the folder has no last-used
+  client. With one enabled client the row is absent.
 - **Per-session** — `NewSessionDialog.vue` (see "### New session dialog"). One-shot,
   **not persisted**: it travels on the synthetic session → `ptyCreate({ bootOverride })` →
   the main process merges it on top of global + folder in `resolveClaudeBootArgs`.
+
+**Every client, one form (T545 D5, `ClientLaunchForm.vue`).** The form renders the **launch catalog**
+the client declares (`ClientInfo.settings.launch`): its sections, rows and choices. A row whose
+capability the client's manifest lacks is **absent**, never disabled, and a posture the probe no
+longer lists is not offered under another name. Claude Code's catalog is the form described below,
+unchanged; `ClaudeBootForm.vue` is a thin wrapper over it. Another client's sections use the same
+eyebrows (`clientLaunch.sections.*`) and the same controls; it has no Provider section unless its
+catalog takes endpoints.
+
+**Client chips (T545 D5).** While two or more clients are enabled, the **Startup** tab and the
+per-folder dialog open with a chip row above the form: an UPPERCASE eyebrow "Options for" and a
+`SegmentedControl` `size="sm"`, one option per enabled client (the Experimental badge where it
+applies), Claude Code first and selected. The form below follows the chip, and its heading reads
+"{client} options" (`clientLaunch.optionsHeading`). Each client's values are its own: Claude Code's
+stay at the top level of `claude-boot.json`; another client's go under `clients.<id>.global` and
+`clients.<id>.folders[<normalized path>]`, written only after it has one. With one enabled client
+the row is absent and the screen is exactly as before. In the folder dialog the chip row sits below
+the **Default client** row and is independent of it: one picks what ⌘N starts, the other whose
+options you edit.
 
 **Anatomy.** Sections with eyebrow (same style as Settings': `--text-3` 11px
 UPPERCASE `0.06em`): **Provider** · Model & effort · Integrations · Context & prompt · Tools ·
@@ -9547,6 +9628,56 @@ On start: `createNewSession(folderPath, config)` attaches the `config` as a
 one-shot `bootOverride` on the synthetic; the rest of the spawn flow is identical. Other
 "new session" entry points (⌘N / palette) remain instant for now.
 
+**"Run with" (the client picker, T545 D4, `ClientPicker.vue`).** Only when **two or more clients are
+enabled** (Claude Code plus an experimental client the operator turned on), a row sits **above the
+intro line**: an UPPERCASE eyebrow `--text-3` "Run with" and a `SegmentedControl` `size="sm"`, one
+option per enabled client, labelled with the client's name ("Claude Code", "Copilot CLI"), an
+experimental client's option carrying the **Experimental** badge (option `badge`, see
+`SegmentedControl`). Each option's `title` lists what that client lacks, read from its manifest
+("Not available: fork, usage, Harnu's agent verbs"); Claude Code's has none. The control's
+`#trailing` slot holds a **"+" icon button** (ghost, 26px square, lucide `plus` 13px `--text-3` →
+hover `--text-2` + `bg-surface-2`, `title` and `aria-label` "Add a client") that opens the **Client
+menu** below it. With one enabled client the row is absent and the dialog is exactly as before.
+
+- **Preselection:** the folder's last-used client (`om2tab.lastClient`, per folder), else the folder's
+  default client (Startup dialog), else Claude Code, each only while it is enabled.
+- **The intro line** names the chosen client: "Start a new {client} session in {folder}."
+- **Advanced — launch options** follows the chosen client. For Claude Code it is the `ClaudeBootForm`
+  as today. For another client it is `ClientLaunchForm` (`scope="session"`) with that client's
+  catalog, inheriting its saved global ⊕ folder values (T545 D5): for Copilot CLI, Model, Effort,
+  Posture (Ask, Plan, Bypass), its context, tools and advanced options, and Extra arguments. No
+  Claude-only row (Chrome, IDE, Provider) is offered. The values travel one-shot, not persisted.
+- **Start session** starts the chosen client and remembers it as the folder's last-used client.
+
+### Client menu
+
+`ClientMenu.vue`, opened by the "+" of the client picker (and listing the same clients as Settings
+→ Clients). A **Context menu** (§6: `--surface`, `--border-2`, radius 6px, the menu shadow, min width
+240px, max 360px) teleported to `body`, `position: fixed`, at `--z-palette` (the comboboxes' layer,
+above a dialog), so the dialog's scrolling body never clips it. It sits 4px under the "+" with its
+left edge on the button's, opens above it when it does not fit below, and is held 8px inside the
+window (past that, its height is capped and it scrolls). Three groups, each under a header row (10.5px `--text-4`
+UPPERCASE eyebrow, `padding 6px 8px 2px`) and separated by the menu separator. A group with no
+entry is left out.
+
+1. **Installed** — each client the operator can run now: its name (12px `--text-2`), the
+   Experimental badge when it has one, and its CLI version on the right (`font-mono` 10.5px
+   `--text-4`). A client that is installed but off adds a ghost **Turn on** action (11.5px
+   `--accent`) that opens Settings → Clients. A client whose check has not answered yet is never
+   listed here: it sits above the groups, with no header, as its name and "Checking…" on the right
+   (10.5px `--text-4`), until the check moves it to Installed or Not installed.
+2. **Not installed** — a supported client with no CLI on this machine: its name, then its install
+   command in a code chip (`font-mono` 11px `--text-2`, `bg-bg`, `border-border`, radius 5px,
+   `padding 2px 6px`, truncated) and a `copy` icon button (12px, `title`/`aria-label` "Copy install
+   command"). Harnu never runs the install itself.
+3. **Unmanaged** — only while Settings → General → "Show other agent CLIs as Unmanaged" is on: the
+   CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge. Informational,
+   no action.
+
+Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
+for a version check of every client not known to be installed (`clients:probe`), so a client
+installed since the last check shows without a restart.
+
 ### Remove worktree
 
 `RemoveWorktreeDialog.vue` — **destructive** `Dialog` variant (z-60, peer via
@@ -9937,6 +10068,17 @@ tooltip (§6 "Session rows"). The row keeps the `bot` chip + chevron (it's also 
 confirms "how many subagents did this session spawn" without having to open the row. No new
 icon — plain text, like the rest of the footer.
 
+**Client limits line (T545 D2).** A session of a client that gives up some of Harnu's features
+(ADR-0028 §8) gets one line right after the Harnu mod line: `--text-3`, `11px`, one line,
+`margin-bottom: 6px`, reading **With {client}: {limits}** (`sessionLimits.title`), the limits
+comma-separated: approvals answered in the client (`sessionLimits.approvalsInClient`), no
+environment doc (`sessionLimits.noEnvironmentDoc`), no Harnu verbs (`sessionLimits.noMcpVerbs`).
+Absent for a client that gives up none of them (Claude Code). No icon, no warning colour: it is a
+fact about the client, not an error. The same card reads no transcript line for such a row: when
+Harnu does not read the client's transcript (`transcriptTruth` off), the message count in the
+footer is left out rather than shown as `0 messages`, and the statusLine cost line follows the
+`usagePanels` gate. No new token.
+
 ### Folder preview (hover card)
 
 `FolderPreview.vue` — **mirrors** `SessionPreview` under the interactive contract §3.9:
@@ -10014,6 +10156,11 @@ a dead end: the "Resume anyway" action below always lets the operator through.
   not undo it) and the panel yields to the terminal, which spawns `claude --resume` and
   shows the CLI's own output — including its error, if there is one.
 - Copy via i18n (`cloudSession.*`).
+- **Another client's session (T545 D2).** A client whose transcript Harnu does not read (Copilot) can list a
+  session with nothing to resume yet (no prompt was ever sent). The same panel shows, since the client
+  cannot resume it either, but it is not a cloud session: the icon is `circle-dashed` (the "unknown"
+  ring, same size and color) and the title, when the session has no name, reads **Nothing to resume
+  yet** (`cloudSession.titleNothingYet`). The body is `cloudSession.bodyNoBridge`. No new token.
 
 ### Floating surfaces (z-order)
 
@@ -14439,6 +14586,13 @@ reads "Skill not found: /name" instead (`automations.list.skillNotFound`, severa
 ", "), in `--color-warning`, with the same text as its tooltip. The run still starts; it is not a
 Needs you row (PRD §10). A name refused for a reason (it declares hooks) was found, and is not listed.
 
+**Client icon (T545 D6).** An automation that runs on a client other than Claude Code (Copilot CLI)
+ends its name line with the client icon (§6 "Client icon"): lucide `bot` 10, stroke 1.6,
+`--color-text-4`, `flex: none`, 6 after the name, with the `title` and `aria-label` "{client} ·
+Experimental" (`clients.icon.title`). The name still ellipsises first; the icon never shrinks. A Claude
+Code automation's row is unchanged. The icon is drawn only on such rows, so the one-instance-per-card
+rule above still holds for the common case.
+
 **Right slot:** time since the last useful run ("3h", "4d", Number role), replaced by a word only
 when it is not normal: **Running** (green dot), **Paused** (red), **Off**. Nothing before the first
 useful run. **Off rows** sit last in their group at 55% opacity, everything except the word.
@@ -14499,11 +14653,17 @@ crumb. States drawn: `default`, `run-open`, `failing`, `off`, `edit`, `delete`.
 | **What it did**                 | Days (Eyebrow: Today, Yesterday, then the date), rows 34 high: time 40 wide · avatar 18 · project 84 wide (wide) · what it did · chevron                                                             |
 | Last line of each day           | `automations.detail.quiet` ("Checked {n} times, found nothing new."): one line, however many quiet runs there were                                                                                   |
 | Open row                        | Block 50 px from the left, radius 7, `--color-surface`, padding 10 / 12: the result, then why it ran, model and time. One open at a time                                                             |
-| **The rule**                    | Pairs of icon 14, caption and sentence, 8 above and below, 1 px line: When · Only if · Do · Allowed to · Tells you · Runs on                                                                         |
+| **The rule**                    | Pairs of icon 14, caption and sentence, 8 above and below, 1 px line: When · Only if · Do · Allowed to · Tells you · Runs on. On another client, Runs on draws `bot` instead of `cpu` (T545 D6)      |
 | **In {n} projects**             | Rows 34: avatar 18 · name · "{n} this week" (or Paused in `--color-red`)                                                                                                                             |
 
 The strip shows the same cause as its Needs-you row and its button is that row's solving action
-(Copy command, Try again, Choose folder); for an automation that is only off, **Turn on**. A run in
+(Copy command, Try again, Choose folder); for an automation that is only off, **Turn on**.
+**Another client (T545 D6).** The dialog has no client choice: an agent puts an automation on another
+client (`create_automation` / `update_automation` with `provider`). When a save would leave an automation
+its client cannot run (Make changes on Copilot CLI, a model or a system prompt it does not take, or the
+client turned off), main refuses it with a code and the dialog's red save line says why in the
+operator's language (`scheduler.refusal.*`, naming the client); nothing is written. Renaming, pausing or
+any edit that leaves the mode, model and system prompt alone always saves. A run in
 progress is the first row of _What it did_: the running dot in place of the time, what it is doing,
 and **Stop** (`xs`). _The rule_'s sentences and each row's "{when}" come from one function,
 `describeAutomation`, so the row, the detail and the dialog's preview never disagree.
@@ -14539,6 +14699,7 @@ rule_ and the dialog's preview call it, so they never disagree. Keys are written
 | Allowed to                       | Make changes without asking you · Read only                                                                          | `rule.act`; read-only automations use the dialog's `form.readOnly`                                                                                 |
 | Tells you                        | Only when it cannot work                                                                                             | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`                                               |
 | Runs on                          | sonnet, high effort, up to 20 minutes · opus, extra high effort, up to 20 minutes · opus, max effort, up to 1 minute | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high` · `rule.effort.xhigh` · `rule.effort.max` |
+| Runs on, another client (D6)     | auto on Copilot CLI, up to 5 minutes                                                                                 | `rule.runsOnClient` (plural on the minutes): no effort, which that client's runs ignore                                                            |
 | Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra                                                           | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                                                             |
 | Since, in a Needs-you source     | 21m ago                                                                                                              | `ago` around the short duration (`sinceShort`), so a locale can put the word first                                                                 |
 | 14-day bars label                | Last 14 days: 11 useful runs, 1 failure · Last 14 days: 1 useful run, 3 failures                                     | `bars.label`, a pipe plural on the useful runs; `bars.labelOneFailure` when there is exactly one failure                                           |

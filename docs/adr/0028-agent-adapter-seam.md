@@ -201,7 +201,9 @@ export interface LaunchRequest {
   mcp?: { name: string; url: string; headers: Record<string, string> }
   /** The tool policy to start under; applied per `toolCallGate` and `toolRestriction`. */
   toolPolicy?: ToolPolicy
-  /** Appended verbatim after Harnu's own arguments; never parsed. */
+  /** Amended by T545 D5: the client's own launch options, checked against its launch catalog. */
+  options?: ClientLaunchConfig
+  /** Appended after Harnu's own arguments, minus the catalog's reserved flags; never parsed further. */
   extraArgs?: string[]
 }
 
@@ -249,7 +251,7 @@ export interface AgentAdapter {
     cursor?: string
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
-  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
+  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
 }
 ```
 
@@ -257,6 +259,13 @@ export interface AgentAdapter {
 spawn runner's `runFile`/`spawnChild` for probes. `HeadlessRequest` is `HeadlessSpec` from `claude-headless.ts`
 made provider-neutral; `SessionSummary` is the subset of `SessionEntry` that `listSessions` can fill.
 `MessageEnvelope` and `DeliveryResult` are the RFC §5.15 envelope and its `delivered | queued | refused` answer.
+D7 settled three details. `deliverMessage` takes the body as a third argument, for a structured inbox only:
+Claude frames it into its cross-session socket exactly as before, and an adapter that writes to a terminal
+builds its own one-line notice from the envelope and never writes the body anywhere (the recipient reads it
+with `message_read`). `AdapterContext` gains `prompt` (`stateOf(ref)`, the hub's hook-set state, and
+`paste(ref, line)`), so a terminal adapter decides and Harnu acts, with only a string crossing the line.
+`delivered` may carry a `receipt` (`pid`, `socket`, `bytes`), which keeps Claude's `message_session` ACK
+unchanged.
 
 How this departs from the RFC's command list, and why:
 
@@ -277,6 +286,14 @@ How this departs from the RFC's command list, and why:
   `state.changed → idle` and `approval.resolved { by: 'cancelled' }` for every other pending request of that turn.
   Whether the reply's optional `message` lets a turn continue is **unverified**; the parameter is in the signature
   so an adapter can pass it.
+- **Amendment (T545 D5, 2026-12-11): `options` is new, and `extraArgs` loses the flags Harnu owns.** Each
+  client declares a launch catalog (`ClientStatics.settings.launch`, `src/shared/client-settings.ts`): typed rows,
+  a flag per row the adapter writes, and the reserved flags (the session id, resume, the hook plugin, the first
+  prompt). `options` carries the operator's saved values for those rows, resolved global ⊕ folder ⊕ one-shot in
+  `agent-launch.ts` and re-checked against the catalog, so a hand-edited file never reaches argv. Model, effort and
+  posture stay the normalized fields above; a saved posture the manifest no longer lists launches with none, never a
+  near one. Extra arguments were "verbatim"; they now pass through `stripReserved`, the same rule
+  `claude-args.ts` always applied to Claude's.
 - **`sessionExists` is new**, for the guard's boot sweep (C6). `'unknown'` keeps the arm: an adapter that cannot
   tell (a server that is down) never causes a drop.
 - **`parseHeadlessOutput` is new** because a function cannot cross the line: `runHeadless` returns the spec, the
@@ -377,31 +394,33 @@ other API client). The rules:
 **The feature-to-capability table.** Every feature above the line against the flag it reads. A feature whose flag
 is off is hidden, or reads `unknown`; it never shows a confident wrong answer (RFC §5.6).
 
-| Feature                                                | Reads                                                                                | When the flag is off                  |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------- |
-| Fork menu item, fork from a card                       | `fork`                                                                               | Hidden                                |
-| Hibernation (park and wake), resume after restart      | `resume`                                                                             | Never parked; no resume item          |
-| Task-state dot after a restart, before any live event  | `transcriptTruth`                                                                    | `unknown`                             |
-| "No signal" deadline                                   | `liveness.firstEventMs`                                                              | n/a (always declared)                 |
-| Approval Inbox                                         | `answersApprovals`                                                                   | Row shows "approvals in the client"   |
-| `orchestrator_arm`, the orchestrator guard             | `toolCallGate` is `rules` or `per-call`                                              | Verb refused, menu item hidden        |
-| Sentinel auto-deny                                     | `toolCallGate` is `per-call`                                                         | Hidden for the session                |
-| `observe` Scheduler worker                             | `headless` and `toolRestriction: allowlist` and `toolRestrictionExact`               | Refused at create and update          |
-| `act` Scheduler worker                                 | `provider` is `claude` until RFC §10 item 12 is decided                              | Refused                               |
-| Usage panels, footer cost and context                  | `usage` is `live` or `history`                                                       | Hidden                                |
-| Per-model usage history, plan cockpit                  | `usage: history`                                                                     | Hidden                                |
-| "Active elsewhere" zone                                | `externalSessions`                                                                   | Shows only Harnu's own sessions       |
-| `message_session`, `deliverMessage`                    | `receivesMessages`                                                                   | Refused with the reason               |
-| Harnu's environment doc in the session                 | `instructionInjection` is `append`                                                   | Not delivered; row says so on hover   |
-| Harnu's MCP verbs inside the session                   | `mcpRegistration: launch`                                                            | Not registered                        |
-| Subagent children under a row                          | `subagents: children`                                                                | No children shown                     |
-| Model and effort fields in the launch form             | `launch.models`, `launch.effort`                                                     | Effort hidden; model from the adapter |
-| Permission posture field                               | `launch.postures`                                                                    | Postures not listed are hidden        |
-| Companion mod, bundled skills, mods audit, status line | `extensions` contains `companion-mod`, `bundled-skills`, `mods-audit`, `status-line` | Hidden                                |
-| Config tab                                             | the adapter's config descriptor (RFC §5.13)                                          | Tab absent                            |
+| Feature                                                | Reads                                                                                                         | When the flag is off                  | Read at                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------- |
+| Fork menu item, fork from a card                       | `fork`                                                                                                        | Hidden                                | `useSessionActions.ts` (`fork`)                                                     |
+| Hibernation (park and wake), resume after restart      | `resume`                                                                                                      | Never parked; no resume item          | `useSessionActions.ts` (`resume`); an agent PTY is never parked (`fleet-policy.ts`) |
+| Task-state dot after a restart, before any live event  | `transcriptTruth`                                                                                             | `unknown`                             | `session-dot.ts` (`taskStateAfterRestart`)                                          |
+| "No signal" deadline                                   | `liveness.firstEventMs`                                                                                       | n/a (always declared)                 | `adapter-router-ipc.ts` (`noSignalDeadlineMs`)                                      |
+| Approval Inbox                                         | `answersApprovals`                                                                                            | Row shows "approvals in the client"   | `session-limits.ts`, the preview's limits line                                      |
+| `orchestrator_arm`, the orchestrator guard             | `toolCallGate` is `rules` or `per-call`, and Harnu enforces the guard for the client (today Claude Code only) | Verb refused, menu item hidden        | `tool-handlers.ts`, the `orchestratorGuard:arm` IPC, `SessionMenu.vue`              |
+| Sentinel auto-deny                                     | `toolCallGate` is `per-call`                                                                                  | Hidden for the session                | `sentinel-resolver.ts`                                                              |
+| `observe` Scheduler worker                             | `headless` and `toolRestriction: allowlist` and `toolRestrictionExact`                                        | Refused at create and update          | `scheduler-core.ts` (`workerClientRefusal`), D6                                     |
+| `act` Scheduler worker                                 | `provider` is `claude` until RFC §10 item 12 is decided                                                       | Refused                               | `scheduler-core.ts` (`workerClientRefusal`), D6                                     |
+| Usage panels, footer cost and context                  | `usage` is `live` or `history`                                                                                | Hidden                                | `footer-format.ts`, `SessionPreview.vue` (`usagePanels`)                            |
+| Per-model usage history, plan cockpit                  | `usage: history`                                                                                              | Hidden                                | C3: the usage scan reads only the default client's transcripts                      |
+| "Active elsewhere" zone                                | `externalSessions`                                                                                            | Shows only Harnu's own sessions       | `adapter-sessions.ts` (`activeElsewhere`)                                           |
+| `message_session`, `deliverMessage`                    | `receivesMessages`                                                                                            | Refused with the reason               | `tool-handlers.ts` (`messageSession`)                                               |
+| Harnu's environment doc in the session                 | `instructionInjection` is `append`                                                                            | Not delivered; row says so on hover   | `session-limits.ts`, the preview's limits line                                      |
+| Harnu's MCP verbs inside the session                   | `mcpRegistration: launch`                                                                                     | Not registered                        | `session-limits.ts`, the preview's limits line                                      |
+| Subagent children under a row                          | `subagents: children`                                                                                         | No children shown                     | `session-limits.ts` (`agentsShown`)                                                 |
+| Model and effort fields in the launch form             | `launch.models`, `launch.effort`                                                                              | Effort hidden; model from the adapter | D4 (the New session dialog)                                                         |
+| Permission posture field                               | `launch.postures`                                                                                             | Postures not listed are hidden        | D4 (the New session dialog)                                                         |
+| Companion mod, bundled skills, mods audit, status line | `extensions` contains `companion-mod`, `bundled-skills`, `mods-audit`, `status-line`                          | Hidden                                | `pty.ts`: the agent launch asks none of them; `footer-format.ts` (`statusLine`)     |
+| Config tab                                             | the adapter's config descriptor (RFC §5.13)                                                                   | Tab absent                            | D4                                                                                  |
 
 This table is the contract C2 tests against the fake adapter: each row has a case that turns the flag off and
-checks the behaviour in the right-hand column. D2 implements the hiding.
+checks the behaviour in the "When the flag is off" column. D2 implements the hiding; "Read at" names where each
+flag is read, and `tests/capability-table-consumers.test.ts` fails when a manifest gate has no reader and no owning
+unit.
 
 **A wider T542 corpus.** The corpus grows with the code it guards, one derivation per unit, each committed before
 the move it characterizes:
@@ -471,20 +490,20 @@ export interface CapabilityManifest {
 
 The manifest each planned adapter is expected to declare, with its basis:
 
-| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                                  | Antigravity CLI 1.5.25 (A6)                                                           |
-| ----------------------- | ------------------ | ----------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`, probed in A4)          | false (returned `conversationId`, bound through an env var on the first prompt)       |
-| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)                      | true / false (`--conversation`; fork only in the TUI or ACP)                          |
-| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)                | false until checked (`transcript.jsonl` has per-step status)                          |
-| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check                     | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
-| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` (`preToolUse` deny, A4)           | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
-| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exact (A4, MCP incl.)           | `none` (permission rules and modes only; no exact allowlist)                          |
-| `answersApprovals`      | true               | true (any client)                               | true (`preToolUse`, `permissionRequest`; A4) | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
-| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)           | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
-| `receivesMessages`      | true               | false (not examined)                            | false                                        | false                                                                                 |
-| `subagents`             | `children`         | `none` until checked                            | `none` until checked                         | `none` until checked                                                                  |
-| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)            | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
-| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                         | 30 000 (provisional), counted from the first prompt                                   |
+| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                                                                                                 | Antigravity CLI 1.5.25 (A6)                                                           |
+| ----------------------- | ------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`, probed in A4)                                                                         | false (returned `conversationId`, bound through an env var on the first prompt)       |
+| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)                                                                                     | true / false (`--conversation`; fork only in the TUI or ACP)                          |
+| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)                                                                               | false until checked (`transcript.jsonl` has per-step status)                          |
+| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check                                                                                    | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
+| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` (`preToolUse` deny, A4)                                                                          | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
+| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exact (A4, MCP incl.)                                                                          | `none` (permission rules and modes only; no exact allowlist)                          |
+| `answersApprovals`      | true               | true (any client)                               | true (`preToolUse`, `permissionRequest`; A4)                                                                | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
+| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)                                                                          | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
+| `receivesMessages`      | true               | false (not examined)                            | true (D7: notice at an idle prompt; body via `message_read`, needs `--additional-mcp-config` and the hooks) | false                                                                                 |
+| `subagents`             | `children`         | `none` until checked                            | `none` until checked                                                                                        | `none` until checked                                                                  |
+| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)                                                                           | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
+| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                                                                                        | 30 000 (provisional), counted from the first prompt                                   |
 
 ### 10. Runtime cost
 
@@ -497,6 +516,13 @@ from the spike:
   contract in the same PR as this ADR.
 - **The pre-binding buffer and queued messages are capped** (§2 and RFC §5.15), and their drops are counted where
   the stall monitor can read them.
+- **An adapter's work names the adapter when it stalls** (P9, fixed in T545 D8). The owner is
+  `adapter:<provider>.<job>`, built by `adapterOwner(provider, job)` in `src/main/monitor/stall-owner.ts`, with
+  the owner kind `job`, so the System Monitor shows it with the labels it already has. The jobs today are `list`
+  (the session listing, its 30 s timer included), `boot-watch` (one tick of a session's boot watch),
+  `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on) and
+  `headless-parse` (reading an automation run's output). `withOwner` covers synchronous code only: the
+  awaited half of a job is named by the watchdog's sampled stack, as for every other owner.
 
 ### 11. IPC: rename once, no alias layer
 

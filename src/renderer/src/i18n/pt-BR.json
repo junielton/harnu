@@ -1036,6 +1036,7 @@
   "newSession": {
     "title": "Nova sessão",
     "intro": "Iniciar uma nova sessão do Claude em {folder}.",
+    "introClient": "Iniciar uma nova sessão do {client} em {folder}.",
     "advanced": "Avançado — opções de inicialização",
     "cancel": "Cancelar",
     "start": "Iniciar sessão"
@@ -1293,6 +1294,7 @@
   },
   "cloudSession": {
     "title": "Esta sessão vive na cloud",
+    "titleNothingYet": "Nada para retomar ainda",
     "body": "A conversa está espelhada no claude.ai e não tem transcript local pra retomar aqui. Abra em claude.ai/code pra continuar.",
     "bodyNoBridge": "Esta sessão não tem conversa local pra retomar — ainda não há nada gravado em disco.",
     "resumeAnyway": "Retomar mesmo assim"
@@ -1478,6 +1480,7 @@
       "endpoints": "Endpoints",
       "push": "Notificações remotas",
       "mcp": "MCP",
+      "clients": "Clientes",
       "skills": "Skills",
       "mods": "Mods",
       "memory": "Memória",
@@ -1806,6 +1809,7 @@
       "view_settings_push": "Abrir Configurações: Notificações remotas",
       "view_settings_voice": "Abrir Configurações: Voz",
       "view_settings_mcp": "Abrir Configurações: MCP",
+      "view_settings_clients": "Abrir Configurações: Clientes",
       "view_settings_skills": "Abrir Configurações: Skills",
       "view_settings_mods": "Abrir Configurações: Mods",
       "view_settings_memory": "Abrir Configurações: Memória",
@@ -2829,6 +2833,7 @@
       "generateHint": "Rascunha a partir do card + código + memória. Premissas explicitadas; perguntas em aberto ficam registradas abaixo."
     },
     "dispatch": {
+      "clientOwnDefaults": "Roda no {client}, com o modelo e o esforço do próprio cliente.",
       "title": "Despachar um agente para este card?",
       "generateTitle": "Gerar {artifact} para este card?",
       "folder": "Pasta alvo",
@@ -2860,6 +2865,7 @@
       "allow": "Despachar",
       "cancel": "Cancelar",
       "error": {
+        "clientRefused": "O card não pode iniciar no cliente dele",
         "bad-args": "Não deu pra despachar — card inválido.",
         "not-found": "Esse card não existe mais.",
         "bad-status": "Status inválido.",
@@ -5169,6 +5175,7 @@
       "timesADayAll": "{n} vezes por dia",
       "between": "Entre {from} e {to}",
       "runsOn": "{model}, esforço {effort}, até {n} minuto | {model}, esforço {effort}, até {n} minutos",
+      "runsOnClient": "{model} no {client}, até {n} minuto | {model} no {client}, até {n} minutos",
       "effort": {
         "low": "baixo",
         "medium": "médio",
@@ -5241,7 +5248,8 @@
       "title": "Automações: {name}",
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; a automação volta sozinha em até 5 minutos.",
-      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
+      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora.",
+      "clientSkipped": "As execuções estão sendo puladas: {client} não consegue rodar esta automação agora. O histórico de execuções dela diz o motivo."
     },
     "readOnly": "As automações estão somente leitura.",
     "days": {
@@ -5263,6 +5271,19 @@
         "5": "sexta-feira",
         "6": "sábado"
       }
+    },
+    "runsWith": "Executa com {client}",
+    "refusal": {
+      "unknownProvider": "O Harnu não tem um cliente para esta automação. Volte-a para o Claude Code para rodá-la.",
+      "clientDisabled": "{client} está desligado. Ligue em Configurações → Clientes. Vale depois de reiniciar.",
+      "headlessNotSupported": "{client} não consegue rodar uma automação.",
+      "observeNotSupported": "{client} não tem uma lista exata de ferramentas só de leitura, então não roda uma automação que só lê.",
+      "clientUnchecked": "O Harnu não conseguiu verificar o {client}: ele não está instalado, ou as páginas de ajuda não responderam. Sem essa verificação ele não pode confiar na lista de ferramentas só de leitura, então a automação não foi salva. Confira se o {client} roda num terminal e salve de novo.",
+      "actNotSupported": "Automações que fazem mudanças só rodam no Claude Code. Mantenha esta em Só ler.",
+      "modelRequired": "Uma automação no {client} precisa de um modelo próprio.",
+      "modelNotRecognized": "{client} não reconhece esse modelo.",
+      "systemPromptNotSupported": "{client} não aceita system prompt. Coloque as instruções no prompt.",
+      "clientChanged": "Esta automação mudou de cliente enquanto você salvava. Feche a janela, abra de novo e salve."
     }
   },
   "mission": {
@@ -6111,5 +6132,206 @@
     "tabHint": "Não gerenciado: sem estado, sem aprovações",
     "rowLabel": "{client} · {n}",
     "otherClient": "Outra CLI"
+  },
+  "sessionLimits": {
+    "title": "Com {client}: {limits}",
+    "approvalsInClient": "aprovações são respondidas no cliente",
+    "noEnvironmentDoc": "sem documento de ambiente",
+    "noMcpVerbs": "sem verbos do Harnu"
+  },
+  "clients": {
+    "runWith": "Executar com",
+    "experimental": "Experimental",
+    "addClient": "Adicionar um cliente",
+    "missing": "Indisponível: {list}",
+    "notInstalled": "Não instalado",
+    "restartToApply": "Vale depois que você reiniciar o Harnu.",
+    "feature": {
+      "approvalInbox": "Caixa de aprovações",
+      "fork": "Fork",
+      "resume": "Retomar",
+      "usagePanels": "Uso e custo",
+      "observeWorker": "Automações que só leem",
+      "actWorker": "Automações que fazem mudanças",
+      "messageSession": "Mensagens entre sessões",
+      "orchestratorGuard": "Guarda do orquestrador",
+      "sentinelAutoDeny": "Sentinel",
+      "environmentDoc": "Documento de ambiente do Harnu",
+      "mcpVerbs": "Verbos de agente do Harnu",
+      "activeElsewhere": "Sessões iniciadas em outro lugar"
+    },
+    "menu": {
+      "label": "Clientes",
+      "installed": "Instalados",
+      "notInstalled": "Não instalados",
+      "unmanaged": "Não gerenciados",
+      "copyInstall": "Copiar comando de instalação",
+      "turnOn": "Ativar",
+      "checking": "Verificando…"
+    },
+    "launch": {
+      "model": "Modelo",
+      "modelPlaceholder": "O padrão do cliente",
+      "effort": "Esforço",
+      "posture": "Postura",
+      "default": "Padrão"
+    },
+    "posture": {
+      "ask": "Perguntar",
+      "accept-edits": "Aceitar edições",
+      "auto": "Auto",
+      "read-only": "Somente leitura",
+      "plan": "Planejar",
+      "bypass": "Ignorar permissões"
+    },
+    "pane": {
+      "title": "Clientes",
+      "hint": "As CLIs de agente com que o Harnu pode rodar sessões. Um cliente experimental fica desligado até você ligá-lo aqui.",
+      "version": "Instalado · {version}",
+      "use": "Usar {client}",
+      "unmanaged": "CLIs não gerenciadas",
+      "unmanagedHint": "O Harnu reconhece estas em um terminal, mas não as executa nem gerencia.",
+      "saveFailed": "Não foi possível salvar. Confira se o settings.json do Harnu é um JSON válido."
+    },
+    "matrix": {
+      "title": "O que cada cliente faz",
+      "feature": "Recurso",
+      "on": "Disponível",
+      "off": {
+        "hidden": "Oculto",
+        "unknown": "Desconhecido",
+        "refused": "Recusado",
+        "approvals-in-client": "No cliente",
+        "not-delivered": "Não entregue",
+        "not-registered": "Não registrado",
+        "own-sessions-only": "Só sessões próprias",
+        "never-parked": "Nunca estacionado",
+        "no-children": "Sem filhos"
+      }
+    },
+    "icon": {
+      "title": "{client} · Experimental"
+    },
+    "defaultClient": "Cliente padrão",
+    "defaultPill": "{client} (padrão)"
+  },
+  "clientLaunch": {
+    "optionsHeading": "Opções do {client}",
+    "chooseClient": "Opções para",
+    "globalIntro": "Flags padrão passadas ao {client} quando uma sessão inicia. Vale só para sessões novas.",
+    "unsetPlaceholder": "Padrão do {client}",
+    "sections": {
+      "model": "Modelo e esforço",
+      "context": "Contexto",
+      "tools": "Ferramentas",
+      "advanced": "Avançado"
+    },
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "hint": "--model — qualquer modelo que seu plano do Copilot ofereça. Vazio usa o padrão do Copilot."
+        },
+        "effort": {
+          "label": "Esforço",
+          "hint": "--reasoning-effort — os níveis aceitos dependem do modelo."
+        },
+        "posture": {
+          "label": "Postura",
+          "hint": "Perguntar confirma cada tool call, Planejar planeja antes de agir (--plan), Ignorar permissões permite tudo (--allow-all)."
+        },
+        "addDirs": {
+          "label": "Diretórios extras",
+          "hint": "--add-dir — mais diretórios que o Copilot pode ler e escrever, um por linha."
+        },
+        "agent": {
+          "label": "Agente",
+          "hint": "--agent — um agente personalizado para iniciar."
+        },
+        "noCustomInstructions": {
+          "label": "Ignorar instruções personalizadas",
+          "hint": "--no-custom-instructions — não carrega AGENTS.md e arquivos relacionados."
+        },
+        "toolAllow": {
+          "label": "Ferramentas permitidas",
+          "hint": "--allow-tool — regras que o Copilot executa sem perguntar, uma por linha, como shell(npm:*)."
+        },
+        "toolDeny": {
+          "label": "Ferramentas negadas",
+          "hint": "--deny-tool — regras que o Copilot nunca executa, uma por linha. Uma negação vence qualquer permissão."
+        },
+        "disableBuiltinMcps": {
+          "label": "Sem servidores MCP embutidos",
+          "hint": "--disable-builtin-mcps — inicia sem os servidores MCP do próprio Copilot."
+        },
+        "experimental": {
+          "label": "Recursos experimentais",
+          "hint": "--experimental / --no-experimental."
+        },
+        "logLevel": {
+          "label": "Nível de log",
+          "hint": "--log-level."
+        },
+        "extraArgs": {
+          "label": "Argumentos extras",
+          "hint": "Adicionados à linha de comando. Flags que o Harnu gerencia (--resume, --session-id, --prompt, …) são ignoradas."
+        }
+      }
+    }
+  },
+  "clientConfig": {
+    "tabLabel": "Config do cliente",
+    "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
+    "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
+    "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
+    "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "desc": "O modelo com que as sessões novas começam. O Copilot também o troca com /model."
+        },
+        "effortLevel": {
+          "label": "Esforço de raciocínio",
+          "desc": "Para modelos que suportam. Sem valor, usa o padrão do próprio modelo."
+        },
+        "defaultPermissionMode": {
+          "label": "Modo de permissão padrão",
+          "desc": "Como as sessões interativas novas começam. allow-all aprova tudo sem perguntar."
+        },
+        "includeCoAuthoredBy": {
+          "label": "Trailer Co-authored-by",
+          "desc": "Pede ao agente que adicione um trailer Co-authored-by aos commits."
+        },
+        "memory": {
+          "label": "Memória",
+          "desc": "Deixa o agente guardar e lembrar fatos entre sessões."
+        },
+        "autoUpdate": {
+          "label": "Atualização automática",
+          "desc": "Baixa versões novas do CLI em segundo plano. O Harnu desliga isso nas sessões que inicia."
+        },
+        "theme": {
+          "label": "Tema",
+          "desc": "A paleta de cores da saída no terminal."
+        },
+        "banner": {
+          "label": "Banner",
+          "desc": "Com que frequência o banner animado de abertura aparece."
+        },
+        "renderMarkdown": {
+          "label": "Renderizar Markdown",
+          "desc": "Renderiza Markdown no terminal."
+        },
+        "beep": {
+          "label": "Bipe",
+          "desc": "Emite um bipe quando sua atenção é necessária."
+        },
+        "notifications": {
+          "label": "Notificações",
+          "desc": "Mostra notificações do sistema quando sua atenção é necessária e quando o agente termina."
+        }
+      }
+    }
   }
 }

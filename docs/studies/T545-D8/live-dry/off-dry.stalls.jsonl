@@ -1,0 +1,24 @@
+{"atMs":1797040187639,"thread":"main","durationMs":74,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1797040187755,"thread":"main","durationMs":51,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1797040188081,"thread":"main","durationMs":157,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1797040188231,"thread":"main","durationMs":50,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1797040187899,"thread":"renderer","durationMs":61,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1797040188231,"thread":"renderer","durationMs":291,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040188985,"thread":"main","durationMs":64,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1797040191463,"thread":"main","durationMs":205,"owner":"dataDirAt index.js:2057","ownerKind":"sampled","frames":["dataDirAt index.js:2057","walksDir index.js:73355","replayWalkTurns index.js:103375"]}
+{"atMs":1797040202759,"thread":"renderer","durationMs":168,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040208242,"thread":"renderer","durationMs":275,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040218366,"thread":"renderer","durationMs":145,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040228252,"thread":"renderer","durationMs":136,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040248364,"thread":"renderer","durationMs":143,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040248197,"thread":"renderer","durationMs":131,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040268238,"thread":"renderer","durationMs":122,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040278361,"thread":"renderer","durationMs":140,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040288272,"thread":"renderer","durationMs":132,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040308396,"thread":"renderer","durationMs":131,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040308265,"thread":"renderer","durationMs":123,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040328259,"thread":"renderer","durationMs":142,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040338386,"thread":"renderer","durationMs":166,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040348188,"thread":"renderer","durationMs":122,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040368367,"thread":"renderer","durationMs":143,"owner":"component:SidebarFolder","ownerKind":"component"}
+{"atMs":1797040368224,"thread":"renderer","durationMs":132,"owner":"component:SidebarFolder","ownerKind":"component"}
