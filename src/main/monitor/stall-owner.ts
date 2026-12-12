@@ -35,6 +35,16 @@ export function withOwner<T>(owner: string, kind: OwnerKind, fn: () => T): T {
   }
 }
 
+/**
+ * T545 D8 (contract P9, ADR-0028 §10): the owner of work an agent adapter does for its provider,
+ * `adapter:<provider>.<job>`, so a stall from a second client is never reported as Claude's or as
+ * unowned. Jobs: `list`, `boot-watch`, `hook:<event>`, `headless-parse`, `deliver`. Recorded with
+ * the `job` kind. Claude's own work keeps the owners it had (`ipc:…`, `timer:…`).
+ */
+export function adapterOwner(provider: string, job: string): string {
+  return `adapter:${provider}.${job}`
+}
+
 /** Time spent in owners nested inside the one currently running, so an outer owner counts only its own share. */
 let childMs = 0
 
