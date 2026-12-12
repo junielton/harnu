@@ -90,29 +90,47 @@ export function readWorkspaceYaml(text: string): WorkspaceYaml {
   return out
 }
 
+const isMissing = (err: unknown): boolean =>
+  (err as NodeJS.ErrnoException | null)?.code === 'ENOENT' ||
+  (err as NodeJS.ErrnoException | null)?.code === 'ENOTDIR'
+
+/**
+ * A file that is not there reads as null. Any other error (EMFILE, EACCES, EIO) is thrown: the
+ * refresh then skips that session without remembering it, so it is read again on the next refresh
+ * instead of staying hidden until Copilot writes to it.
+ */
+const missingAsNull = <T>(p: Promise<T>): Promise<T | null> =>
+  p.catch((err: unknown) => {
+    if (isMissing(err)) return null
+    throw err
+  })
+
 /** `data.context.cwd` of the log's first line, from at most its first 4 KiB. */
 async function cwdFromEvents(path: string): Promise<string | undefined> {
   // The log can go between the caller's `stat` and this `open`: that skips the session, never the
-  // whole listing.
-  const h = await open(path, 'r').catch(() => null)
+  // whole listing. Any other error is thrown (see `missingAsNull`).
+  const h = await missingAsNull(open(path, 'r'))
   if (!h) return undefined
   try {
     const buf = Buffer.alloc(EVENTS_HEAD_BYTES)
     const { bytesRead } = await h.read(buf, 0, EVENTS_HEAD_BYTES, 0)
-    const first = buf.subarray(0, bytesRead).toString('utf8').split('\n')[0]
-    const ev = JSON.parse(first) as { type?: unknown; data?: { context?: { cwd?: unknown } } }
-    const cwd = ev.type === 'session.start' ? ev.data?.context?.cwd : undefined
-    return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
-  } catch {
-    return undefined
+    return cwdFromFirstLine(buf.subarray(0, bytesRead).toString('utf8'))
   } finally {
     await h.close()
   }
 }
 
-const isMissing = (err: unknown): boolean =>
-  (err as NodeJS.ErrnoException | null)?.code === 'ENOENT' ||
-  (err as NodeJS.ErrnoException | null)?.code === 'ENOTDIR'
+/** A log whose first line is not JSON names no folder. */
+function cwdFromFirstLine(text: string): string | undefined {
+  try {
+    const first = text.split('\n')[0]
+    const ev = JSON.parse(first) as { type?: unknown; data?: { context?: { cwd?: unknown } } }
+    const cwd = ev.type === 'session.start' ? ev.data?.context?.cwd : undefined
+    return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** What a session's two files look like on disk: a change in either means read it again. */
 async function signature(dir: string): Promise<string> {
@@ -129,9 +147,9 @@ async function summarize(root: string, id: string): Promise<SessionSummary | nul
   const dir = join(root, id)
   const events = join(dir, 'events.jsonl')
   const [yamlText, eventsStat, dirStat] = await Promise.all([
-    readFile(join(dir, 'workspace.yaml'), 'utf8').catch(() => null),
-    stat(events).catch(() => null),
-    stat(dir).catch(() => null)
+    missingAsNull(readFile(join(dir, 'workspace.yaml'), 'utf8')),
+    missingAsNull(stat(events)),
+    missingAsNull(stat(dir))
   ])
   if (!dirStat?.isDirectory()) return null
   const yaml = yamlText !== null ? readWorkspaceYaml(yamlText) : {}
@@ -193,7 +211,10 @@ class SessionIndex {
       const sig = await signature(dir)
       const had = this.entries.get(id)
       if (had && had.sig === sig) return
-      this.entries.set(id, { sig, summary: await summarize(this.root, id) })
+      // A transient error reading one session skips it this time and caches nothing, so the next
+      // refresh reads it again; it never fails the listing.
+      const summary = await summarize(this.root, id).catch(() => undefined)
+      if (summary !== undefined) this.entries.set(id, { sig, summary })
     })
     const out: SessionSummary[] = []
     for (const e of this.entries.values()) if (e.summary) out.push(e.summary)
