@@ -155,10 +155,13 @@ jobs:
         run: npm ci --ignore-scripts
 
       # Plan D-9 (a). `agy` has no npm package: the vendor's installer script (vendor README; the
-      # command was never probed, and the vendor publishes no checksum) is downloaded to a file and
-      # hashed before it runs, so a change to it shows in install.json from one run to the next. It
-      # runs under a scratch HOME, outside the checkout, without touching a shell profile. `agy` is
-      # never signed in here. An install that fails, or leaves no `agy`, fails the job loudly.
+      # vendor publishes no checksum) is downloaded to a file and hashed before it runs, so a change
+      # to it shows in install.json from one run to the next. The script takes only `-d/--dir <path>`
+      # and `-h/--help`: the README's `--skip-path`/`--skip-aliases` do not exist (run 49031083221,
+      # installer SHA256 62966c07…, "Unknown parameter: --skip-path"; they are `agy install`'s
+      # flags). It runs under a scratch HOME, outside the checkout, so any shell profile it edits is
+      # the scratch one, and the step lists every file it wrote there. `agy` is never signed in
+      # here. An install that fails, or leaves no `agy`, fails the job loudly.
       - name: Install the latest Antigravity CLI
         env:
           AGY_INSTALLER_URL: https://antigravity.google/cli/install.sh
@@ -171,14 +174,17 @@ jobs:
             exit 1
           fi
           echo "Installer SHA256: $(sha256sum "$RUNNER_TEMP/install.sh" | cut -d' ' -f1)"
-          if ! HOME="$home" bash "$RUNNER_TEMP/install.sh" --skip-path --skip-aliases; then
-            echo "::error::The Antigravity installer failed (it was never probed: check its flags)"
+          dir="$home/.local/bin"
+          if ! HOME="$home" bash "$RUNNER_TEMP/install.sh" --dir "$dir"; then
+            echo "::error::The Antigravity installer failed (check its flags: install.sh --help)"
             exit 1
           fi
-          bin="$home/.local/bin/agy"
+          echo "Files the installer wrote under the scratch HOME:"
+          find "$home" -maxdepth 3 -newer "$RUNNER_TEMP/install.sh"
+          bin="$dir/agy"
           if [ ! -x "$bin" ]; then
             echo "::error::The Antigravity installer finished but left no agy at $bin"
-            ls -la "$home" "$home/.local/bin" 2>/dev/null || true
+            ls -la "$home" "$dir" 2>/dev/null || true
             exit 1
           fi
           echo "AGY_BIN=$bin" >> "$GITHUB_ENV"
