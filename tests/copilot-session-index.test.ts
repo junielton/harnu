@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
 /** `workspace.yaml` reads, so "read nothing" is a count. */
-const yamlReads = vi.hoisted(() => ({ n: 0 }))
+const yamlReads = vi.hoisted(() => ({ n: 0, paths: new Set<string>() }))
 /** Paths whose `open` fails as if the file went away between its `stat` and its `open`. */
 const vanishing = vi.hoisted(() => new Set<string>())
 /** Paths whose `open` or `readFile` fails once more with a transient error (EMFILE) while listed here. */
@@ -22,6 +22,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     ...real,
     readFile: (async (...args: Parameters<typeof real.readFile>) => {
       yamlReads.n++
+      yamlReads.paths.add(String(args[0]))
       if (busy.has(String(args[0]))) throw emfile()
       return real.readFile(...args)
     }) as typeof real.readFile,
@@ -35,9 +36,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 import {
+  FILL_BATCH,
   INDEX_COLD_ROUNDS,
   INDEX_HOT,
-  listCopilotSessions
+  listCopilotSessions,
+  runInBatches
 } from '../src/main/providers/copilot/session-store'
 
 let root: string
@@ -64,6 +67,7 @@ function session(n: number, opts: { cwd?: string; name?: string; mtimeS: number 
 beforeEach(() => {
   root = mkdtempSync(join(realTmpdir(), 'harnu-copilot-index-'))
   yamlReads.n = 0
+  yamlReads.paths.clear()
   vanishing.clear()
   busy.clear()
 })
@@ -180,5 +184,110 @@ describe('the Copilot session index', () => {
     }
     expect(seen.length).toBeGreaterThan(0)
     expect(seen[0]).toBeLessThanOrEqual(INDEX_COLD_ROUNDS)
+  }, 60_000)
+})
+
+describe('runInBatches (the first listing, spread over the loop)', () => {
+  it('runs every item exactly once, in batches no larger than the bound', async () => {
+    const items = Array.from({ length: 1_037 }, (_, i) => i)
+    const seen: number[] = []
+    const sizes: number[] = []
+    await runInBatches(items, async (i) => void seen.push(i), {
+      batch: 100,
+      sliceMs: 1_000,
+      gapMs: 1,
+      onBatch: (n) => sizes.push(n)
+    })
+    expect([...seen].sort((a, b) => a - b)).toEqual(items)
+    expect(sizes).toHaveLength(11)
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100)
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(items.length)
+  })
+
+  it('pauses between two batches, so the loop can go idle', async () => {
+    const at: number[] = []
+    await runInBatches([1, 2, 3], async () => void at.push(performance.now()), {
+      batch: 1,
+      gapMs: 20,
+      concurrency: 1
+    })
+    expect(at[1] - at[0]).toBeGreaterThanOrEqual(15)
+    expect(at[2] - at[1]).toBeGreaterThanOrEqual(15)
+  })
+
+  it('ends a batch early once its time is up, and still makes progress', async () => {
+    const sizes: number[] = []
+    const slow = async (): Promise<void> => {
+      const until = performance.now() + 3
+      while (performance.now() < until) {
+        /* a slow machine */
+      }
+    }
+    await runInBatches(
+      Array.from({ length: 40 }, (_, i) => i),
+      slow,
+      {
+        batch: 40,
+        sliceMs: 10,
+        gapMs: 1,
+        concurrency: 1,
+        onBatch: (n) => sizes.push(n)
+      }
+    )
+    expect(sizes.length).toBeGreaterThan(1)
+    expect(Math.max(...sizes)).toBeLessThan(40)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(1)
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(40)
+  })
+
+  it('an empty list runs nothing and does not wait', async () => {
+    const sizes: number[] = []
+    await runInBatches([], async () => undefined, { onBatch: (n) => sizes.push(n) })
+    expect(sizes).toEqual([])
+  })
+})
+
+describe('the first Copilot listing, filled in batches', () => {
+  const total = FILL_BATCH * 3 + 7
+
+  it(`lists every session of a store larger than one batch exactly once (${total} sessions)`, async () => {
+    for (let n = 1; n <= total; n++) session(n, { mtimeS: 1_000 + n })
+    const { sessions } = await listCopilotSessions(root, { limit: 10_000 })
+    const ids = sessions.map((s) => s.nativeId)
+    expect(new Set(ids).size).toBe(total)
+    expect(ids).toHaveLength(total)
+    expect(ids[0]).toBe(idOf(total))
+    expect(yamlReads.n).toBe(total)
+  }, 60_000)
+
+  it('a listing that lands mid-fill shares it: same sessions, none read twice, none dropped', async () => {
+    for (let n = 1; n <= total; n++) session(n, { mtimeS: 1_000 + n })
+    const first = listCopilotSessions(root, { limit: 10_000 })
+    // Wait until the fill is between batches: some sessions read, not all.
+    while (yamlReads.n < FILL_BATCH) await new Promise((r) => setTimeout(r, 1))
+    expect(yamlReads.n).toBeLessThan(total)
+    // Meanwhile the store changes: one session not read yet goes away, one new one appears.
+    let gone = 0
+    for (let n = 1; n <= total && gone === 0; n++)
+      if (!yamlReads.paths.has(join(root, idOf(n), 'workspace.yaml'))) gone = n
+    expect(gone).toBeGreaterThan(0)
+    rmSync(join(root, idOf(gone)), { recursive: true })
+    session(total + 1, { mtimeS: 9_000 })
+    const second = listCopilotSessions(root, { limit: 10_000 })
+    const [a, b] = await Promise.all([first, second])
+    expect(b.sessions).toEqual(a.sessions)
+    const ids = a.sessions.map((s) => s.nativeId)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).not.toContain(idOf(gone))
+    expect(ids).toHaveLength(total - 1)
+    // The fill read each session at most once.
+    expect(yamlReads.n).toBeLessThanOrEqual(total)
+    // The next listing picks up what changed during the fill.
+    const next = (await listCopilotSessions(root, { limit: 10_000 })).sessions.map(
+      (s) => s.nativeId
+    )
+    expect(next[0]).toBe(idOf(total + 1))
+    expect(next).toHaveLength(total)
+    expect(new Set(next).size).toBe(total)
   }, 60_000)
 })
