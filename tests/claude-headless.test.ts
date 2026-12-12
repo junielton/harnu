@@ -62,6 +62,8 @@ describe('one headless entry point', () => {
     'src/main/claude-args.ts',
     'src/main/providers/claude/contract/contract.ts',
     'src/main/providers/copilot/contract/contract.ts',
+    // T545 E2: Antigravity's contract is the same kind of declared-usage data; it builds no argv.
+    'src/main/providers/antigravity/contract/contract.ts',
     'src/main/providers/copilot/launch-args.ts',
     'src/main/providers/copilot/headless-args.ts',
     // T545 D5: Copilot's launch catalog reserves its own --output-format so extra arguments drop it.
