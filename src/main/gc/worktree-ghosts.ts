@@ -5,7 +5,9 @@
 // It never touches disk or git: `removeGhostFoldersUnder` refuses any folder that still exists.
 
 import type { BrowserWindow } from 'electron'
-import { unlistedMembers } from './worktree-ghosts-core'
+import { promises as fs, constants as fsConstants } from 'node:fs'
+import * as path from 'node:path'
+import { isInside, unlistedMembers } from './worktree-ghosts-core'
 import { fsPathExistence } from './gc-orphan-existence'
 import { isShelvedOnPurpose, normalizePath, removeGhostFoldersUnder } from '../user-projects'
 import { recheckDiskExistence } from '../fleet-model'
@@ -15,6 +17,17 @@ export interface WorktreeGhostDeps {
   canonicalize(p: string): Promise<string>
   /** `missing` only on ENOENT/ENOTDIR; anything else is `exists` or `unknown`, never acted on. */
   existence(p: string): Promise<'exists' | 'missing' | 'unknown'>
+  /**
+   * True when the folder's parent directory exists and can be read. Git marks a worktree on an
+   * unmounted drive `prunable` and the tracker leaves it out of the listing, exactly like a removed
+   * one; only a parent that is still there tells "removed" from "drive not mounted right now".
+   */
+  parentReadable(p: string): Promise<boolean>
+  /**
+   * True when a process Harnu runs (a session or a terminal) sits in the folder or under it. Such a
+   * folder is left alone and not marked handled, so a later listing retries it once the process ends.
+   */
+  isLive(p: string): Promise<boolean>
   /** True when the folder is a shelved worktree or inside one (gone on purpose, restored on demand). */
   isShelved(p: string): Promise<boolean>
   /** The fleet model's `recheckDiskExistence`. */
@@ -36,7 +49,9 @@ export interface WorktreeGhostDeps {
 export async function reconcileUnlistedWorktrees(
   deps: WorktreeGhostDeps,
   memberPaths: readonly string[],
-  listedPaths: readonly string[]
+  listedPaths: readonly string[],
+  /** The repo's main worktree as listed: it covers only itself (linked worktrees live inside it). */
+  mainPath?: string
 ): Promise<string[]> {
   try {
     const canon = async (p: string): Promise<string> => {
@@ -47,22 +62,27 @@ export async function reconcileUnlistedWorktrees(
       }
     }
     const listed = await Promise.all(listedPaths.map(canon))
+    const main = mainPath === undefined ? undefined : await canon(mainPath)
     const byCanon = new Map<string, string>()
     for (const m of memberPaths) {
       const c = await canon(m)
       if (!byCanon.has(c)) byCanon.set(c, m)
     }
-    const unlisted = unlistedMembers([...byCanon.keys()], listed)
+    const unlisted = unlistedMembers([...byCanon.keys()], listed, main)
     // A member git lists again (a re-created worktree) may be handled anew when it goes away again.
     const unlistedSet = new Set(unlisted)
     for (const [c, m] of byCanon) if (!unlistedSet.has(c)) deps.handled?.delete(m)
     const gone: string[] = []
-    for (const c of unlisted) {
-      const member = byCanon.get(c) ?? c
+    // Outermost first, so a folder inside a removed worktree inherits its parent's proof.
+    const ordered = unlisted.map((c) => byCanon.get(c) ?? c).sort((a, b) => a.length - b.length)
+    for (const member of ordered) {
       const existence = await deps.existence(member)
       if (existence === 'exists') deps.handled?.delete(member)
       if (existence !== 'missing' || deps.handled?.has(member)) continue
       if (await deps.isShelved(member)) continue
+      if (await deps.isLive(member)) continue
+      const insideGone = gone.some((g) => isInside(member, g))
+      if (!insideGone && !(await deps.parentReadable(member))) continue
       gone.push(member)
     }
     if (gone.length === 0) return []
@@ -85,6 +105,21 @@ export function worktreeGhostDeps(getWindow: () => BrowserWindow | null): Worktr
   return {
     canonicalize: normalizePath,
     existence: fsPathExistence,
+    parentReadable: async (p) => {
+      try {
+        const parent = path.dirname(p)
+        if (parent === p) return false
+        await fs.access(parent, fsConstants.R_OK | fsConstants.X_OK)
+        return (await fs.stat(parent)).isDirectory()
+      } catch {
+        return false
+      }
+    },
+    // Lazy: pty.ts pulls in node-pty, which this module's tests never load.
+    isLive: async (p) => {
+      const { livePtyFolders } = await import('../pty')
+      return livePtyFolders().some((f) => isInside(f, p))
+    },
     isShelved: isShelvedOnPurpose,
     recheck: (paths) => recheckDiskExistence(paths),
     reconcile: (p) => removeGhostFoldersUnder(getWindow, p),

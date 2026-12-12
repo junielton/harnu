@@ -27,21 +27,34 @@ describe('unlistedMembers', () => {
     expect(unlistedMembers(['/r-wt-2'], ['/r', '/r-wt'])).toEqual(['/r-wt-2'])
   })
 
+  it('lets the main worktree cover only itself: a linked worktree usually lives inside it', () => {
+    expect(unlistedMembers(['/r', '/r/.wt/a', '/r/.wt/b/api'], ['/r', '/r/.wt/b'], '/r')).toEqual([
+      '/r/.wt/a'
+    ])
+  })
+
   it('reports a member once', () => {
     expect(unlistedMembers(['/old', '/old'], ['/r'])).toEqual(['/old'])
   })
 })
 
-function deps(over: Partial<Deps> & { missing?: string[]; shelved?: string[] } = {}): Deps & {
+function deps(
+  over: Partial<Deps> & { missing?: string[]; shelved?: string[]; live?: string[] } = {}
+): Deps & {
   calls: string[]
 } {
   const calls: string[] = []
   const missing = new Set(over.missing ?? [])
   const shelved = new Set(over.shelved ?? [])
+  const live = over.live ?? []
+  const isMissing = (p: string): boolean =>
+    [...missing].some((m) => p === m || p.startsWith(m + '/'))
   return {
     calls,
     canonicalize: async (p) => p,
-    existence: async (p) => (missing.has(p) ? 'missing' : 'exists'),
+    existence: async (p) => (isMissing(p) ? 'missing' : 'exists'),
+    parentReadable: async (p) => !isMissing(p.slice(0, p.lastIndexOf('/')) || '/'),
+    isLive: async (p) => live.some((l) => l === p || l.startsWith(p + '/')),
     isShelved: async (p) => shelved.has(p),
     recheck: async (paths) => {
       calls.push(`recheck:${paths.join(',')}`)
@@ -78,9 +91,34 @@ describe('reconcileUnlistedWorktrees', () => {
     expect(d.calls).toEqual([])
   })
 
-  it('leaves a member git still lists (a prunable entry is filtered out by the tracker)', async () => {
+  it('leaves a member git still lists', async () => {
     const d = deps({ missing: ['/r-wt'] })
     expect(await reconcileUnlistedWorktrees(d, ['/r', '/r-wt'], ['/r', '/r-wt'])).toEqual([])
+  })
+
+  it('leaves a prunable worktree on an unmounted disk: the tracker drops it, but its parent is gone too', async () => {
+    // Git marks it prunable and the tracker leaves it out of the listing, so only the missing
+    // parent directory tells an unmounted drive from a removed worktree.
+    const d = deps({ missing: ['/Volumes/ext'] })
+    expect(await reconcileUnlistedWorktrees(d, ['/r', '/Volumes/ext/r-wt'], ['/r'])).toEqual([])
+    expect(d.calls).toEqual([])
+  })
+
+  it('reconciles a folder inside a removed worktree along with it', async () => {
+    const d = deps({ missing: ['/r/.wt/a'] })
+    expect(
+      await reconcileUnlistedWorktrees(d, ['/r', '/r/.wt/a', '/r/.wt/a/api'], ['/r'], '/r')
+    ).toEqual(['/r/.wt/a', '/r/.wt/a/api'])
+  })
+
+  it('skips a folder a session still runs in, and retries it on a later listing', async () => {
+    const live = ['/r-wt/api']
+    const d = deps({ missing: ['/r-wt'], handled: new Set() })
+    d.isLive = async (p) => live.some((l) => l === p || l.startsWith(p + '/'))
+    expect(await reconcileUnlistedWorktrees(d, ['/r', '/r-wt'], ['/r'])).toEqual([])
+    expect(d.calls).toEqual([])
+    live.length = 0
+    expect(await reconcileUnlistedWorktrees(d, ['/r', '/r-wt'], ['/r'])).toEqual(['/r-wt'])
   })
 
   it('handles a removed folder once, and again after it came back and went away again', async () => {

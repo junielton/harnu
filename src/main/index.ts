@@ -655,7 +655,8 @@ app.whenReady().then(async () => {
       void reconcileUnlistedWorktrees(
         ghostDeps,
         members,
-        entries.map((e) => e.path)
+        entries.map((e) => e.path),
+        entries.find((e) => e.isMainWorktree)?.path
       )
   )
   // T52: hover-triggered per-folder git status (dirty count + ahead/behind) for
