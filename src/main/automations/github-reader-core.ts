@@ -181,13 +181,16 @@ export interface ReaderNotification {
   number: number | null
 }
 
-/** The notifications of `repos` (full names), facts only. */
-export function parseNotifications(body: string, repos: ReadonlySet<string>): ReaderNotification[] {
+/** The notifications of `repos` (full names; `null` for every repo), facts only. */
+export function parseNotifications(
+  body: string,
+  repos: ReadonlySet<string> | null
+): ReaderNotification[] {
   const out: ReaderNotification[] = []
   for (const raw of jsonArray(body)) {
     const n = obj(raw)
     const repo = str(obj(n.repository).full_name)
-    if (!repos.has(repo)) continue
+    if (repos !== null && !repos.has(repo)) continue
     const subject = obj(n.subject)
     const num = /\/(?:pulls|issues)\/(\d+)$/.exec(str(subject.url))
     out.push({
