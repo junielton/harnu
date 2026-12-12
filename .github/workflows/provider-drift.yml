@@ -1,9 +1,11 @@
 name: Provider drift
 
-# The drift watcher (T545 C7, spec §5.11 layer 3; Copilot CLI added in D1). Once a day it
-# installs the latest Claude Code and the latest Copilot CLI and reads each one's surface: for
-# Claude Code `--help`, `plugin --help` and the hook list of the Agent SDK of the same release; for
-# Copilot CLI `--help` and `plugin --help` (it lists no hooks). Each surface is diffed against its
+# The drift watcher (T545 C7, spec §5.11 layer 3; Copilot CLI added in D1, Antigravity CLI in E2).
+# Once a day it installs the latest Claude Code, Copilot CLI and Antigravity CLI and reads each
+# one's surface: for Claude Code `--help`, `plugin --help` and the hook list of the Agent SDK of the
+# same release; for Copilot CLI `--help` and `plugin --help` (it lists no hooks); for Antigravity
+# CLI `--help` and the help of `conversations`, `mcp` and `plugin` (it lists no hooks either), plus
+# its changelog. Each surface is diffed against its
 # contract's snapshot (`src/main/providers/<id>/contract/surface.json`), and at most two
 # deduplicated issues are filed per provider and drift: `provider-break` when something Harnu
 # declares it uses is gone, `provider-new-capability` when something was added. A change outside
@@ -13,9 +15,9 @@ name: Provider drift
 # and a release upstream must not turn main red. A job fails only when the watcher itself cannot
 # run (the CLI did not install, or printed no help).
 #
-# No secret is used. The `probe` and `probe-copilot` jobs run code downloaded from npm with a
-# read-only token and no persisted git credentials; only the `report` job, which runs no
-# downloaded code, may write issues.
+# No secret is used. The `probe`, `probe-copilot` and `probe-antigravity` jobs run downloaded code
+# (from npm, or the vendor's installer script) with a read-only token and no persisted git
+# credentials; only the `report` job, which runs no downloaded code, may write issues.
 on:
   schedule:
     - cron: '23 6 * * *'
@@ -125,17 +127,85 @@ jobs:
           path: ${{ runner.temp }}/drift
           retention-days: 30
 
+  probe-antigravity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # Plan D-9 (a). `agy` has no npm package: the vendor's installer script (vendor README; the
+      # command was never probed, and the vendor publishes no checksum) is downloaded to a file and
+      # hashed before it runs, so a change to it shows in install.json from one run to the next. It
+      # runs under a scratch HOME, outside the checkout, without touching a shell profile. `agy` is
+      # never signed in here. An install that fails, or leaves no `agy`, fails the job loudly.
+      - name: Install the latest Antigravity CLI
+        env:
+          AGY_INSTALLER_URL: https://antigravity.google/cli/install.sh
+        run: |
+          set -euo pipefail
+          home="$RUNNER_TEMP/agy-home"
+          mkdir -p "$home"
+          if ! curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" "$AGY_INSTALLER_URL"; then
+            echo "::error::Could not download the Antigravity installer from $AGY_INSTALLER_URL"
+            exit 1
+          fi
+          echo "Installer SHA256: $(sha256sum "$RUNNER_TEMP/install.sh" | cut -d' ' -f1)"
+          if ! HOME="$home" bash "$RUNNER_TEMP/install.sh" --skip-path --skip-aliases; then
+            echo "::error::The Antigravity installer failed (it was never probed: check its flags)"
+            exit 1
+          fi
+          bin="$home/.local/bin/agy"
+          if [ ! -x "$bin" ]; then
+            echo "::error::The Antigravity installer finished but left no agy at $bin"
+            ls -la "$home" "$home/.local/bin" 2>/dev/null || true
+            exit 1
+          fi
+          echo "AGY_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Compare with the contract
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          npx vite-node scripts/provider-drift/antigravity-drift.ts -- check \
+            --bin "$AGY_BIN" \
+            --installer-url https://antigravity.google/cli/install.sh \
+            --installer-script "$RUNNER_TEMP/install.sh" \
+            --out-dir "$RUNNER_TEMP/drift" \
+            --run-url "$RUN_URL"
+          cat "$RUNNER_TEMP/drift/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the drift report
+        uses: actions/upload-artifact@v7
+        with:
+          name: antigravity-drift
+          path: ${{ runner.temp }}/drift
+          retention-days: 30
+
   report:
-    needs: [probe, probe-copilot]
-    # One provider's failed probe must not stop the other's issues from being filed.
+    needs: [probe, probe-copilot, probe-antigravity]
+    # One provider's failed probe must not stop the others' issues from being filed.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
-      # Every provider's report, one directory each (drift/claude-drift, drift/copilot-drift). A
-      # provider whose probe failed has no artifact and is skipped.
+      # Every provider's report, one directory each (drift/claude-drift, drift/copilot-drift,
+      # drift/antigravity-drift). A provider whose probe failed has no artifact and is skipped.
       - name: Download the drift reports
         uses: actions/download-artifact@v8
         with:
