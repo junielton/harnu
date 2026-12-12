@@ -287,6 +287,10 @@ export function cadenceFor(consumer: GhConsumer, i: CadenceInputs): CadenceCell 
     case 'budget':
       // `budget` (the login lookup) never gets a row; it only counts inside Harnu's total.
       return cell({ kind: 'onEvent' }, null)
+    case 'automations':
+      // Automations P5 R-1: the shared reader polls every minute, every 5 at `low`. No row yet
+      // (not in CONSUMER_ORDER): its calls count inside Harnu's total until the form slice adds one.
+      return cell({ kind: 'every', ms: GATE_BASE_MS }, { kind: 'every', ms: GATE_LOW_MS })
   }
 }
 
