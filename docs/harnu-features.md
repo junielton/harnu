@@ -1,4 +1,4 @@
-<!-- harnu-features v187 (2026-12-11) -->
+<!-- harnu-features v188 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -514,8 +514,10 @@ pauses it until a free check sees the sign-in; the third real failure in a row p
 `enabled` stays `true` throughout, and the operator's **Try again** lifts the pause. So when
 you write a worker's prompt, report findings with `notify` and a `key`, not every tick.
 
-**Run a worker on another client — `provider` (when enabled).** `create_worker` takes
-`provider` (`claude`, `copilot`); omitted, the worker runs on the default client, as before.
+**Run an automation on another client — `provider` (when enabled).** `create_automation`,
+`update_automation` and the `create_worker` / `update_worker` wrappers take `provider` (`claude`,
+`copilot`); omitted, the automation runs on the default client, as before. Everything below says
+worker and holds the same for an automation.
 Another client must be turned on in Settings → Clients and runs `observe` workers only, under
 its own exact allowlist (Copilot CLI: `view`, `grep`, `glob`, `skill`, plus `web_fetch` with
 `allowNetwork`, and the same Harnu read verbs). It needs `model` in that client's own names
@@ -529,7 +531,10 @@ anything is written: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPOR
 `MODEL_NOT_RECOGNIZED`, `SYSTEM_PROMPT_NOT_SUPPORTED`. `CLIENT_UNCHECKED`: Harnu has not
 checked the installed CLI (not installed, or its help pages did not answer), so it does not
 trust the allowlist; tell the operator what the message says, never retry in a loop (each
-attempt checks again). The `create_worker` and `update_worker` ACKs carry `provider`.
+attempt checks again). The `create_automation`, `update_automation`, `create_worker` and
+`update_worker` ACKs carry `provider`, and so does every `list_automations` and `list_workers` row.
+A `provider` change alone never confirms. The operator's Automations dialog has no client choice and
+refuses a save its client cannot run with the same codes.
 If the operator later turns the client off, or its CLI is not installed, the worker's ticks are
 recorded `skipped` and never count as failures; an installed CLI Harnu cannot check records an
 `error` run starting `CLIENT_UNCHECKED` and spawns nothing.
@@ -564,7 +569,7 @@ and its ACK carries `deprecated: "use create_automation"`; `list_workers` rows c
 no interval trigger is refused `NOT_AN_INTERVAL` (use `update_automation`).
 
 **Automations — one prompt, many projects, at set times.**
-`create_automation({ name, prompt, folders, triggers, conditions?, mode?, ifMissed?, model?, effort?, timeoutSeconds?, enabled?, runOnBoot?, carryLastResult?, notifyOn?, systemPrompt?, allowNetwork? })`
+`create_automation({ name, prompt, folders, triggers, conditions?, mode?, ifMissed?, model?, effort?, timeoutSeconds?, enabled?, runOnBoot?, carryLastResult?, notifyOn?, systemPrompt?, allowNetwork?, provider? })`
 makes ONE automation that runs in each of `folders` (1..20 absolute paths) with one history,
 born enabled.
 
@@ -585,14 +590,15 @@ born enabled.
 - A 13th time, a malformed `HH:MM`, or `days` that is empty, repeats a day or holds a number
   outside 0..6 is `BAD_ARGS` with the reason.
 - **Every run is asked to end with a `result:` line** (appended to the system prompt, after any
-  `systemPrompt` of yours): `result: nothing`, or `result: <one sentence>` saying what it did or
+  `systemPrompt` of yours; on a client with no system-prompt flag, such as Copilot CLI, to the end
+  of the prompt): `result: nothing`, or `result: <one sentence>` saying what it did or
   found. Harnu removes that line from the stored and notified result, and a run that gives one
   other than `nothing` is a **useful run**; with no line, a run that ended `ok` with something to
   say counts as useful. Write a prompt so its last line is honest.
 - `notifyOn`: `silent` (default), `failure`, `found` (a useful run, or a failure) or `every`.
   Each one tells you everything the one before it does.
 
-`list_automations({ folder? })` returns each automation's id, name, `kind`, mode, enabled,
+`list_automations({ folder? })` returns each automation's id, name, `kind`, mode, `provider`, enabled,
 `triggers`, `conditions`, `ifMissed`, last run and `projects`: one per folder with
 `folderAlias`, `agentControllable`, `nextRunAt` (epoch ms; `0` = the next beat; absent =
 nothing scheduled — never compute it yourself), `running`, and when set `paused` (`why` may
