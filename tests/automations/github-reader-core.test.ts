@@ -11,7 +11,9 @@ import {
   POLL_MANY_MS,
   POLL_MS,
   READER_PR_FIELDS,
+  READER_MAX_PAGES,
   classifyReaderError,
+  hasNextPage,
   issuesPath,
   latestUpdatedAt,
   notificationsPath,
@@ -163,13 +165,37 @@ describe('paths', () => {
     )
   })
 
-  it('asks for issues of the cwd repo since the cursor', () => {
+  it('asks for a later page, and before a time when continuing a bounded read', () => {
+    expect(notificationsPath('2026-12-12T10:00:00.000Z', 2, '2026-12-12T11:00:00Z')).toBe(
+      'notifications?all=true&participating=true&per_page=100&since=2026-12-12T10%3A00%3A00.000Z&before=2026-12-12T11%3A00%3A00Z&page=2'
+    )
+  })
+
+  it('asks for issues of the cwd repo since the cursor, oldest first', () => {
     expect(issuesPath('2026-12-12T10:00:00.000Z')).toBe(
-      'repos/{owner}/{repo}/issues?state=all&sort=updated&direction=desc&per_page=100&since=2026-12-12T10%3A00%3A00.000Z'
+      'repos/{owner}/{repo}/issues?state=all&sort=updated&direction=asc&per_page=100&since=2026-12-12T10%3A00%3A00.000Z'
+    )
+    expect(issuesPath('2026-12-12T10:00:00.000Z', 3)).toBe(
+      'repos/{owner}/{repo}/issues?state=all&sort=updated&direction=asc&per_page=100&since=2026-12-12T10%3A00%3A00.000Z&page=3'
     )
     expect(COLLABORATORS_PATH).toBe(
       'repos/{owner}/{repo}/collaborators?permission=push&per_page=100'
     )
+  })
+})
+
+describe('hasNextPage', () => {
+  it('reads rel="next" in the Link header', () => {
+    expect(
+      hasNextPage({
+        link: '<https://api.github.com/notifications?page=2>; rel="next", <https://api.github.com/notifications?page=5>; rel="last"'
+      })
+    ).toBe(true)
+    expect(hasNextPage({ link: '<https://api.github.com/notifications?page=1>; rel="prev"' })).toBe(
+      false
+    )
+    expect(hasNextPage({})).toBe(false)
+    expect(READER_MAX_PAGES).toBe(10)
   })
 })
 
@@ -231,6 +257,12 @@ describe('parseNotifications', () => {
     expect(text).not.toContain('Ignore')
     expect(text).not.toContain('Trigger:')
     expect(text).not.toContain('\\n')
+  })
+
+  it('matches repos whatever their case (a remote may spell Org/Repo)', () => {
+    expect(parseNotifications(body, new Set(['org/other'])).map((n) => n.id)).toEqual(['903'])
+    const upper = body.replace('"full_name":"org/other"', '"full_name":"Org/Other"')
+    expect(parseNotifications(upper, new Set(['org/other'])).map((n) => n.id)).toEqual(['903'])
   })
 
   it('keeps every repo when given null', () => {

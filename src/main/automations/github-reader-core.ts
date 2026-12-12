@@ -134,14 +134,34 @@ export function classifyReaderError(
   return { kind: 'failed' }
 }
 
-/** The app-wide notifications read: read ones too (`all`), only threads you take part in. */
-export function notificationsPath(cursor: string): string {
-  return `notifications?all=true&participating=true&per_page=100&since=${encodeURIComponent(cursor)}`
+/**
+ * At most this many pages of 100 per conditional read. A read that stops here moves its cursor only
+ * past what it read, so the next beat continues (review finding 4).
+ */
+export const READER_MAX_PAGES = 10
+
+const pageParam = (page: number): string => (page > 1 ? `&page=${page}` : '')
+
+/**
+ * The app-wide notifications read: read ones too (`all`), only threads you take part in. GitHub lists
+ * them newest first, so a read cut at {@link READER_MAX_PAGES} continues older ones with `before`.
+ */
+export function notificationsPath(cursor: string, page = 1, before?: string): string {
+  const until = before ? `&before=${encodeURIComponent(before)}` : ''
+  return `notifications?all=true&participating=true&per_page=100&since=${encodeURIComponent(cursor)}${until}${pageParam(page)}`
 }
 
-/** The issues of the repo `gh` finds in its cwd, updated since the cursor. */
-export function issuesPath(cursor: string): string {
-  return `repos/{owner}/{repo}/issues?state=all&sort=updated&direction=desc&per_page=100&since=${encodeURIComponent(cursor)}`
+/**
+ * The issues of the repo `gh` finds in its cwd, updated since the cursor, oldest first: whatever a
+ * bounded read leaves unread is newer than the cursor it moves to.
+ */
+export function issuesPath(cursor: string, page = 1): string {
+  return `repos/{owner}/{repo}/issues?state=all&sort=updated&direction=asc&per_page=100&since=${encodeURIComponent(cursor)}${pageParam(page)}`
+}
+
+/** Whether a REST answer's `Link` header names a next page. */
+export function hasNextPage(headers: Record<string, string>): boolean {
+  return /<[^>]*>\s*;\s*rel="next"/.test(headers.link ?? '')
 }
 
 /** The people who can push to the repo `gh` finds in its cwd (R-10's people picker). */
@@ -181,7 +201,10 @@ export interface ReaderNotification {
   number: number | null
 }
 
-/** The notifications of `repos` (full names; `null` for every repo), facts only. */
+/**
+ * The notifications of `repos` (lower-cased full names; `null` for every repo), facts only. GitHub's
+ * `full_name` is canonical case, a remote may spell it otherwise, so the match ignores case.
+ */
 export function parseNotifications(
   body: string,
   repos: ReadonlySet<string> | null
@@ -190,7 +213,7 @@ export function parseNotifications(
   for (const raw of jsonArray(body)) {
     const n = obj(raw)
     const repo = str(obj(n.repository).full_name)
-    if (repos !== null && !repos.has(repo)) continue
+    if (repos !== null && !repos.has(repo.toLowerCase())) continue
     const subject = obj(n.subject)
     const num = /\/(?:pulls|issues)\/(\d+)$/.exec(str(subject.url))
     out.push({
