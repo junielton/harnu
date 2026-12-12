@@ -260,13 +260,14 @@ describe('the first Copilot listing, filled in batches', () => {
     expect(yamlReads.n).toBe(total)
   }, 60_000)
 
-  it('a listing that lands mid-fill shares it: same sessions, none read twice, none dropped', async () => {
+  it('a listing that lands mid-fill sees a session started during it, with none read twice or dropped', async () => {
     for (let n = 1; n <= total; n++) session(n, { mtimeS: 1_000 + n })
     const first = listCopilotSessions(root, { limit: 10_000 })
     // Wait until the fill is between batches: some sessions read, not all.
     while (yamlReads.n < FILL_BATCH) await new Promise((r) => setTimeout(r, 1))
     expect(yamlReads.n).toBeLessThan(total)
-    // Meanwhile the store changes: one session not read yet goes away, one new one appears.
+    // Meanwhile the store changes: one session not read yet goes away, one new one appears (a
+    // session started while the first fill runs).
     let gone = 0
     for (let n = 1; n <= total && gone === 0; n++)
       if (!yamlReads.paths.has(join(root, idOf(n), 'workspace.yaml'))) gone = n
@@ -274,20 +275,31 @@ describe('the first Copilot listing, filled in batches', () => {
     rmSync(join(root, idOf(gone)), { recursive: true })
     session(total + 1, { mtimeS: 9_000 })
     const second = listCopilotSessions(root, { limit: 10_000 })
-    const [a, b] = await Promise.all([first, second])
-    expect(b.sessions).toEqual(a.sessions)
-    const ids = a.sessions.map((s) => s.nativeId)
-    expect(new Set(ids).size).toBe(ids.length)
-    expect(ids).not.toContain(idOf(gone))
-    expect(ids).toHaveLength(total - 1)
-    // The fill read each session at most once.
-    expect(yamlReads.n).toBeLessThanOrEqual(total)
-    // The next listing picks up what changed during the fill.
-    const next = (await listCopilotSessions(root, { limit: 10_000 })).sessions.map(
-      (s) => s.nativeId
-    )
-    expect(next[0]).toBe(idOf(total + 1))
-    expect(next).toHaveLength(total)
-    expect(new Set(next).size).toBe(total)
+    const third = listCopilotSessions(root, { limit: 10_000 })
+    const [a, b, c] = await Promise.all([first, second, third])
+    // The call that started the fill answers with the store as it listed it.
+    const before = a.sessions.map((s) => s.nativeId)
+    expect(new Set(before).size).toBe(before.length)
+    expect(before).not.toContain(idOf(gone))
+    expect(before).toHaveLength(total - 1)
+    // The calls that landed mid-fill share one follow-up refresh, which lists the new session.
+    expect(c.sessions).toEqual(b.sessions)
+    const after = b.sessions.map((s) => s.nativeId)
+    expect(after[0]).toBe(idOf(total + 1))
+    expect(after).not.toContain(idOf(gone))
+    expect(after).toHaveLength(total)
+    expect(new Set(after).size).toBe(total)
+    // Every session was read once: the follow-up read only the new one.
+    expect(yamlReads.n).toBeLessThanOrEqual(total + 1)
+  }, 60_000)
+
+  it('a listing that lands mid-fill, when the store goes away meanwhile, lists empty', async () => {
+    for (let n = 1; n <= FILL_BATCH * 2; n++) session(n, { mtimeS: 1_000 + n })
+    const first = listCopilotSessions(root, {})
+    while (yamlReads.n < 1) await new Promise((r) => setTimeout(r, 1))
+    rmSync(root, { recursive: true })
+    const second = listCopilotSessions(root, {})
+    await first
+    expect(await second).toEqual({ sessions: [], cursor: '' })
   }, 60_000)
 })
