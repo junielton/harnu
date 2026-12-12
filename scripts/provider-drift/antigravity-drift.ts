@@ -23,7 +23,7 @@
  * P-1). No secret is read or needed. `agy`'s help names no hook list, so hook events are never
  * compared.
  */
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   copyFileSync,
@@ -63,8 +63,12 @@ function sandbox(bin: string): { home: string; agy: string; dispose: () => void 
   return { home, agy, dispose: () => rmSync(home, { recursive: true, force: true }) }
 }
 
+/**
+ * stdout and stderr together: `agy` is a Go CLI, and Go's flag package prints `--help` on stderr
+ * (run 49031353824 read an empty stdout and found no options). A non-zero exit still throws.
+ */
 function runAgy(agy: string, args: string[], home: string): string {
-  return execFileSync(agy, args, {
+  const r = spawnSync(agy, args, {
     encoding: 'utf8',
     timeout: 20_000,
     env: {
@@ -78,6 +82,12 @@ function runAgy(agy: string, args: string[], home: string): string {
     },
     stdio: ['ignore', 'pipe', 'pipe']
   })
+  if (r.error) throw r.error
+  if (r.status !== 0) {
+    const why = r.signal ? `signal ${r.signal}` : `exit ${r.status}`
+    throw new Error(`\`agy ${args.join(' ')}\` failed (${why}): ${r.stderr.trim().slice(0, 500)}`)
+  }
+  return r.stdout + r.stderr
 }
 
 /** The surface and the changelog of `bin`. Throws when the CLI cannot be read. */
