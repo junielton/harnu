@@ -24,7 +24,9 @@ const h = vi.hoisted(() => ({
   pastes: [] as Array<{ ref: unknown; line: string }>,
   pasteAnswer: 'pasted' as 'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused',
   audits: [] as Array<{ disclosedPayloadSummary: string; result: string }>,
-  adapter: null as unknown
+  adapter: null as unknown,
+  /** Overrides on the probed Copilot manifest, per test. */
+  manifest: {} as Record<string, unknown>
 }))
 
 vi.mock('../src/main/pty', async (orig) => ({
@@ -70,7 +72,7 @@ vi.mock('../src/main/adapter-registry', async (orig) => {
           ? {
               ...c,
               enabled: true,
-              manifest: { ...COPILOT_MANIFEST_DEFAULTS, cliVersion: '1.0.124' }
+              manifest: { ...COPILOT_MANIFEST_DEFAULTS, cliVersion: '1.0.124', ...h.manifest }
             }
           : c
       )
@@ -197,6 +199,7 @@ beforeEach(async () => {
   h.adapter = adapter
 })
 afterEach(() => {
+  h.manifest = {}
   vi.useRealTimers()
   resetMessageDeliveryForTests()
   resetAdapterRouterForTests()
@@ -437,6 +440,28 @@ describe('message_session to a Copilot CLI session', () => {
     const err = json(res)
     expect(err.error).toBe('RECIPIENT_CANNOT_RECEIVE')
     expect(err.message).toContain("was started without Harnu's message tool")
+    expect(h.pastes).toHaveLength(0)
+    expect(sharedMessageStore().size()).toBe(0)
+  })
+
+  // stp-8 verification of #563: the two other reasons a client cannot receive, driven through the verb.
+  it('a client whose installed CLI cannot read a message body is RECIPIENT_CANNOT_RECEIVE no-read', async () => {
+    const r = recipient('idle')
+    h.manifest = { receivesMessages: false }
+    const err = json(await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native))))
+    expect(err.error).toBe('RECIPIENT_CANNOT_RECEIVE')
+    expect(err.message).toContain('cannot read a message body through Harnu')
+    expect(h.pastes).toHaveLength(0)
+    expect(sharedMessageStore().size()).toBe(0)
+  })
+
+  it('a client whose adapter cannot deliver is RECIPIENT_CANNOT_RECEIVE no-delivery', async () => {
+    const r = recipient('idle')
+    const real = h.adapter as Record<string, unknown>
+    h.adapter = { ...real, deliverMessage: undefined }
+    const err = json(await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native))))
+    expect(err.error).toBe('RECIPIENT_CANNOT_RECEIVE')
+    expect(err.message).toContain('has no way to deliver a message')
     expect(h.pastes).toHaveLength(0)
     expect(sharedMessageStore().size()).toBe(0)
   })

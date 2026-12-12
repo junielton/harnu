@@ -66,6 +66,11 @@ export interface NoticeGuard {
   deliver(sessionKey: string, ptyId: string, line: string): Promise<NoticeOutcome>
   /** Why the last attempt for `address` wrote nothing, if it did not. Cleared by a write. */
   lastHold(address: string): NoticeHoldReason | undefined
+  /**
+   * Whether the notice was typed at `sessionKey`'s prompt since it was last armed, so a caller that
+   * lost the outcome (a timeout) knows something may be at the prompt.
+   */
+  typed(sessionKey: string): boolean
 }
 
 export const NOTICE_SHOW_MS = 2500
@@ -87,28 +92,32 @@ function holds(c: ComposerState, line: string): boolean {
 // eslint-disable-next-line no-control-regex -- a mouse report starts with ESC; matching it is the point
 const SGR_MOUSE = /\x1b\[<(\d+);\d+;\d+[Mm]/y
 
+/** Whether a mouse button code is pointer motion: bit 5 set (a drag included), the wheel bit (6) clear. */
+const isMotionCode = (b: number): boolean => b >= 32 && b < 64
+
 /**
- * Pointer motion and wheel reports, which are not keys (final review of #563). Copilot turns on
- * any-motion tracking in SGR form (`ESC[?1003h`, `ESC[?1006h`), so moving the pointer over the pane
- * writes `ESC[<35;40;12M` to the PTY: counting it would strand a notice for a mouse wiggle. A report
- * whose button code is 32 or more is motion (bit 5, a drag included) or the wheel (bit 6, and the
- * extra buttons above it); a click or a release is below 32 and still counts. The legacy X10 form
- * (`ESC [ M` and three bytes, each the value plus 32) is read the same way, for a client that asks
- * for it without SGR. True only when every byte of `data` is such a report.
+ * Pointer motion reports, which are not keys (final review of #563). Copilot turns on any-motion
+ * tracking in SGR form (`ESC[?1003h`, `ESC[?1006h`), so moving the pointer over the pane writes
+ * `ESC[<35;40;12M` to the PTY: counting it would strand a notice for a mouse wiggle. A button code from
+ * 32 to 63 is motion. Clicks, releases (below 32), the wheel and the extra buttons (64 and above) still
+ * count: over Copilot 1.0.124's `/model` picker the wheel changes the screen, so it may change what
+ * Enter selects (review of the worker move). The legacy X10 form (`ESC [ M` and three bytes, each the
+ * value plus 32) is read the same way, for a client that asks for it without SGR. True only when every
+ * byte of `data` is such a report.
  */
-export function isPointerMotionOrWheel(data: string): boolean {
+export function isPointerMotion(data: string): boolean {
   if (data.length === 0) return false
   let i = 0
   while (i < data.length) {
     SGR_MOUSE.lastIndex = i
     const m = SGR_MOUSE.exec(data)
     if (m) {
-      if (Number(m[1]) < 32) return false
+      if (!isMotionCode(Number(m[1]))) return false
       i = SGR_MOUSE.lastIndex
       continue
     }
     if (data.startsWith('\x1b[M', i) && i + 6 <= data.length) {
-      if (data.charCodeAt(i + 3) - 32 < 32) return false
+      if (!isMotionCode(data.charCodeAt(i + 3) - 32)) return false
       i += 6
       continue
     }
@@ -120,6 +129,7 @@ export function isPointerMotionOrWheel(data: string): boolean {
 export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
   const armed = new Map<string, string>()
   const holdOf = new Map<string, NoticeHoldReason>()
+  const typedAt = new Set<string>()
 
   async function deliver(sessionKey: string, ptyId: string, line: string): Promise<NoticeOutcome> {
     const address = armed.get(sessionKey)
@@ -137,7 +147,9 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
      * SessionEnd before the PTY is gone, `needs-input`) proves nothing (final review of #563).
      */
     const taken = (c: ComposerState): boolean =>
-      deps.stateOf(address) === 'working' || (!idle() && !holds(c, line))
+      deps.stateOf(address) === 'working' ||
+      // An unknown read (a stale screen) does not show the notice gone.
+      (!idle() && c.kind !== 'unknown' && !holds(c, line))
 
     /**
      * The composer now, or null once the terminal is not this session's any more. A barrier that timed
@@ -172,6 +184,7 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
     const writesAtPaste = deps.operatorWrites(ptyId)
     /** An operator key reached the PTY after the paste: it may be in the composer, drawn or not. */
     const touched = (): boolean => deps.operatorWrites(ptyId) !== writesAtPaste
+    typedAt.add(sessionKey)
     deps.write(ptyId, `\x1b[200~${line}\x1b[201~`)
 
     /**
@@ -217,9 +230,13 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
   }
 
   return {
-    arm: (sessionKey, address) => void armed.set(sessionKey, address),
+    arm: (sessionKey, address) => {
+      armed.set(sessionKey, address)
+      typedAt.delete(sessionKey)
+    },
     disarm: (sessionKey) => void armed.delete(sessionKey),
     deliver,
-    lastHold: (address) => holdOf.get(address)
+    lastHold: (address) => holdOf.get(address),
+    typed: (sessionKey) => typedAt.has(sessionKey)
   }
 }

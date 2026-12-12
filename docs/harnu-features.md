@@ -387,7 +387,8 @@ capped at 4 KiB — for more, `open_file` a report and message the path.
 at its prompt, pasted only when Copilot's own screen shows an empty composer at an idle prompt (no
 draft, recalled line, picker or dialog) and its hooks agree, and submitted only while the composer
 holds exactly that notice. It reads the body with `message_read({ messageId })`; the notice names
-the tool and the exact `messageId` to pass.
+the tool and the exact `messageId` to pass, and tells it to load the tool with Copilot's
+`tool_search_tool` first if Copilot deferred it.
 The ACK carries `provider`, `messageId` and `status: 'delivered'` (the notice was pasted, not
 read) or `'queued'` with `waitingFor` (`working`, `needs-input`, `unknown`, `parked`) and
 `expiresAt` (`queued` with `waitingFor: 'unknown'` also when the operator is typing there or the
