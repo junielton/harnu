@@ -5282,7 +5282,8 @@
       "actNotSupported": "Automações que fazem mudanças só rodam no Claude Code. Mantenha esta em Só ler.",
       "modelRequired": "Uma automação no {client} precisa de um modelo próprio.",
       "modelNotRecognized": "{client} não reconhece esse modelo.",
-      "systemPromptNotSupported": "{client} não aceita system prompt. Coloque as instruções no prompt."
+      "systemPromptNotSupported": "{client} não aceita system prompt. Coloque as instruções no prompt.",
+      "clientChanged": "Esta automação mudou de cliente enquanto você salvava. Feche a janela, abra de novo e salve."
     }
   },
   "mission": {

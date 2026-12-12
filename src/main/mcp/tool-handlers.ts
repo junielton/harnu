@@ -313,6 +313,10 @@ import {
 } from '../roadmap-ipc'
 import {
   automationProjectState,
+  assertAutomationsWritable,
+  clientRefusalForAutomationUpdate,
+  clientRefusalForCreate,
+  clientRefusalForWorkerUpdate,
   createAutomationForAgent,
   createWorkerForAgent,
   deleteAutomationForAgent,
@@ -326,6 +330,7 @@ import {
   updateAutomationForAgent,
   updateWorkerForAgent,
   type AutomationAgentFields,
+  type ClientRefusal,
   isWorkerClientRefused,
   type UpdateWorkerPatch
 } from '../scheduler-shell'
@@ -3410,6 +3415,90 @@ const updateAutomationHandler: Handler = async (args) => {
     ...skillWarning(result.missingSkills, result.rejectedSkills)
   })
 }
+
+/**
+ * T545 D6: the client refusal a create_worker, update_worker, create_automation or update_automation
+ * call would meet, as the error its handler returns; undefined when the client takes it (or the call
+ * is malformed, which the handler says itself). The server asks it before raising a confirm, so the
+ * operator is never asked about a call that cannot succeed. The handler still judges at write time.
+ */
+export async function clientRefusalBeforeConfirm(
+  op: string,
+  args: Record<string, unknown>
+): Promise<CallToolResult | undefined> {
+  if (!CLIENT_RULE_OPS.has(op)) return undefined
+  const asError = (r: ClientRefusal | null): CallToolResult | undefined =>
+    r ? errorResult(`${r.code}: ${r.message}`) : undefined
+  // The answers the handler gives before the client rule come first here too: a store that cannot
+  // take the write (not loaded yet, or from a newer Harnu) and a trigger or condition kind that does
+  // not run, so a refused call says the same thing on this path as on the dialog's.
+  try {
+    await assertAutomationsWritable()
+  } catch (err) {
+    return automationRefusal(err)
+  }
+  try {
+    switch (op) {
+      case 'create_worker': {
+        const model = strField(args, 'model')
+        const provider = strField(args, 'provider')
+        return asError(
+          await clientRefusalForCreate({
+            mode: strField(args, 'mode') === 'act' ? 'act' : 'observe',
+            ...(model !== undefined ? { model } : {}),
+            ...(provider !== undefined ? { provider } : {})
+          })
+        )
+      }
+      case 'update_worker': {
+        const id = strField(args, 'id')
+        const patch = patchFromSetArg(asRecord(args.set))
+        if (!id || patch === 'BAD_ARGS') return undefined
+        return asError(await clientRefusalForWorkerUpdate(id, patch))
+      }
+      case 'create_automation': {
+        const parsed = parseCreateAutomation(args)
+        if (!parsed.ok) return undefined
+        const kind = automationKindRefusal(parsed.value)
+        if (kind) return errorResult(kind)
+        const f = agentFields(parsed.value as unknown as Record<string, unknown>)
+        return asError(
+          await clientRefusalForCreate({
+            ...(f.provider !== undefined ? { provider: f.provider } : {}),
+            ...(f.mode !== undefined ? { mode: f.mode } : {}),
+            ...(f.model !== undefined ? { model: f.model } : {}),
+            ...(f.systemPrompt !== undefined ? { systemPrompt: f.systemPrompt } : {})
+          })
+        )
+      }
+      case 'update_automation': {
+        const parsed = parseUpdateAutomation(args)
+        if (!parsed.ok) return undefined
+        const kind = automationKindRefusal(parsed.value)
+        if (kind) return errorResult(kind)
+        return asError(
+          await clientRefusalForAutomationUpdate(
+            parsed.value.id,
+            agentFields(parsed.value.set as Record<string, unknown>)
+          )
+        )
+      }
+      default:
+        return undefined
+    }
+  } catch {
+    // Never a reason to skip the confirm: the handler judges again when it runs.
+    return undefined
+  }
+}
+
+/** The verbs {@link clientRefusalBeforeConfirm} judges. */
+const CLIENT_RULE_OPS: ReadonlySet<string> = new Set([
+  'create_worker',
+  'update_worker',
+  'create_automation',
+  'update_automation'
+])
 
 const deleteAutomationHandler: Handler = async (args) => {
   const id = strField(args, 'id')

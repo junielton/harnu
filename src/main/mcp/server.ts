@@ -57,7 +57,12 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { parseMcpRequest, BODY_MAX } from './http-guard'
 import { type McpOp, type McpToolDef } from './tool-catalog'
-import { WIRED_TOOLS, type HandlerCaller, type ToolHandlerCtx } from './tool-handlers'
+import {
+  WIRED_TOOLS,
+  clientRefusalBeforeConfirm,
+  type HandlerCaller,
+  type ToolHandlerCtx
+} from './tool-handlers'
 import { getContainersService } from '../containers/containers-ipc'
 import { containersConfirmPrompt } from './containers-listing'
 import { updateAutomationConfirmPrompt } from './automation-confirm'
@@ -1552,6 +1557,17 @@ async function runToolCall(
       ts: Date.now()
     })
     return res
+  }
+
+  // T545 D6: an automation call its client cannot run is refused here, before a confirm is raised:
+  // asking the operator about a call that will then fail is a question with no right answer.
+  if (plan.shouldConfirm) {
+    const refused = await clientRefusalBeforeConfirm(def.op, args)
+    if (refused) {
+      // The plan's record said a confirm was needed; this one says how it ended.
+      auditConfirmDeny(def.name, gateFolder ?? '', 'CLIENT_REFUSED')
+      return refused
+    }
   }
 
   // Mutations needing a human: park the fail-closed confirm (T44 S4 — async). T72:

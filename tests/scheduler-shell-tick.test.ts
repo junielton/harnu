@@ -164,6 +164,61 @@ async function runsFor(id: string): Promise<Array<{ status: string; result: stri
   return loadRuns(id)
 }
 
+/**
+ * T545 D6 on automations: an automation create_automation made on Copilot, with several projects and a
+ * days-and-times trigger, runs on Copilot in each of its folders, and is skipped in each while
+ * Copilot is off.
+ */
+describe('a Copilot automation with several projects (T545 D6)', () => {
+  const weekdays = { kind: 'times' as const, days: [1, 2, 3, 4, 5], at: ['08:30'] }
+
+  async function createOnCopilot(): Promise<{ id: string; folders: string[] }> {
+    const folders = [
+      mkdtempSync(join(h.userDataDir, 'proj-a-')),
+      mkdtempSync(join(h.userDataDir, 'proj-b-'))
+    ]
+    const { automation } = await shell.createAutomationForAgent({
+      name: 'Morning PRs',
+      prompt: 'check the PRs',
+      folders,
+      triggers: [weekdays],
+      provider: 'copilot',
+      model: 'auto'
+    })
+    expect(automation).toMatchObject({ provider: 'copilot', model: 'auto', triggers: [weekdays] })
+    return { id: automation.id, folders }
+  }
+
+  it('Run now spawns Copilot once per folder, in that folder', async () => {
+    const { id, folders } = await createOnCopilot()
+    h.spawn.mockImplementation(() => new FakeChild())
+    expect(await runNow(id)).toEqual(folders)
+    await vi.waitFor(() => {
+      if (h.spawn.mock.calls.length < 2) throw new Error('not spawned yet')
+    })
+    const calls = h.spawn.mock.calls as Array<[string, string[], { cwd?: string }]>
+    expect(calls).toHaveLength(2)
+    expect(calls.map(([command]) => command)).toEqual([
+      '/usr/local/bin/copilot',
+      '/usr/local/bin/copilot'
+    ])
+    expect(calls.map(([, , opts]) => opts.cwd).sort()).toEqual([...folders].sort())
+  })
+
+  it('while Copilot is off, each folder is skipped and nothing spawns', async () => {
+    const { id } = await createOnCopilot()
+    h.copilotEnabled = false
+    await runNow(id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(id)).length < 2) throw new Error('not both runs yet')
+    })
+    expect(h.spawn).not.toHaveBeenCalled()
+    const runs = await runsFor(id)
+    expect(runs.map((r) => r.status)).toEqual(['skipped', 'skipped'])
+    for (const r of runs) expect(r.result).toContain('Copilot CLI is off')
+  })
+})
+
 describe('a tick runs on its worker client (T545 D6)', () => {
   it('a default-client worker spawns the binary, argv and env it always did', async () => {
     const w = await create()
