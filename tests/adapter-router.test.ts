@@ -204,6 +204,133 @@ describe('the pre-binding buffer', () => {
   })
 })
 
+const startedRow = (row: string): AdapterEvent => ({
+  ref: { harnuSessionId: row },
+  at: 0,
+  type: 'session.started',
+  provider: 'fake',
+  cwd: '/w'
+})
+
+describe('the returned-id path (T545 E1, ADR-0028 §2)', () => {
+  it('a row-only session.started on a provider that does not mint awaits its identity', () => {
+    const { router, seen } = world(false)
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', native('n-1', 1))
+    expect(seen.map((r) => r.event.type)).toEqual(['session.started'])
+    expect(router.bufferedEvents('fake')).toBe(1)
+  })
+
+  it('a row-only session.started on a minting provider awaits nothing', () => {
+    const { router, seen } = world(true)
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', native('n-1', 1))
+    expect(seen.map((r) => r.event.type)).toEqual(['session.started', 'state.changed'])
+  })
+
+  it('bindFromHook binds an awaiting row and replays its own buffered events in order', () => {
+    const { router, seen } = world(false)
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', native('n-1', 1))
+    router.route('fake', native('n-2', 2))
+    router.route('fake', native('n-1', 3))
+    const out = router.bindFromHook('fake', 'row-1', 'n-1')
+    expect(out.map((r) => [r.event.type, r.event.at, r.address])).toEqual([
+      ['identity.bound', 1_000, 'fake:n-1'],
+      ['state.changed', 1, 'fake:n-1'],
+      ['state.changed', 3, 'fake:n-1']
+    ])
+    expect(out[0].event).toMatchObject({ harnuSessionId: 'row-1', nativeId: 'n-1' })
+    expect(router.bindings()).toEqual([
+      { provider: 'fake', harnuSessionId: 'row-1', nativeId: 'n-1' }
+    ])
+    expect(router.bufferedEvents('fake')).toBe(1) // n-2 still waits
+    expect(seen.slice(1)).toEqual(out)
+  })
+
+  it('a later hook of a bound row binds nothing more', () => {
+    const { router } = world(false)
+    router.route('fake', startedRow('row-1'))
+    expect(router.bindFromHook('fake', 'row-1', 'n-1')).toHaveLength(1)
+    expect(router.bindFromHook('fake', 'row-1', 'n-1')).toEqual([])
+  })
+
+  it('a row Harnu is not awaiting (forged, unknown, or another provider) binds nothing', () => {
+    const { router } = world(false)
+    router.route('fake', startedRow('row-1'))
+    expect(router.bindFromHook('fake', 'row-forged', 'n-1')).toEqual([])
+    expect(router.bindFromHook('other', 'row-1', 'n-1')).toEqual([])
+    expect(router.bindings()).toEqual([])
+  })
+
+  it('a bound row is never rebound to another native id, nor a bound native id to another row', () => {
+    const { router } = world(false)
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', startedRow('row-2'))
+    router.bindFromHook('fake', 'row-1', 'n-1')
+    expect(router.bindFromHook('fake', 'row-1', 'n-9')).toEqual([])
+    expect(router.bindFromHook('fake', 'row-2', 'n-1')).toEqual([])
+    expect(router.bindings()).toEqual([
+      { provider: 'fake', harnuSessionId: 'row-1', nativeId: 'n-1' }
+    ])
+  })
+
+  it('two launches in flight: each hook binds only its own row', () => {
+    const { router } = world(false)
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', startedRow('row-2'))
+    router.route('fake', native('n-2', 1))
+    router.route('fake', native('n-1', 2))
+    const two = router.bindFromHook('fake', 'row-2', 'n-2')
+    const one = router.bindFromHook('fake', 'row-1', 'n-1')
+    expect(two.map((r) => [r.address, r.event.at])).toEqual([
+      ['fake:n-2', 1_000],
+      ['fake:n-2', 1]
+    ])
+    expect(one.map((r) => [r.address, r.event.at])).toEqual([
+      ['fake:n-1', 1_000],
+      ['fake:n-1', 2]
+    ])
+  })
+
+  it('a row that ended before binding stops awaiting: its provider buffers nothing more', () => {
+    const { router, seen } = world(false)
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', {
+      ref: { harnuSessionId: 'row-1' },
+      at: 1,
+      type: 'session.ended',
+      reason: 'natural'
+    })
+    expect(router.bindFromHook('fake', 'row-1', 'n-1')).toEqual([])
+    router.route('fake', native('n-1', 2))
+    expect(seen.at(-1)!.event.type).toBe('state.changed')
+    expect(router.bufferedEvents('fake')).toBe(0)
+  })
+
+  it('an overflow tells the drop sinks which rows of the provider still await their identity', () => {
+    const { router } = world(false)
+    const drops: Array<[string, string[]]> = []
+    router.addDropSink((provider, rows) => drops.push([provider, [...rows]]))
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', startedRow('row-2'))
+    router.bindFromHook('fake', 'row-2', 'n-2')
+    for (let i = 0; i <= EARLY_BUFFER_MAX_EVENTS; i++) router.route('fake', native('n-1', i))
+    expect(drops).toEqual([['fake', ['row-1']]])
+  })
+
+  it('an expiry tells the drop sinks too', () => {
+    const { router, tick } = world(false)
+    const drops: Array<[string, string[]]> = []
+    router.addDropSink((provider, rows) => drops.push([provider, [...rows]]))
+    router.route('fake', startedRow('row-1'))
+    router.route('fake', native('n-1', 1))
+    tick(EARLY_BUFFER_MAX_AGE_MS + 1)
+    router.route('fake', native('n-1', 2))
+    expect(drops).toEqual([['fake', ['row-1']]])
+  })
+})
+
 describe('the Claude hook fold', () => {
   it('maps the bridge failure reasons onto provider-neutral kinds', () => {
     expect(providerErrorKindOf('rate_limit')).toBe('rate_limit')

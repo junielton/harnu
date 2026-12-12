@@ -39,6 +39,11 @@ export interface NormalizedHook {
   event: string
   /** Set for an event Harnu may decide: the responder's name for that gate. */
   gate?: 'PreToolUse' | 'PermissionRequest'
+  /**
+   * T545 E1: Harnu's row id, when the hook carried it (a client that returns its own id reads it from
+   * the environment Harnu set at spawn). The router binds the row to `sessionId` with it, exactly.
+   */
+  harnuSessionId?: string
   body: Record<string, unknown>
   /**
    * A reply the adapter proposes without asking any resolver: no Inbox row, no shadow entry, reported

@@ -265,6 +265,26 @@ export function configDescriptorFor(provider: ProviderId): ConfigDescriptor | nu
   return listedFactory(provider)?.statics.settings?.config ?? null
 }
 
+/**
+ * Test-only (T545 E1): ship one more client, a fake, until the returned function removes it. It is not
+ * experimental unless a test says so, so no flag is needed to reach it.
+ */
+export function registerFactoryForTests(
+  provider: ProviderId,
+  f: Pick<Factory, 'make' | 'defaults'> & Partial<Factory>
+): () => void {
+  factories.set(provider, {
+    experimental: false,
+    statics: { displayName: provider, installCommand: null, resumeCommand: null, settings: null },
+    ...f
+  })
+  return () => {
+    factories.delete(provider)
+    adapters.delete(provider)
+    probed.delete(provider)
+  }
+}
+
 /** Test-only: forget every adapter and probe result, so the next `adapterFor` builds a fresh one. */
 export function resetAdaptersForTests(): void {
   adapters.clear()

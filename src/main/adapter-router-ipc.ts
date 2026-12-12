@@ -13,6 +13,7 @@
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import {
+  addDropSink,
   addReleaseSink,
   addRouterSink,
   adapterBindings,
@@ -79,6 +80,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   })
   installSignalMonitor(signals)
   addRouterSink((routed) => signals.observe(routed))
+  // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
+  addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
   addReleaseSink((harnuSessionId) => {
     const win = getWindow()

@@ -144,3 +144,44 @@ describe('the signal monitor', () => {
     expect(h.timers.size).toBe(0)
   })
 })
+
+describe('an early event dropped before the binding (T545 E1, ADR-0028 §2)', () => {
+  const rowOnly = {
+    ref: { harnuSessionId: 'synthetic-1' },
+    at: 0,
+    type: 'session.started',
+    provider: 'claude',
+    cwd: '/w'
+  } as AdapterEvent
+
+  it('shows "no signal" on the awaiting row at once, before M', () => {
+    const { m, changes, route } = harness()
+    route(rowOnly)
+    m.noteDropped(['synthetic-1'])
+    expect(changes).toEqual([{ harnuSessionId: 'synthetic-1', noSignal: true, unknown: false }])
+    expect(m.snapshot()).toHaveLength(1)
+  })
+
+  it('the next event for the row, once bound, clears it', () => {
+    const { m, changes, route } = harness()
+    route(rowOnly)
+    m.noteDropped(['synthetic-1'])
+    route(bound)
+    route(state('working'))
+    expect(changes.at(-1)).toEqual({
+      harnuSessionId: 'synthetic-1',
+      nativeId: 'n-1',
+      noSignal: false,
+      unknown: false
+    })
+  })
+
+  it('a row the monitor does not track, or one already showing it, changes nothing', () => {
+    const { m, changes, route } = harness()
+    m.noteDropped(['synthetic-unknown'])
+    route(rowOnly)
+    m.noteDropped(['synthetic-1'])
+    m.noteDropped(['synthetic-1'])
+    expect(changes).toHaveLength(1)
+  })
+})
