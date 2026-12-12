@@ -8,25 +8,25 @@
  *    whole store, keeps the newest 1,000 rows, and swaps them into a fleet state that already holds
  *    every Claude session.
  *  - `main/copilot-boot-watch`: one boot watch per live session. Each session is resumed, Copilot's
- *    lock appears, and the case waits until every watch has reported the session idle.
- *  - `main/copilot-hook-burst`: one hook event per live session through the real hook bridge on
- *    loopback, normalized and folded.
- *  - `main/copilot-headless-parse`: an automation run's output parsed once. Its size does not depend on
- *    the fleet; the case pins that the parse stays well under the stall threshold.
+ *    lock appears, and the run fails unless every watch reported its session idle.
+ *  - `main/copilot-hook-burst`: 100 hook bodies per live session through the real route
+ *    (`routeAgentHook`: parse, normalize) and the adapter's fold, the HTTP layer left out.
+ *  - `main/copilot-headless-parse`: a 5 MB automation run output parsed once. Its size does not depend
+ *    on the fleet; the case pins that one parse stays under the stall threshold.
+ *
+ * The first listing after start, which reads the whole store, is boot work and is measured on its own
+ * in `copilot-first-listing.perf.ts`.
  */
 import { writeFile } from 'node:fs/promises'
-import { request } from 'node:http'
 import { join } from 'node:path'
 import { refreshProviderSessions, MAX_SESSIONS } from '../../src/main/adapter-sessions'
 import { EMPTY_FLEET_STATE, replaceProviderSessions } from '../../src/main/fleet-model-core'
 import type { FleetState } from '../../src/main/fleet-model-core'
-import { startHookServer } from '../../src/main/hook-bridge'
+import { routeAgentHook } from '../../src/main/hook-bridge'
 import { createCopilotAdapter } from '../../src/main/providers/copilot/adapter'
 import { parseCopilotHeadlessOutput } from '../../src/main/providers/copilot/headless-output'
-import {
-  normalizeCopilotHook,
-  serializeCopilotDecision
-} from '../../src/main/providers/copilot/hook-events'
+import { normalizeCopilotHook } from '../../src/main/providers/copilot/hook-events'
+import { COPILOT_HOOK_EVENTS } from '../../src/main/providers/copilot/hook-plugin'
 import { listCopilotSessions } from '../../src/main/providers/copilot/session-store'
 import type { CapabilityManifest } from '../../src/shared/agent-adapter'
 import { ALL_OFF_MANIFEST } from '../../src/shared/capability-gates'
@@ -48,7 +48,7 @@ function claudeFleet(f: ScaleFixture): FleetState {
 /**
  * Store roots whose index was built: the first listing after start reads the whole store once (an
  * index has nothing to compare against), and the 30 s tick this case measures is every listing after
- * it. The first listing's cost is reported on its own (`docs/studies/T545-D8-reference-fleet.md`).
+ * it. The first listing is measured in `copilot-first-listing.perf.ts`.
  */
 const warmed = new Set<string>()
 
@@ -112,10 +112,10 @@ const bootWatchCase: PerfCase = {
       } as never)
       await Promise.all(
         ids.map((nativeId, n) =>
-          adapter.resume({
+          adapter.resume!({
             harnuSessionId: `perf-${n}` as never,
             nativeId,
-            cwd: ctx.fixture.root
+            cwd: ctx.fixture.repoRoot
           })
         )
       )
@@ -128,72 +128,77 @@ const bootWatchCase: PerfCase = {
       const timeout = new Promise<void>((r) => setTimeout(r, 10_000).unref())
       await Promise.race([all, timeout])
       await adapter.dispose()
+      // Waiting out the timeout is not a measurement of the watch: say so instead of passing.
+      if (idle.size !== ids.length) {
+        throw new Error(`only ${idle.size} of ${ids.length} boot watches reported idle`)
+      }
     }
   }
 }
 
-function post(port: number, path: string, body: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        host: '127.0.0.1',
-        port,
-        path,
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }
-      },
-      (res) => {
-        res.resume()
-        res.on('end', () => resolve())
-      }
-    )
-    req.on('error', reject)
-    req.end(body)
-  })
-}
+/** Hook bodies per live session in one burst (plan Task 3). */
+const HOOKS_PER_SESSION = 100
+/** The observation events Copilot posts in a turn; the gates' async half is the resolvers', not this. */
+const BURST_EVENTS = COPILOT_HOOK_EVENTS.filter(
+  (e) => e !== 'preToolUse' && e !== 'permissionRequest'
+)
 
 const hookBurstCase: PerfCase = {
   id: 'main/copilot-hook-burst',
   thread: 'main',
   fixture: { copilot: true },
-  describes: 'Copilot hook burst: one event per live session through the hook bridge, normalized',
-  async prepare(ctx) {
-    const token = 'perf-hook-token'
-    const server = await startHookServer(() => {}, token, {
-      agentHooks: (p) =>
-        p === 'copilot'
-          ? { normalizeHook: normalizeCopilotHook, serializeDecision: serializeCopilotDecision }
-          : null
+  describes: `Copilot hook burst: ${HOOKS_PER_SESSION} hook bodies per live session through the route and the fold`,
+  prepare(ctx) {
+    const adapter = createCopilotAdapter({
+      resolveCommand: async () => null,
+      resolveVersion: async () => null
     })
-    const bodies = ctx.fixture.copilotLiveIds.map((sessionId) =>
-      JSON.stringify({ sessionId, cwd: ctx.fixture.root, timestamp: 1_760_000_000_000 })
-    )
-    return async () => {
-      try {
-        await Promise.all(
-          bodies.map((b) => post(server.port, `/agent/copilot/${token}/userPromptSubmitted`, b))
-        )
-      } finally {
-        await server.close()
+    const bodies: Array<[string, string]> = []
+    for (const sessionId of ctx.fixture.copilotLiveIds) {
+      for (let n = 0; n < HOOKS_PER_SESSION; n++) {
+        const event = BURST_EVENTS[n % BURST_EVENTS.length]
+        const body = JSON.stringify({
+          sessionId,
+          cwd: ctx.fixture.repoRoot,
+          timestamp: 1_760_000_000_000 + n,
+          toolName: 'bash',
+          toolArgs: { command: `echo ${n}` }
+        })
+        bodies.push([event, body])
       }
+    }
+    let routed = 0
+    return () => {
+      for (const [event, body] of bodies) {
+        routeAgentHook('copilot', event, body, { normalizeHook: normalizeCopilotHook }, (ev) => {
+          adapter.foldHook({ sessionId: ev.nativeId ?? ev.sessionId, event: ev.event, ts: ev.ts })
+          routed++
+        })
+      }
+      if (routed === 0) throw new Error('no hook body reached the fold')
     }
   }
 }
 
-/** A Copilot automation's stdout: a reply of 200 messages, as a long run prints. */
-const HEADLESS_OUT = [
-  '{"type":"session.start","data":{}}',
-  ...Array.from({ length: 200 }, (_, n) =>
+/** A Copilot automation's stdout of about 5 MB: a long run's messages, then its result (plan Task 3). */
+const HEADLESS_OUT = (() => {
+  const message = (n: number): string =>
     JSON.stringify({ type: 'assistant.message', data: { content: `line ${n} `.repeat(40) } })
-  ),
-  '{"type":"result","exitCode":0}',
-  ''
-].join('\n')
+  const lines = ['{"type":"session.start","data":{}}']
+  let bytes = 0
+  for (let n = 0; bytes < 5 * 1024 * 1024; n++) {
+    const line = message(n)
+    lines.push(line)
+    bytes += line.length + 1
+  }
+  lines.push('{"type":"result","exitCode":0}', '')
+  return lines.join('\n')
+})()
 
 const headlessParseCase: PerfCase = {
   id: 'main/copilot-headless-parse',
   thread: 'main',
-  describes: 'Copilot automation run: its output parsed once (size independent of the fleet)',
+  describes: 'Copilot automation run: 5 MB of output parsed once (size independent of the fleet)',
   prepare() {
     return () => {
       parseCopilotHeadlessOutput(HEADLESS_OUT)

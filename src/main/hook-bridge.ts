@@ -97,6 +97,45 @@ const RESPONDER_DEADLINE_MS = 3500
  */
 export type BridgeEvent = Omit<HubBridgeEvent, 'source'> & { source?: HubBridgeEvent['source'] }
 
+/**
+ * The synchronous half of one `/agent/<provider>/<token>/<event>` request: parse the body, let the
+ * provider normalize it, and hand the bridge event on. Null when the body is not a hook this provider
+ * reads. Exported so the perf suite drives the real route without a socket (T545 D8). Parsing the
+ * hook and folding it is the adapter's work, so it runs under the adapter's owner (P9).
+ */
+export function routeAgentHook(
+  provider: string,
+  event: string,
+  raw: string,
+  hooks: Required<Pick<HookSource, 'normalizeHook'>>,
+  onEvent: (ev: BridgeEvent) => void,
+  /** T545 D7: whether the adapter's own proposed answer may be used for this hook's session. */
+  ownAllowed: (n: NormalizedHook) => boolean = () => false
+): { normalized: NormalizedHook; own: NormalizedHook['answer'] } | null {
+  return withOwner(adapterOwner(provider, `hook:${event}`), 'job', () => {
+    let n: NormalizedHook | null = null
+    try {
+      const parsed = JSON.parse(raw || '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        n = hooks.normalizeHook(event, parsed as Record<string, unknown>)
+    } catch {
+      n = null
+    }
+    if (!n) return null
+    const cwd = n.body.cwd
+    const own = n.answer !== undefined && ownAllowed(n) ? n.answer : undefined
+    onEvent({
+      sessionId: String(n.body.session_id),
+      provider,
+      nativeId: n.sessionId,
+      event: own ? own.event : n.event,
+      ts: Date.now(),
+      ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
+    })
+    return { normalized: n, own }
+  })
+}
+
 interface StartedServer {
   port: number
   close: () => Promise<void>
@@ -168,36 +207,16 @@ export function startHookServer(
     })
     req.on('error', () => respond(400))
     req.on('end', async () => {
-      // T545 D8: parsing the hook and folding it is the adapter's work, named as such (P9).
-      const handled = withOwner(adapterOwner(provider, `hook:${event}`), 'job', () => {
-        let n: NormalizedHook | null = null
-        try {
-          const parsed = JSON.parse(raw || '{}')
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-            n = hooks.normalizeHook(event, parsed as Record<string, unknown>)
-        } catch {
-          n = null
-        }
-        if (!n) return null
-        const cwd = n.body.cwd
-        // T545 D7: the adapter's own answer, only in active mode and for a session launched with the
-        // recipient credential (review of #563). Otherwise the hook is the ordinary event it reports.
-        const own =
-          n.answer !== undefined &&
-          getMode() === 'active' &&
-          opts.ownAnswerAllowed?.(provider, n.sessionId) === true
-            ? n.answer
-            : undefined
-        onEvent({
-          sessionId: String(n.body.session_id),
-          provider,
-          nativeId: n.sessionId,
-          event: own ? own.event : n.event,
-          ts: Date.now(),
-          ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
-        })
-        return { normalized: n, own }
-      })
+      // T545 D7: the adapter's own answer, only in active mode and for a session launched with the
+      // recipient credential (review of #563). Otherwise the hook is the ordinary event it reports.
+      const handled = routeAgentHook(
+        provider,
+        event,
+        raw,
+        hooks,
+        onEvent,
+        (n) => getMode() === 'active' && opts.ownAnswerAllowed?.(provider, n.sessionId) === true
+      )
       if (!handled) return respond(200, '{}')
       const { normalized, own } = handled
       const address = String(normalized.body.session_id)
