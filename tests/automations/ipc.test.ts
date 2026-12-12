@@ -201,6 +201,21 @@ describe('automations channels', () => {
     })
   })
 
+  it('refuses a file trigger whose path is not a relative path inside the project', async () => {
+    const file = (p: unknown): Record<string, unknown> =>
+      draft('file', { triggers: [{ kind: 'file', path: p }] })
+    for (const p of [undefined, 42, '/abs/docs', 'C:\\repo', '../x', 'a/../../x']) {
+      await expect(call('automations:save', file(p)), JSON.stringify(p)).rejects.toMatchObject({
+        code: 'AUTOMATION_INVALID'
+      })
+    }
+    await expect(onDisk()).rejects.toThrow()
+
+    await expect(call('automations:save', file('docs'))).resolves.toMatchObject({
+      triggers: [{ kind: 'file', path: 'docs' }]
+    })
+  })
+
   it('refuses days a times trigger cannot hold: none, out of 0 to 6, or repeated', async () => {
     const days = (d: unknown): Record<string, unknown> =>
       draft('days', { triggers: [{ kind: 'times', days: d, at: ['09:00'] }] })
