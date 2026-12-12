@@ -347,7 +347,11 @@ export interface ThrownError {
 
 /** Success of `session.userTurn` (T569 U2): delivered, parked (main wakes it and asks again) or held. */
 export type UserTurnResult =
-  { delivered: true; sessionId: string } | { parked: true; sessionId: string } | { held: true }
+  | { delivered: true; sessionId: string }
+  | { parked: true; sessionId: string }
+  | { held: true }
+  /** T545 D7: a message notice was not written (a draft, typing past the cap, or not idle any more). */
+  | { busy: true; sessionId: string }
 
 /** Every shape `dispatch` can return; discriminated by key presence. */
 export type DispatchResult =

@@ -48,6 +48,14 @@ export function validateTitle(raw: string | undefined): TitleCheck {
       reason: 'a title is one line of plain text: no line breaks, tabs or control characters'
     }
   }
+  // The notice line wraps the title in straight quotes and separates fields with `·`: a title that
+  // held either could close its own quotes and forge a field (review of #563).
+  if (/["·]/.test(raw)) {
+    return {
+      ok: false,
+      reason: 'a title cannot hold a straight double quote (") or a middle dot (·)'
+    }
+  }
   const title = raw.trim()
   if (title === '') return { ok: false, reason: 'a title cannot be empty' }
   if (title.length > MESSAGE_TITLE_MAX) {
