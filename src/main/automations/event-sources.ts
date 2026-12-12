@@ -1,0 +1,260 @@
+/**
+ * Automations P5 S-2: the local event sources (spec § Sources). Sessions, mission steps, board cards
+ * and files become {@link AutomationEvent}s, published on {@link onAutomationEvent}. Each source runs
+ * only while an enabled automation in an unpaused project needs it, and {@link EventSources.reconcile}
+ * starts and stops them on every change of the automations (AC-11).
+ *
+ * Events are only emitted here: matching them to automations, joining, dedupe and runs are S-4.
+ * Every effect is injected, so the rules are tested with fakes; the real watchers are in
+ * `event-sources-wiring.ts`.
+ */
+
+import type { HookTaskEvent } from '../detect/task-state-hub'
+import type { TaskState } from '../hook-state'
+import {
+  cardMovedEvent,
+  fileChangedEvent,
+  sessionEvent,
+  stepDoneEvents,
+  wantedSources,
+  type AutomationEvent
+} from './events-core'
+import type { Automation } from './types'
+
+/** What the card source needs of a board card. */
+export interface CardLite {
+  id: string
+  slug: string
+  status: string
+}
+
+export interface EventSourceDeps {
+  emit(ev: AutomationEvent): void
+  now(): number
+  /** R-7: the session ids automation runs started. */
+  tickSessions(): ReadonlySet<string>
+  /** The main checkout a project folder's missions live in. */
+  missionRoot(folder: string): string
+  observeTasks(fn: (ev: HookTaskEvent) => void): () => void
+  observeSteps(
+    fn: (
+      root: string,
+      missionId: string,
+      states: Readonly<Record<string, string>>,
+      now: number
+    ) => void
+  ): () => void
+  /** `seed` gets the board as first read (the baseline), `card` every card read after a change. */
+  watchCards(
+    folder: string,
+    handlers: { seed(cards: CardLite[]): void; card(card: CardLite): void }
+  ): () => void
+  /** Calls `onChange` with the changed path relative to `folder` and its mtime (epoch-ms). */
+  watchPath(
+    folder: string,
+    path: string,
+    onChange: (rel: string, mtimeMs: number) => void
+  ): () => void
+}
+
+export interface EventSources {
+  reconcile(automations: readonly Automation[]): void
+  dispose(): void
+}
+
+/** The file source waits for this much quiet after the last change (PRD §10). */
+export const FILE_DEBOUNCE_MS = 2_000
+
+/** Sessions remembered for their last state and folder; the oldest leaves first. */
+const SESSION_MEMORY = 2_000
+
+function remember<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > SESSION_MEMORY) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
+const sep = '\u0000'
+
+export function createEventSources(deps: EventSourceDeps): EventSources {
+  // ---- sessions ---------------------------------------------------------------------------
+  let stopTasks: (() => void) | null = null
+  const lastState = new Map<string, TaskState>()
+  const lastCwd = new Map<string, string>()
+
+  function onTask(ev: HookTaskEvent): void {
+    if (ev.agentId !== undefined) return
+    const cwd = ev.payload?.cwd ?? lastCwd.get(ev.sessionId)
+    if (ev.payload?.cwd) remember(lastCwd, ev.sessionId, ev.payload.cwd)
+    const prev = lastState.get(ev.sessionId)
+    remember(lastState, ev.sessionId, ev.taskState)
+    const out = sessionEvent(
+      {
+        sessionId: ev.sessionId,
+        ...(cwd !== undefined ? { folder: cwd } : {}),
+        ...(prev !== undefined ? { prev } : {}),
+        next: ev.taskState,
+        event: ev.event,
+        ts: ev.ts,
+        ...(ev.failureReason !== undefined ? { failureReason: ev.failureReason } : {})
+      },
+      deps.tickSessions()
+    )
+    if (out) deps.emit(out)
+  }
+
+  // ---- missions ---------------------------------------------------------------------------
+  let stopSteps: (() => void) | null = null
+  let missionFolders = new Set<string>()
+  /** `<folder>\0<missionId>` to the step states of the last pass. */
+  const baselines = new Map<string, Readonly<Record<string, string>>>()
+
+  function onSteps(
+    root: string,
+    missionId: string,
+    states: Readonly<Record<string, string>>,
+    now: number
+  ): void {
+    for (const folder of missionFolders) {
+      if (deps.missionRoot(folder) !== root) continue
+      const key = folder + sep + missionId
+      const prev = baselines.get(key)
+      baselines.set(key, { ...states })
+      for (const ev of stepDoneEvents(prev, states, { folder, missionId, at: now })) deps.emit(ev)
+    }
+  }
+
+  // ---- cards ------------------------------------------------------------------------------
+  const boards = new Map<string, () => void>()
+
+  function watchBoard(folder: string): () => void {
+    let statuses: Map<string, string> | null = null
+    return deps.watchCards(folder, {
+      seed(cards) {
+        statuses = new Map(cards.map((c) => [c.slug, c.status]))
+      },
+      card(card) {
+        if (!statuses) return // a change before the baseline is part of it
+        const before = statuses.get(card.slug)
+        statuses.set(card.slug, card.status)
+        const ev = cardMovedEvent(
+          before !== undefined ? { status: before } : undefined,
+          card,
+          folder,
+          deps.now()
+        )
+        if (ev) deps.emit(ev)
+      }
+    })
+  }
+
+  // ---- files ------------------------------------------------------------------------------
+  interface FileWatch {
+    stop: () => void
+    timer: ReturnType<typeof setTimeout> | null
+  }
+  /** `<folder>\0<path>` to its watch. */
+  const watches = new Map<string, FileWatch>()
+
+  function startFile(folder: string, path: string): void {
+    const key = folder + sep + path
+    const w: FileWatch = { stop: () => undefined, timer: null }
+    let changed: string[] = []
+    let mtimeMs = 0
+    // Registered before the watch starts, so a change it reports at once finds its entry.
+    watches.set(key, w)
+    w.stop = deps.watchPath(folder, path, (rel, mtime) => {
+      if (watches.get(key) !== w) return
+      changed.push(rel)
+      mtimeMs = Math.max(mtimeMs, mtime)
+      if (w.timer) clearTimeout(w.timer)
+      w.timer = setTimeout(() => {
+        w.timer = null
+        const ev = fileChangedEvent({ folder, triggerPath: path, changed, mtimeMs, at: deps.now() })
+        changed = []
+        mtimeMs = 0
+        deps.emit(ev)
+      }, FILE_DEBOUNCE_MS)
+    })
+  }
+
+  function stopFile(key: string): void {
+    const w = watches.get(key)
+    if (!w) return
+    if (w.timer) clearTimeout(w.timer)
+    watches.delete(key)
+    w.stop()
+  }
+
+  // ---- reconcile --------------------------------------------------------------------------
+  function reconcile(automations: readonly Automation[]): void {
+    const wanted = wantedSources(automations)
+
+    if (wanted.session && !stopTasks) stopTasks = deps.observeTasks(onTask)
+    else if (!wanted.session && stopTasks) {
+      stopTasks()
+      stopTasks = null
+      lastState.clear()
+      lastCwd.clear()
+    }
+
+    missionFolders = wanted.missionFolders
+    for (const key of [...baselines.keys()]) {
+      if (!missionFolders.has(key.slice(0, key.indexOf(sep)))) baselines.delete(key)
+    }
+    if (missionFolders.size > 0 && !stopSteps) stopSteps = deps.observeSteps(onSteps)
+    else if (missionFolders.size === 0 && stopSteps) {
+      stopSteps()
+      stopSteps = null
+    }
+
+    for (const [folder, stop] of [...boards]) {
+      if (wanted.cardFolders.has(folder)) continue
+      boards.delete(folder)
+      stop()
+    }
+    for (const folder of wanted.cardFolders) {
+      if (!boards.has(folder)) boards.set(folder, watchBoard(folder))
+    }
+
+    const fileKeys = new Set<string>()
+    for (const [folder, paths] of wanted.files)
+      for (const p of paths) fileKeys.add(folder + sep + p)
+    for (const key of [...watches.keys()]) if (!fileKeys.has(key)) stopFile(key)
+    for (const key of fileKeys) {
+      const at = key.indexOf(sep)
+      if (!watches.has(key)) startFile(key.slice(0, at), key.slice(at + 1))
+    }
+  }
+
+  return {
+    reconcile,
+    dispose() {
+      reconcile([])
+    }
+  }
+}
+
+// ---- the in-process bus S-4 reads -------------------------------------------------------------
+
+const listeners = new Set<(ev: AutomationEvent) => void>()
+
+/** Told of every event a local source emits. Returns the unsubscribe. */
+export function onAutomationEvent(fn: (ev: AutomationEvent) => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+/** Hands `ev` to every listener; a listener that throws never stops the others. */
+export function publishAutomationEvent(ev: AutomationEvent): void {
+  for (const fn of listeners) {
+    try {
+      fn(ev)
+    } catch (err) {
+      console.warn('[automations] an event listener threw', err)
+    }
+  }
+}

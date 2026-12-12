@@ -79,6 +79,7 @@ import type { SpawnOwner } from './session-table'
 import surface from '../../../resources/companion/api-surface.json'
 import { runFile } from '../spawn-runner'
 import { claudeProjectsRoot } from '../providers/claude/paths'
+import { watchTickSessions } from '../automations/tick-sessions'
 
 export type { CompanionBus, CompanionDiagnostics, CompanionHostFacade } from './host-core'
 
@@ -119,6 +120,8 @@ let turnLedger: TurnLedger | null = null
 let ledgerTimer: ReturnType<typeof setInterval> | null = null
 let modsObserved: ModsObserved | null = null
 let missionState: MissionStateFeed | null = null
+/** Automations P5 R-7: unsubscribes the tick session feed. */
+let stopTickSessions: (() => void) | null = null
 
 /**
  * P4W1 part B: the mods the companion saw admitted in sessions with a live lease, for the Mods
@@ -358,6 +361,9 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
   // T589: the missions a session owns or is linked to, pushed to its mod for the quiet rows.
   missionState?.dispose()
   missionState = createMissionStateFeed({ host: core.facade })
+  // Automations P5 R-7: the session ids automation runs start, so their stops trigger nothing.
+  stopTickSessions?.()
+  stopTickSessions = watchTickSessions(core.facade)
   // The shared policy probe: one run per boot and CLI binary, lazily, off the spawn path.
   const probe = createAppPolicyProbe(companionStagedDir)
   // The Mods pane (P4W1) reads the same staged directory and the same probe: row 1 is the staged
@@ -500,6 +506,8 @@ export function closeCompanionHost(): Promise<void> {
   telemetry = null
   missionState?.dispose()
   missionState = null
+  stopTickSessions?.()
+  stopTickSessions = null
   flushParityLedger()
   external?.stop()
   return core.close()
