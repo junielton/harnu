@@ -1,0 +1,26 @@
+# T545 F1: Codex app-server spike (harness)
+
+A standalone harness, not app code. It runs the ten checks of unit F1 of the Codex plan
+(`docs/plans/2026-12-12-T545-F-codex-adapter.md`, §7) against Codex CLI's `app-server`, with Harnu played by
+the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` PTY. The write-up is
+`docs/studies/T545-F1-codex-app-server-spike.md`.
+
+| File                  | What it is                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scenarios.mjs`       | The checks S1 to S10. Writes `results/<date>-run.json` and the JSON-RPC transcripts of Harnu's connection under `results/transcripts/`, scrubbed of paths.           |
+| `lib.mjs`             | An isolated Codex home per check, the app-server Harnu starts, the TUI in `tmux`, process bookkeeping.                                                               |
+| `rpc.mjs`             | The JSON-RPC client: request ids, server requests answered later, notifications, a delta counter and the optional delta filter.                                      |
+| `ws-unix.mjs`         | A dependency-free WebSocket client over a Unix socket. `app-server --listen unix://PATH` speaks WebSocket on the socket, not newline-delimited JSON.                 |
+| `mock-llm.mjs`        | A scripted Responses-API model (`POST /v1/responses`, SSE). Codex runs its real tools, approvals, hooks, app-server and TUI; only the model is fake.                 |
+| `model-catalog.json`  | A one-entry model catalog (`model_catalog_json`): gpt-5.5's 0.174.0 metadata as `spike-mock`, with `supports_search_tool = false` so MCP tools are offered directly. |
+| `mcp-echo.mjs`        | A stdio MCP server whose one tool answers with the token its process was started with (S5, S6).                                                                      |
+| `harnu-hook.sh`       | The constant `PreToolUse` hook (plan §5.2), plus spike-only modes that make it fail on purpose.                                                                      |
+| `hook-listener.mjs`   | Plays Harnu's hook bridge: the endpoint file, the `/agent/codex/<token>/<event>` route, a log of calls.                                                              |
+| `signed-in-usage.mjs` | S7's signed-in part, for the operator to run after signing a scratch home in (see the study).                                                                        |
+| `run.sh`              | Starts the mock, runs the checks, stops what it started.                                                                                                             |
+
+Run it with `SPIKE_DIR=<scratch folder> ./run.sh` (Codex CLI 0.174.0 on `PATH`, `tmux`, Node 22+). Every Codex
+process, `codex --version` included, runs with `HOME` and `CODEX_HOME` under `$SPIKE_DIR`; nothing reads or writes
+the user's `~/.codex`. A hook is trusted only through the TUI's `/hooks` screen inside that scratch home, never by
+writing the trust record or by a bypass flag. The harness stops only the processes and the `tmux -L t545f1` server
+it started. A full run takes about a minute.
