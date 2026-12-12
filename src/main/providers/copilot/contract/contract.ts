@@ -35,6 +35,7 @@ export type CopilotGate =
   | 'launch.effort'
   | 'launch.postures'
   | 'headless'
+  | 'receivesMessages'
 
 /** The version `surface.json` and the A4 and D1 probes were captured from. */
 export const COPILOT_TESTED_VERSION = '1.0.124'
@@ -59,8 +60,8 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--resume', usedBy: `${LAUNCH}: resume`, gates: ['resume'] },
   {
     flag: '--plugin-dir',
-    usedBy: `${LAUNCH}: Harnu's hook plugin (approvals and task state)`,
-    gates: ['answersApprovals', 'toolCallGate']
+    usedBy: `${LAUNCH}: Harnu's hook plugin (approvals and task state; a message waits for its idle)`,
+    gates: ['answersApprovals', 'toolCallGate', 'receivesMessages']
   },
   {
     flag: '--available-tools',
@@ -88,8 +89,8 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   },
   {
     flag: '--additional-mcp-config',
-    usedBy: `${TICK}: Harnu's observer-scoped verbs, from a file`,
-    gates: ['headless']
+    usedBy: `${TICK}: Harnu's observer-scoped verbs, from a file; ${LAUNCH}: an agent's session reads its messages (T545 D7)`,
+    gates: ['headless', 'receivesMessages']
   },
   {
     flag: '--yolo',

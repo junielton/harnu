@@ -251,7 +251,7 @@ export interface AgentAdapter {
     cursor?: string
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
-  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
+  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
 }
 ```
 
@@ -259,6 +259,13 @@ export interface AgentAdapter {
 spawn runner's `runFile`/`spawnChild` for probes. `HeadlessRequest` is `HeadlessSpec` from `claude-headless.ts`
 made provider-neutral; `SessionSummary` is the subset of `SessionEntry` that `listSessions` can fill.
 `MessageEnvelope` and `DeliveryResult` are the RFC §5.15 envelope and its `delivered | queued | refused` answer.
+D7 settled three details. `deliverMessage` takes the body as a third argument, for a structured inbox only:
+Claude frames it into its cross-session socket exactly as before, and an adapter that writes to a terminal
+builds its own one-line notice from the envelope and never writes the body anywhere (the recipient reads it
+with `message_read`). `AdapterContext` gains `prompt` (`stateOf(ref)`, the hub's hook-set state, and
+`paste(ref, line)`), so a terminal adapter decides and Harnu acts, with only a string crossing the line.
+`delivered` may carry a `receipt` (`pid`, `socket`, `bytes`), which keeps Claude's `message_session` ACK
+unchanged.
 
 How this departs from the RFC's command list, and why:
 
@@ -483,20 +490,20 @@ export interface CapabilityManifest {
 
 The manifest each planned adapter is expected to declare, with its basis:
 
-| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                                  | Antigravity CLI 1.5.25 (A6)                                                           |
-| ----------------------- | ------------------ | ----------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`, probed in A4)          | false (returned `conversationId`, bound through an env var on the first prompt)       |
-| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)                      | true / false (`--conversation`; fork only in the TUI or ACP)                          |
-| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)                | false until checked (`transcript.jsonl` has per-step status)                          |
-| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check                     | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
-| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` (`preToolUse` deny, A4)           | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
-| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exact (A4, MCP incl.)           | `none` (permission rules and modes only; no exact allowlist)                          |
-| `answersApprovals`      | true               | true (any client)                               | true (`preToolUse`, `permissionRequest`; A4) | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
-| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)           | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
-| `receivesMessages`      | true               | false (not examined)                            | false                                        | false                                                                                 |
-| `subagents`             | `children`         | `none` until checked                            | `none` until checked                         | `none` until checked                                                                  |
-| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)            | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
-| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                         | 30 000 (provisional), counted from the first prompt                                   |
+| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                                                                                                 | Antigravity CLI 1.5.25 (A6)                                                           |
+| ----------------------- | ------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`, probed in A4)                                                                         | false (returned `conversationId`, bound through an env var on the first prompt)       |
+| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)                                                                                     | true / false (`--conversation`; fork only in the TUI or ACP)                          |
+| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)                                                                               | false until checked (`transcript.jsonl` has per-step status)                          |
+| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check                                                                                    | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
+| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` (`preToolUse` deny, A4)                                                                          | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
+| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exact (A4, MCP incl.)                                                                          | `none` (permission rules and modes only; no exact allowlist)                          |
+| `answersApprovals`      | true               | true (any client)                               | true (`preToolUse`, `permissionRequest`; A4)                                                                | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
+| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)                                                                          | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
+| `receivesMessages`      | true               | false (not examined)                            | true (D7: notice at an idle prompt; body via `message_read`, needs `--additional-mcp-config` and the hooks) | false                                                                                 |
+| `subagents`             | `children`         | `none` until checked                            | `none` until checked                                                                                        | `none` until checked                                                                  |
+| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)                                                                           | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
+| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                                                                                        | 30 000 (provisional), counted from the first prompt                                   |
 
 ### 10. Runtime cost
 
