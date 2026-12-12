@@ -1,0 +1,15 @@
+HTTP/2.0 304 Not Modified
+Cache-Control: private, max-age=60, s-maxage=60
+Date: Sat, 12 Dec 2026 10:20:01 GMT
+Etag: "c582b6f41debedcd1cc0289c7fd4f203e3543fe86ad24592fc07654340d467e7"
+Last-Modified: Sat, 12 Dec 2026 03:03:17 GMT
+Server: github.com
+X-Github-Api-Version-Selected: 2022-11-28
+X-Github-Edge-Region: brazilsouth
+X-Poll-Interval: 60
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4804
+X-Ratelimit-Reset: 1797072196
+X-Ratelimit-Resource: core
+X-Ratelimit-Used: 196
+
