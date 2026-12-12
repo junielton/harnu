@@ -63,7 +63,8 @@ Run workflow). It is not a required check and never runs on a pull request.
    compares the result with `surface.json`.
 2. The run page shows `summary.md`; the full report (`surface.json`, `diff.json`, `summary.md`,
    `issues.json`) is kept as the `claude-drift` artifact for 30 days.
-3. The `report` job files the issues:
+3. The `report` job files the issues. It runs on the daily schedule, and on a hand run (Actions →
+   Run workflow) only when its `file-issues` input is turned on, so a test run files nothing:
 
 | What changed                                 | Result                                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------------------ |

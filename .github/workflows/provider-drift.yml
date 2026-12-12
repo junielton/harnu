@@ -15,6 +15,8 @@ name: Provider drift
 # and a release upstream must not turn main red. A job fails only when the watcher itself cannot
 # run (the CLI did not install, or printed no help).
 #
+# A hand run (workflow_dispatch) files no issues unless its `file-issues` input is turned on.
+#
 # No secret is used. The `probe`, `probe-copilot` and `probe-antigravity` jobs run downloaded code
 # (from npm, or the vendor's installer script) with a read-only token and no persisted git
 # credentials; only the `report` job, which runs no downloaded code, may write issues.
@@ -22,6 +24,11 @@ on:
   schedule:
     - cron: '23 6 * * *'
   workflow_dispatch:
+    inputs:
+      file-issues:
+        description: File drift issues from this run
+        type: boolean
+        default: false
 
 concurrency:
   group: provider-drift
@@ -197,8 +204,9 @@ jobs:
 
   report:
     needs: [probe, probe-copilot, probe-antigravity]
-    # One provider's failed probe must not stop the others' issues from being filed.
-    if: ${{ !cancelled() }}
+    # One provider's failed probe must not stop the others' issues from being filed. A hand run
+    # files issues only when asked to (`file-issues`).
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.file-issues) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
