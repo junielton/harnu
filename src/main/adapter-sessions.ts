@@ -15,6 +15,7 @@ import type { CapabilityManifest, ProviderId, SessionSummary } from '../shared/a
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { capabilityGates } from '../shared/capability-gates'
 import type { FleetSessionEntry } from './fleet-model-core'
+import { adapterOwner, withOwner } from './monitor/stall-owner'
 
 /** How often the listing is refreshed with nothing else asking. */
 export const ADAPTER_SESSIONS_INTERVAL_MS = 30_000
@@ -93,19 +94,22 @@ export async function refreshProviderSessions(
   } catch {
     return
   }
-  const live = deps.liveNativeIds(provider)
-  // ADR-0028 §8 "Active elsewhere": a client that reports no outside sessions lists only Harnu's own.
-  const shown = capabilityGates(manifest).activeElsewhere.on
-    ? summaries
-    : summaries.filter((s) => live.has(s.nativeId))
-  const seen = new Set<string>()
-  const rows: FleetSessionEntry[] = []
-  for (const s of shown) {
-    if (seen.has(s.nativeId)) continue
-    seen.add(s.nativeId)
-    rows.push(summaryToEntry(provider, s))
-  }
-  deps.apply(provider, rows)
+  // T545 D8: the synchronous part of a refresh is the adapter's work, named as such (P9).
+  withOwner(adapterOwner(provider, 'list'), 'job', () => {
+    const live = deps.liveNativeIds(provider)
+    // ADR-0028 §8 "Active elsewhere": a client that reports no outside sessions lists only Harnu's own.
+    const shown = capabilityGates(manifest).activeElsewhere.on
+      ? summaries
+      : summaries.filter((s) => live.has(s.nativeId))
+    const seen = new Set<string>()
+    const rows: FleetSessionEntry[] = []
+    for (const s of shown) {
+      if (seen.has(s.nativeId)) continue
+      seen.add(s.nativeId)
+      rows.push(summaryToEntry(provider, s))
+    }
+    deps.apply(provider, rows)
+  })
 }
 
 let installed: AdapterSourceDeps | null = null
