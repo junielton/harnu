@@ -14,8 +14,6 @@ import {
 import { createSessionScreens, type ScreenWorker } from '../src/main/session-screens'
 import { BACKLOG_HIGH_BYTES } from '../src/main/terminal-screen'
 
-const tick = (): Promise<void> => new Promise((r) => setImmediate(r))
-
 /** A worker whose messages cross on later turns of the loop, both ways, in order. */
 function fakeWorker() {
   const handlers: Record<string, ((arg: never) => void)[]> = { message: [], error: [], exit: [] }
@@ -97,7 +95,10 @@ describe('session screens in a worker', () => {
     expect(events).toEqual([true])
     expect(s.backlogBytes).toBeGreaterThan(BACKLOG_HIGH_BYTES)
     f.release()
-    for (let i = 0; i < 200 && events.length < 2; i++) await tick()
+    // The worker parses the 4 MB first: wait on time, not on a count of loop turns (a slow runner
+    // needs many more of them).
+    const end = Date.now() + 20_000
+    while (events.length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
     expect(events).toEqual([true, false])
   })
 
