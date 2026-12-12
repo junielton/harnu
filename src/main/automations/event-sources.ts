@@ -33,6 +33,11 @@ export interface EventSourceDeps {
   now(): number
   /** R-7: the session ids automation runs started. */
   tickSessions(): ReadonlySet<string>
+  /**
+   * The folder a session runs in, for an event that carries no cwd: the companion's task-state events
+   * have no payload, so its binding (or the session table) says where the session is.
+   */
+  sessionFolder(sid: string): string | undefined
   /** The main checkout a project folder's missions live in. */
   missionRoot(folder: string): string
   observeTasks(fn: (ev: HookTaskEvent) => void): () => void
@@ -87,8 +92,8 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
 
   function onTask(ev: HookTaskEvent): void {
     if (ev.agentId !== undefined) return
-    const cwd = ev.payload?.cwd ?? lastCwd.get(ev.sessionId)
-    if (ev.payload?.cwd) remember(lastCwd, ev.sessionId, ev.payload.cwd)
+    const cwd = ev.payload?.cwd || lastCwd.get(ev.sessionId) || deps.sessionFolder(ev.sessionId)
+    if (cwd) remember(lastCwd, ev.sessionId, cwd)
     const prev = lastState.get(ev.sessionId)
     remember(lastState, ev.sessionId, ev.taskState)
     const out = sessionEvent(
@@ -166,19 +171,36 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
     let mtimeMs = 0
     // Registered before the watch starts, so a change it reports at once finds its entry.
     watches.set(key, w)
-    w.stop = deps.watchPath(folder, path, (rel, mtime) => {
-      if (watches.get(key) !== w) return
-      changed.push(rel)
-      mtimeMs = Math.max(mtimeMs, mtime)
-      if (w.timer) clearTimeout(w.timer)
-      w.timer = setTimeout(() => {
-        w.timer = null
-        const ev = fileChangedEvent({ folder, triggerPath: path, changed, mtimeMs, at: deps.now() })
-        changed = []
-        mtimeMs = 0
-        deps.emit(ev)
-      }, FILE_DEBOUNCE_MS)
-    })
+    try {
+      w.stop = startWatch()
+    } catch (err) {
+      // One watch that cannot start never stops the rest of the reconcile; it is retried on the
+      // next change of the automations.
+      watches.delete(key)
+      console.warn('[automations] a file watch could not start', err)
+    }
+
+    function startWatch(): () => void {
+      return deps.watchPath(folder, path, (rel, mtime) => {
+        if (watches.get(key) !== w) return
+        changed.push(rel)
+        mtimeMs = Math.max(mtimeMs, mtime)
+        if (w.timer) clearTimeout(w.timer)
+        w.timer = setTimeout(() => {
+          w.timer = null
+          const ev = fileChangedEvent({
+            folder,
+            triggerPath: path,
+            changed,
+            mtimeMs,
+            at: deps.now()
+          })
+          changed = []
+          mtimeMs = 0
+          deps.emit(ev)
+        }, FILE_DEBOUNCE_MS)
+      })
+    }
   }
 
   function stopFile(key: string): void {
