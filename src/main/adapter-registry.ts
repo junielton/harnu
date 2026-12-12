@@ -29,11 +29,24 @@ import {
   COPILOT_PROVIDER_ID,
   resolveCopilotVersion
 } from './providers/copilot/adapter'
+import {
+  createAntigravityAdapter,
+  ANTIGRAVITY_CLIENT_STATICS,
+  ANTIGRAVITY_MANIFEST_DEFAULTS,
+  ANTIGRAVITY_PROVIDER_ID
+} from './providers/antigravity/adapter'
 
 interface Factory {
   make: () => AgentAdapter
   /** Offered only while the experimental-clients flag names it (T545 D1). */
   experimental: boolean
+  /**
+   * False: while the flag does not name it, the client is not listed at all (T545 E2). No row in
+   * Settings → Clients, no install check, and its id reads as unknown, exactly as before it existed.
+   * For a client whose adapter cannot launch yet. Default true: an experimental client that is off
+   * still shows its row and its toggle (D4).
+   */
+  listedWhenOff?: boolean
   statics: ClientStatics
   /** The manifest the adapter declares before a probe switches anything off. */
   defaults: Omit<CapabilityManifest, 'cliVersion'>
@@ -63,8 +76,34 @@ const factories = new Map<ProviderId, Factory>([
       defaults: COPILOT_MANIFEST_DEFAULTS,
       installedVersion: () => resolveCopilotVersion()
     }
+  ],
+  [
+    ANTIGRAVITY_PROVIDER_ID,
+    {
+      make: () => createAntigravityAdapter(),
+      experimental: true,
+      // Until E7 offers it in Settings → Clients: on only through the environment or settings.json.
+      listedWhenOff: false,
+      statics: ANTIGRAVITY_CLIENT_STATICS,
+      defaults: ANTIGRAVITY_MANIFEST_DEFAULTS
+    }
   ]
 ])
+
+/** Whether `f` is on: not experimental, or named by the flag. */
+function isOn(id: ProviderId, f: Factory): boolean {
+  return !f.experimental || isClientEnabled(id)
+}
+
+/** The factories a reader may see: a hidden client that is off is left out (T545 E2). */
+function listedFactories(): Array<[ProviderId, Factory]> {
+  return [...factories].filter(([id, f]) => f.listedWhenOff !== false || isOn(id, f))
+}
+
+function listedFactory(provider: ProviderId): Factory | undefined {
+  const f = factories.get(provider)
+  return f && (f.listedWhenOff !== false || isOn(provider, f)) ? f : undefined
+}
 const adapters = new Map<ProviderId, AgentAdapter>()
 /** The last manifest each provider's probe returned (T545 D2): what `clientInfos` reports. */
 const probed = new Map<ProviderId, CapabilityManifest>()
@@ -77,7 +116,7 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
   const existing = adapters.get(provider)
   if (existing) return existing
   const factory = factories.get(provider)
-  if (!factory || (factory.experimental && !isClientEnabled(provider))) {
+  if (!factory || !isOn(provider, factory)) {
     throw new Error(`No adapter for provider "${provider}"`)
   }
   const adapter = factory.make()
@@ -85,9 +124,12 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
   return adapter
 }
 
-/** Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. */
+/**
+ * Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. A client
+ * hidden while off (T545 E2) does not exist until the flag names it.
+ */
 export function adapterExists(provider: ProviderId): boolean {
-  return factories.has(provider)
+  return listedFactory(provider) !== undefined
 }
 
 /**
@@ -95,9 +137,7 @@ export function adapterExists(provider: ProviderId): boolean {
  * A session id naming any other provider is refused.
  */
 export function knownProviders(): ProviderId[] {
-  return [...factories]
-    .filter(([id, f]) => !f.experimental || isClientEnabled(id))
-    .map(([id]) => id)
+  return [...factories].filter(([id, f]) => isOn(id, f)).map(([id]) => id)
 }
 
 /** How long after boot the manifests are probed: well clear of window creation and first paint. */
@@ -151,9 +191,9 @@ export function notifyClientsChanged(): void {
  * version check, through the spawn runner, and builds no adapter. Unknown ids do nothing.
  */
 export async function probeClientInstalled(provider: ProviderId): Promise<void> {
-  const f = factories.get(provider)
+  const f = listedFactory(provider)
   if (!f) return
-  if (!f.experimental || isClientEnabled(provider)) {
+  if (isOn(provider, f)) {
     await probeManifest(provider)
     return
   }
@@ -180,8 +220,8 @@ export function onClientsChanged(listener: () => void): () => void {
  * manifest until then, so its rows read all-off. A disabled client is described from its defaults.
  */
 export function clientInfos(): ClientInfo[] {
-  return [...factories].map(([provider, f]) => {
-    const enabled = !f.experimental || isClientEnabled(provider)
+  return listedFactories().map(([provider, f]) => {
+    const enabled = isOn(provider, f)
     const manifest = probed.get(provider)
     const checked = versionOnly.has(provider)
     const version = versionOnly.get(provider) ?? null
@@ -208,12 +248,12 @@ export function clientInfos(): ClientInfo[] {
  * Null for an unknown client or one that declares none.
  */
 export function launchCatalogFor(provider: ProviderId): LaunchCatalog | null {
-  return factories.get(provider)?.statics.settings?.launch ?? null
+  return listedFactory(provider)?.statics.settings?.launch ?? null
 }
 
 /** A client's config descriptor (T545 D5), from its statics. Null when it declares none. */
 export function configDescriptorFor(provider: ProviderId): ConfigDescriptor | null {
-  return factories.get(provider)?.statics.settings?.config ?? null
+  return listedFactory(provider)?.statics.settings?.config ?? null
 }
 
 /** Test-only: forget every adapter and probe result, so the next `adapterFor` builds a fresh one. */
