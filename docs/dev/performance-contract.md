@@ -109,8 +109,11 @@ fleet measured on 2026-11-11 (the input-lag investigation behind BUG-261 and BUG
 deterministically, and never committed.
 
 **How it is checked.** _Enforced_: every case in the `perf` job (`scale.perf.ts`, `fleet-store.perf.ts`,
-`fleet-palette.perf.ts`, `cold-boot.perf.ts`) runs on this fixture. The fixture is Claude-shaped today: it
-generates `~/.claude/projects/<slug>/<id>.jsonl` transcripts only.
+`fleet-palette.perf.ts`, `cold-boot.perf.ts`) runs on this fixture. A case that sets
+`fixture: { copilot: true }` also gets a Copilot CLI session store (T545 D8): 10,000 sessions under
+`session-state/<id>/`, 15 of them holding a lock, spread over the worktrees. Every other case builds the
+Claude fixture exactly as before. `scripts/perf/reference-fleet.mjs` runs the suite at a pinned commit, folds
+several runs into medians, and compares two folds (`--compare`).
 
 **An adapter must** be measured on the reference fleet before its feature flag is lifted (spec §5.12, plan
 item D8): its task times, how often it runs, and what its cost scales with. That needs the fixture to generate
@@ -133,9 +136,10 @@ samples the stack of a stall nobody owns (`stall-watchdog.ts`). On the renderer,
 (`src/shared/stall-core.ts` and its tests). The monitor's own cost is held under 1 % of each thread,
 _enforced_ by `tests/perf/monitor-overhead.perf.ts`.
 
-**An adapter must** run its work under an owner that names the adapter (for example `adapter:<provider>.<job>`),
-so a stall from a second provider is never reported as Claude's or as unowned. The owner naming scheme for
-adapters is not set yet; the ADR for T545 should fix it.
+**An adapter must** run its work under an owner that names the adapter, so a stall from a second provider is
+never reported as Claude's or as unowned. The scheme is `adapter:<provider>.<job>` with the owner kind `job`
+(ADR-0028 §10): for Copilot, `list`, `boot-watch`, `hook:<event>` and `headless-parse`
+(`tests/stall-owner-adapter.test.ts`).
 
 ### Numbers not cited anywhere: P2, P5, P6, P7
 
@@ -205,7 +209,12 @@ session store on each call. Resolving a session by id uses the id-to-transcript 
 **Why.** BUG-261 was a directory probe per lookup. Its fix is `createTranscriptLocator`
 (`src/main/transcript-locator.ts`, shared through `src/main/fleet-index.ts`): the fleet model answers for
 every session it lists, one listing of every slug builds an id-to-slug index for the rest, and found and missing
-ids are remembered. Lookups are keyed `provider:nativeId`. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
+ids are remembered. Lookups are keyed `provider:nativeId`. The Copilot listing keeps an index per store root
+(`src/main/providers/copilot/session-store.ts`, T545 D8): one directory listing per call, a full read only of a
+new session, and a size-and-time check of the newest 1,000 plus a rotating tenth of the rest. Measured on the
+reference fleet (10,000 Copilot sessions): 3,801 fs calls and 56 ms of CPU per 30 s tick, against about 30,000
+and 1,140 ms before. The first listing after start still reads the whole store once (921 ms of CPU, all
+threads, measured 2026-12-11). BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
 computed that reads the fleet.
 
 **How it is checked.** _Enforced_ through P4 for every job that has a perf case (the locator is driven by
