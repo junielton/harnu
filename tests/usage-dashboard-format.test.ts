@@ -646,6 +646,13 @@ describe('token rows', () => {
     expect(calendarMetricT(day(), 'tokens', 150, 1650)).toBe(1)
   })
 
+  it('the calendar cost metric honors the model chips, like tokens', () => {
+    expect(calendarMetricValue(day(), 'cost', new Set(['claude-sonnet-4-6']))).toBe(2)
+    expect(
+      calendarMetricValue(day(), 'cost', new Set(['claude-opus-4-8', 'claude-sonnet-4-6']))
+    ).toBe(10)
+  })
+
   it('tokenMix gives each type its share, cache reads included', () => {
     const mix = tokenMix(tok(10, 20, 60, 10))
     expect(mix.map((m) => [m.type, m.pct])).toEqual([

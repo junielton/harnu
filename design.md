@@ -2188,7 +2188,9 @@ reset time)` — the account API keeps echoing the old window's high
     (`SegmentedControl`: Peak % / Cost / Tokens / Sessions — Tokens is
     input + output + cache writes) tints each cell on a
     3-point green→amber→red ramp (`color-mix`, no raw color) by relative
-    position within the visible month's min/max. Clicking a populated cell
+    position within the visible month's min/max. The model chips filter Cost
+    and Tokens alike, so a day's cost and tokens always cover the same models
+    (Peak % and Sessions stay account-wide). Clicking a populated cell
     **highlights the matching bar** in the stacked chart above (same day)
     and shows a one-line summary below the grid (peak, cost, tokens, sessions,
     dominant model) — clicking again deselects.

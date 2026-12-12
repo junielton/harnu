@@ -610,8 +610,9 @@ export function calendarMetricT(
 }
 
 /**
- * A day's raw value for a calendar metric. Tokens is input + output + cache writes, over the
- * visible models when `visibleModels` is given (the model chips apply to tokens), else all.
+ * A day's raw value for a calendar metric. Tokens is input + output + cache writes. Cost and
+ * tokens cover the visible models when `visibleModels` is given (the model chips apply to
+ * both, so a day's two numbers count the same models), else all of them.
  */
 export function calendarMetricValue(
   d: UsageBiDay,
@@ -620,7 +621,7 @@ export function calendarMetricValue(
 ): number {
   switch (metric) {
     case 'cost':
-      return d.costUsd
+      return visibleModels ? visibleDayCost(d, visibleModels) : d.costUsd
     case 'tokens':
       return freshTokens(visibleModels ? visibleDayTokens(d, visibleModels) : d.tokens)
     case 'sessions':
@@ -628,6 +629,15 @@ export function calendarMetricValue(
     default:
       return d.peak7dPct ?? 0
   }
+}
+
+/** A day's cost over the visible models only. */
+export function visibleDayCost(d: UsageBiDay, visibleModels: ReadonlySet<string>): number {
+  let sum = 0
+  for (const [model, cost] of Object.entries(d.costByModel)) {
+    if (visibleModels.has(model)) sum += cost
+  }
+  return sum
 }
 
 function clamp01(v: number): number {

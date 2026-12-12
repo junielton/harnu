@@ -74,7 +74,7 @@ function cellBg(cell: CalendarCell): string {
 }
 function cellBadge(cell: CalendarCell): string {
   if (!cell.data) return ''
-  if (metric.value === 'cost') return formatCostUsd(cell.data.costUsd)
+  if (metric.value === 'cost') return formatCostUsd(dayCost(cell.data))
   if (metric.value === 'sessions') return fmtInt(cell.data.sessionsWorked)
   if (metric.value === 'tokens') return fmtTok(dayTokens(cell.data))
   return Math.round(cell.data.peak7dPct ?? 0) + '%'
@@ -83,7 +83,12 @@ function cellSub(cell: CalendarCell): string {
   if (!cell.data) return ''
   return metric.value === 'cost'
     ? Math.round(cell.data.peak7dPct ?? 0) + '%'
-    : formatCostUsd(cell.data.costUsd)
+    : formatCostUsd(dayCost(cell.data))
+}
+
+/** A day's cost over the visible models, matching the tokens beside it. */
+function dayCost(d: UsageBiDay): number {
+  return calendarMetricValue(d, 'cost', props.visibleModels)
 }
 
 /** A day's headline tokens (input + output + cache writes) over the visible models. */
@@ -102,7 +107,7 @@ const selectedSummary = computed(() => {
   return t('usageDashboard.calendar.summary', {
     day: props.selectedDay,
     peak: Math.round(d.peak7dPct ?? 0),
-    cost: formatCostUsd(d.costUsd),
+    cost: formatCostUsd(dayCost(d)),
     tokens: fmtTok(dayTokens(d)),
     sessions: fmtInt(d.sessionsWorked),
     model: d.dominantModel ?? '—'
