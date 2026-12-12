@@ -4,7 +4,9 @@ import type { FolderEntry, GitMeta } from '../src/main/folder-model'
 import {
   EMPTY_FLEET_STATE,
   deriveFolders,
+  diskExistenceOf,
   flattenFolders,
+  mergeDiskExistence,
   membershipSignature,
   mergeSlugSessions,
   replaceAllSessions,
@@ -283,6 +285,50 @@ describe('deriveFolders', () => {
 
   it('returns an empty array for an empty model', () => {
     expect(deriveFolders(EMPTY_FLEET_STATE)).toEqual([])
+  })
+
+  it('T24: stamps the disk existence the model knows, and leaves an unprobed folder unstamped', () => {
+    const state: FleetState = {
+      sessions: [
+        makeSession({ sessionId: 'a', projectPath: '/gone' }),
+        makeSession({ sessionId: 'b', projectPath: '/here' }),
+        makeSession({ sessionId: 'c', projectPath: '/unprobed' })
+      ],
+      gitByPath: new Map(),
+      version: 1
+    }
+    const disk = new Map([
+      ['/gone', false],
+      ['/here', true]
+    ])
+    const byPath = new Map(deriveFolders(state, disk).map((f) => [f.path, f.diskExists]))
+    expect(byPath.get('/gone')).toBe(false)
+    expect(byPath.get('/here')).toBe(true)
+    expect(byPath.has('/unprobed')).toBe(true)
+    expect(byPath.get('/unprobed')).toBeUndefined()
+  })
+})
+
+describe('disk existence (T24)', () => {
+  it('diskExistenceOf reads what a scan stamped, skipping folders it did not probe', () => {
+    const folders = [
+      { path: '/gone', sessions: [], diskExists: false },
+      { path: '/here', sessions: [], diskExists: true },
+      { path: '/unprobed', sessions: [] }
+    ] as unknown as FolderEntry[]
+    expect([...diskExistenceOf(folders)]).toEqual([
+      ['/gone', false],
+      ['/here', true]
+    ])
+  })
+
+  it('mergeDiskExistence returns the same map when nothing changed, a new one otherwise', () => {
+    const known = new Map([['/a', true]])
+    expect(mergeDiskExistence(known, new Map([['/a', true]]))).toBe(known)
+    const next = mergeDiskExistence(known, new Map([['/a', false]]))
+    expect(next).not.toBe(known)
+    expect(next.get('/a')).toBe(false)
+    expect(known.get('/a')).toBe(true)
   })
 })
 

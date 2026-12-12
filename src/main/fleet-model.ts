@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import {
   completeHeadSession,
   isSessionLive,
@@ -14,9 +14,11 @@ import {
   EMPTY_FLEET_STATE,
   applyCompletions,
   deriveFolders,
+  diskExistenceOf,
   flattenFolders,
   headOnlySessions,
   membershipSignature,
+  mergeDiskExistence,
   mergeSlugSessions,
   orderHeadOnly,
   replaceAllSessions,
@@ -102,12 +104,62 @@ let state: FleetState = EMPTY_FLEET_STATE
 let cachedFolders: FolderEntry[] | null = null
 let cachedVersion = -1
 
+/**
+ * Whether each folder's directory exists, as the last scan or recheck saw it (BUG-56 D5, T24).
+ * Kept beside `state` rather than in it: it is a fact about the disk, not about transcripts, so it
+ * never moves `state.version` or the membership signature. Replaced (never mutated) on change.
+ */
+let diskExists: ReadonlyMap<string, boolean> = new Map()
+let cachedDisk: ReadonlyMap<string, boolean> | null = null
+
 /** Derive (or reuse the memoized) `FolderEntry[]` view for the current state. */
 function currentFolders(): FolderEntry[] {
-  if (cachedFolders && cachedVersion === state.version) return cachedFolders
-  cachedFolders = deriveFolders(state)
+  if (cachedFolders && cachedVersion === state.version && cachedDisk === diskExists)
+    return cachedFolders
+  cachedFolders = deriveFolders(state, diskExists)
   cachedVersion = state.version
+  cachedDisk = diskExists
   return cachedFolders
+}
+
+/** Fold a scan result's disk probes into the model's map. */
+function noteDiskExistence(folders: readonly FolderEntry[]): void {
+  diskExists = mergeDiskExistence(diskExists, diskExistenceOf(folders))
+}
+
+/** `missing` only for ENOENT/ENOTDIR: an unreadable path (EACCES, a hung mount) is not proof. */
+async function probeExists(p: string): Promise<boolean | null> {
+  try {
+    await fs.lstat(p)
+    return true
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ENOTDIR' ? false : null
+  }
+}
+
+/**
+ * Probe the named folders again (every folder the model lists when `paths` is omitted) and, when
+ * one changed, announce it like a membership change so the sidebar reloads (T24). A folder deleted
+ * outside Harnu writes no transcript, so no scan would ever notice it; the worktree tracker calls
+ * this when git stops listing a worktree. Resolves to the paths whose existence changed.
+ */
+export async function recheckDiskExistence(paths?: readonly string[]): Promise<string[]> {
+  if (!booted) return []
+  const targets = paths ?? [...new Set(state.sessions.map((s) => s.projectPath))]
+  const fresh = new Map<string, boolean>()
+  await Promise.all(
+    targets.map(async (p) => {
+      const exists = await probeExists(p)
+      if (exists !== null) fresh.set(p, exists)
+    })
+  )
+  const before = diskExists
+  const next = mergeDiskExistence(before, fresh)
+  if (next === before) return []
+  diskExists = next
+  emitChange({ version: state.version, slugs: [], full: false })
+  return [...fresh.keys()].filter((p) => before.get(p) !== next.get(p))
 }
 
 let indexedPaths: Map<string, string> | null = null
@@ -236,6 +288,7 @@ async function runBootScan(): Promise<FolderEntry[]> {
   const sessions = stampProvider(flat.sessions)
   const gitByPath = flat.gitByPath
   state = replaceAllSessions(state, sessions, gitByPath)
+  noteDiskExistence(folders)
   noteRefresh([], true)
   booted = true
   bootChunks = [] // sealed: a later folders:load reads the model, there is nothing left to replay
@@ -418,6 +471,7 @@ async function drainRefresh(): Promise<void> {
           const sessions = stampProvider(flat.sessions)
           const gitByPath = flat.gitByPath
           state = replaceAllSessions(state, sessions, gitByPath)
+          noteDiskExistence(folders)
           noteRefresh([], true)
         }
       } catch (err) {
@@ -442,6 +496,7 @@ async function drainRefresh(): Promise<void> {
       const sessions = stampProvider(flat.sessions)
       const gitByPath = flat.gitByPath
       state = mergeSlugSessions(state, rootDir(), slugs, sessions, gitByPath)
+      noteDiskExistence(folders)
       noteRefresh(slugs, false)
     } catch (err) {
       console.error('[fleet-model] slug refresh failed', err)
@@ -761,6 +816,8 @@ export async function __resetFleetModelForTests(): Promise<void> {
   state = EMPTY_FLEET_STATE
   cachedFolders = null
   cachedVersion = -1
+  diskExists = new Map()
+  cachedDisk = null
   indexedPaths = null
   indexedVersion = -1
   booted = false

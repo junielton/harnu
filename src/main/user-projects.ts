@@ -1661,7 +1661,7 @@ function dropTabLayouts(paths: readonly string[]): void {
  * Whether a missing folder is a shelved worktree (or inside one): gone on purpose and restored on demand, so its
  * tab layout stays. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
  */
-async function isShelvedOnPurpose(folder: string): Promise<boolean> {
+export async function isShelvedOnPurpose(folder: string): Promise<boolean> {
   try {
     const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
     return isShelvedFolder(file, folder)

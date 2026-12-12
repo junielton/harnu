@@ -1241,8 +1241,10 @@ checkout and branch are rolled back and the ACK is `isError:true` with
 PATH, only on `binary-missing`), `rolledBack` + `branchDeleted` (`rolledBack:false` means the
 checkout may still exist), and `nextActions`. Read these fields, not `message`.
 
-**Ghost folders — `remove_folder` cleans up Harnu's sidebar, never disk.** If a
-folder's directory was already deleted — by Reaper's sweep, by a manual git
+**Ghost folders — `remove_folder` cleans up Harnu's sidebar, never disk.** A git worktree
+removed outside Harnu (`git worktree remove`, `rm -rf`) of a repo the sidebar shows is
+reconciled by Harnu itself within seconds, once git stops listing it; don't call the verb for
+that. `get_fleet` keeps listing its sessions. If any other folder's directory was already deleted — by Reaper's sweep, by a manual git
 worktree removal, by an `rm -rf` outside Harnu entirely — but its entry lingers in
 the sidebar with a broken session, call `remove_folder({ folder })` to reconcile:
 it unpins/unhides the path and drops it (and its sessions) from the live model, no

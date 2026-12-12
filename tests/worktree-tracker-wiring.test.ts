@@ -141,6 +141,24 @@ describe('registerWorktreeTracker', () => {
     close()
   })
 
+  it('T24: a listing reaches onListing with the member folders of its repo, as last tracked', async () => {
+    h.listWorktrees.mockResolvedValue([
+      { path: '/r', head: 'a', branch: 'main', bare: false, detached: false }
+    ])
+    const onListing = vi.fn()
+    const close = mod.registerWorktreeTracker(() => null, onListing)
+    const handler = h.ipcHandlers.get('worktrees:track')!
+    await handler({}, [
+      { repoId: join(dir, '.git'), probePath: '/r', memberPaths: ['/r', '/r-wt-gone'] }
+    ])
+    await vi.waitFor(() => expect(onListing).toHaveBeenCalledTimes(1))
+    expect(onListing).toHaveBeenCalledWith(
+      ['/r', '/r-wt-gone'],
+      [{ path: '/r', branch: 'main', isMainWorktree: true, locked: false }]
+    )
+    close()
+  })
+
   it('a malformed track payload is treated as an empty set', async () => {
     const close = mod.registerWorktreeTracker(() => null)
     const handler = h.ipcHandlers.get('worktrees:track')!

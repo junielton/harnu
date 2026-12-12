@@ -91,7 +91,7 @@ export function buildFolderEntry(
 export function buildFolderEntries(
   sessions: SessionEntry[],
   gitByPath: Map<string, GitMeta>,
-  diskExistsByPath?: Map<string, boolean>
+  diskExistsByPath?: ReadonlyMap<string, boolean>
 ): FolderEntry[] {
   const groups = groupSessionsByFolder(sessions)
   const entries: FolderEntry[] = []
