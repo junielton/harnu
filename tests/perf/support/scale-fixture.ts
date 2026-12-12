@@ -98,6 +98,11 @@ export interface ScaleFixture {
 export interface FixtureOptions {
   /** Build the Copilot session store too (T545 D8). */
   copilot?: boolean
+  /**
+   * Build here instead of a fresh temp dir: an empty or missing directory, for a fleet a live run
+   * keeps (`scripts/perf/materialize-fleet.mjs`, which checks the path first).
+   */
+  root?: string
 }
 
 const hex = (n: number, width: number): string => n.toString(16).padStart(width, '0')
@@ -183,7 +188,8 @@ export async function buildScaleFixture(
   spec: ScaleSpec,
   opts: FixtureOptions = {}
 ): Promise<ScaleFixture> {
-  const root = await mkdtemp(join(realTmpdir(), 'harnu-perf-'))
+  const root = opts.root ?? (await mkdtemp(join(realTmpdir(), 'harnu-perf-')))
+  if (opts.root) await mkdir(root, { recursive: true })
   const home = join(root, 'home')
   const projectsRoot = join(home, '.claude', 'projects')
   const slugs = Array.from({ length: spec.slugs }, (_, i) => slugOf(i))
