@@ -93,8 +93,9 @@ run for the whole parse.
 
 `tests/perf/session-screen.perf.ts` measures what is left on main: posting a 5 MB burst of Ink-style redraws in
 16 KiB chunks to a real `worker_threads` Worker and handling its acknowledgements (the worker in the case only
-acknowledges; its parse is off this thread). It fails on a main-thread busy run of 50 ms or more (P1). Measured
-2026-12-12 on an Apple-silicon laptop: longest busy run 2 to 5 ms, under 2 ms of CPU per MB.
+acknowledges; its parse is off this thread). It fails on a main-thread busy run of 50 ms or more (P1). GitHub's
+perf job measured it at 17.4 ms longest busy run (5.5 ms of CPU per MB, all threads) on 2026-12-12; an Apple-silicon
+laptop measures 2 to 5 ms.
 
 Bytes posted and not yet acknowledged count against the 4 MB / 1 MB watermarks a terminal's model uses: past 4 MB
 main pauses that PTY's reads until the worker catches up, which bounds the worker's memory and slows a session that
