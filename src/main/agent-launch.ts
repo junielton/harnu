@@ -11,7 +11,13 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LaunchRequest, Posture, ProcessSpec, ProviderId } from '../shared/agent-adapter'
-import { adapterExists, adapterFor, clientInfos, launchCatalogFor } from './adapter-registry'
+import {
+  adapterExists,
+  adapterFor,
+  clientInfos,
+  launchCatalogFor,
+  probeManifest
+} from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
 import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
@@ -84,7 +90,7 @@ export interface AgentLaunchDeps {
   repoDisablesHooks: (cwd: string) => Promise<boolean>
   warn: (message: string) => void
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
-  receivesMessages?: (provider: ProviderId) => boolean
+  receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -109,14 +115,24 @@ async function savedLaunchDefaults(
   }
 }
 
+/**
+ * T545 D7: the probed manifest's `receivesMessages`. Before the boot-time warm probe has run there is
+ * no manifest yet, so this probes once (cached per CLI version): otherwise an agent's session started
+ * in Harnu's first seconds would launch without the tool and stay unreachable for its whole life.
+ */
+export async function manifestReceivesMessages(provider: ProviderId): Promise<boolean> {
+  const kept = clientInfos().find((c) => c.provider === provider)?.manifest
+  const manifest = kept ?? (await probeManifest(provider).catch(() => null))
+  return manifest?.receivesMessages === true
+}
+
 const DEFAULT_DEPS: AgentLaunchDeps = {
   hasAdapter: adapterExists,
   isClientEnabled,
   adapterFor,
   repoDisablesHooks,
   warn: (m) => console.warn(m),
-  receivesMessages: (provider) =>
-    clientInfos().find((c) => c.provider === provider)?.manifest?.receivesMessages === true,
+  receivesMessages: manifestReceivesMessages,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -210,7 +226,7 @@ export async function resolveAgentLaunch(
   const nativeId = opts.resumeNativeId ?? randomUUID()
   // T545 D7: the credential names the session, so it is written once the native id is known.
   const configPath =
-    opts.messageTool && deps.receivesMessages?.(opts.provider)
+    opts.messageTool && (await deps.receivesMessages?.(opts.provider))
       ? await opts.messageTool(`${opts.provider}:${nativeId}`)
       : undefined
   const withTool = configPath ? { ...req, messageTool: { configPath } } : req
