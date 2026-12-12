@@ -390,6 +390,21 @@ describe('the observer pass records what a read would have', () => {
     expect((await fs.readFile(file)).equals(before)).toBe(true)
   })
 
+  it("tells a step-states observer what each open record's steps are (Automations P5 S-2)", async () => {
+    await seedV4()
+    const ipc = await import('../src/main/mission-ipc')
+    const seen: Array<{ root: string; id: string; states: Record<string, string> }> = []
+    const off = ipc.addStepStatesObserver((r, id, states) =>
+      seen.push({ root: r, id, states: { ...states } })
+    )
+    await ipc.observeOpenMissions([root], Date.now(), { v4Facts: factsDeps })
+    off()
+    await ipc.observeOpenMissions([root], Date.now(), { v4Facts: factsDeps })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].id).toBe(MISSION_ID)
+    expect(Object.keys(seen[0].states).length).toBeGreaterThan(0)
+  })
+
   it('never makes the first v4 write of a v3 file: it observes none and leaves the file alone', async () => {
     const file = await seedV3()
     const before = await fs.readFile(file)
