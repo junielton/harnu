@@ -7,6 +7,13 @@
 
 import { globToRegExp, matchesGlob } from '../review-core'
 import type { TaskState } from '../hook-state'
+import { checkState } from '../pr-stack-core'
+import {
+  GITHUB_LOGIN_RE,
+  type ReaderIssue,
+  type ReaderNotification,
+  type ReaderPr
+} from './github-reader-core'
 import type { Automation, Condition, Trigger, Trust } from './types'
 
 /**
@@ -157,6 +164,8 @@ export interface AutomationEvent {
   to?: string
   /** A file trigger's own path, as the operator wrote it. */
   path?: string
+  /** A PR event: whether the PR's author is the operator (R-2 matches a trigger's `mine` on it). */
+  mine?: boolean
 }
 
 /**
@@ -388,6 +397,251 @@ export function wantedSources(
           paths.add(t.path)
           wanted.files.set(folder, paths)
         }
+      }
+    }
+  }
+  return wanted
+}
+
+// ---- Automations P5 S-3: the GitHub events --------------------------------------------------
+
+/** Where a GitHub event belongs: the project, its `org/repo`, the operator's login, and when. */
+export interface GithubWhere {
+  folder: string
+  /** `org/repo`, from the project's origin remote. */
+  repo: string
+  /** The `gh` login, or `null` when it is not known yet. */
+  viewer: string | null
+  at: number
+}
+
+const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/
+
+const asObj = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+
+/** A login a line may carry, or `undefined`. */
+function loginOf(v: unknown): string | undefined {
+  return typeof v === 'string' && GITHUB_LOGIN_RE.test(v) ? v : undefined
+}
+
+/** The first 7 of a full commit sha, or `undefined` for anything else. */
+function sha7(v: unknown): string | undefined {
+  return typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v.slice(0, 7) : undefined
+}
+
+type CheckRollup = 'failing' | 'passing' | 'pending' | 'unknown'
+
+/** The worst state of a PR's `statusCheckRollup`, read as the PR stack reads each entry. */
+function rollupOf(p: ReaderPr): CheckRollup {
+  const entries = Array.isArray(p.statusCheckRollup) ? p.statusCheckRollup : []
+  let pending = false
+  let passing = false
+  for (const e of entries) {
+    const s = checkState(asObj(e))
+    if (s === 'failing') return 'failing'
+    if (s === 'pending') pending = true
+    else if (s === 'passing') passing = true
+  }
+  return pending ? 'pending' : passing ? 'passing' : 'unknown'
+}
+
+/** Condition facts of a PR (R-6: read for conditions only, never written into a line). */
+function prFacts(p: ReaderPr): ConditionContext {
+  const facts: ConditionContext = {}
+  const login = loginOf(asObj(p.author).login)
+  if (login) facts.login = login
+  if (typeof p.headRefName === 'string') facts.branch = p.headRefName
+  if (typeof p.isDraft === 'boolean') facts.draft = p.isDraft
+  if (Array.isArray(p.labels)) {
+    facts.labels = p.labels
+      .map((l) => (typeof l === 'string' ? l : asObj(l).name))
+      .filter((l): l is string => typeof l === 'string' && l.length > 0)
+  }
+  return facts
+}
+
+const sameLogin = (a: unknown, b: string | null): boolean =>
+  typeof a === 'string' && b !== null && a.toLowerCase() === b.toLowerCase()
+
+const PR_LABEL = {
+  opened: 'PR opened',
+  merged: 'PR merged',
+  'check-red': 'checks red',
+  'check-green': 'checks green',
+  'updated-after-review': 'updated after review',
+  'review-requested': 'review requested',
+  reply: 'reply'
+} as const
+
+/** One PR event. `version` ends the key (R-3); the line carries the short sha when it is safe. */
+function prEvent(
+  on: keyof typeof PR_LABEL,
+  p: ReaderPr | undefined,
+  number: number,
+  version: string,
+  where: GithubWhere
+): AutomationEvent {
+  const subject = `pr:${where.repo}#${number}`
+  const sha = p ? sha7(p.headRefOid) : undefined
+  return {
+    kind: 'pr',
+    on,
+    folder: where.folder,
+    subject,
+    key: `${subject}:${on}:${version}`,
+    line: [`Trigger: ${PR_LABEL[on]}`, `${where.repo}#${number}`, ...(sha ? [sha] : [])].join(
+      ' · '
+    ),
+    facts: p ? prFacts(p) : {},
+    mine: p ? sameLogin(asObj(p.author).login, where.viewer) : false,
+    at: where.at
+  }
+}
+
+const validNumber = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0
+
+/**
+ * The PR source: what changed between the source's last-seen read and this one (spec § Sources).
+ * A PR is new when its number is above every number of the last read (`gh pr list` lists the newest
+ * 100, so an older PR can drop out of a read and come back). Checks and "updated after review" count
+ * on open PRs only; a check event fires on the move into failing or passing, or on a new head.
+ */
+export function prDiffEvents(
+  prev: readonly ReaderPr[],
+  current: readonly ReaderPr[],
+  where: GithubWhere
+): AutomationEvent[] {
+  if (!REPO_RE.test(where.repo)) return []
+  const before = new Map(prev.map((p) => [p.number, p]))
+  const maxBefore = prev.reduce((m, p) => Math.max(m, p.number), 0)
+  const out: AutomationEvent[] = []
+  for (const p of current) {
+    if (!validNumber(p.number)) continue
+    const sha = sha7(p.headRefOid) ?? 'nosha'
+    const was = before.get(p.number)
+    if (!was) {
+      if (p.number <= maxBefore) continue
+      out.push(prEvent('opened', p, p.number, sha, where))
+      if (p.state === 'MERGED') out.push(prEvent('merged', p, p.number, sha, where))
+      continue
+    }
+    if (was.state !== 'MERGED' && p.state === 'MERGED') {
+      out.push(prEvent('merged', p, p.number, sha, where))
+    }
+    if (p.state !== 'OPEN') continue
+    const sameHead = was.headRefOid === p.headRefOid
+    const ci = rollupOf(p)
+    const ciBefore = rollupOf(was)
+    if (ci === 'failing' && !(ciBefore === 'failing' && sameHead)) {
+      out.push(prEvent('check-red', p, p.number, `failing-${sha}`, where))
+    } else if (ci === 'passing' && !(ciBefore === 'passing' && sameHead)) {
+      out.push(prEvent('check-green', p, p.number, `passing-${sha}`, where))
+    }
+    if (!sameHead && where.viewer !== null) {
+      const reviews = Array.isArray(p.latestReviews) ? p.latestReviews : []
+      const reviewedEarlier = reviews.some((r) => {
+        const review = asObj(r)
+        return (
+          sameLogin(asObj(review.author).login, where.viewer) &&
+          asObj(review.commit).oid !== p.headRefOid
+        )
+      })
+      if (reviewedEarlier) out.push(prEvent('updated-after-review', p, p.number, sha, where))
+    }
+  }
+  return out
+}
+
+const REPLY_REASONS = new Set(['mention', 'comment', 'author'])
+
+/**
+ * The notifications source: `review_requested` on a PR is "review requested", `mention`, `comment`
+ * and `author` are "reply". A review request is keyed by the PR's head sha from the last PR read (a
+ * new request after a push is new; a comment on the same thread is not), a reply by the thread's
+ * update time. `prs` is that last read, for the sha and the condition facts.
+ */
+export function notificationEvents(
+  items: readonly ReaderNotification[],
+  prs: readonly ReaderPr[] | undefined,
+  where: GithubWhere
+): AutomationEvent[] {
+  if (!REPO_RE.test(where.repo)) return []
+  const byNumber = new Map((prs ?? []).map((p) => [p.number, p]))
+  const out: AutomationEvent[] = []
+  for (const n of items) {
+    if (n.repo.toLowerCase() !== where.repo.toLowerCase()) continue
+    if (n.subjectType !== 'PullRequest' || !validNumber(n.number)) continue
+    const on =
+      n.reason === 'review_requested'
+        ? 'review-requested'
+        : REPLY_REASONS.has(n.reason)
+          ? 'reply'
+          : null
+    if (!on) continue
+    const p = byNumber.get(n.number)
+    const updated = Date.parse(n.updatedAt)
+    const time = Number.isFinite(updated) ? String(updated) : 'notime'
+    const sha = p ? sha7(p.headRefOid) : undefined
+    const version = on === 'review-requested' && sha ? sha : time
+    out.push(prEvent(on, p, n.number, version, where))
+  }
+  return out
+}
+
+/** The issues source: an issue created at or after the cursor the read asked from is new. */
+export function issueOpenedEvents(
+  items: readonly ReaderIssue[],
+  since: string,
+  where: Omit<GithubWhere, 'viewer'>
+): AutomationEvent[] {
+  const from = Date.parse(since)
+  if (!REPO_RE.test(where.repo) || !Number.isFinite(from)) return []
+  const out: AutomationEvent[] = []
+  for (const i of items) {
+    const created = Date.parse(i.createdAt)
+    if (!validNumber(i.number) || !Number.isFinite(created) || created < from) continue
+    const subject = `issue:${where.repo}#${i.number}`
+    const facts: ConditionContext = i.author
+      ? { login: i.author, labels: [...i.labels] }
+      : { labels: [...i.labels] }
+    out.push({
+      kind: 'issue',
+      on: 'opened',
+      folder: where.folder,
+      subject,
+      key: `${subject}:opened:${created}`,
+      line: `Trigger: issue opened · ${where.repo}#${i.number}`,
+      facts,
+      at: where.at
+    })
+  }
+  return out
+}
+
+/** The projects whose live triggers need a PR read, the notifications read, or an issues read. */
+export interface WantedGithub {
+  /** Every project with a PR trigger: the PR read also gives notifications their sha and facts. */
+  pr: Set<string>
+  /** Projects with a `review-requested` or `reply` trigger. */
+  notifications: Set<string>
+  issues: Set<string>
+}
+
+/** Like {@link wantedSources}, for the GitHub triggers: enabled automations in unpaused projects. */
+export function wantedGithub(
+  automations: readonly Pick<Automation, 'enabled' | 'triggers' | 'folders' | 'perFolder'>[]
+): WantedGithub {
+  const wanted: WantedGithub = { pr: new Set(), notifications: new Set(), issues: new Set() }
+  for (const a of automations) {
+    if (!a.enabled) continue
+    for (const folder of a.folders) {
+      if (a.perFolder[folder]?.paused) continue
+      for (const t of a.triggers) {
+        if (t.kind === 'pr') {
+          wanted.pr.add(folder)
+          if (t.on === 'review-requested' || t.on === 'reply') wanted.notifications.add(folder)
+        } else if (t.kind === 'issue') wanted.issues.add(folder)
       }
     }
   }
