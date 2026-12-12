@@ -1,5 +1,5 @@
 /**
- * Copilot CLI's argv for a Scheduler `observe` tick (T545 D6, spec §5.9). Pure: every flag here is
+ * Copilot CLI's argv for an `observe` automation run (T545 D6, spec §5.9). Pure: every flag here is
  * declared in `contract/contract.ts`, gating `headless`, and `tests/copilot-headless.test.ts` checks
  * both.
  *
@@ -70,9 +70,14 @@ export function copilotTickArgs(plan: TickPlan): string[] {
   }
   // `plan.hookSettingsJson` is Claude Code's settings format; a Copilot tick runs without Harnu's
   // hooks (D-7: its hook plugin would route the tick's approvals to the Inbox).
+  // Copilot CLI has no flag to add to its system prompt, so an appended instruction (Automations P4's
+  // `result:` line) closes the prompt instead: the run still ends with the line Harnu reads.
+  const prompt = plan.appendSystemPrompt
+    ? `${plan.prompt}\n\n${plan.appendSystemPrompt}`
+    : plan.prompt
   return [
     // One argument, so a prompt that starts with a dash is never read as a flag.
-    `--prompt=${plan.prompt}`,
+    `--prompt=${prompt}`,
     '--model',
     plan.model,
     // No `--reasoning-effort`: Copilot CLI refuses to start when the model takes none (live 1.0.124,
