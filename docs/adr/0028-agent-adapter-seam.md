@@ -516,6 +516,13 @@ from the spike:
   contract in the same PR as this ADR.
 - **The pre-binding buffer and queued messages are capped** (§2 and RFC §5.15), and their drops are counted where
   the stall monitor can read them.
+- **An adapter's work names the adapter when it stalls** (P9, fixed in T545 D8). The owner is
+  `adapter:<provider>.<job>`, built by `adapterOwner(provider, job)` in `src/main/monitor/stall-owner.ts`, with
+  the owner kind `job`, so the System Monitor shows it with the labels it already has. The jobs today are `list`
+  (the session listing, its 30 s timer included), `boot-watch` (one tick of a session's boot watch),
+  `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on) and
+  `headless-parse` (reading an automation run's output). `withOwner` covers synchronous code only: the
+  awaited half of a job is named by the watchdog's sampled stack, as for every other owner.
 
 ### 11. IPC: rename once, no alias layer
 
