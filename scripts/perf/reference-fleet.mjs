@@ -73,7 +73,8 @@ function prepareTree(repo, ref, label) {
     deps = 'npm ci --ignore-scripts'
   }
   const cleanup = () => {
-    rmSync(join(dir, 'node_modules'), { force: true })
+    // A link is removed as a link (rmSync never follows it); an installed tree is removed whole.
+    rmSync(join(dir, 'node_modules'), { recursive: true, force: true })
     git(repo, 'worktree', 'remove', '--force', dir)
   }
   return { dir, overlaid, deps, cleanup }
