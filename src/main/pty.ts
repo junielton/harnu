@@ -7,6 +7,8 @@ import os from 'os'
 import { existsSync, readdirSync, rmSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
+import { Worker } from 'node:worker_threads'
+import { createSessionScreens, type ScreenWorker, type SessionScreen } from './session-screens'
 import { resolveClaudePath } from './claude-cli'
 import {
   applyCompanionArgv,
@@ -912,13 +914,22 @@ export function launchedWithMessageTool(sessionKey: string): boolean {
 
 /**
  * T545 D7 (re-review of #563): the screen model of a session launched with Harnu's message tool, keyed
- * by ptyId. Built at spawn, so it has seen every byte the client printed (the alternate-screen switch
- * included). It never answers the terminal's queries: the PTY host's own model does. A message notice is pasted only when this screen shows the client's composer empty.
+ * by ptyId. Opened at spawn, so it sees every byte the client prints (the alternate-screen switch
+ * included). It never answers the terminal's queries: the PTY host's own model does. A message notice is
+ * pasted only when this screen shows the client's composer empty. The parse runs in a worker thread
+ * (`session-screens.ts`, performance contract P1); main only posts bytes.
  */
-const sessionScreens = new Map<string, ScreenModel>()
+const sessionScreens = new Map<string, SessionScreen>()
+const sessionScreenHost = createSessionScreens(() => {
+  // Built by electron-vite as its own main entry, next to this bundle. `unref`: it never keeps the
+  // app alive at quit.
+  const w = new Worker(join(__dirname, 'session-screen-worker.js'))
+  w.unref()
+  return w as unknown as ScreenWorker
+})
 
 /** T545 D7: the screen model of a live session terminal, if it was launched with the message tool. */
-export function sessionScreenFor(ptyId: string): ScreenModel | undefined {
+export function sessionScreenFor(ptyId: string): SessionScreen | undefined {
   return ptys.has(ptyId) ? sessionScreens.get(ptyId) : undefined
 }
 
@@ -1393,6 +1404,7 @@ export async function quitPtys(): Promise<void> {
       if (key) pruneTaskState(key)
     }
     ptys.clear()
+    sessionScreenHost.close()
   }
 }
 
@@ -1403,6 +1415,7 @@ export function killAllPtys(): void {
     if (key) pruneTaskState(key)
   }
   ptys.clear()
+  sessionScreenHost.close()
 }
 
 /**
@@ -2481,7 +2494,13 @@ async function createPtyUnguarded(
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
     if (messageToolLaunched) {
       sessionMessageTool.add(opts.sessionKey)
-      sessionScreens.set(id, buildScreenModel(rec, rec.cols, rec.rows))
+      sessionScreens.set(
+        id,
+        sessionScreenHost.open(id, rec.cols, rec.rows, (over) => {
+          rec.modelPaused = over
+          applyFlow(rec)
+        })
+      )
     } else sessionMessageTool.delete(opts.sessionKey)
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)

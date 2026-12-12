@@ -1,16 +1,17 @@
 /**
- * T545 D7: the cost of the main-process screen model a message-tool session carries (re-review of #563).
+ * T545 D7: the main thread's cost of the screen model a message-tool session carries (#563).
  *
- * Main keeps a headless xterm (`ScreenModel`) per Copilot session launched with Harnu's message tool and
- * feeds it every byte the PTY prints, so a notice is pasted only when Copilot's own screen shows an empty
- * prompt. That parse runs on the Electron main thread, so it falls under P1 (no busy run of 50 ms or more).
- * This case feeds one busy session's burst, 5 MB of Copilot-shaped output (full alternate-screen redraws
- * with truecolor SGR and cursor moves, as Ink draws them), in 16 KiB chunks as a PTY delivers them, and
- * measures the main thread with the suite's busy-run probe. The CPU per MB and the backlog pauses are printed
- * for the report; P1 is the assertion.
+ * Main reads a Copilot session's composer before it types a message notice, from a headless terminal fed
+ * every byte the session prints. That parse runs in a worker thread (`session-screens.ts`): parsing a 5 MB
+ * burst on the main thread kept the loop busy for 92 ms on CI, over the performance contract's P1 limit.
+ * What stays on main is posting each chunk to the worker and handling its acknowledgements, and that is
+ * what this case measures: a real `worker_threads` Worker that acknowledges every write (its own parse is
+ * off this thread, so it is left out), one busy session's 5 MB burst of Copilot-shaped output in 16 KiB
+ * chunks, and the suite's busy-run probe. P1 is the assertion.
  */
+import { Worker } from 'node:worker_threads'
 import { describe, expect, it } from 'vitest'
-import { BACKLOG_HIGH_BYTES, ScreenModel } from '../../src/main/terminal-screen'
+import { createSessionScreens, type ScreenWorker } from '../../src/main/session-screens'
 import { STALL_THRESHOLD_MS } from '../../src/shared/stall-core'
 import { measureOnce } from './support/harness'
 
@@ -48,78 +49,56 @@ function burst(): string[] {
   return chunks
 }
 
-describe('session screen model (T545 D7)', () => {
-  it('parsing a 5 MB burst keeps every main-thread busy run under the P1 limit', async () => {
+/** A worker that acknowledges every write as parsed and answers snapshots, without parsing. */
+const ACK_WORKER = `
+const { parentPort } = require('node:worker_threads')
+parentPort.on('message', (m) => {
+  if (m.t === 'write') parentPort.postMessage({ t: 'parsed', id: m.id, bytes: m.bytes })
+  else if (m.t === 'snap')
+    parentPort.postMessage({ t: 'snap', id: m.id, req: m.req, seq: m.seq, stale: false,
+      snapshot: { rows: [], cursor: { row: 0, col: 0 }, altScreen: true } })
+})`
+
+describe('session screen model (T545 D7), main thread side', () => {
+  it('posting a 5 MB burst to the worker keeps every main-thread busy run under the P1 limit', async () => {
     const chunks = burst()
     const bytes = chunks.reduce((n, c) => n + Buffer.byteLength(c), 0)
-    let pauses = 0
-    const model = new ScreenModel({
-      cols: COLS,
-      rows: ROWS,
-      onReply: () => {},
-      onBacklog: (over) => {
-        if (over) pauses++
-      }
+    const workers: Worker[] = []
+    const screens = createSessionScreens(() => {
+      const w = new Worker(ACK_WORKER, { eval: true })
+      workers.push(w)
+      return w as unknown as ScreenWorker
     })
+    let pauses = 0
+    const screen = screens.open('pty-1', COLS, ROWS, (over) => {
+      if (over) pauses++
+    })
+    // Let the worker start before measuring: a session's worker starts once, with the first session.
+    await screen.read()
     const expired = { value: false }
     const m = await measureOnce(
       async () => {
         for (const c of chunks) {
-          model.write(c, false)
+          screen.write(c)
           // A PTY hands over its next read on a later turn of the loop.
           await new Promise((r) => setImmediate(r))
         }
-        await model.barrier(60_000)
+        // The read is answered only after every write before it was acknowledged in order.
+        await screen.read()
+        while (screen.backlogBytes > 0) await new Promise((r) => setTimeout(r, 1))
       },
       60_000,
       expired
     )
-    const snap = model.snapshotNow()
-    model.dispose()
+    screens.close()
+    await Promise.all(workers.map((w) => w.terminate()))
     const mb = bytes / (1024 * 1024)
     console.log(
-      `[session-screen] ${mb.toFixed(1)} MB in ${chunks.length} chunks: longest busy run ${m.busyRunMs.toFixed(1)} ms, ` +
-        `CPU ${m.cpuMs.toFixed(0)} ms (${(m.cpuMs / mb).toFixed(0)} ms/MB), wall ${m.wallMs.toFixed(0)} ms, ` +
-        `backlog pauses ${pauses}`
+      `[session-screen] main thread, ${mb.toFixed(1)} MB in ${chunks.length} chunks to the worker: ` +
+        `longest busy run ${m.busyRunMs.toFixed(1)} ms, CPU ${m.cpuMs.toFixed(0)} ms ` +
+        `(${(m.cpuMs / mb).toFixed(1)} ms/MB, all threads), wall ${m.wallMs.toFixed(0)} ms, backlog pauses ${pauses}`
     )
     expect(m.completed).toBe(true)
-    expect(snap.altScreen).toBe(true)
-    expect(snap.rows[ROWS - 3]).toMatch(/^❯/)
-    expect(m.busyRunMs).toBeLessThan(STALL_THRESHOLD_MS)
-  })
-
-  // A PTY that hands over its output faster than the parser: past 4 MB unparsed the model asks for the
-  // PTY to pause (pty.ts pauses its reads) until the backlog drains under 1 MB. The parse still yields.
-  it('a burst written faster than it parses pauses the PTY at the 4 MB backlog and keeps P1', async () => {
-    const chunks = burst()
-    const events: boolean[] = []
-    const model = new ScreenModel({
-      cols: COLS,
-      rows: ROWS,
-      onReply: () => {},
-      onBacklog: (over) => void events.push(over)
-    })
-    let peak = 0
-    const expired = { value: false }
-    const m = await measureOnce(
-      async () => {
-        for (const c of chunks) {
-          model.write(c, false)
-          peak = Math.max(peak, model.backlogBytes)
-        }
-        await model.barrier(60_000)
-      },
-      60_000,
-      expired
-    )
-    model.dispose()
-    console.log(
-      `[session-screen] 5 MB written at once: peak backlog ${(peak / 1048576).toFixed(1)} MB, ` +
-        `backlog events ${JSON.stringify(events)}, longest busy run ${m.busyRunMs.toFixed(1)} ms, ` +
-        `CPU ${m.cpuMs.toFixed(0)} ms`
-    )
-    expect(peak).toBeGreaterThan(BACKLOG_HIGH_BYTES)
-    expect(events).toEqual([true, false])
     expect(m.busyRunMs).toBeLessThan(STALL_THRESHOLD_MS)
   })
 })
