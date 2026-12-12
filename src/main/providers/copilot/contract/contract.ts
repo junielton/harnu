@@ -49,7 +49,7 @@ export const COPILOT_TESTED_RANGE = { min: '1.0.124', max: '1.0.124' } as const
 export const COPILOT_SURFACE_SUBCOMMANDS = ['plugin'] as const
 
 const LAUNCH = 'providers/copilot/adapter.ts (launch and resume)'
-const TICK = 'providers/copilot/headless-args.ts (a Scheduler observe tick, T545 D6)'
+const TICK = 'providers/copilot/headless-args.ts (an observe automation run, T545 D6)'
 
 /** Where the D5 launch options come from. */
 const CATALOG = 'providers/copilot/launch-catalog.ts'

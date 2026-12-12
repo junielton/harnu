@@ -3460,6 +3460,8 @@ function automationRefusal(err: unknown): CallToolResult | undefined {
     return errorResult((err as Error).message)
   }
   if (isAutomationsReadOnly(err)) return readOnlyError(err)
+  // T545 D6: the client cannot run the automation the call would leave; nothing was written.
+  if (isWorkerClientRefused(err)) return errorResult((err as Error).message)
   return undefined
 }
 
@@ -3527,6 +3529,7 @@ function automationAck(a: StoredAutomation): Record<string, unknown> {
     name: a.name,
     kind: 'automation',
     mode: a.mode,
+    provider: workerProvider(a),
     enabled: a.enabled,
     triggers: a.triggers,
     conditions: a.conditions,
@@ -3599,6 +3602,7 @@ const listAutomationsHandler: Handler = async (args, ctx) => {
           name: a.name,
           kind: 'automation' as const,
           mode: a.mode,
+          provider: workerProvider(a),
           enabled: a.enabled,
           ...(interval?.kind === 'interval' ? { everyMinutes: interval.everyMinutes } : {}),
           triggers: a.triggers,
