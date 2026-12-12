@@ -161,7 +161,8 @@ export interface CommandRouterActions {
     folder: string
     text: string
     /** `walk` (S-2): a `[harnu-walk]` turn from a guided walk. */
-    source: 'page-event' | 'overlay' | 'walk'
+    /** `message` (T545 D7): a `[harnu-message]` notice, for exactly `sessionId`; `folder` may be empty. */
+    source: 'page-event' | 'overlay' | 'walk' | 'message'
   }): UserTurnResult | Promise<UserTurnResult>
   /**
    * T171 `close_file`: close the non-PTY, file/folder-backed pane (markdown /
@@ -529,12 +530,22 @@ function handleSessionUserTurn(
 ): DispatchResult | Promise<DispatchResult> {
   if (!actions.deliverUserTurn) return { ok: false, error: 'deliverUserTurn not wired' }
   if (!isRecord(payload)) return BAD_ARGS
-  if (!isNonEmptyString(payload.folder) || !isNonEmptyString(payload.text)) return BAD_ARGS
   const source =
-    payload.source === 'overlay' ? 'overlay' : payload.source === 'walk' ? 'walk' : 'page-event'
+    payload.source === 'overlay'
+      ? 'overlay'
+      : payload.source === 'walk'
+        ? 'walk'
+        : payload.source === 'message'
+          ? 'message'
+          : 'page-event'
+  // A message notice names its session exactly and has no folder to fall back to (T545 D7).
+  const folderOk =
+    source === 'message' ? typeof payload.folder === 'string' : isNonEmptyString(payload.folder)
+  if (!folderOk || !isNonEmptyString(payload.text)) return BAD_ARGS
+  if (source === 'message' && !isNonEmptyString(payload.sessionId)) return BAD_ARGS
   const out = actions.deliverUserTurn({
     sessionId: isNonEmptyString(payload.sessionId) ? payload.sessionId : null,
-    folder: payload.folder,
+    folder: payload.folder as string,
     text: payload.text,
     source
   })
