@@ -5248,7 +5248,7 @@
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the automation resumes by itself within 5 minutes.",
       "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.",
-      "clientSkipped": "Ticks are being skipped: {client} can't run this worker right now. The Runs tab says why."
+      "clientSkipped": "Runs are being skipped: {client} can't run this automation right now. Its run history says why."
     },
     "readOnly": "Automations are read-only.",
     "days": {
@@ -5273,13 +5273,13 @@
     },
     "runsWith": "Runs with {client}",
     "refusal": {
-      "unknownProvider": "Harnu has no client for this worker. Remove the client to run it on Claude Code.",
+      "unknownProvider": "Harnu has no client for this automation. Move it back to Claude Code to run it.",
       "clientDisabled": "{client} is off. Turn it on in Settings → Clients. It applies after a restart.",
-      "headlessNotSupported": "{client} can't run a Scheduler worker.",
-      "observeNotSupported": "{client} has no exact list of read-only tools, so it can't run an observe worker.",
-      "clientUnchecked": "Harnu couldn't check {client}: it isn't installed, or its help pages didn't answer. Without that check it can't trust the read-only tool list, so the observe worker wasn't saved. Make sure {client} runs in a terminal, then save again.",
-      "actNotSupported": "act workers run on Claude Code only. Keep this worker on observe.",
-      "modelRequired": "A worker on {client} needs a model of its own.",
+      "headlessNotSupported": "{client} can't run an automation.",
+      "observeNotSupported": "{client} has no exact list of read-only tools, so it can't run a read-only automation.",
+      "clientUnchecked": "Harnu couldn't check {client}: it isn't installed, or its help pages didn't answer. Without that check it can't trust the read-only tool list, so the automation wasn't saved. Make sure {client} runs in a terminal, then save again.",
+      "actNotSupported": "Automations that make changes run on Claude Code only. Keep this one read only.",
+      "modelRequired": "An automation on {client} needs a model of its own.",
       "modelNotRecognized": "{client} doesn't recognize that model.",
       "systemPromptNotSupported": "{client} takes no system prompt. Put the instructions in the prompt instead."
     }
@@ -6149,8 +6149,8 @@
       "fork": "Fork",
       "resume": "Resume",
       "usagePanels": "Usage and cost",
-      "observeWorker": "Scheduler watch workers",
-      "actWorker": "Scheduler act workers",
+      "observeWorker": "Read-only automations",
+      "actWorker": "Automations that make changes",
       "messageSession": "Messages between sessions",
       "orchestratorGuard": "Orchestrator guard",
       "sentinelAutoDeny": "Sentinel",
