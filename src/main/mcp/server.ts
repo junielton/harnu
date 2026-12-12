@@ -149,7 +149,7 @@ import {
   readUserProjects,
   setUserProjectInheritAgentControl
 } from '../user-projects'
-import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
+import { setMcpArgsProvider, setRecipientConfigWriter, setScopedMcpArgsProvider } from '../pty'
 import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
@@ -2217,6 +2217,7 @@ export async function registerMcpServer(
   setScopedMcpArgsProvider(scopedMcpArgsFor)
   // ...and the observe tick's: its observer credential, for its folder.
   setObserverMcpConfigWriter(writeScopedMcpConfig)
+  setRecipientConfigWriter(writeScopedMcpConfig)
 
   ipcMain.handle('mcp:status', async () => ({
     enabled: await readMcpEnabled(),

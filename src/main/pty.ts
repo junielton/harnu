@@ -665,6 +665,17 @@ export function setMcpArgsProvider(fn: () => string[]): void {
 let scopedMcpArgsProvider: (scope: Scope) => Promise<string[]> = async () => []
 
 /** Wire the scoped-credential argv provider (called once by the MCP server's registration). */
+/**
+ * T545 D7: writes the `recipient` config that lets a client session read its own messages, for the
+ * session's address; resolves undefined while the control server is off. Wired by the MCP server.
+ */
+let recipientConfigWriter: ((scope: Scope) => Promise<string | undefined>) | null = null
+
+/** Wire the recipient-config writer (called once by the MCP server's registration). */
+export function setRecipientConfigWriter(fn: (scope: Scope) => Promise<string | undefined>): void {
+  recipientConfigWriter = fn
+}
+
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
   scopedMcpArgsProvider = fn
 }
@@ -1750,7 +1761,7 @@ async function createPtyUnguarded(
   let companionPlan: CompanionSpawnPlan | null = null
   let agentRoute: PtyRec['agent'] | undefined
   /** T545 D7: the client was launched with Harnu's message tool (set where the launch adds it). */
-  const messageToolLaunched = false
+  let messageToolLaunched = false
   let injectedDirs: string[] = []
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -2049,8 +2060,21 @@ async function createPtyUnguarded(
       ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
       ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
-      ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {})
+      ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
+      // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
+      // operator's own (message_session refuses those anyway).
+      ...(opts.spawnedBy === 'agent' && !opts.readOnly && recipientConfigWriter
+        ? {
+            messageTool: (address: string) =>
+              recipientConfigWriter!({
+                role: 'recipient',
+                sessionId: address,
+                folder: opts.cwd ?? os.homedir()
+              })
+          }
+        : {})
     })
+    messageToolLaunched = agentLaunch.messageTool
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
     launch.announcedProvider = agentRoute.provider
