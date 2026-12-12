@@ -47,7 +47,10 @@ export interface RoadmapWatcherHandle {
 const CARD_DEBOUNCE_MS = 80
 
 /** Read + parse one card file; `null` when it vanished or is unreadable. */
-async function readCard(roadmapDir: string, filename: string): Promise<RoadmapCard | null> {
+export async function readCardFile(
+  roadmapDir: string,
+  filename: string
+): Promise<RoadmapCard | null> {
   try {
     const content = await fs.readFile(path.join(roadmapDir, filename), 'utf8')
     return parseCard(content, filename.replace(/\.md$/, ''))
@@ -67,7 +70,7 @@ export async function scanRoadmapDir(roadmapDir: string): Promise<RoadmapCard[]>
   const files = names.filter((n) => n.endsWith('.md') && !n.startsWith('.')).sort()
   const cards: RoadmapCard[] = []
   for (const name of files) {
-    const card = await readCard(roadmapDir, name)
+    const card = await readCardFile(roadmapDir, name)
     if (card) cards.push(card)
   }
   return cards
@@ -103,7 +106,7 @@ export function createRoadmapWatcher(
         const targetDir = dir
         const targetKey = key
         if (!targetDir || !targetKey) return
-        void readCard(targetDir, path.basename(absPath)).then((card) => {
+        void readCardFile(targetDir, path.basename(absPath)).then((card) => {
           // Ignore a result that landed after a retarget (guards the stale dir).
           if (!card || dir !== targetDir || key !== targetKey) return
           send('roadmap:card:changed', { repoKey: targetKey, card })
@@ -153,7 +156,7 @@ export function createRoadmapWatcher(
 
       w.on('add', (p) => {
         if (dir !== roadmapDir || key !== repoKey) return
-        void readCard(roadmapDir, path.basename(p)).then((card) => {
+        void readCardFile(roadmapDir, path.basename(p)).then((card) => {
           if (card && dir === roadmapDir && key === repoKey) {
             send('roadmap:card:added', { repoKey, card })
           }
