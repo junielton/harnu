@@ -38,6 +38,7 @@ import { COPILOT_SESSION_LOCK, COPILOT_TESTED_RANGE } from './contract/contract'
 import { assertCopilotSessionId, copilotLaunchArgs, type CopilotSessionStart } from './launch-args'
 import { copilotSessionStateRoot } from './paths'
 import { COPILOT_PROVIDER_ID } from './provider-id'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { copilotSessionExists, listCopilotSessions } from './session-store'
 import {
   createCopilotHookFold,
@@ -246,7 +247,11 @@ export function createCopilotAdapter(
       if (live()) watches.delete(nativeId)
     }
     const later = (ms: number): void => {
-      timer = setTimeout(() => void tick(), ms)
+      // T545 D8: a `setTimeout` has no owner of its own; this one names the watch (P9).
+      timer = setTimeout(
+        () => withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'boot-watch'), 'job', () => void tick()),
+        ms
+      )
       timer.unref?.()
     }
     const tick = async (): Promise<void> => {
@@ -378,7 +383,10 @@ export function createCopilotAdapter(
       }
     },
     validateModel: validateCopilotModel,
-    parseHeadlessOutput: parseCopilotHeadlessOutput,
+    parseHeadlessOutput: (stdout) =>
+      withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'headless-parse'), 'job', () =>
+        parseCopilotHeadlessOutput(stdout)
+      ),
 
     /**
      * T545 D7 (plan D-6, D-10): paste the notice only while a hook last said `idle`. Working, a

@@ -11,6 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { ALL_CASES, restoreHome } from './cases'
 import { describeResult, measureCase, violations } from './support/harness'
 import { KNOWN_OFFENDERS, isStrict } from './support/known-offenders'
+import { reportLine } from './support/run-cases'
 
 afterAll(restoreHome)
 
@@ -19,6 +20,7 @@ describe('scale fixture: no job or computed breaks the typing path', () => {
     it(`${c.id}: ${c.describes}`, { timeout: 60_000 }, async () => {
       const result = await measureCase(c)
       const found = violations(result, c.readsBudget)
+      reportLine(c, result, found)
       const owner = KNOWN_OFFENDERS[c.id]
       const detail = `${describeResult(result)}\n  ${found.join('\n  ') || 'within budget'}`
       if (owner && !isStrict()) {
