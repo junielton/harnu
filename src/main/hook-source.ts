@@ -40,6 +40,11 @@ export interface NormalizedHook {
   /** Set for an event Harnu may decide: the responder's name for that gate. */
   gate?: 'PreToolUse' | 'PermissionRequest'
   body: Record<string, unknown>
+  /**
+   * The adapter's own reply, written without asking any resolver: no Inbox row, no shadow entry.
+   * Only for a call Harnu itself made safe (T545 D7: a session reading its own message).
+   */
+  answer?: { gate: 'PreToolUse' | 'PermissionRequest'; decision: HookDecision }
 }
 
 /** An adapter that reads the hook bridge. Its fold is synchronous and pure over its own memory. */

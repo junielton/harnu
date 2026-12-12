@@ -373,6 +373,33 @@ describe('launch and resume', () => {
     ])
   })
 
+  it('T545 D7: the message tool adds its config and its allow rule, and nothing else does', () => {
+    const base = { harnuSessionId: HARNU, cwd: '/w' }
+    const start = { kind: 'new' as const, nativeId: ID }
+    const withTool = copilotLaunchArgs(
+      start,
+      { ...base, messageTool: { configPath: '/u/mcp-scoped/recipient-x.json' } },
+      null
+    )
+    expect(withTool).toEqual([
+      '--session-id',
+      ID,
+      '--no-auto-update',
+      '--additional-mcp-config',
+      '@/u/mcp-scoped/recipient-x.json',
+      '--allow-tool',
+      'harnu(message_read)'
+    ])
+    expect(copilotLaunchArgs(start, base, null)).not.toContain('--additional-mcp-config')
+    expect(
+      copilotLaunchArgs(
+        { kind: 'resume', nativeId: ID },
+        { ...base, messageTool: { configPath: '/c' } },
+        null
+      )
+    ).toContain('--additional-mcp-config')
+  })
+
   it('T545 D3: a first prompt goes last as one --interactive value, even when it starts with a dash', () => {
     const base = { harnuSessionId: HARNU, cwd: '/w' }
     const start = { kind: 'new' as const, nativeId: ID }

@@ -88,7 +88,8 @@ describe('the contract matches its snapshot', () => {
     expect(COPILOT_BEHAVIOUR_PINS.length).toBeGreaterThanOrEqual(3)
     for (const pin of COPILOT_BEHAVIOUR_PINS) {
       expect(pin.observed.length).toBeGreaterThan(0)
-      expect(pin.evidence).toMatch(/A4|D1/)
+      // A study or a live check of a track D unit (D1, D7): never an unsourced claim.
+      expect(pin.evidence).toMatch(/A4|D\d/)
       expect(pin.version).toBe(COPILOT_TESTED_VERSION)
     }
   })
@@ -102,7 +103,13 @@ describe('the argv the adapter builds', () => {
     const argvs = [
       copilotLaunchArgs({ kind: 'new', nativeId: id }, { ...req, posture: 'plan' }, null),
       copilotLaunchArgs({ kind: 'resume', nativeId: id }, { ...req, posture: 'bypass' }, null),
-      copilotLaunchArgs({ kind: 'new', nativeId: id }, { ...req, prompt: 'say hi' }, null)
+      copilotLaunchArgs({ kind: 'new', nativeId: id }, { ...req, prompt: 'say hi' }, null),
+      // T545 D7: an agent's session and its message tool.
+      copilotLaunchArgs(
+        { kind: 'new', nativeId: id },
+        { ...req, messageTool: { configPath: '/u/r.json' } },
+        null
+      )
     ]
     // A `--flag=value` argument is its flag; the value is not a flag.
     for (const argv of argvs)

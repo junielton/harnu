@@ -181,6 +181,13 @@ export function startHookServer(
         ts: Date.now(),
         ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
       })
+      // T545 D7: an answer the adapter wrote itself goes back without a resolver.
+      if (normalized.answer) {
+        return respond(
+          200,
+          hooks.serializeDecision(normalized.answer.gate, normalized.answer.decision)
+        )
+      }
       const gate = normalized.gate
       const mode = getMode()
       if (!gate || mode === 'off') return respond(200, '{}')
