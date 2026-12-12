@@ -106,15 +106,16 @@ export function startHookServer(
   /**
    * T545 D1: one POST on the provider route. The provider's adapter puts the body in the bridge's
    * words and the event is observed under the session's address. Harnu no longer answers
-   * permission prompts (native interception was removed), so every POST, a gate included, answers
-   * `200 {}`: the CLI's own prompt asks, never an allow Harnu did not give.
+   * permission prompts (native interception was removed): a gate answers `200 {}` and the CLI's
+   * own prompt asks, never an allow Harnu did not give. The one exception is an answer the adapter
+   * wrote itself (`normalized.answer`, T545 D7), sent back in the provider's shape.
    */
   function handleAgentHook(
     req: IncomingMessage,
     respond: (code: number, body?: string) => void,
     provider: string,
     event: string,
-    hooks: Required<Pick<HookSource, 'normalizeHook'>>
+    hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>>
   ): void {
     let raw = ''
     req.on('data', (c) => {
@@ -142,6 +143,13 @@ export function startHookServer(
         ts: Date.now(),
         ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
       })
+      // T545 D7: an answer the adapter wrote itself goes back without a resolver.
+      if (normalized.answer) {
+        return respond(
+          200,
+          hooks.serializeDecision(normalized.answer.gate, normalized.answer.decision)
+        )
+      }
       return respond(200, '{}')
     })
   }
@@ -176,8 +184,11 @@ export function startHookServer(
 
       if (isAgent) {
         const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
-        if (!hooks?.normalizeHook) return respond(404)
-        handleAgentHook(req, respond, parts[1], parts[3], { normalizeHook: hooks.normalizeHook })
+        if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
+        handleAgentHook(req, respond, parts[1], parts[3], {
+          normalizeHook: hooks.normalizeHook,
+          serializeDecision: hooks.serializeDecision
+        })
         return
       }
 

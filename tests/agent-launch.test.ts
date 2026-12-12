@@ -106,6 +106,78 @@ describe('resolveAgentLaunch', () => {
     ])
   })
 
+  describe("an agent's session and its message tool (T545 D7)", () => {
+    it('writes the credential for the minted address and passes its path to the launch', async () => {
+      const d = deps({ receivesMessages: () => true })
+      const written: string[] = []
+      const r = await resolveAgentLaunch(
+        {
+          provider: 'copilot',
+          cwd: '/w',
+          harnuSessionId: 'h',
+          messageTool: async (address) => {
+            written.push(address)
+            return '/u/recipient.json'
+          }
+        },
+        d
+      )
+      expect(written).toEqual([`copilot:${r.nativeId}`])
+      expect(d.calls[0]!.req.messageTool).toEqual({ configPath: '/u/recipient.json' })
+      expect(r.messageTool).toBe(true)
+    })
+
+    it('a resume gets it for the resumed id', async () => {
+      const d = deps({ receivesMessages: () => true })
+      const written: string[] = []
+      await resolveAgentLaunch(
+        {
+          provider: 'copilot',
+          cwd: '/w',
+          harnuSessionId: 'h',
+          resumeNativeId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+          messageTool: async (a) => (written.push(a), '/u/r.json')
+        },
+        d
+      )
+      expect(written).toEqual(['copilot:0f8fad5b-d9cb-469f-a165-70867728950e'])
+      expect(d.calls[0]!.op).toBe('resume')
+    })
+
+    it('the control server off: no file, no flag, and the stamp is false', async () => {
+      const d = deps({ receivesMessages: () => true })
+      const r = await resolveAgentLaunch(
+        { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', messageTool: async () => undefined },
+        d
+      )
+      expect(d.calls[0]!.req.messageTool).toBeUndefined()
+      expect(r.messageTool).toBe(false)
+    })
+
+    it('a client whose manifest cannot receive is never given one', async () => {
+      const d = deps({ receivesMessages: () => false })
+      let asked = false
+      const r = await resolveAgentLaunch(
+        {
+          provider: 'copilot',
+          cwd: '/w',
+          harnuSessionId: 'h',
+          messageTool: async () => ((asked = true), '/u/r.json')
+        },
+        d
+      )
+      expect(asked).toBe(false)
+      expect(r.messageTool).toBe(false)
+    })
+
+    it('an operator-opened session (no writer passed) launches as before', async () => {
+      const d = deps({ receivesMessages: () => true })
+      const r = await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      expect(d.calls[0]!.req.messageTool).toBeUndefined()
+      expect(r.messageTool).toBe(false)
+    })
+  })
+
   describe("a client's saved launch defaults (T545 D5)", () => {
     const saved = (
       resolved: Record<string, unknown>,
