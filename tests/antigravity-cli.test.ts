@@ -3,10 +3,13 @@
  * (path, size, mtime: one async `stat`, no process). Pure apart from injected deps.
  */
 import { describe, expect, it } from 'vitest'
-import { posix } from 'node:path'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join, posix } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 import {
   agyBinaryStamp,
   findAgyPath,
+  runAgy,
   type AgyPathDeps
 } from '../src/main/providers/antigravity/cli'
 import {
@@ -125,5 +128,24 @@ describe('the binary stamp', () => {
         throw new Error('ENOENT')
       })
     ).toBeNull()
+  })
+})
+
+// Go's flag package prints `--help` on stderr: drift run 49031353824 read an empty stdout. The probe
+// reads both streams so the help it parses is never empty for that reason alone.
+const posixOnly = process.platform === 'win32' ? describe.skip : describe
+posixOnly('running agy', () => {
+  it('returns what agy printed on stderr as well as stdout', async () => {
+    const dir = mkdtempSync(join(realTmpdir(), 'agy-cli-test-'))
+    try {
+      const bin = join(dir, 'agy')
+      writeFileSync(bin, "#!/bin/sh\necho 'on stdout'\necho 'Usage of agy:' >&2\n")
+      chmodSync(bin, 0o755)
+      const out = await runAgy(bin, ['--help'])
+      expect(out).toContain('on stdout')
+      expect(out).toContain('Usage of agy:')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

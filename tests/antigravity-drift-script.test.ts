@@ -28,9 +28,14 @@ function tmp(): string {
 }
 
 /** A fake agy that serves the fixtures and logs where it ran from and its HOME. */
-function fakeAgy(dir: string, opts: { pluginHelp?: string } = {}): { bin: string; log: string } {
+function fakeAgy(
+  dir: string,
+  opts: { pluginHelp?: string; helpToStderr?: boolean } = {}
+): { bin: string; log: string } {
   const log = join(dir, 'calls.log')
-  const plugin = opts.pluginHelp ?? `cat '${FIXTURES}/help-plugin.txt'`
+  // Go's flag package prints usage on stderr: run 49031353824 read an empty `--help` from stdout.
+  const err = opts.helpToStderr ? ' >&2' : ''
+  const plugin = opts.pluginHelp ?? `cat '${FIXTURES}/help-plugin.txt'${err}`
   const bin = join(dir, 'agy')
   writeFileSync(
     bin,
@@ -38,10 +43,10 @@ function fakeAgy(dir: string, opts: { pluginHelp?: string } = {}): { bin: string
 echo "$0|$HOME|$*" >> '${log}'
 case "$1" in
   --version) cat '${FIXTURES}/version.txt' ;;
-  --help) cat '${FIXTURES}/help.txt' ;;
+  --help) cat '${FIXTURES}/help.txt'${err} ;;
   plugin) ${plugin} ;;
-  mcp) cat '${FIXTURES}/help-mcp.txt' ;;
-  conversations) cat '${FIXTURES}/help-conversations.txt' ;;
+  mcp) cat '${FIXTURES}/help-mcp.txt'${err} ;;
+  conversations) cat '${FIXTURES}/help-conversations.txt'${err} ;;
   changelog) echo '## 1.5.30'; echo 'A PreToolUse hook that exits 0 with {} now defaults to allow.' ;;
   *) exit 2 ;;
 esac
@@ -104,6 +109,14 @@ posixOnly('the Antigravity drift script', () => {
     runCheck({ bin, outDir: join(dir, 'out') })
     const install = JSON.parse(readFileSync(join(dir, 'out', 'install.json'), 'utf8'))
     expect(install).toMatchObject({ installerUrl: null, installerSha256: null })
+  })
+
+  it('reads help printed on stderr, as a Go CLI prints its usage', () => {
+    const dir = tmp()
+    const { bin } = fakeAgy(dir, { helpToStderr: true })
+    const { diff, issues } = runCheck({ bin, outDir: join(dir, 'out') })
+    expect(diff.removedDeclared).toEqual([])
+    expect(issues).toEqual([])
   })
 
   it('fails loudly when a subcommand page parses to nothing', () => {

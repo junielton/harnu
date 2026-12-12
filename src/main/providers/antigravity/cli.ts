@@ -87,15 +87,16 @@ export async function agyBinaryStamp(
 
 const RUN_TIMEOUT_MS = 10_000
 
-/** Run `agy` with Harnu's sanitized environment, from the home folder, and return its stdout. */
+/** Run `agy` with Harnu's sanitized environment, from the home folder; returns stdout then stderr. */
 export async function runAgy(bin: string, args: string[]): Promise<string> {
-  const { stdout } = await runFile(bin, args, {
+  // Both streams: agy is a Go CLI, and Go's flag package prints `--help` on stderr.
+  const { stdout, stderr } = await runFile(bin, args, {
     cwd: homedir(),
     timeout: RUN_TIMEOUT_MS,
     maxBuffer: 1 << 20,
     env: sanitizeSpawnEnv(process.env, { execPath: process.execPath })
   })
-  return String(stdout)
+  return String(stdout) + String(stderr)
 }
 
 /** `agy --version` of `bin`, or null when it cannot be read. Never rejects. */
