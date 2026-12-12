@@ -2699,6 +2699,39 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     expect(migrated).toEqual([[s1, 'N1']])
   })
 
+  it("T545 E1: an agent's session on a client that returns its own id stays unbound until its first hook binds it, then materializes", async () => {
+    const store = useSessionsStore()
+    await store.init()
+    store.insertAgentSession(agent(1), 'hi', undefined, { provider: 'fake-returned' })
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    const list = (...ids: string[]): void => {
+      disk = [
+        folder(
+          ALPHA,
+          ids.map((id) =>
+            session({ sessionId: id, provider: 'fake-returned', fullPath: '', projectPath: ALPHA })
+          )
+        )
+      ]
+      cb.onFleetChanged!({ version: 2, slugs: [], full: true })
+    }
+    // Before the binding, another session of the same client in the same folder never takes the row.
+    list('OTHER')
+    await flushDebounce()
+    expect(migrated).toEqual([])
+    expect(rowsOf(store)).toContain('synthetic-agent-1')
+    expect(w().notifySessionMaterialized).not.toHaveBeenCalled()
+    // The first hook binds it, after its PTY has run for a while; the listing then names it.
+    boundTo('synthetic-agent-1', 'N1')
+    list('OTHER', 'N1')
+    await flushDebounce()
+    expect(migrated).toEqual([['synthetic-agent-1', 'N1']])
+    expect(w().notifySessionMaterialized).toHaveBeenCalledWith(
+      expect.objectContaining({ syntheticId: 'synthetic-agent-1', sessionId: 'N1' })
+    )
+  })
+
   it('T545 C4: a bound synthetic is never taken by another transcript landing in its folder', async () => {
     const store = useSessionsStore()
     await store.init()

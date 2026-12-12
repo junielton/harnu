@@ -64,6 +64,8 @@ import {
 } from '../src/main/mcp/create-session-core'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { realTmpdir } from './helpers/tmp'
+import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { createReturnedIdAdapter, RETURNED_MANIFEST } from './fakes/returned-id-adapter'
 
 const OFF = capabilityGates(ALL_OFF_MANIFEST)
 const CLAUDE = capabilityGates(DEFAULT_CLIENT_BEFORE_LOAD)
@@ -137,6 +139,43 @@ describe('checkClient', () => {
     ).toBe(true)
     // The default client pastes a long one after boot, as it always did.
     expect(checkClient(undefined, { prePrompt: long }, deps()).ok).toBe(true)
+  })
+
+  describe('FIRST_PROMPT_REQUIRED (T545 E1, plan D-3)', () => {
+    const returned = deps({
+      hasAdapter: (p) => p === 'claude' || p === 'fake-returned',
+      isEnabled: () => true,
+      displayName: (p) => (p === 'fake-returned' ? 'Fake returned-id client' : 'Claude Code'),
+      known: () => ['claude', 'fake-returned'],
+      mintsSessionId: (p) => p !== 'fake-returned'
+    })
+
+    it('refuses a client that returns its own id when the caller sends no first prompt', () => {
+      const out = refusal(checkClient('fake-returned', { hasFirstPrompt: false }, returned))
+      expect(out.error).toBe('FIRST_PROMPT_REQUIRED')
+      expect(out.message).toBe(
+        'Fake returned-id client names its session only when its first prompt runs, so a session started without one would never be bound'
+      )
+      expect(out.nextActions).toEqual([
+        {
+          do: 'Send a prePrompt with the first thing the session should do.',
+          why: 'Harnu learns the session id from the hook its first prompt fires.'
+        }
+      ])
+    })
+
+    it('a first prompt passes; so does a caller that always sends one (a card dispatch)', () => {
+      expect(checkClient('fake-returned', { hasFirstPrompt: true }, returned)).toEqual({
+        ok: true,
+        provider: 'fake-returned'
+      })
+      expect(checkClient('fake-returned', {}, returned).ok).toBe(true)
+    })
+
+    it('a minting client, and the default one, never need a first prompt', () => {
+      expect(checkClient('copilot', { hasFirstPrompt: false }, deps()).ok).toBe(true)
+      expect(checkClient(undefined, { hasFirstPrompt: false }, returned).ok).toBe(true)
+    })
   })
 
   it('INVALID_BOOT_OVERRIDE refuses an effort the client does not take', () => {
@@ -238,6 +277,28 @@ describe('the create_session handler', () => {
     h.gates.set('copilot', COPILOT)
     await createSession({}, ctx())
     expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('T545 E1: a client that returns its own id, with no prompt (or a blank one), is refused FIRST_PROMPT_REQUIRED and starts nothing', async () => {
+    const unregister = registerFactoryForTests('fake-returned', {
+      make: () => createReturnedIdAdapter(),
+      defaults: RETURNED_MANIFEST
+    })
+    try {
+      h.enabled = ['fake-returned']
+      h.gates.set('fake-returned', OFF)
+      h.restore.mockClear()
+      for (const args of [{}, { prePrompt: '   ' }]) {
+        const res = await createSession({ ...args, provider: 'fake-returned' }, ctx())
+        expect(body(res).error, JSON.stringify(args)).toBe('FIRST_PROMPT_REQUIRED')
+      }
+      expect(dispatch).not.toHaveBeenCalled()
+      expect(h.restore).not.toHaveBeenCalled()
+      await createSession({ provider: 'fake-returned', prePrompt: 'go' }, ctx())
+      expect(sent()).toMatchObject({ prePrompt: 'go', provider: 'fake-returned' })
+    } finally {
+      unregister()
+    }
   })
 
   it('a refused client restores no shelved worktree', async () => {
