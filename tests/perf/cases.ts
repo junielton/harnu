@@ -27,6 +27,7 @@ import {
   groupByRepo,
   nestByLineage
 } from '../../src/renderer/src/stores/folder-zones'
+import { COPILOT_MAIN_CASES } from './copilot-cases'
 import type { PerfCase, JobContext } from './support/harness'
 import type { ScaleFixture } from './support/scale-fixture'
 
@@ -288,6 +289,45 @@ const lineageCase: PerfCase = {
   }
 }
 
-export const RENDERER_CASES: PerfCase[] = [partitionCase, groupingCase, lineageCase]
+/**
+ * T545 D8: the same sidebar pass with the Copilot client on. The listing hands the fleet up to 1,000
+ * Copilot rows (`MAX_SESSIONS`), each in the folder Copilot was started in; the fixture spreads them
+ * over the worktrees, as the store does.
+ */
+const copilotGroupingCase: PerfCase = {
+  id: 'renderer/zones-with-copilot',
+  thread: 'renderer',
+  fixture: { copilot: true },
+  describes: 'sidebar zones and repo grouping of the whole fleet, with 1,000 Copilot rows in it',
+  prepare(ctx) {
+    const { folders } = fleetFolders(ctx.fixture, ctx.counting ? ctx.reads : undefined)
+    const worktrees = folders.filter((fo) => fo.gitListed)
+    const rows = Math.min(1_000, ctx.fixture.copilotSessionIds.length)
+    for (let n = 0; n < rows; n++) {
+      worktrees[n % worktrees.length].sessions.push({
+        sessionId: ctx.fixture.copilotSessionIds[n],
+        status: 'idle',
+        modified: new Date(1_760_000_000_000 - n * 60_000).toISOString()
+      })
+    }
+    const zoneCtx = {
+      nowMs: 1_760_000_000_000,
+      activeWindowMs: 3_600_000,
+      hiddenPaths: new Set<string>(),
+      livePtySessionIds: new Set([...ctx.fixture.liveSessionIds, ...ctx.fixture.copilotLiveIds])
+    }
+    return () => {
+      const listed = folders.filter((fo) => classifyFolder(fo, zoneCtx) !== 'hidden')
+      groupByRepo(listed, new Set(), {}, new Map())
+    }
+  }
+}
 
-export const ALL_CASES: PerfCase[] = [...MAIN_CASES, ...RENDERER_CASES]
+export const RENDERER_CASES: PerfCase[] = [
+  partitionCase,
+  groupingCase,
+  lineageCase,
+  copilotGroupingCase
+]
+
+export const ALL_CASES: PerfCase[] = [...MAIN_CASES, ...COPILOT_MAIN_CASES, ...RENDERER_CASES]
