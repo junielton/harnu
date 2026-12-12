@@ -188,6 +188,49 @@ describe('the probe', () => {
     expect(m.launch.effort).toBe(false)
   })
 
+  // One test per declared flag: each goes red when that flag's gate is dropped from the contract.
+  // The manifest starts with every gated capability on, so the one that goes off is the flag's own,
+  // and the others staying on shows that nothing else was switched off with it.
+  const ALL_ON = {
+    ...ANTIGRAVITY_MANIFEST_DEFAULTS,
+    resume: true,
+    answersApprovals: true,
+    toolCallGate: 'per-call' as const,
+    instructionInjection: 'append' as const,
+    launch: {
+      ...ANTIGRAVITY_MANIFEST_DEFAULTS.launch,
+      effort: true,
+      postures: ['auto' as const]
+    }
+  }
+  it.each([
+    ['--conversation', { resume: false }],
+    ['--effort', { launch: { ...ALL_ON.launch, effort: false } }],
+    ['--mode', { launch: { ...ALL_ON.launch, postures: [] } }],
+    ['--dangerously-skip-permissions', { launch: { ...ALL_ON.launch, postures: [] } }]
+  ])('without %s in the help, only its own capability goes off', async (flag, off) => {
+    const f = fake()
+    const line = new RegExp(`^ {2}${flag} .*$`, 'm')
+    expect(TOP).toMatch(line)
+    f.setHelp(TOP.replace(line, ''))
+    const m = await createAntigravityProber(f.deps).probe(ALL_ON)
+    expect(m.unchecked).toBeUndefined()
+    expect({
+      resume: m.resume,
+      answersApprovals: m.answersApprovals,
+      toolCallGate: m.toolCallGate,
+      instructionInjection: m.instructionInjection,
+      launch: m.launch
+    }).toEqual({
+      resume: true,
+      answersApprovals: true,
+      toolCallGate: 'per-call',
+      instructionInjection: 'append',
+      launch: ALL_ON.launch,
+      ...off
+    })
+  })
+
   it('no agy: not-installed, and nothing runs', async () => {
     const f = fake({ resolveCommand: async () => null })
     const m = await createAntigravityProber(f.deps).probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
