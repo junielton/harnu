@@ -62,6 +62,9 @@ export function applyCopilotGates(
       case 'headless':
         m.headless = false
         break
+      case 'receivesMessages':
+        m.receivesMessages = false
+        break
     }
   }
   return m
