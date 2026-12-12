@@ -23,7 +23,9 @@ export function connectUnixWebSocket(socketPath, { path = '/', timeoutMs = 5000 
     ws.close = () => {
       try {
         sock.write(frame(0x8, Buffer.alloc(0)))
-      } catch {}
+      } catch {
+        // best effort
+      }
       sock.end()
     }
     ws.destroy = () => sock.destroy()

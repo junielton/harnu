@@ -27,7 +27,9 @@ export async function startHookListener(userDataCodexDir) {
       let input = null
       try {
         input = JSON.parse(body)
-      } catch {}
+      } catch {
+        // best effort
+      }
       const okToken = parts[3] === token
       calls.push({
         t: Date.now(),
