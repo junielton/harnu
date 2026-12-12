@@ -4,6 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { formatCostUsd } from './usage-format'
 import {
   fmtInt,
+  fmtTok,
+  freshTokens,
+  localDayKeyMs,
   deltaBadge,
   deltaToneClass,
   sparklinePoints,
@@ -12,9 +15,10 @@ import {
 import type { UsageBiSnapshot } from '../../../preload'
 
 /**
- * KPI strip — design.md "Usage Dashboard (takeover)" § Tiras de KPI. Five
+ * KPI strip — design.md "Usage Dashboard (takeover)" § KPI strip. Six
  * glance cards above the fold: 5h window, 7d window, cost today (real, with
- * the notional live figure as a secondary read), sessions today (worked, with
+ * the notional live figure as a secondary read), tokens today (input + output
+ * + cache writes, with the cache reads as a secondary read), sessions today (worked, with
  * peak-live as secondary), and a circular-gauge projection at reset. Thin
  * template over the snapshot — all math (deltas, sparkline points) is pure
  * (`usage-dashboard-format.ts`).
@@ -42,6 +46,10 @@ const costSpark = computed(() => {
   const vals = last7(props.snapshot.days).map((d) => d.costUsd)
   return vals.length ? sparklinePoints(vals) : null
 })
+const tokensSpark = computed(() => {
+  const vals = last7(props.snapshot.days).map((d) => freshTokens(d.tokens))
+  return vals.length ? sparklinePoints(vals) : null
+})
 const sessionsSpark = computed(() => {
   const vals = last7(props.snapshot.days).map((d) => d.sessionsWorked)
   return vals.length ? sparklinePoints(vals) : null
@@ -66,6 +74,25 @@ const costDelta = computed<DeltaBadge | null>(() => {
   const curr = days[days.length - 1].costUsd
   const prev = days.length > 1 ? days[days.length - 2].costUsd : null
   return deltaBadge(curr, prev, true)
+})
+/** Today's row, by local day key (no row = no priced request today yet). */
+const todayIndex = computed(() => {
+  const key = localDayKeyMs(Date.now())
+  return props.snapshot.days.findIndex((d) => d.day === key)
+})
+const tokensToday = computed(() => {
+  const i = todayIndex.value
+  return i >= 0 ? freshTokens(props.snapshot.days[i].tokens) : null
+})
+const cacheReadsToday = computed(() => {
+  const i = todayIndex.value
+  return i >= 0 ? (props.snapshot.days[i].tokens?.cacheReadTokens ?? 0) : null
+})
+const tokensDelta = computed<DeltaBadge | null>(() => {
+  const i = todayIndex.value
+  if (i < 0 || tokensToday.value === null) return null
+  const prev = i > 0 ? freshTokens(props.snapshot.days[i - 1].tokens) : null
+  return deltaBadge(tokensToday.value, prev, false)
 })
 const sessionsDelta = computed<DeltaBadge | null>(() => {
   const days = props.snapshot.days
@@ -205,6 +232,53 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
       </svg>
       <div class="text-[11px] text-text-3">
         {{ t('usageDashboard.kpi.costTodayFoot', { cost: formatCostUsd(notionalToday) }) }}
+      </div>
+    </div>
+
+    <!-- Tokens today (input + output + cache writes; cache reads on the foot line) -->
+    <div class="anim-fade-in flex flex-col gap-1.5 rounded-lg border border-border bg-surface p-3">
+      <div class="text-[11px] uppercase tracking-wide text-text-3">
+        {{ t('usageDashboard.kpi.tokensToday') }}
+      </div>
+      <div class="flex items-baseline gap-2">
+        <span class="tabular-nums text-[25px] font-bold leading-none">
+          {{ tokensToday != null ? fmtTok(tokensToday) : '—' }}
+        </span>
+        <span
+          v-if="tokensDelta && tokensDelta.tone !== 'flat'"
+          class="rounded px-1 py-0.5 text-[11px] font-bold"
+          :class="deltaToneClass(tokensDelta.tone)"
+        >
+          {{ tokensDelta.arrow }} {{ Math.round(tokensDelta.pct) }}%
+        </span>
+      </div>
+      <svg
+        v-if="tokensSpark"
+        viewBox="0 0 100 26"
+        preserveAspectRatio="none"
+        class="h-[26px] w-full"
+      >
+        <polyline
+          :points="tokensSpark.points"
+          fill="none"
+          stroke="var(--color-tok-input)"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        />
+        <circle
+          :cx="tokensSpark.lastX"
+          :cy="tokensSpark.lastY"
+          r="2.2"
+          fill="var(--color-tok-input)"
+        />
+      </svg>
+      <div class="text-[11px] text-text-3">
+        {{
+          t('usageDashboard.kpi.tokensTodayFoot', {
+            count: cacheReadsToday != null ? fmtTok(cacheReadsToday) : '—'
+          })
+        }}
       </div>
     </div>
 

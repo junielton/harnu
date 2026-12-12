@@ -6,8 +6,10 @@ import { formatCostUsd } from './usage-format'
 import {
   buildCalendarCells,
   calendarMetricT,
+  calendarMetricValue,
   heatColor,
   fmtInt,
+  fmtTok,
   type CalendarMetric,
   type CalendarCell
 } from './usage-dashboard-format'
@@ -25,6 +27,8 @@ const props = defineProps<{
   days: readonly UsageBiDay[]
   nowMs: number
   selectedDay: string | null
+  /** The model chips; the Tokens metric counts only these models. */
+  visibleModels?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{ 'update:selectedDay': [string | null] }>()
 const { t } = useI18n()
@@ -36,6 +40,7 @@ const metric = defineModel<CalendarMetric>('metric', { default: 'rate' })
 const METRIC_OPTIONS = computed(() => [
   { value: 'rate', label: t('usageDashboard.calendar.metricPeak') },
   { value: 'cost', label: t('usageDashboard.calendar.metricCost') },
+  { value: 'tokens', label: t('usageDashboard.calendar.metricTokens') },
   { value: 'sessions', label: t('usageDashboard.calendar.metricSessions') }
 ])
 
@@ -52,25 +57,26 @@ const cells = computed<CalendarCell[]>(() =>
 )
 
 const monthValues = computed(() => {
-  const vs = props.days.map((d) =>
-    metric.value === 'cost'
-      ? d.costUsd
-      : metric.value === 'sessions'
-        ? d.sessionsWorked
-        : (d.peak7dPct ?? 0)
-  )
+  const vs = props.days.map((d) => calendarMetricValue(d, metric.value, props.visibleModels))
   return { min: vs.length ? Math.min(...vs) : 0, max: vs.length ? Math.max(...vs) : 1 }
 })
 
 function cellBg(cell: CalendarCell): string {
   if (!cell.data) return ''
-  const t2 = calendarMetricT(cell.data, metric.value, monthValues.value.min, monthValues.value.max)
+  const t2 = calendarMetricT(
+    cell.data,
+    metric.value,
+    monthValues.value.min,
+    monthValues.value.max,
+    props.visibleModels
+  )
   return heatColor(t2)
 }
 function cellBadge(cell: CalendarCell): string {
   if (!cell.data) return ''
   if (metric.value === 'cost') return formatCostUsd(cell.data.costUsd)
   if (metric.value === 'sessions') return fmtInt(cell.data.sessionsWorked)
+  if (metric.value === 'tokens') return fmtTok(dayTokens(cell.data))
   return Math.round(cell.data.peak7dPct ?? 0) + '%'
 }
 function cellSub(cell: CalendarCell): string {
@@ -78,6 +84,11 @@ function cellSub(cell: CalendarCell): string {
   return metric.value === 'cost'
     ? Math.round(cell.data.peak7dPct ?? 0) + '%'
     : formatCostUsd(cell.data.costUsd)
+}
+
+/** A day's headline tokens (input + output + cache writes) over the visible models. */
+function dayTokens(d: UsageBiDay): number {
+  return calendarMetricValue(d, 'tokens', props.visibleModels)
 }
 
 function toggleDay(key: string): void {
@@ -92,6 +103,7 @@ const selectedSummary = computed(() => {
     day: props.selectedDay,
     peak: Math.round(d.peak7dPct ?? 0),
     cost: formatCostUsd(d.costUsd),
+    tokens: fmtTok(dayTokens(d)),
     sessions: fmtInt(d.sessionsWorked),
     model: d.dominantModel ?? '—'
   })

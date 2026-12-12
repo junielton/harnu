@@ -508,7 +508,7 @@ export type {
   DailyBudgetBaseline
 } from '../main/usage-history'
 export type { UsageCostSummary } from '../main/usage-cost'
-export type { ModelCostRollup, ProjectCostRollup } from '../main/usage-cost-core'
+export type { ModelCostRollup, ProjectCostRollup, TokenBreakdown } from '../main/usage-cost-core'
 export type {
   UsageBiSnapshot,
   UsageBiRange,

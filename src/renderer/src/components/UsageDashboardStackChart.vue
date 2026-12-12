@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import {
   buildStackedRows,
   fmtMoney0,
   fmtInt,
+  fmtTok,
   fmtResetTime,
   pctThresholdColor,
+  tokenRangeTotals,
+  TOKEN_TYPE_COLOR,
   type ChartMetric,
   type StackedBarRow,
-  type StackSegment
+  type StackSegment,
+  type TokenSplit,
+  type TokenType
 } from './usage-dashboard-format'
 import { formatCostUsd } from './usage-format'
 import type { UsageBiDay } from '../../../preload'
@@ -41,20 +46,59 @@ const metricModel = computed<ChartMetric>({
 
 const METRIC_OPTIONS = computed(() => [
   { value: 'cost', label: t('usageDashboard.chart.metricCost') },
+  { value: 'tokens', label: t('usageDashboard.chart.metricTokens') },
   { value: 'rate', label: t('usageDashboard.chart.metricRate') },
   { value: 'sessions', label: t('usageDashboard.chart.metricSessions') }
 ])
 
+// Tokens metric view state (T54, D-1/D-2): split by token type and cache reads left out by
+// default. Not persisted: every dashboard open starts from these defaults.
+const tokenSplit = ref<TokenSplit>('type')
+const includeCacheReads = ref(false)
+
+const SPLIT_OPTIONS = computed(() => [
+  { value: 'type', label: t('usageDashboard.chart.splitType') },
+  { value: 'model', label: t('usageDashboard.chart.splitModel') }
+])
+
+/** Legend order for the type split, top of the bar first; cache reads only when shown. */
+const tokenLegend = computed<TokenType[]>(() =>
+  (['cacheWrite', 'output', 'input', 'cacheRead'] as TokenType[]).filter(
+    (type) => includeCacheReads.value || type !== 'cacheRead'
+  )
+)
+
+function tokenTypeLabel(type: TokenType): string {
+  return t(`usageDashboard.chart.tokenType.${type}`)
+}
+
 const rows = computed<StackedBarRow[]>(() =>
-  buildStackedRows(props.days, props.metric, props.visibleModels, props.todayDay)
+  buildStackedRows(props.days, props.metric, props.visibleModels, props.todayDay, {
+    split: tokenSplit.value,
+    includeCacheReads: includeCacheReads.value
+  })
 )
 
 const chartTitle = computed(() => {
+  if (props.metric === 'tokens') {
+    return tokenSplit.value === 'type'
+      ? t('usageDashboard.chart.tokensByType')
+      : t('usageDashboard.chart.tokensByModel')
+  }
   if (props.metric === 'rate') return t('usageDashboard.chart.rateLimit')
   if (props.metric === 'sessions') return t('usageDashboard.chart.sessionsByModel')
   return t('usageDashboard.chart.costByModel')
 })
 const chartFoot = computed(() => {
+  if (props.metric === 'tokens') {
+    const { fresh, cacheReads } = tokenRangeTotals(props.days, props.visibleModels)
+    return includeCacheReads.value
+      ? t('usageDashboard.chart.footTokensIncluded', { total: fmtTok(fresh + cacheReads) })
+      : t('usageDashboard.chart.footTokensExcluded', {
+          total: fmtTok(fresh),
+          hidden: fmtTok(cacheReads)
+        })
+  }
   if (props.metric === 'rate') return t('usageDashboard.chart.footRate')
   if (props.metric === 'sessions') return t('usageDashboard.chart.footSessions')
   return t('usageDashboard.chart.footReal')
@@ -107,6 +151,13 @@ const tallestBarPx = computed(() =>
 )
 
 function segTitle(row: StackedBarRow, seg: StackSegment): string {
+  if (props.metric === 'tokens') {
+    const label = seg.tokenType ? tokenTypeLabel(seg.tokenType) : seg.model
+    const base = `${row.day} · ${label}: ${fmtTok(seg.value)}`
+    return row.hiddenCacheReads != null
+      ? `${base}\n${t('usageDashboard.chart.hiddenCacheReads', { n: fmtTok(row.hiddenCacheReads) })}`
+      : base
+  }
   return `${row.day} · ${seg.model}: ${props.metric === 'cost' ? formatCostUsd(seg.value) : fmtInt(seg.value)}`
 }
 /** Per-bar tooltip for a weekly-reset row — only that bar's own value, plus the shared reset time. */
@@ -128,12 +179,14 @@ function weeklyBarTitle(row: StackedBarRow, which: 'pre' | 'post'): string {
 function totalLabel(row: StackedBarRow): string {
   if (row.isRateMetric) return Math.round(row.total) + '%'
   if (props.metric === 'cost') return rotate.value ? fmtMoney0(row.total) : formatCostUsd(row.total)
+  if (props.metric === 'tokens') return fmtTok(row.total)
   return fmtInt(row.total)
 }
 function gridLabel(fraction: number): string {
   const v = fraction * maxVal.value
   if (props.metric === 'rate') return Math.round(v) + '%'
   if (props.metric === 'cost') return fmtMoney0(v)
+  if (props.metric === 'tokens') return fmtTok(v)
   return fmtInt(v)
 }
 </script>
@@ -148,6 +201,36 @@ function gridLabel(fraction: number): string {
         :options="METRIC_OPTIONS"
         :aria-label="t('usageDashboard.chart.costByModel')"
       />
+    </div>
+
+    <!-- Tokens metric controls (design.md "Usage Dashboard (takeover)" → Tokens metric). -->
+    <div v-if="metric === 'tokens'" class="mb-2 flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] text-text-3">{{ t('usageDashboard.chart.splitBy') }}</span>
+        <SegmentedControl
+          v-model="tokenSplit"
+          size="sm"
+          :options="SPLIT_OPTIONS"
+          :aria-label="t('usageDashboard.chart.splitBy')"
+        />
+      </div>
+      <label class="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-text-2">
+        <input v-model="includeCacheReads" type="checkbox" class="accent-accent" />
+        {{ t('usageDashboard.chart.includeCacheReads') }}
+      </label>
+      <div v-if="tokenSplit === 'type'" class="flex flex-wrap items-center gap-2.5">
+        <span
+          v-for="type in tokenLegend"
+          :key="type"
+          class="inline-flex items-center gap-1 text-[11px] text-text-3"
+        >
+          <span
+            class="h-2 w-2 shrink-0 rounded-sm"
+            :style="{ background: TOKEN_TYPE_COLOR[type] }"
+          />
+          {{ tokenTypeLabel(type) }}
+        </span>
+      </div>
     </div>
 
     <!-- overflow-y-hidden is deliberate, not decorative: setting only

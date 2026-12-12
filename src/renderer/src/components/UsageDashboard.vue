@@ -19,6 +19,9 @@ import {
   filterSessions,
   modelColor,
   fmtInt,
+  fmtTok,
+  freshTokens,
+  tokenMix,
   projectBasename,
   type ChartMetric
 } from './usage-dashboard-format'
@@ -53,7 +56,7 @@ const loadError = ref(false)
 const visibleModels = ref<Set<string>>(new Set())
 const projectFilter = ref<string | null>(null)
 const chartMetric = ref<ChartMetric>('cost')
-const calendarMetric = ref<'rate' | 'cost' | 'sessions'>('rate')
+const calendarMetric = ref<'rate' | 'cost' | 'tokens' | 'sessions'>('rate')
 const highlightedDay = ref<string | null>(null)
 const selectedSessionId = ref<string | null>(null)
 
@@ -133,7 +136,14 @@ const topModelRows = computed<RankRow[]>(() => {
       color: modelColor(m.model),
       value: m.costUsd,
       valueLabel: formatCostUsd(m.costUsd),
-      secondaryLabel: t('usageDashboard.rankList.requestsSuffix', { n: fmtInt(m.requestCount) }),
+      secondaryLabel: '',
+      detailLabel: t('usageDashboard.rankList.modelSecondary', {
+        requests: fmtInt(m.requestCount),
+        tokens: fmtTok(freshTokens(m.tokens)),
+        cached: fmtTok(m.tokens?.cacheReadTokens ?? 0)
+      }),
+      mix: m.tokens ? tokenMix(m.tokens) : [],
+      mixTitle: t('usageDashboard.rankList.tokenMix'),
       dimmed: !visibleModels.value.has(m.model)
     }))
 })
@@ -307,6 +317,7 @@ function onSelectSessionRow(sessionId: string): void {
                 v-model:selected-day="highlightedDay"
                 :days="snapshot.days"
                 :now-ms="now.getTime()"
+                :visible-models="visibleModels"
               />
             </div>
             <div class="rounded-lg border border-border bg-surface p-3.5">

@@ -12,7 +12,8 @@ import type {
   SessionAnatomy,
   ModelCostRollup,
   ProjectCostRollup,
-  EnrichedWindow
+  EnrichedWindow,
+  TokenBreakdown
 } from '../../../preload'
 
 // ---- Categorical model palette (design.md, "Model categorical palette") --
@@ -60,6 +61,82 @@ export function fmtTok(n: number | null | undefined): string {
   if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M'
   if (v >= 1e3) return Math.round(v / 1e3) + 'K'
   return String(Math.round(v))
+}
+
+// ---- Token types (T54) -------------------------------------------------------
+
+/** The four kinds of tokens a request uses, in stacking order (base first). */
+export type TokenType = 'cacheRead' | 'input' | 'output' | 'cacheWrite'
+
+/** Bar stacking order, base → top: cache reads sit at the base, under the signal. */
+export const TOKEN_TYPES_STACK: readonly TokenType[] = [
+  'cacheRead',
+  'input',
+  'output',
+  'cacheWrite'
+]
+
+/** Each token type's color — the `--color-tok-*` tokens (design.md §9), read through `var()`. */
+export const TOKEN_TYPE_COLOR: Record<TokenType, string> = {
+  input: 'var(--color-tok-input)',
+  output: 'var(--color-tok-output)',
+  cacheWrite: 'var(--color-tok-cache-write)',
+  cacheRead: 'var(--color-tok-cache-read)'
+}
+
+/** One token type's count in a breakdown. */
+export function tokensOfType(t: TokenBreakdown, type: TokenType): number {
+  switch (type) {
+    case 'input':
+      return t.inputTokens
+    case 'output':
+      return t.outputTokens
+    case 'cacheWrite':
+      return t.cacheWriteTokens
+    case 'cacheRead':
+      return t.cacheReadTokens
+  }
+}
+
+/** The headline token number: input + output + cache writes (cache reads left out, D-1). */
+export function freshTokens(t: TokenBreakdown | null | undefined): number {
+  if (!t) return 0
+  return t.inputTokens + t.outputTokens + t.cacheWriteTokens
+}
+
+function emptyTokens(): TokenBreakdown {
+  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+}
+
+/** A day's tokens summed over the visible models only (the model chips apply to tokens). */
+export function visibleDayTokens(
+  d: UsageBiDay,
+  visibleModels: ReadonlySet<string>
+): TokenBreakdown {
+  const sum = emptyTokens()
+  for (const [model, t] of Object.entries(d.tokensByModel ?? {})) {
+    if (!visibleModels.has(model)) continue
+    sum.inputTokens += t.inputTokens
+    sum.outputTokens += t.outputTokens
+    sum.cacheReadTokens += t.cacheReadTokens
+    sum.cacheWriteTokens += t.cacheWriteTokens
+  }
+  return sum
+}
+
+/** The range total of the Tokens chart's footer: shown tokens + the cache reads left out. */
+export function tokenRangeTotals(
+  days: readonly UsageBiDay[],
+  visibleModels: ReadonlySet<string>
+): { fresh: number; cacheReads: number } {
+  let fresh = 0
+  let cacheReads = 0
+  for (const d of days) {
+    const t = visibleDayTokens(d, visibleModels)
+    fresh += freshTokens(t)
+    cacheReads += t.cacheReadTokens
+  }
+  return { fresh, cacheReads }
 }
 
 // ---- KPI delta badge ----------------------------------------------------------
@@ -136,12 +213,29 @@ export function sparklinePoints(
 
 // ---- Stacked bar chart --------------------------------------------------------
 
-export type ChartMetric = 'cost' | 'rate' | 'sessions'
+export type ChartMetric = 'cost' | 'tokens' | 'rate' | 'sessions'
+
+/** How the Tokens metric stacks its bars (D-2: by token type by default). */
+export type TokenSplit = 'type' | 'model'
+
+export interface TokenChartOptions {
+  split: TokenSplit
+  /** Off by default (D-1): cache reads stay out of the bars, axis and total. */
+  includeCacheReads: boolean
+}
+
+export const DEFAULT_TOKEN_CHART_OPTIONS: TokenChartOptions = {
+  split: 'type',
+  includeCacheReads: false
+}
 
 export interface StackSegment {
+  /** The segment key: a model id, or a token type for the Tokens metric's type split. */
   model: string
   value: number
   color: string
+  /** Set on a Tokens-metric type-split segment. */
+  tokenType?: TokenType
 }
 export interface StackedBarRow {
   day: string
@@ -157,6 +251,11 @@ export interface StackedBarRow {
    * `segments` stays empty for these rows; the two values live here instead.
    */
   weeklyReset?: { atMs: number; prePct: number; postPct: number } | null
+  /**
+   * Tokens metric only: the day's cache reads over the visible models when they are left out
+   * of the bar, so the hover can still name them. Absent when they are in the bar.
+   */
+  hiddenCacheReads?: number
 }
 
 /**
@@ -174,9 +273,11 @@ export function buildStackedRows(
   days: readonly UsageBiDay[],
   metric: ChartMetric,
   visibleModels: ReadonlySet<string>,
-  todayDay: string
+  todayDay: string,
+  tokenOptions: TokenChartOptions = DEFAULT_TOKEN_CHART_OPTIONS
 ): StackedBarRow[] {
   return days.map((d) => {
+    if (metric === 'tokens') return tokenRow(d, visibleModels, todayDay, tokenOptions)
     if (metric === 'rate') {
       const reset = d.weeklyReset
       if (reset) {
@@ -221,6 +322,52 @@ export function buildStackedRows(
     const total = segments.reduce((s, x) => s + x.value, 0)
     return { day: d.day, isToday: d.day === todayDay, total, isRateMetric: false, segments }
   })
+}
+
+/**
+ * One Tokens-metric bar. Type split: sum `tokensByModel` over the visible models, one segment
+ * per token type. Model split: one segment per visible model. Cache reads join the bar only when
+ * `includeCacheReads` is on; otherwise the row carries them in `hiddenCacheReads`.
+ */
+function tokenRow(
+  d: UsageBiDay,
+  visibleModels: ReadonlySet<string>,
+  todayDay: string,
+  opts: TokenChartOptions
+): StackedBarRow {
+  let segments: StackSegment[]
+  if (opts.split === 'type') {
+    const t = visibleDayTokens(d, visibleModels)
+    segments = TOKEN_TYPES_STACK.filter((type) => opts.includeCacheReads || type !== 'cacheRead')
+      .map((type) => ({
+        model: type,
+        tokenType: type,
+        value: tokensOfType(t, type),
+        color: TOKEN_TYPE_COLOR[type]
+      }))
+      .filter((seg) => seg.value > 0)
+  } else {
+    segments = Object.entries(d.tokensByModel ?? {})
+      .filter(([model]) => visibleModels.has(model))
+      .map(([model, t]) => ({
+        model,
+        value: freshTokens(t) + (opts.includeCacheReads ? t.cacheReadTokens : 0),
+        color: modelColor(model)
+      }))
+      .filter((seg) => seg.value > 0)
+  }
+  const total = segments.reduce((s, x) => s + x.value, 0)
+  const row: StackedBarRow = {
+    day: d.day,
+    isToday: d.day === todayDay,
+    total,
+    isRateMetric: false,
+    segments
+  }
+  if (!opts.includeCacheReads) {
+    row.hiddenCacheReads = visibleDayTokens(d, visibleModels).cacheReadTokens
+  }
+  return row
 }
 
 /** Threshold color for a raw 0-100 rate-limit %, same breakpoints as `barClass`. */
@@ -375,7 +522,7 @@ export function buildInsight(sessions: readonly SessionAnatomy[]): InsightCompar
 
 // ---- Activity calendar ---------------------------------------------------------
 
-export type CalendarMetric = 'rate' | 'cost' | 'sessions'
+export type CalendarMetric = 'rate' | 'cost' | 'tokens' | 'sessions'
 
 export interface CalendarCell {
   /** 1-31, or `null` for a leading/trailing pad cell from an adjacent month. */
@@ -434,13 +581,34 @@ export function calendarMetricT(
   d: UsageBiDay,
   metric: CalendarMetric,
   min: number,
-  max: number
+  max: number,
+  visibleModels?: ReadonlySet<string>
 ): number {
-  const v =
-    metric === 'cost' ? d.costUsd : metric === 'sessions' ? d.sessionsWorked : (d.peak7dPct ?? 0)
+  const v = calendarMetricValue(d, metric, visibleModels)
   if (metric === 'rate') return clamp01(v / 100)
   const span = max - min
   return span > 0 ? clamp01((v - min) / span) : 0.5
+}
+
+/**
+ * A day's raw value for a calendar metric. Tokens is input + output + cache writes, over the
+ * visible models when `visibleModels` is given (the model chips apply to tokens), else all.
+ */
+export function calendarMetricValue(
+  d: UsageBiDay,
+  metric: CalendarMetric,
+  visibleModels?: ReadonlySet<string>
+): number {
+  switch (metric) {
+    case 'cost':
+      return d.costUsd
+    case 'tokens':
+      return freshTokens(visibleModels ? visibleDayTokens(d, visibleModels) : d.tokens)
+    case 'sessions':
+      return d.sessionsWorked
+    default:
+      return d.peak7dPct ?? 0
+  }
 }
 
 function clamp01(v: number): number {
@@ -506,10 +674,35 @@ export function buildDayTableRows(
   })
 }
 
-function localDayKeyMs(ms: number): string {
+/** Local `YYYY-MM-DD` for an epoch-ms timestamp. */
+export function localDayKeyMs(ms: number): string {
   const d = new Date(ms)
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/** One slice of a model's token-mix bar (Top models). */
+export interface TokenMixSlice {
+  type: TokenType
+  pct: number
+  color: string
+}
+
+/**
+ * A model's token mix: each type's share of all its tokens, cache reads included (the bar shows
+ * what the model actually used). Zero slices are dropped; an empty breakdown yields no slices.
+ */
+export function tokenMix(t: TokenBreakdown): TokenMixSlice[] {
+  const order: TokenType[] = ['input', 'output', 'cacheWrite', 'cacheRead']
+  const total = order.reduce((s, type) => s + tokensOfType(t, type), 0)
+  if (total <= 0) return []
+  return order
+    .map((type) => ({
+      type,
+      pct: (tokensOfType(t, type) / total) * 100,
+      color: TOKEN_TYPE_COLOR[type]
+    }))
+    .filter((x) => x.pct > 0)
 }
 
 export interface ModelTableRow {
