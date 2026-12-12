@@ -146,3 +146,36 @@ describe('mergeFolders — existing disk-folder behavior unchanged', () => {
     expect(merged[0].sessions).toEqual([])
   })
 })
+
+describe('mergeFolders — a pinned disk folder the git probe could not read (T24)', () => {
+  it('falls back to the repoId saved on the pinned record, so its repo still tracks it', () => {
+    // A pinned worktree outside `.claude/worktrees/`, removed while Harnu was closed: its sessions
+    // make it a disk entry, but the probe finds no git meta for a folder that is gone.
+    const wtPath = '/repos/app-feature'
+    const disk: FolderEntry[] = [
+      { path: wtPath, alias: 'app-feature', sessions: [] },
+      {
+        path: '/repos/app',
+        alias: 'app',
+        repoId: '/repos/app/.git',
+        isMainWorktree: true,
+        sessions: []
+      }
+    ]
+    const userList = [
+      up({ path: wtPath, alias: 'app-feature', repoId: '/repos/app/.git', isMainWorktree: false })
+    ]
+    const f = mergeFolders(disk, userList, []).find((x) => x.path === wtPath)!
+    expect(f.repoId).toBe('/repos/app/.git')
+    expect(f.isMainWorktree).toBe(false)
+    expect(f.pinned).toBe(true)
+  })
+
+  it('keeps the live probe when it has a repoId', () => {
+    const disk: FolderEntry[] = [
+      { path: '/repos/x', alias: 'x', repoId: '/repos/new/.git', sessions: [] }
+    ]
+    const userList = [up({ path: '/repos/x', alias: 'x', repoId: '/repos/old/.git' })]
+    expect(mergeFolders(disk, userList, [])[0].repoId).toBe('/repos/new/.git')
+  })
+})

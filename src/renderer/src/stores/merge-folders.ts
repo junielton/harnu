@@ -193,6 +193,10 @@ export function mergeFolders(
   // T191: `bornFrom` has no disk/git-probe counterpart — the on-disk `FolderEntry`
   // never carries it, so a disk-backed folder can only learn its lineage edge
   // from the matching `UserProject` record, keyed by path (mirrors `userAlias`).
+  // T24: a pinned folder that is gone from disk has no live git probe, yet its sessions still make it
+  // a disk entry; the git meta saved on its record keeps it in its repo, so the worktree tracker
+  // can see git stopped listing it.
+  const userRecord = new Map(userList.map((u) => [u.path, u]))
   const userBornFrom = new Map(
     userList.filter((u) => u.bornFrom).map((u) => [u.path, u.bornFrom as string])
   )
@@ -210,8 +214,14 @@ export function mergeFolders(
   // 2. Disk entries (activity-sorted), tagging pinned + alias override.
   for (const entry of disk) {
     const bornFrom = userBornFrom.get(entry.path)
+    const record = userRecord.get(entry.path)
+    const saved = entry.repoId === undefined && record ? pickGitMeta(record) : undefined
     out.push({
       ...entry,
+      ...(saved?.repoId !== undefined ? { repoId: saved.repoId } : {}),
+      ...(saved?.repoId !== undefined && saved.isMainWorktree !== undefined
+        ? { isMainWorktree: saved.isMainWorktree }
+        : {}),
       expanded: false,
       pinned: userPaths.has(entry.path),
       alias: userAlias.get(entry.path) ?? entry.alias,
