@@ -1,6 +1,8 @@
 /**
- * T545 D7 (review of #563): a `[harnu-message]` notice is pasted only into a quiet, empty composer of a
- * session that is idle when the bytes are written. Never because a cap ran out, never on top of a draft.
+ * T545 D7 (review and re-review of #563): a `[harnu-message]` notice reaches a terminal only when the
+ * operator has stopped typing there, the client's own screen shows an empty composer at an idle prompt,
+ * and the hooks agree. It is submitted only while the composer holds exactly the notice. Never because
+ * a cap ran out.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -10,62 +12,10 @@ import {
   type NoticePasteDeps
 } from '../src/renderer/src/lib/operator-input'
 import { createNoticeGuard } from '../src/main/message-notice-guard'
-
-describe('the draft estimate', () => {
-  const t = (): ReturnType<typeof createOperatorInputTracker> => createOperatorInputTracker(() => 0)
-
-  it('typed text is a draft; Enter submits it', () => {
-    const tr = t()
-    tr.note('p', 'fix the')
-    expect(tr.hasDraft('p')).toBe(true)
-    tr.note('p', '\r')
-    expect(tr.hasDraft('p')).toBe(false)
-  })
-
-  it('erasing every character leaves no draft', () => {
-    const tr = t()
-    tr.note('p', 'ab')
-    tr.note('p', '\x7f')
-    expect(tr.hasDraft('p')).toBe(true)
-    tr.note('p', '\x7f\x7f')
-    expect(tr.hasDraft('p')).toBe(false)
-  })
-
-  it.each([
-    ['Ctrl+C', '\x03'],
-    ['Ctrl+U', '\x15']
-  ])('%s clears the composer', (_n, key) => {
-    const tr = t()
-    tr.note('p', 'half a prompt')
-    tr.note('p', key)
-    expect(tr.hasDraft('p')).toBe(false)
-  })
-
-  it('arrow keys, a focus report and a mouse report are not text', () => {
-    const tr = t()
-    tr.note('p', '\x1b[A')
-    tr.note('p', '\x1b[I')
-    tr.note('p', '\x1b[<0;10;5M')
-    expect(tr.hasDraft('p')).toBe(false)
-  })
-
-  it('an operator paste is a draft until submitted', () => {
-    const tr = t()
-    tr.note('p', '\x1b[200~pasted text\x1b[201~')
-    expect(tr.hasDraft('p')).toBe(true)
-  })
-
-  it('a draft is per terminal, and forget drops it', () => {
-    const tr = t()
-    tr.note('p', 'x')
-    expect(tr.hasDraft('q')).toBe(false)
-    tr.forget('p')
-    expect(tr.hasDraft('p')).toBe(false)
-  })
-})
+import type { ComposerState } from '../src/shared/agent-adapter'
 
 /** A clock and timer queue driven by hand. */
-function harness(opts: { write?: 'pasted' | 'busy' | 'gone' } = {}) {
+function harness(opts: { write?: 'pasted' | 'busy' | 'gone' | 'stranded' } = {}) {
   let now = 0
   const timers: Array<{ at: number; fn: () => void }> = []
   const tracker = createOperatorInputTracker(() => now)
@@ -74,7 +24,7 @@ function harness(opts: { write?: 'pasted' | 'busy' | 'gone' } = {}) {
     tracker,
     now: () => now,
     setTimer: (fn, ms) => void timers.push({ at: now + ms, fn }),
-    write: async (_id, text) => {
+    deliver: async (_id, text) => {
       writes.push(text)
       return opts.write ?? 'pasted'
     }
@@ -92,107 +42,189 @@ function harness(opts: { write?: 'pasted' | 'busy' | 'gone' } = {}) {
     }
     now = end
   }
-  return {
-    deps,
-    tracker,
-    writes,
-    advance,
-    type: (s: string) => tracker.note('p', s),
-    set now(v: number) {
-      now = v
-    },
-    get now() {
-      return now
-    }
-  }
+  return { deps, writes, advance, type: (s: string) => tracker.note('p', s) }
 }
 
-describe('pasteNoticeWhenSafe', () => {
-  it('a quiet, empty composer gets the notice', async () => {
+describe('pasteNoticeWhenSafe (the renderer waits for the operator, main decides)', () => {
+  it('a quiet terminal hands the notice to main', async () => {
     const h = harness()
     expect(await pasteNoticeWhenSafe(h.deps, 'p', 'notice')).toBe('pasted')
     expect(h.writes).toEqual(['notice'])
   })
 
-  it('a half-typed prompt and a 1.5 s pause: nothing is written, the notice waits', async () => {
+  it('waits for the operator to stop typing, then hands it over', async () => {
     const h = harness()
-    h.type('rename the')
+    h.type('a prompt')
     const p = pasteNoticeWhenSafe(h.deps, 'p', 'notice')
-    await h.advance(1600)
-    expect(await p).toBe('busy')
+    await h.advance(1000)
     expect(h.writes).toEqual([])
+    await h.advance(600)
+    expect(await p).toBe('pasted')
   })
 
   it('20 s of typing: the cap running out never pastes', async () => {
     const h = harness()
-    h.type('a\x7f')
+    h.type('a')
     const p = pasteNoticeWhenSafe(h.deps, 'p', 'notice')
     for (let t = 0; t <= OPERATOR_QUIET_CAP_MS + 2000; t += 500) {
-      h.type('a\x7f') // typing, but nothing left in the composer
+      h.type('a')
       await h.advance(500)
     }
     expect(await p).toBe('busy')
     expect(h.writes).toEqual([])
   })
 
-  it('typing that ends with Enter, then quiet: written after the window', async () => {
-    const h = harness()
-    h.type('a prompt')
-    h.type('\r')
-    const p = pasteNoticeWhenSafe(h.deps, 'p', 'notice')
-    await h.advance(1600)
-    // Main re-checks the session's state at the write; here it answered it is still idle.
-    expect(await p).toBe('pasted')
-  })
-
-  it("main's state check at the write wins: not idle any more is busy", async () => {
-    const h = harness({ write: 'busy' })
-    expect(await pasteNoticeWhenSafe(h.deps, 'p', 'notice')).toBe('busy')
-  })
-
-  it('a terminal that went away is gone', async () => {
-    const h = harness({ write: 'gone' })
-    expect(await pasteNoticeWhenSafe(h.deps, 'p', 'notice')).toBe('gone')
+  it.each(['busy', 'gone', 'stranded'] as const)("main's answer %s is passed on", async (w) => {
+    const h = harness({ write: w })
+    expect(await pasteNoticeWhenSafe(h.deps, 'p', 'notice')).toBe(w)
   })
 })
 
-describe('the main-side guard at the write', () => {
-  function guard(state: string | undefined, pty: string | null = 'pty-1') {
-    const writes: Array<{ ptyId: string; data: string }> = []
+describe('the notice delivery in main', () => {
+  const LINE = '[harnu-message] a notice'
+  const PASTE = `\x1b[200~${LINE}\x1b[201~`
+
+  /**
+   * A fake terminal: `composer` is what the client's screen shows, `onWrite` lets a test say how the
+   * client reacts to each write. By default a paste fills the composer and Enter empties it.
+   */
+  function rig(start: { state?: string; composer?: ComposerState; screen?: boolean } = {}) {
+    let now = 0
+    const h = {
+      state: ('state' in start ? start.state : 'idle') as string | undefined,
+      composer: start.composer ?? ({ kind: 'empty' } as ComposerState),
+      writes: [] as string[],
+      onWrite: (data: string): void => {
+        if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+        else if (data === '\r') h.composer = { kind: 'unknown' }
+        else if (data === '\x15') h.composer = { kind: 'empty' }
+      }
+    }
+    const screen = {
+      barrier: async () => false,
+      snapshotNow: () => ({ rows: [], cursor: { row: 0, col: 0 }, altScreen: true })
+    }
     const g = createNoticeGuard({
-      stateOf: () => state as never,
-      ptyIdFor: () => pty,
-      write: (ptyId, data) => void writes.push({ ptyId, data })
+      stateOf: () => h.state as never,
+      ptyIdFor: () => 'pty-1',
+      screenOf: () => (start.screen === false ? undefined : screen),
+      composerOf: () => h.composer,
+      write: (_p, data) => {
+        h.writes.push(data)
+        h.onWrite(data)
+      },
+      sleep: async (ms) => void (now += ms),
+      now: () => now
     })
-    return { g, writes }
+    g.arm('key', 'copilot:abc')
+    return { g, h }
   }
 
-  it('an armed, idle session with the expected terminal is written to', () => {
-    const { g, writes } = guard('idle')
-    g.arm('key', 'copilot:abc')
-    expect(g.write('key', 'pty-1', 'x')).toBe('written')
-    expect(writes).toEqual([{ ptyId: 'pty-1', data: 'x' }])
+  it('an idle, empty composer gets the notice and one Enter', async () => {
+    const { g, h } = rig()
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+    expect(h.writes).toEqual([PASTE, '\r'])
   })
 
-  // The review's case: idle when the message arrived, then the operator submitted and the agent
-  // stopped at a permission prompt. Pasting now would answer that prompt.
+  // The review's cases: a draft, a recalled line, a picker or a dialog on screen, whatever the keys
+  // and the hooks said.
+  it.each([
+    ['a draft or a recalled line', { kind: 'text', text: 'rename the' }],
+    ['a picker, a dialog or a running turn', { kind: 'unknown' }]
+  ] as const)('%s: nothing is written', async (_n, composer) => {
+    const { g, h } = rig({ composer })
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(h.writes).toEqual([])
+  })
+
   it.each(['working', 'needs-input', undefined])(
-    'a session that is %s at the write gets nothing',
-    (state) => {
-      const { g, writes } = guard(state)
-      g.arm('key', 'copilot:abc')
-      expect(g.write('key', 'pty-1', 'x')).toBe('busy')
-      expect(writes).toEqual([])
+    'a session the hooks call %s gets nothing',
+    async (state) => {
+      const { g, h } = rig({ state })
+      expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+      expect(h.writes).toEqual([])
     }
   )
 
-  it('an unarmed key, or another terminal, gets nothing', () => {
-    const { g, writes } = guard('idle')
-    expect(g.write('key', 'pty-1', 'x')).toBe('gone')
-    g.arm('key', 'copilot:abc')
-    expect(g.write('key', 'pty-2', 'x')).toBe('gone')
+  it('without a screen to read, nothing is written', async () => {
+    const { g, h } = rig({ screen: false })
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(h.writes).toEqual([])
+  })
+
+  it('the hub leaves idle between the paste and Enter: no Enter, the notice is cleared', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) {
+        h.composer = { kind: 'text', text: LINE }
+        h.state = 'working'
+      } else if (data === '\x15') h.composer = { kind: 'empty' }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(h.writes).toEqual([PASTE, '\x15'])
+  })
+
+  it('the operator typed after the notice: no Enter, and their text is never cleared', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: `${LINE} and more` }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE])
+  })
+
+  it('a dialog covers the composer after the paste: nothing more is typed', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'unknown' }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE])
+  })
+
+  it('an Enter the client missed is sent once more', async () => {
+    const { g, h } = rig()
+    let enters = 0
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r' && ++enters === 2) h.composer = { kind: 'unknown' }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+    expect(h.writes).toEqual([PASTE, '\r', '\r'])
+  })
+
+  it('an Enter taken while the screen lags is not sent twice, nor the notice cleared', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.state = 'working'
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+    expect(h.writes).toEqual([PASTE, '\r'])
+  })
+
+  it('two missed Enters: the notice is cleared and the message waits', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\x15') h.composer = { kind: 'empty' }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(h.writes).toEqual([PASTE, '\r', '\r', '\x15'])
+  })
+
+  it('a paste that never shows leaves nothing to clear', async () => {
+    const { g, h } = rig()
+    h.onWrite = () => undefined
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(h.writes).toEqual([PASTE])
+  })
+
+  it('an unarmed key, or another terminal, gets nothing', async () => {
+    const { g, h } = rig()
+    expect(await g.deliver('key', 'pty-2', LINE)).toBe('gone')
     g.disarm('key')
-    expect(g.write('key', 'pty-1', 'x')).toBe('gone')
-    expect(writes).toEqual([])
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('gone')
+    expect(h.writes).toEqual([])
   })
 })

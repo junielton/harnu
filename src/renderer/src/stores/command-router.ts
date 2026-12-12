@@ -350,8 +350,10 @@ export type UserTurnResult =
   | { delivered: true; sessionId: string }
   | { parked: true; sessionId: string }
   | { held: true }
-  /** T545 D7: a message notice was not written (a draft, typing past the cap, or not idle any more). */
+  /** T545 D7: a message notice was not delivered and nothing of it is left at the prompt. */
   | { busy: true; sessionId: string }
+  /** T545 D7: a message notice was typed but could not be submitted or cleared; it may still be there. */
+  | { stranded: true; sessionId: string }
 
 /** Every shape `dispatch` can return; discriminated by key presence. */
 export type DispatchResult =

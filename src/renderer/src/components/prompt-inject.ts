@@ -46,19 +46,7 @@ export function pasteAndSubmit(
     return // PTY gone between resolve and write
   }
   record?.({ type: 'paste-written' })
-  submitWhenSettled(ptyId, (data) => window.api.ptyWrite(ptyId, data), record)
-}
 
-/**
- * The submit half of {@link pasteAndSubmit}, for a paste already written: send `\r` once the PTY's
- * output settles. `write` is how the `\r` goes out; T545 D7's message notice sends it through main's
- * idle check instead of a plain write.
- */
-export function submitWhenSettled(
-  ptyId: string,
-  write: (data: string) => void,
-  record?: (event: InjectionLedgerEventInput) => void
-): void {
   // Observe this PTY's output via a dedicated subscription and let the pure
   // submitter decide when the paste has settled. `onSettled` tears down both
   // subscriptions; a PTY exit before submit cancels cleanly.
@@ -73,7 +61,7 @@ export function submitWhenSettled(
   const submitter = createPromptSubmitter({
     submit: () => {
       try {
-        write('\r')
+        window.api.ptyWrite(ptyId, '\r')
         record?.({ type: 'submit-written' })
       } catch {
         /* PTY gone — drop the submit */

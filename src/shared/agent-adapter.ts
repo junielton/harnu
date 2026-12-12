@@ -323,11 +323,15 @@ export type DeliveryResult =
 export interface PromptPort {
   stateOf(ref: SessionRef): SessionState | undefined
   /**
-   * `busy` (review of #563): nothing was written, because the operator has an unsent draft there, kept
-   * typing past the cap, or the session left `idle` before the write (Harnu re-reads the state in the
-   * same tick it writes). The adapter keeps the message queued.
+   * `busy` (review of #563): nothing of the notice is at the prompt, because the operator kept typing,
+   * the client's screen did not show an empty composer at an idle prompt, or Enter could not go out and
+   * the notice was cleared; the adapter keeps the message queued. `stranded`: the notice was typed and
+   * could neither be submitted nor safely cleared, so it may still be at the prompt.
    */
-  paste(ref: SessionRef, line: string): Promise<'pasted' | 'busy' | 'no-pty' | 'refused'>
+  paste(
+    ref: SessionRef,
+    line: string
+  ): Promise<'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused'>
 }
 
 /** A logger that scrubs every `secretEnv` value before it writes. */
@@ -401,7 +405,27 @@ export interface AgentAdapter {
    * notice from `envelope` and never writes `body` anywhere.
    */
   deliverMessage?(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
+  /**
+   * What the client's own screen says about its composer (T545 D7, re-review of #563). A terminal-only
+   * adapter that delivers messages implements it: Harnu pastes a notice only into `empty` and submits it
+   * only while the composer holds exactly that notice. `unknown` pastes nothing.
+   */
+  readComposer?(screen: ScreenSnapshot): ComposerState
 }
+
+/** A terminal's visible screen, resolved: one string per row, the cursor on the visible screen. */
+export interface ScreenSnapshot {
+  rows: string[]
+  cursor: { row: number; col: number }
+  altScreen: boolean
+}
+
+/**
+ * The composer of a terminal client, read from its screen. `empty`: an idle prompt with nothing typed.
+ * `text`: something is in the composer (the operator's draft, a recalled line, a pasted notice).
+ * `unknown`: no composer is recognizable (a picker, a dialog, a running turn, an unfamiliar layout).
+ */
+export type ComposerState = { kind: 'empty' } | { kind: 'text'; text: string } | { kind: 'unknown' }
 
 // ── §9 The capability manifest ────────────────────────────────────────────────────────────────────
 

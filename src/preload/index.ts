@@ -3154,14 +3154,15 @@ const api = {
   onSessionReady: (cb: (p: SessionReadyWire) => void): (() => void) =>
     subscribe('pty:sessionReady', cb),
   /**
-   * T545 D7: write a message notice's bytes into `ptyId`, which main does only if the session is still
-   * idle in that tick. `busy` = it was not (nothing written), `gone` = not that session's terminal.
+   * T545 D7: paste and submit a message notice in `ptyId`. Main does it only while the client's own
+   * screen shows an empty composer at an idle prompt; see `src/main/message-notice-guard.ts`.
    */
-  messageWriteNotice: (args: {
+  messageDeliverNotice: (args: {
     sessionKey: string
     ptyId: string
-    data: string
-  }): Promise<'written' | 'busy' | 'gone'> => ipcRenderer.invoke('message:writeNotice', args),
+    line: string
+  }): Promise<'pasted' | 'busy' | 'gone' | 'stranded'> =>
+    ipcRenderer.invoke('message:deliverNotice', args),
   /** Resolve the live PTY id for a session key, or `null` if none is running. */
   ptyIdForSession: (sessionKey: string): Promise<string | null> =>
     ipcRenderer.invoke('pty:idForSession', sessionKey),
