@@ -1455,13 +1455,16 @@ export async function clientForWorker(provider: string): Promise<ClientForWorker
 }
 
 /** T545 D6: whether `w`'s client loads Harnu's bundled skills (a Claude Code plugin). */
-async function takesHarnuSkills(w: Worker): Promise<boolean> {
+async function takesHarnuSkills(w: Pick<Worker, 'provider'>): Promise<boolean> {
   const client = await clientForWorker(workerProvider(w)).catch(() => null)
   return client?.manifest.extensions.includes('bundled-skills') ?? false
 }
 
 /** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
-async function assertClientTakes(w: Worker, change: WorkerChange): Promise<void> {
+async function assertClientTakes(
+  w: Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'>,
+  change: WorkerChange
+): Promise<void> {
   const client = await clientForWorker(workerProvider(w))
   const refusal = workerClientRefusal(w, client, change)
   if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
@@ -1712,16 +1715,22 @@ export interface AutomationAgentFields {
   notifyOn: Automation['notifyOn']
   systemPrompt: string
   allowNetwork: boolean
+  /** T545 D6: the client it runs on. The default client is stored as no field. */
+  provider: string
 }
 
 /** Skill mentions of `prompt` that will not stage in `folder` (T305 / BUG-169 parity). */
 async function skillReport(
   prompt: string,
   folder: string,
-  mode: 'observe' | 'act'
+  mode: 'observe' | 'act',
+  provider?: string
 ): Promise<{ missingSkills: string[]; rejectedSkills: string[] }> {
   const mentions = parseSkillMentions(prompt)
   if (mentions.length === 0 || !folder) return { missingSkills: [], rejectedSkills: [] }
+  // T545 D6: a client that takes no Harnu skills stages none, so every mention is unresolved.
+  if (!(await takesHarnuSkills({ provider })))
+    return { missingSkills: mentions, rejectedSkills: [] }
   const out = await stageSkillsForTick(folder, mentions, stageModeOf(mode)).catch(() => null)
   const resolved = new Set(out?.staged?.mentioned ?? [])
   const rejectedSkills = (out?.rejected ?? []).map((r) => r.mention)
@@ -1734,12 +1743,27 @@ function withAgentFields(
   a: StoredAutomation,
   set: Partial<AutomationAgentFields>
 ): StoredAutomation {
-  const { prompt, systemPrompt, ...rest } = set
+  const { prompt, systemPrompt, provider, ...rest } = set
   const next: StoredAutomation = { ...a, ...rest }
   if (prompt !== undefined && a.do.kind === 'prompt') next.do = { kind: 'prompt', prompt }
   if (systemPrompt !== undefined) next.systemPrompt = systemPrompt
+  // T545 D6: back on the default client is no field, as for every other default-client automation.
+  if (provider !== undefined) {
+    if (provider === workerProvider({})) delete next.provider
+    else next.provider = provider
+  }
   return next
 }
+
+/** What the client rule reads off an automation: the fields a {@link Worker} shares with it. */
+const clientView = (
+  a: StoredAutomation
+): Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'> => ({
+  ...(a.provider !== undefined ? { provider: a.provider } : {}),
+  mode: a.mode,
+  model: a.model,
+  ...(a.systemPrompt ? { systemPrompt: a.systemPrompt } : {})
+})
 
 /** Result of {@link createAutomationForAgent} and {@link updateAutomationForAgent}. */
 export interface AutomationAgentResult {
@@ -1786,12 +1810,17 @@ export async function createAutomationForAgent(
     },
     input
   )
+  // T545 D6: refused before anything is written, like create_worker.
+  await assertClientTakes(clientView(automation), {
+    isCreate: true,
+    modelSet: input.model !== undefined
+  })
   await writeAutomations((s) => ({ ...s, automations: [...s.automations, automation] }))
   emitChanged()
   const stored = findAutomation(automation.id) ?? automation
   return {
     automation: stored,
-    ...(await skillReport(input.prompt, input.folders[0] ?? '', stored.mode))
+    ...(await skillReport(input.prompt, input.folders[0] ?? '', stored.mode, stored.provider))
   }
 }
 
@@ -1805,7 +1834,13 @@ export async function updateAutomationForAgent(input: {
 }): Promise<AutomationAgentResult & { tickInFlight: boolean }> {
   await ready
   writableStore()
-  if (!findAutomation(input.id)) throw new WorkerNotFoundError(input.id)
+  const target = findAutomation(input.id)
+  if (!target) throw new WorkerNotFoundError(input.id)
+  // T545 D6: judged on the automation the edit would leave, before anything is written.
+  await assertClientTakes(
+    clientView(withAgentFields(target, input.set)),
+    automationChange(target, input.set)
+  )
   const tickInFlight = liveTicksOf(input.id).length > 0
   let found = false
   await writeAutomations((s) =>
@@ -1820,9 +1855,30 @@ export async function updateAutomationForAgent(input: {
   const prompt = automation.do.kind === 'prompt' ? automation.do.prompt : ''
   const skills =
     input.set.prompt !== undefined
-      ? await skillReport(prompt, automation.folders[0] ?? '', automation.mode)
+      ? await skillReport(prompt, automation.folders[0] ?? '', automation.mode, automation.provider)
       : { missingSkills: [], rejectedSkills: [] }
   return { automation, tickInFlight, ...skills }
+}
+
+/**
+ * T545 D6: what an edit of `prev` changes, as the client rule reads it. Shared by update_automation and
+ * the Automations dialog's save, so the two refuse the same edits. An agent's `set` names only what
+ * it changes, so a field it names counts (as update_worker); the dialog sends every field, so only a
+ * value that differs counts (`whole`).
+ */
+export function automationChange(
+  prev: StoredAutomation,
+  set: { provider?: string; model?: string; mode?: string; systemPrompt?: string },
+  whole = false
+): WorkerChange {
+  const named = (v: unknown, was: unknown): boolean => v !== undefined && (!whole || v !== was)
+  return {
+    isCreate: false,
+    modelSet: named(set.model, prev.model),
+    providerSet: set.provider !== undefined && set.provider !== workerProvider(prev),
+    modeSet: set.mode !== undefined && set.mode !== prev.mode,
+    systemPromptSet: named(set.systemPrompt, prev.systemPrompt ?? '')
+  }
 }
 
 /** Delete an automation on behalf of an agent (`delete_automation`), saying whether a run was going. */

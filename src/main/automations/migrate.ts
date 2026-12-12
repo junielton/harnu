@@ -4,6 +4,7 @@
  */
 
 import type { Worker } from '../scheduler-core'
+import { DEFAULT_SESSION_PROVIDER } from '../../shared/session-id'
 import { parseWorkers, pendingNoticeOf, workersLosingNetwork } from '../scheduler-store'
 import { isOldWatchdog } from '../your-move/source-watchdogs'
 import type { AutomationsState, StoredAutomation } from './store'
@@ -74,6 +75,9 @@ export function fromWorker(
   else delete out.extraReadCommands
   if (w.pinnedAt !== undefined) out.pinnedAt = w.pinnedAt
   else delete out.pinnedAt
+  // T545 D6: the default client is no field at all, as on a worker.
+  if (w.provider !== undefined && w.provider !== DEFAULT_SESSION_PROVIDER) out.provider = w.provider
+  else delete out.provider
   return out
 }
 
@@ -94,6 +98,7 @@ export function toWorker(a: StoredAutomation): Worker | undefined {
     model: a.model,
     effort: a.effort,
     mode: a.mode,
+    ...(a.provider !== undefined ? { provider: a.provider } : {}),
     timeoutSeconds: a.timeoutSeconds,
     carryLastResult: a.carryLastResult,
     notifyOn: a.notifyOn === 'found' ? 'silent' : a.notifyOn,

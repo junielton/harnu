@@ -76,15 +76,21 @@ async function boot(clients: string[]): Promise<Record<string, Handler>> {
   return {
     create: byOp('create_worker'),
     update: byOp('update_worker'),
-    list: byOp('list_workers')
+    list: byOp('list_workers'),
+    createAutomation: byOp('create_automation'),
+    updateAutomation: byOp('update_automation'),
+    listAutomations: byOp('list_automations')
   }
 }
 
+/** Automations P3: every worker is stored as an automation, in `automations.json`. */
 async function stored(): Promise<Array<Record<string, unknown>>> {
   const text = await fs
-    .readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
+    .readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')
     .catch(() => '')
-  return text ? (JSON.parse(text) as { workers: Array<Record<string, unknown>> }).workers : []
+  return text
+    ? (JSON.parse(text) as { automations: Array<Record<string, unknown>> }).automations
+    : []
 }
 
 const BASE = { name: 'watcher', prompt: 'check the PRs', everyMinutes: 30 }
@@ -282,5 +288,151 @@ describe('update_worker with provider (T545 D6)', () => {
     const res = JSON.parse(textOf(await update({ id, set: { enabled: false } }, {}))) as Payload
     expect(res.ok).toBe(true)
     expect(res.enabled).toBe(false)
+  })
+})
+
+const EVERY_30 = [{ kind: 'interval', everyMinutes: 30 }]
+const TIMES = [{ kind: 'times', days: [1, 3], at: ['09:00'] }]
+
+describe('create_automation and update_automation with provider (T545 D6 on automations)', () => {
+  it('no provider: stored without the field, and the ACK and the list say the default client', async () => {
+    const { createAutomation, listAutomations } = await boot([])
+    const p = JSON.parse(
+      textOf(
+        await createAutomation(
+          { name: 'a', prompt: 'check', folders: [folder], triggers: EVERY_30 },
+          { ...baseCtx, folder }
+        )
+      )
+    ) as Payload
+    expect(p).toMatchObject({ ok: true, provider: 'claude' })
+    expect(Object.keys((await stored())[0])).not.toContain('provider')
+    const rows = JSON.parse(textOf(await listAutomations({}, { ...baseCtx, folder }))) as {
+      automations: Payload[]
+    }
+    expect(rows.automations[0].provider).toBe('claude')
+  })
+
+  it('creates a days-and-times observe automation on Copilot, and lists its client', async () => {
+    const { createAutomation, listAutomations } = await boot(['copilot'])
+    const p = JSON.parse(
+      textOf(
+        await createAutomation(
+          {
+            name: 'a',
+            prompt: 'check',
+            folders: [folder],
+            triggers: TIMES,
+            provider: 'copilot',
+            model: 'auto'
+          },
+          { ...baseCtx, folder }
+        )
+      )
+    ) as Payload
+    expect(p).toMatchObject({ ok: true, provider: 'copilot', mode: 'observe', enabled: true })
+    expect((await stored())[0]).toMatchObject({ provider: 'copilot', model: 'auto' })
+    const rows = JSON.parse(textOf(await listAutomations({}, { ...baseCtx, folder }))) as {
+      automations: Payload[]
+    }
+    expect(rows.automations[0].provider).toBe('copilot')
+  })
+
+  it('refuses what the client cannot run, before anything is written', async () => {
+    const { createAutomation } = await boot(['copilot'])
+    const base = { name: 'a', prompt: 'check', folders: [folder], triggers: TIMES }
+    const ctx = { ...baseCtx, folder }
+    expect(textOf(await createAutomation({ ...base, provider: 'copilot' }, ctx))).toMatch(
+      /^MODEL_REQUIRED/
+    )
+    expect(
+      textOf(await createAutomation({ ...base, provider: 'copilot', model: 'haiku' }, ctx))
+    ).toMatch(/^MODEL_NOT_RECOGNIZED/)
+    expect(
+      textOf(
+        await createAutomation({ ...base, provider: 'copilot', model: 'auto', mode: 'act' }, ctx)
+      )
+    ).toMatch(/^ACT_NOT_SUPPORTED/)
+    expect(
+      textOf(
+        await createAutomation(
+          { ...base, provider: 'copilot', model: 'auto', systemPrompt: 'be brief' },
+          ctx
+        )
+      )
+    ).toMatch(/^SYSTEM_PROMPT_NOT_SUPPORTED/)
+    expect(await stored()).toEqual([])
+  })
+
+  it('CLIENT_DISABLED while the client is off; CLIENT_UNCHECKED when its CLI was not checked', async () => {
+    const base = {
+      name: 'a',
+      prompt: 'check',
+      folders: [folder],
+      triggers: EVERY_30,
+      provider: 'copilot',
+      model: 'auto'
+    }
+    const off = await boot([])
+    expect(textOf(await off.createAutomation(base, { ...baseCtx, folder }))).toMatch(
+      /^CLIENT_DISABLED/
+    )
+    stopTicker?.()
+    h.copilotInstalled = false
+    const on = await boot(['copilot'])
+    expect(textOf(await on.createAutomation(base, { ...baseCtx, folder }))).toMatch(
+      /^CLIENT_UNCHECKED/
+    )
+    expect(await stored()).toEqual([])
+  })
+
+  it('a move to another client needs a model in the same set, both ways', async () => {
+    const { createAutomation, updateAutomation } = await boot(['copilot'])
+    const { id } = JSON.parse(
+      textOf(
+        await createAutomation(
+          { name: 'a', prompt: 'check', folders: [folder], triggers: EVERY_30 },
+          { ...baseCtx, folder }
+        )
+      )
+    )
+    expect(textOf(await updateAutomation({ id, set: { provider: 'copilot' } }, {}))).toMatch(
+      /^MODEL_REQUIRED/
+    )
+    expect((await stored())[0].provider).toBeUndefined()
+    const moved = JSON.parse(
+      textOf(await updateAutomation({ id, set: { provider: 'copilot', model: 'auto' } }, {}))
+    ) as Payload
+    expect(moved.provider).toBe('copilot')
+    expect(textOf(await updateAutomation({ id, set: { provider: 'claude' } }, {}))).toMatch(
+      /^MODEL_REQUIRED/
+    )
+    await updateAutomation({ id, set: { provider: 'claude', model: 'haiku' } }, {})
+    expect(Object.keys((await stored())[0])).not.toContain('provider')
+  })
+
+  it('an edit that leaves the client, mode, model and system prompt alone is never refused', async () => {
+    const { createAutomation } = await boot(['copilot'])
+    const { id } = JSON.parse(
+      textOf(
+        await createAutomation(
+          {
+            name: 'a',
+            prompt: 'check',
+            folders: [folder],
+            triggers: EVERY_30,
+            provider: 'copilot',
+            model: 'auto'
+          },
+          { ...baseCtx, folder }
+        )
+      )
+    )
+    stopTicker?.()
+    const { updateAutomation } = await boot([])
+    const res = JSON.parse(
+      textOf(await updateAutomation({ id, set: { name: 'renamed', enabled: false } }, {}))
+    ) as Payload
+    expect(res).toMatchObject({ ok: true, name: 'renamed', enabled: false, provider: 'copilot' })
   })
 })

@@ -525,7 +525,10 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
 
 // ── which client may run a worker (T545 D6) ─────────────────────────────────
 
-/** Why a worker cannot run on its client. One list for `create_worker`, `update_worker` and the form. */
+/**
+ * Why an automation cannot run on its client. One list for `create_automation`, `update_automation`,
+ * the deprecated worker verbs and the Automations dialog's save.
+ */
 export type WorkerClientRefusalCode =
   | 'UNKNOWN_PROVIDER'
   | 'CLIENT_DISABLED'
@@ -565,7 +568,7 @@ export interface WorkerChange {
  * `capabilityGates()`; the model is the adapter's to judge, never remapped.
  */
 export function workerClientRefusal(
-  w: Worker,
+  w: Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'>,
   client: ClientForWorker | null,
   change: WorkerChange
 ): { code: WorkerClientRefusalCode; message: string } | null {
@@ -594,14 +597,14 @@ export function workerClientRefusal(
   if (!client.manifest.headless) {
     return {
       code: 'HEADLESS_NOT_SUPPORTED',
-      message: `${name} cannot run a Scheduler worker: Harnu has no headless run for it.`
+      message: `${name} cannot run an automation: Harnu has no headless run for it.`
     }
   }
   if (w.mode === 'act') {
     if (!gates.actWorker.on) {
       return {
         code: 'ACT_NOT_SUPPORTED',
-        message: `act workers run on the default client only. Use mode: 'observe' on ${name}.`
+        message: `act automations run on the default client only. Use mode: 'observe' on ${name}.`
       }
     }
   } else if (client.manifest.unchecked) {
@@ -610,13 +613,13 @@ export function workerClientRefusal(
       code: 'CLIENT_UNCHECKED',
       message:
         client.manifest.unchecked === 'not-installed'
-          ? `${name} is not installed, so Harnu could not check it for a read-only (observe) worker. Install it, then try again.`
-          : `Harnu could not check the installed ${name}, so it cannot tell that its tool allowlist is exact for a read-only (observe) worker. Make sure \`${client.manifest.provider} --help\` runs in a terminal, then try again.`
+          ? `${name} is not installed, so Harnu could not check it for a read-only (observe) automation. Install it, then try again.`
+          : `Harnu could not check the installed ${name}, so it cannot tell that its tool allowlist is exact for a read-only (observe) automation. Make sure \`${client.manifest.provider} --help\` runs in a terminal, then try again.`
     }
   } else if (!gates.observeWorker.on) {
     return {
       code: 'OBSERVE_NOT_SUPPORTED',
-      message: `${name} has no exact tool allowlist, so it cannot run a read-only (observe) worker.`
+      message: `${name} has no exact tool allowlist, so it cannot run a read-only (observe) automation.`
     }
   }
   if (w.systemPrompt && client.manifest.instructionInjection === 'none') {
@@ -633,7 +636,7 @@ export function workerClientRefusal(
   if (needsOwnModel && !change.modelSet) {
     return {
       code: 'MODEL_REQUIRED',
-      message: `A worker on ${name} needs a model of its own: pass model, for example ${onDefaultClient ? 'haiku' : 'auto'}.`
+      message: `An automation on ${name} needs a model of its own: pass model, for example ${onDefaultClient ? 'haiku' : 'auto'}.`
     }
   }
   if (change.modelSet || change.isCreate || change.providerSet === true) {
@@ -757,7 +760,8 @@ export function claudeTickArgv(plan: TickPlan): string[] {
   }
 
   if (plan.systemPrompt) flags.push(...headlessFlag.systemPrompt(plan.systemPrompt))
-  if (plan.appendSystemPrompt) flags.push(...headlessFlag.appendSystemPrompt(plan.appendSystemPrompt))
+  if (plan.appendSystemPrompt)
+    flags.push(...headlessFlag.appendSystemPrompt(plan.appendSystemPrompt))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no

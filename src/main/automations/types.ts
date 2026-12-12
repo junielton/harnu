@@ -10,6 +10,7 @@
 import type { Effort, Run as SchedulerRun } from '../scheduler-core'
 import type { PauseReason, WorkerPause } from '../scheduler-failure-core'
 import type { NetworkLossNotice } from '../scheduler-store'
+import type { ProviderId } from '../../shared/agent-adapter'
 
 export type Subject = 'prs' | 'upkeep' | 'alerts' | 'personal'
 
@@ -103,6 +104,12 @@ export interface Automation {
   /** 1 to 20 projects. */
   folders: string[]
   mode: 'observe' | 'act'
+  /**
+   * T545 D6: the client every run of it uses. Absent reads as the default client, and the default
+   * client is never written, so a store of Claude automations round-trips unchanged. `model` is in
+   * this client's own names, judged by its adapter at create and update, never remapped.
+   */
+  provider?: ProviderId
   model: string
   effort: Effort
   timeoutSeconds: number

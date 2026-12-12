@@ -2566,7 +2566,15 @@ export const MCP_TOOLS: McpToolDef[] = [
       allowNetwork: z
         .boolean()
         .optional()
-        .describe('Default false. true gives each run WebFetch and ALWAYS confirms.')
+        .describe('Default false. true gives each run WebFetch and ALWAYS confirms.'),
+      provider: z
+        .string()
+        .min(1)
+        .max(64)
+        .optional()
+        .describe(
+          'T545 D6: the client its runs use (`claude`, `copilot`). Omitted: the default client. Another client must be turned on in Settings → Clients, runs observe automations only, needs `model` in its own names (never remapped), takes no systemPrompt and stages no Harnu skills. Refused before anything is written: UNKNOWN_PROVIDER, CLIENT_DISABLED, HEADLESS_NOT_SUPPORTED, CLIENT_UNCHECKED, OBSERVE_NOT_SUPPORTED, ACT_NOT_SUPPORTED, MODEL_REQUIRED, MODEL_NOT_RECOGNIZED, SYSTEM_PROMPT_NOT_SUPPORTED.'
+        )
     }),
     mutates: true,
     op: 'create_automation',
@@ -2577,7 +2585,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_automations',
     description:
-      "List automations, optionally only those running in one folder. Each row: id, name, `kind: 'automation'`, mode, enabled, `triggers`, `conditions`, `ifMissed`, the last run, and `projects`: one entry per folder with `folderAlias` (redacted like other fleet reads), `agentControllable`, `nextRunAt` (epoch ms; 0 = the next beat; absent = nothing scheduled), `running`, and when set `paused` (`why` can be `folder-gone`) and `pending` (a run waiting for a free slot). `agentControllable` on the row is false when any of its folders is blocked. Answers `readOnly` when automations.json is from a newer Harnu and every save is refused.",
+      "List automations, optionally only those running in one folder. Each row: id, name, `kind: 'automation'`, mode, `provider` (the client its runs use), enabled, `triggers`, `conditions`, `ifMissed`, the last run, and `projects`: one entry per folder with `folderAlias` (redacted like other fleet reads), `agentControllable`, `nextRunAt` (epoch ms; 0 = the next beat; absent = nothing scheduled), `running`, and when set `paused` (`why` can be `folder-gone`) and `pending` (a run waiting for a free slot). `agentControllable` on the row is false when any of its folders is blocked. Answers `readOnly` when automations.json is from a newer Harnu and every save is refused.",
     inputSchema: z.object({
       folder: z.string().min(1).optional().describe('Absolute path: only automations running here.')
     }),
@@ -2617,7 +2625,15 @@ export const MCP_TOOLS: McpToolDef[] = [
           carryLastResult: z.boolean().optional(),
           notifyOn: z.enum(['silent', 'failure', 'found', 'every']).optional(),
           systemPrompt: z.string().optional(),
-          allowNetwork: z.boolean().optional()
+          allowNetwork: z.boolean().optional(),
+          provider: z
+            .string()
+            .min(1)
+            .max(64)
+            .optional()
+            .describe(
+              'T545 D6: move it to another client. Needs `model` in the same set, back to the default client included, so one client never runs a model named for another.'
+            )
         })
         .refine((v) => Object.keys(v).length > 0, {
           message: 'set must include at least one field'
