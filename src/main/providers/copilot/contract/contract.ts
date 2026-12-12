@@ -105,7 +105,11 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--add-dir', usedBy: `${CATALOG}: more directories` },
   { flag: '--agent', usedBy: `${CATALOG}: a custom agent` },
   { flag: '--no-custom-instructions', usedBy: `${CATALOG}: skip AGENTS.md and related files` },
-  { flag: '--allow-tool', usedBy: `${CATALOG}: tool allow rules`, gates: ['toolRestriction'] },
+  {
+    flag: '--allow-tool',
+    usedBy: `${CATALOG}: tool allow rules; ${LAUNCH}: an agent's session reads its messages without a prompt (T545 D7)`,
+    gates: ['toolRestriction', 'receivesMessages']
+  },
   { flag: '--deny-tool', usedBy: `${CATALOG}: tool deny rules`, gates: ['toolRestriction'] },
   { flag: '--experimental', usedBy: `${CATALOG}: experimental features on` },
   { flag: '--no-experimental', usedBy: `${CATALOG}: experimental features off` },
@@ -225,6 +229,13 @@ export const COPILOT_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     observed:
       "A --plugin-dir plugin's hooks/hooks.json loads with no folder-trust prompt, and its command preToolUse deny blocks a call --allow-tool had allowed.",
     evidence: 'D1 probe, 2026-12-09, isolated COPILOT_HOME',
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'mcp-allow-rule-still-asks-permission-request',
+    observed:
+      "An MCP call --allow-tool '<server>(<tool>)' grants still fires permissionRequest, with the same body as an ungranted one; a preToolUse permissionDecision allow does not grant an MCP call, and a permissionRequest behavior allow does.",
+    evidence: 'T545 D7 live check, 2026-12-11, print mode, isolated COPILOT_HOME, stub MCP server',
     version: COPILOT_TESTED_VERSION
   },
   {

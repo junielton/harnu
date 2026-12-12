@@ -39,6 +39,9 @@ export function assertCopilotSessionId(id: string): void {
   if (!UUID_RE.test(id)) throw new Error(`"${id}" is not a session id Copilot CLI accepts`)
 }
 
+/** The allow rule for Harnu's `message_read` (`<server>(<tool>)`, live 1.0.124). */
+export const COPILOT_MESSAGE_READ_RULE = 'harnu(message_read)'
+
 export function copilotLaunchArgs(
   start: CopilotSessionStart,
   req: LaunchRequest,
@@ -66,6 +69,16 @@ export function copilotLaunchArgs(
       ? ['--session-id', start.nativeId, '--no-auto-update']
       : ['--resume', start.nativeId, '--no-auto-update']
   if (hooks) args.push('--plugin-dir', hooks.pluginDir)
+  // T545 D7: the one Harnu tool that reads this session's messages. The allow rule grants the call
+  // even when Harnu's hook is not there to answer `permissionRequest` (live check D-11).
+  if (req.messageTool) {
+    args.push(
+      '--additional-mcp-config',
+      `@${req.messageTool.configPath}`,
+      '--allow-tool',
+      COPILOT_MESSAGE_READ_RULE
+    )
+  }
   if (req.model) args.push('--model', req.model)
   if (req.effort) args.push('--reasoning-effort', req.effort)
   args.push(...posture)

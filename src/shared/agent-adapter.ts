@@ -170,6 +170,12 @@ export interface LaunchRequest {
   instructions?: string
   /** Harnu's MCP server; applied per `mcpRegistration`. */
   mcp?: { name: string; url: string; headers: Record<string, string> }
+  /**
+   * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential
+   * that reads only its own messages. Set only when the manifest says `receivesMessages` and Harnu
+   * launches the session for an agent; a client whose messages travel inline never receives it.
+   */
+  messageTool?: { configPath: string }
   /** The tool policy to start under; applied per `toolCallGate` and `toolRestriction`. */
   toolPolicy?: ToolPolicy
   /**

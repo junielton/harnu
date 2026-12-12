@@ -121,6 +121,7 @@ vi.mock('../src/main/agent-launch', async (importOriginal) => ({
     provider: string
     harnuSessionId: string
     cwd: string
+    messageTool?: (address: string) => Promise<string | undefined>
   }): Promise<unknown> => {
     h.launches.push(opts)
     if (h.failLaunch) {
@@ -153,7 +154,11 @@ vi.mock('../src/main/agent-launch', async (importOriginal) => ({
         secretEnv: []
       },
       nativeId,
-      hooksDisabledByRepo: false
+      hooksDisabledByRepo: false,
+      // As the real one: the writer is called with the session's address (T545 D7).
+      messageTool: opts.messageTool
+        ? (await opts.messageTool(`${opts.provider}:${nativeId}`)) !== undefined
+        : false
     }
   }
 }))
@@ -285,6 +290,22 @@ describe('an experimental agent client in the PTY host', () => {
   })
 
   // T545 D2: a sidebar row of another client opens under its own key, like a Claude row.
+  it('T545 D7: an agent spawn gets the recipient credential and the stamp; an operator spawn neither', async () => {
+    const pty = await import('../src/main/pty')
+    const scopes: unknown[] = []
+    pty.setRecipientConfigWriter(async (scope) => (scopes.push(scope), '/u/recipient.json'))
+    await create({
+      agent: { provider: 'copilot' },
+      sessionKey: 'synthetic-d7-agent',
+      spawnedBy: 'agent'
+    })
+    expect(scopes).toEqual([{ role: 'recipient', sessionId: `copilot:${NATIVE}`, folder: cwd }])
+    expect(pty.launchedWithMessageTool('synthetic-d7-agent')).toBe(true)
+    await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-d7-operator' })
+    expect(scopes).toHaveLength(1)
+    expect(pty.launchedWithMessageTool('synthetic-d7-operator')).toBe(false)
+  })
+
   it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
     const pty = await import('../src/main/pty')
     const before = h.spawned.length
