@@ -12,10 +12,18 @@ import { realTmpdir } from './helpers/tmp'
 const reads = vi.hoisted((): number[] => [])
 /** `workspace.yaml` reads in flight, and the most seen at once (review I-2: a bounded scan). */
 const yamlReads = vi.hoisted(() => ({ now: 0, max: 0 }))
+/** Folders whose `readdir` fails as a denied folder does on Windows (EPERM), on every platform. */
+const denied = vi.hoisted(() => new Set<string>())
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...real,
+    readdir: (async (...args: Parameters<typeof real.readdir>) => {
+      if (denied.has(String(args[0]))) {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return real.readdir(...args)
+    }) as typeof real.readdir,
     readFile: (async (...args: Parameters<typeof real.readFile>) => {
       yamlReads.now++
       yamlReads.max = Math.max(yamlReads.max, yamlReads.now)
@@ -89,6 +97,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  denied.clear()
   try {
     chmodSync(root, 0o755)
   } catch {
@@ -178,10 +187,19 @@ describe('listCopilotSessions', () => {
     expect(await listCopilotSessions(join(root, 'nope'), {})).toEqual({ sessions: [], cursor: '' })
   })
 
-  it.skipIf(process.getuid?.() === 0)('an unreadable root throws', async () => {
-    chmodSync(root, 0o000)
-    await expect(listCopilotSessions(root, {})).rejects.toThrow()
+  it('an unreadable root throws', async () => {
+    denied.add(root)
+    await expect(listCopilotSessions(root, {})).rejects.toThrow(/EPERM/)
   })
+
+  // chmod has no effect on Windows, where a folder is denied through its ACL (the case above).
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a root with no permissions throws',
+    async () => {
+      chmodSync(root, 0o000)
+      await expect(listCopilotSessions(root, {})).rejects.toThrow()
+    }
+  )
 
   it('a 50 MB events.jsonl costs one 4 KiB read', async () => {
     rmSync(join(root, C, 'events.jsonl'))
@@ -220,9 +238,16 @@ describe('copilotSessionExists', () => {
     expect(await copilotSessionExists(root, D)).toBe(false)
     expect(await copilotSessionExists(join(root, 'nope'), A)).toBe(false)
     expect(await copilotSessionExists(root, '../x')).toBe(false)
-    if (process.getuid?.() !== 0) {
+    denied.add(root)
+    expect(await copilotSessionExists(root, A)).toBe('unknown')
+  })
+
+  // chmod has no effect on Windows, where a folder is denied through its ACL (the case above).
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'unknown when the root has no permissions',
+    async () => {
       chmodSync(root, 0o000)
       expect(await copilotSessionExists(root, A)).toBe('unknown')
     }
-  })
+  )
 })
