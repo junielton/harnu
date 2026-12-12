@@ -86,7 +86,9 @@ describe('the notice delivery in main', () => {
 
   /**
    * A fake terminal: `composer` is what the client's screen shows, `onWrite` lets a test say how the
-   * client reacts to each write. By default a paste fills the composer and Enter empties it.
+   * client reacts to each write. By default a paste fills the composer, and Enter empties it and starts
+   * a turn (the hooks leave idle). `ops` counts operator writes to the PTY; `stale` makes the barrier
+   * time out.
    */
   function rig(start: { state?: string; composer?: ComposerState; screen?: boolean } = {}) {
     let now = 0
@@ -94,14 +96,18 @@ describe('the notice delivery in main', () => {
       state: ('state' in start ? start.state : 'idle') as string | undefined,
       composer: start.composer ?? ({ kind: 'empty' } as ComposerState),
       writes: [] as string[],
+      ops: 0,
+      stale: false,
       onWrite: (data: string): void => {
         if (data === PASTE) h.composer = { kind: 'text', text: LINE }
-        else if (data === '\r') h.composer = { kind: 'unknown' }
-        else if (data === '\x15') h.composer = { kind: 'empty' }
+        else if (data === '\r') {
+          h.composer = { kind: 'empty' }
+          h.state = 'working'
+        } else if (data === '\x15') h.composer = { kind: 'empty' }
       }
     }
     const screen = {
-      barrier: async () => false,
+      barrier: async () => h.stale,
       snapshotNow: () => ({ rows: [], cursor: { row: 0, col: 0 }, altScreen: true })
     }
     const g = createNoticeGuard({
@@ -109,6 +115,7 @@ describe('the notice delivery in main', () => {
       ptyIdFor: () => 'pty-1',
       screenOf: () => (start.screen === false ? undefined : screen),
       composerOf: () => h.composer,
+      operatorWrites: () => h.ops,
       write: (_p, data) => {
         h.writes.push(data)
         h.onWrite(data)
@@ -187,7 +194,10 @@ describe('the notice delivery in main', () => {
     let enters = 0
     h.onWrite = (data) => {
       if (data === PASTE) h.composer = { kind: 'text', text: LINE }
-      else if (data === '\r' && ++enters === 2) h.composer = { kind: 'unknown' }
+      else if (data === '\r' && ++enters === 2) {
+        h.composer = { kind: 'empty' }
+        h.state = 'working'
+      }
     }
     expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
     expect(h.writes).toEqual([PASTE, '\r', '\r'])
@@ -213,11 +223,113 @@ describe('the notice delivery in main', () => {
     expect(h.writes).toEqual([PASTE, '\r', '\r', '\x15'])
   })
 
-  it('a paste that never shows leaves nothing to clear', async () => {
+  // Third review, 4: once the paste bytes are written, an empty composer does not prove they are gone.
+  it('a paste that never shows is stranded, never requeued', async () => {
     const { g, h } = rig()
     h.onWrite = () => undefined
-    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
     expect(h.writes).toEqual([PASTE])
+  })
+
+  // Third review, 1 (probe P1): a slow Enter and one operator key: the composer reads "<notice>x" and
+  // the hooks never move. Only the hooks prove an Enter was taken.
+  it('a composer that changed after Enter while the hooks stay idle is stranded, not delivered', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.composer = { kind: 'text', text: `${LINE}x` }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE, '\r'])
+  })
+
+  it('the hooks catching up after the composer changed count as taken', async () => {
+    const { g, h } = rig()
+    let t = 0
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.composer = { kind: 'empty' }
+    }
+    // The hooks move only after a few reads: later than the screen.
+    Object.defineProperty(h, 'state', { get: () => (++t > 20 ? 'working' : 'idle') })
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+    expect(h.writes).toEqual([PASTE, '\r'])
+  })
+
+  // Third review, 6: an empty composer with the hooks still idle is never Entered again or cleared.
+  it('an empty composer after Enter with the hooks still idle gets no second Enter and no clear', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.composer = { kind: 'empty' }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE, '\r'])
+  })
+
+  // Third review, 2 (probe P2): a key the operator pressed after the paste, not drawn yet.
+  it('an operator key after the paste stops Enter even when the screen shows only the notice', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) {
+        h.composer = { kind: 'text', text: LINE }
+        h.ops++
+      }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE])
+  })
+
+  // Probe P3: the operator's key lands between a missed Enter and the clear: Ctrl+U never goes out.
+  it('an operator key after a missed Enter stops the clear', async () => {
+    const { g, h } = rig()
+    let enters = 0
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r' && ++enters === 2) h.ops++
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE, '\r', '\r'])
+  })
+
+  it('operator keys before the paste do not count', async () => {
+    const { g, h } = rig()
+    h.ops = 5
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+  })
+
+  // Third review, 3: a barrier that timed out leaves a stale screen.
+  it('a stale screen writes nothing', async () => {
+    const { g, h } = rig()
+    h.stale = true
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('busy')
+    expect(h.writes).toEqual([])
+    expect(g.lastHold('copilot:abc')).toBe('unreadable')
+  })
+
+  it('a stale screen after the paste stops Enter', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) {
+        h.composer = { kind: 'text', text: LINE }
+        h.stale = true
+      }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE])
+  })
+
+  it('says why the last attempt wrote nothing, and forgets it once a notice is written', async () => {
+    const { g, h } = rig({ composer: { kind: 'text', text: 'draft' } })
+    await g.deliver('key', 'pty-1', LINE)
+    expect(g.lastHold('copilot:abc')).toBe('not-empty')
+    h.state = 'working'
+    await g.deliver('key', 'pty-1', LINE)
+    expect(g.lastHold('copilot:abc')).toBe('not-idle')
+    h.state = 'idle'
+    h.composer = { kind: 'empty' }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+    expect(g.lastHold('copilot:abc')).toBeUndefined()
   })
 
   it('an unarmed key, or another terminal, gets nothing', async () => {

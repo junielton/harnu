@@ -161,6 +161,36 @@ describe('a queued notice the adapter refuses', () => {
   })
 })
 
+describe('a notice that may still be at the prompt (third review of #563, 5)', () => {
+  const STRANDED = { outcome: 'refused', reason: 'may still be there', keepBody: true } as const
+
+  it('keeps the body readable when the first try strands it', async () => {
+    const h = harness()
+    h.answers.push(STRANDED)
+    expect(await h.send(1)).toMatchObject({ status: 'refused' })
+    expect(h.store.has('msg-00000001')).toBe(true)
+  })
+
+  it('keeps the body readable when a queued try strands it', async () => {
+    const h = harness()
+    h.setState('working')
+    h.answers.push({ outcome: 'queued' })
+    await h.send(1)
+    h.answers.push(STRANDED)
+    h.setState('idle')
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    expect(h.store.has('msg-00000001')).toBe(true)
+  })
+
+  it('drops the body on any other refusal', async () => {
+    const h = harness()
+    h.answers.push({ outcome: 'refused', reason: 'no delivery path' })
+    await h.send(1)
+    expect(h.store.has('msg-00000001')).toBe(false)
+  })
+})
+
 describe('the body store', () => {
   it('never overwrites a message held under the same id', () => {
     const s = createMessageStore({ now: () => 0 })
