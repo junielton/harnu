@@ -301,11 +301,15 @@ export function fileTriggerMatches(triggerPath: string, changedRel: string): boo
   return path === '.' || changed === path || changed.startsWith(path + '/')
 }
 
+/** At most this many changed paths ride an event's facts. */
+const FILE_FACT_PATHS = 50
+
 /** The file source: one event per settled change, named by the trigger's own path. */
 export function fileChangedEvent(input: {
   folder: string
   triggerPath: string
-  changed: string
+  /** The changed file or files (a debounced burst), relative to the project. */
+  changed: string | readonly string[]
   mtimeMs: number
   at: number
 }): AutomationEvent {
@@ -319,7 +323,13 @@ export function fileChangedEvent(input: {
     subject,
     key: `${subject}:changed:${Math.round(input.mtimeMs)}`,
     line: `Trigger: file changed · ${shown ?? 'file'}`,
-    facts: { paths: [normalPath(input.changed)] },
+    facts: {
+      paths: [
+        ...new Set(
+          (typeof input.changed === 'string' ? [input.changed] : input.changed).map(normalPath)
+        )
+      ].slice(0, FILE_FACT_PATHS)
+    },
     path,
     at: input.at
   }
