@@ -11,7 +11,7 @@ import {
   pasteNoticeWhenSafe,
   type NoticePasteDeps
 } from '../src/renderer/src/lib/operator-input'
-import { createNoticeGuard } from '../src/main/message-notice-guard'
+import { createNoticeGuard, isPointerMotionOrWheel } from '../src/main/message-notice-guard'
 import type { ComposerState } from '../src/shared/agent-adapter'
 
 /** A clock and timer queue driven by hand. */
@@ -292,6 +292,50 @@ describe('the notice delivery in main', () => {
     expect(h.writes).toEqual([PASTE, '\r', '\r'])
   })
 
+  // Final review of #563, 2: only `working`, or a composer that no longer holds the notice, proves a
+  // submit. `completed` (a SessionEnd before the PTY is gone) over the notice proves nothing.
+  it('the hooks saying completed while the composer still holds the notice is not delivered', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.state = 'completed'
+      else if (data === '\x15') h.composer = { kind: 'empty' }
+    }
+    const r = await g.deliver('key', 'pty-1', LINE)
+    expect(r).not.toBe('pasted')
+    expect(h.writes.filter((w) => w === '\r')).toHaveLength(1)
+  })
+
+  it('a stray event that leaves idle over the notice is not delivered', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.state = 'needs-input'
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).not.toBe('pasted')
+  })
+
+  it('working over a composer that still shows the notice is taken (the screen lags)', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') h.state = 'working'
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+  })
+
+  it('completed with the notice gone from the composer is taken', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') {
+        h.composer = { kind: 'empty' }
+        h.state = 'completed'
+      }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+  })
+
   it('operator keys before the paste do not count', async () => {
     const { g, h } = rig()
     h.ops = 5
@@ -338,5 +382,31 @@ describe('the notice delivery in main', () => {
     g.disarm('key')
     expect(await g.deliver('key', 'pty-1', LINE)).toBe('gone')
     expect(h.writes).toEqual([])
+  })
+})
+
+// Final review of #563, 1: Copilot turns on any-motion mouse tracking, so pointer motion over the pane
+// reaches the PTY as SGR reports. Motion and the wheel are not keys; a click is.
+describe('isPointerMotionOrWheel', () => {
+  it.each([
+    ['SGR motion, no button', '\x1b[<35;40;12M'],
+    ['SGR drag with the left button', '\x1b[<32;10;5M'],
+    ['SGR wheel up and down', '\x1b[<64;40;12M\x1b[<65;40;13M'],
+    ['several motion reports in one write', '\x1b[<35;1;1M\x1b[<35;2;1M\x1b[<35;3;1M'],
+    ['legacy X10 motion', `\x1b[M${String.fromCharCode(32 + 35)}!!`]
+  ])('%s does not count', (_n, data) => {
+    expect(isPointerMotionOrWheel(data)).toBe(true)
+  })
+
+  it.each([
+    ['SGR left click', '\x1b[<0;40;12M'],
+    ['SGR release', '\x1b[<0;40;12m'],
+    ['SGR right click', '\x1b[<2;40;12M'],
+    ['legacy X10 click', `\x1b[M${String.fromCharCode(32)}!!`],
+    ['motion followed by a key', '\x1b[<35;40;12Mx'],
+    ['a key', 'x'],
+    ['nothing', '']
+  ])('%s counts', (_n, data) => {
+    expect(isPointerMotionOrWheel(data)).toBe(false)
   })
 })
