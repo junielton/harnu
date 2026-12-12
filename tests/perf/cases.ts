@@ -27,6 +27,7 @@ import {
   groupByRepo,
   nestByLineage
 } from '../../src/renderer/src/stores/folder-zones'
+import { COPILOT_MAIN_CASES } from './copilot-cases'
 import type { PerfCase, JobContext } from './support/harness'
 import type { ScaleFixture } from './support/scale-fixture'
 
@@ -288,6 +289,61 @@ const lineageCase: PerfCase = {
   }
 }
 
-export const RENDERER_CASES: PerfCase[] = [partitionCase, groupingCase, lineageCase]
+/**
+ * T545 D8: the same sidebar pass with the Copilot client on. The listing hands the fleet up to 1,000
+ * Copilot rows (`MAX_SESSIONS`), each in the folder Copilot was started in. They go to the ordinary
+ * (not pinned, not git-listed) folders, where the zone pass reads a folder's sessions: a git-listed
+ * worktree is `active` before any session is read. In the counting pass every read of a Copilot
+ * row's `sessionId` or `modified` is counted, on top of the folder paths.
+ */
+const copilotGroupingCase: PerfCase = {
+  id: 'renderer/zones-with-copilot',
+  thread: 'renderer',
+  fixture: { copilot: true },
+  describes: 'sidebar zones and repo grouping of the whole fleet, with 1,000 Copilot rows in it',
+  prepare(ctx) {
+    const reads = ctx.counting ? ctx.reads : undefined
+    const { folders } = fleetFolders(ctx.fixture, reads)
+    const plain = folders.filter((fo) => !fo.pinned && !fo.gitListed)
+    const rows = Math.min(1_000, ctx.fixture.copilotSessionIds.length)
+    for (let n = 0; n < rows; n++) {
+      const row: FleetSession = {
+        sessionId: ctx.fixture.copilotSessionIds[n],
+        status: 'idle',
+        // Older than the active window, so the pass reads every row of a folder before it decides.
+        modified: new Date(1_750_000_000_000 - n * 60_000).toISOString()
+      }
+      if (reads) {
+        for (const key of ['sessionId', 'modified'] as const) {
+          const value = row[key]
+          Object.defineProperty(row, key, {
+            get() {
+              reads.n++
+              return value
+            }
+          })
+        }
+      }
+      plain[n % plain.length].sessions.push(row)
+    }
+    const zoneCtx = {
+      nowMs: 1_760_000_000_000,
+      activeWindowMs: 3_600_000,
+      hiddenPaths: new Set<string>(),
+      livePtySessionIds: new Set([...ctx.fixture.liveSessionIds, ...ctx.fixture.copilotLiveIds])
+    }
+    return () => {
+      const listed = folders.filter((fo) => classifyFolder(fo, zoneCtx) !== 'hidden')
+      groupByRepo(listed, new Set(), {}, new Map())
+    }
+  }
+}
 
-export const ALL_CASES: PerfCase[] = [...MAIN_CASES, ...RENDERER_CASES]
+export const RENDERER_CASES: PerfCase[] = [
+  partitionCase,
+  groupingCase,
+  lineageCase,
+  copilotGroupingCase
+]
+
+export const ALL_CASES: PerfCase[] = [...MAIN_CASES, ...COPILOT_MAIN_CASES, ...RENDERER_CASES]

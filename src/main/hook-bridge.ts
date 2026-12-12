@@ -60,6 +60,7 @@ import { interceptActivePaths } from './user-projects'
 import { registerApprovalResolver, closeApprovals } from './approval-resolver'
 import { registerSentinel } from './sentinel-resolver'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
+import { adapterOwner, withOwner } from './monitor/stall-owner'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
 export {
@@ -95,6 +96,45 @@ const RESPONDER_DEADLINE_MS = 3500
  * `source: 'hook'` and hands it to the task-state hub (T389 P1W4 §7.4).
  */
 export type BridgeEvent = Omit<HubBridgeEvent, 'source'> & { source?: HubBridgeEvent['source'] }
+
+/**
+ * The synchronous half of one `/agent/<provider>/<token>/<event>` request: parse the body, let the
+ * provider normalize it, and hand the bridge event on. Null when the body is not a hook this provider
+ * reads. Exported so the perf suite drives the real route without a socket (T545 D8). Parsing the
+ * hook and folding it is the adapter's work, so it runs under the adapter's owner (P9).
+ */
+export function routeAgentHook(
+  provider: string,
+  event: string,
+  raw: string,
+  hooks: Required<Pick<HookSource, 'normalizeHook'>>,
+  onEvent: (ev: BridgeEvent) => void,
+  /** T545 D7: whether the adapter's own proposed answer may be used for this hook's session. */
+  ownAllowed: (n: NormalizedHook) => boolean = () => false
+): { normalized: NormalizedHook; own: NormalizedHook['answer'] } | null {
+  return withOwner(adapterOwner(provider, `hook:${event}`), 'job', () => {
+    let n: NormalizedHook | null = null
+    try {
+      const parsed = JSON.parse(raw || '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        n = hooks.normalizeHook(event, parsed as Record<string, unknown>)
+    } catch {
+      n = null
+    }
+    if (!n) return null
+    const cwd = n.body.cwd
+    const own = n.answer !== undefined && ownAllowed(n) ? n.answer : undefined
+    onEvent({
+      sessionId: String(n.body.session_id),
+      provider,
+      nativeId: n.sessionId,
+      event: own ? own.event : n.event,
+      ts: Date.now(),
+      ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
+    })
+    return { normalized: n, own }
+  })
+}
 
 interface StartedServer {
   port: number
@@ -167,33 +207,19 @@ export function startHookServer(
     })
     req.on('error', () => respond(400))
     req.on('end', async () => {
-      let normalized: NormalizedHook | null = null
-      try {
-        const parsed = JSON.parse(raw || '{}')
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-          normalized = hooks.normalizeHook(event, parsed as Record<string, unknown>)
-      } catch {
-        normalized = null
-      }
-      if (!normalized) return respond(200, '{}')
-      const address = String(normalized.body.session_id)
-      const cwd = normalized.body.cwd
       // T545 D7: the adapter's own answer, only in active mode and for a session launched with the
       // recipient credential (review of #563). Otherwise the hook is the ordinary event it reports.
-      const own =
-        normalized.answer !== undefined &&
-        getMode() === 'active' &&
-        opts.ownAnswerAllowed?.(provider, normalized.sessionId) === true
-          ? normalized.answer
-          : undefined
-      onEvent({
-        sessionId: address,
+      const handled = routeAgentHook(
         provider,
-        nativeId: normalized.sessionId,
-        event: own ? own.event : normalized.event,
-        ts: Date.now(),
-        ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
-      })
+        event,
+        raw,
+        hooks,
+        onEvent,
+        (n) => getMode() === 'active' && opts.ownAnswerAllowed?.(provider, n.sessionId) === true
+      )
+      if (!handled) return respond(200, '{}')
+      const { normalized, own } = handled
+      const address = String(normalized.body.session_id)
       if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
       const gate = normalized.gate
       const mode = getMode()

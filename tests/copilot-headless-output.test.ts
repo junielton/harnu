@@ -72,6 +72,13 @@ describe('parseCopilotHeadlessOutput', () => {
       resolveCommand: async () => '/usr/local/bin/copilot',
       resolveVersion: async () => '1.0.124'
     })
-    expect(a.parseHeadlessOutput).toBe(parseCopilotHeadlessOutput)
+    // T545 D8: it is wrapped in a stall owner (P9), so compare what it returns, not the function.
+    for (const out of [
+      '{"type":"assistant.message","data":{"content":"fine"}}\n{"type":"result","exitCode":0}\n',
+      '{"type":"result","exitCode":1}\n',
+      ''
+    ]) {
+      expect(a.parseHeadlessOutput?.(out)).toEqual(parseCopilotHeadlessOutput(out))
+    }
   })
 })

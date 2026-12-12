@@ -1,0 +1,62 @@
+{
+  "label": "off-dry",
+  "title": "Harnu",
+  "minutes": 3,
+  "samples": 120,
+  "mainBusyPctMean": 0.7525000000000008,
+  "rendererBusyPctMean": 1.2274999999999978,
+  "busyApprox": false,
+  "lastStalls": {
+    "main": {
+      "over50": 6,
+      "over100": 2,
+      "over250": 0,
+      "offenders": [
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 5,
+          "totalMs": 396,
+          "worstMs": 157
+        },
+        {
+          "owner": "dataDirAt index.js:2057",
+          "ownerKind": "sampled",
+          "count": 1,
+          "totalMs": 205,
+          "worstMs": 205,
+          "frames": [
+            "dataDirAt index.js:2057",
+            "walksDir index.js:73355",
+            "replayWalkTurns index.js:103375"
+          ]
+        }
+      ],
+      "busyPct": 0.2,
+      "busyApprox": false
+    },
+    "renderer": {
+      "over50": 18,
+      "over100": 17,
+      "over250": 2,
+      "offenders": [
+        {
+          "owner": "component:SidebarFolder",
+          "ownerKind": "component",
+          "count": 17,
+          "totalMs": 2642,
+          "worstMs": 291
+        },
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 1,
+          "totalMs": 61,
+          "worstMs": 61
+        }
+      ],
+      "busyPct": 1.2,
+      "busyApprox": true
+    }
+  }
+}
