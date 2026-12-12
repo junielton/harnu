@@ -64,7 +64,7 @@ A session on another client has a small robot icon at the right end of its row, 
 
 ## Sessions of another client
 
-With an experimental client on (today the GitHub Copilot CLI, see [Settings → Experimental clients](settings.md#experimental-clients)), that client's sessions show in the sidebar under their folder, next to your Claude Code sessions. That includes a Copilot session you started yourself in your own terminal, unless Copilot reports no outside sessions. Harnu checks for new ones every 30 seconds and whenever you rescan. Selecting a row resumes it in Copilot, not in Claude Code.
+With an experimental client on (today the GitHub Copilot CLI, see [Settings → Experimental clients](settings.md#experimental-clients)), that client's sessions show in the sidebar under their folder, next to your Claude Code sessions. That includes a Copilot session you started yourself in your own terminal, unless Copilot reports no outside sessions. Harnu checks for new ones every 30 seconds and whenever you rescan. It looks again at your newest 1,000 Copilot sessions on every check and at the older ones a tenth at a time, so an old session you pick up again outside Harnu can take up to 5 minutes to move to the top. A session you start or resume from Harnu shows at once. Selecting a row resumes it in Copilot, not in Claude Code.
 
 Copilot cannot do everything Claude Code does, so Harnu hides what would not work on its rows instead of showing something wrong:
 
