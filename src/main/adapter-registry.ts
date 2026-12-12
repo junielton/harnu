@@ -125,12 +125,14 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
 }
 
 /**
- * T545 E1: whether Harnu mints `provider`'s session ids (ADR-0028 §2). A client either takes an id
- * Harnu chose or returns its own, whatever its version, so the declared default answers before any
- * probe lands. True for an unknown provider: the minted path is the normal one.
+ * T545 E1: whether Harnu mints `provider`'s session ids (ADR-0028 §2). It is a fact about the client,
+ * not its version: a client either takes an id Harnu chose or returns its own. So the factory's
+ * declared value answers, and a probe never changes it (a drift probe that loses Copilot's
+ * `--session-id` must not turn its launches into ones that wait for a first prompt). True for an
+ * unknown provider: the minted path is the normal one.
  */
 export function mintsSessionIdFor(provider: ProviderId): boolean {
-  return (probed.get(provider) ?? factories.get(provider)?.defaults)?.mintsSessionId ?? true
+  return factories.get(provider)?.defaults.mintsSessionId ?? true
 }
 
 /**
@@ -273,13 +275,15 @@ export function registerFactoryForTests(
   provider: ProviderId,
   f: Pick<Factory, 'make' | 'defaults'> & Partial<Factory>
 ): () => void {
+  const previous = factories.get(provider)
   factories.set(provider, {
     experimental: false,
     statics: { displayName: provider, installCommand: null, resumeCommand: null, settings: null },
     ...f
   })
   return () => {
-    factories.delete(provider)
+    if (previous) factories.set(provider, previous)
+    else factories.delete(provider)
     adapters.delete(provider)
     probed.delete(provider)
   }

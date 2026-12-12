@@ -14,10 +14,21 @@ import { request } from 'node:http'
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }))
 
 import { handleBridgeEvent, startHookServer } from '../src/main/hook-bridge'
-import { adapterFor, registerFactoryForTests } from '../src/main/adapter-registry'
+import {
+  adapterFor,
+  mintsSessionIdFor,
+  probeManifest,
+  registerFactoryForTests
+} from '../src/main/adapter-registry'
+import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { applyCopilotGates } from '../src/main/providers/copilot/probe'
+import type { CopilotGate } from '../src/main/providers/copilot/contract/contract'
+import { checkClient } from '../src/main/mcp/create-session-core'
+import { LIVE_CLIENT_CHECK_DEPS } from '../src/main/session-gates'
 import {
   adapterBindings,
   addDropSink,
+  bindHookIdentity,
   addRouterSink,
   EARLY_BUFFER_MAX_EVENTS,
   routeAdapterEvent,
@@ -231,6 +242,109 @@ describe('the router before a probe lands', () => {
         state: 'working'
       })
       expect(out).toHaveLength(1)
+    }
+  })
+})
+
+describe('whether a client mints is declared, never probed', () => {
+  const ALL_COPILOT_GATES: CopilotGate[] = [
+    'mintsSessionId',
+    'resume',
+    'answersApprovals',
+    'toolCallGate',
+    'toolRestriction',
+    'toolRestrictionExact',
+    'launch.effort',
+    'launch.postures',
+    'headless',
+    'receivesMessages'
+  ]
+
+  it('a Copilot probe that switches every gate off still mints, and create_session needs no prePrompt', async () => {
+    const restore = registerFactoryForTests('copilot', {
+      make: () =>
+        ({
+          probe: async () => ({
+            ...applyCopilotGates(COPILOT_MANIFEST_DEFAULTS, ALL_COPILOT_GATES),
+            cliVersion: '9.9.9'
+          })
+        }) as never,
+      defaults: COPILOT_MANIFEST_DEFAULTS
+    })
+    try {
+      // The drift probe really landed and really says "no --session-id".
+      expect((await probeManifest('copilot')).mintsSessionId).toBe(false)
+      expect(mintsSessionIdFor('copilot')).toBe(true)
+      expect(
+        checkClient(
+          'copilot',
+          { hasFirstPrompt: false },
+          { ...LIVE_CLIENT_CHECK_DEPS, isEnabled: () => true }
+        )
+      ).toEqual({ ok: true, provider: 'copilot' })
+      // And the router still routes a Copilot launch's events at once.
+      routeAdapterEvent('copilot', {
+        ref: { harnuSessionId: 'row-c' },
+        at: 1,
+        type: 'session.started',
+        provider: 'copilot',
+        cwd: '/w'
+      })
+      expect(
+        routeAdapterEvent('copilot', {
+          ref: { nativeId: 'n-c' },
+          at: 2,
+          type: 'state.changed',
+          state: 'working'
+        })
+      ).toHaveLength(1)
+    } finally {
+      restore()
+    }
+  })
+
+  it('a returned-id client buffers the events that arrive before its probe lands', async () => {
+    let probeCalled = false
+    const restore = registerFactoryForTests('fake-slow-probe', {
+      make: () => {
+        const a = createReturnedIdAdapter()
+        return {
+          ...a,
+          probe: () => {
+            probeCalled = true
+            return new Promise<never>(() => {}) // never lands
+          }
+        }
+      },
+      defaults: RETURNED_MANIFEST
+    })
+    try {
+      await startAdapterRouter(['fake-slow-probe'], {
+        dataDir: '',
+        log: { info: () => {}, warn: () => {}, error: () => {} }
+      } as never)
+      expect(probeCalled).toBe(true)
+      routeAdapterEvent('fake-slow-probe', {
+        ref: { harnuSessionId: 'synthetic-slow' },
+        at: 1,
+        type: 'session.started',
+        provider: 'fake-slow-probe',
+        cwd: '/w'
+      })
+      expect(
+        routeAdapterEvent('fake-slow-probe', {
+          ref: { nativeId: 'conv-s' },
+          at: 2,
+          type: 'state.changed',
+          state: 'working'
+        })
+      ).toEqual([])
+      // It was held, not lost: the binding replays it.
+      expect(
+        bindHookIdentity('fake-slow-probe', 'synthetic-slow', 'conv-s').map((r) => r.event.type)
+      ).toEqual(['identity.bound', 'state.changed'])
+    } finally {
+      restore()
     }
   })
 })
