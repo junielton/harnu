@@ -52,6 +52,26 @@ function fakeGh() {
 const http200 = (body: unknown, extra = 'X-Poll-Interval: 60\nEtag: "e1"'): string =>
   `HTTP/2.0 200 OK\n${extra}\n\n${JSON.stringify(body)}`
 
+const NEXT = 'Link: <https://api.github.com/x?page=9>; rel="next"'
+
+/** The page an argv asks for (1 when it names none). */
+const pageOf = (args: string[]): number =>
+  Number(/[?&]page=(\d+)/.exec(args.at(-1) ?? '')?.[1] ?? 1)
+
+/** `n` notification threads of org/repo, newest first, one second apart ending at `newest`. */
+function threads(n: number, newest: number, idFrom = 0) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: String(idFrom + i),
+    reason: 'review_requested',
+    updated_at: new Date(newest - i * 1000).toISOString(),
+    subject: {
+      url: `https://api.github.com/repos/org/repo/pulls/${idFrom + i}`,
+      type: 'PullRequest'
+    },
+    repository: { full_name: 'org/repo' }
+  }))
+}
+
 let gh: ReturnType<typeof fakeGh>
 let budget: { throttle: ThrottleState; paused: boolean }
 let reader: GithubReader
@@ -218,6 +238,56 @@ describe('notifications', () => {
     expect(gh.calls).toHaveLength(2)
   })
 
+  it('matches a demanded repo whatever its case', async () => {
+    reader.setNotificationCursor('2026-12-12T09:00:00.000Z')
+    reader.setDemand({ prRepos: [], issueRepos: [], notificationRepos: ['Org/Repo'] })
+    gh.answer(() => ({ stdout: http200([thread]) }))
+    expect((await reader.notifications()).items.map((n) => n.id)).toEqual(['901'])
+  })
+
+  it('follows Link rel=next until the last page, then moves the cursor to the newest', async () => {
+    const newest = Date.parse('2026-12-12T09:59:00Z')
+    reader.setNotificationCursor('2026-12-12T09:00:00.000Z')
+    reader.setDemand({ prRepos: [], issueRepos: [], notificationRepos: ['org/repo'] })
+    gh.answer((args) =>
+      pageOf(args) === 1
+        ? { stdout: http200(threads(100, newest), `Etag: "e1"\n${NEXT}`) }
+        : { stdout: http200(threads(50, newest - 100_000, 100), 'Etag: "e2"') }
+    )
+    const r = await reader.notifications()
+    expect(r.items).toHaveLength(150)
+    expect(gh.calls.map((c) => pageOf(c.args))).toEqual([1, 2])
+    expect(r.cursor).toBe('2026-12-12T09:59:00.000Z')
+  })
+
+  it('stops at READER_MAX_PAGES, keeps the cursor, and continues before the oldest read', async () => {
+    const newest = Date.parse('2026-12-12T09:59:00Z')
+    reader.setNotificationCursor('2026-12-12T09:00:00.000Z')
+    reader.setDemand({ prRepos: [], issueRepos: [], notificationRepos: ['org/repo'] })
+    gh.answer((args) => {
+      const page = pageOf(args)
+      return { stdout: http200(threads(100, newest - (page - 1) * 100_000, page * 1000), NEXT) }
+    })
+    const first = await reader.notifications()
+    expect(first.items).toHaveLength(1000)
+    expect(first.cursor).toBe('2026-12-12T09:00:00.000Z')
+    const oldest = new Date(newest - 9 * 100_000 - 99_000).toISOString()
+
+    gh.calls.length = 0
+    gh.answer(() => ({ stdout: http200(threads(5, Date.parse(oldest) - 1000, 50_000)) }))
+    vi.advanceTimersByTime(60_000)
+    const second = await reader.notifications()
+    expect(second.items).toHaveLength(5)
+    expect(gh.calls[0].args.at(-1)).toContain(`&before=${encodeURIComponent(oldest)}`)
+    expect(second.cursor).toBe('2026-12-12T09:59:00.000Z')
+
+    gh.calls.length = 0
+    gh.answer(() => ({ stdout: http200([]) }))
+    vi.advanceTimersByTime(60_000)
+    await reader.notifications()
+    expect(gh.calls[0].args.at(-1)).not.toContain('before=')
+  })
+
   it('reads a signed-out gh as a fact', async () => {
     reader.setNotificationCursor('2026-12-12T09:00:00.000Z')
     gh.answer(() => ({ reject: { code: 4, stderr: 'gh auth login' } }))
@@ -227,7 +297,11 @@ describe('notifications', () => {
 
 describe('issues', () => {
   it('sets a baseline on the first read, then reads since it in the repo cwd', async () => {
-    expect(await reader.issues(REPO)).toEqual({ status: 'ok', items: [] })
+    expect(await reader.issues(REPO)).toEqual({
+      status: 'ok',
+      items: [],
+      since: '2026-12-12T10:00:00.000Z'
+    })
     expect(gh.calls).toHaveLength(0)
     vi.advanceTimersByTime(60_000)
     gh.answer(() => ({
@@ -245,13 +319,46 @@ describe('issues', () => {
     const r = await reader.issues(REPO)
     expect(r.items.map((i) => i.number)).toEqual([7])
     expect(gh.calls[0].args[2]).toBe(
-      'repos/{owner}/{repo}/issues?state=all&sort=updated&direction=desc&per_page=100&since=2026-12-12T10%3A00%3A00.000Z'
+      'repos/{owner}/{repo}/issues?state=all&sort=updated&direction=asc&per_page=100&since=2026-12-12T10%3A00%3A00.000Z'
     )
     expect(gh.calls[0].opts).toMatchObject({
       consumer: 'automations',
       resource: 'rest',
       cwd: resolve(REPO)
     })
+  })
+})
+
+describe('issues paging', () => {
+  const issue = (n: number, at: number) => ({
+    number: n,
+    user: { login: 'octo-cat' },
+    labels: [],
+    created_at: new Date(at).toISOString(),
+    updated_at: new Date(at).toISOString()
+  })
+
+  it('reads oldest first, pages to READER_MAX_PAGES and moves the cursor only past what it read', async () => {
+    await reader.issues(REPO) // baseline: 10:00:00
+    vi.advanceTimersByTime(60_000)
+    const start = Date.parse('2026-12-12T10:00:01Z')
+    gh.answer((args) => {
+      const page = pageOf(args)
+      const items = Array.from({ length: 100 }, (_, i) =>
+        issue(page * 100 + i, start + (page * 100 + i) * 1000)
+      )
+      return { stdout: http200(items, NEXT) }
+    })
+    const r = await reader.issues(REPO)
+    expect(r.since).toBe('2026-12-12T10:00:00.000Z')
+    expect(r.items).toHaveLength(1000)
+    expect(gh.calls[0].args.at(-1)).toContain('direction=asc')
+    expect(gh.calls).toHaveLength(10)
+
+    vi.advanceTimersByTime(60_000)
+    gh.answer(() => ({ stdout: http200([]) }))
+    const next = await reader.issues(REPO)
+    expect(next.since).toBe(new Date(start + 1099 * 1000).toISOString())
   })
 })
 
@@ -327,6 +434,27 @@ describe('polling', () => {
     reader.setDemand(demand(0))
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(gh.calls.length).toBe(before)
+  })
+
+  it('a demand change mid-beat never starts a second beat while it runs (single flight)', async () => {
+    const REPO2 = '/work/org/repo2'
+    gh.answer(() => ({ stdout: '[{"number":1}]' }))
+    const events: ReaderEvent[] = []
+    reader.onRead((e) => events.push(e))
+    const release = gh.hold()
+    reader.setDemand(demand(1))
+    await vi.advanceTimersByTimeAsync(1) // beat #1 waits on gh pr list for REPO
+    reader.setDemand({ prRepos: [REPO2, REPO], issueRepos: [], notificationRepos: [] })
+    reader.setDemand({ prRepos: [REPO2, REPO], issueRepos: [], notificationRepos: [] })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(prListCalls()).toHaveLength(1) // no second beat started beside it
+    release()
+    await vi.advanceTimersByTimeAsync(2)
+    // One more beat right after, for the new demand: REPO2 read once, REPO served from cache.
+    expect(prListCalls().map((c) => c.opts.cwd)).toEqual([resolve(REPO), resolve(REPO2)])
+    expect(events.filter((e) => e.kind === 'prs' && e.repo === resolve(REPO2))).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(prListCalls()).toHaveLength(4) // then one beat a minute
   })
 
   it('emits one event per read to listeners until they unsubscribe', async () => {
