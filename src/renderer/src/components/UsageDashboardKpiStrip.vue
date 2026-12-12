@@ -75,10 +75,13 @@ const costDelta = computed<DeltaBadge | null>(() => {
   const prev = days.length > 1 ? days[days.length - 2].costUsd : null
   return deltaBadge(curr, prev, true)
 })
-/** Today's row, by local day key (no row = no priced request today yet). */
+/**
+ * Today's row, by local day key, once it has a session. A usage-history rollup creates the
+ * row before the first request; until then the card shows a dash, like "Cost today".
+ */
 const todayIndex = computed(() => {
   const key = localDayKeyMs(Date.now())
-  return props.snapshot.days.findIndex((d) => d.day === key)
+  return props.snapshot.days.findIndex((d) => d.day === key && d.sessionsWorked > 0)
 })
 const tokensToday = computed(() => {
   const i = todayIndex.value
