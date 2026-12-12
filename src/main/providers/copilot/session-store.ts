@@ -92,7 +92,10 @@ export function readWorkspaceYaml(text: string): WorkspaceYaml {
 
 /** `data.context.cwd` of the log's first line, from at most its first 4 KiB. */
 async function cwdFromEvents(path: string): Promise<string | undefined> {
-  const h = await open(path, 'r')
+  // The log can go between the caller's `stat` and this `open`: that skips the session, never the
+  // whole listing.
+  const h = await open(path, 'r').catch(() => null)
+  if (!h) return undefined
   try {
     const buf = Buffer.alloc(EVENTS_HEAD_BYTES)
     const { bytesRead } = await h.read(buf, 0, EVENTS_HEAD_BYTES, 0)
@@ -160,7 +163,8 @@ interface IndexEntry {
 /**
  * What one store root held at the last refresh (P13: discovery works from what changed). A refresh
  * lists the root once, reads a new session in full, and for the others only compares the two files'
- * size and time: every one of the newest {@link INDEX_HOT}, and a rotating tenth of the rest. A
+ * size and time: every one of the newest {@link INDEX_HOT}, every folder that had nothing listable
+ * yet (a session caught half-written shows as soon as its files are), and a rotating tenth of the rest. A
  * session that comes back to life outside Harnu after sitting past the newest 1,000 shows within
  * {@link INDEX_COLD_ROUNDS} refreshes; one Harnu starts or resumes is a new folder or a hot one. The
  * first refresh after start reads the whole store once.
@@ -203,8 +207,13 @@ class SessionIndex {
       (a, b) =>
         (b[1].summary?.modifiedAt ?? 0) - (a[1].summary?.modifiedAt ?? 0) || (a[0] < b[0] ? -1 : 1)
     )
-    const hot = known.slice(0, INDEX_HOT).map(([id]) => id)
-    const cold = known.slice(INDEX_HOT).map(([id]) => id)
+    // A folder with nothing listable yet (Copilot is still writing it, or it is not a session) is
+    // looked at on every refresh: a brand-new session must show at once, not when the rotation
+    // reaches it. Two `stat`s each; such folders are few.
+    const pending = known.filter(([, e]) => e.summary === null).map(([id]) => id)
+    const listed = known.filter(([, e]) => e.summary !== null)
+    const hot = [...listed.slice(0, INDEX_HOT).map(([id]) => id), ...pending]
+    const cold = listed.slice(INDEX_HOT).map(([id]) => id)
     cold.sort()
     if (cold.length === 0) return hot
     const slice = Math.ceil(cold.length / INDEX_COLD_ROUNDS)
