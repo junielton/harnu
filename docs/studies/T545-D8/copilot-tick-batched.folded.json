@@ -1,0 +1,418 @@
+[
+  {
+    "id": "main/adapter-sessions-refresh",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 2301,
+      "reads": 0,
+      "busyRunMs": 1.9216250000026776,
+      "cpuMs": 52.263999999999214,
+      "costMs": 52.263999999999214,
+      "wallMs": 62.03233299999556,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 3801,
+      "reads": 0,
+      "busyRunMs": 3.8270000000002256,
+      "cpuMs": 75.60900000000402,
+      "costMs": 75.60900000000402,
+      "wallMs": 105.49195899999904,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/copilot-boot-watch",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 12,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 1.4479999999966822,
+      "costMs": 1.4479999999966822,
+      "wallMs": 5.1327909999963595,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 45,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 3.151000000005297,
+      "costMs": 3.151000000005297,
+      "wallMs": 5.484666999996989,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/copilot-first-listing",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 12751,
+      "reads": 0,
+      "busyRunMs": 5.990625000005821,
+      "cpuMs": 261.0370000000112,
+      "costMs": 261.0370000000112,
+      "wallMs": 182.99400000000605,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 51001,
+      "reads": 0,
+      "busyRunMs": 7.192500000004657,
+      "cpuMs": 1067.982999999993,
+      "costMs": 1067.982999999993,
+      "wallMs": 721.9424160000053,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/copilot-headless-parse",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 4.149000000000342,
+      "cpuMs": 4.033999999999651,
+      "costMs": 4.029458000004524,
+      "wallMs": 4.029458000004524,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 4.029999999999745,
+      "cpuMs": 3.971000000005006,
+      "costMs": 3.970541000002413,
+      "wallMs": 3.970541000002413,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/copilot-hook-burst",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.3720000000030268,
+      "costMs": 0.3694580000010319,
+      "wallMs": 0.3694580000010319,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 1.0639999999984866,
+      "costMs": 1.0617920000004233,
+      "wallMs": 1.0617920000004233,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/hibernation-mission-owners",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 2,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.12100000000282307,
+      "costMs": 0.07529200000135461,
+      "wallMs": 0.07529200000135461,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 2,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.13399999999819556,
+      "costMs": 0.08800000000337604,
+      "wallMs": 0.08800000000337604,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/main-checkout-root",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.0610000000015134,
+      "costMs": 0.05587499999819556,
+      "wallMs": 0.05587499999819556,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.0819999999985157,
+      "costMs": 0.08083299999998417,
+      "wallMs": 0.08083299999998417,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/your-move-gate-tick",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 251,
+      "reads": 0,
+      "busyRunMs": 1.0330000000001291,
+      "cpuMs": 15.221999999999753,
+      "costMs": 15.221999999999753,
+      "wallMs": 5.030750000001717,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 1001,
+      "reads": 0,
+      "busyRunMs": 2.3983750000006694,
+      "cpuMs": 42.550999999999476,
+      "costMs": 42.550999999999476,
+      "wallMs": 14.208542000000307,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/your-move-mid-turn-sweep",
+    "thread": "main",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 251,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 10.100999999998749,
+      "costMs": 10.100999999998749,
+      "wallMs": 3.0312080000003334,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 1001,
+      "reads": 0,
+      "busyRunMs": 1.0489999999999782,
+      "cpuMs": 46.871000000001004,
+      "costMs": 46.871000000001004,
+      "wallMs": 13.951084000000264,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/nest-by-lineage",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 593,
+      "busyRunMs": 0,
+      "cpuMs": 0.09000000001105946,
+      "costMs": 0.0866669999959413,
+      "wallMs": 0.0866669999959413,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 2363,
+      "busyRunMs": 0,
+      "cpuMs": 0.2370000000082655,
+      "costMs": 0.2335830000010901,
+      "wallMs": 0.2335830000010901,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/palette-closed",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 11,
+      "busyRunMs": 0,
+      "cpuMs": 0.19099999999991724,
+      "costMs": 0.19099999999991724,
+      "wallMs": 0.13266700000008314,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 11,
+      "busyRunMs": 0,
+      "cpuMs": 0.25900000000001455,
+      "costMs": 0.25900000000001455,
+      "wallMs": 0.2577080000000933,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/partition-shelved",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 281,
+      "busyRunMs": 0,
+      "cpuMs": 0.16899999999441206,
+      "costMs": 0.16362500000104774,
+      "wallMs": 0.16362500000104774,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 1121,
+      "busyRunMs": 1.231999999999971,
+      "cpuMs": 1.1739999999990687,
+      "costMs": 1.1692499999990105,
+      "wallMs": 1.1692499999990105,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/store-attention",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 1,
+      "busyRunMs": 0,
+      "cpuMs": 0.11200000000826549,
+      "costMs": 0.10745799999858718,
+      "wallMs": 0.10745799999858718,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 1,
+      "busyRunMs": 0,
+      "cpuMs": 0.1309999999939464,
+      "costMs": 0.12933300000440795,
+      "wallMs": 0.12933300000440795,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/store-supervision-load",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 4,
+      "busyRunMs": 0,
+      "cpuMs": 0.20200000000477303,
+      "costMs": 0.20045899999968242,
+      "wallMs": 0.20045899999968242,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 4,
+      "busyRunMs": 0,
+      "cpuMs": 0.47599999999511056,
+      "costMs": 0.46991699999489356,
+      "wallMs": 0.46991699999489356,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/zones-and-repo-groups",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 564,
+      "busyRunMs": 0,
+      "cpuMs": 0.14400000000023283,
+      "costMs": 0.14091699999698903,
+      "wallMs": 0.14091699999698903,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 2864,
+      "busyRunMs": 0,
+      "cpuMs": 0.33699999999953434,
+      "costMs": 0.3348330000007991,
+      "wallMs": 0.3348330000007991,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/zones-with-copilot",
+    "thread": "renderer",
+    "runs": 3,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 1544,
+      "busyRunMs": 0,
+      "cpuMs": 0.13999999999941792,
+      "costMs": 0.13733300000603776,
+      "wallMs": 0.13733300000603776,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 3843,
+      "busyRunMs": 0,
+      "cpuMs": 0.34200000000419095,
+      "costMs": 0.33887500000128057,
+      "wallMs": 0.33887500000128057,
+      "completed": true
+    },
+    "violations": []
+  }
+]
