@@ -1460,14 +1460,85 @@ async function takesHarnuSkills(w: Pick<Worker, 'provider'>): Promise<boolean> {
   return client?.manifest.extensions.includes('bundled-skills') ?? false
 }
 
-/** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
-async function assertClientTakes(
-  w: Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'>,
+/** What the client rule reads off a worker or an automation. */
+type ClientView = Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'>
+
+/** The client rule's verdict on `w`, with its client looked up now. */
+async function clientRefusalOf(
+  w: ClientView,
   change: WorkerChange
-): Promise<void> {
-  const client = await clientForWorker(workerProvider(w))
-  const refusal = workerClientRefusal(w, client, change)
+): Promise<{ code: WorkerClientRefusalCode; message: string } | null> {
+  return workerClientRefusal(w, await clientForWorker(workerProvider(w)), change)
+}
+
+/** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
+async function assertClientTakes(w: ClientView, change: WorkerChange): Promise<void> {
+  const refusal = await clientRefusalOf(w, change)
   if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
+}
+
+/** Called by a write on what it is about to commit; throws to commit nothing. */
+type ClientJudge = (w: ClientView, change: WorkerChange) => void
+
+/** The edit being judged left another client than the one looked up; {@link writeJudged} retries. */
+class ClientMovedSignal extends Error {
+  constructor(readonly provider: string) {
+    super(`the automation moved to the client "${provider}" while it was being saved; try again`)
+    this.name = 'ClientMovedSignal'
+  }
+}
+
+/**
+ * T545 D6: run a write that judges, by the client rule, the automation it commits, on the state it
+ * commits. Looking a client up is async and a write's decision is not, so the client of `provider`
+ * (what the edit leaves on the snapshot the caller read) is looked up first; when the committed state
+ * leaves another client (another edit moved it meanwhile), the write throws and runs again with that
+ * client. The check and the write therefore never see two states.
+ */
+async function writeJudged<T>(
+  provider: string,
+  run: (judge: ClientJudge) => Promise<T>
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const want = provider
+    const client = await clientForWorker(want)
+    await beforeJudgedAttempt?.(attempt)
+    try {
+      return await run((w, change) => {
+        if (workerProvider(w) !== want) throw new ClientMovedSignal(workerProvider(w))
+        const refusal = workerClientRefusal(w, client, change)
+        if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
+      })
+    } catch (err) {
+      if (!(err instanceof ClientMovedSignal)) throw err
+      // Another edit keeps moving it: say so with a code, never let the signal escape.
+      if (attempt >= 3)
+        throw new WorkerClientRefusedError(
+          'CLIENT_CHANGED',
+          'The automation moved to another client while this change was being saved. Read it again, then retry.'
+        )
+      provider = err.provider
+    }
+  }
+}
+
+/** Test seam: runs in {@link writeJudged} after each attempt's client lookup, before its write. */
+let beforeJudgedAttempt: ((attempt: number) => Promise<void>) | null = null
+
+/** Test only: set (or clear, with null) the {@link writeJudged} attempt seam. */
+export function _setBeforeJudgedAttemptForTest(
+  fn: ((attempt: number) => Promise<void>) | null
+): void {
+  beforeJudgedAttempt = fn
+}
+
+/**
+ * T545 D6: throw what a write would throw before the store can take it (not loaded yet, or a file
+ * from a newer Harnu), so a call refused for that never meets the client rule first.
+ */
+export async function assertAutomationsWritable(): Promise<void> {
+  await ready
+  writableStore()
 }
 
 /**
@@ -1552,6 +1623,23 @@ export interface UpdateWorkerAgentResult {
   tickInFlight: boolean
 }
 
+/** T545 D6: the worker `set` leaves of `w`, and what it changes as the client rule reads it. */
+function workerEdit(w: Worker, set: UpdateWorkerPatch): { next: Worker; change: WorkerChange } {
+  const next: Worker = { ...w, ...set }
+  // Back on the default client: no field, as for every other default-client worker.
+  if (next.provider === undefined || next.provider === workerProvider({})) delete next.provider
+  return {
+    next,
+    change: {
+      isCreate: false,
+      modelSet: set.model !== undefined,
+      providerSet: set.provider !== undefined && set.provider !== workerProvider(w),
+      modeSet: set.mode !== undefined && set.mode !== w.mode,
+      systemPromptSet: set.systemPrompt !== undefined
+    }
+  }
+}
+
 /**
  * Edit an EXISTING worker on behalf of an agent (T316 AC-1/AC-2) — the fix
  * half `create_worker` never had. Routes through {@link changeWorker}, the
@@ -1580,23 +1668,15 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
-  // T545 D6: judged on the worker the edit would leave, before anything is written.
-  const next: Worker = { ...target, ...safeSet }
-  if (next.provider === workerProvider({})) delete next.provider
-  await assertClientTakes(next, {
-    isCreate: false,
-    modelSet: safeSet.model !== undefined,
-    providerSet: safeSet.provider !== undefined && safeSet.provider !== workerProvider(target),
-    modeSet: safeSet.mode !== undefined && safeSet.mode !== target.mode,
-    systemPromptSet: safeSet.systemPrompt !== undefined
-  })
-  const updated = await changeWorker(input.id, (w) => {
-    const changed: Worker = { ...w, ...safeSet }
-    // Back on the default client: no field, as for every other default-client worker.
-    if (changed.provider === undefined || changed.provider === workerProvider({}))
-      delete changed.provider
-    return changed
-  })
+  // T545 D6: judged on the worker the edit leaves, inside the write, so a concurrent edit cannot
+  // slip between the check and the write (see writeJudged).
+  const updated = await writeJudged(workerProvider(workerEdit(target, safeSet).next), (judge) =>
+    changeWorker(input.id, (w) => {
+      const { next, change } = workerEdit(w, safeSet)
+      judge(next, change)
+      return next
+    })
+  )
   if (!updated) throw new WorkerNotFoundError(input.id)
   emitChanged()
 
@@ -1836,19 +1916,22 @@ export async function updateAutomationForAgent(input: {
   writableStore()
   const target = findAutomation(input.id)
   if (!target) throw new WorkerNotFoundError(input.id)
-  // T545 D6: judged on the automation the edit would leave, before anything is written.
-  await assertClientTakes(
-    clientView(withAgentFields(target, input.set)),
-    automationChange(target, input.set)
-  )
   const tickInFlight = liveTicksOf(input.id).length > 0
   let found = false
-  await writeAutomations((s) =>
-    replaceAutomation(s, input.id, (a) => {
-      found = true
-      return withAgentFields(a, input.set)
-    })
-  )
+  // T545 D6: judged on the automation the edit leaves, inside the write, so a concurrent edit (the
+  // dialog's save) cannot slip between the check and the write (see writeJudged).
+  await writeJudged(workerProvider(withAgentFields(target, input.set)), (judge) => {
+    // Each attempt reads the store afresh: an automation deleted between attempts is not found.
+    found = false
+    return writeAutomations((s) =>
+      replaceAutomation(s, input.id, (a) => {
+        found = true
+        const next = withAgentFields(a, input.set)
+        judge(clientView(next), automationChange(a, input.set))
+        return next
+      })
+    )
+  })
   if (!found) throw new WorkerNotFoundError(input.id)
   emitChanged()
   const automation = findAutomation(input.id) as StoredAutomation
@@ -1860,23 +1943,90 @@ export async function updateAutomationForAgent(input: {
   return { automation, tickInFlight, ...skills }
 }
 
+/** A client refusal, as the pre-confirm checks below return it. */
+export type ClientRefusal = { code: WorkerClientRefusalCode; message: string }
+
 /**
- * T545 D6: the Automations dialog's save, judged by the same client rule as update_automation before
- * anything is written. The dialog has no client choice (plan D-10), so `next` keeps `prev`'s client;
- * a new automation is judged whole.
+ * T545 D6: the client refusal a create_worker / create_automation call meets, or null. The MCP server
+ * asks it before raising a confirm, so the operator is never asked about a call that cannot succeed.
+ * The same worker the create builds, with the same defaults.
  */
-export async function assertAutomationClient(
-  prev: StoredAutomation | undefined,
-  next: StoredAutomation
+export async function clientRefusalForCreate(input: {
+  provider?: string
+  mode?: WorkerMode
+  model?: string
+  systemPrompt?: string
+}): Promise<ClientRefusal | null> {
+  const base = newWorker('preflight')
+  const systemPrompt = input.systemPrompt ?? base.systemPrompt
+  return clientRefusalOf(
+    {
+      ...(input.provider !== undefined ? { provider: input.provider } : {}),
+      mode: input.mode ?? 'observe',
+      model: input.model ?? base.model,
+      ...(systemPrompt ? { systemPrompt } : {})
+    },
+    { isCreate: true, modelSet: input.model !== undefined }
+  )
+}
+
+/** T545 D6: {@link clientRefusalForCreate} for update_worker. null for an unknown id (the call says why). */
+export async function clientRefusalForWorkerUpdate(
+  id: string,
+  set: UpdateWorkerPatch
+): Promise<ClientRefusal | null> {
+  await ready
+  const target = workersCache.find((w) => w.id === id)
+  if (!target) return null
+  const { next, change } = workerEdit(target, set)
+  return clientRefusalOf(next, change)
+}
+
+/** T545 D6: {@link clientRefusalForCreate} for update_automation. null for an unknown id. */
+export async function clientRefusalForAutomationUpdate(
+  id: string,
+  set: Partial<AutomationAgentFields>
+): Promise<ClientRefusal | null> {
+  await ready
+  const target = findAutomation(id)
+  if (!target) return null
+  return clientRefusalOf(clientView(withAgentFields(target, set)), automationChange(target, set))
+}
+
+/**
+ * T545 D6: the Automations dialog's save: replace or append the automation `build` makes of the
+ * stored one, judged by the same client rule as update_automation on the state the write commits
+ * (see writeJudged). The dialog has no client choice (plan D-10), so `build` keeps the stored
+ * automation's client; a new automation is judged whole. A store from a newer Harnu refuses first.
+ */
+export async function saveAutomationJudged(
+  id: string,
+  build: (prev: StoredAutomation | undefined) => StoredAutomation
 ): Promise<void> {
-  const change: WorkerChange = prev
+  await ready
+  writableStore()
+  await writeJudged(workerProvider(build(findAutomation(id))), (judge) =>
+    writeAutomations((s) => {
+      const prev = s.automations.find((a) => a.id === id)
+      const next = build(prev)
+      judge(clientView(next), dialogChange(prev, next))
+      return prev
+        ? replaceAutomation(s, id, () => next)
+        : { ...s, automations: [...s.automations, next] }
+    })
+  )
+  emitChanged()
+}
+
+/** What a dialog save changes: it sends every field, so only a value that differs counts. */
+function dialogChange(prev: StoredAutomation | undefined, next: StoredAutomation): WorkerChange {
+  return prev
     ? automationChange(
         prev,
         { model: next.model, mode: next.mode, systemPrompt: next.systemPrompt ?? '' },
         true
       )
     : { isCreate: true, modelSet: true }
-  await assertClientTakes(clientView(next), change)
 }
 
 /**

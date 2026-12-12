@@ -539,6 +539,8 @@ export type WorkerClientRefusalCode =
   | 'MODEL_REQUIRED'
   | 'MODEL_NOT_RECOGNIZED'
   | 'SYSTEM_PROMPT_NOT_SUPPORTED'
+  /** Another edit kept moving the automation to another client while this one was being saved. */
+  | 'CLIENT_CHANGED'
 
 /** What the rule needs to know about the worker's client. `null`: Harnu ships no such client. */
 export interface ClientForWorker {
