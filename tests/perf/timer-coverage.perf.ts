@@ -52,6 +52,10 @@ const UNCOVERED: Record<string, [number, string]> = {
   ],
   'companion/review-selection-tracker.ts': [1, 'one refresh per open review pane'],
   'browser/view-host.ts': [1, 'sweep over the open browser panes (at most 4 per folder)'],
+  'session-screens.ts': [
+    1,
+    'the screen worker watchdog: once a second while the worker runs, a loop over the message-tool sessions (only Copilot sessions Harnu started with the message tool) reading two counters each; the parse itself runs in the worker and is measured in tests/perf/session-screen.perf.ts'
+  ],
   'fleet-model.ts': [1, `degraded-watcher poll of the whole fleet scan; ${FOLLOW_UP}`],
   'memory-digest.ts': [1, `digest catch-up over every repo's memory; ${FOLLOW_UP}`],
   'companion/mission-state.ts': [1, `reads every open mission; ${FOLLOW_UP}`],

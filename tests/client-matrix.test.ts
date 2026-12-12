@@ -57,7 +57,7 @@ describe('matrixRows', () => {
       usagePanels: 'hidden',
       observeWorker: 'on',
       actWorker: 'refused',
-      messageSession: 'refused',
+      messageSession: 'on',
       orchestratorGuard: 'refused',
       sentinelAutoDeny: 'on',
       environmentDoc: 'not-delivered',

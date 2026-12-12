@@ -35,6 +35,7 @@ export type CopilotGate =
   | 'launch.effort'
   | 'launch.postures'
   | 'headless'
+  | 'receivesMessages'
 
 /** The version `surface.json` and the A4 and D1 probes were captured from. */
 export const COPILOT_TESTED_VERSION = '1.0.124'
@@ -59,8 +60,8 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--resume', usedBy: `${LAUNCH}: resume`, gates: ['resume'] },
   {
     flag: '--plugin-dir',
-    usedBy: `${LAUNCH}: Harnu's hook plugin (approvals and task state)`,
-    gates: ['answersApprovals', 'toolCallGate']
+    usedBy: `${LAUNCH}: Harnu's hook plugin (approvals and task state; a message waits for its idle)`,
+    gates: ['answersApprovals', 'toolCallGate', 'receivesMessages']
   },
   {
     flag: '--available-tools',
@@ -88,8 +89,8 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   },
   {
     flag: '--additional-mcp-config',
-    usedBy: `${TICK}: Harnu's observer-scoped verbs, from a file`,
-    gates: ['headless']
+    usedBy: `${TICK}: Harnu's observer-scoped verbs, from a file; ${LAUNCH}: an agent's session reads its messages (T545 D7)`,
+    gates: ['headless', 'receivesMessages']
   },
   {
     flag: '--yolo',
@@ -104,7 +105,11 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--add-dir', usedBy: `${CATALOG}: more directories` },
   { flag: '--agent', usedBy: `${CATALOG}: a custom agent` },
   { flag: '--no-custom-instructions', usedBy: `${CATALOG}: skip AGENTS.md and related files` },
-  { flag: '--allow-tool', usedBy: `${CATALOG}: tool allow rules`, gates: ['toolRestriction'] },
+  {
+    flag: '--allow-tool',
+    usedBy: `${CATALOG}: tool allow rules; ${LAUNCH}: an agent's session reads its messages without a prompt (T545 D7)`,
+    gates: ['toolRestriction', 'receivesMessages']
+  },
   { flag: '--deny-tool', usedBy: `${CATALOG}: tool deny rules`, gates: ['toolRestriction'] },
   { flag: '--experimental', usedBy: `${CATALOG}: experimental features on` },
   { flag: '--no-experimental', usedBy: `${CATALOG}: experimental features off` },
@@ -224,6 +229,21 @@ export const COPILOT_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     observed:
       "A --plugin-dir plugin's hooks/hooks.json loads with no folder-trust prompt, and its command preToolUse deny blocks a call --allow-tool had allowed.",
     evidence: 'D1 probe, 2026-12-09, isolated COPILOT_HOME',
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'mcp-allow-rule-still-asks-permission-request',
+    observed:
+      "An MCP call --allow-tool '<server>(<tool>)' grants still fires permissionRequest, with the same body as an ungranted one; a preToolUse permissionDecision allow does not grant an MCP call, and a permissionRequest behavior allow does.",
+    evidence: 'T545 D7 live check, 2026-12-11, print mode, isolated COPILOT_HOME, stub MCP server',
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'composer-screen-shape',
+    observed:
+      "On the alternate screen the prompt is a full-width rule from column 0, the composer ('❯ ' then the text, wrapped rows indented two spaces), another rule, then a footer that holds '? help' only while the composer is empty and idle ('@ files/sessions' with text, 'Working' during a turn). A picker or a permission dialog draws its own box and moves the cursor out of the composer. No hook fires when a picker opens.",
+    evidence:
+      'T545 D7 live check, 2026-12-11, interactive session in Harnu, isolated COPILOT_HOME, tests/fixtures/copilot-composer-screens.json',
     version: COPILOT_TESTED_VERSION
   },
   {

@@ -3153,6 +3153,16 @@ const api = {
   // Session-ready gate (single channel; payload carries the sessionKey).
   onSessionReady: (cb: (p: SessionReadyWire) => void): (() => void) =>
     subscribe('pty:sessionReady', cb),
+  /**
+   * T545 D7: paste and submit a message notice in `ptyId`. Main does it only while the client's own
+   * screen shows an empty composer at an idle prompt; see `src/main/message-notice-guard.ts`.
+   */
+  messageDeliverNotice: (args: {
+    sessionKey: string
+    ptyId: string
+    line: string
+  }): Promise<'pasted' | 'busy' | 'gone' | 'stranded'> =>
+    ipcRenderer.invoke('message:deliverNotice', args),
   /** Resolve the live PTY id for a session key, or `null` if none is running. */
   ptyIdForSession: (sessionKey: string): Promise<string | null> =>
     ipcRenderer.invoke('pty:idForSession', sessionKey),
