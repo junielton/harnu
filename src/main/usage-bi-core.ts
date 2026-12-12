@@ -24,12 +24,13 @@
 import {
   priceFileLines,
   emptyTokenBreakdown,
+  buildDailyCostRollup,
   type TokenBreakdown,
   type CostBucket,
   type PricedRequest
 } from './usage-cost-core'
 import { firstRealPrompt } from './claude-reader-derive'
-import { WINDOW_DURATION_MS, type WindowRecord } from './usage-history-core'
+import { WINDOW_DURATION_MS, type DailyRollup, type WindowRecord } from './usage-history-core'
 
 // ---- Context-window sizing (utils/context.ts parity) ------------------------
 
@@ -411,26 +412,33 @@ export function buildSessionAnatomy(
 export interface DayModelBreakdown {
   day: string
   costByModel: Record<string, number>
+  /** Tokens per model that day (same buckets as `costByModel`). */
+  tokensByModel: Record<string, TokenBreakdown>
   dominantModel: string | null
 }
 
 /**
  * Fold merged `CostBucket[]` (already produced by the P5 engine) into a
- * per-day cost-by-model map + the day's dominant (highest-cost) model. Pure
- * re-aggregation of data the engine already computed — no re-parse.
+ * per-day cost-by-model and tokens-by-model map + the day's dominant
+ * (highest-cost) model. Pure re-aggregation of data the engine already
+ * computed — no re-parse.
  */
 export function buildDailyModelBreakdown(buckets: readonly CostBucket[]): DayModelBreakdown[] {
-  const byDay = new Map<string, Record<string, number>>()
+  const byDay = new Map<
+    string,
+    { cost: Record<string, number>; tokens: Record<string, TokenBreakdown> }
+  >()
   for (const b of buckets) {
     let m = byDay.get(b.day)
     if (!m) {
-      m = {}
+      m = { cost: {}, tokens: {} }
       byDay.set(b.day, m)
     }
-    m[b.model] = (m[b.model] ?? 0) + b.costUsd
+    m.cost[b.model] = (m.cost[b.model] ?? 0) + b.costUsd
+    m.tokens[b.model] = addTokens(m.tokens[b.model] ?? emptyTokenBreakdown(), b.tokens)
   }
   return [...byDay.entries()]
-    .map(([day, costByModel]) => {
+    .map(([day, { cost: costByModel, tokens: tokensByModel }]) => {
       let dominantModel: string | null = null
       let best = -1
       for (const [model, cost] of Object.entries(costByModel)) {
@@ -439,9 +447,67 @@ export function buildDailyModelBreakdown(buckets: readonly CostBucket[]): DayMod
           best = cost
         }
       }
-      return { day, costByModel, dominantModel }
+      return { day, costByModel, tokensByModel, dominantModel }
     })
     .sort((a, b) => a.day.localeCompare(b.day))
+}
+
+// ---- Snapshot days -------------------------------------------------------------
+
+/** One day of the Usage BI snapshot (`usageBi:snapshot` → `days`). */
+export interface UsageBiDay {
+  day: string
+  peak5hPct: number | null
+  peak7dPct: number | null
+  costUsd: number
+  costByModel: Record<string, number>
+  /** The day's tokens, all models (empty breakdown when nothing was priced). */
+  tokens: TokenBreakdown
+  /** The day's tokens per model; the values add up to `tokens`. */
+  tokensByModel: Record<string, TokenBreakdown>
+  sessionsWorked: number
+  dominantModel: string | null
+  estimated: boolean
+  /** A weekly (7d) cap reset that happened mid-day, if any. */
+  weeklyReset: { atMs: number; prePct: number; postPct: number } | null
+}
+
+/**
+ * Assemble the snapshot's per-day rows from the range-filtered cost buckets
+ * and the usage-history rollups. A day present in either source gets a row;
+ * days before `cutoffDay` are dropped. Electron-free so it is unit-tested.
+ */
+export function buildUsageBiDays(
+  filteredBuckets: readonly CostBucket[],
+  rollups: readonly DailyRollup[],
+  cutoffDay: string | null
+): UsageBiDay[] {
+  const costByDay = new Map(buildDailyCostRollup(filteredBuckets).map((d) => [d.day, d]))
+  const modelByDay = new Map(buildDailyModelBreakdown(filteredBuckets).map((d) => [d.day, d]))
+  const historyByDay = new Map(rollups.map((r) => [r.day, r]))
+
+  const allDays = new Set<string>([...costByDay.keys(), ...historyByDay.keys()])
+  return [...allDays]
+    .filter((d) => !cutoffDay || d >= cutoffDay)
+    .sort()
+    .map((day) => {
+      const cost = costByDay.get(day)
+      const model = modelByDay.get(day)
+      const hist = historyByDay.get(day)
+      return {
+        day,
+        peak5hPct: hist?.fiveHourPeak ?? null,
+        peak7dPct: hist?.sevenDayPeak ?? null,
+        costUsd: cost?.costUsd ?? 0,
+        costByModel: model?.costByModel ?? {},
+        tokens: cost ? { ...cost.tokens } : emptyTokenBreakdown(),
+        tokensByModel: model?.tokensByModel ?? {},
+        sessionsWorked: cost?.sessionsWorked ?? 0,
+        dominantModel: model?.dominantModel ?? null,
+        estimated: cost?.estimated ?? false,
+        weeklyReset: hist?.weeklyReset ?? null
+      }
+    })
 }
 
 // ---- Window enrichment --------------------------------------------------------

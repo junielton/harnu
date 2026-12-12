@@ -15,11 +15,12 @@ import {
   type ProjectCostRollup
 } from './usage-cost-core'
 import {
-  buildDailyModelBreakdown,
+  buildUsageBiDays,
   enrichWindows,
   projectWindowPeak,
   type SessionAnatomy,
-  type EnrichedWindow
+  type EnrichedWindow,
+  type UsageBiDay
 } from './usage-bi-core'
 import { buildSummary as buildUsageHistorySummary, type UsageHistorySummary } from './usage-history'
 import { WINDOW_DURATION_MS, type UsageHeatmap } from './usage-history-core'
@@ -59,18 +60,7 @@ export interface UsageBiNow {
   realCostToday: number | null
 }
 
-export interface UsageBiDay {
-  day: string
-  peak5hPct: number | null
-  peak7dPct: number | null
-  costUsd: number
-  costByModel: Record<string, number>
-  sessionsWorked: number
-  dominantModel: string | null
-  estimated: boolean
-  /** A weekly (7d) cap reset that happened mid-day, if any. */
-  weeklyReset: { atMs: number; prePct: number; postPct: number } | null
-}
+export type { UsageBiDay } from './usage-bi-core'
 
 export interface UsageBiSnapshot {
   meta: { schemaVersion: 1; generatedAt: string; timezone: string; range: UsageBiRange }
@@ -214,30 +204,7 @@ function buildDaysBlock(
   cutoffDay: string | null
 ): UsageBiDay[] {
   try {
-    const costByDay = new Map(buildDailyCostRollup(filteredBuckets).map((d) => [d.day, d]))
-    const modelByDay = new Map(buildDailyModelBreakdown(filteredBuckets).map((d) => [d.day, d]))
-    const historyByDay = new Map((history?.rollups ?? []).map((r) => [r.day, r]))
-
-    const allDays = new Set<string>([...costByDay.keys(), ...historyByDay.keys()])
-    return [...allDays]
-      .filter((d) => !cutoffDay || d >= cutoffDay)
-      .sort()
-      .map((day) => {
-        const cost = costByDay.get(day)
-        const model = modelByDay.get(day)
-        const hist = historyByDay.get(day)
-        return {
-          day,
-          peak5hPct: hist?.fiveHourPeak ?? null,
-          peak7dPct: hist?.sevenDayPeak ?? null,
-          costUsd: cost?.costUsd ?? 0,
-          costByModel: model?.costByModel ?? {},
-          sessionsWorked: cost?.sessionsWorked ?? 0,
-          dominantModel: model?.dominantModel ?? null,
-          estimated: cost?.estimated ?? false,
-          weeklyReset: hist?.weeklyReset ?? null
-        }
-      })
+    return buildUsageBiDays(filteredBuckets, history?.rollups ?? [], cutoffDay)
   } catch {
     return []
   }

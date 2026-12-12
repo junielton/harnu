@@ -3,6 +3,7 @@ import {
   buildFileAnatomySignals,
   buildSessionAnatomy,
   buildDailyModelBreakdown,
+  buildUsageBiDays,
   enrichWindows,
   projectWindowPeak,
   contextWindowFor,
@@ -12,7 +13,7 @@ import {
   type SessionHourlyPoint
 } from '../src/main/usage-bi-core'
 import type { CostBucket } from '../src/main/usage-cost-core'
-import type { WindowRecord } from '../src/main/usage-history-core'
+import type { DailyRollup, WindowRecord } from '../src/main/usage-history-core'
 
 // ---- Fixture helpers ---------------------------------------------------------
 
@@ -370,6 +371,83 @@ describe('buildDailyModelBreakdown', () => {
     expect(days[0].dominantModel).toBe('claude-opus-4-6')
     expect(days[0].costByModel).toEqual({ 'claude-sonnet-4-6': 5, 'claude-opus-4-6': 12 })
     expect(days[1].dominantModel).toBe('claude-haiku-4-5')
+  })
+})
+
+describe('buildUsageBiDays', () => {
+  const tok = (i: number, o: number, r: number, w: number): CostBucket['tokens'] => ({
+    inputTokens: i,
+    outputTokens: o,
+    cacheReadTokens: r,
+    cacheWriteTokens: w
+  })
+  function bucket(overrides: Partial<CostBucket>): CostBucket {
+    return {
+      day: '2026-07-08',
+      model: 'claude-sonnet-4-6',
+      tierLabel: 'sonnet-3.5-4.6',
+      estimated: false,
+      projectPath: '/p',
+      sessionId: 's1',
+      isSubagent: false,
+      requestCount: 1,
+      tokens: tok(0, 0, 0, 0),
+      webSearchRequests: 0,
+      costUsd: 0,
+      ...overrides
+    }
+  }
+  const rollup = (day: string): DailyRollup =>
+    ({
+      day,
+      sampleCount: 1,
+      fiveHourPeak: 40,
+      sevenDayPeak: 10,
+      costPeakUsd: 0,
+      sessionPeak: 1,
+      weeklyReset: null
+    }) as unknown as DailyRollup
+
+  const buckets = [
+    bucket({ model: 'claude-sonnet-4-6', sessionId: 's1', tokens: tok(100, 50, 1000, 20) }),
+    bucket({ model: 'claude-sonnet-4-6', sessionId: 's2', tokens: tok(10, 5, 100, 2) }),
+    bucket({ model: 'claude-opus-4-6', sessionId: 's1', tokens: tok(1, 2, 3, 4) }),
+    bucket({ day: '2026-07-09', model: 'claude-haiku-4-5', tokens: tok(7, 7, 7, 7) })
+  ]
+
+  it('daily tokens sum the day buckets', () => {
+    const days = buildUsageBiDays(buckets, [rollup('2026-07-10')], null)
+    expect(days.map((d) => d.day)).toEqual(['2026-07-08', '2026-07-09', '2026-07-10'])
+    expect(days[0].tokens).toEqual(tok(111, 57, 1103, 26))
+    expect(days[1].tokens).toEqual(tok(7, 7, 7, 7))
+    // A day with no priced requests has an empty breakdown and an empty map.
+    expect(days[2].tokens).toEqual(tok(0, 0, 0, 0))
+    expect(days[2].tokensByModel).toEqual({})
+    expect(days[2].peak5hPct).toBe(40)
+  })
+
+  it('daily tokens split by model', () => {
+    const [day] = buildUsageBiDays(buckets, [], '2026-07-08')
+    expect(day.tokensByModel).toEqual({
+      'claude-sonnet-4-6': tok(110, 55, 1100, 22),
+      'claude-opus-4-6': tok(1, 2, 3, 4)
+    })
+    const sum = Object.values(day.tokensByModel).reduce(
+      (a, t) =>
+        tok(
+          a.inputTokens + t.inputTokens,
+          a.outputTokens + t.outputTokens,
+          a.cacheReadTokens + t.cacheReadTokens,
+          a.cacheWriteTokens + t.cacheWriteTokens
+        ),
+      tok(0, 0, 0, 0)
+    )
+    expect(sum).toEqual(day.tokens)
+  })
+
+  it('drops days before the cutoff', () => {
+    const days = buildUsageBiDays(buckets, [], '2026-07-09')
+    expect(days.map((d) => d.day)).toEqual(['2026-07-09'])
   })
 })
 
