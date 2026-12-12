@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   /** What the login-shell PATH capture returns; null is a failed capture. */
   loginPath: null as string | null,
   failLaunch: false,
+  /** T545 E1: launch the way a client that returns its own id does (no native id at launch). */
+  returnedId: false,
   sent: [] as Array<{ channel: string; payload: unknown }>,
   userDataDir: '',
   /** Set to make the next `spawn` throw, as node-pty does when posix_spawnp fails. */
@@ -128,8 +130,23 @@ vi.mock('../src/main/agent-launch', async (importOriginal) => ({
       h.failLaunch = false
       throw new Error('CLIENT_DISABLED')
     }
-    const nativeId = '0f8fad5b-d9cb-469f-a165-70867728950e'
     const { routeAdapterEvent } = await import('../src/main/adapter-router')
+    if (h.returnedId) {
+      routeAdapterEvent(opts.provider, {
+        ref: { harnuSessionId: opts.harnuSessionId },
+        at: Date.now(),
+        type: 'session.started',
+        provider: opts.provider,
+        cwd: opts.cwd
+      })
+      return {
+        spec: { command: '/opt/bin/returned', args: [], cwd: opts.cwd, env: {}, secretEnv: [] },
+        nativeId: null,
+        hooksDisabledByRepo: false,
+        messageTool: false
+      }
+    }
+    const nativeId = '0f8fad5b-d9cb-469f-a165-70867728950e'
     const ref = { harnuSessionId: opts.harnuSessionId, nativeId }
     routeAdapterEvent(opts.provider, {
       ref,
@@ -321,5 +338,59 @@ describe('an experimental agent client in the PTY host', () => {
     })
     expect(second).toBe(first)
     expect(h.spawned.length).toBe(before + 1)
+  })
+})
+
+describe('a client that returns its own session id in the PTY host (T545 E1)', () => {
+  it('holds a record with no native id until identity.bound fills it, then routes its end under the address', async () => {
+    const pty = await import('../src/main/pty')
+    const router = await import('../src/main/adapter-router')
+    h.returnedId = true
+    try {
+      await create({ agent: { provider: 'fake-returned', prompt: 'hi' } })
+    } finally {
+      h.returnedId = false
+    }
+    const row = String(h.launches.at(-1)!.harnuSessionId)
+    expect(pty.agentPtyIdentity(row)).toEqual({
+      provider: 'fake-returned',
+      harnuSessionId: row,
+      nativeId: null
+    })
+    router.routeAdapterEvent('fake-returned', {
+      ref: { harnuSessionId: row, nativeId: 'conv-1' },
+      at: Date.now(),
+      type: 'identity.bound',
+      harnuSessionId: row,
+      nativeId: 'conv-1'
+    })
+    expect(pty.agentPtyIdentity(row)?.nativeId).toBe('conv-1')
+    routed.length = 0
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    const ended = routed.filter((r) => r.event.type === 'session.ended')
+    expect(ended).toHaveLength(1)
+    expect(ended[0]).toMatchObject({ provider: 'fake-returned', address: 'fake-returned:conv-1' })
+    expect(pty.agentPtyIdentity(row)).toBeNull()
+  })
+
+  it('an identity.bound for another row leaves the record alone', async () => {
+    const pty = await import('../src/main/pty')
+    const router = await import('../src/main/adapter-router')
+    h.returnedId = true
+    try {
+      await create({ agent: { provider: 'fake-returned', prompt: 'hi' } })
+    } finally {
+      h.returnedId = false
+    }
+    const row = String(h.launches.at(-1)!.harnuSessionId)
+    router.routeAdapterEvent('fake-returned', {
+      ref: { harnuSessionId: 'synthetic-someone-else', nativeId: 'conv-2' },
+      at: Date.now(),
+      type: 'identity.bound',
+      harnuSessionId: 'synthetic-someone-else',
+      nativeId: 'conv-2'
+    })
+    expect(pty.agentPtyIdentity(row)?.nativeId).toBeNull()
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
   })
 })

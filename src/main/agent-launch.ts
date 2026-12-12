@@ -3,7 +3,9 @@
  * reaches the adapter through the registry, never a provider directory (ADR-0028 §1).
  *
  * It refuses a client the experimental-clients flag leaves off before any adapter is asked, mints
- * the session id Harnu launches the client under (ADR-0028 §2), and warns when the repository
+ * the session id Harnu launches the client under (ADR-0028 §2) — or, for a client that returns its
+ * own id (T545 E1, `mintsSessionId: false`), mints nothing: that row binds when its first hook posts
+ * the id — and warns when the repository
  * switches every hook off. Copilot then runs no hook of Harnu's, so no approval can reach the
  * Inbox. The PTY host spawns the returned spec; nothing here spawns (P11).
  */
@@ -16,6 +18,7 @@ import {
   adapterFor,
   clientInfos,
   launchCatalogFor,
+  mintsSessionIdFor,
   probeManifest
 } from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
@@ -76,7 +79,11 @@ export interface LaunchDefaults {
 
 export interface AgentLaunch {
   spec: ProcessSpec
-  nativeId: string
+  /**
+   * The native id the session runs under. Null for a new session of a client that returns its own
+   * id (T545 E1): the row is bound when its first hook posts the id (`identity.bound`).
+   */
+  nativeId: string | null
   /** The repository's settings switch every hook off, Harnu's included. */
   hooksDisabledByRepo: boolean
   /** T545 D7: the session was launched with Harnu's message tool. */
@@ -89,6 +96,8 @@ export interface AgentLaunchDeps {
   adapterFor: typeof adapterFor
   repoDisablesHooks: (cwd: string) => Promise<boolean>
   warn: (message: string) => void
+  /** T545 E1: whether Harnu mints the client's session id (absent: it does). */
+  mintsSessionId?: (provider: ProviderId) => boolean
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
   /** The client's saved launch defaults; absent or null = none. */
@@ -132,6 +141,7 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   adapterFor,
   repoDisablesHooks,
   warn: (m) => console.warn(m),
+  mintsSessionId: mintsSessionIdFor,
   receivesMessages: manifestReceivesMessages,
   launchDefaults: savedLaunchDefaults
 }
@@ -223,21 +233,24 @@ export async function resolveAgentLaunch(
   if (opts.resumeNativeId && !adapter.resume) {
     throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
   }
-  const nativeId = opts.resumeNativeId ?? randomUUID()
-  // T545 D7: the credential names the session, so it is written once the native id is known.
+  const mints = deps.mintsSessionId?.(opts.provider) ?? true
+  // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
+  const nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
+  // T545 D7: the credential names the session, so it is written once the native id is known. A new
+  // session of a returned-id client has no address yet, so it starts without the tool.
   const configPath =
-    opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+    nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
       ? await opts.messageTool(`${opts.provider}:${nativeId}`)
       : undefined
   const withTool = configPath ? { ...req, messageTool: { configPath } } : req
   let spec: ProcessSpec
   if (opts.resumeNativeId && adapter.resume) {
-    spec = (await adapter.resume({ ...withTool, nativeId })).spec
+    spec = (await adapter.resume({ ...withTool, nativeId: opts.resumeNativeId })).spec
   } else {
     spec = (
       await adapter.launch({
         ...withTool,
-        nativeId,
+        ...(nativeId !== null ? { nativeId } : {}),
         ...(opts.prompt ? { prompt: opts.prompt } : {})
       })
     ).spec

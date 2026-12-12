@@ -125,6 +125,15 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
 }
 
 /**
+ * T545 E1: whether Harnu mints `provider`'s session ids (ADR-0028 §2). A client either takes an id
+ * Harnu chose or returns its own, whatever its version, so the declared default answers before any
+ * probe lands. True for an unknown provider: the minted path is the normal one.
+ */
+export function mintsSessionIdFor(provider: ProviderId): boolean {
+  return (probed.get(provider) ?? factories.get(provider)?.defaults)?.mintsSessionId ?? true
+}
+
+/**
  * Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. A client
  * hidden while off (T545 E2) does not exist until the flag names it.
  */
