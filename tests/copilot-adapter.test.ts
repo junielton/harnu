@@ -80,7 +80,8 @@ describe('the Copilot manifest defaults', () => {
       headless: true,
       answersApprovals: true,
       externalSessions: 'all',
-      receivesMessages: false,
+      // T545 D7: a notice at an idle prompt, the body read through message_read.
+      receivesMessages: true,
       subagents: 'none',
       liveness: { firstEventMs: 10_000 },
       launch: { models: 'free-text', effort: true, postures: ['ask', 'plan', 'bypass'] },
@@ -154,6 +155,27 @@ describe('probe', () => {
     expect(m.resume).toBe(true)
   })
 
+  it('a CLI that no longer lists --additional-mcp-config cannot receive messages (T545 D7)', async () => {
+    const topWithout = TOP.split('\n')
+      .filter((l) => !/--additional-mcp-config\b/.test(l))
+      .join('\n')
+    const m = await createCopilotAdapter(
+      deps({ runHelp: async (_b, a) => (a[0] === '--help' ? topWithout : PLUGIN) })
+    ).probe()
+    expect(m.receivesMessages).toBe(false)
+    expect(m.answersApprovals).toBe(true)
+  })
+
+  it('a CLI that no longer lists --plugin-dir cannot receive messages either: no hook says idle', async () => {
+    const topWithout = TOP.split('\n')
+      .filter((l) => !/^\s+--plugin-dir\b/.test(l))
+      .join('\n')
+    const m = await createCopilotAdapter(
+      deps({ runHelp: async (_b, a) => (a[0] === '--help' ? topWithout : PLUGIN) })
+    ).probe()
+    expect(m.receivesMessages).toBe(false)
+  })
+
   it('a CLI that no longer lists --resume loses resume only', async () => {
     const topWithout = TOP.split('\n')
       .filter((l) => !/--resume\b/.test(l))
@@ -199,10 +221,13 @@ describe('the adapter claims only what it has', () => {
     expect(a.displayName).toBe('Copilot CLI')
   })
 
-  it('has no fork, answerApproval, applyToolPolicy or deliverMessage', () => {
+  it('has no fork, answerApproval or applyToolPolicy', () => {
     const r = a as unknown as Record<string, unknown>
-    for (const k of ['fork', 'answerApproval', 'applyToolPolicy', 'deliverMessage'])
-      expect(r[k]).toBeUndefined()
+    for (const k of ['fork', 'answerApproval', 'applyToolPolicy']) expect(r[k]).toBeUndefined()
+  })
+
+  it('delivers a message as a notice at an idle prompt (T545 D7)', () => {
+    expect(typeof a.deliverMessage).toBe('function')
   })
 
   it('runs a Scheduler tick headless (T545 D6)', () => {
