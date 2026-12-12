@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import chokidar from 'chokidar'
+import { companionHost } from '../companion/host'
 import { addTaskEventObserver } from '../hook-bridge'
 import { addStepStatesObserver } from '../mission-ipc'
 import { missionRoot } from '../missions/store'
@@ -149,6 +150,8 @@ export const realEventSourceDeps: EventSourceDeps = {
   emit: publishAutomationEvent,
   now: () => Date.now(),
   tickSessions,
+  // The companion's task-state events carry no cwd; its binding knows the session's folder.
+  sessionFolder: (sid) => companionHost.bindingForSid(sid)?.cwd || undefined,
   missionRoot,
   observeTasks: addTaskEventObserver,
   observeSteps: addStepStatesObserver,
