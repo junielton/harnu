@@ -3165,7 +3165,7 @@ async function deliverToOtherClient(
     // Third review of #563: the notice was typed and may still be at the prompt, so something was sent
     // (the daily cap stays charged) and the body stays readable until it expires.
     return errorResult(
-      `DELIVERY_FAILED: the notice for message ${envelope.id} was typed at that session's prompt but could not be submitted (${outcome.reason}). It may still be there; if it is sent later, message_read answers with this message until it expires. Do not send it again.`
+      `DELIVERY_FAILED: message ${envelope.id}: ${outcome.reason}. If it is sent later, message_read answers with this message until it expires. Do not send it again.`
     )
   }
   if (outcome.status === 'refused') {
