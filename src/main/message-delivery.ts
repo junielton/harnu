@@ -403,7 +403,10 @@ async function pasteAt(
     .dispatch('session.userTurn', { sessionId, folder: '', text: line, source: 'message' })
     .catch(() => null)
     .finally(() => noticeGuard.disarm(sessionId))
-  if (typeof ack !== 'object' || ack === null) return 'refused'
+  // No answer (the bridge timed out, the renderer went away): if the notice was already typed it may
+  // still be at the prompt, so that is `stranded`, never a clean refusal.
+  if (typeof ack !== 'object' || ack === null)
+    return noticeGuard.typed(sessionId) ? 'stranded' : 'refused'
   const a = ack as Record<string, unknown>
   if (a.delivered === true) return 'pasted'
   if (a.busy === true) return 'busy'
