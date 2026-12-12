@@ -312,7 +312,15 @@ export type { MessageEnvelope } from './message-envelope'
 export type DeliveryResult =
   | { outcome: 'delivered'; receipt?: { pid: number; socket: string; bytes: number } }
   | { outcome: 'queued' }
-  | { outcome: 'refused'; reason: string }
+  | {
+      outcome: 'refused'
+      reason: string
+      /**
+       * T545 D7: the recipient may still act on what was written (a notice left at its prompt), so the
+       * body stays readable until it expires instead of being dropped with the refusal.
+       */
+      keepBody?: true
+    }
 
 /**
  * The prompt port a terminal-only adapter delivers through (T545 D7, plan D-12). The adapter

@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   states: new Map<string, string>(),
   observer: null as null | ((ev: { sessionId: string; taskState: string }) => void),
   pastes: [] as Array<{ ref: unknown; line: string }>,
-  pasteAnswer: 'pasted' as 'pasted' | 'busy' | 'no-pty' | 'refused',
+  pasteAnswer: 'pasted' as 'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused',
   audits: [] as Array<{ disclosedPayloadSummary: string; result: string }>,
   adapter: null as unknown
 }))
@@ -415,6 +415,19 @@ describe('message_session to a Copilot CLI session', () => {
     }
     h.pasteAnswer = 'pasted'
     expect(json(await handler({ sessionId: r.id, message: 'ok' }, ctx(f))).status).toBe('delivered')
+  })
+
+  // Third review of #563, 5: a notice typed but not submitted may be sent later by the operator, so the
+  // body stays readable, the sender is told the truth, and the daily cap stays charged.
+  it('a notice left at the prompt says so and keeps the body readable', async () => {
+    const r = recipient('idle')
+    h.pasteAnswer = 'stranded'
+    const err = json(await handler({ sessionId: r.id, message: 'kept' }, ctx(folders(r.native))))
+    expect(err.text).toMatch(/^DELIVERY_FAILED: .*may still be there/)
+    expect(err.text).not.toMatch(/Nothing was sent/)
+    const id = /message (msg-[0-9a-f]{8})/.exec(err.text as string)?.[1]
+    expect(id).toBeDefined()
+    expect(sharedMessageStore().read(id!, r.id)).toMatchObject({ body: 'kept' })
   })
 
   it('a recipient launched without the message tool is RECIPIENT_CANNOT_RECEIVE, saying why', async () => {

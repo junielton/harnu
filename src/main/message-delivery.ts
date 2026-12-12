@@ -27,7 +27,13 @@ import { appendAudit } from './mcp/audit-log'
 import { createMessageQueue, type MessageQueue } from './message-queue-core'
 import { createMessageStore, type MessageStore } from './message-store'
 import { bodyHashPrefix } from './messaging-socket'
-import { livePtyIdForSession, sessionOwnedByHarnu, sessionScreenFor, writeHarnuBytes } from './pty'
+import {
+  livePtyIdForSession,
+  operatorWritesTo,
+  sessionOwnedByHarnu,
+  sessionScreenFor,
+  writeHarnuBytes
+} from './pty'
 import { createNoticeGuard } from './message-notice-guard'
 
 // ---- the body store ------------------------------------------------------------
@@ -68,7 +74,12 @@ interface Pending {
 export type SendOutcome =
   | { status: 'delivered' }
   | { status: 'queued'; waitingFor: WaitingFor; expiresAt: number }
-  | { status: 'refused'; reason: string }
+  | {
+      status: 'refused'
+      reason: string
+      /** The notice may be at the recipient's prompt, so the body stays readable until it expires. */
+      bodyKept?: true
+    }
 
 export interface SendRequest {
   recipient: string
@@ -230,7 +241,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
         queue.requeueFront(recipient, item)
         retryLater(recipient)
       } else {
-        deps.store.drop(item.envelope.id)
+        if (!r.keepBody) deps.store.drop(item.envelope.id)
         deps.report({ ...notice(item, 'expired'), why: 'refused', reason: r.reason })
       }
     } finally {
@@ -291,6 +302,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
         retryLater(req.recipient)
         return out
       }
+      if (r.keepBody) return { status: 'refused', reason: r.reason, bodyKept: true }
       deps.store.drop(req.envelope.id)
       return { status: 'refused', reason: r.reason }
     },
@@ -372,6 +384,7 @@ export const noticeGuard = createNoticeGuard({
     const read = provider ? adapterFor(provider)?.readComposer : undefined
     return read ? read(screen) : { kind: 'unknown' }
   },
+  operatorWrites: operatorWritesTo,
   write: writeHarnuBytes,
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now()
@@ -422,6 +435,18 @@ export const messagePromptPort: PromptPort = {
   paste: pasteAt
 }
 
+/** Why a message waited out its hour, from the last time Harnu tried to type its notice. */
+function expiredWhy(recipient: string): string {
+  switch (noticeGuard.lastHold(recipient)) {
+    case 'unreadable':
+      return "Harnu could not find an empty prompt on the session's screen: a picker or dialog stayed open, the pane was too narrow to show the whole prompt, or this Copilot version draws it in a way Harnu does not read."
+    case 'not-empty':
+      return 'The prompt kept holding text that was not sent.'
+    default:
+      return 'It waited 60 minutes without the session being idle at its prompt.'
+  }
+}
+
 function reportNotice(n: DeliveryNotice): void {
   appendAudit({
     ts: Date.now(),
@@ -446,7 +471,7 @@ function reportNotice(n: DeliveryNotice): void {
           ? `Harnu could not deliver it: ${n.reason ?? 'the delivery was refused'}.`
           : n.why === 'session-ended'
             ? 'The session ended before the message reached its prompt.'
-            : 'It waited 60 minutes without the session being idle at its prompt.',
+            : expiredWhy(n.recipient),
       kind: 'warning',
       sessionId: n.recipient
     })

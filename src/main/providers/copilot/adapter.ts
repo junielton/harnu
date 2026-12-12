@@ -397,7 +397,9 @@ export function createCopilotAdapter(
         return {
           outcome: 'refused',
           reason:
-            'the notice was typed at the prompt but could not be submitted, and may still be there'
+            'the notice was typed at the prompt but could not be submitted, and may still be there',
+          // If the operator sends it later, message_read must still find the body.
+          keepBody: true
         }
       return { outcome: 'refused', reason: 'the paste was refused' }
     },

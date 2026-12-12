@@ -386,12 +386,15 @@ capped at 4 KiB — for more, `open_file` a report and message the path.
 **A recipient on another client (Copilot CLI).** It gets only a one-line `[harnu-message]` notice
 at its prompt, pasted only when Copilot's own screen shows an empty composer at an idle prompt (no
 draft, recalled line, picker or dialog) and its hooks agree, and submitted only while the composer
-holds exactly that notice. It reads the body with `message_read({ messageId })`.
+holds exactly that notice. It reads the body with `message_read({ messageId })`; the notice names
+the tool and the exact `messageId` to pass.
 The ACK carries `provider`, `messageId` and `status: 'delivered'` (the notice was pasted, not
 read) or `'queued'` with `waitingFor` (`working`, `needs-input`, `unknown`, `parked`) and
 `expiresAt` (`queued` with `waitingFor: 'unknown'` also when the operator is typing there or the
 prompt is not empty). `DELIVERY_FAILED` that says the notice may still be at the prompt means it was
-typed and could be neither submitted nor safely cleared: nothing will retry it.
+typed and could be neither submitted nor safely cleared (the operator typed meanwhile, or the
+session never confirmed it): nothing retries it and you must not send it again; the body stays
+readable with `message_read` until it expires, in case the operator sends the notice later.
 A queued message waits up to 60 minutes, 10 per recipient and 100 in all
 (`MESSAGE_QUEUE_FULL` over that, nothing stored or counted), one per idle turn, and is lost if
 Harnu restarts; a parked recipient is not woken, and one that has not finished a turn since it
