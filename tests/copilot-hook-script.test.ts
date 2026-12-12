@@ -95,7 +95,13 @@ function endpoint(content: string): string {
   return p
 }
 
-describe('the hook script', () => {
+/**
+ * T545 D8: on Windows Copilot runs the `powershell` command of each hook, never the bash script
+ * (tests/copilot-hook-ps1.test.ts runs that one), so the bash script's real runs are POSIX only.
+ */
+const POSIX = process.platform !== 'win32'
+
+describe.skipIf(!POSIX)('the hook script', () => {
   it('no HARNU_COPILOT_ENDPOINT: exits 0 with empty stdout and makes no request', async () => {
     const r = await run('preToolUse', {})
     expect(r).toMatchObject({ code: 0, stdout: '' })
@@ -217,7 +223,8 @@ describe('the plugin', () => {
     expect(Object.keys(hooks.hooks).sort()).toEqual([...COPILOT_HOOK_EVENTS].sort())
     for (const [event, [h]] of Object.entries(hooks.hooks)) {
       expect(h.type).toBe('command')
-      expect(h.bash).toBe(`bash '/a dir/with '\\''quote'\\''/harnu-hook.sh' ${event}`)
+      const script = join("/a dir/with 'quote'", 'harnu-hook.sh').replace(/'/g, "'\\''")
+      expect(h.bash).toBe(`bash '${script}' ${event}`)
       expect(h.timeoutSec).toBe(HOOK_TIMEOUT_SEC)
     }
     expect(HOOK_TIMEOUT_SEC - HOOK_CURL_MAX_TIME_S).toBeGreaterThanOrEqual(30)
@@ -237,7 +244,8 @@ describe('the endpoint file', () => {
   it('is written 0600 as "port token" and removed on close', async () => {
     const d = mkdtempSync(join(realTmpdir(), 'harnu-endpoint-'))
     const p = await writeHookEndpoint(d, { port: 4321, token: TOKEN })
-    expect(statSync(p).mode & 0o777).toBe(0o600)
+    // Windows has no mode bits: the per-user profile's ACL protects the file there (plan, item 6).
+    if (POSIX) expect(statSync(p).mode & 0o777).toBe(0o600)
     const { readFileSync } = await import('node:fs')
     expect(readFileSync(p, 'utf8')).toBe(`4321 ${TOKEN}\n`)
     removeHookEndpointSync(p)
