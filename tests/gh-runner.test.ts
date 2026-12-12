@@ -111,6 +111,18 @@ describe('runGh — counting (AC-1, AC-3)', () => {
     expect(sp.calls[0].args).toEqual(['api', 'user', '--jq', '.login'])
   })
 
+  it('counts a call under the automations consumer (Automations P5 R-1)', async () => {
+    await r.runGh(['api', 'notifications'], { consumer: 'automations', resource: 'rest' })
+    t.githubBudget.applyPoll({
+      ok: true,
+      buckets: {
+        rest: { limit: 5000, remaining: 5000, used: 0, reset: Date.now() / 1000 + 600 },
+        graphql: { limit: 5000, remaining: 5000, used: 0, reset: Date.now() / 1000 + 600 }
+      }
+    })
+    expect(t.githubBudget.snapshot().rest?.byConsumer.automations).toBe(1)
+  })
+
   it('re-attributes a whole call tree with withGhConsumer', async () => {
     await r.withGhConsumer('steward', async () => {
       await r.runGh(['pr', 'view', '1'], { consumer: 'missions', resource: 'graphql' })
