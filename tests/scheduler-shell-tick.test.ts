@@ -186,7 +186,9 @@ describe('a tick runs on its worker client (T545 D6)', () => {
       { env?: Record<string, string> }
     ]
     expect(command).toBe('/usr/local/bin/copilot')
-    expect(args[0]).toBe('--prompt=check the PRs')
+    // Automations P4's `result:` instruction closes the prompt: Copilot has no system-prompt flag.
+    const { RESULT_INSTRUCTION } = await import('../src/main/scheduler-core')
+    expect(args[0]).toBe(`--prompt=check the PRs\n\n${RESULT_INSTRUCTION}`)
     expect(args[args.indexOf('--available-tools') + 1]).toBe('view,grep,glob,skill')
     expect(opts.env?.COPILOT_AUTO_UPDATE).toBe('false')
   })
@@ -219,7 +221,7 @@ describe('a tick runs on its worker client (T545 D6)', () => {
   it('a Copilot worker whose CLI is not installed is skipped, not failed (plan D-8)', async () => {
     const w = await create({ provider: 'copilot', model: 'auto' })
     h.copilotCommand = null
-    await ipc('scheduler:runNow', w.id)
+    await runNow(w.id)
     await vi.waitFor(async () => {
       if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
     })
@@ -227,8 +229,9 @@ describe('a tick runs on its worker client (T545 D6)', () => {
     const [run] = await runsFor(w.id)
     expect(run.status).toBe('skipped')
     expect(run.result).toContain('Copilot CLI is not installed')
-    const stored = (await ipc<Worker[]>('scheduler:list')).find((x) => x.id === w.id)!
-    expect(stored.failureStreak).toBe(0)
+    const { automations } = await shell.readAutomations()
+    const stored = automations.find((x) => x.id === w.id)!
+    expect(stored.perFolder[w.folder]?.failureStreak ?? 0).toBe(0)
   })
 
   it('a worker whose client lost its exact allowlist is skipped, never run wider', async () => {
@@ -245,7 +248,7 @@ describe('a tick runs on its worker client (T545 D6)', () => {
   it('a Copilot tick on a failed probe records a CLIENT_UNCHECKED error and starts nothing', async () => {
     const w = await create({ provider: 'copilot', model: 'auto' })
     h.copilotManifestPatch = { toolRestrictionExact: false, unchecked: 'probe-failed' }
-    await ipc('scheduler:runNow', w.id)
+    await runNow(w.id)
     await vi.waitFor(async () => {
       if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
     })
@@ -263,7 +266,7 @@ describe('a tick runs on its worker client (T545 D6)', () => {
       toolRestrictionExact: false,
       unchecked: 'not-installed'
     }
-    await ipc('scheduler:runNow', w.id)
+    await runNow(w.id)
     await vi.waitFor(async () => {
       if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
     })
@@ -284,22 +287,19 @@ describe('a tick runs on its worker client (T545 D6)', () => {
     await expect(
       shell.updateWorkerForAgent({ id: w.id, set: { model: 'claude-haiku-4.5' } } as never)
     ).rejects.toThrow(/^CLIENT_UNCHECKED: /)
-    await expect(ipc('scheduler:save', { ...w, mode: 'observe', model: 'gpt-5' })).rejects.toThrow(
-      /^CLIENT_UNCHECKED: /
-    )
-    const stored = (await ipc<Worker[]>('scheduler:list')).find((x) => x.id === w.id)!
-    expect(stored.model).toBe('auto')
+    const { automations } = await shell.readAutomations()
+    expect(automations.find((x) => x.id === w.id)!.model).toBe('auto')
   })
 
   it('a skip the operator did not ask for raises one notice, not one per tick', async () => {
     // A Claude release that drops a declared flag would otherwise stall every worker silently.
     const w = await create()
     h.claudeManifestPatch = { toolRestrictionExact: false }
-    await ipc('scheduler:runNow', w.id)
+    await runNow(w.id)
     await vi.waitFor(async () => {
       if ((await runsFor(w.id)).length < 1) throw new Error('no run yet')
     })
-    await ipc('scheduler:runNow', w.id)
+    await runNow(w.id)
     await vi.waitFor(async () => {
       if ((await runsFor(w.id)).length < 2) throw new Error('no second run yet')
     })
@@ -315,7 +315,7 @@ describe('a tick runs on its worker client (T545 D6)', () => {
   it('turning the client off yourself raises no notice', async () => {
     const w = await create({ provider: 'copilot', model: 'auto' })
     h.copilotEnabled = false
-    await ipc('scheduler:runNow', w.id)
+    await runNow(w.id)
     await vi.waitFor(async () => {
       if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
     })

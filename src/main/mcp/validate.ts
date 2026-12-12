@@ -1409,7 +1409,8 @@ const automationFields = {
   carryLastResult: z.boolean(),
   notifyOn: z.enum(['silent', 'failure', 'found', 'every']),
   systemPrompt: z.string(),
-  allowNetwork: z.boolean()
+  allowNetwork: z.boolean(),
+  provider: z.string().min(1).max(64)
 }
 
 /** A trigger as a verb passes it on: a known kind, or one the plan refuses. */
@@ -1434,6 +1435,8 @@ export interface CreateAutomationArgs {
   notifyOn?: 'silent' | 'failure' | 'found' | 'every'
   systemPrompt?: string
   allowNetwork?: boolean
+  /** T545 D6: the client it runs on; omitted, the default client. */
+  provider?: string
   /** The gate anchor `server.ts` resolved: a blocked project if there is one, else the first. */
   folder?: string
 }
@@ -1455,6 +1458,7 @@ const CreateAutomationSchema = z.object({
   notifyOn: automationFields.notifyOn.optional(),
   systemPrompt: automationFields.systemPrompt.optional(),
   allowNetwork: automationFields.allowNetwork.optional(),
+  provider: automationFields.provider.optional(),
   folder: absolutePathSchema.optional()
 })
 
@@ -1508,7 +1512,8 @@ const UpdateAutomationSchema = z.object({
       carryLastResult: automationFields.carryLastResult.optional(),
       notifyOn: automationFields.notifyOn.optional(),
       systemPrompt: automationFields.systemPrompt.optional(),
-      allowNetwork: automationFields.allowNetwork.optional()
+      allowNetwork: automationFields.allowNetwork.optional(),
+      provider: automationFields.provider.optional()
     })
     .refine((v) => Object.values(v).some((x) => x !== undefined), {
       message: 'set must include at least one field'
