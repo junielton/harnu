@@ -14,7 +14,9 @@ export interface StoredMessage {
 }
 
 export interface MessageStore {
+  /** Throws for an id already held: a message is never overwritten by another (review of #563). */
   put(m: StoredMessage): void
+  has(id: string): boolean
   /** The message for its recipient; `not-recipient` for anyone else, without disclosing anything. */
   read(id: string, recipient: string): StoredMessage | 'not-found' | 'not-recipient'
   drop(id: string): void
@@ -45,7 +47,7 @@ export function createMessageStore(opts: {
   return {
     put(m) {
       sweep()
-      byId.delete(m.envelope.id)
+      if (byId.has(m.envelope.id)) throw new Error(`message id collision: ${m.envelope.id}`)
       byId.set(m.envelope.id, m)
       while (byId.size > max) {
         const oldest = byId.keys().next().value
@@ -58,6 +60,10 @@ export function createMessageStore(opts: {
       const m = byId.get(id)
       if (!m) return 'not-found'
       return m.recipient === recipient ? m : 'not-recipient'
+    },
+    has(id) {
+      sweep()
+      return byId.has(id)
     },
     drop(id) {
       byId.delete(id)

@@ -63,6 +63,30 @@ describe('normalizeCopilotHook', () => {
     expect(n?.body).toMatchObject({ tool_name: 'stub-stub_ping', tool_input: { x: 1 } })
   })
 
+  // T545 D7 (review of #563): a message read stays an ordinary gated permissionRequest; the adapter
+  // only proposes its own allow, which the bridge uses for a stamped session in active mode.
+  it('a message read is a gated permissionRequest carrying a proposed allow', () => {
+    const n = normalizeCopilotHook('permissionRequest', {
+      sessionId: ID,
+      toolName: 'harnu/message_read',
+      toolInput: { messageId: 'msg-1a2b3c4d' }
+    })
+    expect(n?.event).toBe('permissionRequest')
+    expect(n?.gate).toBe('PermissionRequest')
+    expect(n?.answer).toEqual({
+      event: 'harnuMessageRead',
+      gate: 'PermissionRequest',
+      decision: { permissionDecision: 'allow', by: 'harnu-message-read' }
+    })
+  })
+
+  it('no other tool carries a proposed answer', () => {
+    for (const toolName of ['harnu/get_fleet', 'harnu-message_read', 'other/message_read']) {
+      const n = normalizeCopilotHook('permissionRequest', { sessionId: ID, toolName })
+      expect(n?.answer).toBeUndefined()
+    }
+  })
+
   it('my-server/do_thing and my-server-do_thing normalize to the same name', () => {
     expect(normalizeMcpToolName('my-server/do_thing')).toBe(
       normalizeMcpToolName('my-server-do_thing')

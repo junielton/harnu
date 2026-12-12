@@ -54,23 +54,21 @@ export function normalizeCopilotHook(
   if (input) out.tool_input = input
   if (typeof body.cwd === 'string') out.cwd = body.cwd
   if (typeof body.prompt === 'string') out.prompt = body.prompt
+  const gate = GATES[event]
   // T545 D7 (live check D-11): the recipient reading its own message. `--allow-tool` grants the call,
   // but Copilot still asks `permissionRequest` with a body that cannot be told apart, and a
-  // `preToolUse` allow does not grant an MCP call. So the adapter answers allow itself, and the event
-  // is renamed so the fold moves no state: no Inbox row, no `needs-input` flicker.
-  if (event === 'permissionRequest' && body.toolName === COPILOT_MESSAGE_READ_PERMISSION) {
-    return {
-      sessionId,
-      event: MESSAGE_READ_EVENT,
-      body: out,
-      answer: {
-        gate: 'PermissionRequest',
-        decision: { permissionDecision: 'allow', by: 'harnu-message-read' }
-      }
-    }
-  }
-  const gate = GATES[event]
-  return { sessionId, event, ...(gate ? { gate } : {}), body: out }
+  // `preToolUse` allow does not grant an MCP call. So the adapter PROPOSES its own allow, reported as
+  // an event the fold moves no state for. The bridge uses it only for a session Harnu launched with
+  // the recipient credential, in active mode; otherwise this stays an ordinary gated request.
+  const answer =
+    event === 'permissionRequest' && body.toolName === COPILOT_MESSAGE_READ_PERMISSION
+      ? {
+          event: MESSAGE_READ_EVENT,
+          gate: 'PermissionRequest' as const,
+          decision: { permissionDecision: 'allow' as const, by: 'harnu-message-read' }
+        }
+      : undefined
+  return { sessionId, event, ...(gate ? { gate } : {}), body: out, ...(answer ? { answer } : {}) }
 }
 
 /** How `permissionRequest` names Harnu's `message_read` (`<server>/<tool>`, live 1.0.124). */

@@ -391,7 +391,7 @@ export function createCopilotAdapter(
       if (prompt.stateOf(ref) !== 'idle') return { outcome: 'queued' }
       const pasted = await prompt.paste(ref, line)
       if (pasted === 'pasted') return { outcome: 'delivered' }
-      if (pasted === 'no-pty') return { outcome: 'queued' }
+      if (pasted === 'no-pty' || pasted === 'busy') return { outcome: 'queued' }
       return { outcome: 'refused', reason: 'the paste was refused' }
     }
   }

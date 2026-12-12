@@ -68,6 +68,8 @@ async function server(opts: {
   mode?: 'off' | 'shadow' | 'active'
   resolvers?: Resolver[]
   enabled?: boolean
+  /** T545 D7: the sessions launched with the message tool, by native id. */
+  stamped?: string[]
 }): Promise<{ port: number; events: BridgeEvent[]; requests: HookRequest[] }> {
   const events: BridgeEvent[] = []
   const requests: HookRequest[] = []
@@ -82,7 +84,9 @@ async function server(opts: {
     getMode: () => opts.mode ?? 'off',
     registry: { list: () => resolvers },
     agentHooks: (provider) =>
-      provider === 'copilot' && opts.enabled !== false ? copilotHooks : null
+      provider === 'copilot' && opts.enabled !== false ? copilotHooks : null,
+    ownAnswerAllowed: (provider, nativeId) =>
+      provider === 'copilot' && (opts.stamped ?? []).includes(nativeId)
   })
   close = s.close
   return { port: s.port, events, requests }
@@ -192,7 +196,8 @@ describe('POST /agent/<provider>/<token>/<event>', () => {
   it('permissionRequest for harnu/message_read is allowed by the adapter, with no resolver', async () => {
     const { port, requests, events } = await server({
       mode: 'active',
-      resolvers: [decide('deny')]
+      resolvers: [decide('deny')],
+      stamped: [ID]
     })
     const r = await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
       sessionId: ID,
@@ -202,6 +207,43 @@ describe('POST /agent/<provider>/<token>/<event>', () => {
     expect(JSON.parse(r.text)).toEqual({ behavior: 'allow' })
     expect(requests).toEqual([])
     expect(events.map((e) => e.event)).toEqual(['harnuMessageRead'])
+  })
+
+  // Review of #563: the adapter's own allow is for a session Harnu launched with the recipient
+  // credential, and only while Harnu answers approvals at all.
+  it.each(['off', 'shadow'] as const)(
+    'in %s mode the read is not answered by Harnu, so Copilot asks as usual',
+    async (mode) => {
+      const { port, requests, events } = await server({
+        mode,
+        resolvers: [decide('allow')],
+        stamped: [ID]
+      })
+      const r = await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
+        sessionId: ID,
+        toolName: 'harnu/message_read',
+        toolInput: { messageId: 'msg-1a2b3c4d' }
+      })
+      expect(r.text).not.toContain('"allow"')
+      expect(events.map((e) => e.event)).toEqual(['permissionRequest'])
+      if (mode === 'off') expect(requests).toEqual([])
+    }
+  )
+
+  it('a session not launched with the message tool goes through the ordinary gate', async () => {
+    const { port, requests, events } = await server({
+      mode: 'active',
+      resolvers: [decide('deny')],
+      stamped: []
+    })
+    const r = await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
+      sessionId: ID,
+      toolName: 'harnu/message_read',
+      toolInput: { messageId: 'msg-1a2b3c4d' }
+    })
+    expect(requests).toHaveLength(1)
+    expect(JSON.parse(r.text)).not.toEqual({ behavior: 'allow' })
+    expect(events.map((e) => e.event)).toEqual(['permissionRequest'])
   })
 
   it('another server named like a prefix of harnu is still asked', async () => {
