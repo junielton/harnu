@@ -134,6 +134,7 @@ import { operatorTyping } from '../shared/operator-input'
 import { getPolicy } from './monitor/policy-store'
 import {
   AGENT_TERMINAL_SIZE,
+  isTerminalReply,
   TOMBSTONE_MS,
   tailSnapshot,
   terminalRegistry,
@@ -920,9 +921,31 @@ export function sessionScreenFor(ptyId: string): ScreenModel | undefined {
   return ptys.has(ptyId) ? sessionScreens.get(ptyId) : undefined
 }
 
+/**
+ * T545 D7 (third review of #563): operator writes to a session that has a screen model, counted as they
+ * reach the PTY. A key not drawn yet is invisible on the screen; the notice guard compares this count
+ * before each Enter and Ctrl+U so it never sends or erases one. Terminal replies are not keys.
+ */
+const sessionOperatorWrites = new Map<string, number>()
+
+/** T545 D7: how many operator writes reached that session PTY so far. */
+export function operatorWritesTo(ptyId: string): number {
+  return sessionOperatorWrites.get(ptyId) ?? 0
+}
+
 function dropSessionScreen(ptyId: string): void {
   sessionScreens.get(ptyId)?.dispose()
   sessionScreens.delete(ptyId)
+  sessionOperatorWrites.delete(ptyId)
+}
+
+/**
+ * What a write from the window means to an agent client's session, whichever route it came by: the
+ * IPC handler, or the host's note for one that went on the data port.
+ */
+function noteSessionWrite(id: string, data: string): void {
+  if (sessionScreens.has(id) && !isTerminalReply(data))
+    sessionOperatorWrites.set(id, operatorWritesTo(id) + 1)
 }
 
 /** T545 D7: the live terminal bound to a session key, or null. */
@@ -1122,6 +1145,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       data,
       Date.now()
     )
+    noteSessionWrite(id, data)
     // The echo of an operator key skips the coalesce: the host opens its window before the write.
     rec.pty.write(data, operator === true)
   })
@@ -1139,6 +1163,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         note.data,
         note.at
       )
+      noteSessionWrite(note.id, note.data)
     } else {
       applyResizeNote({ registry: terminalRegistry, rec }, note.id, note.cols, note.rows)
     }

@@ -81,6 +81,22 @@ times how long the calling thread is blocked while it issues 20 child processes 
 `fork()` costs time proportional to the parent's memory, so this fails if anything starts forking from the main
 thread again. See `docs/dev/spawn-runner.md`.
 
+### A session's screen model (T545 D7)
+
+`tests/perf/session-screen.perf.ts` measures the main-process screen model a message-tool session carries (a headless
+xterm that sees every byte the client prints) against P1, with one busy session's burst: 5 MB of Ink-style
+full-screen redraws (truecolor SGR, cursor moves).
+
+- Fed in 16 KiB chunks, one per turn of the loop, as a PTY delivers them: no busy run of 50 ms or more. Measured
+  2026-12-11 on an Apple-silicon laptop: longest busy run 12 to 24 ms, about 13 ms of CPU per MB, no backlog pause.
+- Written all at once, faster than it parses: the unparsed backlog passes 4 MB (`BACKLOG_HIGH_BYTES`), the model
+  asks pty.ts to pause that PTY's reads, and resumes it once the backlog is under 1 MB; the parse still yields
+  (longest busy run about 30 ms). The pause is what bounds the model's memory and its cost per session.
+
+The cost is per message-tool session and grows with its output, not with the fleet. `@xterm/headless` and
+`@xterm/xterm` are pinned to the same exact version (`tests/xterm-versions-pinned.test.ts`), so the model parses
+bytes the way the pane the operator sees does.
+
 ### One session event against the fleet (BUG-265)
 
 A pure function that is fast at reference scale can still be the problem: in the renderer, a hook event or
