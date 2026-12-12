@@ -523,7 +523,16 @@ export function doText(a: Pick<AutomationView, 'do'>): string {
  * disagree; the other lines use the dialog's own labels. A line with nothing to say is left out
  * (Only if without a window of hours, When without a clock trigger).
  */
-export function describeRule(a: AutomationView, t: Translate): RuleLine[] {
+/**
+ * `client` is the name of the client the automation runs on when it is not the default one
+ * (`workerClientName`): its runs use that client's own effort, so the sentence names the client
+ * instead of an effort it would ignore (T545 D6).
+ */
+export function describeRule(
+  a: AutomationView,
+  t: Translate,
+  client: string | null = null
+): RuleLine[] {
   const lines: RuleLine[] = []
   const when = describeAutomation(a, t, 'rule')
   if (when) lines.push({ key: 'when', label: t('automations.form.when'), text: when })
@@ -551,7 +560,9 @@ export function describeRule(a: AutomationView, t: Translate): RuleLine[] {
   lines.push({
     key: 'runsOn',
     label: t('automations.detail.runsOn'),
-    text: rule(t, 'runsOn', { model: a.model, effort: rule(t, `effort.${a.effort}`), n }, n)
+    text: client
+      ? rule(t, 'runsOnClient', { model: a.model, client, n }, n)
+      : rule(t, 'runsOn', { model: a.model, effort: rule(t, `effort.${a.effort}`), n }, n)
   })
   return lines
 }

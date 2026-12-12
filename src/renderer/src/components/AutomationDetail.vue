@@ -16,6 +16,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  Bot,
   Bell,
   ChevronDown,
   ChevronRight,
@@ -31,6 +32,8 @@ import {
 } from '@lucide/vue'
 import type { AutomationRun, AutomationView } from '../../../preload'
 import { useAutomationsStore } from '../stores/automations'
+import { useClientsStore } from '../stores/clients'
+import { workerClientName } from '../lib/scheduler-client'
 import {
   clockTime,
   dayLabel,
@@ -167,7 +170,15 @@ const RULE_ICON: Record<RuleLine['key'], typeof Zap> = {
   tells: Bell,
   runsOn: Cpu
 }
-const ruleLines = computed(() => describeRule(props.automation, tr))
+const clients = useClientsStore()
+/** T545 D6: the client it runs on, when it is not the default one. */
+const client = computed(() =>
+  workerClientName(props.automation.provider, clients.infoFor(props.automation.provider))
+)
+const ruleLines = computed(() => describeRule(props.automation, tr, client.value))
+/** A run on another client shows the client icon (§6 "Client icon") on its Runs on line. */
+const ruleIcon = (key: RuleLine['key']): typeof Zap =>
+  key === 'runsOn' && client.value ? Bot : RULE_ICON[key]
 
 const projects = computed(() =>
   [...props.automation.projects]
@@ -412,7 +423,7 @@ const projects = computed(() =>
             class="rule-pair flex min-w-0 items-start gap-2.5 py-2"
           >
             <component
-              :is="RULE_ICON[line.key]"
+              :is="ruleIcon(line.key)"
               :size="14"
               :stroke-width="1.7"
               class="mt-px flex-none text-text-3"
