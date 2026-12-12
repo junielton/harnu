@@ -28,6 +28,7 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
   get_approval: { approvalId: 'appr-1' },
   get_session: { sessionId: 'sess-1' },
   message_session: { sessionId: 'sess-1', message: 'ping' },
+  message_read: { messageId: 'msg-1a2b3c4d' },
   list_worktrees: { folder: ALLOWED },
   create_session: { folder: ALLOWED, prePrompt: 'hi' },
   create_worktree: { folder: ALLOWED, branch: 'test/agumon' },
