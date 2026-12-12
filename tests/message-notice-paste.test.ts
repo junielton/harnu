@@ -11,7 +11,7 @@ import {
   pasteNoticeWhenSafe,
   type NoticePasteDeps
 } from '../src/renderer/src/lib/operator-input'
-import { createNoticeGuard, isPointerMotionOrWheel } from '../src/main/message-notice-guard'
+import { createNoticeGuard, isPointerMotion } from '../src/main/message-notice-guard'
 import type { ComposerState } from '../src/shared/agent-adapter'
 
 /** A clock and timer queue driven by hand. */
@@ -365,6 +365,47 @@ describe('the notice delivery in main', () => {
     expect(h.writes).toEqual([PASTE])
   })
 
+  // Review of the worker move (#563), 2: an unknown read does not show the notice gone.
+  it('a stale screen after Enter with the hooks at needs-input is not delivered', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') {
+        h.state = 'needs-input'
+        h.stale = true
+      }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(h.writes).toEqual([PASTE, '\r'])
+  })
+
+  it('a stale screen after Enter with the hooks at working is delivered', async () => {
+    const { g, h } = rig()
+    h.onWrite = (data) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (data === '\r') {
+        h.state = 'working'
+        h.stale = true
+      }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('pasted')
+  })
+
+  // Review of the worker move (#563), 1: a caller that lost the outcome asks whether it was typed.
+  it('says whether the notice was typed since it was armed', async () => {
+    const { g, h } = rig({ composer: { kind: 'text', text: 'draft' } })
+    expect(g.typed('key')).toBe(false)
+    await g.deliver('key', 'pty-1', LINE)
+    expect(g.typed('key')).toBe(false)
+    h.composer = { kind: 'empty' }
+    await g.deliver('key', 'pty-1', LINE)
+    expect(g.typed('key')).toBe(true)
+    g.disarm('key')
+    expect(g.typed('key')).toBe(true)
+    g.arm('key', 'copilot:abc')
+    expect(g.typed('key')).toBe(false)
+  })
+
   it('says why the last attempt wrote nothing, and forgets it once a notice is written', async () => {
     const { g, h } = rig({ composer: { kind: 'text', text: 'draft' } })
     await g.deliver('key', 'pty-1', LINE)
@@ -388,27 +429,30 @@ describe('the notice delivery in main', () => {
 })
 
 // Final review of #563, 1: Copilot turns on any-motion mouse tracking, so pointer motion over the pane
-// reaches the PTY as SGR reports. Motion and the wheel are not keys; a click is.
-describe('isPointerMotionOrWheel', () => {
+// reaches the PTY as SGR reports. Motion is not a key; a click is, and so is the wheel, which changes
+// Copilot's screen over a picker (review of the worker move, 3).
+describe('isPointerMotion', () => {
   it.each([
     ['SGR motion, no button', '\x1b[<35;40;12M'],
     ['SGR drag with the left button', '\x1b[<32;10;5M'],
-    ['SGR wheel up and down', '\x1b[<64;40;12M\x1b[<65;40;13M'],
     ['several motion reports in one write', '\x1b[<35;1;1M\x1b[<35;2;1M\x1b[<35;3;1M'],
     ['legacy X10 motion', `\x1b[M${String.fromCharCode(32 + 35)}!!`]
   ])('%s does not count', (_n, data) => {
-    expect(isPointerMotionOrWheel(data)).toBe(true)
+    expect(isPointerMotion(data)).toBe(true)
   })
 
   it.each([
     ['SGR left click', '\x1b[<0;40;12M'],
     ['SGR release', '\x1b[<0;40;12m'],
     ['SGR right click', '\x1b[<2;40;12M'],
+    ['SGR wheel up and down', '\x1b[<64;40;12M\x1b[<65;40;13M'],
+    ['motion followed by a wheel report', '\x1b[<35;40;12M\x1b[<64;40;12M'],
+    ['legacy X10 wheel', `\x1b[M${String.fromCharCode(32 + 64)}!!`],
     ['legacy X10 click', `\x1b[M${String.fromCharCode(32)}!!`],
     ['motion followed by a key', '\x1b[<35;40;12Mx'],
     ['a key', 'x'],
     ['nothing', '']
   ])('%s counts', (_n, data) => {
-    expect(isPointerMotionOrWheel(data)).toBe(false)
+    expect(isPointerMotion(data)).toBe(false)
   })
 })
