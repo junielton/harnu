@@ -7,6 +7,8 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SessionSummary } from '../../../shared/agent-adapter'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
+import { COPILOT_PROVIDER_ID } from './provider-id'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -156,19 +158,21 @@ export async function listCopilotSessions(
     if (isMissing(err)) return { sessions: [], cursor: '' }
     throw err
   }
-  const all = (
-    await mapBounded(
-      names.filter((n) => UUID_RE.test(n)),
-      LIST_CONCURRENCY,
-      (n) => summarize(root, n)
-    )
+  const summaries = await mapBounded(
+    names.filter((n) => UUID_RE.test(n)),
+    LIST_CONCURRENCY,
+    (n) => summarize(root, n)
   )
-    .filter((s): s is SessionSummary => s !== null)
-    .filter((s) => req.cwd === undefined || s.cwd === req.cwd)
-    .sort((a, b) => b.modifiedAt - a.modifiedAt || a.nativeId.localeCompare(b.nativeId))
-  const after = req.cursor ? all.filter((s) => before(s, req.cursor as string)) : all
-  const page = after.slice(0, Math.max(1, req.limit ?? LIST_LIMIT_DEFAULT))
-  return { sessions: page, cursor: page.length > 0 ? cursorOf(page[page.length - 1]) : '' }
+  // T545 D8: the sort over the whole store is the listing's one synchronous segment (P9).
+  return withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'list'), 'job', () => {
+    const all = summaries
+      .filter((s): s is SessionSummary => s !== null)
+      .filter((s) => req.cwd === undefined || s.cwd === req.cwd)
+      .sort((a, b) => b.modifiedAt - a.modifiedAt || a.nativeId.localeCompare(b.nativeId))
+    const after = req.cursor ? all.filter((s) => before(s, req.cursor as string)) : all
+    const page = after.slice(0, Math.max(1, req.limit ?? LIST_LIMIT_DEFAULT))
+    return { sessions: page, cursor: page.length > 0 ? cursorOf(page[page.length - 1]) : '' }
+  })
 }
 
 /** Whether Copilot has a resumable session `id` under `root`; `unknown` when the root cannot be read. */
