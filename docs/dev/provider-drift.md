@@ -176,8 +176,10 @@ no switch to stop it (E0, P-13), and its help lists neither hooks nor settings k
   there too.
 - **Watcher (plan D-9).** The `probe-antigravity` job downloads the vendor's installer script
   (`https://antigravity.google/cli/install.sh`, from the vendor README; the vendor publishes no
-  checksum). It hashes the script first, then runs it under a scratch `HOME` with `--skip-path
---skip-aliases`, and fails loudly if the install fails or `agy` is not found afterwards. Then
+  checksum). It hashes the script first, then runs it under a scratch `HOME` with `--dir
+"$HOME/.local/bin"`, lists the files it wrote there, and fails loudly if the install fails or `agy` is
+  not found afterwards. The script takes only `-d/--dir` and `-h/--help`; the README's `--skip-path` and
+  `--skip-aliases` belong to `agy install`, and the script refuses them. Then
   `scripts/provider-drift/antigravity-drift.ts check` runs. It runs a copy of the binary, under a
   scratch `HOME` and an otherwise empty environment, stdin closed and a 20 s limit per run, and
   never signs in. It reads `--version`, `--help`, and the help of `conversations`, `mcp` and
