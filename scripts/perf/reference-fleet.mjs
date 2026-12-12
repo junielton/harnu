@@ -6,13 +6,16 @@
 //
 //   node scripts/perf/reference-fleet.mjs --ref 08ad7b35 --runs 5 --label baseline-main --out docs/studies/T545-D8
 //   node scripts/perf/reference-fleet.mjs --runs 5 --label integration-copilot --env HARNU_EXPERIMENTAL_CLIENTS=copilot --out …
+//   node scripts/perf/reference-fleet.mjs --ref HEAD --overlay src/main/providers/copilot/session-store.ts@ec96c3ce --runs 3 --label copilot-before-index
 //   node scripts/perf/reference-fleet.mjs --compare docs/studies/T545-D8/baseline-main.folded.json docs/studies/T545-D8/integration-flag-off.folded.json
 //
 // Without --ref the suite runs in this checkout as it is. With --ref it runs in a detached worktree
 // under the system temp dir, removed at the end. A commit from before D8 has no PERF_REPORT hook, so
 // the two reporting files (run-cases.ts, scale.perf.ts) are copied over from this checkout when the
 // ref's copies lack it; nothing else in the ref is changed, and the copied files are listed in the
-// meta file. node_modules is linked from this checkout when the lockfiles are identical, else
+// meta file. `--overlay <path>@<ref>` (with --ref, repeatable) replaces one file of the measured tree
+// with its content at another commit: today's cases over yesterday's code, to measure a fix's
+// "before". node_modules is linked from this checkout when the lockfiles are identical, else
 // installed with `npm ci --ignore-scripts` (the perf suite is pure Node, as in CI).
 
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -24,7 +27,7 @@ import { compareClaude, foldRuns } from './fold-core.mjs'
 const REPORTING_FILES = ['tests/perf/support/run-cases.ts', 'tests/perf/scale.perf.ts']
 
 function parseArgs(argv) {
-  const out = { runs: 5, env: {}, out: 'docs/studies/T545-D8' }
+  const out = { runs: 5, env: {}, out: 'docs/studies/T545-D8', overlays: [] }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     const next = () => argv[++i]
@@ -35,6 +38,11 @@ function parseArgs(argv) {
     else if (a === '--env') {
       const [k, ...v] = next().split('=')
       out.env[k] = v.join('=')
+    } else if (a === '--overlay') {
+      const spec = next()
+      const at = spec.lastIndexOf('@')
+      if (at <= 0) throw new Error(`--overlay wants <path>@<ref>, got ${spec}`)
+      out.overlays.push({ path: spec.slice(0, at), ref: spec.slice(at + 1) })
     } else if (a === '--compare') out.compare = [next(), next()]
     else throw new Error(`unknown argument ${a}`)
   }
@@ -51,8 +59,11 @@ function osLine() {
   return `${process.platform} ${process.arch}`
 }
 
-function prepareTree(repo, ref, label) {
-  if (!ref) return { dir: repo, overlaid: [], cleanup: () => {} }
+function prepareTree(repo, ref, label, overlays) {
+  if (!ref) {
+    if (overlays.length > 0) throw new Error('--overlay needs --ref: it never edits this checkout')
+    return { dir: repo, overlaid: [], cleanup: () => {} }
+  }
   const dir = join(tmpdir(), `harnu-perf-${label}-${process.pid}`)
   git(repo, 'worktree', 'add', '--detach', dir, ref)
   const overlaid = []
@@ -61,6 +72,10 @@ function prepareTree(repo, ref, label) {
       writeFileSync(join(dir, f), readFileSync(join(repo, f)))
       overlaid.push(f)
     }
+  }
+  for (const o of overlays) {
+    writeFileSync(join(dir, o.path), git(repo, 'show', `${o.ref}:${o.path}`) + '\n')
+    overlaid.push(`${o.path}@${git(repo, 'rev-parse', '--short', o.ref)}`)
   }
   const lockHere = readFileSync(join(repo, 'package-lock.json'), 'utf8')
   const lockThere = readFileSync(join(dir, 'package-lock.json'), 'utf8')
@@ -92,7 +107,7 @@ function measure(opts) {
   const repo = git(process.cwd(), 'rev-parse', '--show-toplevel')
   const outDir = resolve(opts.out)
   mkdirSync(outDir, { recursive: true })
-  const tree = prepareTree(repo, opts.ref, opts.label)
+  const tree = prepareTree(repo, opts.ref, opts.label, opts.overlays)
   const meta = {
     label: opts.label,
     ref: opts.ref ?? 'working tree',
