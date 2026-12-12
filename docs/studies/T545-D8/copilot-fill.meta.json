@@ -1,0 +1,34 @@
+{
+  "label": "copilot-fill",
+  "ref": "HEAD",
+  "sha": "f41ad9cdfbf28e29fd8b1f235a14e95d77ad74e2",
+  "dirty": false,
+  "node": "v24.21.0",
+  "os": "macOS 26.7.3 (arm64)",
+  "cpu": "Apple M5 Pro",
+  "cores": 18,
+  "memoryGb": 64,
+  "env": {},
+  "overlaid": [],
+  "deps": "linked from the measuring checkout (identical package-lock.json)",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2026-12-12T10:20:57.739Z",
+      "loadavg": [3.53, 6.87, 4.51],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2026-12-12T10:22:36.678Z",
+      "loadavg": [3.85, 6.06, 4.45],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2026-12-12T10:24:19.947Z",
+      "loadavg": [5.58, 6.09, 4.64],
+      "exitCode": 1
+    }
+  ]
+}
