@@ -80,6 +80,40 @@ function holds(c: ComposerState, line: string): boolean {
   return c.kind === 'text' && squash(c.text) === squash(line)
 }
 
+/** One SGR mouse report, `ESC [ < Cb ; Cx ; Cy M|m`. */
+// eslint-disable-next-line no-control-regex -- a mouse report starts with ESC; matching it is the point
+const SGR_MOUSE = /\x1b\[<(\d+);\d+;\d+[Mm]/y
+
+/**
+ * Pointer motion and wheel reports, which are not keys (final review of #563). Copilot turns on
+ * any-motion tracking in SGR form (`ESC[?1003h`, `ESC[?1006h`), so moving the pointer over the pane
+ * writes `ESC[<35;40;12M` to the PTY: counting it would strand a notice for a mouse wiggle. A report
+ * whose button code is 32 or more is motion (bit 5, a drag included) or the wheel (bit 6, and the
+ * extra buttons above it); a click or a release is below 32 and still counts. The legacy X10 form
+ * (`ESC [ M` and three bytes, each the value plus 32) is read the same way, for a client that asks
+ * for it without SGR. True only when every byte of `data` is such a report.
+ */
+export function isPointerMotionOrWheel(data: string): boolean {
+  if (data.length === 0) return false
+  let i = 0
+  while (i < data.length) {
+    SGR_MOUSE.lastIndex = i
+    const m = SGR_MOUSE.exec(data)
+    if (m) {
+      if (Number(m[1]) < 32) return false
+      i = SGR_MOUSE.lastIndex
+      continue
+    }
+    if (data.startsWith('\x1b[M', i) && i + 6 <= data.length) {
+      if (data.charCodeAt(i + 3) - 32 < 32) return false
+      i += 6
+      continue
+    }
+    return false
+  }
+  return true
+}
+
 export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
   const armed = new Map<string, string>()
   const holdOf = new Map<string, NoticeHoldReason>()
@@ -94,6 +128,13 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
     }
     if (!screen) return hold('unreadable')
     const idle = (): boolean => deps.stateOf(address) === 'idle'
+    /**
+     * The Enter started a turn: the hooks say `working`, or they left idle and the composer no longer
+     * holds the notice. Any other state over a composer that still holds it (`completed` from a
+     * SessionEnd before the PTY is gone, `needs-input`) proves nothing (final review of #563).
+     */
+    const taken = (c: ComposerState): boolean =>
+      deps.stateOf(address) === 'working' || (!idle() && !holds(c, line))
 
     /**
      * The composer now, or null once the terminal is not this session's any more. A barrier that timed
@@ -153,21 +194,21 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
       // notice, and no operator key reached the PTY since the paste (it could ride along with Enter).
       const c = await look()
       if (c === null) return 'gone'
-      // After an Enter, the hooks leaving idle mean it was taken, even if the screen lags behind.
-      if (i > 0 && !idle()) return 'pasted'
+      // After an Enter, a turn that started means it was taken, even if the screen lags behind.
+      if (i > 0 && taken(c)) return 'pasted'
       if (touched()) return 'stranded'
       if (!idle() || !holds(c, line)) return withdraw()
       deps.write(ptyId, '\r')
-      // Only the hooks leaving idle prove the Enter was taken: a composer that changed may hold the
+      // Only a turn that started proves the Enter was taken: a composer that changed may hold the
       // operator's key after the notice, or a late redraw.
-      const after = await until((x) => !idle() || !holds(x, line), NOTICE_ENTER_MS)
+      const after = await until((x) => taken(x) || !holds(x, line), NOTICE_ENTER_MS)
       if (after === null) return 'gone'
-      if (!idle()) return 'pasted'
+      if (taken(after)) return 'pasted'
       if (holds(after, line) && !touched()) continue // not taken yet: one more Enter
       // The composer changed and the hooks have not moved: wait for them, never Enter again.
-      const late = await until(() => !idle(), NOTICE_TAKEN_MS)
+      const late = await until(taken, NOTICE_TAKEN_MS)
       if (late === null) return 'gone'
-      return idle() ? 'stranded' : 'pasted'
+      return taken(late) ? 'pasted' : 'stranded'
     }
     return withdraw()
   }
