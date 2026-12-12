@@ -1,0 +1,34 @@
+{
+  "label": "copilot-before-index",
+  "ref": "3142777e",
+  "sha": "3142777ef0a2123b3aa66612fa9d3e90a836e2f8",
+  "dirty": false,
+  "node": "v24.21.0",
+  "os": "macOS 26.7.3 (arm64)",
+  "cpu": "Apple M5 Pro",
+  "cores": 18,
+  "memoryGb": 64,
+  "env": {},
+  "overlaid": ["src/main/providers/copilot/session-store.ts@ec96c3ce"],
+  "deps": "linked from the measuring checkout (identical package-lock.json)",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2026-12-12T02:14:03.124Z",
+      "loadavg": [6.72, 9, 11.24],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2026-12-12T02:15:36.862Z",
+      "loadavg": [5.29, 7.95, 10.6],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2026-12-12T02:17:09.298Z",
+      "loadavg": [5.1, 7.17, 10.03],
+      "exitCode": 1
+    }
+  ]
+}
