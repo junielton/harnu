@@ -16,6 +16,7 @@
  * reason for each is in its doc comment and in the mission log of T545 C2.
  */
 import type { ClientLaunchConfig, ClientSettings } from './client-settings'
+import type { MessageEnvelope } from './message-envelope'
 
 // ── §2 Identity ───────────────────────────────────────────────────────────────────────────────────
 
@@ -295,17 +296,28 @@ export interface SessionSummary {
  * RFC §5.15: a bounded envelope, never free text. The adapter builds the injected line from these
  * validated fields itself; the body is read by the recipient with a tool call.
  */
-export interface MessageEnvelope {
-  kind: string
-  /** One line. */
-  title: string
-  /** The sender's origin alias. */
-  origin: string
-  id: string
-}
+export type { MessageEnvelope } from './message-envelope'
 
+/**
+ * What `deliverMessage` answers (T545 D7). `delivered` means the bytes reached the recipient's
+ * channel, never that the message was read; a structured inbox (Claude's socket) adds a `receipt`.
+ * `queued` means "not now": the recipient is not at its prompt, and Harnu holds the message.
+ */
 export type DeliveryResult =
-  { outcome: 'delivered' } | { outcome: 'queued' } | { outcome: 'refused'; reason: string }
+  | { outcome: 'delivered'; receipt?: { pid: number; socket: string; bytes: number } }
+  | { outcome: 'queued' }
+  | { outcome: 'refused'; reason: string }
+
+/**
+ * The prompt port a terminal-only adapter delivers through (T545 D7, plan D-12). The adapter
+ * decides; Harnu acts. `stateOf` is the task-state hub's latest state for the session, set only by
+ * hooks. `paste` puts one line at the session's prompt and submits it, waiting until the operator
+ * has stopped typing there; `no-pty` means the session has no live terminal.
+ */
+export interface PromptPort {
+  stateOf(ref: SessionRef): SessionState | undefined
+  paste(ref: SessionRef, line: string): Promise<'pasted' | 'no-pty' | 'refused'>
+}
 
 /** A logger that scrubs every `secretEnv` value before it writes. */
 export interface AdapterLogger {
@@ -328,6 +340,8 @@ export interface AdapterContext {
     args: readonly string[],
     opts?: { cwd?: string; env?: Record<string, string>; timeout?: number; stdin?: string }
   ): Promise<{ stdout: string; stderr: string }>
+  /** T545 D7: where a terminal-only adapter delivers a message. Absent: it cannot. */
+  prompt?: PromptPort
 }
 
 export interface AgentAdapter {
@@ -370,7 +384,12 @@ export interface AgentAdapter {
     limit?: number
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
-  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
+  /**
+   * Deliver a message (T545 D7, spec §5.15). `body` is for a structured inbox only (Claude frames it
+   * into its socket, as before D7); an adapter that writes to a terminal builds its own one-line
+   * notice from `envelope` and never writes `body` anywhere.
+   */
+  deliverMessage?(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
 }
 
 // ── §9 The capability manifest ────────────────────────────────────────────────────────────────────

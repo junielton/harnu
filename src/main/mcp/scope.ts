@@ -18,6 +18,7 @@
  * |            | `mission_settle_ac` (a claim only: it built the step, it never settles)  |                            |
  * | `verifier` | the same; its `mission_settle_ac` settles a step it did not build        | one session, mission, step |
  * | `observer` | the observe allowlist's read verbs (`OBSERVE_MCP_ALLOW`), `mission_get`, `mission_list` | one folder |
+ * | `recipient`| `message_read` (T545 D7): the bodies of messages sent to it, and nothing else | one session |
  *
  * **The session id comes from the credential, never from the call** (AC-65): a worker or verifier is the
  * session id minted into its bearer, so a verifier that built its step is a builder (its check reads as
@@ -33,7 +34,7 @@
  * server's; this module only says who a credential is and what that caller may do.
  */
 
-import { isBareSessionUuid } from '../../shared/session-id'
+import { isBareSessionUuid, isProviderSessionId } from '../../shared/session-id'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as path from 'node:path'
 import { mcpToolName } from './config-file'
@@ -42,7 +43,7 @@ import { MCP_TOOLS } from './tool-catalog'
 
 // ---- Roles and what each holds ---------------------------------------------------------
 
-export type ScopedRole = 'worker' | 'verifier' | 'observer'
+export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'recipient'
 
 /** What a credential proves: who the caller is and the one thing it is bound to. */
 export type Scope =
@@ -56,6 +57,11 @@ export type Scope =
       stepId: string
     }
   | { role: 'observer'; folder: string }
+  /**
+   * T545 D7: a session on another client that Harnu spawned for an agent. It can read the bodies of
+   * messages sent to it, and nothing else. `sessionId` is its session key (`copilot:<uuid>`).
+   */
+  | { role: 'recipient'; sessionId: string; folder: string }
 
 /**
  * What an observe tick may call, by name: the allowlist the Scheduler's tick already uses
@@ -82,7 +88,8 @@ const STEP_ROLE_VERBS: readonly string[] = [
 export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   worker: STEP_ROLE_VERBS,
   verifier: STEP_ROLE_VERBS,
-  observer: OBSERVER_VERBS
+  observer: OBSERVER_VERBS,
+  recipient: ['message_read']
 }
 
 /**
@@ -112,13 +119,15 @@ function canonical(scope: Scope): string {
   return JSON.stringify(
     scope.role === 'observer'
       ? { role: scope.role, folder: scope.folder }
-      : {
-          role: scope.role,
-          sessionId: scope.sessionId,
-          folder: scope.folder,
-          missionId: scope.missionId,
-          stepId: scope.stepId
-        }
+      : scope.role === 'recipient'
+        ? { role: scope.role, sessionId: scope.sessionId, folder: scope.folder }
+        : {
+            role: scope.role,
+            sessionId: scope.sessionId,
+            folder: scope.folder,
+            missionId: scope.missionId,
+            stepId: scope.stepId
+          }
   )
 }
 
@@ -153,6 +162,11 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
   if (!folder) return null
   if (raw.role === 'observer') return { role: 'observer', folder }
   const sessionId = str(raw.sessionId)
+  if (raw.role === 'recipient') {
+    return sessionId && isProviderSessionId(sessionId)
+      ? { role: 'recipient', sessionId, folder }
+      : null
+  }
   const missionId = str(raw.missionId)
   const stepId = str(raw.stepId)
   if ((raw.role !== 'worker' && raw.role !== 'verifier') || !sessionId || !missionId || !stepId) {
@@ -164,9 +178,9 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
 
 /** A short, non-reversible handle on a credential: what the server keys an MCP session by. */
 export function scopeKey(scope: Scope): string {
-  return scope.role === 'observer'
-    ? `scoped:observer:${scope.folder}`
-    : `scoped:${scope.role}:${scope.sessionId}:${scope.missionId}:${scope.stepId}`
+  if (scope.role === 'observer') return `scoped:observer:${scope.folder}`
+  if (scope.role === 'recipient') return `scoped:recipient:${scope.sessionId}`
+  return `scoped:${scope.role}:${scope.sessionId}:${scope.missionId}:${scope.stepId}`
 }
 
 // ---- What a caller may do --------------------------------------------------------------
@@ -227,7 +241,9 @@ export function scopeCallRefusal(input: {
       'SCOPE_VERB_NOT_ALLOWED',
       scope.role === 'observer'
         ? `this is an observe tick, so it may call only the read verbs of the observe list; ${op} is outside it. It never writes: say what you found in your result.`
-        : `this session was started for one step of ${scope.missionId}, so it may call only ${allowed.join(', ')}; ${op} is outside that. Leading, attaching and planning are the leader's and the operator's: say what you need in mission_log or mission_set_blocker.`
+        : scope.role === 'recipient'
+          ? `this session holds Harnu's message tool only, so it may call message_read and nothing else; ${op} is outside that.`
+          : `this session was started for one step of ${scope.missionId}, so it may call only ${allowed.join(', ')}; ${op} is outside that. Leading, attaching and planning are the leader's and the operator's: say what you need in mission_log or mission_set_blocker.`
     )
   }
   const folder = args.folder
@@ -274,6 +290,8 @@ export function scopeCallRefusal(input: {
     }
     return { ok: true, args }
   }
+
+  if (scope.role === 'recipient') return { ok: true, args }
 
   const missionId = args.missionId
   if (typeof missionId === 'string' && missionId !== '' && missionId !== scope.missionId) {
