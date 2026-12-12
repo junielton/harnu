@@ -22,7 +22,7 @@ const REF: SessionRef = { harnuSessionId: 'copilot:0f8fad5b-d9cb-469f-a165-70867
 /** A prompt port that records every byte handed to it. */
 function port(
   state: SessionState | undefined,
-  answer: 'pasted' | 'busy' | 'no-pty' | 'refused' = 'pasted'
+  answer: 'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused' = 'pasted'
 ) {
   const pasted: string[] = []
   const p: PromptPort = {
@@ -127,6 +127,19 @@ describe('Copilot deliverMessage', () => {
     const { p } = port('idle', 'busy')
     const a = await adapterWith(p)
     expect(await a.deliverMessage!(REF, ENVELOPE, 'b')).toEqual({ outcome: 'queued' })
+  })
+
+  it('a notice typed but not submitted is refused, saying it may still be at the prompt', async () => {
+    const { p } = port('idle', 'stranded')
+    const a = await adapterWith(p)
+    const r = await a.deliverMessage!(REF, ENVELOPE, 'b')
+    expect(r.outcome).toBe('refused')
+    expect(r.outcome === 'refused' && r.reason).toMatch(/may still be there/)
+  })
+
+  it('reads its composer from the screen', async () => {
+    const a = await adapterWith(undefined)
+    expect(a.readComposer).toBeTypeOf('function')
   })
 
   it('refuses without a prompt port', async () => {

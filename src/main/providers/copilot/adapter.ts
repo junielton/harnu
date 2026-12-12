@@ -48,6 +48,7 @@ import type { HookSource } from '../../hook-source'
 import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
 import { copilotTickArgs, validateCopilotModel } from './headless-args'
 import { copilotMessageLine } from './message-line'
+import { readCopilotComposer } from './composer-screen'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
 export { COPILOT_PROVIDER_ID } from './provider-id'
@@ -392,7 +393,15 @@ export function createCopilotAdapter(
       const pasted = await prompt.paste(ref, line)
       if (pasted === 'pasted') return { outcome: 'delivered' }
       if (pasted === 'no-pty' || pasted === 'busy') return { outcome: 'queued' }
+      if (pasted === 'stranded')
+        return {
+          outcome: 'refused',
+          reason:
+            'the notice was typed at the prompt but could not be submitted, and may still be there'
+        }
       return { outcome: 'refused', reason: 'the paste was refused' }
-    }
+    },
+
+    readComposer: readCopilotComposer
   }
 }

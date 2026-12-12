@@ -27,7 +27,7 @@ import { appendAudit } from './mcp/audit-log'
 import { createMessageQueue, type MessageQueue } from './message-queue-core'
 import { createMessageStore, type MessageStore } from './message-store'
 import { bodyHashPrefix } from './messaging-socket'
-import { livePtyIdForSession, sessionOwnedByHarnu, writeHarnuBytes } from './pty'
+import { livePtyIdForSession, sessionOwnedByHarnu, sessionScreenFor, writeHarnuBytes } from './pty'
 import { createNoticeGuard } from './message-notice-guard'
 
 // ---- the body store ------------------------------------------------------------
@@ -93,7 +93,9 @@ export interface DeliveryNotice {
   chars: number
   hash: string
   /** Why an expired message never reached the prompt. */
-  why?: 'timeout' | 'session-ended'
+  why?: 'timeout' | 'session-ended' | 'refused'
+  /** For `refused`: the adapter's reason. */
+  reason?: string
 }
 
 export interface MessageDeliveryDeps {
@@ -229,7 +231,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
         retryLater(recipient)
       } else {
         deps.store.drop(item.envelope.id)
-        deps.report({ ...notice(item, 'expired'), why: 'session-ended' })
+        deps.report({ ...notice(item, 'expired'), why: 'refused', reason: r.reason })
       }
     } finally {
       busy.delete(recipient)
@@ -357,20 +359,29 @@ export function recipientSessionKey(rowId: string): string {
 }
 
 /**
- * The last check before a notice's bytes reach a terminal (review of #563): the renderer waits for the
- * operator, then asks main to write, and main writes only if the session is still idle in that tick.
+ * How a notice reaches a terminal (review and re-review of #563): the renderer waits for the operator to
+ * stop typing, then main pastes and submits it only while the client's own screen, read by its adapter,
+ * shows an empty composer at an idle prompt. See `message-notice-guard.ts`.
  */
 export const noticeGuard = createNoticeGuard({
   stateOf: (address) => getTaskState(address),
   ptyIdFor: livePtyIdForSession,
-  write: writeHarnuBytes
+  screenOf: sessionScreenFor,
+  composerOf: (address, screen) => {
+    const provider = parseSessionId(address)?.provider
+    const read = provider ? adapterFor(provider)?.readComposer : undefined
+    return read ? read(screen) : { kind: 'unknown' }
+  },
+  write: writeHarnuBytes,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now()
 })
 
 /** The paste half of the prompt port: the renderer's user-turn path, exact session only. */
 async function pasteAt(
   ref: SessionRef,
   line: string
-): Promise<'pasted' | 'busy' | 'no-pty' | 'refused'> {
+): Promise<'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused'> {
   if (!bridge) return 'no-pty'
   if (ref.harnuSessionId === undefined) return 'refused'
   const sessionId = recipientSessionKey(ref.harnuSessionId)
@@ -383,23 +394,24 @@ async function pasteAt(
   const a = ack as Record<string, unknown>
   if (a.delivered === true) return 'pasted'
   if (a.busy === true) return 'busy'
+  if (a.stranded === true) return 'stranded'
   if (a.parked === true || a.held === true) return 'no-pty'
   return 'refused'
 }
 
-/** `message:writeNotice`: the renderer's write of a notice, through {@link noticeGuard}. */
+/** `message:deliverNotice`: the renderer hands a notice to {@link noticeGuard} once the operator is quiet. */
 export function registerMessageNoticeIpc(
   handle: (channel: string, fn: (...args: unknown[]) => unknown) => void
 ): void {
-  handle('message:writeNotice', (_e, raw) => {
-    const a = (raw ?? {}) as { sessionKey?: unknown; ptyId?: unknown; data?: unknown }
+  handle('message:deliverNotice', async (_e, raw) => {
+    const a = (raw ?? {}) as { sessionKey?: unknown; ptyId?: unknown; line?: unknown }
     if (
       typeof a.sessionKey !== 'string' ||
       typeof a.ptyId !== 'string' ||
-      typeof a.data !== 'string'
+      typeof a.line !== 'string'
     )
       return 'gone'
-    return noticeGuard.write(a.sessionKey, a.ptyId, a.data)
+    return noticeGuard.deliver(a.sessionKey, a.ptyId, a.line)
   })
 }
 
@@ -425,11 +437,16 @@ function reportNotice(n: DeliveryNotice): void {
   void bridge
     .dispatch('notify.push', {
       folderPath: n.folder,
-      title: `Message to ${n.label} expired before the session was idle`,
+      title:
+        n.why === 'refused'
+          ? `Message to ${n.label} could not be delivered`
+          : `Message to ${n.label} expired before the session was idle`,
       description:
-        n.why === 'session-ended'
-          ? 'The session ended before the message reached its prompt.'
-          : 'It waited 60 minutes without the session being idle at its prompt.',
+        n.why === 'refused'
+          ? `Harnu could not deliver it: ${n.reason ?? 'the delivery was refused'}.`
+          : n.why === 'session-ended'
+            ? 'The session ended before the message reached its prompt.'
+            : 'It waited 60 minutes without the session being idle at its prompt.',
       kind: 'warning',
       sessionId: n.recipient
     })

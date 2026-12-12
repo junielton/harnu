@@ -32,12 +32,7 @@ import { makeCommandRouter, type CommandRouterActions, type UserTurnResult } fro
 import { sessionTitle } from '../lib/session-label'
 import { speech } from '../lib/speech'
 import { livePtyIdOf } from '../lib/live-pty-resolver'
-import {
-  PROMPT_SUBMIT_CAP_MS,
-  pasteAndSubmit,
-  submitWhenSettled
-} from '../components/prompt-inject'
-import { buildBracketedPaste } from '../lib/composer-core'
+import { pasteAndSubmit } from '../components/prompt-inject'
 import { operatorInput, pasteNoticeWhenSafe, pasteWhenOperatorQuiet } from '../lib/operator-input'
 import { hostViews, visibleSessions } from '../lib/visible-sessions'
 
@@ -175,46 +170,30 @@ export function buildDispatchActions(): CommandRouterActions {
     deliverUserTurn: ({ sessionId, folder, text, source }) => {
       // T545 D7: a message notice goes to exactly its recipient, never to the folder's selected
       // session; main keeps it queued while this answers `parked`, and main writes the Activity row.
-      // Review of #563: never on top of the operator's draft, never because a cap ran out, and the
-      // bytes go through main, which writes them only if the session is still idle in that tick.
+      // Review of #563: the renderer only waits for the operator to stop typing; main pastes and
+      // submits it, and only while the client's own screen shows an empty composer at an idle prompt.
       if (source === 'message') {
         const ptyId = sessionId === null ? null : livePtyIdOf(sessionId)
         if (sessionId === null || !ptyId) return { held: true }
         const key = sessionId
-        const guarded = (id: string, data: string): Promise<'written' | 'busy' | 'gone'> =>
-          window.api.messageWriteNotice({ sessionKey: key, ptyId: id, data })
         return pasteNoticeWhenSafe(
           {
             tracker: operatorInput,
             now: () => Date.now(),
             setTimer: (fn, ms) => setTimeout(fn, ms),
-            write: async (id, line) => {
-              if (livePtyIdOf(key) !== id) return 'gone'
-              const r = await guarded(id, buildBracketedPaste(line))
-              if (r !== 'written') return r
-              // Answer only once the Enter went out: main disarms the guard when this answers.
-              await new Promise<void>((resolve) => {
-                let done = false
-                const finish = (): void => {
-                  if (done) return
-                  done = true
-                  resolve()
-                }
-                submitWhenSettled(id, (d) => void guarded(id, d).finally(finish))
-                setTimeout(finish, PROMPT_SUBMIT_CAP_MS + 1000)
-              })
-              return 'pasted'
-            }
+            deliver: async (id, line) =>
+              livePtyIdOf(key) !== id
+                ? 'gone'
+                : window.api.messageDeliverNotice({ sessionKey: key, ptyId: id, line })
           },
           ptyId,
           text
-        ).then((r): UserTurnResult =>
-          r === 'pasted'
-            ? { delivered: true, sessionId: key }
-            : r === 'busy'
-              ? { busy: true, sessionId: key }
-              : { parked: true, sessionId: key }
-        )
+        ).then((r): UserTurnResult => {
+          if (r === 'pasted') return { delivered: true, sessionId: key }
+          if (r === 'busy') return { busy: true, sessionId: key }
+          if (r === 'stranded') return { stranded: true, sessionId: key }
+          return { parked: true, sessionId: key }
+        })
       }
       const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
       const selected = sessions.selectedId

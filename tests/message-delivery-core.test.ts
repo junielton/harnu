@@ -142,6 +142,25 @@ describe('createMessageDelivery', () => {
   })
 })
 
+describe('a queued notice the adapter refuses', () => {
+  it('is reported with its reason, not as a session that ended', async () => {
+    const h = harness()
+    h.setState('working')
+    h.answers.push({ outcome: 'queued' })
+    await h.send(1)
+    h.answers.push({ outcome: 'refused', reason: 'the notice may still be at the prompt' })
+    h.setState('idle')
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    const n = h.notices.find((x) => x.messageId === 'msg-00000001')
+    expect(n).toMatchObject({
+      outcome: 'expired',
+      why: 'refused',
+      reason: 'the notice may still be at the prompt'
+    })
+  })
+})
+
 describe('the body store', () => {
   it('never overwrites a message held under the same id', () => {
     const s = createMessageStore({ now: () => 0 })
