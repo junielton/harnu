@@ -10,6 +10,8 @@ import { realTmpdir } from './helpers/tmp'
 
 /** `workspace.yaml` reads, so "read nothing" is a count. */
 const yamlReads = vi.hoisted(() => ({ n: 0 }))
+/** Paths whose `open` fails as if the file went away between its `stat` and its `open`. */
+const vanishing = vi.hoisted(() => new Set<string>())
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   return {
@@ -17,7 +19,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     readFile: (async (...args: Parameters<typeof real.readFile>) => {
       yamlReads.n++
       return real.readFile(...args)
-    }) as typeof real.readFile
+    }) as typeof real.readFile,
+    open: (async (...args: Parameters<typeof real.open>) => {
+      if (vanishing.has(String(args[0]))) {
+        throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' })
+      }
+      return real.open(...args)
+    }) as typeof real.open
   }
 })
 import {
@@ -50,6 +58,7 @@ function session(n: number, opts: { cwd?: string; name?: string; mtimeS: number 
 beforeEach(() => {
   root = mkdtempSync(join(realTmpdir(), 'harnu-copilot-index-'))
   yamlReads.n = 0
+  vanishing.clear()
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
@@ -98,6 +107,32 @@ describe('the Copilot session index', () => {
     for (let n = 1; n <= 10; n++) session(n, { mtimeS: 1_000 + n })
     await Promise.all([listCopilotSessions(root, {}), listCopilotSessions(root, { limit: 3 })])
     expect(yamlReads.n).toBe(10)
+  })
+
+  it(`a session caught half-written shows as soon as its files are, even past the newest ${INDEX_HOT}`, async () => {
+    // Review of #562: a folder listed before Copilot wrote its files was ranked oldest and left to
+    // the cold rotation, so a brand-new session stayed hidden for minutes.
+    for (let n = 1; n <= INDEX_HOT + 200; n++) session(n, { mtimeS: 10_000 + n })
+    await listCopilotSessions(root, {})
+    const fresh = idOf(99_999)
+    mkdirSync(join(root, fresh))
+    expect((await listCopilotSessions(root, { limit: 1 })).sessions[0].nativeId).not.toBe(fresh)
+    session(99_999, { name: 'Brand new', mtimeS: 90_000 })
+    const { sessions } = await listCopilotSessions(root, { limit: 1 })
+    expect(sessions[0]).toMatchObject({ nativeId: fresh, title: 'Brand new' })
+  }, 60_000)
+
+  it('a session log that vanishes between its stat and its read skips that session, not the listing', async () => {
+    session(1, { mtimeS: 1_000 })
+    const dir = join(root, idOf(2))
+    mkdirSync(dir)
+    writeFileSync(
+      join(dir, 'events.jsonl'),
+      '{"type":"session.start","data":{"context":{"cwd":"/work/portal"}}}\n'
+    )
+    vanishing.add(join(dir, 'events.jsonl'))
+    const { sessions } = await listCopilotSessions(root, {})
+    expect(sessions.map((s) => s.nativeId)).toEqual([idOf(1)])
   })
 
   it(`a session past the newest ${INDEX_HOT} that comes back shows within ${INDEX_COLD_ROUNDS} listings`, async () => {
