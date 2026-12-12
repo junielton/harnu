@@ -21,10 +21,13 @@
  */
 import type { ComposerState, ScreenSnapshot, SessionState } from '../shared/agent-adapter'
 
-/** A screen Harnu can read: `barrier` waits until the bytes fed so far are parsed (`true`: it timed out). */
+/**
+ * A screen Harnu can read. `read` answers with the screen as of every byte fed so far, and resolves in
+ * the same turn of the loop that settled it, so what the guard does next runs before any more output is
+ * handled. `stale`: it could not be brought up to date (a timed-out parse, a worker that is gone).
+ */
 export interface NoticeScreen {
-  barrier(): Promise<boolean>
-  snapshotNow(): ScreenSnapshot
+  read(): Promise<{ stale: boolean; snapshot: ScreenSnapshot }>
 }
 
 export interface NoticeGuardDeps {
@@ -141,9 +144,9 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
      * out leaves unparsed bytes behind, so the screen may be stale: that reads as unknown.
      */
     const look = async (): Promise<ComposerState | null> => {
-      const stale = await screen.barrier()
+      const { stale, snapshot } = await screen.read()
       if (armed.get(sessionKey) !== address || deps.ptyIdFor(sessionKey) !== ptyId) return null
-      return stale ? UNKNOWN : deps.composerOf(address, screen.snapshotNow())
+      return stale ? UNKNOWN : deps.composerOf(address, snapshot)
     }
     /** Poll until `ok`, for at most `ms`. Null when the terminal went away. */
     const until = async (

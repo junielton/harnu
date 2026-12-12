@@ -83,23 +83,25 @@ thread again. See `docs/dev/spawn-runner.md`.
 
 ### A session's screen model (T545 D7)
 
-`tests/perf/session-screen.perf.ts` measures the main-process screen model a message-tool session carries (a headless
-xterm that sees every byte the client prints) against P1, with one busy session's burst: 5 MB of Ink-style
-full-screen redraws (truecolor SGR, cursor moves).
+A message-tool session (a Copilot session Harnu can message) carries a headless xterm fed every byte the client
+prints, so main can read the client's prompt before it types a notice. That parse runs in a worker thread
+(`src/main/session-screen-worker.ts`, one worker for every such session; `session-screens.ts` is main's side).
+It first ran on the main thread, and GitHub's perf job measured one session's 5 MB burst keeping the loop busy for
+91.7 ms in 16 KiB chunks and 69.2 ms written at once, over P1. Smaller chunks would not have helped: xterm yields
+every ~12 ms with `setTimeout(0)` and resumes at once, so the loop never goes idle and the busy-run probe sees one
+run for the whole parse.
 
-- Fed in 16 KiB chunks, one per turn of the loop, as a PTY delivers them: no busy run of 50 ms or more. Measured
-  2026-12-11 and 2026-12-12 on Apple-silicon laptops: longest busy run between 12 and 37 ms across runs (31.7 ms in
-  the review's run, 37 ms inside the full perf suite on a loaded machine), 13 to 15 ms of CPU per MB, no backlog
-  pause. The margin under 50 ms is real but not wide.
-- Written all at once, faster than it parses: the unparsed backlog passes 4 MB (`BACKLOG_HIGH_BYTES`), the model
-  asks pty.ts to pause that PTY's reads, and resumes it once the backlog is under 1 MB; the parse still yields
-  (longest busy run about 30 ms). The pause is what bounds the model's memory and its cost per session.
+`tests/perf/session-screen.perf.ts` measures what is left on main: posting a 5 MB burst of Ink-style redraws in
+16 KiB chunks to a real `worker_threads` Worker and handling its acknowledgements (the worker in the case only
+acknowledges; its parse is off this thread). It fails on a main-thread busy run of 50 ms or more (P1). Measured
+2026-12-12 on an Apple-silicon laptop: longest busy run 2 to 5 ms, under 2 ms of CPU per MB.
 
-The cost is per message-tool session and grows with its output, not with the fleet; but every busy session parses
-its own output, so the total main-thread CPU grows with the number of busy Copilot sessions at once (ten sessions
-each printing 1 MB in a second cost about 130 to 150 ms of that second). `@xterm/headless` and
-`@xterm/xterm` are pinned to the same exact version (`tests/xterm-versions-pinned.test.ts`), so the model parses
-bytes the way the pane the operator sees does.
+Bytes posted and not yet acknowledged count against the 4 MB / 1 MB watermarks a terminal's model uses: past 4 MB
+main pauses that PTY's reads until the worker catches up, which bounds the worker's memory and slows a session that
+prints faster than it parses. Total worker CPU still grows with the number of busy Copilot sessions (about 13 to 15
+ms per MB each); it no longer competes with the main thread. `@xterm/headless` and `@xterm/xterm` are pinned to the
+same exact version (`tests/xterm-versions-pinned.test.ts`), so the worker parses bytes the way the pane the
+operator sees does.
 
 ### One session event against the fleet (BUG-265)
 
