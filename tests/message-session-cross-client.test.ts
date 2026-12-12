@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   states: new Map<string, string>(),
   observer: null as null | ((ev: { sessionId: string; taskState: string }) => void),
   pastes: [] as Array<{ ref: unknown; line: string }>,
-  pasteAnswer: 'pasted' as 'pasted' | 'no-pty' | 'refused',
+  pasteAnswer: 'pasted' as 'pasted' | 'busy' | 'no-pty' | 'refused',
   audits: [] as Array<{ disclosedPayloadSummary: string; result: string }>,
   adapter: null as unknown
 }))
@@ -394,6 +394,29 @@ describe('message_session to a Copilot CLI session', () => {
     expect(String(over.text)).toMatch(/^PEER_MESSAGE_RATE_LIMIT/)
   })
 
+  // Review of #563: the renderer found a draft, the operator kept typing, or the session left idle
+  // before the write. Nothing was written, and the message waits.
+  it('a paste the renderer answers busy keeps the message queued', async () => {
+    const r = recipient('idle')
+    h.pasteAnswer = 'busy'
+    const ack = json(await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native))))
+    expect(ack.status).toBe('queued')
+    expect(ack.waitingFor).toBe('unknown')
+  })
+
+  it('a delivery the adapter refuses is not charged against the daily cap', async () => {
+    const r = recipient('idle')
+    const f = folders(r.native)
+    h.pasteAnswer = 'refused'
+    for (let i = 0; i < 200; i++) {
+      expect(json(await handler({ sessionId: r.id, message: 'x' }, ctx(f))).text).toMatch(
+        /^DELIVERY_FAILED/
+      )
+    }
+    h.pasteAnswer = 'pasted'
+    expect(json(await handler({ sessionId: r.id, message: 'ok' }, ctx(f))).status).toBe('delivered')
+  })
+
   it('a recipient launched without the message tool is RECIPIENT_CANNOT_RECEIVE, saying why', async () => {
     const r = recipient('idle')
     h.tool.delete(r.native)
@@ -405,7 +428,7 @@ describe('message_session to a Copilot CLI session', () => {
     expect(sharedMessageStore().size()).toBe(0)
   })
 
-  it('a title with a line break is BAD_TITLE, before anything else', async () => {
+  it('a title with a line break is BAD_TITLE, and nothing is pasted', async () => {
     const r = recipient('idle')
     const res = await handler(
       { sessionId: r.id, message: 'hi', title: 'a\nb' },
@@ -429,6 +452,6 @@ describe('message_session to a Copilot CLI session', () => {
       { sessionId: r.id, message: 'hi', fromSessionId: 'not-a-session' },
       ctx(folders(r.native))
     )
-    expect(h.pastes[0]!.line).toContain('[harnu-message] peer from an agent session · ')
+    expect(h.pastes[0]!.line).toContain('Sent by an agent session (peer)')
   })
 })

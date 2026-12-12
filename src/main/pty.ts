@@ -783,6 +783,19 @@ export function launchedWithMessageTool(sessionKey: string): boolean {
   return sessionMessageTool.has(sessionKey)
 }
 
+/** T545 D7: the live terminal bound to a session key, or null. */
+export function livePtyIdForSession(sessionKey: string): string | null {
+  return sessionIndex.getPtyId(sessionKey) ?? null
+}
+
+/**
+ * T545 D7: write bytes Harnu itself chose into a live terminal (a message notice, through the guard in
+ * `message-notice-guard.ts`). Not the operator's keystrokes: nothing here stamps their typing signal.
+ */
+export function writeHarnuBytes(ptyId: string, data: string): void {
+  ptys.get(ptyId)?.pty.write(data)
+}
+
 /**
  * session key -> epoch ms the operator last selected it (T119). The renderer is the only
  * thing that knows about focus, so it pushes over `pty:touchFocus`.
