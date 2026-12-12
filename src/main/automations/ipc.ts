@@ -12,7 +12,6 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
-  assertAutomationClient,
   automationDays,
   automationProjectState,
   deleteAutomation,
@@ -24,6 +23,7 @@ import {
   removeUnmigrated,
   rewriteAutomations,
   runAutomationNow,
+  saveAutomationJudged,
   stopAutomationRun,
   tryAgain,
   unmigratedNeed,
@@ -268,10 +268,9 @@ function merge(
 async function save(draft: unknown): Promise<AutomationView> {
   if (!isObject(draft)) throw new AutomationInvalidError('not an automation')
   const id = typeof draft.id === 'string' && draft.id.length > 0 ? draft.id : randomUUID()
-  // T545 D6: a save the automation's client cannot run is refused with its code, before the write.
-  const prev = (await readAutomations()).automations.find((a) => a.id === id)
-  await assertAutomationClient(prev, merge(prev, draft, id))
-  await putAutomation(id, (current) => merge(current, draft, id))
+  // T545 D6: a save the automation's client cannot run is refused with its code, judged on the state
+  // the write commits; a store from a newer Harnu refuses first.
+  await saveAutomationJudged(id, (current) => merge(current, draft, id))
   return (await get(id)) as AutomationView
 }
 

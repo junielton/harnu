@@ -1,4 +1,4 @@
-<!-- harnu-features v188 (2026-12-11) -->
+<!-- harnu-features v189 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -526,12 +526,15 @@ refused, never remapped. Its `effort` is ignored: a Copilot tick runs at the mod
 needs `model` in the same `set` (`MODEL_REQUIRED` otherwise). It takes no `systemPrompt`, and
 its ticks get no Harnu skills, companion mod or hooks, so every `/skill` mention comes back in
 the ACK's `warning`. Refusals, before
-anything is written: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
+anything is written and before any confirm (a call that cannot succeed never reaches the operator):
+`UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
 `OBSERVE_NOT_SUPPORTED`, `CLIENT_UNCHECKED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`,
 `MODEL_NOT_RECOGNIZED`, `SYSTEM_PROMPT_NOT_SUPPORTED`. `CLIENT_UNCHECKED`: Harnu has not
 checked the installed CLI (not installed, or its help pages did not answer), so it does not
 trust the allowlist; tell the operator what the message says, never retry in a loop (each
-attempt checks again). The `create_automation`, `update_automation`, `create_worker` and
+attempt checks again). An edit is judged on the automation as its write finds it, so one that only
+names `provider` and `model` is refused `ACT_NOT_SUPPORTED` if the operator made it `act` meanwhile.
+The `create_automation`, `update_automation`, `create_worker` and
 `update_worker` ACKs carry `provider`, and so does every `list_automations` and `list_workers` row.
 A `provider` change alone never confirms. The operator's Automations dialog has no client choice and
 refuses a save its client cannot run with the same codes.

@@ -13,6 +13,7 @@ import {
 import { realTmpdir } from './helpers/tmp'
 import { workerCalls, type WorkerCalls } from './helpers/worker-calls'
 import { parseClaudeHeadlessOutput } from '../src/main/providers/claude/adapter'
+import { parseCopilotHeadlessOutput } from '../src/main/providers/copilot/headless-output'
 
 /** T545 D6: a Claude tick's `Run`, read through the Claude adapter's own parser. */
 const runClaude = (
@@ -882,5 +883,49 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       expect(w.name).toBe('renamed')
       expect(w.paused?.why).toBe('sign-in')
     })
+  })
+})
+
+/**
+ * T545 D6: a Copilot run is asked for the same `result:` line (its prompt carries the instruction,
+ * since Copilot has no system-prompt flag). The line arrives inside Copilot's JSONL, as the content of
+ * the last `assistant.message`; read through Copilot's parser, it is read and removed the same way.
+ */
+describe('useful runs: the result line from Copilot', () => {
+  /** What `copilot -p --output-format json` prints for a run whose last message is `content`. */
+  const copilotSaid = (content: string, exitCode = 0): string =>
+    [
+      { type: 'session.start', data: { copilotVersion: '1.0.124', selectedModel: 'auto' } },
+      { type: 'assistant.message', data: { content: 'Looking at the PRs.', outputTokens: 12 } },
+      { type: 'assistant.turn_end', data: {} },
+      { type: 'assistant.message', data: { content, outputTokens: 30 } },
+      { type: 'assistant.turn_end', data: {} },
+      { type: 'result', exitCode }
+    ]
+      .map((e) => JSON.stringify(e))
+      .join('\n')
+
+  const runCopilot = (stdout: string, exitCode = 0): ReturnType<typeof runFromResult> =>
+    runFromResult('w1', 1, 2, stdout, exitCode, parseCopilotHeadlessOutput, { asked: true })
+
+  it('a `result:` line in the last message is the summary, and is not stored', () => {
+    const r = runCopilot(copilotSaid('Reviewed 2 PRs.\n\nresult: Asked for changes on PR 12\n'))
+    expect(r).toMatchObject({
+      status: 'ok',
+      asked: true,
+      useful: true,
+      summary: 'Asked for changes on PR 12',
+      result: 'Reviewed 2 PRs.',
+      numTurns: 2
+    })
+    expect(r.result).not.toContain('result:')
+    expect(runKind(r)).toBe('useful')
+  })
+
+  it('`result: nothing` from Copilot is not useful, and the line is not stored', () => {
+    const r = runCopilot(copilotSaid('Checked 3 PRs.\nresult: nothing'))
+    expect(r).toMatchObject({ status: 'ok', asked: true, useful: false, result: 'Checked 3 PRs.' })
+    expect(r.summary).toBeUndefined()
+    expect(runKind(r)).toBe('nothing')
   })
 })

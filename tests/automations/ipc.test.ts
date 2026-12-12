@@ -358,6 +358,22 @@ describe('automations:save and the automation client (T545 D6)', () => {
     expect(await onDisk()).toBe(before)
   })
 
+  it('with a store from a newer Harnu, an edit the client would refuse says read-only first', async () => {
+    const a = await onCopilot()
+    stop?.()
+    const file = JSON.parse(await onDisk()) as Record<string, unknown>
+    await fs.writeFile(
+      path.join(h.userDataDir, 'automations.json'),
+      JSON.stringify({ ...file, version: 2 })
+    )
+    await boot()
+    const before = await onDisk()
+    const refused = call('automations:save', { ...a, mode: 'act' })
+    await expect(refused).rejects.toThrow(/version 2, which this Harnu does not know/)
+    await expect(refused).rejects.not.toThrow(/CLIENT_DISABLED/)
+    expect(await onDisk()).toBe(before)
+  })
+
   it('the dialog cannot move an automation to another client', async () => {
     const saved = await call<AutomationView>(
       'automations:save',
