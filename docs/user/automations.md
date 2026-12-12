@@ -112,6 +112,22 @@ Under the field there is one chip per name you used. A name nothing on this mach
 
 A Claude session working inside Harnu can create an automation itself, without asking you first, the same way it can start another session. It arrives fully formed and on, and shows up on this screen like one you made. A read-only one is created directly; one that may make changes always stops and asks you first, naming the folder, the schedule and the prompt, because it would be a second body acting with nobody watching. If its prompt names a skill that resolves to nothing here, the session is told so, and the chip reads **not found** when you open it. A session can also list, edit and delete automations; [Agent control](agent-control.md#creating-an-automation) has the details.
 
+## Automations on another client (experimental)
+
+With the GitHub Copilot CLI turned on in **Settings → Clients**, a session can create an automation that runs on Copilot instead of Claude Code, or move one there. The dialog has no client choice yet, so today such an automation always comes from a session (see [Agent control](agent-control.md#creating-an-automation)). You can still tell it apart: its row ends with a small robot icon, and its **Runs on** line names the client ("auto on Copilot CLI, up to 5 minutes").
+
+What an automation on Copilot can and cannot do:
+
+- **Read only.** Copilot runs it under its own exact list of read-only tools: viewing, searching and listing files, skills, and fetching web pages only if you ticked **Read pages on the web**. It also gets the same Harnu read tools as a Claude automation. One that may make changes is refused on Copilot.
+- **Its own model names.** It needs a Copilot model, such as `claude-haiku-4.5` or `auto`. A Claude Code name like `haiku` is refused rather than guessed at. The same holds the other way: a session that moves it back to Claude Code has to give it a Claude model in the same change, so a Copilot name never reaches Claude Code. The effort setting is ignored on Copilot: it runs at the model's own effort, because Copilot refuses to start when a model doesn't take one.
+- **No Harnu extras.** Copilot runs get no Harnu skills, no companion mod, no hooks and no system prompt. A prompt that names a skill is saved, but the skill shows as **not found**. Copilot has no flag for the instruction that asks every run to end with a `result:` line, so Harnu adds that instruction to the end of the prompt instead.
+- **Only after Harnu has checked the installed Copilot.** Harnu trusts Copilot's read-only tool list only once it has read the installed CLI's help pages and found every flag the run relies on. Until then (Copilot is not installed, or its help pages did not answer), creating a Copilot automation, or changing its client, mode, model or system prompt, is refused with **CLIENT_UNCHECKED**, and the message says what to do: install Copilot, or make sure `copilot --help` runs in a terminal, then try again. Harnu checks again on each attempt. Other changes still save: you can rename a Copilot automation, turn it off or edit its prompt while Copilot is unchecked.
+- **If you turn Copilot off, or it is not installed on this computer**, its automations stay on but every run is recorded as **skipped**. A skipped run never counts toward a pause.
+- **If Copilot is installed but Harnu cannot check it** (its help pages time out or come back unreadable), a run starts nothing and is recorded as a failure that begins with `CLIENT_UNCHECKED`. Like any failure, it counts toward the pause.
+- **If a client stops being able to run an automation on its own** (its CLI is missing, or an update dropped a flag a run relies on), the runs are skipped the same way and the Activity bell gets one warning, at most once a week per automation. Turning a client off yourself sends no warning.
+
+If you change a Copilot automation in the dialog in a way Copilot can't run (for example switching it to **Make changes**, or typing a Claude model name), the save is refused, nothing is written, and the red line at the bottom of the dialog says why.
+
 ## `observe` vs `act`: read this before you flip the switch
 
 In the dialog these are **Read only** (`observe`) and **Make changes** (`act`).
