@@ -136,8 +136,8 @@ export function createFakeAdapter(manifest: CapabilityManifest): FakeAdapter {
     adapter.parseHeadlessOutput = (stdout) => ({ ok: true, isError: false, text: stdout.trim() })
   }
   if (manifest.receivesMessages) {
-    adapter.deliverMessage = async (ref, envelope) => {
-      note('deliverMessage', ref, envelope)
+    adapter.deliverMessage = async (ref, envelope, body) => {
+      note('deliverMessage', ref, envelope, body)
       return { outcome: 'delivered' }
     }
   }
