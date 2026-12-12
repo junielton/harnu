@@ -6,6 +6,7 @@ import {
   safeToken,
   sessionEvent,
   stepDoneEvents,
+  isProjectPath,
   wantedSources
 } from '../../src/main/automations/events-core'
 import type { Automation, Trigger } from '../../src/main/automations/types'
@@ -273,5 +274,48 @@ describe('wantedSources', () => {
     ])
     expect(w.session).toBe(false)
     expect(w.cardFolders.size).toBe(0)
+  })
+})
+
+describe('isProjectPath', () => {
+  it('takes a relative path inside the project', () => {
+    for (const p of ['docs', 'docs/', './src/main', 'a/b.md', '.', '']) {
+      expect(isProjectPath(p), JSON.stringify(p)).toBe(true)
+    }
+  })
+
+  it('refuses an absolute path, a path out of the project and anything not text', () => {
+    for (const p of [
+      '/work/org/repo/docs',
+      '\\server\\share',
+      'C:\\repo',
+      'c:/repo',
+      '..',
+      '../x',
+      'a/../../x',
+      'a\\..\\..\\x',
+      'a\u0000b',
+      42,
+      null,
+      undefined,
+      {},
+      ['docs']
+    ]) {
+      expect(isProjectPath(p), JSON.stringify(p)).toBe(false)
+    }
+  })
+})
+
+describe('wantedSources and bad file paths', () => {
+  it('drops a file trigger whose path is absolute, escapes the project or is not text', () => {
+    const w = wantedSources([
+      automation([
+        { kind: 'file', path: '/work/org/repo/docs' },
+        { kind: 'file', path: '../x' },
+        { kind: 'file', path: 42 as never },
+        { kind: 'file', path: 'docs' }
+      ])
+    ])
+    expect([...(w.files.get(FOLDER) ?? [])]).toEqual(['docs'])
   })
 })

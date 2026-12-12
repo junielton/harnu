@@ -290,6 +290,23 @@ function normalPath(p: string): string {
 }
 
 /**
+ * Whether `p` can be a file trigger's path: text, relative, and inside the project once `.` and `..`
+ * are resolved. An absolute path would never match a change (changes are relative to the project),
+ * and anything else would throw where the watch resolves it, so both are skipped and refused.
+ */
+export function isProjectPath(p: unknown): p is string {
+  if (typeof p !== 'string' || p.includes('\u0000')) return false
+  if (/^[\\/]/.test(p) || /^[A-Za-z]:/.test(p)) return false
+  let depth = 0
+  for (const part of p.split(/[\\/]+/)) {
+    if (part === '..') depth--
+    else if (part !== '' && part !== '.') depth++
+    if (depth < 0) return false
+  }
+  return true
+}
+
+/**
  * Whether a change at `changedRel` (relative to the project) is one the file trigger at `triggerPath`
  * listens to: the path itself or anything under it, never inside `.git/` or `node_modules/`.
  */
@@ -366,6 +383,7 @@ export function wantedSources(
         else if (t.kind === 'mission') wanted.missionFolders.add(folder)
         else if (t.kind === 'card') wanted.cardFolders.add(folder)
         else if (t.kind === 'file') {
+          if (!isProjectPath(t.path)) continue
           const paths = wanted.files.get(folder) ?? new Set<string>()
           paths.add(t.path)
           wanted.files.set(folder, paths)

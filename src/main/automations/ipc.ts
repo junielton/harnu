@@ -29,6 +29,7 @@ import {
   WorkerNotFoundError
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
+import { isProjectPath } from './events-core'
 import type { Run } from '../scheduler-core'
 import { publishNeedsRows } from '../your-move/source-automations'
 import {
@@ -171,6 +172,9 @@ function assertValid(a: StoredAutomation): void {
     }
     if (t.kind === 'interval' && t.days !== undefined && !isDayList(t.days)) {
       fail('an interval takes days, 1 to 7 distinct numbers from 0 (Sunday) to 6')
+    }
+    if (t.kind === 'file' && !isProjectPath(t.path)) {
+      fail('a file trigger takes a relative path inside the project')
     }
     if (t.kind === 'times') {
       const at: unknown = t.at

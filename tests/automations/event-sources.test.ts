@@ -22,6 +22,7 @@ function fakes(): {
   cards: Map<string, { seed: (c: CardLite[]) => void; card: (c: CardLite) => void }>
   files: Map<string, (rel: string, mtimeMs: number) => void>
   live: { tasks: number; steps: number }
+  bound: Map<string, string>
 } {
   const emitted: AutomationEvent[] = []
   const live = { tasks: 0, steps: 0 }
@@ -29,10 +30,12 @@ function fakes(): {
   let stepsFn: StepsFn | null = null
   const cards = new Map<string, { seed: (c: CardLite[]) => void; card: (c: CardLite) => void }>()
   const files = new Map<string, (rel: string, mtimeMs: number) => void>()
+  const bound = new Map<string, string>()
   const deps: EventSourceDeps = {
     emit: (ev) => emitted.push(ev),
     now: () => 42,
     tickSessions: () => new Set([TICK]),
+    sessionFolder: (sid) => bound.get(sid),
     missionRoot: (f) => f,
     observeTasks: (fn) => {
       live.tasks++
@@ -74,7 +77,8 @@ function fakes(): {
     steps: (root, id, states, now) => stepsFn?.(root, id, states, now),
     cards,
     files,
-    live
+    live,
+    bound
   }
 }
 
@@ -104,6 +108,18 @@ describe('createEventSources', () => {
     f.task({ sessionId: TICK, taskState: 'failed', event: 'StopFailure', ts: 7 })
     f.task({ sessionId: TICK, taskState: 'needs-input', event: 'Notification', ts: 8 })
     expect(f.emitted.map((e) => e.key)).toEqual([`session:${SID}:stopped:5`])
+  })
+
+  it('emits a stop the companion reports without a cwd, from the folder the session is bound to', () => {
+    const f = fakes()
+    createEventSources(f.deps).reconcile([auto([{ kind: 'session', on: 'stopped' }])])
+    f.bound.set(SID, FOLDER)
+    f.bound.set(TICK, FOLDER)
+    f.task({ payload: undefined, ts: 5 })
+    f.task({ sessionId: TICK, payload: undefined, ts: 6 })
+    // A session nothing knows the folder of still emits nothing.
+    f.task({ sessionId: '1c1c1c1c-1111-4222-8333-944455556666', payload: undefined, ts: 7 })
+    expect(f.emitted.map((e) => [e.key, e.folder])).toEqual([[`session:${SID}:stopped:5`, FOLDER]])
   })
 
   it('fires needs-input once per move into it, remembering the folder', () => {
@@ -168,6 +184,45 @@ describe('createEventSources', () => {
     vi.advanceTimersByTime(5_000)
     expect(f.files.size).toBe(0)
     expect(f.emitted).toEqual([])
+  })
+
+  it('skips a file trigger whose path is not a project path and still starts the rest', () => {
+    const f = fakes()
+    const s = createEventSources(f.deps)
+    expect(() =>
+      s.reconcile([
+        auto([
+          { kind: 'file', path: '/work/org/repo/docs' },
+          { kind: 'file', path: '../elsewhere' },
+          { kind: 'file', path: 42 as never },
+          { kind: 'file', path: 'docs' },
+          { kind: 'card', on: 'moved' }
+        ])
+      ])
+    ).not.toThrow()
+    expect([...f.files.keys()]).toEqual([`${FOLDER}|docs`])
+    expect(f.cards.has(FOLDER)).toBe(true)
+  })
+
+  it('a file watch that throws as it starts never stops the reconcile', () => {
+    const f = fakes()
+    const watch = f.deps.watchPath
+    f.deps.watchPath = (folder, path, onChange) => {
+      if (path === 'boom') throw new Error('no watch')
+      return watch(folder, path, onChange)
+    }
+    const s = createEventSources(f.deps)
+    expect(() =>
+      s.reconcile([
+        auto([
+          { kind: 'file', path: 'boom' },
+          { kind: 'file', path: 'docs' },
+          { kind: 'card', on: 'moved' }
+        ])
+      ])
+    ).not.toThrow()
+    expect([...f.files.keys()]).toEqual([`${FOLDER}|docs`])
+    expect(f.cards.has(FOLDER)).toBe(true)
   })
 
   it('dispose stops every source', () => {
