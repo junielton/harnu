@@ -17,7 +17,8 @@ const SRC = join(__dirname, '..', '..', 'src', 'main')
 /** file → [timer count, the case ids that measure it]. */
 const COVERED: Record<string, [number, string[]]> = {
   'your-move/ipc.ts': [1, ['main/your-move-gate-tick', 'main/your-move-mid-turn-sweep']],
-  'pty.ts': [1, ['main/hibernation-mission-owners', 'main/main-checkout-root']]
+  'pty.ts': [1, ['main/hibernation-mission-owners', 'main/main-checkout-root']],
+  'adapter-sessions.ts': [1, ['main/adapter-sessions-refresh']]
 }
 
 const NO_FLEET_INPUT =
@@ -70,10 +71,6 @@ const UNCOVERED: Record<string, [number, string]> = {
   'scheduler-shell.ts': [
     2,
     `scheduler ticker over every worker, and a sign-in check that reads only the workers paused for sign-in (none paused: it stops at once) with one free check per service; ${FOLLOW_UP}`
-  ],
-  'adapter-sessions.ts': [
-    1,
-    `every 30 s, one listing call per enabled experimental client (none on: it lists nothing), capped at 1,000 sessions and reading at most 16 sessions' files at once; it reads the client's own session store, not the Claude fleet; ${FOLLOW_UP}`
   ],
   'containers/containers-ipc.ts': [1, `docker scan (child processes); ${FOLLOW_UP}`],
   'gc/capacity-watcher.ts': [1, `docker network capacity (child processes); ${FOLLOW_UP}`],

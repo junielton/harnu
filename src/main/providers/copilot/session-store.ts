@@ -111,6 +111,17 @@ const isMissing = (err: unknown): boolean =>
   (err as NodeJS.ErrnoException | null)?.code === 'ENOENT' ||
   (err as NodeJS.ErrnoException | null)?.code === 'ENOTDIR'
 
+/** What a session's two files look like on disk: a change in either means read it again. */
+async function signature(dir: string): Promise<string> {
+  const part = (st: { mtimeMs: number; size: number } | null): string =>
+    st ? `${st.mtimeMs}:${st.size}` : '-'
+  const [events, yaml] = await Promise.all([
+    stat(join(dir, 'events.jsonl')).catch(() => null),
+    stat(join(dir, 'workspace.yaml')).catch(() => null)
+  ])
+  return `${part(events)}|${part(yaml)}`
+}
+
 async function summarize(root: string, id: string): Promise<SessionSummary | null> {
   const dir = join(root, id)
   const events = join(dir, 'events.jsonl')
@@ -133,6 +144,94 @@ async function summarize(root: string, id: string): Promise<SessionSummary | nul
   }
 }
 
+/**
+ * The newest sessions every refresh looks at again: as many as Harnu's listing shows
+ * (`MAX_SESSIONS` in `adapter-sessions.ts`).
+ */
+export const INDEX_HOT = 1_000
+/** The rest are looked at again a slice at a time: each one at least every this many refreshes. */
+export const INDEX_COLD_ROUNDS = 10
+
+interface IndexEntry {
+  sig: string
+  summary: SessionSummary | null
+}
+
+/**
+ * What one store root held at the last refresh (P13: discovery works from what changed). A refresh
+ * lists the root once, reads a new session in full, and for the others only compares the two files'
+ * size and time: every one of the newest {@link INDEX_HOT}, and a rotating tenth of the rest. A
+ * session that comes back to life outside Harnu after sitting past the newest 1,000 shows within
+ * {@link INDEX_COLD_ROUNDS} refreshes; one Harnu starts or resumes is a new folder or a hot one. The
+ * first refresh after start reads the whole store once.
+ */
+class SessionIndex {
+  private readonly entries = new Map<string, IndexEntry>()
+  private coldAt = 0
+  private inFlight: Promise<SessionSummary[]> | null = null
+
+  constructor(private readonly root: string) {}
+
+  /** Every session the store holds, unsorted. Concurrent callers share one refresh. */
+  refresh(): Promise<SessionSummary[]> {
+    this.inFlight ??= this.run().finally(() => (this.inFlight = null))
+    return this.inFlight
+  }
+
+  private async run(): Promise<SessionSummary[]> {
+    const names = (await readdir(this.root)).filter((n) => UUID_RE.test(n))
+    const present = new Set(names)
+    for (const id of [...this.entries.keys()]) if (!present.has(id)) this.entries.delete(id)
+    const fresh = names.filter((n) => !this.entries.has(n))
+    const known = withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'list'), 'job', () => this.toCheck())
+    await mapBounded([...fresh, ...known], LIST_CONCURRENCY, async (id) => {
+      const dir = join(this.root, id)
+      const sig = await signature(dir)
+      const had = this.entries.get(id)
+      if (had && had.sig === sig) return
+      this.entries.set(id, { sig, summary: await summarize(this.root, id) })
+    })
+    const out: SessionSummary[] = []
+    for (const e of this.entries.values()) if (e.summary) out.push(e.summary)
+    return out
+  }
+
+  /** The known sessions this refresh compares again: the hot ones, and the next cold slice. */
+  private toCheck(): string[] {
+    const known = [...this.entries.entries()]
+    known.sort(
+      (a, b) =>
+        (b[1].summary?.modifiedAt ?? 0) - (a[1].summary?.modifiedAt ?? 0) || (a[0] < b[0] ? -1 : 1)
+    )
+    const hot = known.slice(0, INDEX_HOT).map(([id]) => id)
+    const cold = known.slice(INDEX_HOT).map(([id]) => id)
+    cold.sort()
+    if (cold.length === 0) return hot
+    const slice = Math.ceil(cold.length / INDEX_COLD_ROUNDS)
+    const start = this.coldAt % cold.length
+    this.coldAt = start + slice
+    const picked = cold.slice(start, start + slice)
+    if (picked.length < slice) picked.push(...cold.slice(0, slice - picked.length))
+    return [...hot, ...picked]
+  }
+}
+
+/** One index per store root; a few at most (tests make many roots, the app one). */
+const INDEX_ROOTS_MAX = 8
+const indexes = new Map<string, SessionIndex>()
+
+function indexFor(root: string): SessionIndex {
+  let ix = indexes.get(root)
+  if (ix) {
+    indexes.delete(root) // most recently used goes last
+  } else {
+    ix = new SessionIndex(root)
+    if (indexes.size >= INDEX_ROOTS_MAX) indexes.delete(indexes.keys().next().value as string)
+  }
+  indexes.set(root, ix)
+  return ix
+}
+
 const cursorOf = (s: SessionSummary): string => `${s.modifiedAt}:${s.nativeId}`
 
 /** Newest first, then by id; a cursor is the last `modifiedAt:id` of the previous page. */
@@ -151,22 +250,19 @@ export async function listCopilotSessions(
   root: string,
   req: { cwd?: string; cursor?: string; limit?: number }
 ): Promise<{ sessions: SessionSummary[]; cursor: string }> {
-  let names: string[]
+  let summaries: SessionSummary[]
   try {
-    names = await readdir(root)
+    summaries = await indexFor(root).refresh()
   } catch (err) {
-    if (isMissing(err)) return { sessions: [], cursor: '' }
+    if (isMissing(err)) {
+      indexes.delete(root)
+      return { sessions: [], cursor: '' }
+    }
     throw err
   }
-  const summaries = await mapBounded(
-    names.filter((n) => UUID_RE.test(n)),
-    LIST_CONCURRENCY,
-    (n) => summarize(root, n)
-  )
   // T545 D8: the sort over the whole store is the listing's one synchronous segment (P9).
   return withOwner(adapterOwner(COPILOT_PROVIDER_ID, 'list'), 'job', () => {
     const all = summaries
-      .filter((s): s is SessionSummary => s !== null)
       .filter((s) => req.cwd === undefined || s.cwd === req.cwd)
       .sort((a, b) => b.modifiedAt - a.modifiedAt || a.nativeId.localeCompare(b.nativeId))
     const after = req.cursor ? all.filter((s) => before(s, req.cursor as string)) : all
