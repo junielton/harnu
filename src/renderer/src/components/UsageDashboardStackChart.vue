@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import {
@@ -14,6 +14,7 @@ import {
   type ChartMetric,
   type StackedBarRow,
   type StackSegment,
+  type TokenChartOptions,
   type TokenSplit,
   type TokenType
 } from './usage-dashboard-format'
@@ -35,8 +36,12 @@ const props = defineProps<{
   visibleModels: ReadonlySet<string>
   todayDay: string
   highlightedDay: string | null
+  tokenOptions: TokenChartOptions
 }>()
-const emit = defineEmits<{ 'update:metric': [ChartMetric] }>()
+const emit = defineEmits<{
+  'update:metric': [ChartMetric]
+  'update:tokenOptions': [TokenChartOptions]
+}>()
 const { t } = useI18n()
 
 const metricModel = computed<ChartMetric>({
@@ -51,10 +56,17 @@ const METRIC_OPTIONS = computed(() => [
   { value: 'sessions', label: t('usageDashboard.chart.metricSessions') }
 ])
 
-// Tokens metric view state (T54, D-1/D-2): split by token type and cache reads left out by
-// default. Not persisted: every dashboard open starts from these defaults.
-const tokenSplit = ref<TokenSplit>('type')
-const includeCacheReads = ref(false)
+// Tokens metric view state (T54, D-1/D-2). The parent owns it (seeded from
+// `DEFAULT_TOKEN_CHART_OPTIONS`), so it survives the chart unmounting on a Range change.
+const tokenSplit = computed<TokenSplit>({
+  get: () => props.tokenOptions.split,
+  set: (split) => emit('update:tokenOptions', { ...props.tokenOptions, split })
+})
+const includeCacheReads = computed<boolean>({
+  get: () => props.tokenOptions.includeCacheReads,
+  set: (includeCacheReads) =>
+    emit('update:tokenOptions', { ...props.tokenOptions, includeCacheReads })
+})
 
 const SPLIT_OPTIONS = computed(() => [
   { value: 'type', label: t('usageDashboard.chart.splitType') },

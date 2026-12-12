@@ -23,7 +23,9 @@ import {
   freshTokens,
   tokenMix,
   projectBasename,
-  type ChartMetric
+  DEFAULT_TOKEN_CHART_OPTIONS,
+  type ChartMetric,
+  type TokenChartOptions
 } from './usage-dashboard-format'
 import type { UsageBiSnapshot, UsageBiRange } from '../../../preload'
 
@@ -56,6 +58,9 @@ const loadError = ref(false)
 const visibleModels = ref<Set<string>>(new Set())
 const projectFilter = ref<string | null>(null)
 const chartMetric = ref<ChartMetric>('cost')
+// Tokens metric view state (T54, D-1/D-2). Held here, not in the chart, so a Range change
+// (which unmounts the chart while it loads) keeps it. Not persisted across dashboard opens.
+const tokenOptions = ref<TokenChartOptions>({ ...DEFAULT_TOKEN_CHART_OPTIONS })
 const calendarMetric = ref<'rate' | 'cost' | 'tokens' | 'sessions'>('rate')
 const highlightedDay = ref<string | null>(null)
 const selectedSessionId = ref<string | null>(null)
@@ -305,6 +310,7 @@ function onSelectSessionRow(sessionId: string): void {
             <div class="rounded-lg border border-border bg-surface p-3.5">
               <UsageDashboardStackChart
                 v-model:metric="chartMetric"
+                v-model:token-options="tokenOptions"
                 :days="snapshot.days"
                 :visible-models="visibleModels"
                 :today-day="todayDay"
