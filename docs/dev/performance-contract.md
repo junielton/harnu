@@ -215,11 +215,16 @@ new session, and a size-and-time check of the newest 1,000 plus a rotating tenth
 reference fleet (10,000 Copilot sessions, 2026-12-11, medians of 3 runs, `docs/studies/T545-D8/copilot-index.folded.json`):
 3,801 fs calls and 57 ms of CPU per 30 s tick, against 31,001 and 643 ms for the listing before the index
 (`copilot-before-index.folded.json`, the same cases over the old `session-store.ts`). The first listing after
-start still reads the whole store once: 51,001 fs calls and 995 ms of CPU (all threads) at 1×, more than one
-listing before the index (31,001 and 667 ms), because it also records each session's size and time
-(`main/copilot-first-listing`, `tests/perf/copilot-first-listing.perf.ts`). Its worst busy run was 32 ms at 1×
-and 68 ms at 0.25×, over the 50 ms limit (`copilot-index-3.jsonl`, load average 14; the other two runs at that
-size saw 34 and 12 ms). BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
+start still reads the whole store once: 51,001 fs calls and about 1 s of CPU (all threads) at 1×. Done in one
+go, its worst busy run was 32 ms at 1× and 68 ms at 0.25×, over the 50 ms limit (`copilot-index-3.jsonl`, load
+average 14). Every listing now works in batches (`runInBatches`): at most 200 sessions and 16 ms each, with an
+8 ms pause so the loop goes idle in between, and a listing that lands mid-fill shares the one running. Measured
+2026-12-12 (medians of 3 runs, `copilot-fill.folded.json`): the first listing's worst busy run is 6.0 ms at 1×
+and 6.0 ms at 0.25×, with 51,001 fs calls, 1,021 ms of CPU and 730 ms of wall time at 1×, so the sessions fill in
+under a second after start (`main/copilot-first-listing`, `tests/perf/copilot-first-listing.perf.ts`). The 30 s
+tick keeps 3,801 fs calls; its CPU read 77 ms in that fold, and an A/B of four runs each (same machine, same
+hour) put the batches at about 72 ms against 63 ms in one go, with the tick's worst busy run down from 5 to 19 ms
+to 4 ms. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
 computed that reads the fleet.
 
 **How it is checked.** _Enforced_ through P4 for every job that has a perf case (the locator is driven by
