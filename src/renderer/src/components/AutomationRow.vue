@@ -53,8 +53,8 @@ function subjectIcon(subject: Subject): Node {
  * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
  * and a component instance per row was a sixth of the open's time (AC-12).
  */
-import { Bot } from '@lucide/vue'
 import type { AutomationRowModel } from '../lib/automations-view'
+import { Bot } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { clientIconTitle } from '../lib/client-choice'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
