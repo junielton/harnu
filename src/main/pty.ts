@@ -809,6 +809,24 @@ export function launchedWithMessageTool(sessionKey: string): boolean {
   return sessionMessageTool.has(sessionKey)
 }
 
+/**
+ * T545 D7 (re-review of #563): the screen model of a session launched with Harnu's message tool, keyed
+ * by ptyId. Built at spawn, so it has seen every byte the client printed (the alternate-screen switch
+ * included), and fed beside the renderer's xterm, which answers the terminal's queries: this one never
+ * does. A message notice is pasted only when this screen shows the client's composer empty.
+ */
+const sessionScreens = new Map<string, ScreenModel>()
+
+/** T545 D7: the screen model of a live session terminal, if it was launched with the message tool. */
+export function sessionScreenFor(ptyId: string): ScreenModel | undefined {
+  return ptys.has(ptyId) ? sessionScreens.get(ptyId) : undefined
+}
+
+function dropSessionScreen(ptyId: string): void {
+  sessionScreens.get(ptyId)?.dispose()
+  sessionScreens.delete(ptyId)
+}
+
 /** T545 D7: the live terminal bound to a session key, or null. */
 export function livePtyIdForSession(sessionKey: string): string | null {
   return sessionIndex.getPtyId(sessionKey) ?? null
@@ -947,6 +965,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       clearParking(ptyId)
     }
     ptys.delete(ptyId)
+    dropSessionScreen(ptyId)
     rec.endedKey = sessionKey
     sessionIndex.removeByPtyId(ptyId)
     pruneTaskState(sessionKey)
@@ -1034,6 +1053,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const safeRows = Math.max(1, rows)
     rec.cols = safeCols
     rec.rows = safeRows
+    sessionScreens.get(id)?.resize(safeCols, safeRows)
     if (terminalRegistry.hasPty(id)) {
       terminalRegistry.noteResize(id, safeCols, safeRows)
       const tid = terminalRegistry.getByPtyId(id)?.terminalId
@@ -1453,6 +1473,7 @@ function destroyPty(id: string, flushNow: (id: string) => void): string | undefi
     // already dead
   }
   ptys.delete(id)
+  dropSessionScreen(id)
   const destroyedKey = sessionIndex.getSessionKey(id)
   if (destroyedKey) pruneTaskState(destroyedKey)
   // T545 C4: `onExit` runs after the index entry below is gone; it routes `session.ended` by this.
@@ -1643,6 +1664,7 @@ export function discardTerminalPty(ptyId: string): void {
   if (!rec) return
   if (rec.flush.timer) clearTimeout(rec.flush.timer)
   ptys.delete(ptyId)
+  dropSessionScreen(ptyId)
   try {
     rec.pty.kill()
   } catch {
@@ -2225,8 +2247,10 @@ async function createPtyUnguarded(
     // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
     markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
-    if (messageToolLaunched) sessionMessageTool.add(opts.sessionKey)
-    else sessionMessageTool.delete(opts.sessionKey)
+    if (messageToolLaunched) {
+      sessionMessageTool.add(opts.sessionKey)
+      sessionScreens.set(id, buildScreenModel(rec, rec.cols, rec.rows))
+    } else sessionMessageTool.delete(opts.sessionKey)
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)
     // and gate agent-prompt injection without knowing keys ahead of time.
@@ -2253,6 +2277,7 @@ async function createPtyUnguarded(
       if (terminalRec) {
         screenModelFor(terminalRec.terminalId)?.write(data, terminalRec.rendererAttached !== true)
       }
+      sessionScreens.get(id)?.write(data, false)
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
       const s = rec.flush
       s.buf += data
@@ -2347,6 +2372,7 @@ async function createPtyUnguarded(
           console.error('[pty] gone listener threw', err)
         }
       }
+      dropSessionScreen(id)
       // Prune the dead session's hook state (T13/BUG-1) before dropping the index
       // entry — resolve the key while the reverse lookup still holds it.
       const exitedKey = sessionIndex.getSessionKey(id)

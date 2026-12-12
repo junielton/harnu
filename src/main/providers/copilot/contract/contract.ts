@@ -239,6 +239,14 @@ export const COPILOT_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     version: COPILOT_TESTED_VERSION
   },
   {
+    id: 'composer-screen-shape',
+    observed:
+      "On the alternate screen the prompt is a full-width rule from column 0, the composer ('❯ ' then the text, wrapped rows indented two spaces), another rule, then a footer that holds '? help' only while the composer is empty and idle ('@ files/sessions' with text, 'Working' during a turn). A picker or a permission dialog draws its own box and moves the cursor out of the composer. No hook fires when a picker opens.",
+    evidence:
+      'T545 D7 live check, 2026-12-11, interactive session in Harnu, isolated COPILOT_HOME, tests/fixtures/copilot-composer-screens.json',
+    version: COPILOT_TESTED_VERSION
+  },
+  {
     id: 'mcp-tool-name-forms',
     observed:
       'An MCP tool is <server>-<tool> in preToolUse and --available-tools, but <server>/<tool> in permissionRequest.',

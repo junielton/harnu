@@ -519,6 +519,19 @@ export class ScreenModel {
   }
 
   /** The visible rows, right-trimmed, one string per row (no re-joining of wrapped lines). */
+  /**
+   * T545 D7: the visible screen as it stands, with no barrier: call it right after {@link barrier}, in
+   * the same tick as whatever acts on it, so no chunk is parsed in between.
+   */
+  snapshotNow(): { rows: string[]; cursor: { row: number; col: number }; altScreen: boolean } {
+    const buf = this.term.buffer.active
+    return {
+      rows: this.disposed ? [] : this.screenRows(),
+      cursor: { row: buf.cursorY, col: buf.cursorX },
+      altScreen: buf.type === 'alternate'
+    }
+  }
+
   private screenRows(): string[] {
     const buf = this.term.buffer.active
     const rows: string[] = []
