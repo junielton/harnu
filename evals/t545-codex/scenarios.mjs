@@ -11,6 +11,8 @@ import * as L from './lib.mjs'
 import { startHookListener, hookEntryArg } from './hook-listener.mjs'
 import { readJsonl } from './lib.mjs'
 
+// Colour codes in a captured log line (built from a char code so no control character sits in a regex literal).
+const ANSI = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g')
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null
 const results = {}
 const transcripts = {}
@@ -309,7 +311,9 @@ async function main() {
         what: 'TUI approval prompt'
       })
       tuiPromptShown = true
-    } catch {}
+    } catch {
+      // best effort
+    }
     let res = resolvedFor(q.id)
     c.respond(q.id, { decision: 'accept' })
     let rs = await res
@@ -371,7 +375,7 @@ async function main() {
       harnuMapping,
       lateAnswerReplyFrames: afterLate.length,
       lateAnswerServerLog: (serverLog.match(/[^\n]*could not find callback[^\n]*/g) || []).map(
-        (l) => l.replace(/\x1b\[[0-9;]*m/g, '')
+        (l) => l.replace(ANSI, '')
       ),
       harnuLateMapping:
         'already-settled (resolved arrived before the answer; the server sends nothing back)',
@@ -876,7 +880,7 @@ async function main() {
       secondServerTurn: r3.turn.status,
       firstServerTurn: r2b.turn.status,
       lockOrDatabaseErrors: (logs.match(/[^\n]*(lock|database is locked|busy)[^\n]*/gi) || []).map(
-        (l) => l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 300)
+        (l) => l.replace(ANSI, '').slice(0, 300)
       )
     }
   })
@@ -905,6 +909,21 @@ async function main() {
     const secs = (Date.now() - t0) / 1000
     await L.sleep(300)
     const rssAfter = await L.treeRssKb(srv.child.pid)
+    // The server alone, and what it had started: a fresh CODEX_HOME makes the server shallow-fetch
+    // the curated plugins repo with git (codex-rs/core-plugins/src/startup_sync.rs), which may still
+    // be running when the sample is taken.
+    const split = (tree) => {
+      const own = tree.procs.find((p) => p.pid === srv.child.pid)?.rss ?? 0
+      return {
+        serverKb: own,
+        childrenKb: tree.total - own,
+        children: tree.procs
+          .filter((p) => p.pid !== srv.child.pid)
+          .map((p) => path.basename(p.comm))
+      }
+    }
+    const idleSplit = split(rssIdle)
+    const afterSplit = split(rssAfter)
     const d1 = { total: c.counts.total - m0.total, deltas: c.counts.deltas - m0.deltas }
     const d2 = {
       total: filtered.counts.total - f0.total,
@@ -914,11 +933,13 @@ async function main() {
     record(
       'S10',
       'measured',
-      `initialize ${median(cold.map((x) => x.initializeMs))} ms median cold; idle server ${Math.round(rssIdle.total / 1024)} MB RSS; ${Math.round(d1.total / secs)} notifications/s while streaming, ${d1.deltas} of ${d1.total} were deltas, ${d2.passed} passed the filter`,
+      `initialize ${median(cold.map((x) => x.initializeMs))} ms median cold; idle server ${Math.round(idleSplit.serverKb / 1024)} MB RSS (+${Math.round(idleSplit.childrenKb / 1024)} MB in children: ${idleSplit.children.join(', ') || 'none'}); ${Math.round(d1.total / secs)} notifications/s while streaming, ${d1.deltas} of ${d1.total} were deltas, ${d2.passed} passed the filter`,
       {
         coldStartMs: cold,
         rssIdleKb: rssIdle,
+        rssIdleSplit: idleSplit,
         rssAfterStreamKb: rssAfter.total,
+        rssAfterStreamSplit: afterSplit,
         streamTurn: {
           seconds: secs,
           notifications: d1.total,
