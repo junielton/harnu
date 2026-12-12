@@ -2144,7 +2144,9 @@ minmax(280px,1fr)`, `gap: 14px`.
     `disabled` (reduced opacity) only in `rate-limit %` mode, which is
     account-wide and has no notion of model at all. Total label at the top
     of each bar; day axis below (rotates -55° on long ranges, same density
-    rule as the T47 P4.5 trajectory).
+    rule as the T47 P4.5 trajectory). Segments are split by a 2px `--surface`
+    divider, and a non-empty segment is never shorter than 4px, so even a
+    sliver (Input on the default Tokens chart) keeps 2px of its color.
     - **Tokens metric.** A sub-row under the header holds a **Split by**
       `SegmentedControl` (**Token type** / **Model**, Token type by default),
       an **Include cache reads** checkbox (off by default) and, for the type

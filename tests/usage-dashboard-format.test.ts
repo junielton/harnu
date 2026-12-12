@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   modelColor,
+  stackSegmentPx,
+  STACK_SEGMENT_MIN_PX,
   deltaBadge,
   fmtTok,
   fmtMoney0,
@@ -653,5 +655,23 @@ describe('token rows', () => {
     ])
     expect(mix[0].color).toBe('var(--color-tok-input)')
     expect(tokenMix(tok(0, 0, 0, 0))).toEqual([])
+  })
+})
+
+describe('stackSegmentPx', () => {
+  it('scales a segment to its share of the bar', () => {
+    // total 100 of max 200 on a 190px chart = a 95px bar; a 40% segment = 38px.
+    expect(stackSegmentPx(40, 100, 200, 190)).toBeCloseTo(38)
+  })
+
+  it('keeps a tiny segment tall enough to show colour under its 2px divider', () => {
+    // Input on the default Tokens chart: well under 0.1% of the bar.
+    expect(STACK_SEGMENT_MIN_PX).toBe(4)
+    expect(stackSegmentPx(1, 2000, 2000, 190)).toBe(STACK_SEGMENT_MIN_PX)
+  })
+
+  it('gives an empty segment or an empty bar no height', () => {
+    expect(stackSegmentPx(0, 100, 200, 190)).toBe(0)
+    expect(stackSegmentPx(5, 0, 200, 190)).toBe(0)
   })
 })

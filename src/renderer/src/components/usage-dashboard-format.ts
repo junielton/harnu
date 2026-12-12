@@ -229,6 +229,25 @@ export const DEFAULT_TOKEN_CHART_OPTIONS: TokenChartOptions = {
   includeCacheReads: false
 }
 
+/**
+ * The shortest a non-empty stacked segment draws, in px. Each segment carries a 2px surface
+ * divider (`border-b-2`), so 4px keeps 2px of its colour visible: Input on the default Tokens
+ * chart is well under 0.1% of the bar and would otherwise be all divider.
+ */
+export const STACK_SEGMENT_MIN_PX = 4
+
+/** Height in px of one stacked segment: its share of a bar scaled against the tallest bar. */
+export function stackSegmentPx(
+  value: number,
+  rowTotal: number,
+  maxValue: number,
+  chartHeight: number
+): number {
+  if (rowTotal <= 0 || value <= 0) return 0
+  const barPx = maxValue > 0 ? (rowTotal / maxValue) * chartHeight : 0
+  return Math.max((value / rowTotal) * barPx, STACK_SEGMENT_MIN_PX)
+}
+
 export interface StackSegment {
   /** The segment key: a model id, or a token type for the Tokens metric's type split. */
   model: string

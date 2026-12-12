@@ -9,6 +9,7 @@ import {
   fmtTok,
   fmtResetTime,
   pctThresholdColor,
+  stackSegmentPx,
   tokenRangeTotals,
   TOKEN_TYPE_COLOR,
   type ChartMetric,
@@ -128,10 +129,7 @@ const CHART_H = 190
 const LABEL_MIN_INSIDE_PX = 18
 
 function segH(row: StackedBarRow, seg: { value: number }): number {
-  if (row.total <= 0) return 0
-  const barH = maxVal.value > 0 ? (row.total / maxVal.value) * CHART_H : 0
-  const h = (seg.value / row.total) * barH
-  return Math.max(h, seg.value > 0 ? 2 : 0)
+  return stackSegmentPx(seg.value, row.total, maxVal.value, CHART_H)
 }
 function barH(row: StackedBarRow): number {
   return Math.max(maxVal.value > 0 ? (row.total / maxVal.value) * CHART_H : 0, 2)
