@@ -225,18 +225,34 @@ interface IndexEntry {
  * {@link INDEX_COLD_ROUNDS} refreshes; one Harnu starts or resumes is a new folder or a hot one. The
  * first refresh after start reads the whole store once, in batches ({@link runInBatches}), so the
  * sessions fill in over about a second and no batch holds the main thread. A listing that arrives
- * while it runs shares it: no session is read twice or listed twice.
+ * while it runs waits for it and one follow-up refresh: no session is listed twice, and one started
+ * during the fill is in the answer.
  */
 class SessionIndex {
   private readonly entries = new Map<string, IndexEntry>()
   private coldAt = 0
   private inFlight: Promise<SessionSummary[]> | null = null
+  private followUp: Promise<SessionSummary[]> | null = null
 
   constructor(private readonly root: string) {}
 
-  /** Every session the store holds, unsorted. Concurrent callers share one refresh. */
+  /**
+   * Every session the store holds, unsorted. A call while a refresh runs (a listing that lands during
+   * the first fill) gets one more refresh after it, shared by every such call: the running one listed
+   * the store before the call, so a session started meanwhile would otherwise wait for the next tick.
+   * The follow-up reads only what changed.
+   */
   refresh(): Promise<SessionSummary[]> {
-    this.inFlight ??= this.run().finally(() => (this.inFlight = null))
+    if (this.inFlight) {
+      this.followUp ??= this.inFlight
+        .catch(() => undefined)
+        .then(() => {
+          this.followUp = null
+          return this.refresh()
+        })
+      return this.followUp
+    }
+    this.inFlight = this.run().finally(() => (this.inFlight = null))
     return this.inFlight
   }
 
