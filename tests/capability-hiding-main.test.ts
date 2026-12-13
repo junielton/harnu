@@ -29,13 +29,6 @@ vi.mock('../src/main/pty', async (orig) => ({
 import { gatesForFleetRow, gatesForSessionId } from '../src/main/session-gates'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { shapeDenial } from '../src/main/mcp/deny-hint'
-import { sentinelResolver } from '../src/main/sentinel-resolver'
-import {
-  writeMode,
-  setInterceptFolders,
-  _resetResponderState
-} from '../src/main/responder-registry'
-import { parseHookRequest } from '../src/main/responder-dispatch'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
 import { resetExperimentalClientsForTests } from '../src/main/experimental-clients'
 import { evaluateFleet, DEFAULT_POLICY } from '../src/main/fleet-policy'
@@ -186,31 +179,6 @@ describe('the refusals steer', () => {
       expect(d?.error).toBe(code)
       expect(d?.nextActions.length).toBeGreaterThan(0)
     }
-  })
-})
-
-describe('the Sentinel', () => {
-  const WT = '/repo/wt'
-  const req = (address: string) =>
-    parseHookRequest(
-      'PreToolUse',
-      undefined,
-      { session_id: 'S1', cwd: WT, tool_name: 'Bash', tool_input: { command: 'rm -rf /' } },
-      address
-    )
-  beforeEach(() => {
-    _resetResponderState()
-    writeMode('active')
-    setInterceptFolders([WT])
-  })
-  it('abstains for a client whose sentinelAutoDeny gate is off', () => {
-    expect(
-      sentinelResolver.resolve(req(`codex:${NATIVE}`), new AbortController().signal)
-    ).toBeNull()
-  })
-  it('still denies for the default client', () => {
-    const d = sentinelResolver.resolve(req(CLAUDE_ID), new AbortController().signal)
-    expect(d).toMatchObject({ permissionDecision: 'deny' })
   })
 })
 

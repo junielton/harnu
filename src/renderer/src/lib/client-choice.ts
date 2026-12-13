@@ -30,7 +30,6 @@ export const CLIENT_FEATURES = [
   'actWorker',
   'messageSession',
   'orchestratorGuard',
-  'sentinelAutoDeny',
   'environmentDoc',
   'mcpVerbs',
   'activeElsewhere'
