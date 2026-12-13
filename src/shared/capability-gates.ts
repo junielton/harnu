@@ -168,7 +168,7 @@ export const DEFAULT_CLIENT_BEFORE_LOAD: CapabilityManifest = Object.freeze({
   instructionInjection: 'append',
   mcpRegistration: 'launch',
   headless: true,
-  answersApprovals: true,
+  answersApprovals: false,
   externalSessions: 'all',
   receivesMessages: true,
   subagents: 'children',
