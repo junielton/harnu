@@ -100,8 +100,10 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   // No exact allowlist (A6, spec §5.9).
   toolRestriction: 'none',
   toolRestrictionExact: false,
-  // A PreToolUse hook gates every call once E4's live check passes (plan D-7).
-  toolCallGate: 'none',
+  // Harnu's PreToolUse hook gates every call, so the Sentinel can deny through it. On since E4's
+  // live check (plan D-7, docs/studies/T545-E4-antigravity-live-check.md). Like `answersApprovals`,
+  // `probe()` turns it off while the group is not installed.
+  toolCallGate: 'per-call',
   // SessionStart injectSteps (E8).
   instructionInjection: 'none',
   // Harnu's MCP only if E9 runs (plan D-2).
@@ -206,10 +208,13 @@ export function createAntigravityAdapter(
   /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
   let groupState: HookGroupState | null = null
 
-  /** The probed manifest, with approvals back in the client while Harnu's group is not installed. */
+  /**
+   * The probed manifest. While Harnu's group is not installed, approvals go back to the client and
+   * nothing gates a call, so the Sentinel cannot deny one either.
+   */
   async function manifest(): Promise<CapabilityManifest> {
     const m = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
-    return groupState === 'installed' ? m : { ...m, answersApprovals: false }
+    return groupState === 'installed' ? m : { ...m, answersApprovals: false, toolCallGate: 'none' }
   }
 
   /**
