@@ -118,7 +118,14 @@ In the dialog these are **Read only** (`observe`) and **Make changes** (`act`).
 
 **Read only** is enforced by an allowlist, not by the prompt being polite. A run can use `Read`, `Grep`, `Glob` and `Skill`, and **no shell at all**. It has no network either, unless you tick **Read pages on the web**. Harnu starts it with exactly those built-in tools, so tools that run commands or change things never load: not `Bash`, `Monitor`, the worktree tools, scheduled-task and workflow tools, `SendMessage` or `ToolSearch`; `Edit`, `Write`, `NotebookEdit` and subagents are denied by name on top of that. It gets git and pull-request facts from Harnu's own read tools (the worktree list, the fleet, a mission's progress), because a command that looks read-only can still write a file. A handful of Harnu's tools are reachable (reading memory, the fleet or a mission, creating or updating a roadmap card, sending a notification); anything that would start a session, open a worktree or dispatch cards is refused. It can raise a card and tell you; it cannot act on its own conclusion.
 
-**Make changes is full, unattended write access.** It runs with permissions bypassed and the whole Harnu toolset: editing files, committing, pushing, dispatching sessions. The dialog shows a red note while it is chosen.
+**Make changes is full, unattended write access.** It runs with permissions bypassed and every tool but Claude's own `SendMessage`, with the whole Harnu toolset: editing files, committing, pushing, dispatching sessions. The dialog shows a red note while it is chosen.
+
+Each **Make changes** run connects to Harnu with a key of its own, so Harnu knows what the run caused:
+
+- A session the run starts, directly or through a card it sends to the board, gets no Harnu tools (a mission step's session keeps the few its step needs), the first time and every time it is resumed. It can do the work it was given, but it cannot start another session.
+- That session never starts an automation that listens for sessions stopping, failing or needing input, even after many later runs or a restart. Neither does the turn a run's message causes in another session, however long that turn runs. A message that has not started a turn within 10 minutes stops counting.
+- A run reaches another session through Harnu's `message_session` rather than `SendMessage`, which is why it does not get `SendMessage`.
+- A card the run sent stays marked as the run's until someone else sends it to the board again; then it starts like any other card.
 
 **The one fact to remember: an automation that may make changes does not stop at the Approval Inbox.** The Inbox exists to hold a tool call until you click Allow or Deny; bypassing permissions skips it. If the prompt is ambiguous or the model has a bad turn, whatever it decides happens, with nobody there to say no.
 

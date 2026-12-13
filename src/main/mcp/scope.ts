@@ -18,6 +18,12 @@
  * |            | `mission_settle_ac` (a claim only: it built the step, it never settles)  |                            |
  * | `verifier` | the same; its `mission_settle_ac` settles a step it did not build        | one session, mission, step |
  * | `observer` | the observe allowlist's read verbs (`OBSERVE_MCP_ALLOW`), `mission_get`, `mission_list` | one folder |
+ * | `run`      | every catalog verb (what an act tick held on the shared config)          | one automation run         |
+ *
+ * Automations P5 S-12 (R-7): a `run` credential is minted per _Make changes_ run. It narrows nothing; it
+ * names the run, so the sessions it starts, the cards it stamps and the turns its messages cause can be
+ * told from the operator's and never trigger an automation. The server keeps it apart from the step and
+ * observer roles (`McpCaller.kind: 'run'`), so none of their checks applies to it.
  *
  * **The session id comes from the credential, never from the call** (AC-65): a worker or verifier is the
  * session id minted into its bearer, so a verifier that built its step is a builder (its check reads as
@@ -42,7 +48,7 @@ import { MCP_TOOLS } from './tool-catalog'
 
 // ---- Roles and what each holds ---------------------------------------------------------
 
-export type ScopedRole = 'worker' | 'verifier' | 'observer'
+export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'run'
 
 /** What a credential proves: who the caller is and the one thing it is bound to. */
 export type Scope =
@@ -56,6 +62,20 @@ export type Scope =
       stepId: string
     }
   | { role: 'observer'; folder: string }
+  | RunScope
+
+/** Automations P5 S-12: one _Make changes_ run of one automation in one project. */
+export interface RunScope {
+  role: 'run'
+  automationId: string
+  /** The project the run works in. */
+  folder: string
+  /** The run's own Claude session id (`--session-id`, minted by the engine). */
+  sessionId: string
+}
+
+/** A step or observer credential: the roles the server narrows. */
+export type NarrowScope = Exclude<Scope, RunScope>
 
 /**
  * What an observe tick may call, by name: the allowlist the Scheduler's tick already uses
@@ -82,7 +102,9 @@ const STEP_ROLE_VERBS: readonly string[] = [
 export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   worker: STEP_ROLE_VERBS,
   verifier: STEP_ROLE_VERBS,
-  observer: OBSERVER_VERBS
+  observer: OBSERVER_VERBS,
+  // Every verb the shared config gives an act tick: a run's credential changes who is calling, not what.
+  run: MCP_TOOLS.map((t) => t.op)
 }
 
 /**
@@ -90,6 +112,9 @@ export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
  * whether or not the dispatch managed to put a `session` link on the step.
  */
 export const claimsOnly = (scope: Scope): boolean => scope.role === 'worker'
+
+/** Whether a scope is a run's (S-12), which the server leaves unnarrowed. */
+export const isRunScope = (scope: Scope): scope is RunScope => scope.role === 'run'
 
 /** The verbs that write a step: a worker's own step is theirs, and only theirs. */
 const STEP_VERBS: ReadonlySet<string> = new Set([
@@ -112,13 +137,20 @@ function canonical(scope: Scope): string {
   return JSON.stringify(
     scope.role === 'observer'
       ? { role: scope.role, folder: scope.folder }
-      : {
-          role: scope.role,
-          sessionId: scope.sessionId,
-          folder: scope.folder,
-          missionId: scope.missionId,
-          stepId: scope.stepId
-        }
+      : scope.role === 'run'
+        ? {
+            role: scope.role,
+            automationId: scope.automationId,
+            folder: scope.folder,
+            sessionId: scope.sessionId
+          }
+        : {
+            role: scope.role,
+            sessionId: scope.sessionId,
+            folder: scope.folder,
+            missionId: scope.missionId,
+            stepId: scope.stepId
+          }
   )
 }
 
@@ -153,6 +185,11 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
   if (!folder) return null
   if (raw.role === 'observer') return { role: 'observer', folder }
   const sessionId = str(raw.sessionId)
+  if (raw.role === 'run') {
+    const automationId = str(raw.automationId)
+    if (!automationId || !sessionId || !isBareSessionUuid(sessionId)) return null
+    return { role: 'run', automationId, folder, sessionId }
+  }
   const missionId = str(raw.missionId)
   const stepId = str(raw.stepId)
   if ((raw.role !== 'worker' && raw.role !== 'verifier') || !sessionId || !missionId || !stepId) {
@@ -164,6 +201,7 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
 
 /** A short, non-reversible handle on a credential: what the server keys an MCP session by. */
 export function scopeKey(scope: Scope): string {
+  if (scope.role === 'run') return `scoped:run:${scope.sessionId}`
   return scope.role === 'observer'
     ? `scoped:observer:${scope.folder}`
     : `scoped:${scope.role}:${scope.sessionId}:${scope.missionId}:${scope.stepId}`
@@ -220,6 +258,8 @@ export function scopeCallRefusal(input: {
   lookups: ScopeLookups
 }): ScopeCall {
   const { op, scope } = input
+  // A run holds every verb and is bound to nothing it calls: what it may do is what an act tick could.
+  if (scope.role === 'run') return { ok: true, args: input.args }
   const args = { ...input.args }
   const allowed = SCOPED_VERBS[scope.role]
   if (!allowed.includes(op)) {

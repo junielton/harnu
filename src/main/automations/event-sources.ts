@@ -39,6 +39,17 @@ export interface EventSourceDeps {
    * have no payload, so its binding (or the session table) says where the session is.
    */
   sessionFolder(sid: string): string | undefined
+  /**
+   * S-12 (R-7, D-4): whether this event belongs to the turn a run's `message_session` caused, so it
+   * emits nothing. Called for every top-level event of every session, in order: it moves the mark.
+   */
+  heldTurn?(ev: {
+    sessionId: string
+    event: string
+    prev?: TaskState
+    next: TaskState
+    ts: number
+  }): boolean
   /** The main checkout a project folder's missions live in. */
   missionRoot(folder: string): string
   observeTasks(fn: (ev: HookTaskEvent) => void): () => void
@@ -97,6 +108,14 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
     if (cwd) remember(lastCwd, ev.sessionId, cwd)
     const prev = lastState.get(ev.sessionId)
     remember(lastState, ev.sessionId, ev.taskState)
+    const held = deps.heldTurn?.({
+      sessionId: ev.sessionId,
+      event: ev.event,
+      ...(prev !== undefined ? { prev } : {}),
+      next: ev.taskState,
+      ts: ev.ts
+    })
+    if (held) return
     const out = sessionEvent(
       {
         sessionId: ev.sessionId,
