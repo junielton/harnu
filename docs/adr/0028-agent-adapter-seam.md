@@ -315,7 +315,7 @@ How this departs from the RFC's command list, and why:
 | Claude      | 30 s | The first event is the `SessionStart` hook (`hook-installer.ts` installs it). The reaper's own comment puts a real `claude` boot in "low single-digit seconds"; **not measured** for this ADR. 30 s leaves room for a cold npm shim and a slow disk.   |
 | OpenCode 2  | 10 s | The event stream is open before launch, and `session.created` arrived within milliseconds in the spike. A server Harnu starts was listening before the harness's fixed 3 s wait ended (the listen itself was not timed), so 10 s covers a cold server. |
 | Copilot     | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
-| Antigravity | 30 s | Provisional, hook-shaped. The first event is the `SessionStart` hook, which fires on the first prompt, not when the TUI opens (A6), so for Antigravity M counts from the first prompt. Set from a measurement in its adapter.                          |
+| Antigravity | 10 s | Measured (T545 E4, agy 1.5.30): ten cold launches, ptyCreate to the first hook, p99 2381 ms, so 3 × p99 rounded up to 5 s. The first event is the `SessionStart` hook, which fires on the first prompt (A6), so M counts from the first prompt.        |
 
 Where M starts is declared too (`liveness.countsFrom`, added in T545 E5): `launch` (the default) or
 `first-prompt`. A `first-prompt` client is armed at the first Enter Harnu writes into its PTY, or at launch when
@@ -508,7 +508,7 @@ The manifest each planned adapter is expected to declare, with its basis:
 | `receivesMessages`      | true               | false (not examined)                            | true (D7: notice at an idle prompt; body via `message_read`, needs `--additional-mcp-config` and the hooks) | false                                                                                 |
 | `subagents`             | `children`         | `none` until checked                            | `none` until checked                                                                                        | `none` until checked                                                                  |
 | `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)                                                                           | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
-| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                                                                                        | 30 000 (provisional), counted from the first prompt                                   |
+| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                                                                                        | 10 000 (measured, E4), counted from the first prompt                                  |
 
 ### 10. Runtime cost
 

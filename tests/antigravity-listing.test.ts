@@ -449,12 +449,12 @@ describe('the "no signal" clock of an Antigravity launch (plan D-3, D-4 (b))', (
     return { adapter, events }
   }
 
-  it('counts from the first prompt, with a provisional 30 s M', () => {
+  it('counts from the first prompt, with the measured 10 s M', () => {
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS.liveness).toEqual({
       firstEventMs: ANTIGRAVITY_FIRST_EVENT_MS,
       countsFrom: 'first-prompt'
     })
-    expect(ANTIGRAVITY_FIRST_EVENT_MS).toBe(30_000)
+    expect(ANTIGRAVITY_FIRST_EVENT_MS).toBe(10_000)
     // Declared by the factory, so it holds from the first launch, before any probe.
     expect(livenessCountsFromFor(P)).toBe('first-prompt')
     expect(livenessCountsFromFor('claude')).toBe('launch')
