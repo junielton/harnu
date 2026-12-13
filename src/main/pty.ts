@@ -127,6 +127,7 @@ import {
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
 import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import { noteAgentInput } from './session-signal'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -896,7 +897,11 @@ addRouterSink(({ provider, event }) => {
  * `message-notice-guard.ts`). Not the operator's keystrokes: nothing here stamps their typing signal.
  */
 export function writeHarnuBytes(ptyId: string, data: string): void {
-  ptys.get(ptyId)?.pty.write(data)
+  const rec = ptys.get(ptyId)
+  if (!rec) return
+  rec.pty.write(data)
+  // T545 E5: an Enter Harnu wrote can be a client's first prompt (its "no signal" clock).
+  noteAgentInput(rec.agent, data)
 }
 
 /**
@@ -1109,6 +1114,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (sessionScreens.has(id) && !isTerminalReply(data) && !isPointerMotion(data))
       sessionOperatorWrites.set(id, operatorWritesTo(id) + 1)
     rec.pty.write(data)
+    // T545 E5 (plan D-4 (b)): for a client whose "no signal" clock starts at the first prompt, the
+    // first Enter starts it. Only that client's PTYs are looked at; nothing of the input is kept.
+    noteAgentInput(rec.agent, data)
   })
 
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {

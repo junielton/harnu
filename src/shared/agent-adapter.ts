@@ -100,7 +100,16 @@ export interface SubagentReading {
 }
 
 export type AdapterEvent = { ref: SessionRef; at: number } & (
-  | { type: 'session.started'; provider: ProviderId; cwd: string }
+  | {
+      type: 'session.started'
+      provider: ProviderId
+      cwd: string
+      /**
+       * T545 E5: the launch carried its first prompt on the command line, so it was submitted at
+       * spawn. A client whose M counts from the first prompt is armed now, not at the first Enter.
+       */
+      promptSubmitted?: true
+    }
   | { type: 'identity.bound'; harnuSessionId: HarnuSessionId; nativeId: string }
   | { type: 'state.changed'; state: SessionState }
   | {
@@ -478,7 +487,15 @@ export interface CapabilityManifest {
   externalSessions: 'all' | 'own-server' | 'none'
   receivesMessages: boolean
   subagents: 'children' | 'none'
-  liveness: { firstEventMs: number }
+  liveness: {
+    firstEventMs: number
+    /**
+     * T545 E5 (ADR-0028 §5): where M starts. `launch` (absent): at spawn. `first-prompt`: at the first
+     * Enter Harnu writes into the session's PTY, or at spawn when the prompt rode in on the command
+     * line, for a client whose first event fires on the first prompt and that writes nothing before.
+     */
+    countsFrom?: 'launch' | 'first-prompt'
+  }
   launch: {
     models: string[] | 'free-text'
     effort: boolean
