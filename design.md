@@ -734,9 +734,8 @@ Shortcuts scoped to `terminal` are handled by `installTerminalKeymap`
 `attachCustomKeyEventHandler` — **not** by the native menu — and only
 fire while the terminal (main or helper) is focused.
 
-**The shield (T486 U5a).** An action marked `shield` (Back / Forward, `F6` / `⇧F6` pane
-focus and the unbound terminal toggle) keeps its
-chord away from every terminal: one window **capture** `keydown` listener in `App.vue`
+**The shield (T486 U5a).** An action marked `shield` keeps its chord away from every terminal:
+one window **capture** `keydown` listener in `App.vue`
 matches the press against each shielded action's resolved chord, while no dialog,
 palette or menu holds the keys. A menu-backed action off macOS is only stopped (its
 native accelerator fires); every other match is stopped, `preventDefault`ed and run.
@@ -1522,10 +1521,11 @@ component.**
   away on the next recording. A hand-edited `keybindings.json` entry still loads.
 - **Shield hint** (T486 U5a) — on a shielded action with a chord: "Taken from the
   terminal: the program running there never sees {chord}." `{chord}` is the row's
-  resolved chord, rendered for the platform (`Alt+←` off macOS, `⌘[` on a Mac). Today
-  the shielded rows are Back and Forward (`nav.*`), the pane focus pair
-  (`pane.focusNext` / `pane.focusPrev`) and the terminal toggle (`terminal.toggle`). A
-  user who binds a shielded,
+  resolved chord, rendered for the platform (`Alt+←` off macOS, `⌘[` on a Mac).
+  The shielded rows are Focus mode (`sidebar.toggleFocusMode`), the mission dropdown
+  (`view.missionProgress`), Back and Forward (`nav.back`, `nav.forward`), pane focus
+  (`pane.focusNext`, `pane.focusPrev`), the tab keys (`tab.next`, `tab.prev`, `tab.close`,
+  `tab.reopen`), and the terminal toggle (`terminal.toggle`). A user who binds a shielded
   renderer-only action to an Alt chord off macOS may see the menu bar toggle on the Alt
   release — `docs/user/sessions.md` says so.
 - **Terminal-keeps hint** (T486 U5a) — on a non-shielded action bound to a chord the
