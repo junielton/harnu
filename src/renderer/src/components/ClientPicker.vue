@@ -29,7 +29,7 @@ const plusRef = ref<HTMLElement | null>(null)
 
 function chipTitle(c: ClientInfo): string | undefined {
   if (c.installed === false) return t('clients.notInstalled')
-  const missing = c.manifest ? missingFeatures(capabilityGates(c.manifest), t) : []
+  const missing = c.manifest ? missingFeatures(capabilityGates(c.manifest), t, c.provider) : []
   return missing.length ? t('clients.missing', { list: missing.join(', ') }) : undefined
 }
 

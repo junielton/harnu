@@ -97,20 +97,27 @@ describe('rememberClient', () => {
 describe('missingFeatures', () => {
   it("lists what Copilot lacks, fork and usage included, in the matrix's order", () => {
     const gates = capabilityGates({ ...COPILOT_MANIFEST_DEFAULTS, cliVersion: '1.0.124' })
-    const list = missingFeatures(gates, t)
+    const list = missingFeatures(gates, t, 'copilot')
     expect(list).toContain('fork')
     expect(list).toContain('usagePanels')
     const order = CLIENT_FEATURES.filter((k) => list.includes(k))
     expect(list).toEqual(order)
   })
 
-  it('is empty for Claude', () => {
+  it('is empty for Claude, whose approvals are always asked in its own UI (T545 stp-18)', () => {
     const gates = capabilityGates({ ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '2.1.300' })
+    expect(gates.approvalInbox.on).toBe(false)
     expect(missingFeatures(gates, t)).toEqual([])
+    expect(missingFeatures(gates, t, 'claude')).toEqual([])
+  })
+
+  it('names the Approval Inbox for another client whose gate is off', () => {
+    const gates = capabilityGates({ ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '2.1.300' })
+    expect(missingFeatures(gates, t, 'antigravity')).toEqual(['approvalInbox'])
   })
 
   it('names every feature for an all-off manifest', () => {
-    expect(missingFeatures(capabilityGates(ALL_OFF_MANIFEST), t)).toHaveLength(
+    expect(missingFeatures(capabilityGates(ALL_OFF_MANIFEST), t, 'copilot')).toHaveLength(
       CLIENT_FEATURES.length
     )
   })
