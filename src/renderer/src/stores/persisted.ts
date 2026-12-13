@@ -1,4 +1,4 @@
-import { ref, watch, type Ref, type WatchOptions } from 'vue'
+import { onScopeDispose, ref, watch, type Ref, type WatchOptions } from 'vue'
 
 /**
  * `localStorage`-mirrored reactive primitives (T24).
@@ -34,6 +34,8 @@ export interface PersistedRefOpts<T> {
   deserialize?: (raw: string) => T
   /** Reject a parsed value (out of range / not in an allowlist) → fall back to `def`. */
   validate?: (v: T) => boolean
+  /** Reflect writes from other windows that share this localStorage origin. */
+  syncWindows?: boolean
   /** `watch()` options for the auto-persist watcher (e.g. `{ deep: true }`). */
   watch?: WatchOptions
 }
@@ -70,7 +72,32 @@ export function persistedRef<T>(key: string, def: T, opts: PersistedRefOpts<T> =
   }
 
   const r = ref(read()) as Ref<T>
-  watch(r, (v) => safeWrite(key, serialize(v)), opts.watch)
+  let receiving = false
+  watch(
+    r,
+    (v) => {
+      if (!receiving) safeWrite(key, serialize(v))
+    },
+    opts.syncWindows ? { ...opts.watch, flush: 'sync' } : opts.watch
+  )
+  if (
+    opts.syncWindows &&
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function'
+  ) {
+    const receive = (event: StorageEvent): void => {
+      if (event.storageArea !== localStorage || (event.key !== key && event.key !== null)) return
+      receiving = true
+      try {
+        // Read the latest value in case another write landed while this event was queued.
+        r.value = read()
+      } finally {
+        receiving = false
+      }
+    }
+    window.addEventListener('storage', receive)
+    onScopeDispose(() => window.removeEventListener('storage', receive))
+  }
   return r
 }
 

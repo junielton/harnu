@@ -107,15 +107,15 @@ Every edit writes `keybindings.json` immediately and applies live, so this pane 
 The **General** tab has a SIDEBAR section that controls how the folder/session list looks and behaves:
 
 - **Density** — **Comfortable** (default) or **Compact**. Compact tightens the sidebar's row heights, the session-row gap, and the left indent of session rows, so you fit more sessions on screen and give long names more room. It only affects the sidebar — nothing else in the app changes. Your choice is remembered across restarts.
-- **Sort folders by** — Recent activity or Name.
 - **Sort sessions by** — Attention, Recent activity, or Name.
 - **Show sessions within** — hide sessions older than a window (All / 24h / 48h / 7d) inside each folder; the selected and live sessions are never hidden.
 - **Active-elsewhere window** — how recently a non-pinned folder must have been active to show up in the "Active elsewhere" zone.
 
 ## Sidebar tab
 
-**Settings → Sidebar** (right after Appearance) holds opt-in switches for the sidebar tree. They are all off by default, and with every switch off the sidebar looks exactly as it always did. Your choices are remembered across restarts and apply to every folder.
+**Settings → Sidebar** (right after Appearance) holds folder sorting and the sidebar tree switches. The switches are off by default. Your choices are remembered across restarts and apply to every folder.
 
+- **Sort folders by** — Recent activity, Name or Manual. See [Arrange folders manually](folders-and-worktrees.md#arrange-folders-manually).
 - **Deeper indent** — checkouts and the sessions under them sit 4 px further in, and the tree guide and the selected-session bar move with them. Works in both densities.
 - **Group worktrees under main** — `main` stays on top, and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row (N counts the other checkouts, the idle worktrees and the shelved ones). It starts folded; click it to open it, and Harnu remembers that per repository. See [Worktrees group](folders-and-worktrees.md#worktrees-group).
 - **Show state on the Worktrees row** — greyed out until the first switch is on. The Worktrees row then takes the coloured bar of the worst session inside it: failed, then needs input, then working, and none when everything is idle, so a folded group still tells you when something needs you.

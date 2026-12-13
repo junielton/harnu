@@ -2333,6 +2333,34 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   its own keyboard focus. See [Focus](#focus-one-folder). Absent while focused.
 - Context menu: the main checkout's `FolderMenu`; for a repo, also **Rename repo** / **Reset name**.
 
+#### Manual folder order
+
+**Settings → Sidebar → Sort folders by** offers Recent activity, Name and Manual. Manual starts with
+the current sort order when no custom order exists. The custom order is shared across windows and
+kept when switching modes. Newly listed folders append. A repo keeps its place as it gains or loses
+worktrees. While filtering, only the matched folders trade places.
+
+- The leftmost 30px of a folder header reveals **Drag to reorder**. The 112px overlay slides in
+  from the left and retreats the same way, with no layout shift. Its horizontal gradient is
+  `--surface-2` through 28%, 70% `--surface-2` at 55%, and transparent at 100%.
+- The CSS grip starts 10px from the left and is centred vertically on the state ring. It is
+  35 × 15px, with 7 × 3 dots on a 5px pitch (1.05px solid radius and a 1.45px fade radius).
+  The grip uses `--text-2` and `--text` on hover, with a grab cursor. The grabbing cursor stays
+  active across the renderer until the drag ends.
+- The header lifts after 4px of pointer movement and follows the pointer vertically. It spans the
+  sidebar edge to edge, preserving the header's content padding. It has a `--surface` fill at
+  95% opacity and `--shadow-pop`,
+  square corners and no border. The source section fades to 35%. A square-ended 2px `--accent`
+  line spans the sidebar at the nearest insertion gap, with a 2px shadow in 20% `--accent`.
+  Drag layers sit above the tree at z-70 for the line and z-71 for the lifted header. If Recent
+  activity changes the row order mid-drag, the insertion line follows the current gaps.
+- Escape cancels. A click or a release in the original slot leaves the order alone. Moving a folder
+  to another slot switches to Manual. Each move offers Undo in a toast that replaces any earlier
+  folder-order toast. It reads "Folders now sort manually" when the mode changes and "Folder order
+  updated" in Manual. Undo restores the sort and saved order from before that move and keeps folders
+  listed since then. Alt+Up or Alt+Down on a focused folder header moves it one place and announces
+  its new position. With fewer than two visible folders there is no reorder control.
+
 #### Agent-panes badge
 
 The accent pill on a folder header ("something the agent opened is waiting for you") is a **button of its
@@ -8626,9 +8654,11 @@ section and the tokens in `themes.css` / `main.css` agree.
 
 ### Sidebar tree switches
 
-The **Sidebar** tab of the Settings dialog (right after Appearance; no component of its own, its rows live in
-`SettingsDialog.vue`) holds opt-in proposals for the sidebar tree. Every switch is **off by default**, and with all of
-them off the sidebar renders exactly as it does without this section. The switches are global (no per-folder override)
+The **Sidebar** tab of the Settings dialog (right after Appearance; its rows live in
+`SettingsDialog.vue`) holds the folder sort preference and opt-in switches for the sidebar tree.
+**Sort folders by** sits above the Tree section, with three 28px segment buttons in the existing
+Settings row anatomy. **Recent activity** is the default, **Name** sorts headers by their displayed
+names, and [Manual](#manual-folder-order) recalls the saved order. Every tree switch is **off by default**. The switches are global (no per-folder override)
 and persist in `localStorage`, like the sidebar density: `om2tab.sidebarDeeperIndent`, `om2tab.sidebarGroupWorktrees`
 and `om2tab.sidebarWorktreeRail`.
 
@@ -8807,14 +8837,6 @@ content, the card was widened to `min(92vw, 940px)`.
 - **"SIDEBAR" block (folder-first model, spec §7):** reuses the same eyebrow +
   section anatomy (no new tokens). Flex rows (label on the left
   `--text-2` 12px, button group on the right):
-  - **Sort folders by:** two segment buttons (`Recent activity` / `Name`),
-    same anatomy as the others (bordered ghost, `height 28px`, `padding 5px 10px`,
-    `12px`, radius `5px`; active `border --accent-line` + `text --accent`),
-    **above** "Sort sessions by". Default `Recent activity` (preserves the legacy
-    activity-based order). `Name` sorts **folders** A→Z stably, so a folder
-    stops jumping to the top when a background session emits output
-    (folder-sort spec §6). Governs the _order of folders_ in each zone; orthogonal to
-    "Sort sessions by" (which orders sessions within a folder).
   - **Sort sessions by:** three segment buttons (`Attention` / `Recent activity` /
     `Name`) — bordered ghost button, `height 28px`, `padding 5px 10px`, `12px`,
     radius `5px`; the active one uses `border --accent-line` + `text --accent` (same
@@ -14843,6 +14865,7 @@ it ran too long.**
 | Expand project             | 220ms                  | ease-out    | Chevron rotate + max-height reveal                                                                                                                                                                                                                                                                          |
 | Sidebar row state bar      | `--dur-fast`           | `--ease`    | The left bar changes colour; nothing else moves or fills (§6 "Row states")                                                                                                                                                                                                                                  |
 | Group rail in / out        | `--dur` / `--dur-slow` | `--ease`    | The checkout rail appears over `--dur` and leaves over `--dur-slow` (§6 "Group rail"); none under reduced motion                                                                                                                                                                                            |
+| Sidebar drag handle        | `--dur-slower`         | `--ease`    | Transform and opacity only in both directions. Reduced motion: opacity only over `--dur-fast`.                                                                                                                                                                                                              |
 | Overlay (dialog/menu)      | 140ms                  | ease-out    | Fade + translateY 2px → 0                                                                                                                                                                                                                                                                                   |
 | Tooltip                    | `--dur`                | `--ease`    | Opens after 250ms of rest (0ms within 500ms of the previous one closing), then `.anim-overlay-fade`; no exit animation (§6 "Tooltip")                                                                                                                                                                       |
 | Divider hover              | 140ms                  | ease-out    | Background `--border-2` → `--accent-line` (width follows the pointer with no easing)                                                                                                                                                                                                                        |
@@ -15191,6 +15214,7 @@ codebase is a bug to fix.
   --dur-fast: 100ms;
   --dur: 140ms;
   --dur-slow: 220ms;
+  --dur-slower: 360ms;
 
   /* shadow (popovers only) */
   --shadow-pop:

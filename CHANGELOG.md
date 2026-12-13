@@ -26,6 +26,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Floating panels is now the only layout.** If you had Floating panels turned off, your sidebar and tab groups now appear as rounded islands with gaps between them. **Expand to window** always hides the sidebar. Opening Needs you also brings the sidebar back.
 
+## 2026-12-13
+
+### Added
+
+- **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual**. Each move offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
+
 ## 2026-12-10
 
 ### Added

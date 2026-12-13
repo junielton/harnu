@@ -672,6 +672,7 @@ const LEGACY_SIDEBAR_VIEW_KEY = 'om2tab.sidebarView'
 
 /** localStorage key for the persisted folder-sort preference (folder-sort spec §4). */
 const FOLDER_SORT_KEY = 'om2tab.folderSort'
+const MANUAL_FOLDER_ORDER_KEY = 'om2tab.manualFolderOrder'
 
 /** localStorage key for the persisted sidebar density preset (design.md §4 "Row density"). */
 const SIDEBAR_DENSITY_KEY = 'om2tab.sidebarDensity'
@@ -1023,15 +1024,20 @@ export const useSessionsStore = defineStore('sessions', () => {
     groupAliases.value = next
   }
 
-  /**
-   * Folder sort preference (folder-sort spec §4). Applied to each sidebar zone
-   * for display only (never mutates `folders.value`). `recent` reproduces the
-   * legacy activity order; `name` is stable so a folder stops jumping to the top
-   * when a background session emits output. Persisted to localStorage.
-   */
   const folderSort = persistedRef<FolderSortMode>(FOLDER_SORT_KEY, 'recent', {
-    validate: (v) => v === 'recent' || v === 'name'
+    validate: (v) => v === 'recent' || v === 'name' || v === 'manual',
+    syncWindows: true
   })
+  const manualFolderOrder = persistedRef<string[]>(MANUAL_FOLDER_ORDER_KEY, [], {
+    deserialize: (raw) => {
+      const keys: unknown = JSON.parse(raw)
+      return Array.isArray(keys)
+        ? [...new Set(keys.filter((key): key is string => typeof key === 'string'))]
+        : []
+    },
+    syncWindows: true
+  })
+  const automaticFolderSort = computed(() => (folderSort.value === 'name' ? 'name' : 'recent'))
 
   /**
    * Sidebar density preset (design.md §4 "Row density"). Scales the sidebar's
@@ -2561,7 +2567,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   const sortedListedFolders = computed<Folder[]>(() =>
     sortFolders(
       filterQuery.value.trim() ? filteredFolders.value : listedFolders.value,
-      folderSort.value
+      automaticFolderSort.value
     )
   )
 
@@ -2596,7 +2602,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         filterQuery.value.trim() ? undefined : collapsedGroups.value,
         groupAliases.value
       ),
-      folderSort.value
+      automaticFolderSort.value
     )
   )
 
@@ -2702,24 +2708,64 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   )
 
-  // The previous tree is handed back entry by entry while nothing it draws
-  // changed, so an unrelated session update re-renders no header or checkout row.
-  const sidebarTree = computed<TreeFolder[]>((previous) =>
-    reuseTree(
-      previous,
-      // Name mode: a group header shows its label, not the alias it was sorted by.
-      sortTopLevelByLabel(
-        buildSidebarTree(repoNodes.value, {
-          order: sortedListedFolders.value,
-          aliasFromBranchPaths: aliasFromBranchPaths.value,
-          hasRows: checkoutHasRows,
-          closed: closedUnderFilter.value
-        }),
-        folderSort.value,
-        (row) => row.label
-      )
+  function buildSortedTree(
+    order: Folder[],
+    nodes: (Folder | FolderGroup<Folder>)[],
+    closed?: ReadonlySet<string>
+  ): TreeFolder[] {
+    return sortTopLevelByLabel(
+      buildSidebarTree(nodes, {
+        order,
+        aliasFromBranchPaths: aliasFromBranchPaths.value,
+        hasRows: checkoutHasRows,
+        closed
+      }),
+      automaticFolderSort.value,
+      (row) => row.label
     )
+  }
+
+  const automaticTree = computed(() =>
+    buildSortedTree(sortedListedFolders.value, repoNodes.value, closedUnderFilter.value)
   )
+
+  // A repo's drawing key can change as it gains or loses worktrees. Its sort key stays the same.
+  function folderOrderKey(row: TreeFolder): string {
+    const repoId = row.primary.repoId
+    return repoId ? groupKey('repo', repoId) : row.primary.path
+  }
+
+  const unfilteredOrderKeys = computed(() => {
+    if (!filterQuery.value.trim()) return automaticTree.value.map(folderOrderKey)
+    const order = sortFolders(listedFolders.value, automaticFolderSort.value)
+    const nodes = groupByRepo(order, collapsedGroups.value, groupAliases.value, shelvedByRepo.value)
+    return buildSortedTree(order, nodes).map(folderOrderKey)
+  })
+
+  function appendNewFolderKeys(saved: readonly string[], current: readonly string[]): string[] {
+    const known = new Set(saved)
+    return [...saved, ...current.filter((key) => !known.has(key))]
+  }
+
+  watch(
+    () => (folderSort.value === 'manual' ? unfilteredOrderKeys.value : null),
+    (current) => {
+      if (!current) return
+      const next = appendNewFolderKeys(manualFolderOrder.value, current)
+      if (next.length !== manualFolderOrder.value.length) manualFolderOrder.value = next
+    }
+  )
+
+  // Reuse rows across unrelated session updates and change their position only at the header level.
+  const sidebarTree = computed<TreeFolder[]>((previous) => {
+    if (folderSort.value !== 'manual') return reuseTree(previous, automaticTree.value)
+    const rank = new Map(manualFolderOrder.value.map((key, i) => [key, i]))
+    const at = (row: TreeFolder): number => rank.get(folderOrderKey(row)) ?? rank.size
+    return reuseTree(
+      previous,
+      [...automaticTree.value].sort((a, b) => at(a) - at(b))
+    )
+  })
 
   function isIdleWorktreesOpen(key: string): boolean {
     return !!filterQuery.value.trim() || idleWorktreesOpen.has(key)
@@ -4801,9 +4847,56 @@ export const useSessionsStore = defineStore('sessions', () => {
     sessionSort.value = mode
   }
 
-  /** Set + persist the folder-sort preference (folder-sort spec §4). */
+  /** Start Manual from the current sort on first use, then keep its own order. */
   function setFolderSort(mode: FolderSortMode): void {
+    if (mode === 'manual' && manualFolderOrder.value.length === 0) {
+      manualFolderOrder.value = unfilteredOrderKeys.value
+    }
     folderSort.value = mode
+  }
+
+  let folderReorderToastId: string | undefined
+
+  /** Rearrange visible headers in place, leaving slots for folders the filter hid. */
+  function reorderFolders(rows: readonly TreeFolder[]): void {
+    const previousSort = folderSort.value
+    const previousOrder = manualFolderOrder.value
+    const visible = rows.map(folderOrderKey)
+    const visibleSet = new Set(visible)
+    const base =
+      previousSort === 'manual'
+        ? appendNewFolderKeys(previousOrder, unfilteredOrderKeys.value)
+        : appendNewFolderKeys(unfilteredOrderKeys.value, previousOrder)
+    // A filter can expose an otherwise unlisted folder. Give it a slot too.
+    let i = 0
+    manualFolderOrder.value = appendNewFolderKeys(base, visible).map((key) =>
+      visibleSet.has(key) ? visible[i++] : key
+    )
+    const appliedOrder = manualFolderOrder.value
+    folderSort.value = 'manual'
+    const ui = useUiStore()
+    if (folderReorderToastId) ui.dismissToast(folderReorderToastId)
+    folderReorderToastId = ui.pushToast({
+      kind: 'info',
+      title: i18n.global.t(
+        previousSort === 'manual' ? 'sidebar.reorder.orderUpdated' : 'sidebar.reorder.nowManual'
+      ),
+      action: {
+        label: i18n.global.t('sidebar.reorder.undo'),
+        handler: () => {
+          const current = manualFolderOrder.value
+          // New folders append. A change to the applied prefix means the order was edited again.
+          if (folderSort.value !== 'manual' || appliedOrder.some((key, i) => current[i] !== key))
+            return
+          const addedSinceDrop = current.slice(appliedOrder.length)
+          folderSort.value = previousSort
+          manualFolderOrder.value = previousOrder.length
+            ? [...previousOrder, ...addedSinceDrop]
+            : previousOrder
+        }
+      },
+      persist: false
+    })
   }
 
   /** Set + persist the sidebar density preset (design.md §4 "Row density"). */
@@ -7333,6 +7426,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     listBornFromCandidates,
     setSessionSort,
     setFolderSort,
+    reorderFolders,
     setSidebarDensity,
     setActiveWindow,
     setSessionWindow,

@@ -6,6 +6,13 @@
     "titleAttentionPrefix": "({n})"
   },
   "sidebar": {
+    "reorder": {
+      "handle": "Drag to reorder",
+      "nowManual": "Folders now sort manually",
+      "orderUpdated": "Folder order updated",
+      "undo": "Undo",
+      "position": "{name} moved to position {position} of {total}."
+    },
     "search": "Search",
     "addFolder": "Add folder",
     "newSession": "New session",
@@ -1582,6 +1589,7 @@
       "folderSortLabel": "Sort folders by",
       "folderSortRecent": "Recent activity",
       "folderSortName": "Name",
+      "folderSortManual": "Manual",
       "sortLabel": "Sort sessions by",
       "sortAttention": "Attention",
       "sortRecent": "Recent activity",

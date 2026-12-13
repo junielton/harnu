@@ -262,6 +262,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Sidebar folder row                                  | `src/renderer/src/components/SidebarFolder.vue`                                  |
 | Fleet ring (§6)                                     | `src/renderer/src/components/FleetRing.vue`                                      |
 | Session status dot (§6)                             | `src/renderer/src/components/SessionStatusDot.vue`                               |
+| Sidebar row reorder (§6 — Manual folder order)      | `SidebarDragHandle.vue` + `composables/useRowReorder.ts`                         |
 | Needs attention strip (§6)                          | `src/renderer/src/components/SidebarAttention.vue`                               |
 | Bottom dock sections — Needs you, Return here (§6)  | `SidebarDockSection.vue`, `SidebarNeedsYou.vue`, `SidebarReturnZone.vue`         |
 | Sidebar jump palette (§6 — T288)                    | `src/renderer/src/components/SidebarJumpPalette.vue`                             |
