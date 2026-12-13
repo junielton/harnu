@@ -171,7 +171,12 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
       const row = rows.get(b.harnuSessionId)
       if (row) row.nativeId = b.nativeId
     }
-    const out: OwnedConversation[] = []
+    // Kept across restarts by Harnu's own-session ledger; a row of this run (below) wins on the same id.
+    const out: OwnedConversation[] = (ctx?.ownSessions?.() ?? []).map((e) => ({
+      nativeId: e.nativeId,
+      cwd: e.cwd,
+      boundAt: e.boundAt
+    }))
     for (const row of rows.values()) {
       if (row.nativeId !== undefined) {
         out.push({ nativeId: row.nativeId, cwd: row.cwd, boundAt: row.startedAt })

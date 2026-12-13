@@ -24,6 +24,7 @@ import {
 import type { AntigravityProbeDeps } from '../src/main/providers/antigravity/probe'
 import {
   adapterFor,
+  listsOnlyOwnSessions,
   livenessCountsFromFor,
   registerFactoryForTests
 } from '../src/main/adapter-registry'
@@ -33,9 +34,17 @@ import {
   bindHookIdentity,
   releaseAdapterBinding,
   resetAdapterRouterForTests,
+  routeAdapterEvent,
   startAdapterRouter
 } from '../src/main/adapter-router'
-import { createOwnSessionLedger, refreshProviderSessions } from '../src/main/adapter-sessions'
+import { refreshProviderSessions } from '../src/main/adapter-sessions'
+import {
+  createOwnSessionLedger,
+  OWN_LEDGER_FILE,
+  recordOwnSessions
+} from '../src/main/own-session-ledger'
+import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
+import type { Session } from '../src/renderer/src/stores/sessions'
 import type { FleetSessionEntry } from '../src/main/fleet-model-core'
 
 const TOP = readFileSync(join(__dirname, 'fixtures/antigravity/1.5.30/help.txt'), 'utf8')
@@ -184,34 +193,64 @@ describe('sessionExists', () => {
   })
 })
 
-describe('a bound Antigravity row reaches the fleet in its folder', () => {
+describe('a bound Antigravity row reaches the fleet in its folder, and survives a restart', () => {
   let unregister: () => void = () => {}
   afterEach(() => {
     unregister()
     resetAdapterRouterForTests()
   })
 
-  it('launch, bind from the first hook, then the listing hands the fleet the real row', async () => {
+  /** One Harnu run: the real router, the real adapter, the ledger wired as the IPC shell wires it. */
+  async function boot(
+    store: string,
+    ledgerFile: string
+  ): Promise<{
+    adapter: ReturnType<typeof adapterFor>
+    ledger: ReturnType<typeof createOwnSessionLedger>
+    refresh: () => Promise<FleetSessionEntry[] | undefined>
+  }> {
+    unregister()
+    resetAdapterRouterForTests()
     unregister = registerFactoryForTests(P, {
       make: () =>
-        createAntigravityAdapter({
-          prober: prober(),
-          storeRoot: () => FIXTURE_ROOT,
-          log: () => {}
-        }),
+        createAntigravityAdapter({ prober: prober(), storeRoot: () => store, log: () => {} }),
       defaults: ANTIGRAVITY_MANIFEST_DEFAULTS
     })
-    await startAdapterRouter([P], {
-      dataDir: '',
-      log: { info: () => {}, warn: () => {}, error: () => {} }
-    } as never)
+    const ledger = createOwnSessionLedger({ file: ledgerFile, ownOnly: listsOnlyOwnSessions })
+    const loaded = ledger.load()
+    recordOwnSessions(ledger, addRouterSink, listsOnlyOwnSessions, loaded)
+    await loaded
+    await startAdapterRouter(
+      [P],
+      { dataDir: '', log: { info: () => {}, warn: () => {}, error: () => {} } } as never,
+      { ownSessions: (p) => ledger.entries(p) }
+    )
     const adapter = adapterFor(P)
-    // The IPC shell's ledger, fed by the same router sink it uses.
-    const own = createOwnSessionLedger()
-    addRouterSink(({ provider, event }) => {
-      if (event.type === 'identity.bound') own.note(provider, event.nativeId)
-    })
-    await adapter.launch({
+    await ledger.prune(P, (id) => adapter.sessionExists!({ harnuSessionId: id, nativeId: id }))
+    const refresh = async (): Promise<FleetSessionEntry[] | undefined> => {
+      let rows: FleetSessionEntry[] | undefined
+      await refreshProviderSessions(P, {
+        providers: () => [P],
+        manifest: async () => ANTIGRAVITY_MANIFEST_DEFAULTS as never,
+        list: (_p, req) => adapter.listSessions!(req),
+        liveNativeIds: () => {
+          const ids = new Set(ledger.ids(P))
+          for (const b of adapterBindings()) if (b.provider === P) ids.add(b.nativeId)
+          return ids
+        },
+        apply: (_p, r) => (rows = r)
+      })
+      return rows
+    }
+    return { adapter, ledger, refresh }
+  }
+
+  it('launch, bind from the first hook, list; the row stays after the binding is spent and a restart', async () => {
+    const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
+    const run1 = await boot(FIXTURE_ROOT, ledgerFile)
+    expect(listsOnlyOwnSessions(P)).toBe(true)
+    expect(ANTIGRAVITY_MANIFEST_DEFAULTS.externalSessions).toBe('none')
+    await run1.adapter.launch({
       harnuSessionId: 'synthetic-row',
       cwd: '/work/example-web',
       prompt: 'hi'
@@ -220,37 +259,112 @@ describe('a bound Antigravity row reaches the fleet in its folder', () => {
     expect(bindHookIdentity(P, 'synthetic-row', F1).map((r) => r.event.type)).toEqual([
       'identity.bound'
     ])
-
-    const applied: FleetSessionEntry[][] = []
-    const deps = {
-      providers: () => [P],
-      manifest: async () => ANTIGRAVITY_MANIFEST_DEFAULTS as never,
-      list: (_p: string, req: { cursor?: string; limit?: number }) => adapter.listSessions!(req),
-      liveNativeIds: () => {
-        const ids = new Set(own.ids(P))
-        for (const b of adapterBindings()) if (b.provider === P) ids.add(b.nativeId)
-        return ids
-      },
-      apply: (_p: string, rows: FleetSessionEntry[]) => applied.push(rows)
-    }
-    await refreshProviderSessions(P, deps)
-    // The manifest shows only Harnu's own (D-11 (b)): this row is one.
-    expect(ANTIGRAVITY_MANIFEST_DEFAULTS.externalSessions).toBe('none')
-    expect(applied).toHaveLength(1)
-    expect(applied[0]).toEqual([
+    const expected = [
       expect.objectContaining({
         sessionId: F1,
         projectPath: '/work/example-web',
         provider: P,
         resumable: true
       })
-    ])
+    ]
+    expect(await run1.refresh()).toEqual(expected)
 
-    // The synthetic migrated to this row (pty.ts rekey) and the router's binding is spent: the row
-    // must not leave the fleet at the next refresh.
+    // The synthetic migrated to this row (pty.ts rekey): the router's binding is spent.
     expect(releaseAdapterBinding('synthetic-row')).toBe(true)
-    await refreshProviderSessions(P, deps)
-    expect(applied[1]?.map((r) => r.sessionId)).toEqual([F1])
+    expect(await run1.refresh()).toEqual(expected)
+    await run1.ledger.flush()
+
+    // Harnu restarts: a new router, a new adapter, the ledger read back from its file.
+    const run2 = await boot(FIXTURE_ROOT, ledgerFile)
+    expect(adapterBindings()).toEqual([])
+    expect(await run2.refresh()).toEqual(expected)
+    const page = await run2.adapter.listSessions!({ cwd: '/work/example-web' })
+    expect(page.sessions.map((s) => s.nativeId)).toEqual([F1])
+  })
+
+  it('a restored row resumes through the existing path, as --conversation=<id>', async () => {
+    const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
+    const run1 = await boot(FIXTURE_ROOT, ledgerFile)
+    await run1.adapter.resume!({ harnuSessionId: 'row-r', cwd: '/work/example-web', nativeId: F2 })
+    await run1.ledger.flush()
+
+    const run2 = await boot(FIXTURE_ROOT, ledgerFile)
+    const [row] = (await run2.refresh()) ?? []
+    expect(row).toMatchObject({ sessionId: F2, provider: P })
+    // The renderer's real-row branch: another client's row resumes through its adapter.
+    const spawn = resolveSpawnSpec(
+      { ...row, projectPath: row!.projectPath } as unknown as Session,
+      row!.sessionId
+    )
+    expect(spawn).toMatchObject({ agent: { provider: P, resumeNativeId: F2 } })
+    const launched = await run2.adapter.resume!({
+      harnuSessionId: 'row-r2',
+      cwd: row!.projectPath,
+      nativeId: F2
+    })
+    expect(launched.spec.args).toContain(`--conversation=${F2}`)
+    expect(launched.spec.cwd).toBe('/work/example-web')
+  })
+
+  it('at boot, a conversation whose brain/<id>/ is gone leaves the ledger and the sidebar', async () => {
+    const store = join(tmp, 'brain')
+    mkdirSync(join(store, F1), { recursive: true })
+    mkdirSync(join(store, F2), { recursive: true })
+    const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
+    const run1 = await boot(store, ledgerFile)
+    await run1.adapter.resume!({ harnuSessionId: 'a', cwd: '/w/a', nativeId: F1 })
+    await run1.adapter.resume!({ harnuSessionId: 'b', cwd: '/w/b', nativeId: F2 })
+    await run1.ledger.flush()
+
+    rmSync(join(store, F2), { recursive: true })
+    const run2 = await boot(store, ledgerFile)
+    expect([...run2.ledger.ids(P)]).toEqual([F1])
+    expect((await run2.refresh())?.map((r) => r.sessionId)).toEqual([F1])
+    await run2.ledger.flush()
+    expect(readFileSync(ledgerFile, 'utf8')).not.toContain(F2)
+  })
+
+  // chmod has no effect on Windows; the ledger test covers an unchecked entry on every platform.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'at boot, an unreadable store prunes nothing',
+    async () => {
+      const store = join(tmp, 'locked', 'brain')
+      mkdirSync(join(store, F1), { recursive: true })
+      const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
+      const run1 = await boot(store, ledgerFile)
+      await run1.adapter.resume!({ harnuSessionId: 'a', cwd: '/w/a', nativeId: F1 })
+      await run1.ledger.flush()
+      chmodSync(join(tmp, 'locked'), 0o000)
+      try {
+        const run2 = await boot(store, ledgerFile)
+        expect([...run2.ledger.ids(P)]).toEqual([F1])
+      } finally {
+        chmodSync(join(tmp, 'locked'), 0o755)
+      }
+    }
+  )
+
+  it('a Copilot binding is never written to the ledger', async () => {
+    const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
+    const run = await boot(FIXTURE_ROOT, ledgerFile)
+    routeAdapterEvent('copilot', {
+      ref: { harnuSessionId: 'cp' },
+      at: 0,
+      type: 'session.started',
+      provider: 'copilot',
+      cwd: '/w'
+    })
+    routeAdapterEvent('copilot', {
+      ref: { harnuSessionId: 'cp', nativeId: F1 },
+      at: 0,
+      type: 'identity.bound',
+      harnuSessionId: 'cp',
+      nativeId: F1
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    await run.ledger.flush()
+    expect([...run.ledger.ids('copilot')]).toEqual([])
+    expect(() => readFileSync(ledgerFile, 'utf8')).toThrow(/ENOENT/)
   })
 })
 

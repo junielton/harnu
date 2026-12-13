@@ -32,15 +32,14 @@ import { runFile } from './spawn-runner'
 import {
   adapterFor,
   knownProviders,
+  listsOnlyOwnSessions,
   livenessCountsFromFor,
   MANIFEST_WARM_DELAY_MS,
   probeManifest
 } from './adapter-registry'
-import {
-  createOwnSessionLedger,
-  refreshAdapterSessions,
-  startAdapterSessionSource
-} from './adapter-sessions'
+import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
+import { createOwnSessionLedger, OWN_LEDGER_FILE, recordOwnSessions } from './own-session-ledger'
+import { join } from 'node:path'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
@@ -55,12 +54,17 @@ export interface IdentityBoundWire {
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
-  // T545 E5: every id bound in this run, so a client listing only Harnu's own sessions keeps its row
-  // after the router's binding is spent (the row migrated, or its process ended).
-  const ownSessions = createOwnSessionLedger()
+  // T545 E5: the sessions Harnu started for a client that lists only its own (Antigravity), kept
+  // across restarts. Its row stays listed after the router's binding is spent (the row migrated, or
+  // its process ended) and after Harnu restarts. Claude and Copilot are never written there.
+  const ownSessions = createOwnSessionLedger({
+    file: join(app.getPath('userData'), OWN_LEDGER_FILE),
+    ownOnly: listsOnlyOwnSessions
+  })
+  const ownLoaded = ownSessions.load()
+  recordOwnSessions(ownSessions, addRouterSink, listsOnlyOwnSessions, ownLoaded)
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
-    ownSessions.note(provider, event.nativeId)
     // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
     void refreshAdapterSessions(provider)
     const win = getWindow()
@@ -113,14 +117,36 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   }
   // The experimental-clients flag (T545 D1) decides which adapters exist, so it is read first.
   void loadExperimentalClients(readExperimentalClientsSetting)
+    .then(() => ownLoaded)
     .then(() =>
-      startAdapterRouter(knownProviders(), {
-        dataDir: app.getPath('userData'),
-        log,
-        // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
-        prompt: messagePromptPort,
-        runFile: (file, args, opts) => runFile(file, args, opts)
-      })
+      startAdapterRouter(
+        knownProviders(),
+        {
+          dataDir: app.getPath('userData'),
+          log,
+          // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
+          prompt: messagePromptPort,
+          runFile: (file, args, opts) => runFile(file, args, opts)
+        },
+        // T545 E5: a client that lists only its own sessions reads them from the ledger.
+        { ownSessions: (provider) => ownSessions.entries(provider) }
+      )
+    )
+    .then(() =>
+      // T545 E5: a conversation whose folder is gone leaves the ledger; one Harnu could not check
+      // stays. Before the first listing, so a deleted conversation never shows.
+      Promise.all(
+        knownProviders()
+          .filter(listsOnlyOwnSessions)
+          .map((provider) => {
+            const adapter = adapterFor(provider)
+            const exists = adapter.sessionExists?.bind(adapter)
+            if (!exists) return 0
+            return ownSessions.prune(provider, (nativeId) =>
+              exists({ harnuSessionId: nativeId, nativeId })
+            )
+          })
+      ).catch((err) => console.warn('[own-sessions] prune failed', err))
     )
     .then(() => {
       // T545 D2: other clients' own sessions join the fleet, after the manifests are warmed.

@@ -145,6 +145,15 @@ export function livenessCountsFromFor(provider: ProviderId): 'launch' | 'first-p
 }
 
 /**
+ * T545 E5: whether `provider` lists only the sessions Harnu started (its declared
+ * `externalSessions: 'none'`). Such a client's own sessions are kept across restarts in the
+ * own-session ledger; any other client's are never written there.
+ */
+export function listsOnlyOwnSessions(provider: ProviderId): boolean {
+  return factories.get(provider)?.defaults.externalSessions === 'none'
+}
+
+/**
  * Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. A client
  * hidden while off (T545 E2) does not exist until the flag names it.
  */

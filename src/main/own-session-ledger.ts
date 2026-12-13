@@ -1,0 +1,230 @@
+/**
+ * The sessions Harnu started for a client that lists only Harnu's own (T545 E5, plan D-11 (b)).
+ *
+ * Antigravity keeps a conversation's folder only in its own database, which Harnu never reads, so
+ * Harnu cannot rediscover which of its conversations belong where. This ledger remembers it: for each
+ * client whose manifest says `externalSessions: 'none'`, the native ids Harnu bound and the folder each
+ * was launched in. It feeds two readers: the fleet source's "Harnu's own" filter, and the adapter's
+ * listing (through `AdapterContext.ownSessions`). Clients that list outside sessions (Claude, Copilot)
+ * are never recorded.
+ *
+ * Kept across restarts in one small JSON file under Harnu's data folder: ids, folders and bind times
+ * only, never anything from the client's own files. Written atomically (temp file, then rename),
+ * one write at a time. A missing file starts empty; a corrupt one starts empty and is logged once;
+ * neither ever throws. The cap drops the oldest. At boot, a conversation whose folder is gone is
+ * pruned through the adapter's own `sessionExists`; one that could not be checked is kept.
+ */
+import { promises as fs } from 'node:fs'
+import { dirname } from 'node:path'
+import type { ProviderId } from '../shared/agent-adapter'
+import type { RoutedEvent } from './adapter-router'
+
+/** The file's name under Harnu's data folder. */
+export const OWN_LEDGER_FILE = 'own-sessions.json'
+/** The most entries kept per client: the router's own binding cap. */
+export const OWN_LEDGER_CAP = 4096
+
+export interface OwnSessionEntry {
+  nativeId: string
+  /** The folder Harnu launched the session in. */
+  cwd: string
+  /** Epoch ms of the binding. */
+  boundAt: number
+}
+
+export interface OwnSessionLedgerDeps {
+  /** Where to keep it; absent: memory only. */
+  file?: string
+  /** Whether `provider` lists only Harnu's own sessions (its declared `externalSessions: 'none'`). */
+  ownOnly(provider: ProviderId): boolean
+  cap?: number
+  now?: () => number
+  log?: (line: string) => void
+}
+
+export interface OwnSessionLedger {
+  /** Read the file. Missing or corrupt: empty. Never throws. */
+  load(): Promise<void>
+  /** A session of `provider` was bound to `nativeId` in `cwd`. Ignored for other clients. */
+  note(provider: ProviderId, nativeId: string, cwd: string): void
+  /** Every id kept for `provider`, as a copy. */
+  ids(provider: ProviderId): ReadonlySet<string>
+  /** Every entry kept for `provider`, oldest first, as a copy. */
+  entries(provider: ProviderId): OwnSessionEntry[]
+  /**
+   * Drop the entries whose session `exists` says is gone (`false`). `unknown`, or a check that
+   * throws, keeps the entry. Returns how many were dropped.
+   */
+  prune(
+    provider: ProviderId,
+    exists: (nativeId: string) => Promise<boolean | 'unknown'>
+  ): Promise<number>
+  /** Wait for the pending write, if any. */
+  flush(): Promise<void>
+}
+
+const MAX_TEXT = 4096
+
+function validEntry(x: unknown): x is OwnSessionEntry {
+  const e = x as Partial<OwnSessionEntry> | null
+  return (
+    typeof e === 'object' &&
+    e !== null &&
+    typeof e.nativeId === 'string' &&
+    e.nativeId.length > 0 &&
+    e.nativeId.length <= 200 &&
+    typeof e.cwd === 'string' &&
+    e.cwd.length > 0 &&
+    e.cwd.length <= MAX_TEXT &&
+    typeof e.boundAt === 'number' &&
+    Number.isFinite(e.boundAt)
+  )
+}
+
+export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLedger {
+  const cap = Math.max(1, deps.cap ?? OWN_LEDGER_CAP)
+  const now = deps.now ?? Date.now
+  const log = deps.log ?? ((line: string): void => console.warn(line))
+  /** provider → native id → entry, insertion-ordered (oldest first). */
+  const byProvider = new Map<ProviderId, Map<string, OwnSessionEntry>>()
+  let loggedCorrupt = false
+  let writing: Promise<void> = Promise.resolve()
+  let dirty = false
+
+  function table(provider: ProviderId): Map<string, OwnSessionEntry> {
+    let t = byProvider.get(provider)
+    if (!t) byProvider.set(provider, (t = new Map()))
+    return t
+  }
+
+  function put(provider: ProviderId, e: OwnSessionEntry): void {
+    const t = table(provider)
+    t.delete(e.nativeId)
+    t.set(e.nativeId, e)
+    while (t.size > cap) t.delete(t.keys().next().value as string)
+  }
+
+  function serialize(): string {
+    const providers: Record<string, OwnSessionEntry[]> = {}
+    for (const [p, t] of byProvider) if (t.size > 0) providers[p] = [...t.values()]
+    return JSON.stringify({ version: 1, providers }, null, 2) + '\n'
+  }
+
+  async function writeNow(file: string): Promise<void> {
+    dirty = false
+    const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
+    try {
+      await fs.mkdir(dirname(file), { recursive: true })
+      await fs.writeFile(tmp, serialize(), { mode: 0o600 })
+      await fs.rename(tmp, file)
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined)
+      log(`[own-sessions] could not save ${file}: ${(err as Error).message}`)
+    }
+  }
+
+  function save(): void {
+    const file = deps.file
+    if (!file || dirty) return
+    dirty = true
+    // One write at a time; notes that land while one runs ride the next.
+    writing = writing.then(() => writeNow(file))
+  }
+
+  return {
+    async load() {
+      const file = deps.file
+      if (!file) return
+      let text: string
+      try {
+        text = await fs.readFile(file, 'utf8')
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && !loggedCorrupt) {
+          loggedCorrupt = true
+          log(`[own-sessions] could not read ${file}, starting empty: ${(err as Error).message}`)
+        }
+        return
+      }
+      let parsed: { providers?: Record<string, unknown> } | null = null
+      try {
+        parsed = JSON.parse(text) as { providers?: Record<string, unknown> }
+      } catch {
+        parsed = null
+      }
+      const providers = parsed?.providers
+      if (!providers || typeof providers !== 'object') {
+        if (!loggedCorrupt) {
+          loggedCorrupt = true
+          log(`[own-sessions] ${file} is not a ledger, starting empty`)
+        }
+        return
+      }
+      for (const [p, list] of Object.entries(providers)) {
+        if (!deps.ownOnly(p) || !Array.isArray(list)) continue
+        for (const e of list) {
+          if (validEntry(e)) put(p, { nativeId: e.nativeId, cwd: e.cwd, boundAt: e.boundAt })
+        }
+      }
+    },
+    note(provider, nativeId, cwd) {
+      if (!deps.ownOnly(provider)) return
+      put(provider, { nativeId, cwd, boundAt: now() })
+      save()
+    },
+    ids: (provider) => new Set(byProvider.get(provider)?.keys() ?? []),
+    entries: (provider) => [...(byProvider.get(provider)?.values() ?? [])].map((e) => ({ ...e })),
+    async prune(provider, exists) {
+      const t = byProvider.get(provider)
+      if (!t || t.size === 0) return 0
+      const gone: string[] = []
+      await Promise.all(
+        [...t.keys()].map(async (id) => {
+          try {
+            if ((await exists(id)) === false) gone.push(id)
+          } catch {
+            // Could not check: keep it.
+          }
+        })
+      )
+      for (const id of gone) t.delete(id)
+      if (gone.length > 0) save()
+      return gone.length
+    },
+    flush: () => writing
+  }
+}
+
+/** The most launched rows remembered while their identity is pending. */
+const PENDING_CAP = 4096
+
+/**
+ * Feed `ledger` from the router (T545 E5): a launch's `session.started` names its folder, and its
+ * `identity.bound` (at spawn for a resume, from the first hook for a new launch) names the session.
+ * Only clients that list only their own sessions are followed. Returns the unsubscribe.
+ */
+export function recordOwnSessions(
+  ledger: OwnSessionLedger,
+  addSink: (sink: (routed: RoutedEvent) => void) => () => void,
+  ownOnly: (provider: ProviderId) => boolean,
+  ready: Promise<void> = Promise.resolve()
+): () => void {
+  /** Row → the folder its launch named, until its identity arrives. */
+  const launchedIn = new Map<string, string>()
+  return addSink(({ provider, event }) => {
+    if (!ownOnly(provider)) return
+    if (event.type === 'session.started') {
+      const row = event.ref.harnuSessionId
+      if (row === undefined) return
+      launchedIn.delete(row)
+      launchedIn.set(row, event.cwd)
+      if (launchedIn.size > PENDING_CAP) launchedIn.delete(launchedIn.keys().next().value as string)
+      return
+    }
+    if (event.type !== 'identity.bound') return
+    const cwd = launchedIn.get(event.harnuSessionId)
+    if (cwd === undefined) return
+    launchedIn.delete(event.harnuSessionId)
+    // Never before the file is read, or a save would drop what it held.
+    void ready.then(() => ledger.note(provider, event.nativeId, cwd))
+  })
+}
