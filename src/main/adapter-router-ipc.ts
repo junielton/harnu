@@ -38,7 +38,12 @@ import {
   probeManifest
 } from './adapter-registry'
 import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
-import { createOwnSessionLedger, OWN_LEDGER_FILE, recordOwnSessions } from './own-session-ledger'
+import {
+  bootOwnSessions,
+  createOwnSessionLedger,
+  OWN_LEDGER_FILE,
+  recordOwnSessions
+} from './own-session-ledger'
 import { join } from 'node:path'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
@@ -117,36 +122,33 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   }
   // The experimental-clients flag (T545 D1) decides which adapters exist, so it is read first.
   void loadExperimentalClients(readExperimentalClientsSetting)
-    .then(() => ownLoaded)
     .then(() =>
-      startAdapterRouter(
-        knownProviders(),
-        {
-          dataDir: app.getPath('userData'),
-          log,
-          // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
-          prompt: messagePromptPort,
-          runFile: (file, args, opts) => runFile(file, args, opts)
+      // T545 E5: the ledger is read before the router starts and before the first listing, then
+      // conversations whose folder is gone are pruned (one Harnu could not check stays).
+      bootOwnSessions({
+        ledger: ownSessions,
+        loaded: ownLoaded,
+        providers: knownProviders,
+        ownOnly: listsOnlyOwnSessions,
+        existsFor: (provider) => {
+          const adapter = adapterFor(provider)
+          const exists = adapter.sessionExists?.bind(adapter)
+          return exists ? (nativeId) => exists({ harnuSessionId: nativeId, nativeId }) : undefined
         },
-        // T545 E5: a client that lists only its own sessions reads them from the ledger.
-        { ownSessions: (provider) => ownSessions.entries(provider) }
-      )
-    )
-    .then(() =>
-      // T545 E5: a conversation whose folder is gone leaves the ledger; one Harnu could not check
-      // stays. Before the first listing, so a deleted conversation never shows.
-      Promise.all(
-        knownProviders()
-          .filter(listsOnlyOwnSessions)
-          .map((provider) => {
-            const adapter = adapterFor(provider)
-            const exists = adapter.sessionExists?.bind(adapter)
-            if (!exists) return 0
-            return ownSessions.prune(provider, (nativeId) =>
-              exists({ harnuSessionId: nativeId, nativeId })
-            )
-          })
-      ).catch((err) => console.warn('[own-sessions] prune failed', err))
+        startRouter: () =>
+          startAdapterRouter(
+            knownProviders(),
+            {
+              dataDir: app.getPath('userData'),
+              log,
+              // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
+              prompt: messagePromptPort,
+              runFile: (file, args, opts) => runFile(file, args, opts)
+            },
+            // T545 E5: a client that lists only its own sessions reads them from the ledger.
+            { ownSessions: (provider) => ownSessions.entries(provider) }
+          )
+      })
     )
     .then(() => {
       // T545 D2: other clients' own sessions join the fleet, after the manifests are warmed.
