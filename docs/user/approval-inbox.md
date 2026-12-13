@@ -74,7 +74,8 @@ The group runs in every `agy` on your machine, but in one Harnu did not start it
 no question, no delay.
 
 - **If Harnu cannot be reached, the call is denied.** With Harnu quit, frozen or crashed, the session's
-  next tool call is refused within about 10 seconds instead of running unchecked.
+  next tool call is refused within about 10 seconds instead of running unchecked. So is a call
+  when something other than Harnu answers on Harnu's port.
 - **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
   it off.
 - **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,

@@ -390,6 +390,31 @@ describe('POST /agent/antigravity/<token>/<event>', () => {
     expect(JSON.parse(r.text)).toEqual({ decision: 'deny', reason: 'r' })
   })
 
+  // P-9: a resumed conversation runs the hooks of its original workspace and the current folder. The
+  // live check saw one fire per call for Harnu's global group, but a double fire is pinned here so the
+  // behaviour is known, not assumed: Harnu does not dedupe it. Each fire is its own request, asked
+  // of the resolvers (the Inbox) and answered on its own; agy gets the same decision twice.
+  it('a double PreToolUse fire today: two requests, each asked and answered, nothing deduped', async () => {
+    let n = 0
+    const counting: Resolver = {
+      id: 'count',
+      priority: 1,
+      resolve: () => {
+        n += 1
+        return { permissionDecision: 'allow', reason: `answer ${n}`, by: 'count' }
+      }
+    }
+    const { port, requests, events } = await server({ mode: 'active', resolvers: [counting] })
+    const path = `/agent/antigravity/${TOKEN}/PreToolUse`
+    const [a, b] = await Promise.all([post(port, path, preToolUse), post(port, path, preToolUse)])
+    expect(requests).toHaveLength(2)
+    expect(requests[0]).toMatchObject({ sessionId: `antigravity:${AGY}`, toolName: 'run_command' })
+    expect(requests[1]).toMatchObject({ sessionId: `antigravity:${AGY}`, toolName: 'run_command' })
+    expect(JSON.parse(a.text)).toEqual({ decision: 'auto_approve' })
+    expect(JSON.parse(b.text)).toEqual({ decision: 'auto_approve' })
+    expect(events.filter((e) => e.event === 'PreToolUse')).toHaveLength(2)
+  })
+
   it('no resolver decides: {} (agy applies its own rules)', async () => {
     const { port } = await server({ mode: 'active', resolvers: [] })
     const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)

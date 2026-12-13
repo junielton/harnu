@@ -146,9 +146,25 @@ describe('the fold', () => {
     }
   )
 
-  it('is stateless: the same event twice (a resumed conversation fires hooks twice, P-9) gives the same events', () => {
-    expect(state('PreToolUse')).toEqual(state('PreToolUse'))
-    expect(state('Stop')).toEqual(state('Stop'))
+  it('is stateless: the same event twice folds the same way both times (a double fire, P-9)', () => {
+    // A fresh fold, and the expected events spelled out: comparing two calls with each other would
+    // stay green for a fold that drops repeats once an earlier test had already seen the event.
+    const f = createAntigravityHookFold()
+    const one = (event: string, ts: number): unknown => f.fold({ sessionId: ID, event, ts })
+    const working = (ts: number): unknown => [
+      { ref: { nativeId: ID }, at: ts, type: 'state.changed', state: 'working' }
+    ]
+    const idle = (ts: number): unknown => [
+      { ref: { nativeId: ID }, at: ts, type: 'state.changed', state: 'idle' }
+    ]
+    expect(one('PreToolUse', 5)).toEqual(working(5))
+    expect(one('PreToolUse', 5)).toEqual(working(5))
+    expect(one('PreToolUse', 6)).toEqual(working(6))
+    expect(one('Stop', 7)).toEqual(idle(7))
+    expect(one('Stop', 7)).toEqual(idle(7))
+    // forget remembers nothing either way.
+    f.forget(ID)
+    expect(one('PreToolUse', 8)).toEqual(working(8))
   })
 })
 
