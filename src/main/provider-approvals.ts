@@ -43,13 +43,15 @@ let unsubscribeEnded: (() => void) | null = null
 
 /**
  * The bridge's question for one provider gate: the operator's decision, or null for none (the
- * client's own prompt asks). Only a `PreToolUse` gate of a client that holds approvals is parked.
+ * client's own prompt asks). Only the call's approval gate (`approvalGate`, `PreToolUse` when absent;
+ * `PermissionRequest` for a Copilot MCP tool) of a client that holds approvals is parked, so one call
+ * waits in one row.
  */
 export async function askOperator(
   provider: string,
   n: NormalizedHook
 ): Promise<HookDecision | null> {
-  if (!inbox || n.gate !== 'PreToolUse') return null
+  if (!inbox || !n.gate || n.gate !== (n.approvalGate ?? 'PreToolUse')) return null
   if (!(await providerHoldsApprovals(provider))) return null
   const answer = await inbox.park(provider, n.body)
   return answer ? { permissionDecision: answer, by: 'approval-inbox' } : null
