@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { promises as fsPromises } from 'node:fs'
 import { realTmpdir } from './helpers/tmp'
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }))
@@ -39,9 +40,11 @@ import {
 } from '../src/main/adapter-router'
 import { refreshProviderSessions } from '../src/main/adapter-sessions'
 import {
+  bootOwnSessions,
   createOwnSessionLedger,
   OWN_LEDGER_FILE,
-  recordOwnSessions
+  recordOwnSessions,
+  type LedgerFs
 } from '../src/main/own-session-ledger'
 import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
 import type { Session } from '../src/renderer/src/stores/sessions'
@@ -343,6 +346,66 @@ describe('a bound Antigravity row reaches the fleet in its folder, and survives 
       }
     }
   )
+
+  it('the first listing after boot already holds the rows of an earlier run, even when the ledger is slow to read', async () => {
+    const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
+    const run1 = await boot(FIXTURE_ROOT, ledgerFile)
+    await run1.adapter.resume!({ harnuSessionId: 'a', cwd: '/work/example-web', nativeId: F1 })
+    await run1.ledger.flush()
+
+    // Harnu restarts; the ledger file takes a while to read, as on a busy disk.
+    unregister()
+    resetAdapterRouterForTests()
+    unregister = registerFactoryForTests(P, {
+      make: () =>
+        createAntigravityAdapter({
+          prober: prober(),
+          storeRoot: () => FIXTURE_ROOT,
+          log: () => {}
+        }),
+      defaults: ANTIGRAVITY_MANIFEST_DEFAULTS
+    })
+    const slow: LedgerFs = {
+      ...fsPromises,
+      readFile: (async (...args: Parameters<typeof fsPromises.readFile>) => {
+        await new Promise((r) => setTimeout(r, 30))
+        return fsPromises.readFile(...args)
+      }) as LedgerFs['readFile']
+    }
+    const ledger = createOwnSessionLedger({
+      file: ledgerFile,
+      ownOnly: listsOnlyOwnSessions,
+      fs: slow
+    })
+    const loaded = ledger.load()
+    await bootOwnSessions({
+      ledger,
+      loaded,
+      providers: () => [P],
+      ownOnly: listsOnlyOwnSessions,
+      existsFor: (provider) => {
+        const adapter = adapterFor(provider)
+        return (id) => adapter.sessionExists!({ harnuSessionId: id, nativeId: id })
+      },
+      startRouter: () =>
+        startAdapterRouter(
+          [P],
+          { dataDir: '', log: { info: () => {}, warn: () => {}, error: () => {} } } as never,
+          { ownSessions: (p) => ledger.entries(p) }
+        )
+    })
+    // The first listing, as the fleet source runs it right after boot.
+    let rows: FleetSessionEntry[] | undefined
+    const adapter = adapterFor(P)
+    await refreshProviderSessions(P, {
+      providers: () => [P],
+      manifest: async () => ANTIGRAVITY_MANIFEST_DEFAULTS as never,
+      list: (_p, req) => adapter.listSessions!(req),
+      liveNativeIds: () => ledger.ids(P),
+      apply: (_p, r) => (rows = r)
+    })
+    expect(rows?.map((r) => [r.sessionId, r.projectPath])).toEqual([[F1, '/work/example-web']])
+  })
 
   it('a Copilot binding is never written to the ledger', async () => {
     const ledgerFile = join(tmp, 'userData', OWN_LEDGER_FILE)
