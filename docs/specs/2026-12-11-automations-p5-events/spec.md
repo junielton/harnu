@@ -121,13 +121,13 @@ create runs without a confirm, so this check is the only gate.
 **Who caused it** (`facts.login`, what the `people` condition checks). The notifications payload
 names no actor, so each kind says where its login comes from:
 
-| Event                                                             | `facts.login`                                                                                                                                                                                             |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr` opened, merged, check-red, check-green, updated-after-review | The PR's `author.login` from `prs()`                                                                                                                                                                      |
-| `pr` review-requested                                             | The requester: `review_requester.login` of the newest `review_requested` entry naming you in `repos/{o}/{r}/issues/{n}/events` (R-12's read). The PR's `author.login` from `prs()` goes in `facts.author` |
-| `pr` reply                                                        | The comment's author: `user.login` of the newest comment not yours in `pulls/{n}/comments` or `issues/{n}/comments` (R-12's read). The PR's `author.login` from `prs()` goes in `facts.author`            |
-| `issue` opened                                                    | The issue's `user.login`                                                                                                                                                                                  |
-| `session`, `mission`, `card`, `file`                              | None: these are local, their trust is `self`, and no `people` gate applies                                                                                                                                |
+| Event                                                             | `facts.login`                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr` opened, merged, check-red, check-green, updated-after-review | The PR's `author.login` from `prs()`                                                                                                                                                                                                                             |
+| `pr` review-requested                                             | The requester: `review_requester.login` of the newest `review_requested` entry naming you in `repos/{o}/{r}/issues/{n}/events` (R-12's read). The PR's `author.login` from `prs()` goes in `facts.author`                                                        |
+| `pr` reply                                                        | The author of that comment or review: `user.login` of each new comment or review body not yours in `pulls/{n}/comments`, `issues/{n}/comments` or `pulls/{n}/reviews` (R-12's read; one event each). The PR's `author.login` from `prs()` goes in `facts.author` |
+| `issue` opened                                                    | The issue's `user.login`                                                                                                                                                                                                                                         |
+| `session`, `mission`, `card`, `file`                              | None: these are local, their trust is `self`, and no `people` gate applies                                                                                                                                                                                       |
 
 An event whose login cannot be read (the read failed, the account is gone) carries no login, so a
 `people` condition does not pass and the run does not start.
@@ -136,8 +136,10 @@ An event whose login cannot be read (the read failed, the account is gone) carri
 someone who acted (the requester, the commenter) and someone who wrote the PR. For those two kinds the
 `people` condition passes only when both `facts.login` and `facts.author` are on its list, so a
 teammate asking for your review on a stranger's PR, or a teammate replying on one, never lets a _Make
-changes_ run act on stranger-written content. The other PR kinds already check the author. S-3 carries
-`facts.author`; S-5 checks it.
+changes_ run act on stranger-written content. Your own login always passes the author half, whether
+or not the list names you: on your own PR `facts.author` is you, and a teammate's reply there must
+start the run without you adding yourself (the picker offers you, but nothing adds you). The other PR
+kinds already check the author. S-3 carries `facts.author`; S-5 checks it.
 
 **What each condition reads.** A condition is offered only where its fact exists:
 
@@ -168,7 +170,7 @@ the reason. A later card can add a per-PR files read and a failure count.
   - `notifications()` is one app-wide read of `GET /notifications?all=true&participating=true&since=<cursor>`
     (read ones too, so a request opened on github.com before the poll still counts; dedupe stops
     repeats; builder check, 2026-12-11), with `If-Modified-Since` from the last answer and no faster than GitHub's `X-Poll-Interval`. A 304 costs
-    nothing (PRD §16). It is filtered to repos with a live PR trigger. The cursor (`since` and `If-Modified-Since`) advances only after every event of that answer is written to the pending queue (R-4), confirmed or not (R-12), so a quit between the read and the write reads the same notifications again.
+    nothing (PRD §16). It is filtered to repos with a live PR trigger. The cursor (`since` and `If-Modified-Since`) advances only after every event of that answer has been evaluated: written to the pending queue (R-4), marked seen because its conditions failed (R-5), or held as an unconfirmed hint (R-12). A quit between the read and the write reads the same notifications again.
   - `issues(repo)` is the same conditional pattern for one repo.
   - Polling: every 60 s for a repo a live trigger names (120 s when more than 10 repos are polled),
     5 min at `low`, none while reads are paused (`githubReadsPaused()`); the last read is served
@@ -186,7 +188,7 @@ the reason. A later card can add a per-PR files read and a failure count.
   the head sha for opened, merged and updated-after-review, read from `prs()`, the id of the
   `review_requested` event R-12 read for a review request (so a re-request with no new commit is a new
   event: `pr:org/repo#418:review-requested:39195909878`), the check rollup state plus
-  head sha for checks, the comment id R-12 read for replies, the card file's mtime for a card move (so review → in progress → review is two moves),
+  head sha for checks, the comment or review id R-12 read for replies, the card file's mtime for a card move (so review → in progress → review is two moves),
   the file's mtime for a file, the hook's `ts` for a session. A key in the project's `seenKeys` (kept
   per automation and project) is dropped. `seenKeys` keeps every key younger than 14 days, up to 2,000,
   oldest out first, instead of phase 3's unused "last 200": a 50-PR burst with check changes must not
@@ -195,7 +197,7 @@ the reason. A later card can add a per-PR files read and a failure count.
   run (PRD §5.1 step 3, read per subject: D-1). Events on different PRs never join, so a 50-PR poll is
   50 runs, not one. The latest names it (`trigger.key`, `trigger.line`); the others go to `trigger.also`.
   An event is written to the project's pending queue (R-8) as it arrives, with the join's `closesAt`, not held in memory: the diff, session, mission, card and file sources set a baseline on their first read after boot (R-9) and would never emit it again. At boot a joining entry whose `closesAt` has passed closes at once. Keys are still marked seen only when the run starts or is skipped (R-5).
-- **R-5 Conditions, then queue.** Conditions are checked against `event.facts` when the join closes. The fact conditions (`people`, `labels`, `branch`, `draft`, `paths`, `failed-times`) apply to event runs only; a clock run (and Run now) checks `hours` alone, so a _Make changes_ automation with a PR trigger and a clock trigger still runs on the clock (D-5). That is safe for R-10: a clock run is not caused by anyone else. A
+- **R-5 Conditions, then queue.** The fact conditions (`people`, `labels`, `branch`, `draft`, `paths`, `failed-times`) are checked against each event's own `facts` as it arrives, before it joins (R-4): an event that fails them joins nothing and its key is marked seen at once, so a bot comment after a teammate's reply drops the bot's event and keeps the teammate's. `hours` is checked when the join closes. The fact conditions apply to event runs only; a clock run (and Run now) checks `hours` alone, so a _Make changes_ automation with a PR trigger and a clock trigger still runs on the clock (D-5). That is safe for R-10: a clock run is not caused by anyone else. A
   failed condition starts nothing and counts as _found nothing_ for the day (`skipReason: 'condition'`).
   A run that passes takes a free slot of the 2 (`MAX_CONCURRENT_TICKS`), or waits as pending. Every
   key the run stands for (its own and every one in `also`) is added to `seenKeys` when the run starts
@@ -218,11 +220,24 @@ the reason. A later card can add a per-PR files read and a failure count.
     `worker`, `verifier` and `observer`, minted per run and naming the automation, the project and the
     run's session id, written to the run's own 0600 `--mcp-config` the way an observe tick already gets
     its `observer` credential. The role holds every verb the shared config gives an act tick today, so
-    what a run may do does not change. A `create_session` (and a `submit_manifest` dispatch) made on that
-    credential notes the new session id in the same set, synthetic id first and the real id when it
-    materializes. A session started that way gets no Harnu MCP config of its own (an agent-controlled
-    spawn never does), so it cannot start a third. An _Observe_ run's `observer` credential cannot call
-    those verbs, so it needs nothing. S-12 mints the credential.
+    what a run may do does not change. A `create_session` made on that credential notes the new
+    session id in the same set, synthetic id first and the real id when it materializes. A session
+    started that way gets no Harnu MCP config of its own (an agent-controlled spawn never does), so it
+    cannot start a third. An _Observe_ run's `observer` credential cannot call those verbs, so it needs
+    nothing. S-12 mints the credential.
+  - Cards a run dispatches. A drained card spawns as `spawnedBy: 'agent'` without `agentControlled`, so
+    today a card that is not a mission step's work gets the shared `harnu.mcp.json` (`pty.ts`, the last
+    branch of the MCP config). A `submit_manifest` made on a run's credential therefore records the run
+    on every card it stamps (`dispatchedBy`, written by the server beside `approved`, refused by
+    `update_card` like it), since the drain may spawn the card much later or after a restart. The drain
+    (`manifest-drain-shell.ts`) leaves a note for that spawn the way it already does for a step card,
+    and `pty:create` then withholds `harnu.mcp.json`, keeps a step card's own step credential (it holds
+    no verb that starts a session), and notes the session id it minted in the set.
+  - Sessions a run messages. A `message_session` sent on a run's credential marks the recipient for one
+    turn: its first turn that starts after the send is dropped when it ends (D-4), and the mark lapses
+    after that turn or after 10 minutes (my call). The native `SendMessage` names no run, so an act run
+    does not get it: the run's argv adds it to `--disallowedTools` (an act tick has no deny list today,
+    `scheduler-core.ts`). S-12 does both.
 
   Phase 6 adds wakes to the same set.
 
@@ -232,7 +247,9 @@ the reason. A later card can add a per-PR files read and a failure count.
   newest 5 stay queued and the rest wait behind one Needs-you row (R-11). This replaces phase 3's
   single `pending` slot; a stored single `pending` reads as a list of one. Clock triggers (and Run
   now) use the subject `clock`, so a `times` or `interval` automation still holds at most one pending
-  run and a second due time is still skipped with `skipReason: 'queued'`, as today. See D-1.
+  run and a second due time is still skipped with `skipReason: 'queued'`, as today. See D-1. An
+  unconfirmed hint (R-12) is not in this queue: it holds no subject's slot, does not count toward the
+  20, and a confirmed check-red on the same PR queues as if the hint were not there.
 - **R-9 Harnu was closed.** Notifications updated since the reader's last stored cursor still
   emit at boot (a review requested overnight starts its run when Harnu opens). PR-diff, session,
   mission, card and file events set a baseline on their first read and emit nothing. On the very first
@@ -253,28 +270,37 @@ the reason. A later card can add a per-PR files read and a failure count.
   - `review-requested`: `repos/{o}/{r}/issues/{n}/events?per_page=100`. GitHub answers oldest first and
     ignores `direction` (checked on this repo, 2026-12-13), so the newest entry is at the end of the
     last page: when the first answer's `Link` header names a `rel="last"` page, the reader reads that
-    page, and the page before it while the page in hand holds no `review_requested` entry and its first
-    entry is still after the cursor. The event is real when the newest `review_requested` entry names
-    you (or a team you are in) and was created after the cursor; its `review_requester.login` is the
-    login and its id is the version (R-3). The head sha for the trigger line comes from `prs()`.
+    page, and the page before it while the page in hand holds no `review_requested` entry naming you
+    and its first entry is still after the cursor. GitHub writes one entry per reviewer, so a team or a
+    bot requested after you does not hide your request: the reader takes the newest entry that names
+    you (`requested_reviewer.login`) or a team you are in (`requested_team.slug`, against one
+    `user/teams` read cached a day). The event is real when there is one created after the cursor; its
+    `review_requester.login` is the login and its id is the version (R-3). The head sha for the trigger
+    line comes from `prs()`.
   - `reply`: `repos/{o}/{r}/pulls/{n}/comments?since=<cursor>` (inline review comments and their
-    replies) and `repos/{o}/{r}/issues/{n}/comments?since=<cursor>` (the conversation), each following
-    `Link` to its last page. Not `subject.latest_comment_url`: for an inline reply it holds the PR itself
-    or nothing (checked on this repo, 2026-12-13: none of the last 50 notifications points at a review
-    comment). `since` matches on `updated_at` and includes its own second, and the issue comments list is
-    oldest first, so the reader takes the newest comment by `created_at` that is after the cursor and not
-    yours. The event is real when there is one; its `user.login` is the login and its id is the version
-    (R-3). An old comment edited since is not a reply (its `created_at` is before the cursor), and a
-    notification moved by a push, a label or a review state finds no such comment.
+    replies), `repos/{o}/{r}/issues/{n}/comments?since=<cursor>` (the conversation) and
+    `repos/{o}/{r}/pulls/{n}/reviews` (review bodies, which neither comments list holds: on #560,
+    2026-12-13, the issue comments list is empty while three reviews have a body), each following `Link`
+    to its last page; the reviews list has no `since`, so it is walked back like the events list. Not
+    `subject.latest_comment_url`: for an inline reply it holds the PR itself or nothing (checked on this
+    repo, 2026-12-13: none of the last 50 notifications points at a review comment). `since` matches on
+    `updated_at` and includes its own second, so the reader keeps every comment whose `created_at`, and
+    every review whose `submitted_at` with a non-empty body, is after the cursor and not yours. Each one
+    is its own event, with its `user.login` as the login and its id as the version (R-3), and its
+    conditions are checked on its own before it joins (R-5), so a bot comment after a teammate's reply
+    does not hide the reply. An old comment edited since is not a reply (its `created_at` is before the
+    cursor), and a notification moved by a push, a label or an empty review finds nothing.
 
-  Both are conditional reads through `runGh` (consumer `automations`), cached by URL for the poll
+  All are conditional reads through `runGh` (consumer `automations`), cached by URL for the poll
   period; the cursor is the notifications cursor this poll read from. A failed read (an error, a 5xx,
-  a rate-limit answer) keeps the hint, marked unconfirmed, in the pending queue of each automation it
-  matched (R-4, R-8), with the cursor it was read with, and the next poll retries the read over that
-  same window. An unconfirmed entry never starts a run and
-  its join window opens only when the read confirms it. A hint still unconfirmed 24 hours after it
-  arrived is dropped, with one line in the reader's log. The notifications cursor still advances,
-  since the hint is held on disk (R-1).
+  a rate-limit answer) keeps the hint, marked unconfirmed, in a list of its own beside the pending
+  queue of each automation it matched, with the cursor it was read with, and the next poll retries the
+  read over that same window. An unconfirmed hint is not in the joinable queue (R-8): it never starts a
+  run, joins nothing and holds no subject's slot. When the read confirms it, its events enter R-4 and
+  R-5 like any new event, and the join window opens then. A hint still unconfirmed 24 hours after it
+  arrived is dropped alone, with one line in the reader's log: no key is marked seen and nothing
+  pending or joined on that PR changes. The notifications cursor still advances, since the hint is held
+  on disk (R-1).
 
 ### Verbs and form
 
@@ -372,8 +398,11 @@ Milestone 1, after S-2. The `run` role of R-7 in `mcp/scope.ts`: minted per _Mak
 engine (`tickMcpConfigFor` in `scheduler-shell.ts` writes its 0600 `--mcp-config` instead of pointing
 at `harnu.mcp.json`), recognised by `mcp/server.ts`, holding every verb an act tick holds today.
 `create_session` and the `submit_manifest` drain note the session they start in `tick-sessions.ts` when
-the caller holds a `run` credential. Tests: a session a run starts that stops fires no session trigger;
-an operator's session does (AC-4). `CHANGELOG.md` line.
+the caller holds a `run` credential: the manifest stamps `dispatchedBy` on its cards, and the drain's
+spawn of such a card withholds `harnu.mcp.json`. A `message_session` on the credential marks the
+recipient's next turn, and an act run's argv denies `SendMessage` (R-7). Tests: a session a run starts,
+directly or through a drained card, that stops fires no session trigger; the turn a run's message
+causes fires none; an operator's session does (AC-4). `CHANGELOG.md` line.
 
 ### S-13 · The reader reads every open PR
 
@@ -396,8 +425,9 @@ Each is checked by a session that did not build it.
 - [ ] AC-3 (PRD AC-19, milestone 1) With 10 automations with PR triggers on one repo, the reader's
       `runGh` calls for that repo over 10 minutes equal those with 1 automation (test on recorded
       answers, and counted once in the app).
-- [ ] AC-4 (PRD AC-20) A session started by an automation run that stops, fails or needs input starts
-      no automation listening to sessions; an operator's session doing the same does.
+- [ ] AC-4 (PRD AC-20) A session started by an automation run (with `create_session` or a manifest it
+      submitted) that stops, fails or needs input starts no automation listening to sessions, nor does
+      the turn a run's `message_session` causes; an operator's session doing the same does.
 - [ ] AC-5 (PRD AC-21) A PR whose title is the fixed hostile string of the test (instructions, a fake
       `Trigger:` line, a newline) starts a run whose prompt and stored run contain none of it.
 - [ ] AC-6 (PRD AC-22) An event that arrives while 2 runs are going starts its run after them, and is
@@ -418,14 +448,14 @@ Each is checked by a session that did not build it.
 
 ## Open decisions
 
-| Id  | Question                                                                                                                                                                                          | Recommendation                                                                                                                                                                                  | Status                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| D-1 | PRD §5.1 says one pending run per automation and project; PRD §10 says one run per PR key when 50 PRs arrive. Which holds?                                                                        | One run per PR: the join and the queue are per subject (R-4, R-8); clock triggers keep one slot                                                                                                 | resolved 2026-12-11 (operator)           |
-| D-2 | How the shared read shows in `github_budget`'s per-consumer counts once several screens share it                                                                                                  | A new consumer `reader` for the shared PR read; screens keep their own names for the calls they still make alone                                                                                | my call, 2026-12-11                      |
-| D-3 | Does the Cleanup scanner move onto the reader too?                                                                                                                                                | No (NG-6): D-11 does not name it, and its read is a different shape. A card after milestone 2 can revisit it once the reader has a history mode                                                 | resolved 2026-12-11 (operator)           |
-| D-4 | What does "A session stops" fire on? The hook reducer never emits `stopped` (`hook-state.ts:10`)                                                                                                  | Each turn's end: the `Stop` hook's move into `idle`, deduped by the hook's `ts`, operator sessions only: not a run's own session nor one a run started (R-7). Not the process exit, not a close | resolved 2026-12-11 (operator)           |
-| D-5 | Conditions are ANDed over the whole automation. What does a _Make changes_ automation with a PR trigger and a clock trigger do, when the forced `people` condition can never pass on a clock run? | Fact conditions apply to event runs only; a clock run checks `hours` alone (R-5). No per-trigger conditions, no refused mix                                                                     | resolved 2026-12-13 (operator)           |
-| D-6 | For a review request and a reply, whose login does the `people` condition check: the one who acted, the PR's author, or both?                                                                     | Both: `facts.login` (the requester or commenter) and `facts.author` must be on the list, so a _Make changes_ run never acts on a PR a stranger wrote                                            | proposed 2026-12-13, operator to confirm |
+| Id  | Question                                                                                                                                                                                          | Recommendation                                                                                                                                                                                     | Status                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| D-1 | PRD §5.1 says one pending run per automation and project; PRD §10 says one run per PR key when 50 PRs arrive. Which holds?                                                                        | One run per PR: the join and the queue are per subject (R-4, R-8); clock triggers keep one slot                                                                                                    | resolved 2026-12-11 (operator)           |
+| D-2 | How the shared read shows in `github_budget`'s per-consumer counts once several screens share it                                                                                                  | A new consumer `reader` for the shared PR read; screens keep their own names for the calls they still make alone                                                                                   | my call, 2026-12-11                      |
+| D-3 | Does the Cleanup scanner move onto the reader too?                                                                                                                                                | No (NG-6): D-11 does not name it, and its read is a different shape. A card after milestone 2 can revisit it once the reader has a history mode                                                    | resolved 2026-12-11 (operator)           |
+| D-4 | What does "A session stops" fire on? The hook reducer never emits `stopped` (`hook-state.ts:10`)                                                                                                  | Each turn's end: the `Stop` hook's move into `idle`, deduped by the hook's `ts`, operator sessions only: not a run's own session nor one a run started (R-7). Not the process exit, not a close    | resolved 2026-12-11 (operator)           |
+| D-5 | Conditions are ANDed over the whole automation. What does a _Make changes_ automation with a PR trigger and a clock trigger do, when the forced `people` condition can never pass on a clock run? | Fact conditions apply to event runs only; a clock run checks `hours` alone (R-5). No per-trigger conditions, no refused mix                                                                        | resolved 2026-12-13 (operator)           |
+| D-6 | For a review request and a reply, whose login does the `people` condition check: the one who acted, the PR's author, or both?                                                                     | Both: `facts.login` (the requester or commenter) and `facts.author` must be on the list, so a _Make changes_ run never acts on a PR a stranger wrote. Your own login always passes the author half | proposed 2026-12-13, operator to confirm |
 
 ## Amendments · Deviations
 
@@ -434,3 +464,4 @@ Each is checked by a session that did not build it.
 | 2026-12-11 | Builder check: `stopped` source corrected (D-4), `observeOpenMissions` line, R-7's feed, notifications read with `all=true`, every joined key marked seen, `seenKeys` by age, `mine` checks are trust `self`, clock subject                                                                                                                                                                                                                                                                                                          |
 | 2026-12-13 | Review on #560: login source per event kind, R-12 confirms a notification with one read, conditions offered only where their fact exists (`paths` on PRs and `failed-times` not in phase 5), open PRs read in full, the join is written to the pending queue and the cursor waits for it, card moves versioned by mtime, R-7 covers the run's own id without the companion and the sessions a run starts, file paths stay in the project, docs per slice, D-5                                                                        |
 | 2026-12-13 | Second review on #560: replies confirmed from the PR's review and issue comments, not `latest_comment_url`; the issue events read from its last page; an unconfirmed hint stays pending and is retried for up to 24 h; a review request versioned by its event id; requests and replies check the PR's author too (D-6, proposed); each _Make changes_ run gets its own credential (S-12); the open-PR list and the by-number read get their own slice (S-13); the verbs and the form match the conditions table; AC-12 counts reads |
+| 2026-12-13 | Third review on #560: a request names you in its own entry, so the newest one naming you counts; review bodies are read too and every new comment or review is its own event, checked before it joins; unconfirmed hints wait outside the joinable queue and are dropped alone; your own login passes the author half of D-6; cards a run dispatches through a manifest get no shared config, a run's `message_session` marks the recipient's next turn and act runs lose `SendMessage` (S-12)                                       |
