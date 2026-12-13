@@ -42,3 +42,11 @@ export function antigravityCliDir(
 ): string {
   return join(antigravityHome(env, home), 'antigravity-cli')
 }
+
+/** `~/.gemini/antigravity-cli/brain`: one folder per conversation, created at its first prompt (P-10). */
+export function antigravityBrainDir(
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir()
+): string {
+  return join(antigravityCliDir(env, home), 'brain')
+}

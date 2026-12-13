@@ -18,6 +18,7 @@ import {
   withinAntigravityRange
 } from '../src/main/providers/antigravity/version'
 import {
+  antigravityBrainDir,
   antigravityCliDir,
   antigravityConfigDir,
   antigravityHome,
@@ -71,6 +72,9 @@ describe('where agy keeps its files (P-2: everything follows HOME)', () => {
     expect(antigravityConfigDir({}, HOME)).toBe(posix.join(HOME, '.gemini', 'config'))
     expect(antigravityHooksFile({}, HOME)).toBe(posix.join(HOME, '.gemini', 'config', 'hooks.json'))
     expect(antigravityCliDir({}, HOME)).toBe(posix.join(HOME, '.gemini', 'antigravity-cli'))
+    expect(antigravityBrainDir({}, HOME)).toBe(
+      posix.join(HOME, '.gemini', 'antigravity-cli', 'brain')
+    )
   })
   it('follows HOME from the environment when it is set', () => {
     expect(antigravityHome({ HOME: '/tmp/scratch' }, HOME)).toBe('/tmp/scratch/.gemini')
