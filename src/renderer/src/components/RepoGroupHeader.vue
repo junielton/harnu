@@ -12,6 +12,9 @@ import { paneTabText } from '../lib/tab-view'
 import { headerTitle } from '../lib/browser-pane'
 import { useBrowserStore } from '../stores/browser'
 import { useSessionsStore, type Folder } from '../stores/sessions'
+import { useColourTagsStore } from '../stores/colour-tags'
+import { isCustomColour } from '../lib/tag-colours'
+import TagChip from './TagChip.vue'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import AgentPaneBadgePopover, { type AgentPaneRow } from './AgentPaneBadgePopover.vue'
@@ -195,6 +198,9 @@ function signalLabel(label: string, folders: Folder[]): string {
     : label
 }
 
+const tags = useColourTagsStore()
+const folderTag = computed(() => tags.get('folder', props.tree.primary.path))
+
 const trayItems = computed(() => {
   const items: TrayItem[] = []
   if (tabCount.value > 0) {
@@ -203,6 +209,17 @@ const trayItems = computed(() => {
       label: t('sidebar.tree.tabCount', tabCount.value, { named: { n: tabCount.value } }),
       icon: Columns2,
       count: tabCount.value,
+      fold: 'overflow'
+    })
+  }
+  if (folderTag.value) {
+    items.push({
+      id: 'tag',
+      label: t('colourTags.tagLabel', {
+        colour: isCustomColour(folderTag.value)
+          ? folderTag.value
+          : t(`colourTags.${folderTag.value}`)
+      }),
       fold: 'overflow'
     })
   }
@@ -239,6 +256,7 @@ function openMenu(event: MouseEvent | KeyboardEvent): void {
   dropHoverCard()
   ui.openFolderMenu({
     projectPath: props.tree.primary.path,
+    tagKind: 'folder',
     x: event instanceof MouseEvent ? event.clientX : rect.left,
     y: event instanceof MouseEvent ? event.clientY : rect.bottom,
     groupKey: props.tree.group?.key
@@ -303,6 +321,9 @@ function preview(event: MouseEvent): void {
       </span>
     </button>
     <SidebarRowTray :items="trayItems" class="pr-3" @overflow-open="dropHoverCard">
+      <template #item-tag>
+        <TagChip v-if="folderTag" :colour="folderTag" />
+      </template>
       <template #item-agent-panes>
         <button
           ref="badgeEl"

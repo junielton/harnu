@@ -283,6 +283,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Rename folder dialog (§6 — Rename folder)           | `src/renderer/src/components/RenameFolderDialog.vue`                             |
 | Notes picker dialog (§6 — Notes picker)             | `src/renderer/src/components/NotesPickerDialog.vue` + `lib/notes.ts`             |
 | Context menu (§6 — Context menu)                    | `src/renderer/src/components/SessionMenu.vue`                                    |
+| Sidebar colour tags (§6 — Sidebar colour tags)      | `src/renderer/src/components/TagChip.vue` + `TagMenuRow.vue` + `ColorPicker.vue` |
 | Hover preview (session)                             | `src/renderer/src/components/SessionPreview.vue`                                 |
 | Hover preview (folder) (§6 — Folder preview)        | `src/renderer/src/components/FolderPreview.vue`                                  |
 | Brand mark (§1)                                     | `src/renderer/src/components/BrandMark.vue`                                      |

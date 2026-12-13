@@ -1366,3 +1366,31 @@ body:has(> [data-reorder-ghost]) * {
   ) {
   -webkit-app-region: no-drag;
 }
+
+/* Sidebar colour picker (design.md §6). */
+.colour-picker-field {
+  background:
+    linear-gradient(to top, var(--picker-black), transparent),
+    linear-gradient(to right, var(--picker-white), transparent), var(--picker-hue);
+}
+
+.colour-picker-hue {
+  height: 8px;
+  background: linear-gradient(to right, var(--picker-hues));
+}
+
+.colour-picker-hue::-webkit-slider-thumb,
+.colour-picker-handle {
+  appearance: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--picker-white);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--picker-black);
+}
+
+@media (max-height: 560px) {
+  [data-sidebar-tag-menu] {
+    --folder-menu-item-y: 4px;
+  }
+}

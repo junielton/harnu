@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
+- **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
 
 ### Changed
 

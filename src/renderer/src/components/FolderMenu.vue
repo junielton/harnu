@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TagMenuRow from './TagMenuRow.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 import {
   Bot,
@@ -140,6 +141,7 @@ async function onSetParentFolder(folderPath: string, bornFrom: string | null): P
 const menuState = computed(() => ui.folderMenu)
 
 const rootRef = ref<HTMLElement | null>(null)
+const tagRow = ref<InstanceType<typeof TagMenuRow> | null>(null)
 const focusedIndex = ref(0)
 const measuredSize = ref<{ width: number; height: number } | null>(null)
 
@@ -683,6 +685,9 @@ const entries = computed<MenuItem[]>(() => [
         separatorBefore: repoEntries.value.length === 0,
         onSelect: folderActions.run.toggleHidden
       },
+  ...(menuState.value.tagKind
+    ? [{ id: 'tag', label: t('colourTags.label'), icon: EyeOff, separatorBefore: true }]
+    : []),
   // Destructive: only for a LINKED worktree (never the main worktree). Its own
   // block, separated above, styled in `--red`, never in a flyout (design.md §6).
   ...(shows('removeWorktree')
@@ -717,16 +722,18 @@ const clamped = computed<{ left: number; top: number }>(() => {
     left = Math.max(margin, x - measuredSize.value.width)
   }
   if (top + measuredSize.value.height > vh - margin) {
-    top = Math.max(margin, y - measuredSize.value.height)
+    top = y - measuredSize.value.height
   }
-  return { left, top }
+  return {
+    left: Math.max(margin, Math.min(left, vw - margin - measuredSize.value.width)),
+    top: Math.max(margin, Math.min(top, vh - margin - measuredSize.value.height))
+  }
 })
 
 async function measureAndClamp(): Promise<void> {
   await nextTick()
   if (!rootRef.value) return
-  const rect = rootRef.value.getBoundingClientRect()
-  measuredSize.value = { width: rect.width, height: rect.height }
+  measuredSize.value = { width: rootRef.value.offsetWidth, height: rootRef.value.offsetHeight }
 }
 
 /**
@@ -792,7 +799,7 @@ async function measureFlyout(id: string): Promise<void> {
 function onWindowMousedown(e: MouseEvent): void {
   if (!menuState.value.open) return
   if (!rootRef.value) return
-  if (rootRef.value.contains(e.target as Node)) return
+  if (rootRef.value.contains(e.target as Node) || tagRow.value?.pickerContains(e.target)) return
   ui.closeFolderMenu()
 }
 
@@ -801,9 +808,12 @@ function onWindowKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation()
     e.preventDefault()
-    ui.closeFolderMenu()
+    if (!tagRow.value?.closePicker()) ui.closeFolderMenu()
     return
   }
+
+  if (tagRow.value?.pickerContains(e.target)) return
+  if (e.key === 'Enter' && tagRow.value?.contains(e.target)) return
 
   // T123 fix: while a flyout is open, Down/Up/Enter/Left drive ITS children
   // instead of the parent menu's roving focus — the top-level `entries` nav
@@ -891,8 +901,8 @@ function onWindowKeydown(e: KeyboardEvent): void {
   }
 }
 
-function onWindowWheel(): void {
-  if (menuState.value.open) ui.closeFolderMenu()
+function onWindowWheel(e: WheelEvent): void {
+  if (menuState.value.open && !tagRow.value?.pickerContains(e.target)) ui.closeFolderMenu()
 }
 
 function focusItem(): void {
@@ -1004,12 +1014,14 @@ watch(
       // T191: candidate mothers for "Set parent folder" — git-only, same gate.
       if (isGitFolder.value && gitPath) void probeBornFromCandidates(gitPath)
       else bornFromCandidates.value = []
+      window.addEventListener('resize', measureAndClamp)
       window.addEventListener('mousedown', onWindowMousedown, true)
       window.addEventListener('keydown', onWindowKeydown, true)
       window.addEventListener('wheel', onWindowWheel, { passive: true })
       await measureAndClamp()
       focusItem()
     } else {
+      window.removeEventListener('resize', measureAndClamp)
       window.removeEventListener('mousedown', onWindowMousedown, true)
       window.removeEventListener('keydown', onWindowKeydown, true)
       window.removeEventListener('wheel', onWindowWheel)
@@ -1018,6 +1030,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', measureAndClamp)
   window.removeEventListener('mousedown', onWindowMousedown, true)
   window.removeEventListener('keydown', onWindowKeydown, true)
   window.removeEventListener('wheel', onWindowWheel)
@@ -1029,7 +1042,8 @@ onBeforeUnmount(() => {
     <div
       v-if="menuState.open && menuState.projectPath"
       ref="rootRef"
-      class="anim-fade-in-scale fixed border border-border-2 bg-surface"
+      :data-sidebar-tag-menu="menuState.tagKind ? '' : undefined"
+      class="anim-fade-in-scale fixed border border-border-2 bg-surface transition-none"
       style="
         min-width: 180px;
         padding: 4px;
@@ -1049,8 +1063,19 @@ onBeforeUnmount(() => {
           style="margin: 4px 0"
           role="separator"
         />
+        <TagMenuRow
+          v-if="entry.id === 'tag' && menuState.tagKind"
+          :key="`${menuState.tagKind}:${menuState.projectPath}`"
+          :ref="(component) => (tagRow = component as InstanceType<typeof TagMenuRow> | null)"
+          :kind="menuState.tagKind"
+          :id="menuState.projectPath"
+          :menu="rootRef"
+          :menu-index="idx"
+          @choose="ui.closeFolderMenu()"
+          @focus="focusedIndex = idx"
+        />
         <div
-          v-if="entry.children"
+          v-else-if="entry.children"
           class="relative"
           :data-menu-item="entry.id"
           @mouseenter="openFlyout = entry.id"
@@ -1063,7 +1088,13 @@ onBeforeUnmount(() => {
             tabindex="-1"
             :data-menu-index="idx"
             class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
-            style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
+            style="
+              gap: 9px;
+              padding: var(--folder-menu-item-y, 6px) 8px;
+              font-size: 12px;
+              border-radius: 4px;
+              outline: none;
+            "
           >
             <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
             <span class="flex-1 truncate">{{ entry.label }}</span>
@@ -1206,7 +1237,13 @@ onBeforeUnmount(() => {
                 ? 'text-red hover:bg-red-soft hover:text-red focus:bg-red-soft focus:text-red'
                 : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
           "
-          style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
+          style="
+            gap: 9px;
+            padding: var(--folder-menu-item-y, 6px) 8px;
+            font-size: 12px;
+            border-radius: 4px;
+            outline: none;
+          "
           @click="
             menuState.projectPath && activate(entry, menuState.projectPath, $event.detail === 0)
           "

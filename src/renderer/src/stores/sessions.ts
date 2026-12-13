@@ -35,6 +35,7 @@ import {
 } from '../lib/shelved-sidebar'
 import { useGcStore } from './gc'
 import { persistedRef, persistedSet } from './persisted'
+import { useColourTagsStore } from './colour-tags'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
 import { useLiveRegistry } from './session-live-registry'
 import { useSessionAutoname } from './session-autoname'
@@ -1921,6 +1922,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // trail left behind under the stale synthetic id would be unreachable to
     // anyone querying by the real uuid.
     injectionLedger.rekey(fromId, toId)
+    useColourTagsStore().migrateSession(fromId, toId)
     for (const fn of migrateHandlers) {
       try {
         fn(fromId, toId)

@@ -794,6 +794,26 @@
     "noMatches": "Nenhum arquivo encontrado.",
     "searchTruncated": "Mostrando os primeiros 500 resultados — refine a busca."
   },
+  "colourTags": {
+    "label": "Etiqueta",
+    "tagLabel": "Etiqueta: {colour}",
+    "red": "Vermelho",
+    "orange": "Laranja",
+    "yellow": "Amarelo",
+    "green": "Verde",
+    "blue": "Azul",
+    "purple": "Roxo",
+    "custom": "Cor personalizada",
+    "none": "Sem etiqueta",
+    "field": "Saturação e brilho",
+    "fieldValue": "{saturation}% de saturação, {value}% de brilho",
+    "hue": "Matiz",
+    "recent": "Cores personalizadas recentes",
+    "useColour": "Usar {colour}",
+    "preview": "Prévia da cor: {colour}",
+    "hex": "Cor hexadecimal",
+    "done": "Concluir"
+  },
   "folderMenu": {
     "showHidden": "Mostrar sessões ocultas ({n})",
     "hideHidden": "Ocultar de novo",

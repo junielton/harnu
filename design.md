@@ -150,6 +150,14 @@ Three consequences of the owner-approved Brand v0 values (2026-10-03):
 - **On `--surface-2` hover rows prefer `--text-3`.** `--text-4` is 4.33:1 there, under AA;
   `--text-3` is 4.62:1.
 
+### Sidebar tag palette
+
+Tags use the six `--tag-*` palette tokens. Custom tags keep the stored hex and use
+the same OKLCH hue and chroma with lightness clamped by theme at draw time.
+The glyph stroke targets 3:1 against row and menu surfaces. The picker shows
+the original colour. Its spectrum uses white and black endpoints, a full hue
+cycle, and a white handle with a black outline for visibility at either endpoint.
+
 ### Surfaces
 
 | Token         | Hex       | Use                                                    |
@@ -2380,6 +2388,32 @@ worktrees. While filtering, only the matched folders trade places.
   updated" in Manual. Undo restores the sort and saved order from before that move and keeps folders
   listed since then. Alt+Up or Alt+Down on a focused folder header moves it one place and announces
   its new position. With fewer than two visible folders there is no reorder control.
+
+#### Sidebar colour tags
+
+Folder headers use the existing tray tag cell, between tab count and crown, and
+fold the tag into the overflow list with its colour label. Checkout and session
+rows use the same 16 × 16px cell, with 4px before the trailing value or icon.
+Adding a tag takes space from the name without moving the value or changing row
+height. The passive Lucide Tag glyph is 12px with a 25% fill, full-colour stroke
+and dot. Names and activity indicators retain their own colours.
+
+The sidebar folder, checkout and session context menus have a **Tag** row with
+six palette choices, **Custom colour** and **No tag**. Swatches use a 24px
+button, a 12px glyph, a 4px gap and a visible outline for the current choice.
+The custom swatch uses the hue cycle until a custom tag is assigned.
+On windows up to 560px tall, folder menus with a Tag row use 4px vertical
+padding on top-level actions so the palette and the last action stay on screen.
+
+The custom picker is a 216px-wide popover with 8px padding, `--color-surface`,
+`--color-border-2`, `--radius` and `--shadow-pop`. It sits 8px to one side
+of the menu, mirrors or narrows to fit, and clamps vertically within the window.
+The 112px saturation/value field and hue slider apply changes live, as does a
+valid hex entry. The last six distinct custom colours appear below the hue
+slider. The footer shows the original colour, a hex field and **Done**.
+Tab cycles through the picker controls. Arrow keys adjust the field and slider.
+Enter in the hex field or Done finishes, and Esc closes the picker and returns
+focus to the custom swatch. Live changes are retained on dismissal.
 
 #### Agent-panes badge
 
@@ -6969,9 +7003,10 @@ duplicates are named below). A new action goes in the menu whose job it is.
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
-  5. Remove worktree (linked worktree only, destructive, last, never in a flyout).
+  5. Tag (see "Sidebar colour tags").
+  6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
 
-  On a linked git worktree with every condition true the top level has 14 rows. A toggle inside a flyout keeps its
+  A toggle inside a flyout keeps its
   on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
   own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
   the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
@@ -15190,6 +15225,19 @@ codebase is a bug to fix.
   --red-soft: rgba(209, 113, 124, 0.1);
   --warning: #c08a3e;
 
+  /* Sidebar tags. The four light themes use the second palette below. */
+  --tag-red: #f27979;
+  --tag-orange: #efa46e;
+  --tag-yellow: #e6c453;
+  --tag-green: #87c984;
+  --tag-blue: #7fb1ff;
+  --tag-purple: #caa1f0;
+  --tag-min-lightness: 0.76;
+  --tag-max-lightness: 1;
+  --picker-white: #fff;
+  --picker-black: #000;
+  --picker-hues: #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00;
+
   /* syntax — code editor (§6 "Markdown pane" → Languages). Defined per theme, see
      "Syntax colours (code editor)" below. Values shown are the default theme's. */
   --color-syntax-comment: #8e867e;
@@ -15277,6 +15325,22 @@ body {
   background: var(--accent-soft);
   color: var(--text);
 }
+```
+
+Dracula, Catppuccin Mocha and Nord use `--tag-min-lightness: 0.82` because their
+menu hover surfaces are lighter.
+
+Light theme tag overrides (Light, Catppuccin Latte, GitHub Light and Gruvbox Light):
+
+```css
+--tag-red: #ad303d;
+--tag-orange: #a34715;
+--tag-yellow: #816000;
+--tag-green: #307435;
+--tag-blue: #245db0;
+--tag-purple: #7845a7;
+--tag-min-lightness: 0;
+--tag-max-lightness: 0.48;
 ```
 
 ### Font imports

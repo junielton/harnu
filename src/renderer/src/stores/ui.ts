@@ -195,6 +195,8 @@ export interface FolderMenuState {
   open: boolean
   /** Absolute path of the project this menu targets. */
   projectPath: string | null
+  /** Sidebar row identity, separate from the path the existing actions use. */
+  tagKind?: 'folder' | 'checkout'
   /** Repo header that opened this menu, when applicable. */
   groupKey?: string
   /** Anchor coordinates (viewport). */
@@ -816,6 +818,7 @@ export const useUiStore = defineStore('ui', () => {
     x: number
     y: number
     groupKey?: string
+    tagKind?: FolderMenuState['tagKind']
   }): void {
     preview.value = { open: false, sessionId: null, folderPath: null, rect: null }
     dialog.value = null

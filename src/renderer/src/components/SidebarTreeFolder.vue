@@ -16,6 +16,9 @@ import RepoGroupHeader from './RepoGroupHeader.vue'
 import SidebarFolder from './SidebarFolder.vue'
 import SidebarShelvedSection from './SidebarShelvedSection.vue'
 import SidebarValueSlot from './SidebarValueSlot.vue'
+import SidebarTrayCell from './SidebarTrayCell.vue'
+import TagChip from './TagChip.vue'
+import { useColourTagsStore } from '../stores/colour-tags'
 
 /**
  * One folder of the sidebar tree (design.md §6 "Sidebar tree"): its header, the
@@ -31,6 +34,7 @@ const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const tabs = useTabsStore()
+const tags = useColourTagsStore()
 const hoverPreview = useHoverPreview()
 
 // Tabs shell S-9 (R-8): each checkout row shows how many tabs its folder has open, also before the folder is opened,
@@ -132,7 +136,12 @@ function focused(kind: 'group' | 'folder', id: string): 'true' | undefined {
 }
 
 function openMenu(event: MouseEvent, path: string): void {
-  ui.openFolderMenu({ projectPath: path, x: event.clientX, y: event.clientY })
+  ui.openFolderMenu({
+    projectPath: path,
+    tagKind: 'checkout',
+    x: event.clientX,
+    y: event.clientY
+  })
 }
 
 function preview(event: MouseEvent, path: string): void {
@@ -198,6 +207,10 @@ function preview(event: MouseEvent, path: string): void {
             item.tabCount
           }}</span
         >
+        <!-- The row gap is 8px. Keep the value slot in place and leave 4px after the tag. -->
+        <SidebarTrayCell v-if="tags.get('checkout', item.folder.path)" data-row-tag class="-me-1">
+          <TagChip :colour="tags.get('checkout', item.folder.path)!" />
+        </SidebarTrayCell>
         <SidebarValueSlot
           :count="item.folded && item.count ? item.count : undefined"
           :open="item.hasRows ? !item.folded : undefined"
@@ -284,6 +297,9 @@ function preview(event: MouseEvent, path: string): void {
                 tabs.tabCountOf(folder.path)
               }}</span
             >
+            <SidebarTrayCell v-if="tags.get('checkout', folder.path)" data-row-tag class="-me-1">
+              <TagChip :colour="tags.get('checkout', folder.path)!" />
+            </SidebarTrayCell>
             <SidebarValueSlot />
           </button>
         </div>

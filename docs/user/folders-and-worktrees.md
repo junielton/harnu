@@ -69,6 +69,16 @@ Choose **Manual** in **Settings → Sidebar → Sort folders by** to return to y
 sorting by **Recent activity** or **Name**. All windows share the order. Activity leaves it in
 place, and newly listed folders go at the end.
 
+### Colour tags
+
+Right-click a folder header, checkout, or session in the sidebar and choose a swatch from **Tag**.
+Each row keeps its own colour across restarts. On a narrow sidebar, open the folder header's
+**+N** menu to see the tag if it has folded into the tray.
+
+Choose **Custom colour** to drag in the colour field or hue slider, enter a hex value, or reuse
+one of your last six custom colours. The tag updates as you edit. **Done**, Enter in the hex
+field, or Esc closes the picker and keeps the live changes. To clear the tag, choose **No tag**.
+
 ## Shelved worktrees
 
 When Cleanup [shelves](cleanup.md#shelving-idle-worktrees) an idle worktree, its folder is gone on purpose but the branch and the sessions are kept. Such a worktree never shows as a normal row, and never as a "ghost" folder either. It waits in a **Shelved** section (pt-BR: **Guardadas**) at the **end of its repository's folder**, after the live worktrees:
