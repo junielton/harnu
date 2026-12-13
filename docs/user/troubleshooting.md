@@ -74,6 +74,10 @@ On an **Antigravity CLI** session the deadline starts when you press Enter for t
 
 If it stays, the session's events are not reaching Harnu. The usual causes are hooks turned off in your Claude settings (`disableAllHooks`) or by a managed policy, or a Claude Code start so slow that it missed the deadline. The session itself works; only its status dot cannot follow it until an event arrives.
 
+## An Antigravity CLI session is missing from the sidebar
+
+Harnu lists only the Antigravity conversations it started or resumed itself, because Antigravity keeps a conversation's folder in its own database, which Harnu does not read. A conversation you started with `agy` in your own terminal does not appear. One Harnu started stays listed across restarts (Harnu keeps its id and folder in `own-sessions.json` in its data folder). It disappears when Antigravity deletes its conversation folder (`~/.gemini/antigravity-cli/brain/<id>`): Harnu checks at startup. If `own-sessions.json` is damaged, Harnu starts with an empty list and notes it in its log; the conversations themselves are untouched.
+
 ## Test Harnu mod channel: "did not answer"
 
 The **Test Harnu mod channel** button in the [System Monitor](system-monitor.md) sends a session a quick check and waits up to five seconds. **Harnu mod channel did not answer** means the check was sent but the session did not reply in time. The usual causes:
