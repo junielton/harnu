@@ -87,7 +87,7 @@ describe('the manifest defaults (every gated capability off until its unit lands
       usage: 'none',
       toolRestriction: 'none',
       toolRestrictionExact: false,
-      toolCallGate: 'none',
+      toolCallGate: 'per-call', // E4 D-7, while Harnu's hook group is installed
       instructionInjection: 'none',
       mcpRegistration: 'none',
       headless: false,

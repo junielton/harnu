@@ -73,6 +73,15 @@ describe('sentinelVerdict — only shell tools, tolerant of junk', () => {
     expect(sentinelVerdict('sh', { script: ':(){ :|:& };:' }).dangerous).toBe(true)
   })
 
+  it("reads Antigravity's shell tool, run_command with CommandLine (T545 E4, seen live in 1.5.30)", () => {
+    expect(sentinelVerdict('run_command', { CommandLine: 'rm -rf /' }).dangerous).toBe(true)
+    expect(sentinelVerdict('run_command', { CommandLine: 'touch allowed.txt' }).dangerous).toBe(
+      false
+    )
+    // Only its own key: CommandLine on another tool is not a shell command.
+    expect(sentinelVerdict('read_file', { CommandLine: 'rm -rf /' }).dangerous).toBe(false)
+  })
+
   it('never throws on malformed input → abstains', () => {
     expect(sentinelVerdict(undefined, undefined).dangerous).toBe(false)
     expect(sentinelVerdict('Bash', null).dangerous).toBe(false)

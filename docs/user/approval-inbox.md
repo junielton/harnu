@@ -98,6 +98,11 @@ Things that differ from Claude Code:
 - **Allow overrides your own Antigravity rules.** Harnu's Allow is Antigravity's `auto_approve`, the
   only answer that runs a call your Antigravity settings would hold for review. It also runs a call an
   `ask` rule of yours covers. Deny always blocks.
+- **The Sentinel covers it.** In an intercepted folder, an obviously catastrophic shell command
+  (`rm -rf ~`, a fork bomb, `curl … | sh`, …) that Antigravity runs with its `run_command` tool is
+  denied before it runs, as in a Claude Code session.
+- **An MCP tool shows as `call_mcp_tool`.** That is Antigravity's own name for every MCP call; the
+  server and the tool are in the call's details.
 - **If Harnu cannot answer, the call is denied.** With Harnu quit, frozen or crashed, the session's
   next tool call is refused within about 10 seconds instead of running unchecked.
 - **If nobody answers, Antigravity's own rules apply**, as if Harnu were not there.

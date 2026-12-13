@@ -69,10 +69,16 @@ const PATTERNS: ReadonlyArray<{ re: RegExp; reason: string }> = [
 /** Whether the tool is a shell whose primary argument is a command string. */
 function shellCommand(toolName: unknown, toolInput: unknown): string | null {
   if (typeof toolName !== 'string') return null
-  if (!/^(?:bash|shell|sh|zsh|exec|run)$/i.test(toolName)) return null
+  // `run_command` + `CommandLine` is Antigravity's shell tool (T545 E4, seen live in agy 1.5.30).
+  const keys = /^run_command$/i.test(toolName)
+    ? (['CommandLine'] as const)
+    : /^(?:bash|shell|sh|zsh|exec|run)$/i.test(toolName)
+      ? (['command', 'cmd', 'script'] as const)
+      : null
+  if (keys === null) return null
   if (typeof toolInput !== 'object' || toolInput === null) return null
   const rec = toolInput as Record<string, unknown>
-  for (const key of ['command', 'cmd', 'script'] as const) {
+  for (const key of keys) {
     const v = rec[key]
     if (typeof v === 'string' && v.length > 0) return v
   }
