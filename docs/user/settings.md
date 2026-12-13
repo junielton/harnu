@@ -166,6 +166,15 @@ Or start Harnu with `HARNU_EXPERIMENTAL_CLIENTS=copilot` in its environment. Har
 once at startup. A value it does not understand is ignored and leaves the client off. Remove the key
 and restart to turn it off again. Harnu never writes to Copilot's own folder (`~/.copilot`).
 
+**Antigravity CLI** (`antigravity`) is the second experimental client, and it is further from
+finished. Settings → Clients does not list it yet, so it is turned on only with
+`"experimentalClients": ["antigravity"]` or `HARNU_EXPERIMENTAL_CLIENTS=antigravity`. Unlike Copilot,
+it **does write to Antigravity's own folder**. While it is on, Harnu keeps one group named `harnu` in
+`~/.gemini/config/hooks.json`, so the sessions Harnu starts send their tool calls to the
+[Approval Inbox](approval-inbox.md#antigravity-cli-sessions-experimental). Harnu changes nothing else
+in that file. It removes the group when you turn the client off, or at the next start after you
+remove the key by hand, but only if Harnu wrote it there.
+
 ## Quitting
 
 The **General** tab has a QUITTING section with one switch, **Confirm before quitting while agents are working** (on by default). While it is on, closing the window or quitting (Ctrl+Q, the app menu) shows a native prompt if any session is actively working at that moment, so you don't kill a turn by accident. See [Quitting Harnu](sessions.md#quitting-harnu) for what the prompt shows. The prompt's own **Don't ask again** checkbox turns this switch off; come back here to turn it on again. Unsaved Markdown files always prompt before quitting, whatever this switch says, and that prompt lists any working agents too. The choice survives restarts.
