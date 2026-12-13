@@ -46,6 +46,7 @@
     "eval:bakeoff": "vite-node scripts/eval/bakeoff/run.mjs --",
     "memory:bench": "node scripts/memory-bench.mjs",
     "start": "electron-vite preview",
+    "dev:browser": "bash scripts/dev/browser-preview.sh up",
     "dev": "electron-vite dev -- --remote-debugging-port=9222 --disable-gpu",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "electron-builder install-app-deps",
