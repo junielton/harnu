@@ -53,6 +53,7 @@ import type {
   WorktreeProgress,
   ExistingWorkMatch
 } from '../main/worktree-core'
+import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
 import type { IdentityBoundWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
 import type { NotifyPayload } from '../main/notifications'
@@ -557,6 +558,8 @@ export type { TranscriptState } from '../main/claude-reader'
 // merged into `stuck` alongside the silence-only rule (`fleet-state.ts`).
 export type { StagnationVerdict } from '../main/claude-reader'
 
+// Approval Inbox for Copilot and Antigravity gates (T545 stp-18). Pure module shapes.
+export type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
 export type { IdentityBoundWire } from '../main/adapter-router-ipc'
 export type { SessionSignalWire } from '../main/session-signal'
 
@@ -2470,6 +2473,20 @@ const api = {
   // and on every `onModesChanged`, mirroring the themes pair above).
   modesList: (): Promise<SessionModeWire[]> => ipcRenderer.invoke('modes:list'),
   onModesChanged: (cb: () => void): (() => void) => subscribe('modes:changed', cb),
+
+  // ---- Approval Inbox (T545 stp-18): Copilot and Antigravity gates only ----
+  // Stream: a client's tool call is held for the operator.
+  onApprovalPending: (cb: (a: PendingApprovalWire) => void): (() => void) =>
+    subscribe('hook:approval:pending', cb),
+  // Stream: a held call left the queue: answered in Harnu, timed out, or its session ended.
+  onApprovalResolved: (
+    cb: (p: { requestId: string; by: ApprovalResolvedBy }) => void
+  ): (() => void) => subscribe('hook:approval:resolved', cb),
+  // Answer a held call. { ok: false } = it already settled (a late click answers nothing).
+  hookRespond: (requestId: string, decision: 'allow' | 'deny'): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('hook:respond', { requestId, decision }),
+  // The calls held now (re-hydrates the queue after a renderer reload).
+  approvalsList: (): Promise<PendingApprovalWire[]> => ipcRenderer.invoke('hook:approvals:list'),
 
   // ---- Adapter router (T545 C4) ----------------------------------------------
   // Stream: a launched row was bound to its session (`identity.bound`).

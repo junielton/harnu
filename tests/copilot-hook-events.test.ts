@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createCopilotHookFold,
+  isCopilotMcpTool,
   normalizeCopilotHook,
   normalizeMcpToolName,
   serializeCopilotDecision
@@ -186,5 +187,36 @@ describe('serializeCopilotDecision', () => {
     expect(
       serializeCopilotDecision('PreToolUse', { permissionDecision: 'deny', by: 'secret' })
     ).not.toContain('secret')
+  })
+})
+
+describe('the approval gate of an MCP call (stp-18)', () => {
+  it('an MCP tool is held at permissionRequest on both events; a built-in is not marked', () => {
+    expect(isCopilotMcpTool('preToolUse', 'stub-stub_ping')).toBe(true)
+    expect(isCopilotMcpTool('permissionRequest', 'stub/stub_ping')).toBe(true)
+    expect(isCopilotMcpTool('preToolUse', 'bash')).toBe(false)
+    expect(isCopilotMcpTool('preToolUse', 'web_fetch')).toBe(false)
+    expect(isCopilotMcpTool('permissionRequest', 'bash')).toBe(false)
+    expect(isCopilotMcpTool('postToolUse', 'stub-stub_ping')).toBe(false)
+    expect(isCopilotMcpTool('preToolUse', undefined)).toBe(false)
+    const pre = normalizeCopilotHook('preToolUse', { sessionId: ID, toolName: 'stub-stub_ping' })
+    const perm = normalizeCopilotHook('permissionRequest', { sessionId: ID, toolName: 'stub/x' })
+    const bash = normalizeCopilotHook('preToolUse', { sessionId: ID, toolName: 'bash' })
+    expect(pre?.approvalGate).toBe('PermissionRequest')
+    expect(perm?.approvalGate).toBe('PermissionRequest')
+    expect(bash && 'approvalGate' in bash).toBe(false)
+  })
+
+  it('permissionRequest Allow and Deny shapes', () => {
+    expect(
+      JSON.parse(
+        serializeCopilotDecision('PermissionRequest', { permissionDecision: 'allow', by: 'x' })
+      )
+    ).toEqual({ behavior: 'allow' })
+    expect(
+      JSON.parse(
+        serializeCopilotDecision('PermissionRequest', { permissionDecision: 'deny', by: 'x' })
+      )
+    ).toEqual({ behavior: 'deny', message: 'Denied in Harnu' })
   })
 })

@@ -2427,6 +2427,15 @@
     }
   },
   "approvalInbox": {
+    "allow": "Allow",
+    "deny": "Deny",
+    "expired": "That request already timed out. The client asked in its own prompt.",
+    "allowAria": "Allow {tool} in {folder}",
+    "denyAria": "Deny {tool} in {folder}",
+    "openSessionAria": "Open the session for {tool}",
+    "row": {
+      "outside": "outside Harnu"
+    },
     "sections": {
       "needsYou": "Needs you"
     },
