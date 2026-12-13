@@ -365,6 +365,18 @@ export interface AdapterContext {
   ): Promise<{ stdout: string; stderr: string }>
   /** T545 D7: where a terminal-only adapter delivers a message. Absent: it cannot. */
   prompt?: PromptPort
+  /**
+   * T545 E5: the router's bindings of this adapter's own provider (row id and native id), a fresh
+   * read-only copy per call. An adapter whose client keeps a session's folder where Harnu cannot read
+   * it lists its own rows from these. Absent: the host does not tell.
+   */
+  bindings?(): ReadonlyArray<AdapterBinding>
+}
+
+/** One row Harnu launched and the native id it is bound to (T545 E5). */
+export interface AdapterBinding {
+  readonly harnuSessionId: HarnuSessionId
+  readonly nativeId: string
 }
 
 export interface AgentAdapter {

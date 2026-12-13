@@ -35,7 +35,11 @@ import {
   MANIFEST_WARM_DELAY_MS,
   probeManifest
 } from './adapter-registry'
-import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
+import {
+  createOwnSessionLedger,
+  refreshAdapterSessions,
+  startAdapterSessionSource
+} from './adapter-sessions'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
@@ -50,8 +54,12 @@ export interface IdentityBoundWire {
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
+  // T545 E5: every id bound in this run, so a client listing only Harnu's own sessions keeps its row
+  // after the router's binding is spent (the row migrated, or its process ended).
+  const ownSessions = createOwnSessionLedger()
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
+    ownSessions.note(provider, event.nativeId)
     // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
     void refreshAdapterSessions(provider)
     const win = getWindow()
@@ -123,12 +131,11 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               ? adapter.listSessions(req)
               : Promise.reject(new Error('no listing'))
           },
-          liveNativeIds: (provider) =>
-            new Set(
-              adapterBindings()
-                .filter((b) => b.provider === provider)
-                .map((b) => b.nativeId)
-            ),
+          liveNativeIds: (provider) => {
+            const ids = new Set(ownSessions.ids(provider))
+            for (const b of adapterBindings()) if (b.provider === provider) ids.add(b.nativeId)
+            return ids
+          },
           apply: applyProviderSessions
         })
       }, MANIFEST_WARM_DELAY_MS)

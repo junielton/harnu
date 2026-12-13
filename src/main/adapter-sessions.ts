@@ -164,3 +164,34 @@ export function startAdapterSessionSource(
     if (installed === deps) installed = null
   }
 }
+
+/** The most native ids the ledger keeps per provider: the router's own binding cap. */
+export const OWN_LEDGER_CAP = 4096
+
+export interface OwnSessionLedger {
+  /** A row Harnu launched for `provider` was bound to `nativeId`. */
+  note(provider: ProviderId, nativeId: string): void
+  /** Every id noted for `provider` in this run, as a copy. */
+  ids(provider: ProviderId): ReadonlySet<string>
+}
+
+/**
+ * T545 E5: the native ids Harnu bound in this run, per provider. For a client that reports no outside
+ * sessions (`externalSessions: 'none'`) the fleet source shows only these and the live bindings. A
+ * binding alone is not enough: the router drops it once the row's synthetic migrates to the listed
+ * row, so the row would leave the fleet at the next refresh. In memory only, capped; a restart
+ * forgets it (plan D-11 (b): Harnu's own rows, from the binding).
+ */
+export function createOwnSessionLedger(cap = OWN_LEDGER_CAP): OwnSessionLedger {
+  const byProvider = new Map<ProviderId, Set<string>>()
+  return {
+    note(provider, nativeId) {
+      let ids = byProvider.get(provider)
+      if (!ids) byProvider.set(provider, (ids = new Set()))
+      ids.delete(nativeId)
+      ids.add(nativeId)
+      if (ids.size > cap) ids.delete(ids.values().next().value as string)
+    },
+    ids: (provider) => new Set(byProvider.get(provider) ?? [])
+  }
+}
