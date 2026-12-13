@@ -277,6 +277,16 @@ describe('resolveAgentLaunch', () => {
     expect(d.calls[0].op).toBe('resume')
   })
 
+  it('a prompt on a resume reaches the adapter, which decides (T545 E3)', async () => {
+    const d = deps()
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    await resolveAgentLaunch(
+      { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', resumeNativeId: id, prompt: 'go' },
+      d
+    )
+    expect(d.calls[0]).toMatchObject({ op: 'resume', req: { nativeId: id, prompt: 'go' } })
+  })
+
   it('a repo with disableAllHooks true sets hooksDisabledByRepo and warns once, naming the folder', async () => {
     const d = deps({ repoDisablesHooks: async () => true })
     const r = await resolveAgentLaunch(
