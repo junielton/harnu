@@ -92,6 +92,18 @@
  * Theme variants override these in their data-theme blocks below.
  */
 :root {
+  --tag-red: #f27979;
+  --tag-orange: #efa46e;
+  --tag-yellow: #e6c453;
+  --tag-green: #87c984;
+  --tag-blue: #7fb1ff;
+  --tag-purple: #caa1f0;
+  --tag-min-lightness: 0.76;
+  --tag-max-lightness: 1;
+  --picker-white: #fff;
+  --picker-black: #000;
+  --picker-hues: #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. Kept here rather than in @theme for the same reason as the ANSI
    * palette: they are consumed through the .diff-* / .t-* helper classes in
@@ -942,4 +954,25 @@
   --term-ansi-bright-magenta: #bcaebf;
   --term-ansi-bright-cyan: #a0c8c8;
   --term-ansi-bright-white: #e8e8e8;
+}
+
+/* Sidebar tags (design.md §2). Dark themes inherit the default palette. */
+:root:is([data-theme='dracula'], [data-theme='catppuccin-mocha'], [data-theme='nord']) {
+  --tag-min-lightness: 0.82;
+}
+
+:root:is(
+  [data-theme='light'],
+  [data-theme='catppuccin-latte'],
+  [data-theme='github-light'],
+  [data-theme='gruvbox-light']
+) {
+  --tag-red: #ad303d;
+  --tag-orange: #a34715;
+  --tag-yellow: #816000;
+  --tag-green: #307435;
+  --tag-blue: #245db0;
+  --tag-purple: #7845a7;
+  --tag-min-lightness: 0;
+  --tag-max-lightness: 0.48;
 }

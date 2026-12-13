@@ -15,6 +15,9 @@ import RepoGroupHeader from './RepoGroupHeader.vue'
 import SidebarFolder from './SidebarFolder.vue'
 import SidebarShelvedSection from './SidebarShelvedSection.vue'
 import SidebarValueSlot from './SidebarValueSlot.vue'
+import SidebarTrayCell from './SidebarTrayCell.vue'
+import TagChip from './TagChip.vue'
+import { useColourTagsStore } from '../stores/colour-tags'
 
 /**
  * One folder of the sidebar tree (design.md §6 "Sidebar tree"): its header, the
@@ -30,6 +33,7 @@ const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const tabs = useTabsStore()
+const tags = useColourTagsStore()
 const hoverPreview = useHoverPreview()
 
 // Tabs shell S-9 (R-8): each checkout row shows how many tabs its folder has open, also before the folder is opened,
@@ -131,7 +135,12 @@ function focused(kind: 'group' | 'folder', id: string): 'true' | undefined {
 }
 
 function openMenu(event: MouseEvent, path: string): void {
-  ui.openFolderMenu({ projectPath: path, x: event.clientX, y: event.clientY })
+  ui.openFolderMenu({
+    projectPath: path,
+    tagKind: 'checkout',
+    x: event.clientX,
+    y: event.clientY
+  })
 }
 
 function preview(event: MouseEvent, path: string): void {
@@ -197,10 +206,15 @@ function preview(event: MouseEvent, path: string): void {
             item.tabCount
           }}</span
         >
-        <SidebarValueSlot
-          :count="item.folded && item.count ? item.count : undefined"
-          :open="item.hasRows ? !item.folded : undefined"
-        />
+        <span class="flex shrink-0 items-center gap-1">
+          <SidebarTrayCell v-if="tags.get('checkout', item.folder.path)" data-row-tag>
+            <TagChip :colour="tags.get('checkout', item.folder.path)!" />
+          </SidebarTrayCell>
+          <SidebarValueSlot
+            :count="item.folded && item.count ? item.count : undefined"
+            :open="item.hasRows ? !item.folded : undefined"
+          />
+        </span>
       </button>
       <div
         v-if="item.hasRows"
@@ -283,7 +297,12 @@ function preview(event: MouseEvent, path: string): void {
                 tabs.tabCountOf(folder.path)
               }}</span
             >
-            <SidebarValueSlot />
+            <span class="flex shrink-0 items-center gap-1">
+              <SidebarTrayCell v-if="tags.get('checkout', folder.path)" data-row-tag>
+                <TagChip :colour="tags.get('checkout', folder.path)!" />
+              </SidebarTrayCell>
+              <SidebarValueSlot />
+            </span>
           </button>
         </div>
       </template>

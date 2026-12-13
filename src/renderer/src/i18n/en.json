@@ -786,6 +786,26 @@
     "noMatches": "No matching files.",
     "searchTruncated": "Showing the first 500 matches — refine your search."
   },
+  "colourTags": {
+    "label": "Tag",
+    "tagLabel": "Tag: {colour}",
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+    "custom": "Custom colour",
+    "none": "No tag",
+    "field": "Saturation and brightness",
+    "fieldValue": "{saturation}% saturation, {value}% brightness",
+    "hue": "Hue",
+    "recent": "Recent custom colours",
+    "useColour": "Use {colour}",
+    "preview": "Colour preview: {colour}",
+    "hex": "Hex colour",
+    "done": "Done"
+  },
   "folderMenu": {
     "showHidden": "Show hidden sessions ({n})",
     "hideHidden": "Hide them again",

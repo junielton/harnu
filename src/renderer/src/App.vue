@@ -1118,6 +1118,7 @@ useShortcuts(
         ui.openFolderMenu({
           projectPath: tree.primary.path,
           groupKey: tree.group?.key,
+          tagKind: 'folder',
           x: rect?.left ?? 8,
           y: rect?.bottom ?? 42
         })

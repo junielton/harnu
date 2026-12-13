@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-13
 
+### Added
+
+- **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
+
 ### Changed
 
 - **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals. Right-click a folder and choose **Focus on this folder** to narrow the list.

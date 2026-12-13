@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
+import SessionMenu from '../src/renderer/src/components/SessionMenu.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import type { FolderEntry } from '../src/preload'
@@ -358,5 +359,52 @@ describe('the nested flyout (T4, design.md §6 "Submenu")', () => {
       HTMLElement.prototype.getBoundingClientRect = original
       Object.defineProperty(window, 'innerWidth', { value: width, configurable: true })
     }
+  })
+})
+
+describe('sidebar colour tags', () => {
+  it.each([
+    { kind: 'folder', id: MAIN },
+    { kind: 'checkout', id: MAIN },
+    { kind: 'checkout', id: WT },
+    { kind: 'session', id: 'w1' }
+  ] as const)('sets, changes, persists and clears a $kind tag for $id', async ({ kind, id }) => {
+    const open = async (): Promise<void> => {
+      const ui = useUiStore()
+      if (kind === 'session') ui.openMenu({ sessionId: id, x: 10, y: 10 })
+      else ui.openFolderMenu({ projectPath: id, tagKind: kind, x: 10, y: 10 })
+      await flushPromises()
+    }
+    const mountMenu = (): void => {
+      wrapper = mount(kind === 'session' ? SessionMenu : FolderMenu, {
+        attachTo: document.body,
+        global: { plugins: [i18n] }
+      })
+    }
+    const swatch = (color: string): HTMLButtonElement => {
+      const button = document.querySelector<HTMLButtonElement>(
+        `[data-tag-options] button[aria-label="${color}"]`
+      )
+      expect(button, `menu has a ${color} swatch`).not.toBeNull()
+      return button!
+    }
+    mountMenu()
+    await open()
+    expect(swatch('No tag').getAttribute('aria-pressed')).toBe('true')
+    swatch('Red').click()
+    await open()
+    expect(swatch('Red').getAttribute('aria-pressed')).toBe('true')
+    swatch('Blue').click()
+    await flushPromises()
+
+    wrapper?.unmount()
+    setActivePinia(createPinia())
+    await useSessionsStore().reloadModel()
+    mountMenu()
+    await open()
+    expect(swatch('Blue').getAttribute('aria-pressed')).toBe('true')
+    swatch('No tag').click()
+    await open()
+    expect(swatch('No tag').getAttribute('aria-pressed')).toBe('true')
   })
 })

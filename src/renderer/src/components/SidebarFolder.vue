@@ -18,6 +18,9 @@ import { humanizeDuration } from './usage-format'
 import { shouldConfirmTeammateSelect } from './teammate-grouping'
 import { densityMetrics } from './sidebar-density'
 import UnmanagedBadge from './UnmanagedBadge.vue'
+import SidebarTrayCell from './SidebarTrayCell.vue'
+import TagChip from './TagChip.vue'
+import { useColourTagsStore } from '../stores/colour-tags'
 import { terminalView } from '../lib/unmanaged-clients'
 import {
   Bot,
@@ -39,6 +42,7 @@ const props = defineProps<{
 }>()
 
 const sessions = useSessionsStore()
+const tags = useColourTagsStore()
 const settings = useSettingsStore()
 const hoverPreview = useHoverPreview()
 const contextMenu = useContextMenu()
@@ -370,19 +374,24 @@ function onSelectTeammate(session: Session): void {
             <SidebarMissionDetail v-if="!hasTrailingChips(s)" :chip="mission" class="right-0" />
           </template>
         </span>
-        <span
-          data-icon-slot
-          data-dsqa-part="session-trailing-icon"
-          class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
-        >
-          <Crown
-            v-if="sessions.isSessionOrchestratorOn(s.sessionId)"
-            :size="12"
-            :stroke-width="1.6"
-            class="text-warning opacity-85"
-            :aria-label="$t('sidebar.orchestratorBadge')"
-            :title="$t('sidebar.orchestratorBadge')"
-          />
+        <span class="flex shrink-0 items-center gap-1">
+          <SidebarTrayCell v-if="tags.get('session', s.sessionId)" data-row-tag>
+            <TagChip :colour="tags.get('session', s.sessionId)!" />
+          </SidebarTrayCell>
+          <span
+            data-icon-slot
+            data-dsqa-part="session-trailing-icon"
+            class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
+          >
+            <Crown
+              v-if="sessions.isSessionOrchestratorOn(s.sessionId)"
+              :size="12"
+              :stroke-width="1.6"
+              class="text-warning opacity-85"
+              :aria-label="$t('sidebar.orchestratorBadge')"
+              :title="$t('sidebar.orchestratorBadge')"
+            />
+          </span>
         </span>
       </button>
 
@@ -526,9 +535,14 @@ function onSelectTeammate(session: Session): void {
           <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
           <SessionStatusDot :glyph="statusDot(tm)" :slot-size="13" />
           <span class="flex-1 truncate leading-[14px]">{{ labelFor(tm) }}</span>
-          <span class="tabular-nums text-text-4" style="font-size: 10.5px">{{
-            relativeTime(tm.modified)
-          }}</span>
+          <span class="flex shrink-0 items-center gap-1">
+            <SidebarTrayCell v-if="tags.get('session', tm.sessionId)" data-row-tag>
+              <TagChip :colour="tags.get('session', tm.sessionId)!" />
+            </SidebarTrayCell>
+            <span class="tabular-nums text-text-4" style="font-size: 10.5px">{{
+              relativeTime(tm.modified)
+            }}</span>
+          </span>
         </button>
       </div>
     </template>

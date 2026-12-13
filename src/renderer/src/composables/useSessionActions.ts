@@ -395,7 +395,17 @@ export function useSessionActions(): SessionActions {
     if (!target) return
     const { x, y } = anchorFor(target)
     if (target.kind === 'session') ui.openMenu({ sessionId: target.id, x, y })
-    else ui.openFolderMenu({ projectPath: target.id, x, y })
+    else {
+      const standalone = sessions.sidebarTree.some(
+        (tree) => !tree.git && tree.primary.path === target.id
+      )
+      ui.openFolderMenu({
+        projectPath: target.id,
+        tagKind: standalone ? 'folder' : 'checkout',
+        x,
+        y
+      })
+    }
   }
 
   return {

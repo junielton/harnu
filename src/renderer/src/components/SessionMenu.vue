@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TagMenuRow from './TagMenuRow.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   Archive,
@@ -63,6 +64,7 @@ const { t } = useI18n()
 const menuState = computed(() => ui.menu)
 
 const rootRef = ref<HTMLElement | null>(null)
+const tagRow = ref<InstanceType<typeof TagMenuRow> | null>(null)
 /** Where the keyboard goes back when the menu closes (S-11 delta 1, item 2). */
 const keyboard = useKeyboardReturn()
 
@@ -411,6 +413,8 @@ const interactiveItems = computed<Array<MenuItem | MenuToggle>>(() =>
   entries.value.filter((e): e is MenuItem | MenuToggle => e.kind === 'item' || e.kind === 'toggle')
 )
 
+const tagSessionId = computed(() => (menuState.value.tab ? null : menuState.value.sessionId))
+
 // ---------------------------------------------------------------------------
 // Position clamping
 // ---------------------------------------------------------------------------
@@ -440,7 +444,10 @@ const clamped = computed<{ left: number; top: number }>(() => {
     margin,
     Math.min(top, vh - margin - Math.min(measuredSize.value.height, vh - 2 * margin))
   )
-  return { left, top }
+  return {
+    left: Math.max(margin, Math.min(left, vw - margin - measuredSize.value.width)),
+    top
+  }
 })
 
 async function measureAndClamp(): Promise<void> {
@@ -457,7 +464,7 @@ async function measureAndClamp(): Promise<void> {
 function onWindowMousedown(e: MouseEvent): void {
   if (!menuState.value.open) return
   if (!rootRef.value) return
-  if (rootRef.value.contains(e.target as Node)) return
+  if (rootRef.value.contains(e.target as Node) || tagRow.value?.pickerContains(e.target)) return
   ui.closeMenu()
 }
 
@@ -466,23 +473,25 @@ function onWindowKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation()
     e.preventDefault()
+    if (tagRow.value?.closePicker()) return
     // Esc gives the keyboard back to what had it: an element of the app, or a page (S-11 delta 1, item 2).
     const inside = keyboardInMenu()
     ui.closeMenu()
     keyboard.giveBack({ restore: true, inside, toPage: true })
     return
   }
+  if (tagRow.value?.pickerContains(e.target)) return
+  if (e.key === 'Enter' && tagRow.value?.contains(e.target)) return
+  const count = interactiveItems.value.length + Number(Boolean(tagSessionId.value))
   if (e.key === 'ArrowDown') {
     e.preventDefault()
-    const n = interactiveItems.value.length
-    if (n === 0) return
-    focusedIndex.value = (focusedIndex.value + 1) % n
+    if (!count) return
+    focusedIndex.value = (focusedIndex.value + 1) % count
     focusItem()
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
-    const n = interactiveItems.value.length
-    if (n === 0) return
-    focusedIndex.value = (focusedIndex.value - 1 + n) % n
+    if (!count) return
+    focusedIndex.value = (focusedIndex.value - 1 + count) % count
     focusItem()
   } else if (e.key === 'Enter') {
     e.preventDefault()
@@ -499,7 +508,7 @@ function onWindowWheel(e: WheelEvent): void {
   if (!menuState.value.open) return
   // A menu taller than the window scrolls inside itself: a wheel over it scrolls it.
   if (rootRef.value && e.target instanceof Node && rootRef.value.contains(e.target)) return
-  ui.closeMenu()
+  if (!tagRow.value?.pickerContains(e.target)) ui.closeMenu()
 }
 
 /** The tallest the menu may be: the window less its margins. Past it, it scrolls inside itself. */
@@ -531,6 +540,10 @@ function activate(item: MenuItem | MenuToggle, sessionId: string): void {
     return
   }
   item.onSelect(sessionId)
+  closeAfterAction()
+}
+
+function closeAfterAction(): void {
   // The entry goes where it says; only a keyboard left in the menu goes back to the element that had it.
   const inside = keyboardInMenu()
   ui.closeMenu()
@@ -576,7 +589,7 @@ onBeforeUnmount(() => {
     <div
       v-if="menuState.open && (menuState.sessionId || menuState.tab) && entries.length > 0"
       ref="rootRef"
-      class="anim-fade-in-scale fixed border border-border-2 bg-surface"
+      class="anim-fade-in-scale fixed border border-border-2 bg-surface transition-none"
       style="
         min-width: 200px;
         padding: 4px;
@@ -659,6 +672,19 @@ onBeforeUnmount(() => {
           />
           <span v-else aria-hidden="true" class="shrink-0" style="width: 13px; height: 13px" />
         </button>
+      </template>
+      <template v-if="tagSessionId">
+        <div class="mx-0.5 my-1 border-t border-border" role="separator" />
+        <TagMenuRow
+          :key="tagSessionId"
+          ref="tagRow"
+          kind="session"
+          :id="tagSessionId"
+          :menu="rootRef"
+          :menu-index="interactiveItems.length"
+          @choose="closeAfterAction"
+          @focus="focusedIndex = interactiveItems.length"
+        />
       </template>
     </div>
   </Teleport>
