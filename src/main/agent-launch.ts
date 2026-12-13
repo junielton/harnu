@@ -54,7 +54,10 @@ export interface AgentLaunchOptions {
   model?: string
   effort?: string
   posture?: Posture
-  /** T545 D3: a new session's first prompt (ignored on a resume). */
+  /**
+   * T545 D3: a new session's first prompt. On a resume it reaches the adapter too (T545 E3), which
+   * decides: Copilot ignores it, Antigravity refuses it (`RESUME_PROMPT_UNSUPPORTED`).
+   */
   prompt?: string
   /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
   options?: unknown
@@ -245,7 +248,13 @@ export async function resolveAgentLaunch(
   const withTool = configPath ? { ...req, messageTool: { configPath } } : req
   let spec: ProcessSpec
   if (opts.resumeNativeId && adapter.resume) {
-    spec = (await adapter.resume({ ...withTool, nativeId: opts.resumeNativeId })).spec
+    spec = (
+      await adapter.resume({
+        ...withTool,
+        nativeId: opts.resumeNativeId,
+        ...(opts.prompt ? { prompt: opts.prompt } : {})
+      })
+    ).spec
   } else {
     spec = (
       await adapter.launch({
