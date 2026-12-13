@@ -66,7 +66,7 @@ What the mod cannot see, and neither can the hooks: a permission you approve at 
 
 The crossed-out wifi icon means Harnu started the session and heard nothing from it within its deadline (30 seconds for Claude Code). Harnu does not stop, fail or park the session for it; the icon goes away with the first event the session sends, usually as soon as you type a prompt.
 
-On an **Antigravity CLI** session the deadline starts when you press Enter for the first time, or at launch when Harnu started it with a prompt, because Antigravity sends nothing until its first prompt. A session you have not typed in yet never shows the icon. Pressing Enter on Antigravity's "Do you trust the contents of this project?" question also starts it, so the icon can show until your first real prompt is answered.
+On an **Antigravity CLI** session the deadline is 10 seconds, and it starts when you press Enter for the first time, or at launch when Harnu started it with a prompt, because Antigravity sends nothing until its first prompt. A session you have not typed in yet never shows the icon. Pressing Enter on Antigravity's "Do you trust the contents of this project?" question also starts it, so the icon can show until your first real prompt is answered.
 
 If it stays, the session's events are not reaching Harnu. The usual causes are hooks turned off in your Claude settings (`disableAllHooks`) or by a managed policy, or a Claude Code start so slow that it missed the deadline. The session itself works; only its status dot cannot follow it until an event arrives.
 
