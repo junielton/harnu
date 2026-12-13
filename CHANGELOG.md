@@ -15,7 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Experimental: Antigravity CLI sessions Harnu starts show in the sidebar.** With the Antigravity client turned on, a conversation Harnu started or resumed shows under its folder once Antigravity reports its id, and stays listed after it ends and after Harnu restarts, so you can resume it from the sidebar. Harnu keeps only those conversations' ids and folders, in its own data folder, and drops one whose folder Antigravity has deleted. Conversations you start in your own terminal do not appear: Antigravity keeps their folder only in its own database, which Harnu does not read. A conversation folder Harnu cannot read leaves the rows as they were.
-- **Experimental: "no signal" on an Antigravity CLI session counts from your first prompt.** Antigravity says nothing before it, so a session you have not typed in yet no longer shows the crossed-out wifi icon. The 30-second deadline is provisional until it is measured.
+- **Experimental: "no signal" on an Antigravity CLI session counts from your first prompt.** Antigravity says nothing before it, so a session you have not typed in yet no longer shows the crossed-out wifi icon. Its deadline is 10 seconds from that prompt, set from measured Antigravity start times.
 
 ### Changed
 
