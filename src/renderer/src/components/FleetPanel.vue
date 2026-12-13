@@ -12,6 +12,7 @@
  * takes the focus when it does. While it is open it never
  * gets shorter, so the control under the pointer does not move.
  */
+import FleetRing from './FleetRing.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside, useNow } from '@vueuse/core'
@@ -347,15 +348,7 @@ onBeforeUnmount(() => observer?.disconnect())
             @click="openSession(card.sessionId)"
           >
             <span class="flex w-full items-center" style="gap: 8px">
-              <span
-                class="fleet-ring shrink-0"
-                :class="`fleet-ring--${card.state}`"
-                aria-hidden="true"
-              >
-                <span class="fleet-ring-track" />
-                <span class="fleet-ring-arc" />
-                <span class="fleet-ring-dot" />
-              </span>
+              <FleetRing :state="card.state" />
               <!-- Title and age share one baseline; the pair is centred on the ring. -->
               <span class="flex min-w-0 flex-1 items-baseline" style="gap: 8px">
                 <span
@@ -415,16 +408,7 @@ onBeforeUnmount(() => observer?.disconnect())
             >
               <Check :size="12" :stroke-width="1.8" />
             </span>
-            <span
-              v-else
-              class="fleet-ring shrink-0"
-              :class="`fleet-ring--${row.state}`"
-              aria-hidden="true"
-            >
-              <span class="fleet-ring-track" />
-              <span class="fleet-ring-arc" />
-              <span class="fleet-ring-dot" />
-            </span>
+            <FleetRing v-else :state="row.state" />
             <span class="flex min-w-0 flex-1 items-baseline" style="gap: 8px">
               <span class="min-w-0 flex-1 truncate">{{ row.title }}</span>
               <span
@@ -509,7 +493,7 @@ onBeforeUnmount(() => observer?.disconnect())
           v-else
           class="shrink-0 rounded-full"
           :class="{
-            'anim-attention-dot bg-warning': state === 'needs-input',
+            'anim-attention-blink bg-warning': state === 'needs-input',
             'bg-red': state === 'errored',
             'border border-red': state === 'stuck',
             'bg-green': state === 'working'

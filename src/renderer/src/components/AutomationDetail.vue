@@ -288,7 +288,7 @@ const projects = computed(() =>
           class="flex min-h-[34px] min-w-0 items-center gap-2.5"
         >
           <span class="flex w-10 flex-none items-center" aria-hidden="true">
-            <span class="anim-pulse-dot size-1.5 rounded-full bg-green" />
+            <span class="anim-pulse-halo size-1.5 rounded-full bg-green" />
           </span>
           <span
             aria-hidden="true"

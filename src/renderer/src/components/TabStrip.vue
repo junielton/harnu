@@ -669,8 +669,8 @@ const showSidebarTitle = computed(() =>
               v-else-if="tab.dot"
               class="size-1.5 rounded-full"
               :class="{
-                'anim-pulse-dot bg-green': tab.dot === 'working',
-                'anim-attention-dot bg-warning': tab.dot === 'needs-input',
+                'anim-pulse-halo bg-green': tab.dot === 'working',
+                'anim-attention-blink bg-warning': tab.dot === 'needs-input',
                 'bg-red': tab.dot === 'failed',
                 'border border-red': tab.dot === 'stuck',
                 'border border-dashed border-text-3': tab.dot === 'unknown',

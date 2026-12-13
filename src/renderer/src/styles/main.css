@@ -333,11 +333,13 @@ textarea,
    `--pulse-from` = dot ÷ (dot + 8): 0.43 for the 6px default; sites with
    another size set it, non-square sites set `--pulse-from-x`/`-y`. */
 @layer components {
+  :where(.anim-pulse-halo),
   :where(.anim-pulse-dot) {
     position: relative;
     isolation: isolate;
   }
 }
+.anim-pulse-halo::after,
 .anim-pulse-dot::after {
   content: '';
   position: absolute;
@@ -349,6 +351,7 @@ textarea,
   z-index: -2;
   animation: pulse-ring 1.8s ease-in-out infinite;
 }
+.anim-pulse-halo::before,
 .anim-pulse-dot::before {
   content: '';
   position: absolute;
@@ -359,10 +362,10 @@ textarea,
 }
 /* Accent halo variant (design.md §7 — Agent activity pulse): ONLY the halo colour changes —
    same keyframe, geometry and reduced-motion behaviour. Used by the agent connection chip. */
-.anim-pulse-dot--accent::after {
+.anim-pulse-halo--accent::after {
   background: var(--color-accent-soft);
 }
-.anim-pulse-dot--red::after {
+.anim-pulse-halo--red::after {
   background: var(--color-red-soft);
 }
 .anim-shimmer-dot {
@@ -398,6 +401,7 @@ textarea,
     opacity: 0.45;
   }
 }
+.anim-attention-blink,
 .anim-attention-dot {
   animation: attention-blink 1.2s ease-in-out infinite;
 }
@@ -664,16 +668,14 @@ textarea,
    card's rest, hover and selected fills, and in every theme.
 
    GEOMETRY INVARIANT: `(--ring-size - --ring-dot) / 2` and the border width
-   must both be INTEGERS. 16/6 gives a 5px inset. A 5px dot would centre at
-   5.5px, straddle a pixel boundary, antialias asymmetrically and READ as
-   off-centre while being exactly centred. Any future size must preserve
-   this. 6px is also the reference proportion: the inner diameter is
-   16 - 2*2 = 12, so the dot is exactly half of it. */
+   must both be INTEGERS. 12/4 gives a 4px inset. An odd dot diameter would
+   straddle a pixel boundary and antialias asymmetrically. The inner diameter
+   is 12 - 2*2 = 8, so the 4px dot is exactly half of it. */
 .fleet-ring {
   position: relative;
   flex: none;
-  width: var(--ring-size, 16px);
-  height: var(--ring-size, 16px);
+  width: var(--ring-size, 12px);
+  height: var(--ring-size, 12px);
   display: grid;
   place-items: center;
 }
@@ -687,8 +689,8 @@ textarea,
 }
 .fleet-ring-dot {
   position: relative;
-  width: var(--ring-dot, 6px);
-  height: var(--ring-dot, 6px);
+  width: var(--ring-dot, 4px);
+  height: var(--ring-dot, 4px);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -736,7 +738,7 @@ textarea,
    opposite quarter-arcs (left + right borders) leave visible gaps at top and
    bottom, which is the contrast against errored's unbroken ring (BUG-51).
    This is why the border technique beats a dash pattern at this size: at
-   r≈7 the perimeter is ~45px, so a `stroke-dasharray` fine enough to read as
+   r≈5 the perimeter is ~31px, so a `stroke-dasharray` fine enough to read as
    dashed renders at ~1px per dash and collapses into a solid circle. */
 .fleet-ring--stuck .fleet-ring-track {
   border-color: var(--color-red);

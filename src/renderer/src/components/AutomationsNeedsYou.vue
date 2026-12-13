@@ -158,7 +158,7 @@ async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
           data-dsqa-part="state-dot"
           aria-hidden="true"
           class="state-dot size-1.5 flex-none rounded-full"
-          :class="row.tone === 'red' ? 'bg-red' : 'anim-attention-dot bg-warning'"
+          :class="row.tone === 'red' ? 'bg-red' : 'anim-attention-blink bg-warning'"
         />
         <span
           data-dsqa-part="avatar"

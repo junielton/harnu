@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetRing from './FleetRing.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from '@lucide/vue'
@@ -251,17 +252,7 @@ function preview(event: MouseEvent): void {
       :aria-current="current ? 'page' : undefined"
     >
       <EyeOff v-if="allHidden" :size="16" :stroke-width="1.6" class="shrink-0 text-text-4" />
-      <span
-        v-else
-        class="fleet-ring"
-        :class="`fleet-ring--${ring}`"
-        role="img"
-        :aria-label="$t(ringLabel[ring])"
-      >
-        <span class="fleet-ring-track" />
-        <span v-if="ring === 'working'" class="fleet-ring-arc" />
-        <span v-if="ring !== 'idle'" class="fleet-ring-dot" />
-      </span>
+      <FleetRing v-else :state="ring" :label="$t(ringLabel[ring])" />
       <span class="flex min-w-0 flex-1 items-baseline gap-2">
         <span class="truncate">{{ tree.label }}</span>
         <span v-if="tree.parentHint" class="truncate text-[10.5px] text-text-4"

@@ -13,7 +13,7 @@ function block(selector: string): string {
 /**
  * The Fleet state ring (design.md §7). This replaced the card border ring —
  * a masked `.anim-ring::before` plus an `<svg><rect>` animating
- * `stroke-dashoffset` — with a 16px badge built from a rotated border, which
+ * `stroke-dashoffset` — with a badge built from a rotated border, which
  * is what lets the minimized rail render the whole fleet in 44px.
  *
  * These tests carry forward the INTENT of the retired
@@ -76,8 +76,8 @@ describe('fleet state ring styles', () => {
     const dotPx = Number(/--ring-dot,\s*(\d+(?:\.\d+)?)px/.exec(dot)?.[1])
     const stroke = Number(/--ring-stroke,\s*(\d+(?:\.\d+)?)px/.exec(track)?.[1])
 
-    expect(size).toBe(16)
-    expect(dotPx).toBe(6)
+    expect(size).toBe(12)
+    expect(dotPx).toBe(4)
     expect(stroke).toBe(2)
     expect(Number.isInteger((size - dotPx) / 2)).toBe(true)
     expect(Number.isInteger(stroke)).toBe(true)

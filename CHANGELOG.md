@@ -10,6 +10,16 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-12
+
+### Changed
+
+- **Folder headers, Needs attention and Fleet use a smaller state ring.** The ring stays centred in the same space.
+
+### Fixed
+
+- **Sidebar teammate rows now show the moon for hibernated sessions and the outlined dot for archived sessions.**
+
 ## 2026-12-10
 
 ### Added

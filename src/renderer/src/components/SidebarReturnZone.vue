@@ -24,6 +24,7 @@ import { useYourMoveStore } from '../stores/your-move'
 import { pageOfQueue, QUEUE_PAGE } from '../lib/your-move-view'
 import { sessionTitle } from '../lib/session-label'
 import SidebarDockSection from './SidebarDockSection.vue'
+import SessionStatusDot from './SessionStatusDot.vue'
 import YourMoveCard from './YourMoveCard.vue'
 
 const sessions = useSessionsStore()
@@ -117,12 +118,7 @@ function labelFor(s: Session): string {
         style="height: 28px; padding-left: 12px; padding-right: 8px; gap: 8px; font-size: 12.5px"
         @click="sessions.activateSession(s.sessionId)"
       >
-        <!-- Amber needs-input dot (--color-warning) -->
-        <span
-          class="anim-attention-dot shrink-0 rounded-full bg-warning"
-          style="width: 6px; height: 6px"
-          :aria-label="$t('session.statusNeedsInput')"
-        />
+        <SessionStatusDot glyph="needs-input" :slot-size="6" />
 
         <!-- Session summary -->
         <span class="flex-1 truncate">{{ labelFor(s) }}</span>

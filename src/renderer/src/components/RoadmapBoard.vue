@@ -176,9 +176,9 @@ function dotKindOf(card: RoadmapCard): DotKind | null {
 function dotClass(card: RoadmapCard): string {
   switch (dotKindOf(card)) {
     case 'working':
-      return 'anim-pulse-dot bg-green'
+      return 'anim-pulse-halo bg-green'
     case 'needs-you':
-      return 'anim-attention-dot bg-warning'
+      return 'anim-attention-blink bg-warning'
     case 'stuck':
       return 'border border-red'
     case 'idle':

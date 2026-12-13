@@ -468,9 +468,9 @@ const sessionDotKind = computed<'working' | 'needs-you' | 'stuck' | 'idle' | nul
 const sessionDotClass = computed(() => {
   switch (sessionDotKind.value) {
     case 'working':
-      return 'anim-pulse-dot bg-green'
+      return 'anim-pulse-halo bg-green'
     case 'needs-you':
-      return 'anim-attention-dot bg-warning'
+      return 'anim-attention-blink bg-warning'
     case 'stuck':
       return 'border border-red bg-surface'
     case 'idle':
