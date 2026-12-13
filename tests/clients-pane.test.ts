@@ -147,7 +147,7 @@ describe('ClientsPane', () => {
   it('draws the matrix from the gates: a check for on, the fallback for off', async () => {
     const w = await open()
     const matrix = w.get('[data-test="client-matrix"]')
-    expect(matrix.findAll('tbody tr')).toHaveLength(12)
+    expect(matrix.findAll('tbody tr')).toHaveLength(11)
     const fork = matrix.get('[data-row="fork"]')
     expect(fork.get('[data-cell="claude"] [aria-label="Available"]').exists()).toBe(true)
     expect(fork.get('[data-cell="copilot"]').text()).toBe('Hidden')

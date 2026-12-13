@@ -195,13 +195,12 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
     })
   })
 
-  it('the guard is offered only where Harnu enforces it: a per-call client without the guard hook reads refused, Sentinel stays', async () => {
+  it('the guard is offered only where Harnu enforces it: a per-call client without the guard hook reads refused', async () => {
     const other = await gatesWith((m) => {
       m.provider = 'copilot'
       m.toolCallGate = 'per-call'
     })
     expect(other.orchestratorGuard).toEqual({ on: false, whenOff: 'refused' })
-    expect(other.sentinelAutoDeny).toEqual({ on: true })
   })
 
   it('usage panels and history: hidden with no usage; live keeps the panels and hides history', async () => {

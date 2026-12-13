@@ -16,7 +16,7 @@
  */
 import type { AdapterEvent } from '../../../shared/agent-adapter'
 import type { HookInput, NormalizedHook } from '../../hook-source'
-import type { HookDecision } from '../../responder-dispatch'
+import type { HookDecision } from '../../hook-source'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

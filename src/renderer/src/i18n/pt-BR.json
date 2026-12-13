@@ -6176,7 +6176,6 @@
       "actWorker": "Automações que fazem mudanças",
       "messageSession": "Mensagens entre sessões",
       "orchestratorGuard": "Guarda do orquestrador",
-      "sentinelAutoDeny": "Sentinel",
       "environmentDoc": "Documento de ambiente do Harnu",
       "mcpVerbs": "Verbos de agente do Harnu",
       "activeElsewhere": "Sessões iniciadas em outro lugar"
