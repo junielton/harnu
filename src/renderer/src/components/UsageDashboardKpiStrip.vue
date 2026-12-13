@@ -128,13 +128,13 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
       <div class="text-[11px] uppercase tracking-wide text-text-3">
         {{ t('usageDashboard.kpi.fiveHour') }}
       </div>
-      <div class="flex items-baseline gap-2">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span class="tabular-nums text-[25px] font-bold leading-none">
           {{ fiveHourNow != null ? Math.round(fiveHourNow) + '%' : '—' }}
         </span>
         <span
           v-if="fiveHourDelta && fiveHourDelta.tone !== 'flat'"
-          class="rounded px-1 py-0.5 text-[11px] font-bold"
+          class="whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-bold"
           :class="deltaToneClass(fiveHourDelta.tone)"
         >
           {{ fiveHourDelta.arrow }} {{ Math.round(fiveHourDelta.pct) }}%
@@ -169,13 +169,13 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
       <div class="text-[11px] uppercase tracking-wide text-text-3">
         {{ t('usageDashboard.kpi.sevenDay') }}
       </div>
-      <div class="flex items-baseline gap-2">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span class="tabular-nums text-[25px] font-bold leading-none">
           {{ sevenDayNow != null ? Math.round(sevenDayNow) + '%' : '—' }}
         </span>
         <span
           v-if="sevenDayDelta && sevenDayDelta.tone !== 'flat'"
-          class="rounded px-1 py-0.5 text-[11px] font-bold"
+          class="whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-bold"
           :class="deltaToneClass(sevenDayDelta.tone)"
         >
           {{ sevenDayDelta.arrow }} {{ Math.round(sevenDayDelta.pct) }}%
@@ -210,13 +210,13 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
       <div class="text-[11px] uppercase tracking-wide text-text-3">
         {{ t('usageDashboard.kpi.costToday') }}
       </div>
-      <div class="flex items-baseline gap-2">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span class="tabular-nums text-[25px] font-bold leading-none">
           {{ costToday != null ? formatCostUsd(costToday) : '—' }}
         </span>
         <span
           v-if="costDelta && costDelta.tone !== 'flat'"
-          class="rounded px-1 py-0.5 text-[11px] font-bold"
+          class="whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-bold"
           :class="deltaToneClass(costDelta.tone)"
         >
           {{ costDelta.arrow }} {{ Math.round(costDelta.pct) }}%
@@ -243,13 +243,13 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
       <div class="text-[11px] uppercase tracking-wide text-text-3">
         {{ t('usageDashboard.kpi.tokensToday') }}
       </div>
-      <div class="flex items-baseline gap-2">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span class="tabular-nums text-[25px] font-bold leading-none">
           {{ tokensToday != null ? fmtTok(tokensToday) : '—' }}
         </span>
         <span
           v-if="tokensDelta && tokensDelta.tone !== 'flat'"
-          class="rounded px-1 py-0.5 text-[11px] font-bold"
+          class="whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-bold"
           :class="deltaToneClass(tokensDelta.tone)"
         >
           {{ tokensDelta.arrow }} {{ Math.round(tokensDelta.pct) }}%
@@ -290,13 +290,13 @@ const gaugeDeg = computed(() => `${((projectedPct.value ?? 0) / 100) * 360}deg`)
       <div class="text-[11px] uppercase tracking-wide text-text-3">
         {{ t('usageDashboard.kpi.sessionsToday') }}
       </div>
-      <div class="flex items-baseline gap-2">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span class="tabular-nums text-[25px] font-bold leading-none">
           {{ sessionsToday != null ? fmtInt(sessionsToday) : '—' }}
         </span>
         <span
           v-if="sessionsDelta && sessionsDelta.tone !== 'flat'"
-          class="rounded px-1 py-0.5 text-[11px] font-bold"
+          class="whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-bold"
           :class="deltaToneClass(sessionsDelta.tone)"
         >
           {{ sessionsDelta.arrow }} {{ Math.round(sessionsDelta.pct) }}%
