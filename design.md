@@ -654,8 +654,7 @@ Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
 border, `--text-2`). Sizes `md` (28px) / `sm` (26px). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
-`ToggleSwitch` (used e.g. by the hook responder's mode selector when the
-hooks are off, see Integrations). **HTML selects are forbidden
+`ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
 and off-system; convert to `SegmentedControl`.
 
@@ -9105,7 +9104,7 @@ actual non-response (the long `PARK_TTL`).
 
 - **Eyebrow** "CONTROL SERVER" (Inter 11px/500 UPPERCASE, `letter-spacing 0.06em`,
   `--text-3` — same style as the other Settings eyebrows).
-- **Toggle on/off:** same anatomy as the hooks/responder toggle — bordered ghost
+- **Toggle on/off:** same anatomy as the hooks toggle — bordered ghost
   segment (`height 28px`, `padding 5px 10px`, `12px`, radius `5px`; active
   `border --accent-line` + `text --accent`). Label "Activate" / state "Off".
   A `description` line (`--text-4` 11px) explains the purpose and "Off

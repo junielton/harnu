@@ -5143,8 +5143,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     const before = isFleetUrgent(sessionId)
     s.taskState = next
     markUrgencyEdge(sessionId, prev, next, Date.now(), before)
-    // Left needs-input by another path (terminal answer, Stop, …) → drop its
-    // parked approvals so the inbox doesn't show a row Claude already moved past.
     if (next === 'failed') {
       s.failureReason = meta?.failureReason ?? 'unknown'
       if (meta?.resetsAt) s.resetsAt = meta.resetsAt
@@ -5757,7 +5755,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     manuallyHiddenPaths.value = new Set(hiddenPaths)
     // Refresh the MCP agent-DENYLIST mirror (the per-folder block) the same way.
     agentDeniedPaths.value = new Set(userProjects.filter((p) => p.agentDenied).map((p) => p.path))
-    // Refresh the Approval Inbox trust-ramp mirror (T30) in lockstep too.
     // Refresh the auto-alias opt-in mirror (T52) the same way.
     aliasFromBranchPaths.value = new Set(
       userProjects.filter((p) => p.aliasFromBranch).map((p) => p.path)
