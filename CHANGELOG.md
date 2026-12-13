@@ -12,6 +12,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-13
 
+### Added
+
+- **Experimental: Antigravity CLI sessions Harnu starts show in the sidebar.** With the Antigravity client turned on, a conversation Harnu started or resumed shows under its folder once Antigravity reports its id, and stays listed after it ends and after Harnu restarts, so you can resume it from the sidebar. Harnu keeps only those conversations' ids and folders, in its own data folder, and drops one whose folder Antigravity has deleted. Conversations you start in your own terminal do not appear: Antigravity keeps their folder only in its own database, which Harnu does not read. A conversation folder Harnu cannot read leaves the rows as they were.
+- **Experimental: "no signal" on an Antigravity CLI session counts from your first prompt.** Antigravity says nothing before it, so a session you have not typed in yet no longer shows the crossed-out wifi icon. Its deadline is 10 seconds from that prompt, set from measured Antigravity start times.
+
 ### Changed
 
 - **Experimental: Harnu can start Antigravity CLI sessions.** With the Antigravity client turned on (it is off by default), an agent's `create_session` with `provider: antigravity` starts `agy` in a Harnu terminal with its first prompt, model, effort and posture (accept edits, auto, plan or bypass). Harnu refuses, before anything starts, a posture or effort the installed `agy` does not list and a first prompt over 24,000 characters. Resuming is wired in but not usable yet: an Antigravity session gets a sidebar row Harnu can resume only once a later update links it to Antigravity's own id from its first prompt, and that update brings approvals too. A resume will not take a new prompt (type it in the session instead). With the flag off, nothing changes.
