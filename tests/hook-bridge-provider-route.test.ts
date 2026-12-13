@@ -17,6 +17,15 @@ import {
   normalizeCopilotHook,
   serializeCopilotDecision
 } from '../src/main/providers/copilot/hook-events'
+import {
+  normalizeAntigravityHook,
+  serializeAntigravityDecision
+} from '../src/main/providers/antigravity/hook-events'
+
+const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision'> = {
+  normalizeHook: normalizeAntigravityHook,
+  serializeDecision: serializeAntigravityDecision
+}
 
 const TOKEN = 'route-test-token'
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -84,7 +93,13 @@ async function server(opts: {
     getMode: () => opts.mode ?? 'off',
     registry: { list: () => resolvers },
     agentHooks: (provider) =>
-      provider === 'copilot' && opts.enabled !== false ? copilotHooks : null,
+      opts.enabled === false
+        ? null
+        : provider === 'copilot'
+          ? copilotHooks
+          : provider === 'antigravity'
+            ? agyHooks
+            : null,
     ownAnswerAllowed: (provider, nativeId) =>
       provider === 'copilot' && (opts.stamped ?? []).includes(nativeId)
   })
@@ -323,5 +338,61 @@ describe('POST /agent/<provider>/<token>/<event>', () => {
     expect(r).toEqual({ status: 200, text: '{}' })
     expect(events[0]).toMatchObject({ sessionId: 'abc', event: 'Stop' })
     expect(events[0].provider).toBeUndefined()
+  })
+})
+
+/** T545 E4: Antigravity on the same route, with the row id its script wraps each body with. */
+describe('POST /agent/antigravity/<token>/<event>', () => {
+  const AGY = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
+  const ROW = 'synthetic-9b2f1c3e-0000-4000-8000-000000000001'
+  const preToolUse = {
+    harnuRow: ROW,
+    event: {
+      conversationId: AGY,
+      hookEventName: 'PreToolUse',
+      cwd: '/w',
+      toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'touch done.txt' } }
+    }
+  }
+
+  it('the first hook carries the row id, so the router can bind the row', async () => {
+    const { port, events } = await server({})
+    const r = await post(port, `/agent/antigravity/${TOKEN}/SessionStart`, {
+      harnuRow: ROW,
+      event: { conversationId: AGY, hookEventName: 'SessionStart', cwd: '/w' }
+    })
+    expect(r).toEqual({ status: 200, text: '{}' })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      sessionId: `antigravity:${AGY}`,
+      provider: 'antigravity',
+      nativeId: AGY,
+      harnuSessionId: ROW,
+      event: 'SessionStart'
+    })
+  })
+
+  it('an Inbox Allow answers auto_approve, with the tool in Claude names', async () => {
+    const { port, requests } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
+    expect(JSON.parse(r.text)).toEqual({ decision: 'auto_approve' })
+    expect(requests[0]).toMatchObject({
+      sessionId: `antigravity:${AGY}`,
+      event: 'PreToolUse',
+      toolName: 'run_command',
+      toolInput: { CommandLine: 'touch done.txt' }
+    })
+  })
+
+  it('a Deny answers deny with its reason', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [decide('deny')] })
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
+    expect(JSON.parse(r.text)).toEqual({ decision: 'deny', reason: 'r' })
+  })
+
+  it('no resolver decides: {} (agy applies its own rules)', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [] })
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
+    expect(r.text).toBe('{}')
   })
 })

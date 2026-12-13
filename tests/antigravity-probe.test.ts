@@ -91,7 +91,7 @@ describe('the manifest defaults (every gated capability off until its unit lands
       instructionInjection: 'none',
       mcpRegistration: 'none',
       headless: false,
-      answersApprovals: false,
+      answersApprovals: true, // E4, while Harnu's hook group is installed
       externalSessions: 'none',
       receivesMessages: false,
       subagents: 'none',
