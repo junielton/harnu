@@ -61,7 +61,7 @@ the app, and phase 5 moves the existing readers onto it.
 
 One mission, two milestones (operator, 2026-12-11, option A):
 
-1. **Events reach automations** (S-1 to S-7). A new `github-reader.ts` that automations read through,
+1. **Events reach automations** (S-1 to S-7, plus S-12 and S-13, added after S-1 and S-2 merged). A new `github-reader.ts` that automations read through,
    local event sources, the engine path, trust, the verbs and the form. Proves PRD AC-17 to AC-22 for
    automations.
 2. **The app reads GitHub once** (S-8 to S-11). The PR stack, the mission facts and the review pane
@@ -86,7 +86,7 @@ interface AutomationEvent {
   key: string
   /** The `Trigger:` line (R-6): ids, enum values, shas and valid logins only. */
   line: string
-  /** Facts for conditions, never prose: login, branch, draft, labels, paths. */
+  /** Facts for conditions, never prose: login, author, branch, draft, labels, paths. */
   facts: ConditionContext
   at: number
 }
@@ -121,16 +121,23 @@ create runs without a confirm, so this check is the only gate.
 **Who caused it** (`facts.login`, what the `people` condition checks). The notifications payload
 names no actor, so each kind says where its login comes from:
 
-| Event                                                             | `facts.login`                                                                                                                                |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr` opened, merged, check-red, check-green, updated-after-review | The PR's `author.login` from `prs()`                                                                                                         |
-| `pr` review-requested                                             | The requester: `review_requester.login` of the newest `review_requested` entry naming you in `repos/{o}/{r}/issues/{n}/events` (R-12's read) |
-| `pr` reply                                                        | The comment's author: `user.login` of the notification's `subject.latest_comment_url` (R-12's read)                                          |
-| `issue` opened                                                    | The issue's `user.login`                                                                                                                     |
-| `session`, `mission`, `card`, `file`                              | None: these are local, their trust is `self`, and no `people` gate applies                                                                   |
+| Event                                                             | `facts.login`                                                                                                                                                                                             |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr` opened, merged, check-red, check-green, updated-after-review | The PR's `author.login` from `prs()`                                                                                                                                                                      |
+| `pr` review-requested                                             | The requester: `review_requester.login` of the newest `review_requested` entry naming you in `repos/{o}/{r}/issues/{n}/events` (R-12's read). The PR's `author.login` from `prs()` goes in `facts.author` |
+| `pr` reply                                                        | The comment's author: `user.login` of the newest comment not yours in `pulls/{n}/comments` or `issues/{n}/comments` (R-12's read). The PR's `author.login` from `prs()` goes in `facts.author`            |
+| `issue` opened                                                    | The issue's `user.login`                                                                                                                                                                                  |
+| `session`, `mission`, `card`, `file`                              | None: these are local, their trust is `self`, and no `people` gate applies                                                                                                                                |
 
 An event whose login cannot be read (the read failed, the account is gone) carries no login, so a
 `people` condition does not pass and the run does not start.
+
+**A request or a reply checks two people** (D-6, proposed). A review request and a reply each have
+someone who acted (the requester, the commenter) and someone who wrote the PR. For those two kinds the
+`people` condition passes only when both `facts.login` and `facts.author` are on its list, so a
+teammate asking for your review on a stranger's PR, or a teammate replying on one, never lets a _Make
+changes_ run act on stranger-written content. The other PR kinds already check the author. S-3 carries
+`facts.author`; S-5 checks it.
 
 **What each condition reads.** A condition is offered only where its fact exists:
 
@@ -161,7 +168,7 @@ the reason. A later card can add a per-PR files read and a failure count.
   - `notifications()` is one app-wide read of `GET /notifications?all=true&participating=true&since=<cursor>`
     (read ones too, so a request opened on github.com before the poll still counts; dedupe stops
     repeats; builder check, 2026-12-11), with `If-Modified-Since` from the last answer and no faster than GitHub's `X-Poll-Interval`. A 304 costs
-    nothing (PRD §16). It is filtered to repos with a live PR trigger. The cursor (`since` and `If-Modified-Since`) advances only after every event of that answer is written to the pending queue (R-4), so a quit between the read and the write reads the same notifications again.
+    nothing (PRD §16). It is filtered to repos with a live PR trigger. The cursor (`since` and `If-Modified-Since`) advances only after every event of that answer is written to the pending queue (R-4), confirmed or not (R-12), so a quit between the read and the write reads the same notifications again.
   - `issues(repo)` is the same conditional pattern for one repo.
   - Polling: every 60 s for a repo a live trigger names (120 s when more than 10 repos are polled),
     5 min at `low`, none while reads are paused (`githubReadsPaused()`); the last read is served
@@ -176,7 +183,9 @@ the reason. A later card can add a per-PR files read and a failure count.
   `event.folder` and not paused there, and one of its triggers has the same `kind` and `on` (and `to`
   for a card, `path` for a file, `mine` for a PR).
 - **R-3 Dedupe.** The key is `kind:subject:on:version`, where version is what makes a repeat a repeat:
-  the head sha for PR events, read from `prs()` since a notification carries none (`pr:org/repo#418:review-requested:4be1c02`), the check rollup state plus
+  the head sha for opened, merged and updated-after-review, read from `prs()`, the id of the
+  `review_requested` event R-12 read for a review request (so a re-request with no new commit is a new
+  event: `pr:org/repo#418:review-requested:39195909878`), the check rollup state plus
   head sha for checks, the comment id R-12 read for replies, the card file's mtime for a card move (so review → in progress → review is two moves),
   the file's mtime for a file, the hook's `ts` for a session. A key in the project's `seenKeys` (kept
   per automation and project) is dropped. `seenKeys` keeps every key younger than 14 days, up to 2,000,
@@ -203,10 +212,17 @@ the reason. A later card can add a per-PR files read and a failure count.
   - The run itself. The engine mints the run's session id, passes it with `--session-id`, and notes it
     in the set before the spawn, so this holds whether or not the companion mod is on or loads. When
     the companion is on it also feeds the set when a `/clear` re-keys the binding.
-  - Sessions the run starts. A run reaches Harnu through its own MCP connection, which carries the run;
-    a `create_session` (and a `submit_manifest` dispatch) made on that connection notes the new session
-    id in the same set, synthetic id first and the real id when it materializes. An _Observe_ run cannot
-    call those verbs, so this is _Make changes_ only.
+  - Sessions the run starts. Today a _Make changes_ tick connects with the shared `harnu.mcp.json`
+    (`tickMcpConfigFor`, `scheduler-shell.ts`), which does not say which run is calling. Each _Make
+    changes_ run instead gets a scoped credential of its own: a new `run` role in `mcp/scope.ts`, beside
+    `worker`, `verifier` and `observer`, minted per run and naming the automation, the project and the
+    run's session id, written to the run's own 0600 `--mcp-config` the way an observe tick already gets
+    its `observer` credential. The role holds every verb the shared config gives an act tick today, so
+    what a run may do does not change. A `create_session` (and a `submit_manifest` dispatch) made on that
+    credential notes the new session id in the same set, synthetic id first and the real id when it
+    materializes. A session started that way gets no Harnu MCP config of its own (an agent-controlled
+    spawn never does), so it cannot start a third. An _Observe_ run's `observer` credential cannot call
+    those verbs, so it needs nothing. S-12 mints the credential.
 
   Phase 6 adds wakes to the same set.
 
@@ -234,42 +250,64 @@ the reason. A later card can add a per-PR files read and a failure count.
   the 5 newest meanwhile.
 - **R-12 A notification is confirmed by one read.** Only when a live automation listens to that
   `on` in that repo:
-  - `review-requested`: `repos/{o}/{r}/issues/{n}/events`, newest first. The event is real when its
-    newest `review_requested` entry names you (or a team you are in) and is newer than the key last
-    seen; its `review_requester.login` is the login. The head sha comes from `prs()`.
-  - `reply`: the notification's `subject.latest_comment_url`. The event is real when that comment is
-    not yours and its id is not the last one seen for the subject; its `user.login` is the login and its
-    id is the version (R-3). A notification moved by a push, a label or a review state is not a reply.
+  - `review-requested`: `repos/{o}/{r}/issues/{n}/events?per_page=100`. GitHub answers oldest first and
+    ignores `direction` (checked on this repo, 2026-12-13), so the newest entry is at the end of the
+    last page: when the first answer's `Link` header names a `rel="last"` page, the reader reads that
+    page, and the page before it while the page in hand holds no `review_requested` entry and its first
+    entry is still after the cursor. The event is real when the newest `review_requested` entry names
+    you (or a team you are in) and was created after the cursor; its `review_requester.login` is the
+    login and its id is the version (R-3). The head sha for the trigger line comes from `prs()`.
+  - `reply`: `repos/{o}/{r}/pulls/{n}/comments?since=<cursor>` (inline review comments and their
+    replies) and `repos/{o}/{r}/issues/{n}/comments?since=<cursor>` (the conversation), each following
+    `Link` to its last page. Not `subject.latest_comment_url`: for an inline reply it holds the PR itself
+    or nothing (checked on this repo, 2026-12-13: none of the last 50 notifications points at a review
+    comment). `since` matches on `updated_at` and includes its own second, and the issue comments list is
+    oldest first, so the reader takes the newest comment by `created_at` that is after the cursor and not
+    yours. The event is real when there is one; its `user.login` is the login and its id is the version
+    (R-3). An old comment edited since is not a reply (its `created_at` is before the cursor), and a
+    notification moved by a push, a label or a review state finds no such comment.
 
   Both are conditional reads through `runGh` (consumer `automations`), cached by URL for the poll
-  period. A failed read drops the hint for this poll; the cursor does not hold it back.
+  period; the cursor is the notifications cursor this poll read from. A failed read (an error, a 5xx,
+  a rate-limit answer) keeps the hint, marked unconfirmed, in the pending queue of each automation it
+  matched (R-4, R-8), with the cursor it was read with, and the next poll retries the read over that
+  same window. An unconfirmed entry never starts a run and
+  its join window opens only when the read confirms it. A hint still unconfirmed 24 hours after it
+  arrived is dropped, with one line in the reader's log. The notifications cursor still advances,
+  since the hint is held on disk (R-1).
 
 ### Verbs and form
 
 - `create_automation` / `update_automation` accept every trigger kind (`AUTOMATION_TRIGGER_KINDS`,
-  `mcp/validate.ts:1335`) and every condition kind. A PR or issue trigger in a project with no GitHub
+  `mcp/validate.ts:1335`) and the condition kinds § What each condition reads offers: `failed-times`,
+  and `paths` on an automation with a PR trigger, are refused `CONDITION_NOT_AVAILABLE` with the
+  reason. A PR or issue trigger in a project with no GitHub
   remote is refused `TRIGGER_NOT_AVAILABLE` with the reason. `TRIGGER_NEEDS_PEOPLE` as R-10.
 - `list_automations` shows each run's `trigger.line`. `github_budget`'s `harnu.byConsumer` gains
   `automations` (and `reader` after S-8).
 - The dialog's trigger list shows its four groups, as the mockup's `automation.html` draws them (PRD
   §7.14): Time, Sessions, Missions and board, Files / GitHub. Picking one that needs a detail (a path, a
   card column) turns the row into its small form in place. PR triggers in a project without GitHub are
-  disabled with the reason (PRD §10). _Only if_ offers every condition kind; _From these people_ is a
-  pill list from the collaborators read.
+  disabled with the reason (PRD §10). _Only if_ offers only what § What each condition reads offers for
+  the chosen triggers, so never `failed-times`, and `paths` not with a PR trigger; _From these people_
+  is a pill list from the collaborators read.
 - Every new string in `en.json` and `pt-BR.json`, worded from PRD §7.15. Any size or token the mockup
   does not settle goes into `design.md` first.
 
 ### Slice order
 
-Dependency line: S-1 → S-3; S-2 and S-3 → S-4 → S-5 → S-6 → S-7. Milestone 2: S-7 → S-8 → S-9, S-10 →
-S-11.
+Dependency line: S-1 → S-3; S-2 and S-3 → S-4 → S-5 → S-6 → S-7. Added on the phase 5 branch after
+S-1 and S-2 merged, numbered after S-11 so no slice is renumbered: S-2 → S-12 → S-7, and S-3 → S-13 →
+S-7 (S-13 lands after S-3 because both change the reader's PR read). Milestone 2: S-7 → S-8 → S-9,
+S-10 → S-11.
 
 Every slice carries its own `CHANGELOG.md` entry and the `docs/user` and `docs/harnu-features.md` changes its code needs, in the same PR (CLAUDE.md). The slices below name them.
 
 ### S-1 · The reader
 
 `github-reader.ts` with `prs`, `notifications`, `issues` and the collaborators read, the polling rules
-of R-1, the budget gate, consumer `automations`. Tests run on recorded `gh` answers, including a 304 and
+of R-1, the budget gate, consumer `automations`. It merged with the `--state all` list only; S-13
+adds the open list and the by-number read. Tests run on recorded `gh` answers, including a 304 and
 a rate-limit stderr. First task: record what `gh api -i` gives for a 304 on `/notifications`, since `gh`
 may exit non-zero on it; the reader treats either form as "nothing changed". `github_budget` gains the `automations` consumer here, so this slice updates `docs/harnu-features.md` (marker bump) and adds a `CHANGELOG.md` line.
 
@@ -328,6 +366,24 @@ the reader holds when it is fresh. Writes (`runGhStdin`) are unchanged. `CHANGEL
 AC-19 measured in the running app with the PR stack open, the review pane open, a mission with linked
 PRs and 10 automations on one repo. Changelog.
 
+### S-12 · A run's own credential
+
+Milestone 1, after S-2. The `run` role of R-7 in `mcp/scope.ts`: minted per _Make changes_ run by the
+engine (`tickMcpConfigFor` in `scheduler-shell.ts` writes its 0600 `--mcp-config` instead of pointing
+at `harnu.mcp.json`), recognised by `mcp/server.ts`, holding every verb an act tick holds today.
+`create_session` and the `submit_manifest` drain note the session they start in `tick-sessions.ts` when
+the caller holds a `run` credential. Tests: a session a run starts that stops fires no session trigger;
+an operator's session does (AC-4). `CHANGELOG.md` line.
+
+### S-13 · The reader reads every open PR
+
+Milestone 1, after S-3. S-1 merged with one list (`gh pr list --state all --limit 100`,
+`github-reader.ts`), and S-3 diffs that list. This slice brings `prs()` up to R-1: the second list
+(`--state open --limit 200`) with the same fields, the two merged into one read, and the by-number
+`gh pr view <n>` for a PR that was open in the last read and is in neither list now. Tests on recorded
+answers with an open PR outside the newest 100 that goes red, and one that drops out of both lists
+merged. `CHANGELOG.md` line.
+
 ## Acceptance criteria
 
 Each is checked by a session that did not build it.
@@ -355,24 +411,26 @@ Each is checked by a session that did not build it.
       serves the last read, and no automation is marked failed.
 - [ ] AC-11 With the last event trigger turned off, its watch or poll stops within one beat.
 - [ ] AC-12 (milestone 2, PRD AC-19 for the app) With the PR stack and the review pane open, a mission
-      linked to PRs, and 10 automations on one repo, that repo gets one `gh pr list` per reader period.
+      linked to PRs, and 10 automations on one repo, that repo gets one read (both `gh pr list` calls) per reader period.
 - [ ] AC-13 The PR stack, the review pane and the mission facts show the same data as before their move
       (their existing tests pass unchanged, plus one test per screen that it reads through `prs()`).
 - [ ] AC-14 Every new string is in both locale files; every new control has a label or tooltip.
 
 ## Open decisions
 
-| Id  | Question                                                                                                                                                                                          | Recommendation                                                                                                                                                                                  | Status                         |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| D-1 | PRD §5.1 says one pending run per automation and project; PRD §10 says one run per PR key when 50 PRs arrive. Which holds?                                                                        | One run per PR: the join and the queue are per subject (R-4, R-8); clock triggers keep one slot                                                                                                 | resolved 2026-12-11 (operator) |
-| D-2 | How the shared read shows in `github_budget`'s per-consumer counts once several screens share it                                                                                                  | A new consumer `reader` for the shared PR read; screens keep their own names for the calls they still make alone                                                                                | my call, 2026-12-11            |
-| D-3 | Does the Cleanup scanner move onto the reader too?                                                                                                                                                | No (NG-6): D-11 does not name it, and its read is a different shape. A card after milestone 2 can revisit it once the reader has a history mode                                                 | resolved 2026-12-11 (operator) |
-| D-4 | What does "A session stops" fire on? The hook reducer never emits `stopped` (`hook-state.ts:10`)                                                                                                  | Each turn's end: the `Stop` hook's move into `idle`, deduped by the hook's `ts`, operator sessions only: not a run's own session nor one a run started (R-7). Not the process exit, not a close | resolved 2026-12-11 (operator) |
-| D-5 | Conditions are ANDed over the whole automation. What does a _Make changes_ automation with a PR trigger and a clock trigger do, when the forced `people` condition can never pass on a clock run? | Fact conditions apply to event runs only; a clock run checks `hours` alone (R-5). No per-trigger conditions, no refused mix                                                                     | resolved 2026-12-13 (operator) |
+| Id  | Question                                                                                                                                                                                          | Recommendation                                                                                                                                                                                  | Status                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| D-1 | PRD §5.1 says one pending run per automation and project; PRD §10 says one run per PR key when 50 PRs arrive. Which holds?                                                                        | One run per PR: the join and the queue are per subject (R-4, R-8); clock triggers keep one slot                                                                                                 | resolved 2026-12-11 (operator)           |
+| D-2 | How the shared read shows in `github_budget`'s per-consumer counts once several screens share it                                                                                                  | A new consumer `reader` for the shared PR read; screens keep their own names for the calls they still make alone                                                                                | my call, 2026-12-11                      |
+| D-3 | Does the Cleanup scanner move onto the reader too?                                                                                                                                                | No (NG-6): D-11 does not name it, and its read is a different shape. A card after milestone 2 can revisit it once the reader has a history mode                                                 | resolved 2026-12-11 (operator)           |
+| D-4 | What does "A session stops" fire on? The hook reducer never emits `stopped` (`hook-state.ts:10`)                                                                                                  | Each turn's end: the `Stop` hook's move into `idle`, deduped by the hook's `ts`, operator sessions only: not a run's own session nor one a run started (R-7). Not the process exit, not a close | resolved 2026-12-11 (operator)           |
+| D-5 | Conditions are ANDed over the whole automation. What does a _Make changes_ automation with a PR trigger and a clock trigger do, when the forced `people` condition can never pass on a clock run? | Fact conditions apply to event runs only; a clock run checks `hours` alone (R-5). No per-trigger conditions, no refused mix                                                                     | resolved 2026-12-13 (operator)           |
+| D-6 | For a review request and a reply, whose login does the `people` condition check: the one who acted, the PR's author, or both?                                                                     | Both: `facts.login` (the requester or commenter) and `facts.author` must be on the list, so a _Make changes_ run never acts on a PR a stranger wrote                                            | proposed 2026-12-13, operator to confirm |
 
 ## Amendments · Deviations
 
-| Date       | What                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-11 | Builder check: `stopped` source corrected (D-4), `observeOpenMissions` line, R-7's feed, notifications read with `all=true`, every joined key marked seen, `seenKeys` by age, `mine` checks are trust `self`, clock subject                                                                                                                                                                                                                                   |
-| 2026-12-13 | Review on #560: login source per event kind, R-12 confirms a notification with one read, conditions offered only where their fact exists (`paths` on PRs and `failed-times` not in phase 5), open PRs read in full, the join is written to the pending queue and the cursor waits for it, card moves versioned by mtime, R-7 covers the run's own id without the companion and the sessions a run starts, file paths stay in the project, docs per slice, D-5 |
+| Date       | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-12-11 | Builder check: `stopped` source corrected (D-4), `observeOpenMissions` line, R-7's feed, notifications read with `all=true`, every joined key marked seen, `seenKeys` by age, `mine` checks are trust `self`, clock subject                                                                                                                                                                                                                                                                                                          |
+| 2026-12-13 | Review on #560: login source per event kind, R-12 confirms a notification with one read, conditions offered only where their fact exists (`paths` on PRs and `failed-times` not in phase 5), open PRs read in full, the join is written to the pending queue and the cursor waits for it, card moves versioned by mtime, R-7 covers the run's own id without the companion and the sessions a run starts, file paths stay in the project, docs per slice, D-5                                                                        |
+| 2026-12-13 | Second review on #560: replies confirmed from the PR's review and issue comments, not `latest_comment_url`; the issue events read from its last page; an unconfirmed hint stays pending and is retried for up to 24 h; a review request versioned by its event id; requests and replies check the PR's author too (D-6, proposed); each _Make changes_ run gets its own credential (S-12); the open-PR list and the by-number read get their own slice (S-13); the verbs and the form match the conditions table; AC-12 counts reads |
