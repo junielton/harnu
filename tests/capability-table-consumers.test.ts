@@ -43,10 +43,6 @@ const CONSUMERS: Record<string, Consumer> = {
     file: 'src/main/mcp/tool-handlers.ts',
     test: 'tests/capability-hiding-main.test.ts'
   },
-  sentinelAutoDeny: {
-    file: 'src/main/sentinel-resolver.ts',
-    test: 'tests/capability-hiding-main.test.ts'
-  },
   observeWorker: {
     file: 'src/main/scheduler-core.ts',
     test: 'tests/scheduler-client.test.ts'

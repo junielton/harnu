@@ -59,7 +59,6 @@ describe('matrixRows', () => {
       actWorker: 'refused',
       messageSession: 'on',
       orchestratorGuard: 'refused',
-      sentinelAutoDeny: 'on',
       environmentDoc: 'not-delivered',
       mcpVerbs: 'not-registered',
       activeElsewhere: 'on'
