@@ -34,6 +34,7 @@
 import type {
   AdapterContext,
   AdapterEvent,
+  AdapterOwnSession,
   HarnuSessionId,
   ProviderId
 } from '../shared/agent-adapter'
@@ -365,11 +366,28 @@ export function forgetHook(provider: ProviderId, nativeId: string): void {
  */
 export async function startAdapterRouter(
   providers: ProviderId[],
-  context: Omit<AdapterContext, 'emit'>
+  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions'>,
+  host: {
+    /** T545 E5: the own-session ledger's entries for a provider that lists only its own. */
+    ownSessions?(provider: ProviderId): ReadonlyArray<AdapterOwnSession>
+  } = {}
 ): Promise<void> {
   for (const provider of providers) {
     const adapter = adapterFor(provider)
-    await adapter.start({ ...context, emit: (ev) => void router.route(provider, ev) })
+    await adapter.start({
+      ...context,
+      emit: (ev) => void router.route(provider, ev),
+      // T545 E5: this provider's bindings only, copied, so an adapter can neither see another
+      // client's rows nor change the router's.
+      bindings: () =>
+        router
+          .bindings()
+          .filter((b) => b.provider === provider)
+          .map((b) => Object.freeze({ harnuSessionId: b.harnuSessionId, nativeId: b.nativeId })),
+      ...(host.ownSessions
+        ? { ownSessions: () => host.ownSessions!(provider).map((e) => Object.freeze({ ...e })) }
+        : {})
+    })
     void adapter
       .probe()
       .then((m) => {

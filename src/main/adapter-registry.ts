@@ -136,6 +136,24 @@ export function mintsSessionIdFor(provider: ProviderId): boolean {
 }
 
 /**
+ * T545 E5: where `provider`'s "no signal" deadline starts (ADR-0028 §5). Like {@link mintsSessionIdFor}
+ * it is a fact about how the client starts, not its version, so the factory's declared value answers
+ * from the first launch, before any probe. `launch` for an unknown provider.
+ */
+export function livenessCountsFromFor(provider: ProviderId): 'launch' | 'first-prompt' {
+  return factories.get(provider)?.defaults.liveness.countsFrom ?? 'launch'
+}
+
+/**
+ * T545 E5: whether `provider` lists only the sessions Harnu started (its declared
+ * `externalSessions: 'none'`). Such a client's own sessions are kept across restarts in the
+ * own-session ledger; any other client's are never written there.
+ */
+export function listsOnlyOwnSessions(provider: ProviderId): boolean {
+  return factories.get(provider)?.defaults.externalSessions === 'none'
+}
+
+/**
  * Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. A client
  * hidden while off (T545 E2) does not exist until the flag names it.
  */
