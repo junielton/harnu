@@ -21,6 +21,13 @@
  * before its process exists, so for it the buffer stays empty and an unbound native id is a session
  * Harnu did not launch, routed by that id at once.
  *
+ * **The returned-id path** (T545 E1, ADR-0028 §2). A row-only `session.started` on a provider that does
+ * not mint is a launch awaiting its identity. Its first hook carries the row id Harnu put in the
+ * environment at spawn with the native id, and {@link AdapterRouter.bindFromHook} binds them, exactly:
+ * only a row still awaiting, only to a native id no row holds. A row that ends unbound stops awaiting,
+ * and a dropped early event tells the drop sinks which rows of its provider were still awaiting (they
+ * show "no signal").
+ *
  * Runtime cost (performance contract P1, P10): synchronous, no I/O, no timer. Expiry is swept on the
  * next event, every map is capped, and the work per event is a few map lookups.
  */
@@ -31,7 +38,7 @@ import type {
   ProviderId
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { adapterFor, resetAdaptersForTests } from './adapter-registry'
+import { adapterFor, mintsSessionIdFor, resetAdaptersForTests } from './adapter-registry'
 import { isHookSource, type HookInput } from './hook-source'
 
 export const EARLY_BUFFER_MAX_EVENTS = 512
@@ -49,6 +56,8 @@ export interface RoutedEvent {
 export type RouterSink = (routed: RoutedEvent) => void
 /** Told the row whose binding was just released. */
 export type ReleaseSink = (harnuSessionId: HarnuSessionId) => void
+/** Told that `provider` dropped an early event, with the rows of it still awaiting their identity. */
+export type DropSink = (provider: ProviderId, awaitingRows: readonly HarnuSessionId[]) => void
 
 export interface Binding {
   provider: ProviderId
@@ -67,6 +76,17 @@ export interface AdapterRouter {
   route(provider: ProviderId, event: AdapterEvent): RoutedEvent[]
   /** Harnu is about to launch a row whose native id it does not know yet. */
   noteLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
+  /**
+   * T545 E1: a hook named Harnu's row and its own native id. Binds them when the row is a launch of
+   * `provider` still awaiting its identity and no row holds the native id; returns what that routed
+   * (`identity.bound`, then the native id's buffered events in source order), else nothing.
+   */
+  bindFromHook(
+    provider: ProviderId,
+    harnuSessionId: HarnuSessionId,
+    nativeId: string
+  ): RoutedEvent[]
+  addDropSink(sink: DropSink): () => void
   addSink(sink: RouterSink): () => void
   /**
    * The row's binding is spent: its row migrated to its transcript, or its process is gone. Drops
@@ -96,9 +116,26 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
   const dropped = new Map<ProviderId, number>()
   const sinks = new Set<RouterSink>()
   const releaseSinks = new Set<ReleaseSink>()
+  const dropSinks = new Set<DropSink>()
 
   const drop = (provider: ProviderId, n = 1): void => {
     dropped.set(provider, (dropped.get(provider) ?? 0) + n)
+    const rows = [...(awaiting.get(provider) ?? [])]
+    if (rows.length === 0) return
+    for (const sink of dropSinks) {
+      try {
+        sink(provider, rows)
+      } catch (err) {
+        console.error('[adapter-router] a drop sink threw', err)
+      }
+    }
+  }
+
+  function noteLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void {
+    let set = awaiting.get(provider)
+    if (!set) awaiting.set(provider, (set = new Set()))
+    set.add(harnuSessionId)
+    if (set.size > BINDINGS_CAP) set.delete(set.values().next().value as string)
   }
 
   function expire(provider: ProviderId): void {
@@ -175,46 +212,71 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
     }
   }
 
-  return {
-    route(provider, event) {
-      expire(provider)
-      const out: RoutedEvent[] = []
-      if (shouldBuffer(provider, event)) {
-        let buf = buffers.get(provider)
-        if (!buf) buffers.set(provider, (buf = []))
-        buf.push({ event, at: deps.now() })
-        if (buf.length > EARLY_BUFFER_MAX_EVENTS) {
-          buf.shift()
-          drop(provider)
-        }
-        return out
+  function route(provider: ProviderId, event: AdapterEvent): RoutedEvent[] {
+    expire(provider)
+    const out: RoutedEvent[] = []
+    // T545 E1: a launch that names only its row, on a provider that does not mint, awaits its id.
+    if (
+      event.type === 'session.started' &&
+      event.ref.harnuSessionId !== undefined &&
+      event.ref.nativeId === undefined &&
+      !deps.mintsSessionId(provider)
+    )
+      noteLaunch(provider, event.ref.harnuSessionId)
+    if (shouldBuffer(provider, event)) {
+      let buf = buffers.get(provider)
+      if (!buf) buffers.set(provider, (buf = []))
+      buf.push({ event, at: deps.now() })
+      if (buf.length > EARLY_BUFFER_MAX_EVENTS) {
+        buf.shift()
+        drop(provider)
       }
-      if (event.type === 'identity.bound') bind(provider, event.harnuSessionId, event.nativeId)
-      deliver(provider, event, out)
-      if (event.type === 'identity.bound') {
-        const buf = buffers.get(provider)
-        if (buf && buf.length > 0) {
-          const mine = buf.filter((b) => b.event.ref.nativeId === event.nativeId)
-          if (mine.length > 0) {
-            buffers.set(
-              provider,
-              buf.filter((b) => b.event.ref.nativeId !== event.nativeId)
-            )
-            for (const b of mine) deliver(provider, b.event, out)
-          }
-        }
-      }
-      // A row's process ended (the PTY host's own `session.ended`): its binding is spent, after
-      // the sinks read the event under the address it still had.
-      if (event.type === 'session.ended' && event.ref.harnuSessionId !== undefined)
-        release(event.ref.harnuSessionId as HarnuSessionId)
       return out
+    }
+    if (event.type === 'identity.bound') bind(provider, event.harnuSessionId, event.nativeId)
+    deliver(provider, event, out)
+    if (event.type === 'identity.bound') {
+      const buf = buffers.get(provider)
+      if (buf && buf.length > 0) {
+        const mine = buf.filter((b) => b.event.ref.nativeId === event.nativeId)
+        if (mine.length > 0) {
+          buffers.set(
+            provider,
+            buf.filter((b) => b.event.ref.nativeId !== event.nativeId)
+          )
+          for (const b of mine) deliver(provider, b.event, out)
+        }
+      }
+    }
+    // A row's process ended (the PTY host's own `session.ended`): its binding is spent, after
+    // the sinks read the event under the address it still had.
+    if (event.type === 'session.ended' && event.ref.harnuSessionId !== undefined) {
+      // A row that ends before it bound awaits nothing any more (T545 E1).
+      awaiting.get(provider)?.delete(event.ref.harnuSessionId)
+      release(event.ref.harnuSessionId as HarnuSessionId)
+    }
+    return out
+  }
+
+  return {
+    route,
+    noteLaunch,
+    bindFromHook(provider, harnuSessionId, nativeId) {
+      if (!awaiting.get(provider)?.has(harnuSessionId)) return []
+      if (byRow.has(harnuSessionId) || byNative.get(provider)?.has(nativeId)) return []
+      return route(provider, {
+        ref: { harnuSessionId, nativeId },
+        at: deps.now(),
+        type: 'identity.bound',
+        harnuSessionId,
+        nativeId
+      })
     },
-    noteLaunch(provider, harnuSessionId) {
-      let set = awaiting.get(provider)
-      if (!set) awaiting.set(provider, (set = new Set()))
-      set.add(harnuSessionId)
-      if (set.size > BINDINGS_CAP) set.delete(set.values().next().value as string)
+    addDropSink(sink) {
+      dropSinks.add(sink)
+      return () => {
+        dropSinks.delete(sink)
+      }
     },
     addSink(sink) {
       sinks.add(sink)
@@ -238,12 +300,12 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
 // ── The process-wide router ───────────────────────────────────────────────────────────────────────
 
 /**
- * `mintsSessionId` per provider, from the manifest probed in the background at start. Until a probe
- * answers, a provider reads as minting, which routes every event at once: exactly what Harnu did
- * before the router existed.
+ * `mintsSessionId` per provider: the factory's declared value, never a probe's (T545 E1). A client
+ * either takes Harnu's id or returns its own, whatever its version, so Claude and Copilot route
+ * every event at once, as before, and a returned-id client buffers from its first launch, not only
+ * after its probe lands.
  */
-const MINTS = new Map<ProviderId, boolean>()
-const mintsSessionId = (provider: ProviderId): boolean => MINTS.get(provider) ?? true
+const mintsSessionId = (provider: ProviderId): boolean => mintsSessionIdFor(provider)
 
 /**
  * `liveness.firstEventMs` per provider (M, ADR-0028 §5), from the same probe. Until it answers, a
@@ -259,7 +321,6 @@ let router = createAdapterRouter({ now: () => Date.now(), mintsSessionId })
 /** Test-only: a fresh router and fresh adapters (an adapter keeps its hook fold's memory). */
 export function resetAdapterRouterForTests(): void {
   router = createAdapterRouter({ now: () => Date.now(), mintsSessionId })
-  MINTS.clear()
   FIRST_EVENT_MS.clear()
   resetAdaptersForTests()
 }
@@ -273,6 +334,13 @@ export const releaseAdapterBinding = (harnuSessionId: string): boolean =>
 export const addReleaseSink = (sink: ReleaseSink): (() => void) => router.addReleaseSink(sink)
 export const droppedEarlyEvents = (provider: ProviderId): number =>
   router.droppedEarlyEvents(provider)
+export const addDropSink = (sink: DropSink): (() => void) => router.addDropSink(sink)
+/** T545 E1: a hook named Harnu's row with its own native id (see {@link AdapterRouter.bindFromHook}). */
+export const bindHookIdentity = (
+  provider: ProviderId,
+  harnuSessionId: string,
+  nativeId: string
+): RoutedEvent[] => router.bindFromHook(provider, harnuSessionId as HarnuSessionId, nativeId)
 
 /**
  * One hook POST, through the adapter of the provider that posted it, then routed. Synchronous, so
@@ -305,7 +373,6 @@ export async function startAdapterRouter(
     void adapter
       .probe()
       .then((m) => {
-        MINTS.set(provider, m.mintsSessionId)
         FIRST_EVENT_MS.set(provider, m.liveness.firstEventMs)
       })
       .catch(() => undefined)

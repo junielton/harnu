@@ -125,6 +125,17 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
 }
 
 /**
+ * T545 E1: whether Harnu mints `provider`'s session ids (ADR-0028 §2). It is a fact about the client,
+ * not its version: a client either takes an id Harnu chose or returns its own. So the factory's
+ * declared value answers, and a probe never changes it (a drift probe that loses Copilot's
+ * `--session-id` must not turn its launches into ones that wait for a first prompt). True for an
+ * unknown provider: the minted path is the normal one.
+ */
+export function mintsSessionIdFor(provider: ProviderId): boolean {
+  return factories.get(provider)?.defaults.mintsSessionId ?? true
+}
+
+/**
  * Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. A client
  * hidden while off (T545 E2) does not exist until the flag names it.
  */
@@ -254,6 +265,28 @@ export function launchCatalogFor(provider: ProviderId): LaunchCatalog | null {
 /** A client's config descriptor (T545 D5), from its statics. Null when it declares none. */
 export function configDescriptorFor(provider: ProviderId): ConfigDescriptor | null {
   return listedFactory(provider)?.statics.settings?.config ?? null
+}
+
+/**
+ * Test-only (T545 E1): ship one more client, a fake, until the returned function removes it. It is not
+ * experimental unless a test says so, so no flag is needed to reach it.
+ */
+export function registerFactoryForTests(
+  provider: ProviderId,
+  f: Pick<Factory, 'make' | 'defaults'> & Partial<Factory>
+): () => void {
+  const previous = factories.get(provider)
+  factories.set(provider, {
+    experimental: false,
+    statics: { displayName: provider, installCommand: null, resumeCommand: null, settings: null },
+    ...f
+  })
+  return () => {
+    if (previous) factories.set(provider, previous)
+    else factories.delete(provider)
+    adapters.delete(provider)
+    probed.delete(provider)
+  }
 }
 
 /** Test-only: forget every adapter and probe result, so the next `adapterFor` builds a fresh one. */

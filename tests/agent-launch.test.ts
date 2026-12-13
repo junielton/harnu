@@ -17,6 +17,11 @@ import {
   resolveAgentLaunch,
   type AgentLaunchDeps
 } from '../src/main/agent-launch'
+import {
+  createReturnedIdAdapter,
+  RETURNED_PROVIDER_ID,
+  RETURNED_ROW_ENV
+} from './fakes/returned-id-adapter'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -316,5 +321,83 @@ describe('repoDisablesHooks', () => {
         repo({ '.github/copilot/settings.json': '{"disableAllHooks": "yes"}' })
       )
     ).toBe(false)
+  })
+})
+
+describe('resolveAgentLaunch: a client that returns its own session id (T545 E1)', () => {
+  const returned = (over: Partial<AgentLaunchDeps> = {}) => {
+    const fake = createReturnedIdAdapter()
+    const messageTool = vi.fn(async () => '/tmp/tool.json')
+    return {
+      fake,
+      messageTool,
+      deps: deps({
+        hasAdapter: (p) => p === RETURNED_PROVIDER_ID,
+        adapterFor: () => fake,
+        mintsSessionId: (p) => p !== RETURNED_PROVIDER_ID,
+        receivesMessages: () => true,
+        ...over
+      })
+    }
+  }
+
+  it('a new launch mints no id: the adapter gets none and the launch reports nativeId null', async () => {
+    const { fake, deps: d } = returned()
+    const out = await resolveAgentLaunch(
+      {
+        provider: RETURNED_PROVIDER_ID,
+        cwd: '/w',
+        harnuSessionId: 'synthetic-row-1',
+        prompt: 'hi'
+      },
+      d
+    )
+    expect(out.nativeId).toBeNull()
+    expect(fake.calls).toHaveLength(1)
+    expect(fake.calls[0].command).toBe('launch')
+    expect(fake.calls[0].req.nativeId).toBeUndefined()
+    expect(fake.calls[0].req.prompt).toBe('hi')
+    // The row id reaches the spec's environment through the adapter, for its first hook to return.
+    expect(out.spec.env[RETURNED_ROW_ENV]).toBe('synthetic-row-1')
+  })
+
+  it('a new launch gets no message tool: its address is not known until it binds', async () => {
+    const { messageTool, deps: d } = returned()
+    const out = await resolveAgentLaunch(
+      {
+        provider: RETURNED_PROVIDER_ID,
+        cwd: '/w',
+        harnuSessionId: 'synthetic-row-1',
+        prompt: 'hi',
+        messageTool
+      },
+      d
+    )
+    expect(messageTool).not.toHaveBeenCalled()
+    expect(out.messageTool).toBe(false)
+  })
+
+  it('a resume names its id at launch, as on the minted path', async () => {
+    const { fake, messageTool, deps: d } = returned()
+    const out = await resolveAgentLaunch(
+      {
+        provider: RETURNED_PROVIDER_ID,
+        cwd: '/w',
+        harnuSessionId: 'row-2',
+        resumeNativeId: 'conv-9',
+        messageTool
+      },
+      d
+    )
+    expect(out.nativeId).toBe('conv-9')
+    expect(fake.calls[0]).toMatchObject({ command: 'resume', req: { nativeId: 'conv-9' } })
+    expect(messageTool).toHaveBeenCalledWith(`${RETURNED_PROVIDER_ID}:conv-9`)
+  })
+
+  it('a minting client is unchanged: the id is a fresh uuid handed to the adapter', async () => {
+    const d = deps({ mintsSessionId: () => true })
+    const out = await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+    expect(out.nativeId).toMatch(UUID)
+    expect(d.calls[0].req.nativeId).toBe(out.nativeId)
   })
 })
