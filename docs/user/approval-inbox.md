@@ -105,7 +105,9 @@ Things that differ from Claude Code:
   server and the tool are in the call's details.
 - **If Harnu cannot answer, the call is denied.** With Harnu quit, frozen or crashed, the session's
   next tool call is refused within about 10 seconds instead of running unchecked. So is a call
-  when something other than Harnu answers on Harnu's port.
+  whose answer does not come from Harnu: each answer carries proof of the request it answers, so
+  another program that took Harnu's port after it quit cannot let a call through. The proof guards against
+  that kind of mistake, not against a program of yours that sets out to imitate Harnu.
 - **If nobody answers, Antigravity's own rules apply**, as if Harnu were not there.
 - **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
   it off. Approvals for every Antigravity session then stay in Antigravity's own terminal, and so do
