@@ -79,6 +79,35 @@ Two things differ from Claude Code:
 
 A Copilot session you start yourself, outside Harnu, never loads Harnu's plugin and is never held.
 
+## Antigravity CLI sessions (experimental)
+
+With the experimental Antigravity client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+an Antigravity CLI (`agy`) session Harnu starts sends its tool calls to the same interceptor: under
+**Active**, on a folder on the ramp, a call waits in Needs you, and Allow or Deny answers `agy`. The
+tool keeps `agy`'s own name (`run_command`, `read_file`, …).
+
+Antigravity has no way to give hooks to one session only, so Harnu adds **one group, named `harnu`, to
+Antigravity's global hooks file**, `~/.gemini/config/hooks.json`. Harnu edits only that group: other
+groups, comments and spacing stay as they were, and Harnu never touches a file it cannot read as JSON.
+It adds the group when Harnu starts with the client on, and removes it when you turn the client off.
+The group runs in every `agy` on your machine, but in one Harnu did not start it does nothing at once:
+no question, no delay, and Antigravity's own rules apply.
+
+Things that differ from Claude Code:
+
+- **Allow overrides your own Antigravity rules.** Harnu's Allow is Antigravity's `auto_approve`, the
+  only answer that runs a call your Antigravity settings would hold for review. It also runs a call an
+  `ask` rule of yours covers. Deny always blocks.
+- **If Harnu cannot answer, the call is denied.** With Harnu quit, frozen or crashed, the session's
+  next tool call is refused within about 10 seconds instead of running unchecked.
+- **If nobody answers, Antigravity's own rules apply**, as if Harnu were not there.
+- **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
+  it off. Approvals for every Antigravity session then stay in Antigravity's own terminal, and so do
+  approvals when the file is missing or cannot be read.
+- **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,
+  and a resumed conversation also runs the hooks of the folder it started in. Harnu answers only for
+  its own group.
+
 ## Sessions you start in your own terminal
 
 A session you started outside Harnu is **not** held in the Inbox. With **Harnu mod outside
