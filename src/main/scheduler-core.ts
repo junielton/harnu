@@ -441,6 +441,13 @@ export const OBSERVE_MCP_DENY: readonly string[] = underAllServerNames(
   CATALOG_VERBS.filter((verb) => !OBSERVE_ALLOW_VERBS.includes(verb))
 )
 
+/**
+ * Automations P5 S-12 (R-7): what a _Make changes_ run may not use. The native `SendMessage` names no
+ * run, so a message it sent could not be told from the operator's, and the turn it caused would trigger
+ * session automations; a run reaches another session through `message_session` on its own credential.
+ */
+export const ACT_TOOLS_DENY: readonly string[] = ['SendMessage']
+
 export interface TickContext {
   /**
    * T389: the staged companion mod directory, when the mod is on for this tick. Emitted BEFORE
@@ -558,6 +565,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   if (worker.mode === 'act') {
     flags.push(...headlessFlag.permissionMode('bypassPermissions'))
     if (ctx.mcpConfigPath) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
+    flags.push(...headlessFlag.disallowedTools(ACT_TOOLS_DENY))
   } else {
     // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
     // Only the literal `true` opts in to the network (BUG-166).
