@@ -115,7 +115,8 @@ async function server(
     askOperator:
       askOperator ??
       (async (provider, n) => {
-        if (n.gate !== 'PreToolUse') return null
+        // The same gate rule as the shell's askOperator: the call's approval gate only.
+        if (n.gate !== (n.approvalGate ?? 'PreToolUse')) return null
         const a = await inbox.park(provider, n.body)
         return a ? { permissionDecision: a, by: 'approval-inbox' } : null
       })
@@ -186,6 +187,60 @@ describe('provider route: the operator answers a gate', () => {
     expect(sent[0]?.channel).toBe('hook:approval:pending')
     await answerNext('allow')
     await reply
+  })
+})
+
+describe('provider route: a Copilot MCP call asks once, at permissionRequest', () => {
+  const mcpPre = { sessionId: ID, toolName: 'stub-stub_ping', toolArgs: { q: 'hi' } }
+  const mcpPerm = { sessionId: ID, toolName: 'stub/stub_ping', toolInput: { q: 'hi' } }
+
+  it('preToolUse answers {} at once and parks nothing', async () => {
+    const { port } = await server()
+    const r = await post(port, `/agent/copilot/${TOKEN}/preToolUse`, mcpPre)
+    expect(r.text).toBe('{}')
+    expect(sent).toEqual([])
+  })
+
+  it('preToolUse then permissionRequest: one row, Allow answers behavior allow', async () => {
+    const { port } = await server()
+    expect((await post(port, `/agent/copilot/${TOKEN}/preToolUse`, mcpPre)).text).toBe('{}')
+    const reply = post(port, `/agent/copilot/${TOKEN}/permissionRequest`, mcpPerm, {
+      [AGENT_REPLY_NONCE_HEADER]: NONCE
+    })
+    await answerNext('allow')
+    expect(await reply).toEqual({
+      status: 200,
+      text: JSON.stringify({ behavior: 'allow' }),
+      proof: NONCE
+    })
+    expect(sent.filter((e) => e.channel === 'hook:approval:pending')).toHaveLength(1)
+  })
+
+  it('permissionRequest Deny answers behavior deny with a message', async () => {
+    const { port } = await server()
+    const reply = post(port, `/agent/copilot/${TOKEN}/permissionRequest`, mcpPerm)
+    await answerNext('deny')
+    expect(JSON.parse((await reply).text)).toEqual({
+      behavior: 'deny',
+      message: 'Denied in Harnu'
+    })
+  })
+
+  it('permissionRequest with no answer in time answers {}', async () => {
+    const { port } = await server()
+    expect((await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, mcpPerm)).text).toBe('{}')
+    expect(inbox.list()).toEqual([])
+  })
+
+  it('a non-MCP permissionRequest (after a preToolUse timeout) is left to the client', async () => {
+    const { port } = await server()
+    const r = await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
+      sessionId: ID,
+      toolName: 'bash',
+      toolInput: { command: 'ls' }
+    })
+    expect(r.text).toBe('{}')
+    expect(sent).toEqual([])
   })
 })
 

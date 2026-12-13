@@ -71,6 +71,13 @@ export interface NormalizedHook {
    * as the ordinary event above (a gate then goes to the Approval Inbox).
    */
   answer?: { event: string; gate: 'PreToolUse' | 'PermissionRequest'; decision: HookDecision }
+  /**
+   * T545 stp-18: the gate at which this tool call waits for the operator in the Approval Inbox.
+   * Absent means `PreToolUse`. Copilot CLI sets `PermissionRequest` for an MCP tool, on both events:
+   * its `preToolUse` allow does not grant an MCP call, so holding it there would ask twice. Any other
+   * gate of the same call answers no decision.
+   */
+  approvalGate?: 'PreToolUse' | 'PermissionRequest'
 }
 
 /** An adapter that reads the hook bridge. Its fold is synchronous and pure over its own memory. */

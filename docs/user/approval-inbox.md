@@ -55,7 +55,9 @@ A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Ha
 
 The row leaves Needs you when you answer, when its 3.5 seconds run out, and when its session ends. Clicking a row that already left does nothing except say "That request already timed out. The client asked in its own prompt." Clicking the call itself opens the session. Needs you is the fast path while you're watching, not a queue to come back to later.
 
-This works only while the client is turned on (see [Settings → Experimental clients](settings.md#experimental-clients)) and the client reports that it can gate every tool call. A Copilot permission question about an MCP tool (Copilot's `permissionRequest`) is still asked in Copilot's own prompt.
+This works only while the client is turned on (see [Settings → Experimental clients](settings.md#experimental-clients)) and the client reports that it can gate every tool call.
+
+A Copilot call to an MCP server's tool (named `server-tool`, for example `github-create_issue`) waits at a later point than a built-in tool such as `bash`: Copilot checks it once more before it runs, and only that check can let it through. So Harnu holds an MCP call there, as one row, and your Allow or Deny answers Copilot's own permission question. You see one row per call, never two, with the same 3.5 seconds and the same fallback to Copilot's own prompt.
 
 ## Copilot CLI sessions (experimental)
 
