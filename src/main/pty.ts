@@ -119,7 +119,7 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
-import { releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -511,6 +511,13 @@ interface FlushState {
   timer: ReturnType<typeof setTimeout> | null
 }
 
+/** The identity of an agent client's PTY (T545 D1, E1). */
+export interface AgentPtyIdentity {
+  provider: ProviderId
+  harnuSessionId: string
+  nativeId: string | null
+}
+
 interface PtyRec {
   pty: IPty
   flush: FlushState
@@ -560,8 +567,12 @@ interface PtyRec {
   stageFolder: string
   /** Epoch ms of the last `\x03` the operator wrote: a Ctrl+C that ends a session is not a death. */
   lastCtrlCAt?: number
-  /** T545 D1: an agent client launched through its adapter; its exit routes `session.ended` here. */
-  agent?: { provider: ProviderId; harnuSessionId: string }
+  /**
+   * T545 D1: an agent client launched through its adapter; its exit routes `session.ended` here.
+   * T545 E1: `nativeId` is null for a new session of a client that returns its own id, until its
+   * first hook binds the row (`identity.bound`).
+   */
+  agent?: AgentPtyIdentity
   /**
    * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
@@ -830,6 +841,29 @@ function dropSessionScreen(ptyId: string): void {
 export function livePtyIdForSession(sessionKey: string): string | null {
   return sessionIndex.getPtyId(sessionKey) ?? null
 }
+
+/** T545 E1: the identity of the live agent PTY launched for Harnu's row `harnuSessionId`, or null. */
+export function agentPtyIdentity(harnuSessionId: string): AgentPtyIdentity | null {
+  for (const rec of ptys.values()) {
+    if (rec.agent?.harnuSessionId === harnuSessionId) return { ...rec.agent }
+  }
+  return null
+}
+
+/**
+ * T545 E1: a client that returns its own id is bound after its PTY exists, when its first hook posts
+ * the id. The record learns it here. A row's binding is exact (ADR-0028 §2): the event names the row
+ * Harnu launched, never a guess by folder or time.
+ */
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'identity.bound') return
+  for (const rec of ptys.values()) {
+    const a = rec.agent
+    if (a && a.provider === provider && a.harnuSessionId === event.harnuSessionId) {
+      a.nativeId = event.nativeId
+    }
+  }
+})
 
 /**
  * T545 D7: write bytes Harnu itself chose into a live terminal (a message notice, through the guard in
@@ -2063,7 +2097,8 @@ async function createPtyUnguarded(
     // session index and `get_fleet`'s owner read it like any row; a keyless launch keeps a fresh id.
     agentRoute = {
       provider: opts.agent.provider,
-      harnuSessionId: opts.sessionKey ?? `synthetic-${id}`
+      harnuSessionId: opts.sessionKey ?? `synthetic-${id}`,
+      nativeId: null
     }
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
@@ -2089,6 +2124,7 @@ async function createPtyUnguarded(
         : {})
     })
     messageToolLaunched = agentLaunch.messageTool
+    agentRoute.nativeId = agentLaunch.nativeId
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
     launch.announcedProvider = agentRoute.provider

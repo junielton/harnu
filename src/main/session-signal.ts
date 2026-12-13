@@ -56,6 +56,11 @@ export interface SignalMonitor {
   observe(routed: RoutedEvent): void
   /** A sign of life for a native id that was not routed (the hub recorded it only). */
   noteSign(nativeId: string): void
+  /**
+   * T545 E1: the router dropped an early event while these rows awaited their identity (ADR-0028
+   * §2): it may have been theirs, so each shows "no signal" now. Their next event clears it.
+   */
+  noteDropped(harnuSessionIds: readonly string[]): void
   /** Every session whose `noSignal` or `unknown` is set (re-hydrates a reloaded renderer). */
   snapshot(): SessionSignalWire[]
 }
@@ -201,6 +206,15 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     noteSign(nativeId) {
       const e = byNative.get(nativeId) ?? byRow.get(nativeId)
       if (e) heard(e)
+    },
+    noteDropped(rows) {
+      for (const row of rows) {
+        const e = byRow.get(row)
+        if (!e || e.noSignal) continue
+        stopClock(e)
+        e.noSignal = true
+        emit(e)
+      }
     },
     snapshot: () => [...byRow.values()].filter((e) => e.noSignal || e.unknown).map(wireOf)
   }

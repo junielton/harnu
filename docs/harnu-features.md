@@ -1,4 +1,4 @@
-<!-- harnu-features v191 (2026-12-12) -->
+<!-- harnu-features v192 (2026-12-12) -->
 
 # You are running inside Harnu
 
@@ -86,9 +86,12 @@ default, or an experimental client the operator turned on (`copilot`). Refused b
 reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
 on in Settings → Clients and restarts Harnu: the flag is read once at boot, so a retry before the restart is
 refused again), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
-work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself) and `PROMPT_TOO_LARGE` (a
+work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself), `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
-after boot). The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
+after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a client that names its own
+session id: it names it only when its first prompt runs, so the session could never be bound; send one).
+On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
+process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
 client runs its own defaults, never the folder's Claude boot config. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they

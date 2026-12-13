@@ -93,6 +93,11 @@ export interface ClientCheckDeps {
   gates: (provider: ProviderId) => CapabilityGates
   /** Every provider Harnu has an adapter for, on or off. */
   known: () => ProviderId[]
+  /**
+   * T545 E1: whether Harnu mints the client's session id. A client that returns its own names it
+   * only when its first prompt runs. Absent: every client mints.
+   */
+  mintsSessionId?: (provider: ProviderId) => boolean
 }
 
 /** {@link checkClient}'s answer: the client to stamp (none for the default), or the refusal. */
@@ -119,6 +124,11 @@ export function checkClient(
     missionId?: string
     bootOverride?: { model?: string; effort?: string }
     prePrompt?: string
+    /**
+     * T545 E1 (plan D-3): false when the caller starts the session without a first prompt. Absent for
+     * a caller that always sends one (a card dispatch carries its boot prompt).
+     */
+    hasFirstPrompt?: boolean
   },
   deps: ClientCheckDeps
 ): ClientCheck {
@@ -163,6 +173,16 @@ export function checkClient(
       `${name} takes a first prompt of at most ${CLIENT_PROMPT_MAX_CHARS} characters (this one is ${req.prePrompt.trim().length})`,
       'Send a shorter prePrompt, or put the details in a file and point the prompt at it.',
       'This client starts with its first prompt on its command line and has no paste after boot.'
+    )
+  }
+  // T545 E1 (plan D-3): such a client names its session only from the hook its first prompt fires,
+  // so a session started without one would never bind, and `ok: true` would never come.
+  if (req.hasFirstPrompt === false && deps.mintsSessionId?.(provider) === false) {
+    return clientRefusal(
+      'FIRST_PROMPT_REQUIRED',
+      `${name} names its session only when its first prompt runs, so a session started without one would never be bound`,
+      'Send a prePrompt with the first thing the session should do.',
+      'Harnu learns the session id from the hook its first prompt fires.'
     )
   }
   return { ok: true, provider }
