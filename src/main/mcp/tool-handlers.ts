@@ -1190,6 +1190,8 @@ const createSessionHandler: Handler = async (args, ctx) => {
     {
       ...(strField(args, 'missionId') ? { missionId: strField(args, 'missionId') } : {}),
       ...(strField(args, 'prePrompt') ? { prePrompt: strField(args, 'prePrompt') } : {}),
+      // T545 E1: a client that returns its own session id needs a first prompt to ever bind.
+      hasFirstPrompt: (strField(args, 'prePrompt') ?? '').trim() !== '',
       bootOverride: asRecord(args.bootOverride)
     },
     CLIENT_CHECK_DEPS

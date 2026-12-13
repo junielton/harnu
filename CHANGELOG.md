@@ -138,6 +138,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- Groundwork for agent programs that name their own session ids: Harnu can now link such a session to its sidebar row from the first thing it reports, and an agent that starts one must give it a first prompt. Nothing is visible yet: the only client that works this way, Antigravity, cannot start sessions yet.
 - **Folder headers, Needs attention and Fleet use a smaller state ring.** The ring stays centred in the same space.
 - **Card notices have a new layout and buttons.** The "card moved" notice now shows the picture above the card's title, id and column, with **Open card** and **Open board** at the bottom.
 - **Notices slide in from below and fade out.** When one leaves, the others glide into its place instead of jumping, and each keeps its own width. With reduced motion on, they appear and disappear without moving.
