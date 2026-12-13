@@ -59,12 +59,12 @@ export const ANTIGRAVITY_CLIENT_STATICS: ClientStatics = {
 /**
  * M, the "no signal" deadline, counted from the first prompt (T545 E5, plan D-4 (b)).
  *
- * PROVISIONAL: 30 s is ADR-0028 §5's provisional figure for Antigravity, not a measurement. The plan
- * sets M from ten cold launches measured in E4's live check, by ADR-0028 §5's rule; that check needs
- * the operator's signed-in `agy` and has not run. When it has, its figure replaces this one constant
- * and nothing else.
+ * Measured: E4's live check (docs/studies/T545-E4-antigravity-live-check.md, PR #590 at 124a9d21,
+ * agy 1.5.30, 2026-12-13) timed ten cold launches from ptyCreate to the first hook at the bridge:
+ * min 1987 ms, median 2115 ms, max/p99 2381 ms, no misses. ADR-0028 §5's rule (3 × p99, rounded up
+ * to 5 s, floor 5 s) gives 10 s.
  */
-export const ANTIGRAVITY_FIRST_EVENT_MS = 30_000
+export const ANTIGRAVITY_FIRST_EVENT_MS = 10_000
 
 /**
  * Every gated capability off until its unit lands (plan E2). `probe()` starts from these and only
@@ -100,7 +100,7 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   subagents: 'none',
   // `SessionStart` fires on the first prompt and nothing is written at spawn (A6, E0 P-7), so M
   // counts from the first Enter Harnu writes, or from launch with a prompt on the command line
-  // (ADR-0028 §5, plan D-4 (b)). M itself is provisional: see ANTIGRAVITY_FIRST_EVENT_MS.
+  // (ADR-0028 §5, plan D-4 (b)). M is measured: see ANTIGRAVITY_FIRST_EVENT_MS.
   liveness: { firstEventMs: ANTIGRAVITY_FIRST_EVENT_MS, countsFrom: 'first-prompt' },
   // The effort flag, and --mode or --dangerously-skip-permissions (1.5.30 help); `ask` waits for E4.
   launch: { models: 'free-text', effort: true, postures: [...ANTIGRAVITY_POSTURES] },
