@@ -16,14 +16,15 @@ import type { RoutedEvent } from '../src/main/adapter-router'
 import type { AdapterEvent } from '../src/shared/agent-adapter'
 import { spans } from '../src/main/monitor/stall-owner'
 
-const M = 30_000
+/** Any deadline the monitor is given; not a client's M (Antigravity's is ANTIGRAVITY_FIRST_EVENT_MS). */
+const TEST_DEADLINE_MS = 30_000
 
 function harness() {
   const timers = new Map<number, { fn: () => void; ms: number }>()
   let next = 1
   const changes: SessionSignalWire[] = []
   const m = createSignalMonitor({
-    deadlineMs: () => M,
+    deadlineMs: () => TEST_DEADLINE_MS,
     countsFrom: (p) => (p === 'antigravity' ? 'first-prompt' : 'launch'),
     setTimer: (fn, ms) => {
       const id = next++
@@ -81,7 +82,7 @@ describe('M from the first prompt', () => {
     const h = harness()
     h.route('antigravity', started('antigravity', 'row-1'))
     h.m.noteSubmit('row-1')
-    expect([...h.timers.values()].map((t) => t.ms)).toEqual([M])
+    expect([...h.timers.values()].map((t) => t.ms)).toEqual([TEST_DEADLINE_MS])
     h.fire()
     expect(h.changes).toEqual([{ harnuSessionId: 'row-1', noSignal: true, unknown: false }])
   })
@@ -162,7 +163,7 @@ describe('M from the first prompt', () => {
   it('the clock runs as the adapter’s boot watch, for the perf contract', () => {
     let fn: () => void = () => {}
     const m = createSignalMonitor({
-      deadlineMs: () => M,
+      deadlineMs: () => TEST_DEADLINE_MS,
       countsFrom: () => 'first-prompt',
       setTimer: (f) => (fn = f),
       clearTimer: () => {},
@@ -191,13 +192,13 @@ describe('M from the first prompt', () => {
   it('without countsFrom in its deps, every provider counts from launch', () => {
     const timers: number[] = []
     const m = createSignalMonitor({
-      deadlineMs: () => M,
+      deadlineMs: () => TEST_DEADLINE_MS,
       setTimer: (_fn, ms) => timers.push(ms),
       clearTimer: () => {},
       onChange: () => {}
     })
     m.observe({ provider: 'antigravity', address: 'x', event: started('antigravity', 'r') })
-    expect(timers).toEqual([M])
+    expect(timers).toEqual([TEST_DEADLINE_MS])
   })
 })
 
@@ -205,7 +206,7 @@ describe('noteAgentInput: the PTY write path', () => {
   function installed() {
     const armed: number[] = []
     const m = createSignalMonitor({
-      deadlineMs: () => M,
+      deadlineMs: () => TEST_DEADLINE_MS,
       countsFrom: (p) => (p === 'antigravity' ? 'first-prompt' : 'launch'),
       setTimer: (_fn, ms) => armed.push(ms),
       clearTimer: () => {},
@@ -232,7 +233,7 @@ describe('noteAgentInput: the PTY write path', () => {
     expect(armed).toEqual([])
     noteAgentInput(agy, '\r')
     noteAgentInput(agy, '\r')
-    expect(armed).toEqual([M])
+    expect(armed).toEqual([TEST_DEADLINE_MS])
     expect(submits).toEqual(['row-1', 'row-1'])
   })
 

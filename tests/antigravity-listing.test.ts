@@ -44,7 +44,8 @@ import {
   createOwnSessionLedger,
   OWN_LEDGER_FILE,
   recordOwnSessions,
-  type LedgerFs
+  type LedgerFs,
+  type OwnSessionLedger
 } from '../src/main/own-session-ledger'
 import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
 import type { Session } from '../src/renderer/src/stores/sessions'
@@ -91,10 +92,16 @@ function standalone(
 }
 
 let tmp: string
+/** Every ledger a test made, so no save is still running when its folder is removed. */
+let ledgers: OwnSessionLedger[] = []
 beforeEach(() => {
   tmp = mkdtempSync(join(realTmpdir(), 'agy-list-'))
+  ledgers = []
 })
-afterEach(() => {
+afterEach(async () => {
+  // A binding reaches the ledger a microtask after the router routes it (`recordOwnSessions`).
+  await new Promise((r) => setTimeout(r, 0))
+  await Promise.all(ledgers.map((l) => l.flush()))
   rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -220,6 +227,7 @@ describe('a bound Antigravity row reaches the fleet in its folder, and survives 
       defaults: ANTIGRAVITY_MANIFEST_DEFAULTS
     })
     const ledger = createOwnSessionLedger({ file: ledgerFile, ownOnly: listsOnlyOwnSessions })
+    ledgers.push(ledger)
     const loaded = ledger.load()
     recordOwnSessions(ledger, addRouterSink, listsOnlyOwnSessions, loaded)
     await loaded
@@ -377,6 +385,7 @@ describe('a bound Antigravity row reaches the fleet in its folder, and survives 
       ownOnly: listsOnlyOwnSessions,
       fs: slow
     })
+    ledgers.push(ledger)
     const loaded = ledger.load()
     await bootOwnSessions({
       ledger,
