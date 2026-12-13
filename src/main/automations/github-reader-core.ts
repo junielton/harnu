@@ -48,7 +48,16 @@ export const READER_PR_FIELDS = [
   'latestReviews'
 ].join(',')
 
+/** The newest PRs of any state one read asks for (`--state all`), for opened and merged. */
 export const READER_PR_LIMIT = 100
+/** The open PRs one read asks for (`--state open`), so an old open PR still emits its events. */
+export const READER_OPEN_PR_LIMIT = 200
+/**
+ * At most this many PRs are read by number in one read. A PR that dropped out of both lists is rare;
+ * the cap keeps a repo that closes many at once from spending the budget in one beat, and the rest
+ * wait for the next read.
+ */
+export const READER_VIEW_MAX = 20
 
 /** Poll every minute for a repo a live trigger names (R-1). */
 export const POLL_MS = 60_000
@@ -280,6 +289,54 @@ export function parseCollaborators(body: string): string[] {
 
 /** One PR of the shared read, as `gh` gives it (the screens that read it keep their own parsers). */
 export type ReaderPr = Record<string, unknown> & { number: number }
+
+/** `updatedAt` as epoch-ms, or `NaN` when a PR has none. */
+const updatedMs = (p: ReaderPr): number =>
+  Date.parse(typeof p.updatedAt === 'string' ? p.updatedAt : '')
+
+/**
+ * The PRs of the open list and of the newest list, as one list by number. A PR in both lists is one
+ * record: the one updated later wins (a PR merged between the two calls reads as merged), and a tie
+ * keeps the open list's. Order: the open list's PRs first, then the others, each as read.
+ */
+export function mergePrLists(open: readonly ReaderPr[], all: readonly ReaderPr[]): ReaderPr[] {
+  const byNumber = new Map<number, ReaderPr>()
+  for (const p of open) byNumber.set(p.number, p)
+  for (const p of all) {
+    const have = byNumber.get(p.number)
+    if (!have || updatedMs(p) > updatedMs(have)) byNumber.set(p.number, p)
+  }
+  return [...byNumber.values()]
+}
+
+/**
+ * The numbers of PRs that were open in the last read and are in no list of this one: a merge or a
+ * close that happened outside the newest 100 reads as nothing, so each is read by number. Lowest
+ * first; the reader reads the first {@link READER_VIEW_MAX} and carries the rest forward.
+ */
+export function droppedOpenNumbers(
+  last: readonly ReaderPr[],
+  fresh: readonly ReaderPr[]
+): number[] {
+  const seen = new Set(fresh.map((p) => p.number))
+  return last
+    .filter((p) => p.state === 'OPEN' && !seen.has(p.number))
+    .map((p) => p.number)
+    .sort((a, b) => a - b)
+}
+
+/** The PR of a `gh pr view --json` answer, or `null` when it is not one. */
+export function parsePr(stdout: string): ReaderPr | null {
+  let v: unknown
+  try {
+    v = JSON.parse(stdout)
+  } catch {
+    return null
+  }
+  return v && typeof v === 'object' && typeof (v as ReaderPr).number === 'number'
+    ? (v as ReaderPr)
+    : null
+}
 
 /** The PRs of a `gh pr list --json` answer, or `null` when it is not a list. */
 export function parsePrList(stdout: string): ReaderPr[] | null {
