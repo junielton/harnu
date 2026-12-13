@@ -74,14 +74,14 @@ function fake(over: Partial<AntigravityProbeDeps> = {}): Fake {
   }
 }
 
-describe('the manifest defaults (every gated capability off until its unit lands)', () => {
+describe('the manifest defaults (every gated capability off until its unit lands; E3 wired resume and launch)', () => {
   it('claims nothing that is not wired', () => {
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS).toEqual({
       provider: 'antigravity',
       testedRange: { min: '1.5.30', max: '1.5.30' },
       withinTestedRange: true,
       mintsSessionId: false,
-      resume: false,
+      resume: true,
       fork: false,
       transcriptTruth: false,
       usage: 'none',
@@ -96,7 +96,11 @@ describe('the manifest defaults (every gated capability off until its unit lands
       receivesMessages: false,
       subagents: 'none',
       liveness: { firstEventMs: 30_000 },
-      launch: { models: 'free-text', effort: false, postures: [] },
+      launch: {
+        models: 'free-text',
+        effort: true,
+        postures: ['accept-edits', 'auto', 'plan', 'bypass']
+      },
       extensions: []
     })
   })
@@ -275,15 +279,12 @@ describe('the probe', () => {
 })
 
 describe('the adapter', () => {
-  it('probes through the prober, and does not launch before E3', async () => {
+  it('probes through the prober; launches and resumes (E3, tests/antigravity-adapter.test.ts) but never forks', async () => {
     const f = fake()
     const adapter = createAntigravityAdapter({ prober: f.deps })
     expect(adapter.id).toBe('antigravity')
     expect((await adapter.probe()).cliVersion).toBe('1.5.30')
-    await expect(adapter.launch({ harnuSessionId: 'h', cwd: '/w' })).rejects.toThrow(
-      /not supported yet/
-    )
-    expect(adapter.resume).toBeUndefined()
+    expect(adapter.resume).toBeDefined()
     expect(adapter.fork).toBeUndefined()
   })
 })
