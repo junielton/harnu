@@ -125,10 +125,11 @@ const HOOKS = 'providers/antigravity/hook-events.ts (T545 E4)'
  *  - **Run live twice:** the workspace `.agents/hooks.json` form, with event keys and `command`
  *    handlers carrying a `timeout` in seconds, was loaded by `agy` in A6 (1.5.25) and in E0 (1.5.30).
  *    Those probe files were not committed.
- *  - **Vendor docs only:** the global location, the named group, its `enabled` key, and the
- *    `{ matcher, hooks }` entries of `PreToolUse` and `PostToolUse`. Sources: antigravity.google/docs/hooks,
- *    read 2026-12-13, and the hooks doc the CLI ships. E4's live check records them before
- *    `toolCallGate` turns on (plan D-7).
+ *  - **Run live in E4 (1.5.30, 2026-12-13):** the global location, a named group beside another
+ *    tool's group, and the `{ matcher, hooks }` entries of `PreToolUse` and `PostToolUse`
+ *    (docs/studies/T545-E4-antigravity-live-check.md). That run turned `toolCallGate` on (plan D-7).
+ *  - **Vendor docs only:** the group's `enabled` key (antigravity.google/docs/hooks, read 2026-12-13).
+ *    Harnu reads it but has never seen `agy` honour `enabled: false`.
  */
 export const ANTIGRAVITY_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<AntigravityGate>[] = [
   {
