@@ -1,5 +1,7 @@
 import { nextTick, onScopeDispose, ref, watch, type Ref } from 'vue'
 
+const DRAG_THRESHOLD_PX = 4
+
 interface RowReorderOptions {
   keys: () => readonly string[]
   list: () => HTMLElement | null
@@ -20,9 +22,10 @@ export interface RowReorder {
 export function useRowReorder(options: RowReorderOptions): RowReorder {
   const draggingKey = ref<string | null>(null)
   let cancelDrag: (() => void) | undefined
+  let refreshDrag: (() => void) | undefined
 
   function move(keys: readonly string[], from: number, to: number): void {
-    if (from < 0 || to < 0 || to >= keys.length) return
+    if (from < 0 || to < 0 || to >= keys.length || from === to) return
     const order = [...keys]
     const [key] = order.splice(from, 1)
     order.splice(to, 0, key)
@@ -42,7 +45,7 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
     }
     const keys = options.keys()
     const from = keys.indexOf(key)
-    if (keys.length < 2 || from < 0 || draggingKey.value !== null) return
+    if (keys.length < 2 || from < 0 || cancelDrag) return
 
     event.preventDefault()
     event.stopPropagation()
@@ -59,22 +62,24 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
   }
 
   function start(event: PointerEvent, key: string, header: HTMLElement): void {
-    if (event.button !== 0 || !event.isPrimary || draggingKey.value !== null) return
+    if (event.button !== 0 || !event.isPrimary || cancelDrag) return
     const list = options.list()
     const bounds = options.bounds()
-    const keys = options.keys()
-    const from = keys.indexOf(key)
-    if (!list || !bounds || keys.length < 2 || from < 0) return
+    const keys = new Set(options.keys())
+    if (!list || !bounds || keys.size < 2 || !keys.has(key)) return
 
     const sections = new Map(
-      Array.from(list.children, (el) => [(el as HTMLElement).dataset.reorderKey, el as HTMLElement])
+      Array.from(list.querySelectorAll<HTMLElement>(':scope > [data-reorder-key]'), (el) => [
+        el.dataset.reorderKey,
+        el
+      ])
     )
-    const rows = keys.map((id) => sections.get(id))
-    if (!rows.every((row): row is HTMLElement => !!row)) return
+    if (sections.size !== keys.size) return
 
-    const handle = event.currentTarget as HTMLElement
     event.preventDefault()
-    handle.setPointerCapture(event.pointerId)
+    const pointerId = event.pointerId
+    // Capture on the list, which stays mounted when Recent activity moves a header.
+    list.setPointerCapture(pointerId)
 
     const rect = header.getBoundingClientRect()
     const style = getComputedStyle(header)
@@ -100,15 +105,20 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
     line.className =
       'fixed z-[70] pointer-events-none h-0.5 rounded-none border-0 bg-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--color-accent)_20%,transparent)]'
     line.setAttribute('aria-hidden', 'true')
-    document.body.append(line, ghost)
-    draggingKey.value = key
 
     const listeners = new AbortController()
     const opts = { signal: listeners.signal }
     let y = event.clientY
-    let gap = from
+    let target: { keys: readonly string[]; from: number; to: number } | undefined
 
     const draw = (): void => {
+      const current = options.keys()
+      if (current.length !== keys.size || current.some((id) => !keys.has(id))) {
+        finish(false)
+        return
+      }
+      if (draggingKey.value === null) return
+
       const side = bounds.getBoundingClientRect()
       for (const el of [ghost, line]) {
         el.style.left = `${side.left}px`
@@ -119,9 +129,9 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
       copy.style.paddingRight = `${parseFloat(style.paddingRight) + side.right - rect.right}px`
 
       // Section edges stay in document order even when their headers are sticky.
-      const edges = rows.map((row) => row.getBoundingClientRect())
+      const edges = current.map((id) => sections.get(id)!.getBoundingClientRect())
       const gaps = [...edges.map((edge) => edge.top), edges[edges.length - 1].bottom]
-      gap = gaps.reduce(
+      const gap = gaps.reduce(
         (nearest, top, index) =>
           Math.abs(top - y) < Math.abs(gaps[nearest] - y) ? index : nearest,
         0
@@ -129,39 +139,54 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
       const listRect = list.getBoundingClientRect()
       line.hidden = gaps[gap] < listRect.top || gaps[gap] > listRect.bottom
       line.style.top = `${gaps[gap] - 1}px`
+      const from = current.indexOf(key)
+      target = { keys: current, from, to: gap > from ? gap - 1 : gap }
     }
 
     function finish(commit: boolean): void {
       listeners.abort()
-      if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
+      if (list?.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId)
       ghost.remove()
       line.remove()
       draggingKey.value = null
       cancelDrag = undefined
-      if (commit) move(keys, from, gap > from ? gap - 1 : gap)
+      refreshDrag = undefined
+      if (commit && target) move(target.keys, target.from, target.to)
+      target = undefined
     }
 
     cancelDrag = () => finish(false)
-    handle.addEventListener(
+    refreshDrag = draw
+    list.addEventListener(
       'pointermove',
       (e) => {
-        if (e.pointerId !== event.pointerId) return
+        if (e.pointerId !== pointerId) return
+        if (draggingKey.value === null) {
+          const distance = Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY)
+          if (distance < DRAG_THRESHOLD_PX) return
+          document.body.append(line, ghost)
+          draggingKey.value = key
+        }
         y = e.clientY
         draw()
       },
       opts
     )
-    handle.addEventListener(
+    list.addEventListener(
       'pointerup',
       (e) => {
-        if (e.pointerId !== event.pointerId) return
+        if (e.pointerId !== pointerId) return
         y = e.clientY
         draw()
         finish(true)
       },
       opts
     )
-    handle.addEventListener('lostpointercapture', cancelDrag, opts)
+    function cancelPointer(e: PointerEvent): void {
+      if (e.pointerId === pointerId) finish(false)
+    }
+    list.addEventListener('pointercancel', cancelPointer, opts)
+    list.addEventListener('lostpointercapture', cancelPointer, opts)
     list.addEventListener('scroll', draw, opts)
     window.addEventListener('resize', draw, opts)
     window.addEventListener('blur', cancelDrag, opts)
@@ -169,19 +194,17 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
       'keydown',
       (e) => {
         if (e.key !== 'Escape') return
-        e.preventDefault()
-        e.stopImmediatePropagation()
+        if (draggingKey.value !== null) {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+        }
         finish(false)
       },
       { ...opts, capture: true }
     )
-    draw()
   }
 
-  watch(options.keys, (keys, previous) => {
-    if (keys.length !== previous.length || keys.some((key, i) => key !== previous[i]))
-      cancelDrag?.()
-  })
+  watch(options.keys, () => refreshDrag?.(), { flush: 'post' })
   onScopeDispose(() => cancelDrag?.())
 
   return { draggingKey, onKeydown, start }

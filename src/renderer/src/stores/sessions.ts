@@ -4981,9 +4981,15 @@ export const useSessionsStore = defineStore('sessions', () => {
       action: {
         label: i18n.global.t('sidebar.reorder.undo'),
         handler: () => {
-          if (folderSort.value !== 'manual' || manualFolderOrder.value !== appliedOrder) return
+          const current = manualFolderOrder.value
+          // New folders append. A change to the applied prefix means the order was edited again.
+          if (folderSort.value !== 'manual' || appliedOrder.some((key, i) => current[i] !== key))
+            return
+          const addedSinceDrop = current.slice(appliedOrder.length)
           folderSort.value = previousSort
-          manualFolderOrder.value = previousOrder
+          manualFolderOrder.value = previousOrder.length
+            ? [...previousOrder, ...addedSinceDrop]
+            : previousOrder
         }
       },
       persist: false

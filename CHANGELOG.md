@@ -14,7 +14,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first drop or keyboard move switches the folder sort to **Manual** and offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
+- **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual** and offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
+
+### Fixed
+
+- Clicking a sidebar folder grip leaves the sort unchanged. A drag keeps working when recent activity moves the rows, and **Undo** restores the previous sort after new folders arrive.
 
 ## 2026-12-10
 
