@@ -4,9 +4,13 @@
  * `experimentalClients` flag names `antigravity` (`../../experimental-clients.ts`), so with the flag
  * off nothing here runs.
  *
- * This unit is the contract and the probed manifest only. Like every adapter it returns process
- * specs and never spawns (P11); launching and resuming land in E3, hooks and approvals in E4,
- * listing and liveness in E5. Until then the manifest claims nothing that is not wired (the D1 rule).
+ * Like every adapter it returns process specs and never spawns (P11). E2 brought the contract and
+ * the probed manifest; E3 launches and resumes (`launch-args.ts`). Hooks and approvals land in E4,
+ * listing and liveness in E5; until then the manifest claims nothing that is not wired (the D1 rule).
+ *
+ * Each launch probes first: one async `stat` of the binary, the help only when it changed (P-13).
+ * What the probed manifest does not list (a posture, an effort, resume) is refused before a spec is
+ * built, so nothing starts and nothing is announced.
  *
  * `agy` cannot take an id Harnu minted (ADR-0028 §2): a new conversation's id is known only when its
  * first hook posts it, at the first prompt, so `mintsSessionId` is false for good (E1's returned-id
@@ -14,16 +18,24 @@
  */
 import type {
   AdapterContext,
+  AdapterEvent,
   AgentAdapter,
   CapabilityManifest,
   ClientStatics,
-  LaunchResult
+  LaunchRequest,
+  LaunchResult,
+  ProcessSpec
 } from '../../../shared/agent-adapter'
 import { providerProbeStore } from '../probe-store'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 import { createAntigravityProber, type AntigravityProbeDeps, type ManifestDefaults } from './probe'
+import {
+  ANTIGRAVITY_POSTURES,
+  antigravityLaunchArgs,
+  type AntigravitySessionStart
+} from './launch-args'
 
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 
@@ -48,8 +60,8 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   withinTestedRange: true,
   // The id is returned by the first hook, never minted (ADR-0028 §2, A6 check 12).
   mintsSessionId: false,
-  // `--conversation=<id>` (E3).
-  resume: false,
+  // `--conversation=<id>` (E0, P-9); the id is known at spawn, so a resume binds at launch.
+  resume: true,
   // No fork flag (1.5.30 help); fork only in the TUI or over ACP.
   fork: false,
   // Steps carry a `status`, but only DONE was seen (E0, P-11).
@@ -72,13 +84,16 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   subagents: 'none',
   // Counted from the first prompt (ADR-0028 §5, plan D-4); provisional until E5 measures it.
   liveness: { firstEventMs: 30_000 },
-  launch: { models: 'free-text', effort: false, postures: [] },
+  // The effort flag, and --mode or --dangerously-skip-permissions (1.5.30 help); `ask` waits for E4.
+  launch: { models: 'free-text', effort: true, postures: [...ANTIGRAVITY_POSTURES] },
   extensions: []
 }
 
 export interface AntigravityAdapterDeps {
   /** The probe's dependencies; the real CLI, spawn runner and probe store by default. */
   prober?: AntigravityProbeDeps
+  /** Where `agy` is; the probe's own lookup by default. */
+  resolveCommand?: () => Promise<string | null>
   log?: (line: string) => void
 }
 
@@ -93,12 +108,50 @@ function defaultProbeDeps(log: (line: string) => void): AntigravityProbeDeps {
   }
 }
 
-const NOT_YET = 'Launching an Antigravity CLI session is not supported yet.'
+/**
+ * The variable that carries the row id into `agy`'s environment (T545 E3). E4's hook reads it and
+ * wraps each hook body with it, so the first hook binds the row (E1). Not a secret: the bridge token
+ * stays in the endpoint file and never enters a spec.
+ */
+export const ANTIGRAVITY_ROW_ENV = 'HARNU_ANTIGRAVITY_ROW'
+
+const MISSING_CLI = 'Antigravity CLI is not installed, or Harnu cannot find it on your PATH.'
 
 export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): AgentAdapter {
   const log = deps.log ?? ((line: string): void => console.log(line))
-  const prober = createAntigravityProber(deps.prober ?? defaultProbeDeps(log))
+  const probeDeps = deps.prober ?? defaultProbeDeps(log)
+  const prober = createAntigravityProber(probeDeps)
+  const resolveCommand = deps.resolveCommand ?? probeDeps.resolveCommand
   let ctx: AdapterContext | null = null
+
+  /**
+   * The spec for one launch, or a throw before anything starts. The probe runs first so a flag the
+   * installed `agy` dropped refuses its capability (spec §5.11 layer 1).
+   */
+  async function spec(start: AntigravitySessionStart, req: LaunchRequest): Promise<ProcessSpec> {
+    const command = await resolveCommand()
+    if (!command) throw new Error(MISSING_CLI)
+    const manifest = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    if (start.kind === 'resume' && !manifest.resume) {
+      throw new Error(
+        'This Antigravity CLI cannot resume a conversation: its help no longer lists --conversation'
+      )
+    }
+    if (req.posture && !manifest.launch.postures.includes(req.posture)) {
+      throw new Error(`Antigravity CLI has no "${req.posture}" posture`)
+    }
+    if (req.effort && !manifest.launch.effort) {
+      throw new Error('This Antigravity CLI takes no effort')
+    }
+    const args = antigravityLaunchArgs(start, req)
+    return {
+      command,
+      args,
+      cwd: req.cwd,
+      env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId },
+      secretEnv: []
+    }
+  }
 
   return {
     id: ANTIGRAVITY_PROVIDER_ID,
@@ -113,9 +166,37 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
     async dispose(): Promise<void> {
       ctx = null
     },
-    async launch(): Promise<LaunchResult> {
-      ctx?.log.warn(`[antigravity adapter] ${NOT_YET}`)
-      throw new Error(NOT_YET)
+    /** The returned-id path (ADR-0028 §2, E1): the row binds when the first hook posts the id. */
+    async launch(req): Promise<LaunchResult> {
+      const s = await spec({ kind: 'new' }, req)
+      ctx?.emit({
+        ref: { harnuSessionId: req.harnuSessionId },
+        at: Date.now(),
+        type: 'session.started',
+        provider: ANTIGRAVITY_PROVIDER_ID,
+        cwd: req.cwd
+      })
+      return { spec: s }
+    },
+    /** The id is named at launch, so the row binds now, like a minted id. */
+    async resume(req): Promise<LaunchResult> {
+      const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
+      if (ctx) {
+        const ref = { harnuSessionId: req.harnuSessionId, nativeId: req.nativeId }
+        const at = Date.now()
+        const events: AdapterEvent[] = [
+          { ref, at, type: 'session.started', provider: ANTIGRAVITY_PROVIDER_ID, cwd: req.cwd },
+          {
+            ref,
+            at,
+            type: 'identity.bound',
+            harnuSessionId: req.harnuSessionId,
+            nativeId: req.nativeId
+          }
+        ]
+        for (const ev of events) ctx.emit(ev)
+      }
+      return { spec: s, nativeId: req.nativeId }
     },
     async release(): Promise<void> {
       // Nothing is held per session yet.
