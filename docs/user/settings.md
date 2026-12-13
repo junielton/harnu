@@ -133,9 +133,9 @@ Below them, **What each client can do** is a table with one row per Harnu featur
 Harnu is learning to run agent CLIs other than Claude Code. The first is GitHub Copilot CLI, and it
 is **off by default and not finished**. Turning it on lets Harnu read the installed Copilot CLI's
 version and capabilities, lets agents name a Copilot session as `copilot:<id>`, and lets Harnu start
-or resume a Copilot session in a terminal. A session Harnu starts sends its tool calls to the
-[Approval Inbox](approval-inbox.md#copilot-cli-sessions-experimental) under the same interceptor
-settings as Claude Code, and Harnu follows whether it is working, waiting on you or idle. You can start
+or resume a Copilot session in a terminal. Harnu follows whether a session it starts is working,
+waiting on you or idle; Copilot's permission prompts stay in its own terminal (see
+[Copilot CLI sessions](approval-inbox.md#copilot-cli-sessions-experimental)). You can start
 one from the New session dialog's client picker (see [Choosing a client](sessions.md#choosing-a-client)),
 and your Copilot sessions show in the sidebar.
 
@@ -143,7 +143,7 @@ When Harnu starts Copilot, it picks the session's id itself, keeps Copilot on th
 installed (no auto-update), and never reuses an id Copilot already has. If the repository's
 `.github/copilot/settings.json`, `.github/copilot/settings.local.json` or `.claude/settings.json`
 sets `disableAllHooks: true`, Harnu logs a warning: Copilot then runs none of Harnu's hooks in that
-folder, so its tool calls there do not reach the Inbox.
+folder, so Harnu cannot follow its sessions there.
 
 **On Windows** the Copilot client is not checked yet. Harnu finds Copilot CLI there, including an
 npm install, and runs its approval hook through Windows PowerShell, but nobody has run a Copilot
@@ -170,8 +170,8 @@ and restart to turn it off again. Harnu never writes to Copilot's own folder (`~
 finished. Settings → Clients does not list it yet, so it is turned on only with
 `"experimentalClients": ["antigravity"]` or `HARNU_EXPERIMENTAL_CLIENTS=antigravity`. Unlike Copilot,
 it **does write to Antigravity's own folder**. While it is on, Harnu keeps one group named `harnu` in
-`~/.gemini/config/hooks.json`, so the sessions Harnu starts send their tool calls to the
-[Approval Inbox](approval-inbox.md#antigravity-cli-sessions-experimental). Harnu changes nothing else
+`~/.gemini/config/hooks.json`, so Harnu can follow the sessions it starts (see
+[Antigravity CLI sessions](approval-inbox.md#antigravity-cli-sessions-experimental)). Harnu changes nothing else
 in that file. It removes the group when you turn the client off, or at the next start after you
 remove the key by hand, but only if Harnu wrote it there.
 
