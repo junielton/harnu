@@ -1,7 +1,7 @@
 /**
  * Pure audit-log ring for the Harnu MCP server (T4). Every gated tool call lands
  * here as an {@link AuditRecord}; the ring caps at {@link AUDIT_MAX}, dropping the
- * oldest — the same bounded-buffer pattern as the responder-registry shadow ring.
+ * oldest.
  *
  * This module is intentionally PURE (no `fs`/`electron` import): a thin shell owns
  * the userData file and uses {@link serializeForPersist} / {@link parseFromPersist}
@@ -95,7 +95,7 @@ export function serializeForPersist(): string {
  * Replace the ring from a persisted string. Resilient: invalid JSON, a missing
  * `records` array, or malformed entries are dropped rather than thrown, and the
  * result is capped at {@link AUDIT_MAX} (most recent kept). Mirrors `readMode`'s
- * never-throws contract in responder-registry.
+ * never-throws contract for persisted audit records.
  */
 export function parseFromPersist(raw: string): void {
   let records: AuditRecord[] = []

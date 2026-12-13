@@ -91,7 +91,8 @@ function installGatedWindow(disk: FolderEntry[]): { release: () => void } {
   return { release }
 }
 
-function seedFocus(path = '/repos/alpha/main'): void {
+function seedFocus(path = '/repos/alpha/main', enabled = true): void {
+  localStorage.setItem('om2tab.sidebarFocusMode', JSON.stringify(enabled))
   localStorage.setItem(FOCUS_KEY, JSON.stringify(path))
 }
 
@@ -183,6 +184,8 @@ describe('Sidebar status states, full list and focused folder (BUG-257)', () => 
     seedFocus()
     const store = await bootLoaded()
 
+    expect(wrapper!.find('[data-focus-back]').exists()).toBe(true)
+
     // The folders vanish while one is focused (e.g. every worktree removed).
     store.folders = []
     await flushPromises()
@@ -201,12 +204,23 @@ describe('Sidebar status states, full list and focused folder (BUG-257)', () => 
     expect(wrapper!.findAll('[data-tree-folder]')).toHaveLength(1)
   })
 
-  it('AC-4: a restored focus that no longer resolves is dropped once loaded', async () => {
+  it('AC-4: a missing restored Focus target falls back to the first folder once loaded', async () => {
     seedFocus('/repos/gone')
-    await bootLoaded()
+    const store = await bootLoaded()
 
-    expect(wrapper!.find('[data-focus-back]').exists()).toBe(false)
+    expect(store.sidebarFocusMode).toBe(true)
+    expect(store.sidebarFocus).toBe('/repos/alpha/main')
+    expect(wrapper!.find('[data-focus-back]').exists()).toBe(true)
     expect(wrapper!.find('[data-sidebar-loading]').exists()).toBe(false)
+    expect(wrapper!.findAll('[data-tree-folder]')).toHaveLength(1)
+  })
+
+  it('AC-4: keeps the full list when a saved Focus target exists and the mode is off', async () => {
+    seedFocus('/repos/gone', false)
+    const store = await bootLoaded()
+
+    expect(store.sidebarFocus).toBeNull()
+    expect(wrapper!.find('[data-focus-back]').exists()).toBe(false)
     expect(wrapper!.findAll('[data-tree-folder]')).toHaveLength(1)
   })
 })

@@ -56,10 +56,10 @@ export function hasTabs(layout: TabLayout): boolean {
 }
 
 /**
- * The smallest box a subtree fits in with every group at least 280px by 160px. Each divider counts `divider` px: the
- * 1px line, or the floating gap (tabs shell S-12, `lib/float-gap.ts`).
+ * The smallest box a subtree fits in with every group at least 280px by 160px. Each divider counts its gap
+ * in pixels (`lib/float-gap.ts`).
  */
-export function minSizeOf(node: LayoutNode, divider = 1): { width: number; height: number } {
+export function minSizeOf(node: LayoutNode, divider: number): { width: number; height: number } {
   if (node.type === 'group') return { width: MIN_GROUP_WIDTH, height: MIN_GROUP_HEIGHT }
   const a = minSizeOf(node.first, divider)
   const b = minSizeOf(node.second, divider)

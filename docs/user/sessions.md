@@ -23,7 +23,7 @@ A session row in the sidebar reads, left to right: its status dot, its title, th
 - **No age, context or branch** on the row: hover it and the preview shows them.
 - **Mission chip.** The session leading a mission shows **⚠ n**, the number of things that mission is waiting on you for. Hover the row to read the mission's progress and that count, for example **2/5 · ⚠ 7**, drawn over the end of the title; the tooltip says it in words.
 - **Orchestrator crown**, in its own place at the far right.
-- **Subagents and teammates.** A count chip appears on hover; click it to list or hide them under the session.
+- **Subagents and teammates.** A count chip appears on hover. Click it to list or hide them under the session. Teammate sessions use the same status marks as other session rows, including the moon for hibernation and the outlined dot for archived sessions.
 
 Hover a sidebar row, select a session, or move to a row with the keyboard and its label brightens. A bar on the left marks the row, with an accent colour for selection and a thicker bar for keyboard focus. The row has no highlight box.
 
@@ -108,7 +108,7 @@ The main area shows your sessions as **tabs**. Each folder has its own layout of
 
 - **Tabs.** Click a tab to show its session. The group you are working in marks its active tab with a thin accent line along the top; the active tab of every other group keeps its lighter background without the line, so you can tell at a glance where your keys go. From the keyboard, `Tab` reaches the active tab of a strip, the left and right arrow keys move to the other tabs, and `Home` and `End` jump to the first and the last; the keys stay on the strip until you press `Enter`, which sends them to the session, and they never also move the sidebar's keyboard cursor. A click on a tab sends your keys straight to its session, so you can type at once. The small `x` closes the tab: the session **keeps running**, and its row in the sidebar opens it again (`Cmd/Ctrl+W` closes the active tab the same way). The first time you close the tab of a running session, a short note reminds you of this (it waits while a browser page is on screen, and comes back on a later close if a page covered it before you read it); to end a session, use **Close terminal** in its right-click menu. The `x` is always there on the active tab and appears on the others when you point at them; nothing in the strip moves when you do.
 - **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice, a divider stops there, and a window too small for all your groups scrolls instead of squeezing one of them.
-- **Resize.** Drag the line between two groups (with [Floating panels](settings.md#floating-panels) on, the gap between them); double-click it to share the space half and half again.
+- **Resize.** Drag the gap between two groups to resize them. Double-click the gap to share the space half and half again.
 - **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area (on macOS the empty part of a top strip is the window's title bar, so there use the shortcut; see below). Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
 - **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and brings the active tab into view when you pick it, when its group gets narrower and when Harnu starts again; if you scroll the strip by hand, it stays where you put it until then. `+`, the split button and the dots never scroll away.
 - **Rename.** Double-click a session tab's title to rename the session in place: type, then press `Enter` (or click elsewhere) to keep it, or `Esc` to put the old name back. **Rename** in the session's right-click menu in the sidebar and the `session.rename` shortcut do the same on the tab. A terminal's title can't be renamed.
@@ -185,7 +185,7 @@ The panel closes with its `x`, with the Fleet icon, with `Esc` while you are in 
 
 ## Return here: sessions waiting on you
 
-**Return here** is a section at the bottom of the sidebar, above **Add folder** and under **Needs you** (see [Approvals](approval-inbox.md)). It shows only when it has something, and it starts folded: one line with the count and how long the oldest has been waiting. Click it to open it. It is global: a question from one project is never hidden while you are working in another. It works the same with Floating panels on or off.
+**Return here** is a section at the bottom of the sidebar, above **Add folder** and under **Needs you** (see [Approvals](approval-inbox.md)). It shows only when it has something, and it starts folded: one line with the count and how long the oldest has been waiting. Click it to open it. It is global: a question from one project is never hidden while you are working in another.
 
 With [Your move](settings.md#your-move) set to **Off** or **Observe**, it lists the sessions you probably forgot: waiting for input and not looked at for about ten minutes. With **Live**, it lists **cards** instead, one for each thing only you can unblock, oldest first. The heading shows how many there are and how long the oldest has been waiting. Open, the section grows to about 380 pixels (or 45% of the window height, whichever is smaller) and the cards scroll inside it; the heading stays in place.
 
@@ -259,7 +259,7 @@ The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Revi
 
 **Expand to window** gives the group you are in the whole working area, with only the footer left around it. Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts (it has no default key). To leave, press it again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the shortcut.
 
-- **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) also hides the sidebar; **Session only** leaves the sidebar where it is. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
+- **The sidebar hides** while the group is expanded. Open **Needs you** with `Cmd/Ctrl+Shift+A` to bring the sidebar back and exit the expanded view.
 - **Nothing restarts.** The other groups stay where they are, covered; a shell keeps its process and a browser page stays loaded.
 - **It is not remembered.** Expanded is per folder: leaving the folder or restarting puts the layout back to normal, and so does closing the last tab of the expanded group. `F6` visits only the expanded group.
 - **Motion.** Maximize, expand and collapsing the sidebar animate for about a fifth of a second; dragging a divider never does. A browser page shows a still picture of itself while the layout moves. With **Reduce motion** on in your operating system, everything snaps.
@@ -365,7 +365,7 @@ entries on a folder header, have these command ids, all without a shortcut excep
 `folder.rename`, `folder.newFolderTerminal`, `folder.toggleBranchAlias`,
 `folder.bootOptions`, `folder.projectMemory`, `folder.memoryLocation`,
 `folder.newSubfolder`, `folder.openSubfolder`, `folder.newWorktree`,
-`folder.worktreeMd`, `folder.askAgentWorktreeMd`, `folder.toggleIntercept`,
+`folder.worktreeMd`, `folder.askAgentWorktreeMd`,
 `folder.toggleAutoOrganize`, `folder.toggleOrchestratorDefault`,
 `folder.toggleHidden`, `folder.removeWorktree`, `folder.toggleOlder`,
 `folder.toggleArchived`, `repoGroup.rename`, `repoGroup.resetName` and

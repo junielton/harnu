@@ -23,7 +23,6 @@ import {
 } from '../lib/tab-groups'
 import { isMac, macWindowControlsInset } from '../lib/platform'
 import { useLayoutStore } from '../stores/layout'
-import { useSettingsStore } from '../stores/settings'
 import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOnScreen } from '../lib/tab-sync'
 import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
@@ -44,7 +43,6 @@ const sessions = useSessionsStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
 const layoutStore = useLayoutStore()
-const settings = useSettingsStore()
 const { t } = useI18n()
 
 const layout = computed(() => tabs.layoutOf(props.folder))
@@ -65,8 +63,7 @@ const chrome = computed(() => {
     top: props.maximized || topGroupIds(root).includes(props.groupId),
     covered: props.covered,
     sidebarCollapsed: layoutStore.sidebarCollapsed,
-    sidebarHiddenByExpand:
-      settings.expandHides === 'everything' && tabs.expandedGroupOf(props.folder) === props.groupId,
+    sidebarHiddenByExpand: tabs.expandedGroupOf(props.folder) === props.groupId,
     mac: isMac,
     inset: macWindowControlsInset
   })
@@ -206,7 +203,7 @@ function onSplit(down: boolean): void {
       :active="active"
       :chrome="chrome"
       :covered="covered"
-      @focus="(tabId) => focusTabOf(folder, tabId)"
+      @focus="(tabId) => focusTabOf(folder, tabId, { followFocus: true })"
       @show="onShow"
       @close="(tabId) => closeTabOf(folder, tabId)"
       @split="onSplit"

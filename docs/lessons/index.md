@@ -99,6 +99,8 @@ every lesson in the tree should skip them.
 - [`testing/006-eval-harness-grades-state-through-the-real-transport.md`](./testing/006-eval-harness-grades-state-through-the-real-transport.md) — "eval harness" is a house term: grade `.harnu/missions/*.md` state through Harnu's real MCP transport, never a model verdict, and prove every grader fails on a deliberately broken copy
 - [`testing/007-bumping-the-harnu-features-marker-grep-every-test.md`](./testing/007-bumping-the-harnu-features-marker-grep-every-test.md) — a marker bump leaves red CI when a test pins the bare `'vN'`; grep the prefixed and the bare form, then run the pinned tests
 - [`code-patterns/007-a-folder-is-gone-check-must-read-the-shelved-worktree-list-first.md`](./code-patterns/007-a-folder-is-gone-check-must-read-the-shelved-worktree-list-first.md) — Your move closed the cards of shelved worktrees as "folder removed"; a shelved folder is not a gone one
+- [`code-patterns/011-removing-code-must-also-remove-the-text-that-described-it.md`](./code-patterns/011-removing-code-must-also-remove-the-text-that-described-it.md) — removed code left its comment, doc sentence and link behind (PR #404, T896)
+- [`code-patterns/012-a-press-without-movement-is-a-click-never-a-reorder.md`](./code-patterns/012-a-press-without-movement-is-a-click-never-a-reorder.md) — a plain click on a drag grip switched the saved folder sort; start a drag only past a threshold and ignore a same-slot release
 
 ## How to add a lesson
 

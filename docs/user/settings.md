@@ -4,7 +4,7 @@ Settings is organized into tabs. Most are covered in depth on their own pages �
 
 - **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) that **Open in {editor}** launches and [Show other agent CLIs as Unmanaged](#other-agent-clis).
 - **Keyboard Shortcuts** — covered below.
-- **Appearance** — pick a theme and turn Floating panels on or off. Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. Under **Layout**, **Floating panels** is an opt-in look for the whole window (see [Floating panels](#floating-panels)), and **Expand hides** decides what gets out of the way when you [expand a group to the window](sessions.md#expanding-a-group-to-the-window). Both are saved in `settings.json`. Where your sessions and panes sit is up to you: split and drag [tab groups](sessions.md#tab-groups) instead.
+- **Appearance** — pick a theme. Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. See [Floating panels](#floating-panels) for how the window is laid out.
 - **Startup** — your global [Claude Boot](claude-boot.md) defaults (model, effort, flags) applied to every session unless a folder or session overrides them.
 - **Claude config** — a focused editor for your global `~/.claude/settings.json`: the handful of settings Harnu understands (model, cleanup period, permission defaults, and a few others) get real form controls with Set/Default indicators; anything else already in the file is still shown, just read-only, so an unfamiliar or newer setting is never silently dropped or overwritten.
 - **Endpoints** — the registry of custom Claude-compatible endpoints, covered in [Claude Boot](claude-boot.md#custom-endpoints).
@@ -12,7 +12,6 @@ Settings is organized into tabs. Most are covered in depth on their own pages �
 - **MCP** — the agent [control server](agent-control.md), which is **on by default**. This is where the three ways to rein it in live: the server's master kill switch, the global **Ask before agent actions** toggle (off by default — agents act without confirmations), and the per-folder list where you can block agents in a specific folder. It also shows the audit log of everything agents have done.
 - **Skills** — the skills Harnu ships and a per-skill on/off switch, globally or per project. Everything is off until you turn it on; see [Bundled skills](bundled-skills.md).
 - **Mods** — a read-only list of the mods (Claude Code plugins with a hooks module) your sessions can load, and what each can do. It never switches anyone's mod; see [Mods](mods.md).
-- **Interceptor** — an optional, separate layer that lets Harnu answer Claude Code's own permission prompts (not to be confused with the MCP approvals above) — see [Intercepting Claude Code's own prompts](approval-inbox.md#intercepting-claude-codes-own-prompts) for how its shadow/active modes work.
 - **Memory** — where [project memory](project-memory.md) behavior is configured.
 - **Hibernation policy** — covered below.
 - **Your move** — whether Harnu checks sessions for something only you can unblock; covered [below](#your-move).
@@ -41,20 +40,17 @@ Opening the **Close mission** dialog plays nothing: you just opened it yourself.
 
 ## Floating panels
 
-**Settings → Appearance → Layout → Floating panels** turns each pane into its own rounded island on a darker background, with an even 4px gap between islands and around the window edge. It is **off by default**, and with it off Harnu looks exactly as it always has.
-
-With it on:
+The sidebar and tab groups sit in rounded islands with a 4px gap between them and around
+the window edge. Every theme supplies a backdrop for the islands.
 
 - The sidebar toolbar heads the sidebar as one bar at the top of the window.
 - The sidebar is a stack of islands: the folder list with its toolbar (and **Needs attention**) joined on top as one box, then **Needs you** and **Return here** (each its own island, only while something is waiting), and a **dock** at the bottom with Add folder and Settings.
 - Every tab group is its own island, with the same gap between two groups, side by side or one above the other, as between the sidebar and the groups. A tab strip is the top of its group's island.
 - The Folder View, a full-area view such as Cleanup, and a group you maximized are one island across the whole area.
 - A browser page stops just above the rounded bottom corners of its group, so the corners stay visible.
-- Dividers draw no line at rest, between tab groups too. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before. No group gets smaller than it does without the setting, and turning the setting on or off keeps the sizes you set.
+- Dividers draw no line at rest, between tab groups too. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, within each group’s minimum size.
 - The footer at the bottom stays a flat full-width bar; it is not an island.
 - Collapsing the sidebar never closes the gap.
-
-The switch takes effect immediately and is remembered across restarts; the setting is saved in `settings.json` as `floatingPanels`. Every theme has a darker background to float on; on the light themes it is a soft grey picked by hand, not a heavy dark slab.
 
 ## Harnu mod
 
@@ -111,15 +107,15 @@ Every edit writes `keybindings.json` immediately and applies live, so this pane 
 The **General** tab has a SIDEBAR section that controls how the folder/session list looks and behaves:
 
 - **Density** — **Comfortable** (default) or **Compact**. Compact tightens the sidebar's row heights, the session-row gap, and the left indent of session rows, so you fit more sessions on screen and give long names more room. It only affects the sidebar — nothing else in the app changes. Your choice is remembered across restarts.
-- **Sort folders by** — Recent activity or Name.
 - **Sort sessions by** — Attention, Recent activity, or Name.
 - **Show sessions within** — hide sessions older than a window (All / 24h / 48h / 7d) inside each folder; the selected and live sessions are never hidden.
 - **Active-elsewhere window** — how recently a non-pinned folder must have been active to show up in the "Active elsewhere" zone.
 
 ## Sidebar tab
 
-**Settings → Sidebar** (right after Appearance) holds opt-in switches for the sidebar tree. They are all off by default, and with every switch off the sidebar looks exactly as it always did. Your choices are remembered across restarts and apply to every folder.
+**Settings → Sidebar** (right after Appearance) holds folder sorting and the sidebar tree switches. The switches are off by default. Your choices are remembered across restarts and apply to every folder.
 
+- **Sort folders by** — Recent activity, Name or Manual. See [Arrange folders manually](folders-and-worktrees.md#arrange-folders-manually).
 - **Deeper indent** — checkouts and the sessions under them sit 4 px further in, and the tree guide and the selected-session bar move with them. Works in both densities.
 - **Group worktrees under main** — `main` stays on top, and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row (N counts the other checkouts, the idle worktrees and the shelved ones). It starts folded; click it to open it, and Harnu remembers that per repository. See [Worktrees group](folders-and-worktrees.md#worktrees-group).
 - **Show state on the Worktrees row** — greyed out until the first switch is on. The Worktrees row then takes the coloured bar of the worst session inside it: failed, then needs input, then working, and none when everything is idle, so a folded group still tells you when something needs you.

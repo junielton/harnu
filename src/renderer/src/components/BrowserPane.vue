@@ -959,7 +959,7 @@ watch(isFrozen, async (frozen) => {
         data-testid="browser-network"
       >
         <span
-          class="anim-pulse-dot anim-pulse-dot--red h-1.5 w-1.5 shrink-0 rounded-full bg-red"
+          class="anim-pulse-halo anim-pulse-halo--red h-1.5 w-1.5 shrink-0 rounded-full bg-red"
           aria-hidden="true"
         />
         <span class="@max-[300px]:hidden">{{ $t('browserPane.network.label') }}</span>

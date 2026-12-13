@@ -20,6 +20,9 @@ export const CARD_MOVE_DWELL_MS = 2000
 /** The toast's ordinary auto-dismiss (design.md §6 Toast). */
 const TOAST_DEFAULT_TIMEOUT_MS = 6000
 
+/** T902: the empty slot appears and the new card fills it, before the column breathes. */
+export const CARD_CREATE_MS = 1100
+
 export interface CardMove {
   /** The card's id as shown on the board (`T702`). */
   id: string
@@ -105,11 +108,13 @@ export interface CardMoveSchedule {
 
 /**
  * When the art plays, measured from the toast's mount. `enterMs` is the toast's own
- * entrance (`--dur`). Reduced motion: the end frame at once, no pause, no motion.
+ * entrance (`--dur-enter`). Reduced motion: the end frame at once, no pause, no motion.
  */
 export function cardMoveSchedule(opts: {
   enterMs: number
   reducedMotion: boolean
+  /** The motion's length; the card move's by default, a create passes its own. */
+  moveMs?: number
 }): CardMoveSchedule {
   if (opts.reducedMotion) {
     return {
@@ -122,11 +127,12 @@ export function cardMoveSchedule(opts: {
     }
   }
   const startMs = Math.max(0, opts.enterMs) + CARD_MOVE_DELAY_MS
-  const breatheStartMs = startMs + CARD_MOVE_MS
+  const moveMs = opts.moveMs ?? CARD_MOVE_MS
+  const breatheStartMs = startMs + moveMs
   const endMs = breatheStartMs + CARD_MOVE_BREATHE_MS
   return {
     startMs,
-    moveMs: CARD_MOVE_MS,
+    moveMs,
     breatheStartMs,
     breatheMs: CARD_MOVE_BREATHE_MS,
     endMs,

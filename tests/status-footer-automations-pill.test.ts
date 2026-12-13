@@ -112,7 +112,7 @@ describe('pill', () => {
     expect(p.text()).toBe('2 running')
     expect(p.classes()).toContain('text-green')
     const dot = p.get('[data-dsqa-part="pill-dot"]')
-    expect(dot.classes()).toEqual(expect.arrayContaining(['bg-green', 'anim-pulse-dot']))
+    expect(dot.classes()).toEqual(expect.arrayContaining(['bg-green', 'anim-pulse-halo']))
     expect(p.find('svg.lucide-workflow').exists()).toBe(false)
     // The aria-label replaces the text, so it carries the state for a screen reader.
     expect(p.attributes('aria-label')).toBe('Open Automations, 2 running')
@@ -127,7 +127,7 @@ describe('pill', () => {
     expect(p.text()).not.toContain('running')
     expect(p.classes()).toContain('text-warning')
     const dot = p.get('[data-dsqa-part="pill-dot"]')
-    expect(dot.classes()).toEqual(expect.arrayContaining(['bg-warning', 'anim-attention-dot']))
+    expect(dot.classes()).toEqual(expect.arrayContaining(['bg-warning', 'anim-attention-blink']))
     expect(dot.classes()).not.toContain('bg-green')
   })
 

@@ -280,7 +280,7 @@ describe('AC-U1-4 — the live word', () => {
     await icon.trigger('mouseenter')
     expect(w.find('[data-testid="agent-icon-tip-detail"]').exists()).toBe(false)
     expect(icon.classes()).toEqual(
-      expect.arrayContaining(['anim-pulse-dot', 'anim-pulse-dot--accent'])
+      expect.arrayContaining(['anim-pulse-halo', 'anim-pulse-halo--accent'])
     )
     expect(w.find('[data-testid="agent-chip-live"]').text()).toBe('')
   })

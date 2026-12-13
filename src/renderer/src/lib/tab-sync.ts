@@ -81,7 +81,7 @@ export async function showSessionTab(id: string): Promise<void> {
   const layout = tabs.layoutOf(folder)
   if (sessionShownBy(layout, layout.activeGroupId) === id) return
   // A folder still selected beside the session: an agent's spawn took the empty selection in the background
-  // (`selectInBackground`). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
+  // (a direct selection update). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
   if (sessions.selectedFolderPath !== null) {
     placeAgentSessionTab(folder, id)
     return
@@ -135,20 +135,20 @@ export function installTabSync(): void {
  *    and the session tab focused last stays the focused session even when another group shows a session (S-9).
  * 3. Else the first group in tree order that shows one; else the folder.
  */
-function followLayout(folder: string): void {
+function followLayout(folder: string, followFocus = false): void {
   const sessions = useSessionsStore()
   const layout = useTabsStore().layoutOf(folder)
   const active = sessionShownBy(layout, layout.activeGroupId)
   if (active && exists(sessions)(active)) {
-    if (sessions.selectedId !== active) sessions.selectShown(active)
+    if (followFocus || sessions.selectedId !== active) sessions.selectShown(active, { followFocus })
     return
   }
   if (sessions.selectedId && sessionTabOf(layout, sessions.selectedId)) return
   const shown = focusedSession(layout, exists(sessions))
   if (shown) {
-    if (sessions.selectedId !== shown) sessions.selectShown(shown)
+    if (followFocus || sessions.selectedId !== shown) sessions.selectShown(shown, { followFocus })
   } else if (sessions.selectedFolderPath !== folder || sessions.selectedId) {
-    sessions.selectFolder(folder)
+    sessions.selectFolder(folder, { followFocus })
   }
 }
 
@@ -324,12 +324,12 @@ function watchCloses(): void {
 }
 
 /** Show tab `tabId` and make its group the active one (a tab clicked in a strip). */
-export function focusTabOf(folder: string, tabId: string): void {
+export function focusTabOf(folder: string, tabId: string, { followFocus = false } = {}): void {
   watchCloses()
   const tabs = useTabsStore()
   if (!tabs.layouts[folder]?.tabs[tabId]) return
   tabs.update(folder, (l) => focusTab(l, tabId))
-  followLayout(folder)
+  followLayout(folder, followFocus)
 }
 
 /**

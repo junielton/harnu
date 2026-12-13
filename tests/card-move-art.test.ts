@@ -57,14 +57,14 @@ describe('CardMoveArt', () => {
 
   it('with motion, waits for the toast entrance plus 300 ms, then moves for 1400 ms', () => {
     setReducedMotion(false)
-    document.documentElement.style.setProperty('--dur', '140ms')
+    document.documentElement.style.setProperty('--dur-enter', '400ms')
     const animate = vi.fn().mockReturnValue({ cancel: vi.fn() })
     ;(SVGElement.prototype as unknown as { animate: unknown }).animate = animate
     mount(CardMoveArt, { global: { plugins: [i18n] } })
     const [, moveOpts] = animate.mock.calls[0]
-    expect(moveOpts).toMatchObject({ delay: 440, duration: 1400 })
+    expect(moveOpts).toMatchObject({ delay: 700, duration: 1400 })
     const [, breatheOpts] = animate.mock.calls[1]
-    expect(breatheOpts.delay).toBe(440 + 1400)
+    expect(breatheOpts.delay).toBe(700 + 1400)
   })
 
   it('mirrors the board for a backward move', () => {

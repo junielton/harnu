@@ -12,7 +12,7 @@
  * it. TYPE-level that would be fine — `npm run typecheck` passes
  * `--composite false` to both projects, and the repo already crosses this
  * boundary in both directions (`canvas-cells.ts` imports `../../../../main/
- * canvas-core`; `preload/index.ts` imports `../main/approval-parse`). The
+ * canvas-core`). The
  * reason it lives here is the BUNDLE, not the typechecker: main needs a VALUE
  * import of the catalog at runtime (it validates a shape name and ships the
  * ACK), so leaving it under `src/renderer/` would make electron-vite pull a

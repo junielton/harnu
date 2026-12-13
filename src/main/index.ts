@@ -117,7 +117,6 @@ import {
   unhideUserProject,
   onHiddenPathsChanged,
   setUserProjectAgentDenied,
-  setUserProjectInterceptActive,
   setUserProjectAlias,
   setUserProjectAliasFromBranch,
   getUserProjectAutoOrganize,
@@ -129,13 +128,11 @@ import {
   setUserProjectTerminalRead,
   setUserProjectBrowserRead,
   setUserProjectBrowserTrustedHosts,
-  interceptActivePaths,
   setUserProjectBornFrom,
   listBornFromCandidates,
   type UserProject
 } from './user-projects'
 import { registerFolderGitStatusHandlers } from './folder-git-status'
-import { setInterceptFolders } from './responder-registry'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
 import { registerMarkdownWriteHandlers } from './markdown-write'
@@ -836,8 +833,7 @@ app.whenReady().then(async () => {
   // (via `hook-bridge.addTaskEventObserver`, wired just above) so a session that
   // ENDS or goes long-idle after committing real work gets an evidence-linked
   // `sessions/<date>-<id8>.md` digest + an immediately-APPLIED hot.md snapshot
-  // (BUG-26: no more Approval Inbox gate), with the outcome recorded in the
-  // shadow log for after-the-fact audit via the Inbox's "Would-have" tab.
+  // with the outcome recorded in the main-process log.
   // Fully main-side → survives renderer reloads.
   registerDigestEngine()
   // T109: Harnu-managed orchestrator guard — install/refresh the hook script into
@@ -1201,17 +1197,6 @@ app.whenReady().then(async () => {
     }
   )
 
-  // T30: the per-folder Approval Inbox intercept ramp. Persists like agentDenied,
-  // then re-hydrates the responder registry's synchronous ramp scope so the gate
-  // sees the change immediately.
-  ipcMain.handle(
-    'userProjects:setInterceptActive',
-    async (_e, { targetPath, allowed }: { targetPath: string; allowed: boolean }) => {
-      const file = await setUserProjectInterceptActive(targetPath, allowed)
-      setInterceptFolders(await interceptActivePaths())
-      return toUserProjectsPayload(file)
-    }
-  )
   // T52: rename a folder's sidebar label (creates a pinned record for an
   // auto-discovered folder so the alias survives a restart; blank resets to the
   // basename). Companion toggle persists the "use branch name" auto-alias opt-in.

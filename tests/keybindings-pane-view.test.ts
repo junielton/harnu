@@ -326,9 +326,9 @@ describe('chips (AC-7)', () => {
     const unbound = list().filter((b) => b.keys === null).length
     const conflicts = list().filter((b) => b.conflictsWith.length > 0).length
     const customized = list().filter((b) => b.source !== 'default').length
-    expect([unbound, conflicts, customized]).toEqual([82, 2, 3])
+    expect([unbound, conflicts, customized]).toEqual([80, 2, 3])
     await searchFor(w, 'zzz')
-    expect(chip(w, 'unbound').text()).toBe('Unbound 82')
+    expect(chip(w, 'unbound').text()).toBe('Unbound 80')
     expect(chip(w, 'conflicts').text()).toBe('Conflicts 2')
     expect(chip(w, 'customized').text()).toBe('Customized 3')
   })
@@ -385,7 +385,6 @@ describe('chips (AC-7)', () => {
       'folder.newWorktree',
       'folder.worktreeMd',
       'folder.askAgentWorktreeMd',
-      'folder.toggleIntercept',
       'folder.toggleAutoOrganize',
       'folder.toggleOrchestratorDefault',
       'folder.toggleHidden',
@@ -501,6 +500,9 @@ describe('shield hint (AC-9)', () => {
     const hint = w.find('[data-kb-row="nav.back"] [data-kb-shield-hint]')
     expect(hint.text()).toBe('Taken from the terminal: the program running there never sees Alt+←.')
     expect(w.find('[data-kb-row="nav.forward"] [data-kb-shield-hint]').text()).toContain('Alt+→')
+    expect(w.get('[data-kb-row="sidebar.toggleFocusMode"] [data-kb-shield-hint]').text()).toBe(
+      'Taken from the terminal: the program running there never sees Ctrl+Alt+F.'
+    )
   })
 
   it('follows a rebind and disappears when the row is unbound', async () => {
@@ -517,12 +519,13 @@ describe('shield hint (AC-9)', () => {
     const shielded = w
       .findAll('[data-kb-shield-hint]')
       .map((h) => h.element.closest('[data-kb-row]')?.getAttribute('data-kb-row'))
-    // `terminal.toggle` is shielded too, but unbound: no chord, no hint.
+    // Unbound shielded rows (mission dropdown and terminal toggle) have no hint.
     expect(shielded.sort()).toEqual([
       'nav.back',
       'nav.forward',
       'pane.focusNext',
       'pane.focusPrev',
+      'sidebar.toggleFocusMode',
       'tab.close',
       'tab.next',
       'tab.prev',

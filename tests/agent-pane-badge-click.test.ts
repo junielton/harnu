@@ -253,24 +253,24 @@ describe('tooltip and aria-label (AC-5)', () => {
   })
 })
 
-describe('the badge is its own button in a lane that is always there (AC-6)', () => {
-  it('has no button inside a button, and the lane is the same with and without the badge', async () => {
+describe('the badge has a double tray cell while there are unseen panes', () => {
+  it('has no nested button and takes no space when absent', async () => {
     const { tree } = await boot()
     const w = mountHeader(tree)
-    const lane = (): Element => w.get('[data-agent-pane-lane]').element
-    const bare = lane().className
+    const cell = () => w.find('[data-tray-item="agent-panes"]')
+    expect(cell().exists()).toBe(false)
     expect(badge(w).exists()).toBe(false)
 
     await agentOpens('one')
     expect(w.findAll('button button')).toHaveLength(0)
     expect(w.get('[data-folder-select]').find('[data-signal="agent-panes"]').exists()).toBe(false)
-    expect(lane().contains(badge(w).element)).toBe(true)
-    expect(lane().className).toBe(bare)
+    expect(cell().element.contains(badge(w).element)).toBe(true)
+    expect(cell().attributes('data-tray-span')).toBe('2')
 
     await badge(w).trigger('click')
     await settlePaneTabs()
     expect(badge(w).exists()).toBe(false)
-    expect(lane().className).toBe(bare)
+    expect(cell().exists()).toBe(false)
   })
 })
 

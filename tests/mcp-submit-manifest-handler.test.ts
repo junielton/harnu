@@ -15,7 +15,6 @@ import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { createCardFile, readCard, buildManifestDisclosure } from '../src/main/roadmap-ipc'
 import { MANIFEST_BOOT_LABELS } from '../src/main/roadmap-core'
-import { getShadowLog, clearShadowLog } from '../src/main/responder-registry'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -30,7 +29,7 @@ import { realTmpdir } from './helpers/tmp'
  *    slug as checked (there is no operator to uncheck anything).
  *
  * Both must reach the exact same stamp write and ACK shape (AC-1/AC-7/AC-8),
- * and only the silent path fires the T187 Change-3 shadow entry + notify.
+ * and only the silent path fires the T187 Change-3 notification.
  */
 const submitManifestHandler = WIRED_TOOLS.find((t) => t.op === 'submit_manifest')!.handler!
 
@@ -56,7 +55,6 @@ describe('submitManifestHandler — the silently-allowed path (T187, ctx.opts ab
 
   beforeEach(async () => {
     folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-submit-manifest-'))
-    clearShadowLog()
   })
 
   afterEach(async () => {
@@ -85,17 +83,6 @@ describe('submitManifestHandler — the silently-allowed path (T187, ctx.opts ab
         expect(found.card.approvedBodyHash).toBeTruthy()
       }
     }
-  })
-
-  it('AC-8: a silent stamp pushes a shadow-log entry naming the folder + slugs', async () => {
-    await makeCard(folder, 'c1', 'Card One')
-
-    await submitManifestHandler({ folder, cards: [{ slug: 'c1' }] }, { ...baseCtx, folder })
-
-    const entries = getShadowLog().filter((e) => e.event === 'roadmap:manifest-stamp')
-    expect(entries.length).toBe(1)
-    expect(entries[0].summary).toContain(folder)
-    expect(entries[0].summary).toContain('c1')
   })
 
   it('fires a best-effort notify via the bridge — never fails the stamp if the bridge rejects', async () => {
@@ -147,7 +134,6 @@ describe('submitManifestHandler — the operator-Allow path (T104, ctx.opts.mani
 
   beforeEach(async () => {
     folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-submit-manifest-allow-'))
-    clearShadowLog()
   })
 
   afterEach(async () => {
@@ -188,11 +174,6 @@ describe('submitManifestHandler — the operator-Allow path (T104, ctx.opts.mani
 
     const c2 = await readCard(folder, 'c2')
     expect(c2.ok && c2.card.approved).toBeFalsy()
-
-    const entries = getShadowLog()
-    expect(entries.some((e) => e.event === 'mcp:submit_manifest')).toBe(true)
-    // T187: the silent-path event never fires on the operator-Allow path.
-    expect(entries.some((e) => e.event === 'roadmap:manifest-stamp')).toBe(false)
   })
 
   it('does NOT fire a notify on the operator-Allow path (the operator already saw the confirm)', async () => {

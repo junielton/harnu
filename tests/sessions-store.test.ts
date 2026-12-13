@@ -6,9 +6,8 @@ import {
   AGENT_PREPROMPT_ARGV_MAX_CHARS
 } from '../src/renderer/src/stores/sessions'
 import type { FolderGroup } from '../src/renderer/src/stores/folder-zones'
-import { useUiStore } from '../src/renderer/src/stores/ui'
 import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
-import type { FolderEntry, PendingApprovalWire } from '../src/preload'
+import type { FolderEntry } from '../src/preload'
 import { registerWriter, unregisterWriter } from '../src/renderer/src/lib/terminal-bus'
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 import { AGENT_BOOT_TIMEOUT_MS } from '../src/renderer/src/stores/synthetic-reaper'
@@ -488,25 +487,6 @@ describe('useSessionsStore reload coalescing + in-place reconcile (sidebar-freez
     expect(s.resetsAt).toBe(resetsAt)
   })
 
-  it("drops a session's pending approvals when it leaves needs-input", async () => {
-    const store = useSessionsStore()
-    await store.init()
-    store.applyTaskState('s1', 'needs-input')
-    store.addPendingApproval({
-      requestId: 'r1',
-      sessionId: 's1',
-      kind: 'permission_request',
-      toolName: 'Bash',
-      toolInput: { command: 'ls' },
-      summary: 'Bash(ls)',
-      createdAtMs: 1000,
-      deadlineMs: 4500
-    })
-    expect(store.pendingApprovalCount).toBe(1)
-    store.applyTaskState('s1', 'working') // answered in the terminal
-    expect(store.pendingApprovalCount).toBe(0)
-  })
-
   it('defaults the failure reason to unknown when applyTaskState has no meta', async () => {
     const store = useSessionsStore()
     await store.init()
@@ -907,71 +887,6 @@ describe('useSessionsStore reload coalescing + in-place reconcile (sidebar-freez
 
     expect(row().agentName).toBe('')
     expect(row().summary).toBe('B')
-  })
-})
-
-describe('useSessionsStore — Approval Inbox queue', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-  })
-  afterEach(() => {
-    delete (globalThis as unknown as { window?: unknown }).window
-  })
-
-  const wire = (
-    requestId: string,
-    sessionId: string,
-    createdAtMs: number
-  ): PendingApprovalWire => ({
-    requestId,
-    sessionId,
-    kind: 'permission_request',
-    toolName: 'Bash',
-    toolInput: { command: 'ls' },
-    summary: 'Bash(ls)',
-    createdAtMs,
-    deadlineMs: createdAtMs + 3500
-  })
-
-  it('adds, counts, and orders pending approvals oldest-first', () => {
-    const store = useSessionsStore()
-    store.addPendingApproval(wire('r2', 'S1', 2000))
-    store.addPendingApproval(wire('r1', 'S1', 1000))
-    expect(store.pendingApprovalCount).toBe(2)
-    expect(store.pendingApprovalList.map((a) => a.requestId)).toEqual(['r1', 'r2'])
-    // Unknown session enriches gracefully (no crash) — empty alias/summary.
-    expect(store.pendingApprovalList[0].folderAlias).toBe('')
-    expect(store.pendingApprovalList[0].summary).toBe('Bash(ls)')
-  })
-
-  it('dedupes by requestId and removes one', () => {
-    const store = useSessionsStore()
-    store.addPendingApproval(wire('r1', 'S1', 1000))
-    store.addPendingApproval(wire('r1', 'S1', 1000)) // same id
-    expect(store.pendingApprovalCount).toBe(1)
-    store.removePendingApproval('r1')
-    expect(store.pendingApprovalCount).toBe(0)
-  })
-
-  it('resolveApproval calls hookRespond and removes optimistically', async () => {
-    const hookRespond = vi.fn(async () => ({ ok: true }))
-    ;(globalThis as unknown as { window: { api: unknown } }).window = { api: { hookRespond } }
-    const store = useSessionsStore()
-    store.addPendingApproval(wire('r1', 'S1', 1000))
-    await store.resolveApproval('r1', 'allow')
-    expect(hookRespond).toHaveBeenCalledWith('r1', 'allow')
-    expect(store.pendingApprovalCount).toBe(0)
-  })
-
-  it('surfaces an info toast when the request already expired (ok: false)', async () => {
-    const hookRespond = vi.fn(async () => ({ ok: false }))
-    ;(globalThis as unknown as { window: { api: unknown } }).window = { api: { hookRespond } }
-    const store = useSessionsStore()
-    const ui = useUiStore()
-    store.addPendingApproval(wire('r1', 'S1', 1000))
-    await store.resolveApproval('r1', 'deny')
-    expect(store.pendingApprovalCount).toBe(0)
-    expect(ui.toasts.some((t) => t.kind === 'info')).toBe(true)
   })
 })
 
@@ -1557,8 +1472,7 @@ describe('useSessionsStore activateSession (BUG-31 — reveal + focus)', () => {
  * `mcp:confirm:pending` (a reload, a fresh window) — that event fires exactly
  * once, at park time, so a late listener never saw the confirm again until the
  * 30-minute operator-away TTL denied it unseen. The fix: `init()` now calls
- * `window.api.mcpConfirmsList()` once at boot (mirrors the sibling
- * `approvalsList()` rehydration a few lines above it in `sessions.ts`) and
+ * `window.api.mcpConfirmsList()` once at boot and
  * feeds every still-live wire into the parked-confirm queue the Inbox reads.
  */
 describe('useSessionsStore MCP-confirm rehydration (BUG-25)', () => {

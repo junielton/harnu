@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { setActivePinia, createPinia } from 'pinia'
+import { getActivePinia, setActivePinia, createPinia } from 'pinia'
 import { defineComponent, nextTick } from 'vue'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
@@ -234,10 +234,14 @@ describe('sidebar flat checkout tree (S-1)', () => {
     const { w } = await boot()
     const repo = block(w, APP)
 
-    for (const row of [repo.get('[data-folder-head]'), checkoutRow(w, APP)]) {
+    const header = repo.get('[data-folder-head]')
+    const checkout = checkoutRow(w, APP)
+    for (const [row, width] of [
+      [header, 'w-4'],
+      [checkout, 'w-6']
+    ] as const) {
       const slot = row.get('[data-value-slot]')
-      // One fixed 24 × 16 box, so the swap can never shift the row.
-      expect(slot.classes()).toEqual(expect.arrayContaining(['relative', 'w-6', 'h-4', 'shrink-0']))
+      expect(slot.classes()).toEqual(expect.arrayContaining(['relative', width, 'h-4', 'shrink-0']))
       const count = slot.get('[data-value-count]')
       const chevron = slot.get('[data-value-chevron]')
       expect(count.classes()).toContain('group-hover:opacity-0')
@@ -600,6 +604,9 @@ describe('sidebar flat checkout tree (S-1)', () => {
   })
 
   it('the collapse shortcut cycles three levels with and without a text filter', async () => {
+    // Captured before any await: a late store action of an earlier test makes its own pinia active
+    // again, and the handler would then act on that test's store.
+    const pinia = getActivePinia()!
     const { w, store } = await boot()
     let actions!: ReturnType<typeof useSidebarActions>
     const host = defineComponent({
@@ -608,7 +615,7 @@ describe('sidebar flat checkout tree (S-1)', () => {
         return () => null
       }
     })
-    wrappers.push(mount(host, { global: { plugins: [i18n] } }))
+    wrappers.push(mount(host, { global: { plugins: [pinia, i18n] } }))
 
     /** The level before, then after each of three presses of the shortcut. */
     const cycle = async (): Promise<number[]> => {
@@ -725,5 +732,135 @@ describe('sidebar group rail priority (S-3)', () => {
     expect(colour('working')).toBe('var(--color-rail-working)')
     expect(colour('needs-input')).toBe('var(--color-warning)')
     expect(colour('failed')).toBe('var(--color-red)')
+  })
+})
+
+describe('folder handle gestures', () => {
+  async function setup() {
+    const paths = ['/repos/alpha', '/repos/beta', '/repos/gamma']
+    const disk = paths.map((path, i) =>
+      entry(path, [
+        session(`session-${i}`, path, {
+          modified: new Date(Date.now() - (i + 1) * 1000).toISOString()
+        })
+      ])
+    )
+    const { w, store } = await boot({ disk })
+    const list = w.get('.sidebar-tree-scroll').element
+    const handle = w.get('[data-reorder-handle]').element
+    for (const el of [list, handle]) {
+      Object.assign(el, {
+        setPointerCapture: vi.fn(),
+        hasPointerCapture: () => true,
+        releasePointerCapture: vi.fn()
+      })
+    }
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this === list) return new DOMRect(0, 0, 268, 180)
+      const row = this.closest('[data-tree-folder]')
+      const index = Array.from(list.children)
+        .filter((el) => el.hasAttribute('data-tree-folder'))
+        .indexOf(row!)
+      return new DOMRect(0, 20 + index * 30, 268, 30)
+    })
+    return { w, store, handle }
+  }
+
+  function pointer(handle: Element, type: string, x: number, y: number): void {
+    handle.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 1,
+        isPrimary: true,
+        clientX: x,
+        clientY: y
+      })
+    )
+  }
+
+  const names = (store: ReturnType<typeof useSessionsStore>): string[] =>
+    store.drawnTree.map((tree) => tree.label)
+
+  it('keeps the sort and order and shows no toast when the handle is clicked', async () => {
+    const { store, handle } = await setup()
+    const before = names(store)
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointerup', 12, 35)
+    ;(handle as HTMLElement).click()
+    expect(names(store)).toEqual(before)
+    expect(useUiStore().toasts).toHaveLength(0)
+    expect(store.folderSort).toBe('recent')
+  })
+
+  it('waits for movement before lifting a row', async () => {
+    const { handle } = await setup()
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 13, 36)
+    expect(document.querySelector('[data-reorder-ghost]')).toBeNull()
+    pointer(handle, 'pointerup', 13, 36)
+  })
+
+  it('keeps the current sort after a drag is released in its original slot', async () => {
+    const { store, handle } = await setup()
+    const before = names(store)
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 24, 35)
+    expect(document.querySelector('[data-reorder-ghost]')).not.toBeNull()
+    pointer(handle, 'pointerup', 24, 35)
+    expect(store.folderSort).toBe('recent')
+    expect(names(store)).toEqual(before)
+    expect(useUiStore().toasts).toHaveLength(0)
+  })
+
+  it('keeps a drag active and drops into the latest gap when activity changes the sort', async () => {
+    const { store, handle } = await setup()
+    expect(names(store)).toEqual(['alpha', 'beta', 'gamma'])
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 12, 90)
+    const gamma = store.folders.find((folder) => folder.alias === 'gamma')!
+    gamma.sessions[0].modified = new Date(Date.now() + 1000).toISOString()
+    await nextTick()
+    expect(names(store)).toEqual(['gamma', 'alpha', 'beta'])
+    expect(document.querySelector('[data-reorder-ghost]')).not.toBeNull()
+
+    pointer(handle, 'pointermove', 12, 110)
+    pointer(handle, 'pointerup', 12, 110)
+    expect(names(store)).toEqual(['gamma', 'beta', 'alpha'])
+    expect(store.folderSort).toBe('manual')
+  })
+
+  it('cancels an active drag on Escape even when the pointer is over a new slot', async () => {
+    const { store, handle } = await setup()
+    const before = names(store)
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 12, 110)
+    expect(document.querySelector('[data-reorder-ghost]')).not.toBeNull()
+    expect(document.querySelector('[data-reorder-line]')).not.toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(document.querySelector('[data-reorder-ghost]')).toBeNull()
+    expect(document.querySelector('[data-reorder-line]')).toBeNull()
+    pointer(handle, 'pointerup', 12, 110)
+    expect(names(store)).toEqual(before)
+    expect(store.folderSort).toBe('recent')
+    expect(useUiStore().toasts).toHaveLength(0)
+  })
+
+  it.each([
+    { key: 'ArrowUp', order: ['beta', 'alpha', 'gamma'], position: 1 },
+    { key: 'ArrowDown', order: ['alpha', 'gamma', 'beta'], position: 3 }
+  ])('moves a focused folder exactly one slot with Alt+$key', async ({ key, order, position }) => {
+    const { w, store } = await setup()
+    const button = w.findAll<HTMLButtonElement>('[data-folder-select]')[1]
+    button.element.focus()
+    await button.trigger('keydown', { key, altKey: true })
+    await flushPromises()
+
+    expect(names(store)).toEqual(order)
+    expect(store.folderSort).toBe('manual')
+    expect(document.activeElement).toBe(button.element)
+    expect(w.get('[data-reorder-status]').text()).toBe(`beta moved to position ${position} of 3.`)
   })
 })

@@ -137,7 +137,7 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
       <template v-if="row.slot.kind === 'running'">
         <span
           aria-hidden="true"
-          class="anim-pulse-dot size-1.5 flex-none rounded-full bg-green"
+          class="anim-pulse-halo size-1.5 flex-none rounded-full bg-green"
         />{{ $t('automations.state.running') }}
       </template>
       <template v-else-if="row.slot.kind === 'paused'">

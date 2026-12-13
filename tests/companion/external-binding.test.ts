@@ -487,36 +487,16 @@ describe('the switch and the kill switch (contract §21 item 8)', () => {
   })
 })
 
-describe('approvals (§7.7)', () => {
-  it('gate.approval is enabled only for a corroborated binding on the ramp with an active family', async () => {
+describe('external approvals', () => {
+  it('observes a corroborated outside session without enabling native approval holds', async () => {
     const r = await boot()
-    // Re-create the binding module with the ramp wired.
-    r.ext.dispose()
-    let ramp = false
-    let active = false
-    const ext = createExternalBinding({
-      host: r.core.facade,
-      isOn: () => true,
-      mode: () => 'shadow',
-      sessionOwnedByHarnu: () => false,
-      corroborates: async (sid) => r.state.corroborated.has(sid),
-      now: () => r.state.clock,
-      onRamp: () => ramp,
-      approvalActive: () => active
-    })
-    r.core.facade.setEnablePolicy(ext.wrapPolicy((b) => [...b.declared]))
+    r.core.facade.setEnablePolicy(r.ext.wrapPolicy((b) => [...b.declared]))
     await r.hello({ declared: ['sense.identity', 'gate.approval'] })
-    const view = (): ReturnType<typeof r.core.facade.bindingForSid> =>
-      r.core.facade.bindingForSid(SID)
-    expect(view()!.enabled).toEqual(['sense.identity'])
-    expect(ext.approvalEligible(view()!)).toBe(false)
     r.state.corroborated.add(SID)
-    await ext.sweep()
-    ramp = true
-    expect(ext.approvalEligible(view()!)).toBe(false) // family not active
-    active = true
-    expect(ext.approvalEligible(view()!)).toBe(true)
-    ext.dispose()
+    await r.ext.sweep()
+    const binding = r.core.facade.bindingForSid(SID)
+    expect(binding?.corroborated).toBe(true)
+    expect(binding?.enabled).toEqual(['sense.identity'])
   })
 })
 

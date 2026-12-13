@@ -10,6 +10,44 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-13
+
+### Added
+
+- **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
+- **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
+- **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual**. Each move offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
+
+### Changed
+
+- **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals.
+
+### Fixed
+
+- **Hiding a recently unhidden folder moves Focus to the first listed folder.**
+
+## 2026-12-12
+
+### Added
+
+- **A notice when a card is added to your board.** When an agent creates a card on the open Roadmap board, a notice in the corner names it, shows a small picture of it landing in Backlog, and offers **Open card** and **Open board**. Cards you create yourself show no notice.
+
+### Changed
+
+- **Folder headers, Needs attention and Fleet use a smaller state ring.** The ring stays centred in the same space.
+- **Card notices have a new layout and buttons.** The "card moved" notice now shows the picture above the card's title, id and column, with **Open card** and **Open board** at the bottom.
+- **Notices slide in from below and fade out.** When one leaves, the others glide into its place instead of jumping, and each keeps its own width. With reduced motion on, they appear and disappear without moving.
+
+### Fixed
+
+- **Sidebar teammate rows now show the moon for hibernated sessions and the outlined dot for archived sessions.**
+- **The coloured stripe on the left edge of a notice shows again.** It was drawn grey; it now has its kind's colour (information, success, warning or error).
+
+### Removed
+
+- **Harnu no longer answers Claude Code’s permission prompts.** The Interceptor settings, per-folder trust switches, Sentinel command blocking, and preview log are gone. Use Claude Code’s auto mode for automatic tool-call review. Harnu still shows control-server confirmations and sessions waiting for your input in **Needs you**.
+- **Floating panels is now the only layout.** If you had Floating panels turned off, your sidebar and tab groups now appear as rounded islands with gaps between them. **Expand to window** always hides the sidebar. Opening Needs you also brings the sidebar back.
+
 ## 2026-12-10
 
 ### Added

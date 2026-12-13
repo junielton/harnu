@@ -130,6 +130,16 @@ function withDiscardGuard(proceed: () => void): void {
   })
 }
 
+// The board switches this modal to another card (a toast's `Open card`): never over a dirty draft,
+// which would otherwise be saved into the new card.
+defineExpose({
+  leaveEditing: (proceed: () => void): void =>
+    withDiscardGuard(() => {
+      editing.value = false
+      proceed()
+    })
+})
+
 /** Esc / backdrop / header ✕ — close the whole modal, guarded when dirty. */
 function attemptCloseModal(): void {
   // A pending title edit commits on close, same as it would on blur — never
@@ -468,9 +478,9 @@ const sessionDotKind = computed<'working' | 'needs-you' | 'stuck' | 'idle' | nul
 const sessionDotClass = computed(() => {
   switch (sessionDotKind.value) {
     case 'working':
-      return 'anim-pulse-dot bg-green'
+      return 'anim-pulse-halo bg-green'
     case 'needs-you':
-      return 'anim-attention-dot bg-warning'
+      return 'anim-attention-blink bg-warning'
     case 'stuck':
       return 'border border-red bg-surface'
     case 'idle':

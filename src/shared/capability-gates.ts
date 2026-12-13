@@ -39,7 +39,6 @@ export interface CapabilityGates {
   approvalInbox: Gate
   /** `orchestrator_arm` and the orchestrator guard. */
   orchestratorGuard: Gate
-  sentinelAutoDeny: Gate
   observeWorker: Gate
   actWorker: Gate
   /** Usage panels, footer cost and context. */
@@ -81,7 +80,6 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     noSignalDeadlineMs: m.liveness.firstEventMs,
     approvalInbox: gate(m.answersApprovals, 'approvals-in-client'),
     orchestratorGuard: gate(m.toolCallGate !== 'none', 'refused'),
-    sentinelAutoDeny: gate(m.toolCallGate === 'per-call', 'hidden'),
     observeWorker: gate(
       m.headless && m.toolRestriction === 'allowlist' && m.toolRestrictionExact,
       'refused'

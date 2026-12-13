@@ -12,12 +12,11 @@ import type { McpGrantView } from '../../../preload'
  * fetch/subscribe/revoke logic DRY — every consumer calls `useMissionGrants()`
  * and render the same reactive list.
  *
- * Mirrors the queue composables (`session-approvals.ts` / `session-mcp-confirms.ts`):
+ * Mirrors the parked-confirm queue (`session-mcp-confirms.ts`):
  * a reactive list reassigned on every change (`docs/lessons/reactivity/002`),
- * seeded once via `mcpGrantsList()` and kept live by `onMcpGrantsChanged`. Unlike
- * those (wired into the sessions store), grants are read-mostly and consumed by
- * only two overlays, so each component instantiates its own — the subscription +
- * the TTL `now` ticker are cleaned up via `onScopeDispose`.
+ * seeded once via `mcpGrantsList()` and kept live by `onMcpGrantsChanged`. Grants are read by two
+ * overlays, so each component instantiates its own list. `onScopeDispose` clears
+ * the subscription and TTL ticker.
  *
  * TTL is derived lazily off a shared `now` ref ticked every 30s (the main-process
  * registry ALSO emits `changed` when a grant's TTL fires, so the countdown stays

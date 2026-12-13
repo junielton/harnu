@@ -260,6 +260,10 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Layout shell                                        | `src/renderer/src/App.vue`                                                       |
 | Sidebar (§6 — session rows)                         | `src/renderer/src/components/Sidebar.vue`                                        |
 | Sidebar folder row                                  | `src/renderer/src/components/SidebarFolder.vue`                                  |
+| Sidebar row tray (§6)                               | `SidebarRowTray.vue` + `SidebarTrayCell.vue`                                     |
+| Fleet ring (§6)                                     | `src/renderer/src/components/FleetRing.vue`                                      |
+| Session status dot (§6)                             | `src/renderer/src/components/SessionStatusDot.vue`                               |
+| Sidebar row reorder (§6 — Manual folder order)      | `SidebarDragHandle.vue` + `composables/useRowReorder.ts`                         |
 | Needs attention strip (§6)                          | `src/renderer/src/components/SidebarAttention.vue`                               |
 | Bottom dock sections — Needs you, Return here (§6)  | `SidebarDockSection.vue`, `SidebarNeedsYou.vue`, `SidebarReturnZone.vue`         |
 | Sidebar jump palette (§6 — T288)                    | `src/renderer/src/components/SidebarJumpPalette.vue`                             |
@@ -279,6 +283,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Rename folder dialog (§6 — Rename folder)           | `src/renderer/src/components/RenameFolderDialog.vue`                             |
 | Notes picker dialog (§6 — Notes picker)             | `src/renderer/src/components/NotesPickerDialog.vue` + `lib/notes.ts`             |
 | Context menu (§6 — Context menu)                    | `src/renderer/src/components/SessionMenu.vue`                                    |
+| Sidebar colour tags (§6 — Sidebar colour tags)      | `src/renderer/src/components/TagChip.vue` + `TagMenuRow.vue` + `ColorPicker.vue` |
 | Hover preview (session)                             | `src/renderer/src/components/SessionPreview.vue`                                 |
 | Hover preview (folder) (§6 — Folder preview)        | `src/renderer/src/components/FolderPreview.vue`                                  |
 | Brand mark (§1)                                     | `src/renderer/src/components/BrandMark.vue`                                      |
@@ -294,7 +299,6 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Markdown renderer (string→prose, reusable)          | `src/renderer/src/components/MarkdownRenderer.vue` + `lib/markdown.ts` seam      |
 | Unsaved changes dialog (markdown pane close, §6)    | `src/renderer/src/components/UnsavedChangesDialog.vue`                           |
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
-| Approval Inbox row (§6)                             | `src/renderer/src/components/ApprovalRow.vue`                                    |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |

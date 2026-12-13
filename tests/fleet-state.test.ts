@@ -25,7 +25,6 @@ const sig = (over: Partial<FleetSignals> = {}): FleetSignals => ({
   status: 'idle',
   modifiedMs: NOW, // fresh by default
   liveAgentCount: 0,
-  hasParkedApproval: false,
   lastViewedMs: NOW,
   isViewing: false,
   isLive: true, // fixtures opt IN to "dead" explicitly (BUG-53)
@@ -122,12 +121,6 @@ describe('resolveActivity (working | stuck | idle — the contested axis)', () =
 describe('classifyFleetState (full 5-state taxonomy)', () => {
   it('needs-input → needs-you (fresh block, max urgency)', () => {
     expect(classifyFleetState(sig({ taskState: 'needs-input' }), ctx())).toBe('needs-you')
-  })
-
-  it('a parked approval (S4) → needs-you even without a needs-input taskState', () => {
-    expect(classifyFleetState(sig({ taskState: 'working', hasParkedApproval: true }), ctx())).toBe(
-      'needs-you'
-    )
   })
 
   it('needs-input ignored past the forgotten threshold → return-here (de-escalated)', () => {
@@ -363,9 +356,8 @@ describe('BUG-53: isLive precondition — no "alive" state without proof of life
 })
 
 describe('isNeedsInput (canonical "blocked on you" — dot/board/queue share it)', () => {
-  it('true for a hook needs-input or a parked approval', () => {
+  it('true for a hook needs-input', () => {
     expect(isNeedsInput({ taskState: 'needs-input' })).toBe(true)
-    expect(isNeedsInput({ taskState: 'working', hasParkedApproval: true })).toBe(true)
   })
   it('true for a transcript needs-input only when there is no hook truth', () => {
     expect(isNeedsInput({ taskState: undefined, transcriptState: 'needs-input' })).toBe(true)

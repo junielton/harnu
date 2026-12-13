@@ -1,6 +1,6 @@
 /**
  * The store behind `<userData>/companion-prefs.json` (T389 P1W4 §7.3): an in-memory mirror
- * hydrated at boot and written on change, like `responder-registry.ts`. Electron-free on purpose
+ * hydrated at boot and written on change. Electron-free on purpose
  * (the shell tells it where the file is), so every rule is tested without a stub of `electron`.
  * The decisions themselves are pure in `companion-prefs-core.ts`.
  *

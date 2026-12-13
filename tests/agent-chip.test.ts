@@ -98,8 +98,8 @@ describe('terminal compact icon', () => {
         'rounded-full',
         'bg-accent-soft',
         'text-accent',
-        'anim-pulse-dot',
-        'anim-pulse-dot--accent'
+        'anim-pulse-halo',
+        'anim-pulse-halo--accent'
       ])
     )
     // The halo starts at 18 ÷ 26 of its size (design.md §7).

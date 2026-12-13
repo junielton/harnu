@@ -176,9 +176,9 @@ function dotKindOf(card: RoadmapCard): DotKind | null {
 function dotClass(card: RoadmapCard): string {
   switch (dotKindOf(card)) {
     case 'working':
-      return 'anim-pulse-dot bg-green'
+      return 'anim-pulse-halo bg-green'
     case 'needs-you':
-      return 'anim-attention-dot bg-warning'
+      return 'anim-attention-blink bg-warning'
     case 'stuck':
       return 'border border-red'
     case 'idle':
@@ -1061,6 +1061,26 @@ const detailCard = computed(() =>
 function openDetail(card: RoadmapCard): void {
   detailSlug.value = card.slug
 }
+const detailModalRef = ref<InstanceType<typeof CardDetailModal> | null>(null)
+// A card toast's `Open card`: taken once this folder's board is loaded (T902).
+watch(
+  () => [props.folderPath, roadmap.folderPath, roadmap.loading],
+  () => takeRequestedCard(),
+  { immediate: true }
+)
+watch(
+  () => roadmap.cardRequest,
+  () => takeRequestedCard()
+)
+function takeRequestedCard(): void {
+  const slug = props.folderPath ? roadmap.takeCardRequest(props.folderPath) : null
+  if (!slug || slug === detailSlug.value || !roadmap.findCard(slug)) return
+  const show = (): void => {
+    detailSlug.value = slug
+  }
+  if (detailModalRef.value) detailModalRef.value.leaveEditing(show)
+  else show()
+}
 function closeDetail(): void {
   detailSlug.value = null
 }
@@ -1651,6 +1671,7 @@ async function doClose(card: RoadmapCard): Promise<void> {
   <!-- Card detail modal (read-only dossier, card-detail PRD §2-S1) -->
   <CardDetailModal
     v-if="detailCard"
+    ref="detailModalRef"
     :card="detailCard"
     :local-branches="localBranches"
     @close="closeDetail"

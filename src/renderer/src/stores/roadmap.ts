@@ -9,9 +9,11 @@ import type {
   RoadmapWipVerdict
 } from '../../../preload'
 import { useRoadmapDrainStore } from './roadmap-drain'
-import { useUiStore } from './ui'
+import { useSessionsStore } from './sessions'
+import { useUiStore, type ToastArtAction } from './ui'
 import { i18n } from '../i18n'
 import {
+  CARD_CREATE_MS,
   cardMoveSchedule,
   createCardMoveBatcher,
   parseCssMs,
@@ -262,86 +264,210 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     await refreshWip()
   }
 
-  // ---- Card-move toast (T874) ----------------------------------------------
-  // One `info` toast with the mini-board art for moves the operator did NOT make (design.md §6
-  // Toast, "Status-change art"): only the watcher's echo of a column change reaches it, never the
-  // operator's own drag or Close. At most one is on screen: while it lives, a new move grows its
-  // title in place ("3 cards moved") whatever the time gap; a fresh one follows only once it is gone.
-  const moveBatcher = createCardMoveBatcher()
-  let moveToastId: string | null = null
+  // ---- Card toasts (T874 move, T902 create) ----------------------------------
+  // `info` toasts with the mini-board art for changes the operator did NOT make (design.md §6
+  // Toast, "Status-change art"): only the watcher's echo reaches them, never the operator's own
+  // drag, Close or create. At most one of EACH kind is on screen: while it lives, a new change of
+  // that kind grows it in place whatever the time gap; a fresh one follows only once it is gone.
+  interface CardToast {
+    art: 'card-move' | 'card-create'
+    batcher: ReturnType<typeof createCardMoveBatcher>
+    id: string | null
+    copy: (moves: readonly CardMove[]) => { title: string; description: string; artMeta: string }
+  }
 
-  function cardMoveToastCopy(moves: readonly CardMove[]): {
-    title: string
-    description: string
-    backward: boolean
-  } {
+  /** `T702, T705 … and N more` */
+  function cardIdList(ids: readonly string[]): string {
+    const shown = ids.slice(0, 4).join(', ')
+    const more = ids.length - 4
+    return more > 0
+      ? i18n.global.t('roadmap.moveToast.batchMore', { ids: shown, count: more })
+      : shown
+  }
+
+  /** The meta line: `T702 · Review` for one card; a batch names the column(s) it landed in. */
+  function cardToastMeta(moves: readonly CardMove[]): string {
     const t = i18n.global.t
-    const s = summarizeCardMoves(moves)
-    const column = s.to ? t(`roadmap.columns.${s.to}`) : ''
-    if (s.count === 1) {
-      return {
-        title: t(s.backward ? 'roadmap.moveToast.movedBack' : 'roadmap.moveToast.moved', {
-          id: s.id ?? '',
-          column
-        }),
-        description: s.title ?? '',
-        backward: s.backward
+    const columns = [...new Set(moves.map((m) => t(`roadmap.columns.${m.to}`)))].join(', ')
+    return moves.length === 1
+      ? t('roadmap.cardToast.meta', { id: moves[0].id, column: columns })
+      : columns
+  }
+
+  const moveToast: CardToast = {
+    art: 'card-move',
+    batcher: createCardMoveBatcher(),
+    id: null,
+    copy(moves) {
+      const t = i18n.global.t
+      const s = summarizeCardMoves(moves)
+      const column = s.to ? t(`roadmap.columns.${s.to}`) : ''
+      const artMeta = cardToastMeta(moves)
+      if (s.count === 1) {
+        const key = s.backward ? 'roadmap.moveToast.movedBack' : 'roadmap.moveToast.moved'
+        return { title: t(key, { id: s.id ?? '', column }), description: s.title ?? '', artMeta }
       }
-    }
-    const shown = s.ids.slice(0, 4).join(', ')
-    const more = s.ids.length - 4
-    return {
-      title: s.to
-        ? t('roadmap.moveToast.batchTo', { count: s.count, column })
-        : t('roadmap.moveToast.batch', { count: s.count }),
-      description: more > 0 ? t('roadmap.moveToast.batchMore', { ids: shown, count: more }) : shown,
-      backward: s.backward
+      return {
+        title: s.to
+          ? t('roadmap.moveToast.batchTo', { count: s.count, column })
+          : t('roadmap.moveToast.batch', { count: s.count }),
+        description: cardIdList(s.ids),
+        artMeta
+      }
     }
   }
 
-  function moveToastTimeoutMs(): number {
+  const createToast: CardToast = {
+    art: 'card-create',
+    batcher: createCardMoveBatcher(),
+    id: null,
+    copy(moves) {
+      const t = i18n.global.t
+      const s = summarizeCardMoves(moves)
+      const column = s.to ? t(`roadmap.columns.${s.to}`) : ''
+      const artMeta = cardToastMeta(moves)
+      if (s.count === 1) {
+        return {
+          title: t('roadmap.createToast.added', { id: s.id ?? '', column }),
+          description: s.title ?? '',
+          artMeta
+        }
+      }
+      return {
+        title: s.to
+          ? t('roadmap.createToast.batch', { count: s.count, column })
+          : t('roadmap.createToast.batchMixed', { count: s.count }),
+        description: cardIdList(s.ids),
+        artMeta
+      }
+    }
+  }
+
+  /**
+   * One card's dossier a toast asked to open. The board of `folder` takes it once it is loaded
+   * ({@link takeCardRequest}); the board owns which dossier is open.
+   */
+  const cardRequest = ref<{ folder: string; slug: string } | null>(null)
+
+  /** The requested card's slug, once, for the loaded board of `folder`; null otherwise. */
+  function takeCardRequest(folder: string): string | null {
+    const request = cardRequest.value
+    if (!request || request.folder !== folder || folderPath.value !== folder || loading.value) {
+      return null
+    }
+    cardRequest.value = null
+    return request.slug
+  }
+
+  /** Open (or focus) the folder's board tab. */
+  function showBoard(folder: string): void {
+    const known = useSessionsStore().findFolderByPath(folder)
+    const label = known?.alias || folder.replace(/\/+$/, '').split('/').pop() || folder
+    useUiStore().openRoadmap(folder, label)
+  }
+
+  /** `Open card` (one card only) and `Open board`, bound to the board the toast was raised for. */
+  function cardToastActions(folder: string, slug: string | null): ToastArtAction[] {
+    const t = i18n.global.t
+    const board: ToastArtAction = {
+      label: t('toast.actions.openBoard'),
+      variant: 'ghost',
+      icon: 'board',
+      handler: () => showBoard(folder)
+    }
+    if (!slug) return [board]
+    const openCard: ToastArtAction = {
+      label: t('toast.actions.openCard'),
+      variant: 'soft',
+      icon: 'card',
+      handler: () => {
+        cardRequest.value = { folder, slug }
+        showBoard(folder)
+      }
+    }
+    return [openCard, board]
+  }
+
+  function cardToastTimeoutMs(art: CardToast['art']): number {
     const reducedMotion =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const enterMs = parseCssMs(getComputedStyle(document.documentElement).getPropertyValue('--dur'))
-    return cardMoveSchedule({ enterMs, reducedMotion }).timeoutMs
+    const enterMs = parseCssMs(
+      getComputedStyle(document.documentElement).getPropertyValue('--dur-enter')
+    )
+    const moveMs = art === 'card-create' ? CARD_CREATE_MS : undefined
+    return cardMoveSchedule({ enterMs, reducedMotion, moveMs }).timeoutMs
   }
 
-  /** Announce one card's column change made by someone else (folds into the toast still on screen). */
-  function announceMove(card: RoadmapCard, from: ColumnKey, to: ColumnKey): void {
-    if (from === to) return
+  /** Raise one change in its kind's toast (folds into the one still on screen). */
+  function announce(toast: CardToast, move: CardMove, slug: string): void {
     const ui = useUiStore()
-    const move: CardMove = { id: card.id, title: card.title, from, to }
-    let batch = moveBatcher.add(move)
-    let copy = cardMoveToastCopy(batch.moves)
-    const timeoutMs = moveToastTimeoutMs()
-    if (!batch.isNew && moveToastId) {
+    const folder = folderPath.value
+    if (!folder) return
+    let batch = toast.batcher.add(move)
+    const content = (): Parameters<typeof ui.updateToast>[1] & { title: string } => ({
+      ...toast.copy(batch.moves),
+      artActions: cardToastActions(folder, batch.moves.length === 1 ? slug : null),
+      timeoutMs: cardToastTimeoutMs(toast.art)
+    })
+    if (!batch.isNew && toast.id) {
+      if (ui.updateToast(toast.id, content())) return
+      // The batch's toast was dismissed or timed out: its cards were already shown, so this one starts fresh.
+      toast.batcher.reset()
+      batch = toast.batcher.add(move)
+    }
+    toast.id = ui.pushToast({
+      kind: 'info',
+      ...content(),
+      art: toast.art,
       // The art keeps the first move's direction for the toast's life (design.md §6 Toast): a batch
       // that changes direction would otherwise flip the board mid-animation.
-      const updated = ui.updateToast(moveToastId, {
-        title: copy.title,
-        description: copy.description,
-        timeoutMs
-      })
-      if (updated) return
-      // The batch's toast was dismissed or timed out: its moves were already shown, so this one starts fresh.
-      moveBatcher.reset()
-      batch = moveBatcher.add(move)
-      copy = cardMoveToastCopy(batch.moves)
-    }
-    moveToastId = ui.pushToast({
-      kind: 'info',
-      title: copy.title,
-      description: copy.description,
-      art: 'card-move',
-      artBackward: copy.backward,
-      timeoutMs,
+      artBackward: summarizeCardMoves(batch.moves).backward,
       persist: false
     })
   }
 
-  /** Reconcile a single card add/change (ignore events from a since-closed board). */
-  function upsertCard(eventRepoKey: string, card: RoadmapCard): void {
+  function announceMove(card: RoadmapCard, from: ColumnKey, to: ColumnKey): void {
+    if (from === to) return
+    announce(moveToast, { id: card.id, title: card.title, from, to }, card.slug)
+  }
+
+  function announceCreate(card: RoadmapCard): void {
+    const move = { id: card.id, title: card.title, from: card.column, to: card.column }
+    announce(createToast, move, card.slug)
+  }
+
+  // The operator's own create (or archive Undo) can reach the watcher BEFORE its IPC call answers
+  // with the slug. While one is in flight, new cards wait here; the answer says which one is theirs.
+  let ownWrites = 0
+  let held: RoadmapCard[] = []
+
+  async function ownWrite<T extends { ok: boolean }>(
+    write: () => Promise<T>,
+    slugOf: (result: T) => string | null
+  ): Promise<T> {
+    ownWrites++
+    let own: string | null = null
+    try {
+      const result = await write()
+      if (result.ok) own = slugOf(result)
+      return result
+    } finally {
+      ownWrites--
+      if (own) held = held.filter((c) => c.slug !== own)
+      if (ownWrites === 0) {
+        const others = held
+        held = []
+        for (const card of others) announceCreate(card)
+      }
+    }
+  }
+
+  /**
+   * Reconcile a single card add/change (ignore events from a since-closed board). `born`: the
+   * watcher saw a new card file, as opposed to a scan, a change or the operator's own write.
+   */
+  function upsertCard(eventRepoKey: string, card: RoadmapCard, born = false): void {
     if (repoKey.value !== null && eventRepoKey !== repoKey.value) return
     const idx = cards.value.findIndex((c) => c.slug === card.slug)
     const prevColumn = idx === -1 ? null : cards.value[idx].column
@@ -349,8 +475,13 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     else cards.value.splice(idx, 1, card)
     // An agent `move_card`, a dispatch or a Move to Review lands here. The operator's own drag
     // and Close were already applied optimistically, so their echo carries no column change.
-    if (repoKey.value !== null && prevColumn && prevColumn !== card.column) {
-      announceMove(card, prevColumn, card.column)
+    // `repoKey` is null while the board is still loading: nothing is announced for a scan.
+    if (repoKey.value !== null) {
+      if (prevColumn && prevColumn !== card.column) announceMove(card, prevColumn, card.column)
+      if (born && idx === -1) {
+        if (ownWrites > 0) held.push(card)
+        else announceCreate(card)
+      }
     }
     scheduleWipRefresh()
   }
@@ -366,7 +497,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     if (subscribed) return
     if (typeof window.api.onRoadmapCardAdded !== 'function') return
     subscribed = true
-    window.api.onRoadmapCardAdded(({ repoKey: k, card }) => upsertCard(k, card))
+    window.api.onRoadmapCardAdded(({ repoKey: k, card, seed }) => upsertCard(k, card, !seed))
     window.api.onRoadmapCardChanged(({ repoKey: k, card }) => upsertCard(k, card))
     window.api.onRoadmapCardRemoved(({ repoKey: k, slug }) => removeCard(k, slug))
   }
@@ -649,7 +780,10 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   }): Promise<{ ok: true; slug: string } | { ok: false; code: RoadmapWriteCode }> {
     const path = folderPath.value
     if (!path) return { ok: false, code: 'bad-args' }
-    const res = await window.api.roadmapCreateCard({ folder: path, ...input })
+    const res = await ownWrite(
+      () => window.api.roadmapCreateCard({ folder: path, ...input }),
+      (r) => (r.ok ? r.card.slug : null)
+    )
     if (!res.ok) return res
     upsertCard(repoKey.value ?? '', res.card)
     return { ok: true, slug: res.slug }
@@ -691,7 +825,10 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     const path = folderOverride ?? folderPath.value
     if (!path) return { ok: false, code: 'bad-args' }
     const originRepoKey = repoKey.value
-    const res = await window.api.roadmapRestoreCard({ folder: path, slug })
+    const res = await ownWrite(
+      () => window.api.roadmapRestoreCard({ folder: path, slug }),
+      () => slug
+    )
     if (!res.ok) return res
     if (folderPath.value === path) upsertCard(originRepoKey ?? '', res.card)
     return { ok: true }
@@ -744,6 +881,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   }
 
   return {
+    cardRequest,
+    takeCardRequest,
     cards,
     repoKey,
     folderPath,
