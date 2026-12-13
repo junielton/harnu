@@ -39,7 +39,11 @@ export function unlistedMembers(
   for (const m of memberPaths) {
     if (seen.has(m)) continue
     seen.add(m)
-    if (listedPaths.some((l) => (l === mainPath ? m === l || !wasWorktree(m) : isInside(m, l))))
+    if (
+      listedPaths.some((l) =>
+        l === mainPath ? m === l || (isInside(m, l) && !wasWorktree(m)) : isInside(m, l)
+      )
+    )
       continue
     out.push(m)
   }

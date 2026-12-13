@@ -43,6 +43,10 @@ describe('unlistedMembers', () => {
     expect(unlistedMembers(['/r', '/r/api'], ['/r'], '/r', ['/r', '/r/.wt/x'])).toEqual([])
   })
 
+  it('keeps a sibling worktree outside the main checkout a candidate', () => {
+    expect(unlistedMembers(['/r', '/r-wt', '/r/api'], ['/r'], '/r')).toEqual(['/r-wt'])
+  })
+
   it('reports a member once', () => {
     expect(unlistedMembers(['/old', '/old'], ['/r'])).toEqual(['/old'])
   })
