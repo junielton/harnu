@@ -5,7 +5,7 @@
  * on demand through the client's own version check, even for a client that is off.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
@@ -29,6 +29,7 @@ import {
 import { loadExperimentalClients, isClientEnabled } from '../src/main/experimental-clients'
 import { clientInfos, resetAdaptersForTests } from '../src/main/adapter-registry'
 import { probeClientInstalled, setClientEnabled } from '../src/main/clients-ipc'
+import { ensureHarnuGroup } from '../src/main/providers/antigravity/hook-file'
 
 const settingsFile = (): string => join(userData, 'settings.json')
 const copilot = () => clientInfos().find((c) => c.provider === 'copilot')!
@@ -85,6 +86,22 @@ describe('setClientEnabled', () => {
     // An empty list removes the key, so the file is back to what it was.
     expect(await readExperimentalClientsSetting()).toBeUndefined()
     expect(copilot().enabledAfterRestart).toBe(false)
+  })
+
+  it('turning Antigravity off removes the hook group the marker names (T545 E4, D-1)', async () => {
+    await loadExperimentalClients(async () => ['antigravity'], {})
+    resetAdaptersForTests()
+    const hooksFile = join(userData, 'fake-home', 'hooks.json')
+    const plain = '{\n  "other": {}\n}\n'
+    mkdirSync(join(userData, 'fake-home'), { recursive: true })
+    writeFileSync(hooksFile, plain)
+    await ensureHarnuGroup(hooksFile, '/ud/antigravity/harnu-hook.sh')
+    mkdirSync(join(userData, 'antigravity'), { recursive: true })
+    const marker = join(userData, 'antigravity', 'hook-group.json')
+    writeFileSync(marker, JSON.stringify({ hooksFile }))
+    expect(await setClientEnabled('antigravity', false)).toEqual({ ok: true })
+    expect(readFileSync(hooksFile, 'utf8')).toBe(plain)
+    expect(existsSync(marker)).toBe(false)
   })
 
   it('refuses Claude and an unknown client, writing nothing', async () => {
