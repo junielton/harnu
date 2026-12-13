@@ -241,3 +241,43 @@ describe('createEventSources', () => {
     expect(f.cards.size + f.files.size).toBe(0)
   })
 })
+
+describe('the bus (P5 S-4)', () => {
+  it('resolves once every listener kept the event, and answers false when one did not', async () => {
+    const { onAutomationEvent, publishAutomationEvent } =
+      await import('../../src/main/automations/event-sources')
+    const ev = { key: 'k' } as AutomationEvent
+    let release: () => void = () => {}
+    const kept: string[] = []
+    const off1 = onAutomationEvent(
+      (e) =>
+        new Promise<void>((r) => {
+          release = () => {
+            kept.push(e.key)
+            r()
+          }
+        })
+    )
+    let done = false
+    const answer = publishAutomationEvent(ev).then((ok) => {
+      done = true
+      return ok
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(done).toBe(false)
+    release()
+    expect(await answer).toBe(true)
+    expect(kept).toEqual(['k'])
+
+    const off2 = onAutomationEvent(() => {
+      throw new Error('boom')
+    })
+    const off3 = onAutomationEvent(() => Promise.reject(new Error('no store')))
+    const second = publishAutomationEvent(ev)
+    release()
+    expect(await second).toBe(false)
+    off1()
+    off2()
+    off3()
+  })
+})

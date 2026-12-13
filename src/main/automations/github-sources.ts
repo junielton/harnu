@@ -11,8 +11,9 @@
  *  - Issue reads become issue opened.
  *
  * PR reads are asked for by the repo's main checkout, so every worktree of a repo shares one read.
- * The notifications cursor is restored before the first demand and stored after every read that
- * moves it (R-9). Matching events to automations is S-4. Every effect is injected; the real ones are
+ * The notifications cursor is restored before the first demand (R-9) and stored, in read order, only
+ * once every event of its read was kept by the engine (R-1, R-4): a quit in between reads the same
+ * notifications again, and S-4's dedupe drops what was already kept. Matching events to automations is S-4. Every effect is injected; the real ones are
  * in `github-sources-wiring.ts`.
  */
 
@@ -29,7 +30,11 @@ import type { Automation } from './types'
 
 export interface GithubSourceDeps {
   reader: Pick<GithubReader, 'setDemand' | 'onRead' | 'setNotificationCursor' | 'stop'>
-  emit(ev: AutomationEvent): void
+  /**
+   * Hand one event on. A promise answers whether it was kept (written to the pending queue, R-4);
+   * the notifications cursor is stored only after every event of its read was (R-1).
+   */
+  emit(ev: AutomationEvent): void | Promise<boolean>
   now(): number
   /** The main checkout of a project folder (a worktree's repo root). */
   mainCheckout(folder: string): string
@@ -65,6 +70,10 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
   /** Repo key to the last PR read this source diffed. */
   const seen = new Map<string, PrSnapshot>()
   let savedCursor: string | null = null
+  /** The reads' cursors, stored one after the other once their events are kept. */
+  let cursorChain: Promise<void> = Promise.resolve()
+  /** A read whose events were not kept: no later cursor may be stored in this run. */
+  let cursorHeld = false
   let off: (() => void) | null = null
   let disposed = false
 
@@ -100,8 +109,35 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
     at: deps.now()
   })
 
-  function emitAll(events: AutomationEvent[]): void {
-    for (const ev of events) deps.emit(ev)
+  /** Hand every event on; answers whether all of them were kept. */
+  function emitAll(events: AutomationEvent[]): Promise<boolean> {
+    const answers = events.map(async (ev) => {
+      try {
+        return (await deps.emit(ev)) !== false
+      } catch {
+        return false
+      }
+    })
+    return Promise.all(answers).then((kept) => kept.every(Boolean))
+  }
+
+  /** Store `cursor` once `kept` says the read's events are on disk, after every earlier read. */
+  function storeCursorAfter(kept: Promise<boolean>, cursor: string | undefined): void {
+    cursorChain = cursorChain.then(async () => {
+      if (!(await kept)) {
+        if (!cursorHeld) {
+          console.warn(
+            '[automations] events of a notifications read were not kept; the cursor stays'
+          )
+        }
+        cursorHeld = true
+      }
+      if (cursorHeld || disposed || !cursor || cursor === savedCursor) return
+      savedCursor = cursor
+      await deps
+        .saveCursor(cursor)
+        .catch((err) => console.warn('[automations] could not store the notifications cursor', err))
+    })
   }
 
   function onRead(e: ReaderEvent): void {
@@ -115,26 +151,22 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
       if (last && current.at <= last.at) return
       seen.set(e.repo, current)
       if (!last) return // the first read is the baseline (R-9)
-      for (const p of projects) emitAll(prDiffEvents(last.prs, current.prs, where(p)))
+      for (const p of projects) void emitAll(prDiffEvents(last.prs, current.prs, where(p)))
     } else if (e.kind === 'issues') {
       if (e.read.status !== 'ok') return
       for (const p of issueProjects) {
-        if (p.repoKey === e.repo) emitAll(issueOpenedEvents(e.read.items, e.read.since, where(p)))
+        if (p.repoKey === e.repo) {
+          void emitAll(issueOpenedEvents(e.read.items, e.read.since, where(p)))
+        }
       }
     } else {
       if (e.read.status !== 'ok') return
-      for (const p of notificationProjects) {
-        emitAll(notificationEvents(e.read.items, seen.get(p.repoKey)?.prs, where(p)))
-      }
-      const cursor = e.read.cursor
-      if (cursor && cursor !== savedCursor) {
-        savedCursor = cursor
-        deps
-          .saveCursor(cursor)
-          .catch((err) =>
-            console.warn('[automations] could not store the notifications cursor', err)
-          )
-      }
+      const kept = emitAll(
+        notificationProjects.flatMap((p) =>
+          notificationEvents(e.read.items, seen.get(p.repoKey)?.prs, where(p))
+        )
+      )
+      storeCursorAfter(kept, e.read.cursor)
     }
   }
 
