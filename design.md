@@ -7430,9 +7430,8 @@ directly in another component is a contract violation.
   (above the command palette — toasts can't be obscured while
   counting down to auto-dismiss).
 - `display: flex; flex-direction: column-reverse; gap: 8px`. DOM order is
-  `oldest → newest`; `column-reverse` flips the visual order so the
-  **newest** toast appears at the **bottom** (closer to the cursor),
-  mirroring Linear / Raycast / macOS Notification Center.
+  `oldest → newest`; `column-reverse` flips the visual order, so the oldest toast sits at the
+  **bottom** corner and a **newer** one appears **above** it.
 
 **Card (`Toast.vue`)**
 
@@ -7441,7 +7440,9 @@ directly in another component is a contract violation.
   shadow: `--shadow-pop`; padding: `12px 14px`.
 - **Accent by `kind`**: 2px left border in the semantic color
   (`info → --accent`, `success → --green`, `warning → --warning`,
-  `danger → --red`). The body stays neutral regardless of `kind`.
+  `danger → --red`). The body stays neutral regardless of `kind`. The stripe colour is set with a
+  left-side utility (`border-l-accent` …): an all-sides `border-*` colour loses to `--border-2`
+  and leaves a grey stripe.
 
 **Internal layout**
 
@@ -7496,9 +7497,23 @@ mini-board (`CardMoveArt.vue`). Mockup: `docs/design/card-move-toast/index.html`
 Mini-board", reduced to 2 tall columns at the operator's request).
 
 - **Layout.** Fixed `width: 340px`, so a batch that grows its title in place never resizes the art
-  or shifts the stack. The body is one column (`gap: 6px`): the title row (title + the X, the X
-  centred on the title's first line), then the art at full width between the paddings, so it is
-  centred in the card, then the description on one line (`truncate`). No action on these toasts.
+  or shifts the stack. The body is one column (`gap: 8px`), top to bottom: the title row (title +
+  the X, the X centred on the title's first line); a 1px `--border` divider; the art at full width
+  between the paddings, so it is centred in the card; the text block; the button row. The create
+  and the move toast share this layout.
+- **Text block.** Two one-line rows (`12px / 1.5`, `truncate`, `gap: 2px`): the card title in
+  `text-text-2`, then a meta line in `text-text-3` with the card id and its column
+  (`T902 · Backlog`). It never says who did it: the card does not record that. A batch lists the ids
+  on the first row and the column (or columns, comma separated) on the second. Two rows in every
+  state, so a batch never changes the toast's height.
+- **Buttons.** Right-aligned at the bottom, `Button` `size="xs"`, `gap: 8px`, each with a leading 12px icon
+  (stroke 1.6) and visible text: `Open card` (`variant="soft"`, `panel-right`; the card modal on the
+  board; an unsaved edit in an open card modal asks to be discarded first) and `Open board`
+  (`variant="ghost"`, `kanban-square`; opens or focuses that folder's board tab). The icon travels in the action's
+  data. A batch has `Open board` only.
+  A click runs the handler and dismisses the toast. They are shortcuts, not a required answer, so
+  the toast still auto-dismisses (an exception to the sticky rule for actions above) and the card
+  itself is not clickable.
 - **Art.** Inline SVG with a fixed `viewBox 0 0 300 100` (about 309 × 103 px in the toast), so its
   height is set from the first frame and the stack never shifts. `role="img"` with a short generic
   name (`roadmap.moveToast.art`); the meaning is in the title, which the stack's `aria-live` region
@@ -7528,12 +7543,33 @@ stroke-accent-line` overlay. Theme utilities only, so a theme switch recolours i
 - **Timing.** See §7 "Card move". The toast's timeout is the default 6s, or longer so it stays at
   least 2s after the art ends (`cardMoveSchedule` in `lib/card-move-toast.ts`).
 
+**Card created (T902).** `art: 'card-create'` is the same component, frame and layout for a card
+born on the board. Two columns as for a move, but nothing travels: the accent card takes the left
+column's top slot (a create always lands in Backlog), that column's three ghosts rest one slot
+lower, and the right column does not move. A dashed `stroke-accent fill-accent-soft` slot shows the
+place first, then the card fades and scales into it (§7 "Card created"). Copy: `T902 added to
+Backlog`; a batch `3 cards added to Backlog` (`3 cards added` when the columns differ), with the
+ids on the first row of the text block (past four, `… and 2 more`) and the column under it.
+
+- **Triggers.** Only a card file the watcher sees being **born** on the loaded board: never the
+  board's scan (nor the re-push after a data-dir copy, sent as `seed`), never the operator's own
+  create or archive Undo (held while that write is in flight, since the watcher can answer first),
+  never another repo's card. Not persisted to the Activity history.
+- **Two toasts, one per kind.** A create and a move never share a toast: their art and copy differ.
+  At most one of each is on screen; a card created and then moved shows in both.
+
 **Animation**
 
-- Entry: `.anim-fade-in` from `main.css` (fade + translateY 2px → 0,
-  duration `--dur`, easing `--ease`). No new per-component keyframes.
-- Exit (v1): instant unmount. Fade-out is v1.1 — Vue's `<TransitionGroup>`
-  will drive the exit then.
+- Entry: the stack's `.toast-enter-*` classes in `main.css` (fade + translateY 16px → 0, bottom to
+  top, `--dur-enter`, `ease-out`), the same for every toast. No per-component keyframes. It is a
+  transform, so the toasts already in the stack keep their place. It plays once: an in-place update
+  (`updateToast`) keeps the DOM node and does not replay it.
+- Exit: the stack is a `<TransitionGroup name="toast">`. The leaving toast fades and drops 6px over
+  `--dur-fast` (`ease-in`), pinned where it stood and out of the flow, while the others glide into
+  the gap (`.toast-move`, `--dur`, `--ease`). While it fades it is `inert` and `aria-hidden`: a
+  dismissed toast takes no click or focus and is not read out.
+- Toasts keep their own width, right-aligned: a new or leaving toast never re-wraps another.
+- Reduced motion: no slide in or out; a toast just appears and disappears.
 
 **Accessibility**
 
@@ -14949,7 +14985,10 @@ it ran too long.**
 | Pane maximize / restore    | `--dur-slow`           | `--ease`    | The maximized pane grows and the others shrink to their 24px strip by `flex`; one pass (T628). Reduced motion: snaps                                                                                                                                                                                        |
 | Expand to window / restore | `--dur-slow`           | `--ease`    | The collapsed columns and panes go to 0 (`.lm-collapse`: size, opacity, margin, border) while the expanded pane grows; no remount (T628). Reduced motion: snaps                                                                                                                                             |
 | Sidebar collapse / expand  | `--dur-slow`           | `--ease`    | The sidebar and its divider animate `width` to 0 and back, with `opacity` (T628). Reduced motion: snaps                                                                                                                                                                                                     |
-| Card move (toast art)      | 1400ms                 | `--ease`    | Starts 300ms after the toast's `.anim-fade-in` entrance (`--dur`): the card lifts (scale 1.06, −2px), slides to the other column and settles; then the destination column breathes once over 2 × `--dur-slow` (440ms). The toast stays ≥2s after. Reduced motion: the static end frame, no pause (§6 Toast) |
+| Toast entry                | `--dur-enter` (400ms)  | ease-out    | `.toast-enter-*`: fade + translateY 16px → 0. Never replays on an in-place update. Reduced motion: none (§6 Toast)                                                                                                                                                                                |
+| Toast exit                 | `--dur-fast`           | ease-in     | Fade + translateY 0 → 6px; the others settle over `--dur` (`--ease`). Reduced motion: none                                                                                                                                                                                                        |
+| Card created (toast art)   | 1100ms                 | `--ease`    | Same 300ms pause and breathe as the card move. A dashed slot fades in at the top of the left column, the card fades and scales into it (0.6 → 1.06 → 1, from 40%), then the outline leaves. Reduced motion: the static end frame, no pause (§6 Toast, "Card created")                             |
+| Card move (toast art)      | 1400ms                 | `--ease`    | Starts 300ms after the toast's entrance (`--dur-enter`): the card lifts (scale 1.06, −2px), slides to the other column and settles; then the destination column breathes once over 2 × `--dur-slow` (440ms). The toast stays ≥2s after. Reduced motion: the static end frame, no pause (§6 Toast) |
 
 ### Layout motion (T628)
 
@@ -15294,6 +15333,7 @@ codebase is a bug to fix.
   --dur: 140ms;
   --dur-slow: 220ms;
   --dur-slower: 360ms;
+  --dur-enter: 400ms;
 
   /* shadow (popovers only) */
   --shadow-pop:

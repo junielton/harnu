@@ -812,7 +812,8 @@ export async function refreshRoadmapAfterCopy(
   if (key !== dataDir && !key.startsWith(dataDir + path.sep)) return
   try {
     const cards = await watcher.retarget(path.join(key, 'roadmap'), key)
-    for (const card of cards) send('roadmap:card:added', { repoKey: key, card })
+    // `seed`: these cards were not just born, so the board announces none of them.
+    for (const card of cards) send('roadmap:card:added', { repoKey: key, card, seed: true })
   } catch {
     /* the board reloads on its next open */
   }
