@@ -210,7 +210,9 @@ the reason. A later card can add a per-PR files read and a failure count.
   stored on the run (`Run.trigger`, `types.ts:141`, written for the first time here) and shown in its
   history row.
 - **R-7 Runs do not trigger sessions.** The session source drops events from every session an
-  automation run caused, held in one set keyed by session id (`automations/tick-sessions.ts`):
+  automation run caused, held in one set keyed by session id (`automations/tick-sessions.ts`),
+  persisted 0600 under `userData` the way `mcp/scoped-sessions.ts` keeps its store, so a restart forgets
+  none:
   - The run itself. The engine mints the run's session id, passes it with `--session-id`, and notes it
     in the set before the spawn, so this holds whether or not the companion mod is on or loads. When
     the companion is on it also feeds the set when a `/clear` re-keys the binding.
@@ -229,13 +231,24 @@ the reason. A later card can add a per-PR files read and a failure count.
     today a card that is not a mission step's work gets the shared `harnu.mcp.json` (`pty.ts`, the last
     branch of the MCP config). A `submit_manifest` made on a run's credential therefore records the run
     on every card it stamps (`dispatchedBy`, written by the server beside `approved`, refused by
-    `update_card` like it), since the drain may spawn the card much later or after a restart. The drain
+    `update_card` like it), since the drain may spawn the card much later or after a restart. A stamp
+    from a manifest submitted without a run credential removes `dispatchedBy`, so a card a run once
+    stamped and a normal session submits again drains like any other card. The drain
     (`manifest-drain-shell.ts`) leaves a note for that spawn the way it already does for a step card,
     and `pty:create` then withholds `harnu.mcp.json`, keeps a step card's own step credential (it holds
     no verb that starts a session), and notes the session id it minted in the set.
+  - Resumes. A `claude-resume` gets back only a step's scope (`pty.ts` asks `scopedSessionFor`), and the
+    renderer's resume spec carries no `agentControlled` (`spawn-spec.ts`), so a drained card or a
+    `create_session` child that is parked, paused or outlives a restart would come back with the shared
+    `harnu.mcp.json`. The set therefore records, per session id, that its config is withheld, the way
+    `rememberScopedSession` records a step's scope: `pty:create` gives a `claude-resume` of a session in
+    the set no `harnu.mcp.json`, keeps a step card's step credential, and the session stays in the set,
+    so what it starts is still noted and its turns are still dropped.
   - Sessions a run messages. A `message_session` sent on a run's credential marks the recipient for one
-    turn: its first turn that starts after the send is dropped when it ends (D-4), and the mark lapses
-    after that turn or after 10 minutes (my call). The native `SendMessage` names no run, so an act run
+    turn: every session event of its first turn that starts after the send is dropped, the
+    `needs-input` and `failed` that fire as the state starts inside the turn as well as the stop that
+    ends it (D-4). The mark lapses when that turn ends, in a stop or a failure, or after 10 minutes (my
+    call). The native `SendMessage` names no run, so an act run
     does not get it: the run's argv adds it to `--disallowedTools` (an act tick has no deny list today,
     `scheduler-core.ts`). S-12 does both.
 
@@ -284,11 +297,15 @@ the reason. A later card can add a per-PR files read and a failure count.
     to its last page; the reviews list has no `since`, so it is walked back like the events list. Not
     `subject.latest_comment_url`: for an inline reply it holds the PR itself or nothing (checked on this
     repo, 2026-12-13: none of the last 50 notifications points at a review comment). `since` matches on
-    `updated_at` and includes its own second, so the reader keeps every comment whose `created_at`, and
-    every review whose `submitted_at` with a non-empty body, is after the cursor and not yours. Each one
+    `updated_at` and includes its own second, so the reader keeps every new item that is not yours and
+    is after the cursor by its own time: an inline comment by its review's `submitted_at`, from the
+    reviews list it already read (a comment in a pending review keeps the `created_at` of when it was
+    written, 36 minutes before the submit on cli/cli#15223, while its `updated_at` moves to the submit);
+    a comment with no `pull_request_review_id` by its `created_at`; a review with a non-empty body by
+    its `submitted_at`. A review still pending (no `submitted_at`) is skipped. Each one
     is its own event, with its `user.login` as the login and its id as the version (R-3), and its
     conditions are checked on its own before it joins (R-5), so a bot comment after a teammate's reply
-    does not hide the reply. An old comment edited since is not a reply (its `created_at` is before the
+    does not hide the reply. An old comment edited since is not a reply (its time is before the
     cursor), and a notification moved by a push, a label or an empty review finds nothing.
 
   All are conditional reads through `runGh` (consumer `automations`), cached by URL for the poll
@@ -399,10 +416,16 @@ engine (`tickMcpConfigFor` in `scheduler-shell.ts` writes its 0600 `--mcp-config
 at `harnu.mcp.json`), recognised by `mcp/server.ts`, holding every verb an act tick holds today.
 `create_session` and the `submit_manifest` drain note the session they start in `tick-sessions.ts` when
 the caller holds a `run` credential: the manifest stamps `dispatchedBy` on its cards, and the drain's
-spawn of such a card withholds `harnu.mcp.json`. A `message_session` on the credential marks the
-recipient's next turn, and an act run's argv denies `SendMessage` (R-7). Tests: a session a run starts,
-directly or through a drained card, that stops fires no session trigger; the turn a run's message
-causes fires none; an operator's session does (AC-4). `CHANGELOG.md` line.
+spawn of such a card withholds `harnu.mcp.json`; a stamp without a run credential removes
+`dispatchedBy`. The set is persisted and a `claude-resume` of a session in it withholds
+`harnu.mcp.json` too. A `message_session` on the credential marks the recipient's next turn (its
+`needs-input`, `failed` and stop), and an act run's argv denies `SendMessage` (R-7). Act runs no longer
+hold the full toolset, so this slice updates `docs/harnu-features.md` (the `mode: 'act'` line, marker
+bump) and `docs/user/automations.md` (_Make changes_ has every tool but `SendMessage`). Tests: a session
+a run starts, directly or through a drained card, that stops, fails or needs input fires no session
+trigger, also after it is resumed; a card a normal session submits again after a run drains with the
+shared config; the turn a run's message causes fires none, a `needs-input` inside it included; an
+operator's session does (AC-4). `CHANGELOG.md` line.
 
 ### S-13 · The reader reads every open PR
 
@@ -465,3 +488,4 @@ Each is checked by a session that did not build it.
 | 2026-12-13 | Review on #560: login source per event kind, R-12 confirms a notification with one read, conditions offered only where their fact exists (`paths` on PRs and `failed-times` not in phase 5), open PRs read in full, the join is written to the pending queue and the cursor waits for it, card moves versioned by mtime, R-7 covers the run's own id without the companion and the sessions a run starts, file paths stay in the project, docs per slice, D-5                                                                        |
 | 2026-12-13 | Second review on #560: replies confirmed from the PR's review and issue comments, not `latest_comment_url`; the issue events read from its last page; an unconfirmed hint stays pending and is retried for up to 24 h; a review request versioned by its event id; requests and replies check the PR's author too (D-6, proposed); each _Make changes_ run gets its own credential (S-12); the open-PR list and the by-number read get their own slice (S-13); the verbs and the form match the conditions table; AC-12 counts reads |
 | 2026-12-13 | Third review on #560: a request names you in its own entry, so the newest one naming you counts; review bodies are read too and every new comment or review is its own event, checked before it joins; unconfirmed hints wait outside the joinable queue and are dropped alone; your own login passes the author half of D-6; cards a run dispatches through a manifest get no shared config, a run's `message_session` marks the recipient's next turn and act runs lose `SendMessage` (S-12)                                       |
+| 2026-12-13 | Fourth review on #560: an inline comment is judged by its review's `submitted_at`; the run set is persisted and a resumed session in it keeps its config withheld; a stamp without a run credential clears `dispatchedBy`; a messaged turn drops `needs-input` and `failed` too; S-12 names the `docs/harnu-features.md` and `docs/user` updates                                                                                                                                                                                     |
