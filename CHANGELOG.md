@@ -24,6 +24,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Harnu no longer answers Claude Code’s permission prompts.** The Interceptor settings, per-folder trust switches, Sentinel command blocking, and preview log are gone. Use Claude Code’s auto mode for automatic tool-call review. Harnu still shows control-server confirmations and sessions waiting for your input in **Needs you**.
 
+- **Floating panels is now the only layout.** If you had Floating panels turned off, your sidebar and tab groups now appear as rounded islands with gaps between them. **Expand to window** always hides the sidebar. Opening Needs you also brings the sidebar back.
+
 ## 2026-12-10
 
 ### Added

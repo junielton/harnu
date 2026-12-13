@@ -233,7 +233,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
     ref="asideRef"
     data-sidebar
     data-column="sidebar"
-    class="sidebar-contain scrollable relative flex shrink-0 select-none flex-col bg-sidebar"
+    class="sidebar-contain scrollable relative flex shrink-0 select-none flex-col"
     :style="{ width: layout.sidebarWidth + 'px' }"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -248,10 +248,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
          `hiddenInset` title bar paints over this corner (design.md §4 — "macOS
          window-controls inset"). On macOS the whole header drags the window (that
          corner included); its buttons and the filter input never do (BUG-4). -->
-    <!-- The list island (design.md §6 "Floating panels layout"): the toolbar is the HEAD of the
-         folder list, so with Floating panels on they read as ONE island (the toolbar's own bottom
-         border is the inner rule). Off, this wrapper is an invisible flex column. The Jump palette
-         is absolute against the aside, so it stays a sibling of the island. -->
+    <!-- The toolbar and folder list share an island; the Jump palette is positioned against the aside. -->
     <SidebarJumpPalette />
     <div
       class="flex min-h-0 flex-1 flex-col"
@@ -266,7 +263,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         :aria-label="$t('sidebar.menu.label')"
         class="flex shrink-0 items-center border-b border-border"
         :class="isMac ? 'app-drag' : ''"
-        style="height: 42px; padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
+        style="padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
         :style="
           macWindowControlsInset ? { paddingLeft: `${12 + macWindowControlsInset}px` } : undefined
         "
@@ -475,8 +472,8 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
 
     <!-- Dock (design.md §6 "Sidebar dock (slot)"): the lower island is a slot that stacks N
          sections. Each `data-dock-section` child owns its padding; a new section is a drop-in
-         sibling of this one. Off, it is the same one-row footer it always was. -->
-    <footer class="shrink-0 border-t border-border" data-island="sidebar-dock">
+         sibling of this one. -->
+    <footer class="shrink-0" data-island="sidebar-dock">
       <div data-dock-section class="flex items-center gap-1" style="padding: 6px 8px">
         <button
           class="group flex flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"

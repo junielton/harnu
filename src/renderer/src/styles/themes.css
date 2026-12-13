@@ -102,8 +102,8 @@
   --diff-add-word: rgba(122, 148, 85, 0.34);
   --diff-del-word: rgba(209, 113, 124, 0.26);
 
-  /* Floating panels (design.md §6 "Floating panels layout", §9). Read only under
-   * :root[data-floating]. The canvas is derived from the theme's own --color-bg, which is right
+  /* Floating panels (design.md §6 "Floating panels layout", §9).
+   * The canvas is derived from the theme's own --color-bg, which is right
    * for every dark theme and for extension themes (they never define it); the four light
    * themes override it below with a hand-picked value. */
   --color-canvas: color-mix(in oklab, var(--color-bg) 62%, black);

@@ -22,21 +22,6 @@ import {
  * pointer must live somewhere other than the file itself.
  */
 
-/**
- * T628: what expanding a helper pane to the window hides. `everything` collapses the sidebar and
- * the session area; `session-only` collapses the session area alone.
- */
-export const EXPAND_HIDES = ['everything', 'session-only'] as const
-export type ExpandHides = (typeof EXPAND_HIDES)[number]
-export const DEFAULT_EXPAND_HIDES: ExpandHides = 'everything'
-
-/** Narrow arbitrary input (a hand-edited settings.json) to a known value, else the default. */
-export function sanitizeExpandHides(v: unknown): ExpandHides {
-  return (EXPAND_HIDES as readonly unknown[]).includes(v)
-    ? (v as ExpandHides)
-    : DEFAULT_EXPAND_HIDES
-}
-
 export const DEFAULT_TERMINAL_FONT_SIZE = 13
 export const MIN_TERMINAL_FONT_SIZE = 8
 export const MAX_TERMINAL_FONT_SIZE = 32
@@ -84,16 +69,10 @@ export const useSettingsStore = defineStore('settings', () => {
   // the user is mid-word); it is sanitized on the way to disk and compared
   // sanitized against external edits.
   const editor = ref<EditorSetting>({ ...DEFAULT_EDITOR_SETTING })
-  // T626: the opt-in "Floating panels" layout. Mirrored onto <html> as `data-floating="on"` (absent
-  // when off), the same mechanism as `data-theme`; every floating style is scoped to it.
-  const floatingPanels = ref<boolean>(false)
-  // T628: what expanding a helper pane to the window hides (Settings → Appearance).
-  const expandHides = ref<ExpandHides>(DEFAULT_EXPAND_HIDES)
   // T807: the guided walk pane's and the Walks library's text size, one of `WALK_TEXT_SCALES`.
   const walkTextScale = ref<number>(DEFAULT_WALK_TEXT_SCALE)
   // Sidebar tree switches (Settings → Sidebar). Deeper indent is mirrored onto <html> as
-  // `data-sidebar-indent="deeper"` (absent when off), the same mechanism as `data-floating`; the tree guide and the
-  // session bar read it from main.css. Group worktrees and its rail sub-switch only persist here (slice S-2 reads them).
+  // `data-sidebar-indent="deeper"` (absent when off); main.css uses it for the tree guide and session bar. Group worktrees and its rail sub-switch only persist here (slice S-2 reads them).
   const sidebarDeeperIndent = persistedRef<boolean>(SIDEBAR_DEEPER_INDENT_KEY, false, {
     validate: isBoolean
   })
@@ -124,16 +103,7 @@ export const useSettingsStore = defineStore('settings', () => {
   // after the user typed further) never rewinds the field.
   let editorSaveTimer: ReturnType<typeof setTimeout> | null = null
   let lastSavedEditor = ''
-  let floatingSaveTimer: ReturnType<typeof setTimeout> | null = null
-  let expandHidesSaveTimer: ReturnType<typeof setTimeout> | null = null
   let walkTextScaleSaveTimer: ReturnType<typeof setTimeout> | null = null
-
-  /** Reflect the switch on <html>. Off removes the attribute, so the default layout is untouched. */
-  function applyFloatingAttribute(on: boolean): void {
-    if (typeof document === 'undefined') return
-    if (on) document.documentElement.setAttribute('data-floating', 'on')
-    else document.documentElement.removeAttribute('data-floating')
-  }
 
   // Guard against a double `init()` (e.g. an HMR re-run) so we never stack two
   // `onSettingsChanged` subscriptions. The unsubscribe is retained rather than
@@ -161,9 +131,6 @@ export const useSettingsStore = defineStore('settings', () => {
     uiZoom.value = clampZoom(data.uiZoom)
     window.api.uiZoomApply(uiZoom.value)
     editor.value = effectiveEditorSetting(data.editor)
-    floatingPanels.value = data.floatingPanels === true
-    applyFloatingAttribute(floatingPanels.value)
-    expandHides.value = sanitizeExpandHides(data.expandHides)
     walkTextScale.value = snapWalkTextScale(data.walkTextScale ?? DEFAULT_WALK_TEXT_SCALE)
 
     unsubscribe = window.api.onSettingsChanged(({ data: incoming, error }) => {
@@ -186,19 +153,6 @@ export const useSettingsStore = defineStore('settings', () => {
       if (nextZoom !== uiZoom.value) {
         uiZoom.value = nextZoom
         window.api.uiZoomApply(nextZoom)
-      }
-      // A Floating panels change from outside; skip our own echo and anything still waiting to save.
-      if (!floatingSaveTimer) {
-        const nextFloating = incoming.floatingPanels === true
-        if (nextFloating !== floatingPanels.value) {
-          floatingPanels.value = nextFloating
-          applyFloatingAttribute(nextFloating)
-        }
-      }
-      // An Expand hides change from outside; skip our own echo and anything still waiting to save.
-      if (!expandHidesSaveTimer) {
-        const nextExpand = sanitizeExpandHides(incoming.expandHides)
-        if (nextExpand !== expandHides.value) expandHides.value = nextExpand
       }
       // A walk text size change from outside; skip our own echo and anything still waiting to save.
       if (!walkTextScaleSaveTimer) {
@@ -265,35 +219,6 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /**
-   * Turn the Floating panels layout on or off (T626). Applies at once (the attribute on <html>)
-   * and debounced-persists to `settings.json` like the other settings.
-   */
-  function setFloatingPanels(next: boolean): void {
-    floatingPanels.value = next === true
-    applyFloatingAttribute(floatingPanels.value)
-    if (floatingSaveTimer) clearTimeout(floatingSaveTimer)
-    floatingSaveTimer = setTimeout(() => {
-      floatingSaveTimer = null
-      if (!path.value) return
-      void window.api.settingsSave(path.value, { floatingPanels: floatingPanels.value })
-    }, SAVE_DEBOUNCE_MS)
-  }
-
-  /**
-   * Choose what expanding a helper pane to the window hides (T628). Applies at once (the shell
-   * reads it) and debounced-persists to `settings.json` like the other settings.
-   */
-  function setExpandHides(next: ExpandHides): void {
-    expandHides.value = sanitizeExpandHides(next)
-    if (expandHidesSaveTimer) clearTimeout(expandHidesSaveTimer)
-    expandHidesSaveTimer = setTimeout(() => {
-      expandHidesSaveTimer = null
-      if (!path.value) return
-      void window.api.settingsSave(path.value, { expandHides: expandHides.value })
-    }, SAVE_DEBOUNCE_MS)
-  }
-
-  /**
    * Step the guided walk text size (T807): one step bigger or smaller, or back to the default. Applies at once
    * (the walk panes bind it to `--walk-text-scale`) and debounced-persists to `settings.json` like `uiZoom`.
    */
@@ -313,8 +238,6 @@ export const useSettingsStore = defineStore('settings', () => {
       terminalFontSize: terminalFontSize.value,
       uiZoom: uiZoom.value,
       editor: effectiveEditorSetting(editor.value),
-      floatingPanels: floatingPanels.value,
-      expandHides: expandHides.value,
       walkTextScale: walkTextScale.value
     }
     const res = await window.api.settingsChangeLocation(data)
@@ -357,14 +280,6 @@ export const useSettingsStore = defineStore('settings', () => {
       clearTimeout(editorSaveTimer)
       editorSaveTimer = null
     }
-    if (floatingSaveTimer) {
-      clearTimeout(floatingSaveTimer)
-      floatingSaveTimer = null
-    }
-    if (expandHidesSaveTimer) {
-      clearTimeout(expandHidesSaveTimer)
-      expandHidesSaveTimer = null
-    }
     if (walkTextScaleSaveTimer) {
       clearTimeout(walkTextScaleSaveTimer)
       walkTextScaleSaveTimer = null
@@ -378,8 +293,6 @@ export const useSettingsStore = defineStore('settings', () => {
     terminalFontSize,
     uiZoom,
     editor,
-    floatingPanels,
-    expandHides,
     walkTextScale,
     sidebarDeeperIndent,
     sidebarGroupWorktrees,
@@ -389,8 +302,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setUiZoom,
     setEditor,
-    setFloatingPanels,
-    setExpandHides,
     stepWalkTextScale,
     changeLocation,
     reveal,

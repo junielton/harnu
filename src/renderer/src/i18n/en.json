@@ -1506,18 +1506,7 @@
     },
     "appearance": {
       "eyebrow": "Appearance",
-      "extensionBadge": "Installed by {name}",
-      "layoutEyebrow": "Layout",
-      "floatingPanels": {
-        "label": "Floating panels",
-        "hint": "Shows each pane as its own rounded island on a darker background, with an even gap between them. Off keeps the classic edge-to-edge layout."
-      },
-      "expandHides": {
-        "label": "Expand hides",
-        "hint": "What gets out of the way when you expand a group to the window. Everything also hides the sidebar; Session only leaves the sidebar where it is.",
-        "everything": "Everything",
-        "sessionOnly": "Session only"
-      }
+      "extensionBadge": "Installed by {name}"
     },
     "sidebarTree": {
       "treeEyebrow": "Tree",

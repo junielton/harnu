@@ -4,15 +4,14 @@
  * leaves are tab groups. Rendered recursively: the root call passes only the folder, each split renders its two sides
  * with a divider between them. A divider drags (never under 280px by 160px for any group) and resets with a double
  * click. A maximized group is drawn over the whole area while the others stay mounted under it, covered, so their
- * sessions stay on screen and keep their size. With Floating panels on (S-12) each group is an island and the divider
+ * sessions stay on screen and keep their size. Each group is an island and the divider
  * is the `--float-gap` between two of them, counted as real space by every minimum and clamp.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useTabsStore } from '../stores/tabs'
 import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
 import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
-import { dividerPx } from '../lib/float-gap'
-import { useSettingsStore } from '../stores/settings'
+import { floatGapPx } from '../lib/float-gap'
 import TabGroup from './TabGroup.vue'
 import TabPaneLayer from './TabPaneLayer.vue'
 import TabDropOverlay from './TabDropOverlay.vue'
@@ -26,10 +25,7 @@ const props = defineProps<{
 }>()
 
 const tabs = useTabsStore()
-const settings = useSettingsStore()
-
-/** How thick a divider is drawn: 1px, or the floating gap (read from its token) while the setting is on. */
-const divider = computed(() => (settings.floatingPanels ? dividerPx() : 1))
+const divider = computed(() => floatGapPx())
 
 const layout = computed(() => tabs.layoutOf(props.folder))
 const isRoot = computed(() => props.node === undefined)
@@ -110,7 +106,7 @@ function onDividerDown(ev: MouseEvent): void {
   ev.preventDefault()
   const row = node.direction === 'row'
   const box = el.getBoundingClientRect()
-  // The divider as drawn: 1px, or the floating gap (S-12). The two sides share what is left.
+  // The two sides share the space left after subtracting the gap.
   const bar = (ev.currentTarget as HTMLElement).getBoundingClientRect()
   const total = row ? box.width - bar.width : box.height - bar.height
   if (total <= 0) return
@@ -182,8 +178,8 @@ function onDividerReset(ev: MouseEvent): void {
       <TabLayout :folder="folder" :node="current.first" :covered="covered" />
     </div>
     <div
-      class="group/divider relative shrink-0 bg-border transition-colors duration-(--dur) ease-(--ease) hover:bg-accent-line"
-      :class="current.direction === 'row' ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize'"
+      class="relative shrink-0"
+      :class="current.direction === 'row' ? 'cursor-col-resize' : 'cursor-row-resize'"
       role="separator"
       :aria-orientation="current.direction === 'row' ? 'vertical' : 'horizontal'"
       :aria-valuenow="Math.round(ratio * 100)"
@@ -193,20 +189,14 @@ function onDividerReset(ev: MouseEvent): void {
       @mousedown="onDividerDown"
       @dblclick="onDividerReset"
     >
-      <!-- The 6px hit area around the 1px line, above both neighbours. It stops 3px short of each end, so where it
-           meets the divider of an outer split (a T junction) the outer divider is the one grabbed. With Floating
-           panels on it is the gap plus one border pixel of each island (main.css). -->
+      <!-- The hit area spans the gap and the adjacent borders. The inset leaves outer dividers
+           clear at T junctions. -->
       <div
         data-split-hit
         class="absolute z-10"
-        :class="
-          current.direction === 'row'
-            ? 'inset-y-[3px] -left-[3px] w-1.5'
-            : 'inset-x-[3px] -top-[3px] h-1.5'
-        "
+        :class="current.direction === 'row' ? 'inset-y-[3px]' : 'inset-x-[3px]'"
       />
-      <!-- The floating grip, shown on hover in the gap (S-12); never drawn with the setting off. -->
-      <div data-split-grip class="hidden" aria-hidden="true" />
+      <div data-split-grip aria-hidden="true" />
     </div>
     <div
       class="flex min-h-0 min-w-0 overflow-hidden transition-none"

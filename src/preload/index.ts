@@ -1138,10 +1138,6 @@ export interface SettingsData {
   uiZoom: number
   /** T581: which editor the folder menu's "Open in {editor}" launches. Absent = VS Code. */
   editor?: EditorSetting
-  /** T626: the opt-in "Floating panels" layout. Absent means off. */
-  floatingPanels?: boolean
-  /** T628: what expanding a helper pane to the window hides — `everything` (default) or `session-only`. */
-  expandHides?: 'everything' | 'session-only'
   /** T807: the guided walk pane's text size step (0.9 / 1 / 1.15 / 1.3). Absent means 1. */
   walkTextScale?: number
 }

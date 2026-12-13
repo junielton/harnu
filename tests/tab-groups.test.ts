@@ -56,9 +56,9 @@ describe('tab groups', () => {
     let l = session(session(session(createLayout(), 's1'), 's2'), 's3')
     l = splitGroup(l, 'g-1', 'row')
     l = splitGroup(l, 'g-2', 'column', { tabId: undefined })
-    expect(minSizeOf({ type: 'group', groupId: 'g-1' })).toEqual({ width: 280, height: 160 })
+    expect(minSizeOf({ type: 'group', groupId: 'g-1' }, 4)).toEqual({ width: 280, height: 160 })
     // g-1 | (g-2 over g-3): two widths side by side, two heights stacked on the right.
-    expect(minSizeOf(l.root)).toEqual({ width: 561, height: 321 })
+    expect(minSizeOf(l.root, 4)).toEqual({ width: 564, height: 324 })
   })
 
   it('clamps a divider so both sides keep their minimum', () => {

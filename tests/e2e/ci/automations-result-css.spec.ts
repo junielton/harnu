@@ -460,13 +460,9 @@ test.describe('automation run-result block — layout guards (T312)', () => {
    * of that is disproven below rather than repeated here: this view is the
    * shell's only flex child, so `flex-shrink` absorbs the surplus exactly.
    *
-   * The assertion is still worth its keep, for the reason the whole file
-   * exists: nothing in the chain clips (the takeover host is a plain
-   * `absolute inset-0`), so an overflow HERE would be painted over the footer
-   * rather than hidden, and jsdom — no box model, no flexbox — cannot see the
-   * difference between `flex-1` and `h-full` at all. One sibling at that level
-   * or a `flex-none` is all it takes, which is exactly the break the probe at
-   * the end of this test injects.
+   * A non-shrinking, full-height view would overflow its shell. The island
+   * clips that overflow before it reaches the footer. Chromium can check the
+   * view's bounds and the footer's hit target independently.
    *
    * Measured as three independent claims, so a regression says WHICH one broke:
    * the view does not exceed its own shell, the takeover ends above the footer,
@@ -560,8 +556,8 @@ test.describe('automation run-result block — layout guards (T312)', () => {
     // currently absorb it. That is the real failure mode this assertion is
     // here for — a view that takes the whole shell's height while starting
     // below its 40px header — and it must be detected.
-    // Reverted in the same call so the shared app is untouched for the tests
-    // that follow.
+    // The island clips the injected overflow. Removing that clip in a second
+    // measurement verifies that hit-testing catches actual footer occlusion.
     const probe = await page.evaluate(() => {
       const view = document.querySelector(
         '[data-dsqa="automations-takeover"]'
@@ -570,7 +566,8 @@ test.describe('automation run-result block — layout guards (T312)', () => {
         '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
       const footer = pill?.closest('footer') as HTMLElement | undefined
-      if (!view || !pill || !footer) return null
+      const island = view?.closest<HTMLElement>('[data-island="session"]')
+      if (!view || !pill || !footer || !island) return null
 
       const measure = (): { bottom: number; footerTop: number; hitInsideFooter: boolean } => {
         const p = pill.getBoundingClientRect()
@@ -582,30 +579,37 @@ test.describe('automation run-result block — layout guards (T312)', () => {
         }
       }
 
-      // `flex: none` + `height: 100%` — a root that takes the SHELL's full
-      // height as its own while starting below the shell's header, with the
-      // shrink that currently rescues `h-full` switched off.
-      view.style.flex = 'none'
-      view.style.height = '100%'
-      view.getBoundingClientRect() // force layout
-      const broken = measure()
-
-      view.style.flex = ''
-      view.style.height = ''
-      view.getBoundingClientRect()
+      const viewStyle = view.style.cssText
+      const islandOverflow = island.style.overflow
+      let clipped
+      let unclipped
+      try {
+        view.style.flex = 'none'
+        view.style.height = '100%'
+        clipped = measure()
+        island.style.overflow = 'visible'
+        unclipped = measure()
+      } finally {
+        view.style.cssText = viewStyle
+        island.style.overflow = islandOverflow
+      }
       const restored = measure()
 
-      return { broken, restored }
+      return { clipped, unclipped, restored }
     })
 
     expect(probe, 'the probe needs the takeover and the footer').not.toBeNull()
     expect(
-      probe!.broken.bottom,
-      'a full-height, non-shrinkable root below the 40px header MUST be caught as overflow — if this passes, the assertions above are not measuring the takeover any more'
-    ).toBeGreaterThan(probe!.broken.footerTop)
+      probe!.clipped.bottom,
+      'a full-height, non-shrinking root below the 40px header overflows its shell'
+    ).toBeGreaterThan(probe!.clipped.footerTop)
     expect(
-      probe!.broken.hitInsideFooter,
-      'an overflowing takeover MUST cover the footer pill — if this stays true, the hit test above proves nothing'
+      probe!.clipped.hitInsideFooter,
+      'the island clips overflow before it reaches the footer pill'
+    ).toBe(true)
+    expect(
+      probe!.unclipped.hitInsideFooter,
+      'an overflowing takeover without the island clip covers the footer pill'
     ).toBe(false)
 
     // ...and the app is handed back to the following tests exactly as found.
@@ -625,8 +629,8 @@ test.describe('automation run-result block — layout guards (T312)', () => {
    *
    * The predicate is the rule `design.md` states, not the CSS that happened to
    * be there: **the window has exactly one bar at its bottom, and it belongs to
-   * the status footer** — so nothing that ends where the footer begins carries
-   * a top border, whatever its background. An earlier version of this test
+   * the status footer** — so nothing that ends at the takeover's inner bottom
+   * edge carries a top border, whatever its background. An earlier version of this test
    * required the background to MATCH the footer's too, which left the obvious
    * hole open: `border-t` + `bg-surface-2` still reads as a second bar to the
    * eye and would have passed.
@@ -635,7 +639,7 @@ test.describe('automation run-result block — layout guards (T312)', () => {
    *   - The scan is the SHELL's subtree, not just the view's, so a bar
    *     contributed by `TakeoverShell` itself is covered too. Anything outside
    *     the shell is not.
-   *   - An element is "at the edge" within 2px. A strip pushed off the footer
+   *   - An element is "at the edge" within 2px. A strip pushed off the takeover edge
    *     by a margin would read as a second bar to the eye and escape this. The
    *     margin case has never occurred here; the flush case is the one that
    *     shipped.
@@ -649,16 +653,23 @@ test.describe('automation run-result block — layout guards (T312)', () => {
         '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
       const footer = pill?.closest('footer') as HTMLElement | undefined
-      if (!view || !footer) return null
+      const island = view?.closest<HTMLElement>('[data-island="session"]')
+      const columns = island?.closest<HTMLElement>('[data-columns]')
+      if (!view || !footer || !island || !columns) return null
 
       // Scan from the shell (the view's parent) so chrome the shell itself
       // might add at that edge is covered, not only the view's own.
       const shell = (view.parentElement ?? view) as HTMLElement
       const footerStyle = getComputedStyle(footer)
       const footerTop = footer.getBoundingClientRect().top
+      const frameGap = parseFloat(getComputedStyle(columns).paddingBottom)
+      const islandBorder = parseFloat(getComputedStyle(island).borderBottomWidth)
+      const takeoverEdge = footerTop - frameGap - islandBorder
+      const isAtEdge = (el: Element): boolean =>
+        Math.abs(el.getBoundingClientRect().bottom - takeoverEdge) <= 2
 
       /**
-       * Everything the user sees immediately above the footer. The view root
+       * Everything the user sees at the takeover's lower edge. The view root
        * and the shell root are included on purpose: they end there too, and it
        * would be just as wrong for either of them to draw the bar.
        */
@@ -671,7 +682,7 @@ test.describe('automation run-result block — layout guards (T312)', () => {
       }> =>
         Array.from(shell.querySelectorAll<HTMLElement>('*'))
           .concat(shell)
-          .filter((el) => Math.abs(el.getBoundingClientRect().bottom - footerTop) <= 2)
+          .filter(isAtEdge)
           .map((el) => {
             const st = getComputedStyle(el)
             const borderTopWidth = parseFloat(st.borderTopWidth) || 0
@@ -692,11 +703,9 @@ test.describe('automation run-result block — layout guards (T312)', () => {
        * background. If this does not fire, the assertion below is decoration.
        * Reverted in the same call.
        */
-      // The child of the view that ends at the footer edge: the caption on the
+      // The child of the view that ends at the takeover edge: the caption on the
       // main screen, the scrolling body on a detail screen.
-      const strip = (Array.from(view.children) as HTMLElement[])
-        .reverse()
-        .find((el) => Math.abs(el.getBoundingClientRect().bottom - footerTop) <= 2) as
+      const strip = (Array.from(view.children) as HTMLElement[]).reverse().find(isAtEdge) as
         HTMLElement | undefined
       let injected: ReturnType<typeof atTheEdge> = []
       if (strip) {
@@ -714,6 +723,8 @@ test.describe('automation run-result block — layout guards (T312)', () => {
       }
 
       return {
+        shellBottom: shell.getBoundingClientRect().bottom,
+        takeoverEdge,
         footerHasOwnBar:
           (parseFloat(footerStyle.borderTopWidth) || 0) > 0 &&
           footerStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
@@ -734,8 +745,12 @@ test.describe('automation run-result block — layout guards (T312)', () => {
 
     // Something is actually being measured at that edge.
     expect(
+      read!.shellBottom,
+      'the shell ends at the island content edge above the footer'
+    ).toBeCloseTo(read!.takeoverEdge, 1)
+    expect(
       read!.clean.length,
-      'no element ends at the footer edge — this assertion is measuring nothing'
+      'no element ends at the takeover edge — this assertion is measuring nothing'
     ).toBeGreaterThan(0)
 
     const bars = read!.clean.filter((el) => el.drawsABar)
@@ -750,7 +765,7 @@ test.describe('automation run-result block — layout guards (T312)', () => {
     // `--surface-2`, NOT the footer's background) still fires it.
     expect(
       read!.injected.filter((el) => el.drawsABar).length,
-      'a top border at the footer edge MUST be caught whatever the background — if it is not, this assertion is decoration'
+      'a top border at the takeover edge MUST be caught whatever the background'
     ).toBeGreaterThan(0)
 
     // ...and the app is handed back exactly as found.

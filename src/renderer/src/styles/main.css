@@ -965,138 +965,85 @@ textarea,
 /* layout-motion:end */
 
 /* floating-panels:start */
-/* T626 — the opt-in "Floating panels" layout (design.md §6 "Floating panels layout").
-   EVERY selector below starts with `:root[data-floating='on']`, the attribute the settings store
-   puts on <html>; with it absent none of this applies and the default layout is untouched.
-   These rules are UNLAYERED on purpose: they must beat the layered Tailwind utilities
-   (`border-b`, `bg-sidebar`, `border-l`…) the same elements carry in the default layout.
-   Islands are addressed by `data-island`, never by DOM shape. */
+/* Floating panels layout (design.md §6). Islands are addressed by data-island. */
 
 /* canvas, and the --float-gap frame around the columns */
-:root[data-floating='on'] [data-app-shell] {
+[data-app-shell] {
   background: var(--color-canvas);
 }
-:root[data-floating='on'] [data-columns] {
+[data-columns] {
   padding: var(--float-gap);
 }
 
 /* every island: its own border and corners, never sharing an edge with another. The corners come
    from --float-radius, not --radius, so buttons, inputs and popovers keep the global radius. */
-:root[data-floating='on'] [data-island] {
+[data-island] {
   border: 1px solid var(--color-border);
   border-radius: var(--float-radius);
   box-sizing: border-box;
 }
-:root[data-floating='on'] [data-island='sidebar-needs-you'],
-:root[data-floating='on'] [data-island='sidebar-return'],
-:root[data-floating='on'] [data-island='sidebar-list'],
-:root[data-floating='on'] [data-island='sidebar-dock'] {
+[data-island='sidebar-needs-you'],
+[data-island='sidebar-return'],
+[data-island='sidebar-list'],
+[data-island='sidebar-dock'] {
   background: var(--color-sidebar);
 }
-:root[data-floating='on'] [data-island='session'],
-:root[data-floating='on'] [data-island='tab-group'],
-:root[data-floating='on'] [data-island='helper-pane'] {
+[data-island='session'],
+[data-island='tab-group'] {
   background: var(--color-bg);
 }
 /* islands whose content must not poke past the rounded corners (scrollers already clip). A tab group clips too, so its
    strip's fill and the active tab's accent bar follow the corners (tabs shell S-12). */
-:root[data-floating='on'] [data-island='session'],
-:root[data-floating='on'] [data-island='tab-group'],
-:root[data-floating='on'] [data-island='sidebar-needs-you'],
-:root[data-floating='on'] [data-island='sidebar-return'] {
+[data-island='session'],
+[data-island='tab-group'],
+[data-island='sidebar-needs-you'],
+[data-island='sidebar-return'] {
   overflow: hidden;
 }
 
-/* the top band: the sidebar toolbar's height */
-:root[data-floating='on'] [data-island-band] {
-  box-sizing: border-box;
-  height: var(--float-band);
+/* The toolbar sits inside the island's top border, with its inner rule at the bottom of the band. */
+[data-island-head][data-island-band] {
+  height: calc(var(--float-band) - 1px);
 }
 
-/* a joined head (the sidebar toolbar) is the TOP of its list island, not an
-   island of its own: it sits inside the island's 1px top border, so it is one px shorter than the
-   band and its bottom rule (its own `border-b`, the inner divider) stays where the band ends.
-   `!important` because the head carries its 42px as an inline style, which only that beats. */
-:root[data-floating='on'] [data-island-head][data-island-band] {
-  box-sizing: border-box;
-  height: calc(var(--float-band) - 1px) !important;
-}
-
-/* the sidebar column is a transparent stack of islands */
-:root[data-floating='on'] aside[data-column] {
-  background: transparent;
+aside[data-column] {
   gap: var(--float-gap);
 }
 /* dock sections are drop-in slots: each extra section is divided from the one above */
-:root[data-floating='on'] [data-dock-section] + [data-dock-section] {
+[data-dock-section] + [data-dock-section] {
   border-top: 1px solid var(--color-border);
 }
 
-/* helper panes: a gap between stacked panes */
-:root[data-floating='on'] #helper-stack-host {
-  gap: var(--float-gap);
-}
-/* the header-as-handle hover line between panes is not drawn between islands */
-:root[data-floating='on'] [data-island='helper-pane'] header.cursor-row-resize {
-  border-top-width: 0;
-}
-
-/* dividers: the gap is the handle; no line at rest, a short grip on hover. The column dividers
-   (`data-float-divider`) take their thickness from --float-gap, so the token alone moves every gap;
-   their `w-1.5` utility (the 6px hit area) still applies with the layout off. The dividers between
-   tab groups (`data-split-divider`) have rules of their own below. */
-:root[data-floating='on'] [data-float-divider][aria-orientation='vertical'] {
+/* The sidebar gap doubles as its resize handle. The grip appears on hover. */
+[data-float-divider] {
   width: var(--float-gap);
 }
-:root[data-floating='on'] [role='separator']:not([data-split-divider]) {
-  align-items: center;
-  justify-content: center;
-}
-:root[data-floating='on']
-  [role='separator']:not([data-split-divider])[aria-orientation='vertical']
-  > div {
-  background: transparent;
+[data-float-divider] > div {
   height: 36px;
   width: 2px;
   border-radius: 999px;
   transition: background var(--dur-fast) var(--ease);
 }
-:root[data-floating='on']
-  [role='separator']:not([data-split-divider])[aria-orientation='horizontal']
-  > div {
-  background: transparent;
-  height: 2px;
-  width: 36px;
-  border-radius: 999px;
-  transition: background var(--dur-fast) var(--ease);
-}
-:root[data-floating='on'] [role='separator']:not([data-split-divider]):hover > div {
+[data-float-divider]:hover > div {
   background: var(--color-accent-line);
 }
 
-/* tab groups (tabs shell S-12): each group is an island, and the divider between two of them is the gap. The divider
-   is --float-gap thick and paints nothing; its hit area is the gap plus one border pixel of each island (so it is
-   as easy to grab as the 6px of the flat layout, and never reaches a scrollbar, a tab or a terminal cell) and still
-   stops 3px short of each end; its grip shows on hover, as the column dividers' does. */
-:root[data-floating='on'] [data-split-divider] {
-  background: transparent;
-}
-:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] {
+/* Tab group handles cover the gap and the two neighbouring borders. */
+[data-split-divider][aria-orientation='vertical'] {
   width: var(--float-gap);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] {
+[data-split-divider][aria-orientation='horizontal'] {
   height: var(--float-gap);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-hit] {
+[data-split-divider][aria-orientation='vertical'] > [data-split-hit] {
   left: -1px;
   width: calc(var(--float-gap) + 2px);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-hit] {
+[data-split-divider][aria-orientation='horizontal'] > [data-split-hit] {
   top: -1px;
   height: calc(var(--float-gap) + 2px);
 }
-:root[data-floating='on'] [data-split-divider] > [data-split-grip] {
-  display: block;
+[data-split-divider] > [data-split-grip] {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1106,21 +1053,21 @@ textarea,
   pointer-events: none;
   transition: background var(--dur-fast) var(--ease);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-grip] {
+[data-split-divider][aria-orientation='vertical'] > [data-split-grip] {
   width: 2px;
   height: 36px;
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-grip] {
+[data-split-divider][aria-orientation='horizontal'] > [data-split-grip] {
   width: 36px;
   height: 2px;
 }
-:root[data-floating='on'] [data-split-divider]:hover > [data-split-grip] {
+[data-split-divider]:hover > [data-split-grip] {
   background: var(--color-accent-line);
 }
 
 /* a browser page is a native view with square corners: inside a group island its host stops one inner corner radius
    above the island's bottom edge, so neither the live page nor its still picture covers the rounded corners. */
-:root[data-floating='on'] [data-island='tab-group'] [data-browser-fill-host] {
+[data-island='tab-group'] [data-browser-fill-host] {
   bottom: calc(var(--float-radius) - 1px);
 }
 

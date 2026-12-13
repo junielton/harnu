@@ -63,7 +63,7 @@ const age = computed(() => formatClock(now.value - props.oldestAt))
     :data-dock="dock"
     :data-dsqa-part="dock"
     :data-island="island"
-    class="flex min-h-[34px] flex-col border-t border-border"
+    class="flex min-h-[34px] flex-col"
   >
     <button
       type="button"

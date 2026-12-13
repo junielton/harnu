@@ -224,8 +224,7 @@ const NOT_IN_TAB = new Set(['open-in-new-tab'])
 
 /**
  * The entries of a tab's own menu (tabs shell S-11, design.md §6 "Tab menu"): Close, Close others when the group has
- * other tabs, Split right, Split down, and Expand to window, the old helper-pane entry, with its words and its
- * setting (`settings.expandHides`).
+ * other tabs, Split right, Split down, and Expand to window.
  */
 const tabEntries = computed<MenuEntry[]>(() => {
   const target = menuState.value.tab
