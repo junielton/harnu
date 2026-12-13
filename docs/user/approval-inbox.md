@@ -104,7 +104,8 @@ Things that differ from Claude Code:
 - **An MCP tool shows as `call_mcp_tool`.** That is Antigravity's own name for every MCP call; the
   server and the tool are in the call's details.
 - **If Harnu cannot answer, the call is denied.** With Harnu quit, frozen or crashed, the session's
-  next tool call is refused within about 10 seconds instead of running unchecked.
+  next tool call is refused within about 10 seconds instead of running unchecked. So is a call
+  when something other than Harnu answers on Harnu's port.
 - **If nobody answers, Antigravity's own rules apply**, as if Harnu were not there.
 - **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
   it off. Approvals for every Antigravity session then stay in Antigravity's own terminal, and so do

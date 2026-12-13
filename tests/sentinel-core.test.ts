@@ -82,6 +82,18 @@ describe('sentinelVerdict — only shell tools, tolerant of junk', () => {
     expect(sentinelVerdict('read_file', { CommandLine: 'rm -rf /' }).dangerous).toBe(false)
   })
 
+  it('CommandLine counts only for run_command; Claude and Copilot shell verdicts are unchanged', () => {
+    // Claude's Bash and Copilot's bash read command/cmd/script, never CommandLine.
+    expect(sentinelVerdict('Bash', { CommandLine: 'rm -rf ~' }).dangerous).toBe(false)
+    expect(sentinelVerdict('bash', { CommandLine: 'rm -rf ~' }).dangerous).toBe(false)
+    expect(sentinelVerdict('Bash', { command: 'rm -rf ~' }).dangerous).toBe(true)
+    expect(sentinelVerdict('bash', { command: 'rm -rf ~' }).dangerous).toBe(true)
+    // A tool that is not a shell, carrying CommandLine, is not read.
+    expect(sentinelVerdict('run_script_later', { CommandLine: 'rm -rf ~' }).dangerous).toBe(false)
+    // And run_command reads only its own key.
+    expect(sentinelVerdict('run_command', { command: 'rm -rf ~' }).dangerous).toBe(false)
+  })
+
   it('never throws on malformed input → abstains', () => {
     expect(sentinelVerdict(undefined, undefined).dangerous).toBe(false)
     expect(sentinelVerdict('Bash', null).dangerous).toBe(false)
