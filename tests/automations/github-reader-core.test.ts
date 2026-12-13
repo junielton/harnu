@@ -13,14 +13,17 @@ import {
   READER_PR_FIELDS,
   READER_MAX_PAGES,
   classifyReaderError,
+  droppedOpenNumbers,
   hasNextPage,
   issuesPath,
   latestUpdatedAt,
+  mergePrLists,
   notificationsPath,
   parseApiInclude,
   parseCollaborators,
   parseIssues,
   parseNotifications,
+  parsePr,
   parsePrList,
   pollIntervalHeaderMs,
   pollIntervalMs
@@ -356,5 +359,56 @@ describe('parsePrList', () => {
     expect(parsePrList('[{"title":"no number"}]')).toEqual([])
     expect(parsePrList('{}')).toBeNull()
     expect(parsePrList('nope')).toBeNull()
+  })
+})
+
+describe('mergePrLists (S-13)', () => {
+  const p = (number: number, state: string, updatedAt?: string) => ({ number, state, updatedAt })
+
+  it('is one record per number, the open list first', () => {
+    const out = mergePrLists([p(7, 'OPEN'), p(5, 'OPEN')], [p(9, 'OPEN'), p(5, 'OPEN')])
+    expect(out.map((x) => x.number)).toEqual([7, 5, 9])
+  })
+
+  it('keeps the record updated later, so a PR merged between the two calls reads as merged', () => {
+    const open = [p(5, 'OPEN', '2026-12-13T10:00:00Z')]
+    const all = [p(5, 'MERGED', '2026-12-13T10:00:30Z')]
+    expect(mergePrLists(open, all)[0].state).toBe('MERGED')
+    expect(mergePrLists(all, open)[0].state).toBe('MERGED')
+  })
+
+  it('keeps the open list on a tie or when a time is missing', () => {
+    expect(
+      mergePrLists(
+        [p(5, 'OPEN', '2026-12-13T10:00:00Z')],
+        [p(5, 'CLOSED', '2026-12-13T10:00:00Z')]
+      )[0].state
+    ).toBe('OPEN')
+    expect(mergePrLists([p(5, 'OPEN')], [p(5, 'CLOSED')])[0].state).toBe('OPEN')
+  })
+})
+
+describe('droppedOpenNumbers (S-13)', () => {
+  const p = (number: number, state = 'OPEN') => ({ number, state })
+
+  it('names the PRs that were open and are in no list now, lowest first', () => {
+    expect(droppedOpenNumbers([p(9), p(3), p(5), p(4, 'MERGED')], [p(5)])).toEqual([3, 9])
+  })
+
+  it('names nothing for a PR still listed, one that was already merged or closed, or no last read', () => {
+    expect(droppedOpenNumbers([p(1), p(2, 'CLOSED'), p(3, 'MERGED')], [p(1, 'MERGED')])).toEqual([])
+    expect(droppedOpenNumbers([], [p(1)])).toEqual([])
+  })
+})
+
+describe('parsePr (S-13)', () => {
+  it('reads one PR object', () => {
+    expect(parsePr('{"number":12,"state":"MERGED"}')).toEqual({ number: 12, state: 'MERGED' })
+  })
+
+  it('refuses anything that is not a PR with a number', () => {
+    for (const bad of ['', 'nope', '[]', 'null', '{"state":"OPEN"}', '{"number":"12"}']) {
+      expect(parsePr(bad)).toBeNull()
+    }
   })
 })
