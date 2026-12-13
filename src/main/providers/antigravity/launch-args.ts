@@ -1,0 +1,103 @@
+/**
+ * The Antigravity CLI's argv for an interactive session (T545 E3). Pure: every flag here is declared
+ * in `contract/contract.ts`, and `tests/antigravity-contract.test.ts` checks that it stays so.
+ *
+ * `agy` names a new conversation itself (ADR-0028 §2, the returned-id path): a new launch takes no
+ * id, and its row binds when the first hook posts the conversation id (E1). A resume names the id
+ * with `--conversation=<id>` (E0, P-9). Every value flag is one `--flag=value` argument, so a value
+ * starting with a dash (a prompt, a model) is never read as a flag.
+ *
+ * E3 declares no instruction injection, MCP registration, message tool or tool policy, so a request
+ * for one is refused here rather than silently dropped. The same holds for a prompt on a resume:
+ * whether `--prompt-interactive` beside `--conversation` reaches the resumed conversation is
+ * unverified (the vendor changelog states it for `--remote-agent` only, 1.5.9), so it is refused
+ * until E4's live check shows it works.
+ */
+import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+
+export type AntigravitySessionStart = { kind: 'new' } | { kind: 'resume'; nativeId: string }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The postures Harnu can start `agy` under (1.5.30 help): `--mode` takes accept-edits, auto and
+ * plan; bypass is `--dangerously-skip-permissions`. `ask` waits for E4's live check of
+ * `toolPermission: request-review` in the TUI (plan, the capability table).
+ */
+export const ANTIGRAVITY_POSTURES: readonly Posture[] = ['accept-edits', 'auto', 'plan', 'bypass']
+
+const POSTURE_FLAGS: Partial<Record<Posture, string>> = {
+  'accept-edits': '--mode=accept-edits',
+  auto: '--mode=auto',
+  plan: '--mode=plan',
+  bypass: '--dangerously-skip-permissions'
+}
+
+/** The levels `--effort` lists (1.5.30 help). */
+export const ANTIGRAVITY_EFFORTS: readonly string[] = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max'
+]
+
+/**
+ * The longest first prompt Harnu puts on `agy`'s command line: the same budget as Copilot's
+ * (`COPILOT_PROMPT_ARGV_MAX_CHARS`) and `create_session`'s `CLIENT_PROMPT_MAX_CHARS`. There is no
+ * file form for `--prompt-interactive`, so a longer one is refused rather than cut.
+ */
+export const ANTIGRAVITY_PROMPT_ARGV_MAX_CHARS = 24_000
+
+/** Throws unless `id` is a conversation id (a UUID, E0 fixtures): it lands in argv. */
+export function assertAntigravityConversationId(id: string): void {
+  if (!UUID_RE.test(id)) throw new Error(`"${id}" is not a conversation id Antigravity CLI accepts`)
+}
+
+export function antigravityLaunchArgs(
+  start: AntigravitySessionStart,
+  req: LaunchRequest
+): string[] {
+  if (req.instructions !== undefined) {
+    throw new Error('Antigravity CLI sessions cannot take Harnu instructions yet')
+  }
+  if (req.mcp !== undefined) {
+    throw new Error('Antigravity CLI sessions cannot register an MCP server yet')
+  }
+  if (req.messageTool !== undefined) {
+    throw new Error('Antigravity CLI sessions cannot receive messages yet')
+  }
+  if (req.toolPolicy !== undefined) {
+    throw new Error('Antigravity CLI sessions cannot start under a tool policy yet')
+  }
+  if (start.kind === 'new' && req.nativeId !== undefined) {
+    throw new Error('Antigravity CLI names its own conversations: a new session takes no id')
+  }
+  if (start.kind === 'resume') {
+    assertAntigravityConversationId(start.nativeId)
+    if (req.prompt !== undefined) {
+      throw new Error(
+        'RESUME_PROMPT_UNSUPPORTED: Antigravity CLI cannot send a prompt into a resumed conversation yet. Resume without a prompt, then type it in the session.'
+      )
+    }
+  }
+  const posture = req.posture ? POSTURE_FLAGS[req.posture] : undefined
+  if (req.posture && !posture) throw new Error(`Antigravity CLI has no "${req.posture}" posture`)
+  if (req.effort && !ANTIGRAVITY_EFFORTS.includes(req.effort)) {
+    throw new Error(`Antigravity CLI has no "${req.effort}" effort`)
+  }
+  if (req.prompt !== undefined && req.prompt.length > ANTIGRAVITY_PROMPT_ARGV_MAX_CHARS) {
+    throw new Error(
+      `PROMPT_TOO_LARGE: an Antigravity CLI first prompt is at most ${ANTIGRAVITY_PROMPT_ARGV_MAX_CHARS} characters (this one is ${req.prompt.length}). Send a shorter prompt, or put the details in a file and point the prompt at it.`
+    )
+  }
+
+  const args: string[] = []
+  if (start.kind === 'resume') args.push(`--conversation=${start.nativeId}`)
+  if (req.model) args.push(`--model=${req.model}`)
+  if (req.effort) args.push(`--effort=${req.effort}`)
+  if (posture) args.push(posture)
+  if (start.kind === 'new' && req.prompt) args.push(`--prompt-interactive=${req.prompt}`)
+  return args
+}

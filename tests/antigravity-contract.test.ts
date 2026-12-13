@@ -26,6 +26,11 @@ import {
   type AntigravitySurface
 } from '../src/main/providers/antigravity/contract/surface'
 import { antigravityDrift } from '../src/main/providers/antigravity/contract/drift-report'
+import {
+  ANTIGRAVITY_EFFORTS,
+  ANTIGRAVITY_POSTURES,
+  antigravityLaunchArgs
+} from '../src/main/providers/antigravity/launch-args'
 
 const DIR = join(__dirname, 'fixtures/antigravity/1.5.30')
 const fixture = (name: string): string => readFileSync(join(DIR, name), 'utf8')
@@ -223,5 +228,42 @@ describe('drift', () => {
     expect(antigravityDrift.driftIssues(diff).map((i) => i.label)).toEqual([
       'provider-new-capability'
     ])
+  })
+})
+
+describe('the argv the adapter builds (T545 E3)', () => {
+  const ID = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
+  const REQ = { harnuSessionId: 'row', cwd: '/w', model: 'm', prompt: 'say hi' }
+  const argvs = [
+    ...ANTIGRAVITY_POSTURES.map((posture) =>
+      antigravityLaunchArgs({ kind: 'new' }, { ...REQ, posture, effort: 'high' })
+    ),
+    ...ANTIGRAVITY_EFFORTS.map((effort) =>
+      antigravityLaunchArgs({ kind: 'new' }, { ...REQ, effort })
+    ),
+    antigravityLaunchArgs(
+      { kind: 'resume', nativeId: ID },
+      { harnuSessionId: 'row', cwd: '/w', model: 'm', effort: 'max', posture: 'bypass' }
+    )
+  ]
+
+  it('uses only declared flags, each listed in the 1.5.30 help', () => {
+    const declared = new Set(ANTIGRAVITY_DECLARED_FLAGS.map((f) => f.flag))
+    const listed = new Set(parseAntigravityHelp(TOP).options)
+    // A `--flag=value` argument is its flag; the value is not a flag.
+    for (const argv of argvs)
+      for (const a of argv.filter((x) => x.startsWith('-'))) {
+        expect(declared).toContain(a.split('=')[0])
+        expect(listed).toContain(a.split('=')[0])
+      }
+  })
+
+  it('passes only the effort levels and --mode values the help lists', () => {
+    const effortLine = TOP.split('\n').find((l) => /^ {2}--effort /.test(l))!
+    for (const e of ANTIGRAVITY_EFFORTS) expect(effortLine).toContain(e)
+    const modeLine = TOP.split('\n').find((l) => /^ {2}--mode /.test(l))!
+    for (const argv of argvs)
+      for (const a of argv.filter((x) => x.startsWith('--mode=')))
+        expect(modeLine).toContain(a.slice('--mode='.length))
   })
 })

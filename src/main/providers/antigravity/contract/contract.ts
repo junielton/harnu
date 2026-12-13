@@ -54,7 +54,7 @@ export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.5.30' } as cons
 export const ANTIGRAVITY_SURFACE_SUBCOMMANDS = ['conversations', 'mcp', 'plugin'] as const
 
 const LAUNCH = 'providers/antigravity/adapter.ts (launch and resume, T545 E3)'
-const SETTINGS = 'providers/antigravity/adapter.ts (a session-only settings object, T545 E3)'
+const SETTINGS = 'providers/antigravity/adapter.ts (a session-only settings object, T545 E7)'
 
 export const ANTIGRAVITY_DECLARED_FLAGS: readonly DeclaredFlag<AntigravityGate>[] = [
   {
