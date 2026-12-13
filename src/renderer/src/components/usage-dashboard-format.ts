@@ -640,6 +640,27 @@ export function visibleDayCost(d: UsageBiDay, visibleModels: ReadonlySet<string>
   return sum
 }
 
+/**
+ * The day's top model by cost among the visible ones, so the calendar's day summary names
+ * a model from the same set as its cost and tokens. All models when `visibleModels` is
+ * absent; null when no visible model spent anything that day.
+ */
+export function visibleDominantModel(
+  d: UsageBiDay,
+  visibleModels?: ReadonlySet<string>
+): string | null {
+  if (!visibleModels) return d.dominantModel
+  let best: string | null = null
+  let bestCost = -1
+  for (const [model, cost] of Object.entries(d.costByModel)) {
+    if (visibleModels.has(model) && cost > bestCost) {
+      best = model
+      bestCost = cost
+    }
+  }
+  return best
+}
+
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v))
 }

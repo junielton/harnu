@@ -33,6 +33,7 @@ import {
   visibleDayTokens,
   tokenRangeTotals,
   calendarMetricValue,
+  visibleDominantModel,
   tokenMix
 } from '../src/renderer/src/components/usage-dashboard-format'
 import type {
@@ -651,6 +652,12 @@ describe('token rows', () => {
     expect(
       calendarMetricValue(day(), 'cost', new Set(['claude-opus-4-8', 'claude-sonnet-4-6']))
     ).toBe(10)
+  })
+
+  it('the dominant model comes from the visible models, so the day summary covers one set', () => {
+    expect(visibleDominantModel(day())).toBe('claude-opus-4-8')
+    expect(visibleDominantModel(day(), new Set(['claude-sonnet-4-6']))).toBe('claude-sonnet-4-6')
+    expect(visibleDominantModel(day(), new Set(['claude-haiku-4-5']))).toBeNull()
   })
 
   it('tokenMix gives each type its share, cache reads included', () => {

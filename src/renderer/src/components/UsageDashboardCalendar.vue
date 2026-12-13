@@ -7,6 +7,7 @@ import {
   buildCalendarCells,
   calendarMetricT,
   calendarMetricValue,
+  visibleDominantModel,
   heatColor,
   fmtInt,
   fmtTok,
@@ -110,7 +111,7 @@ const selectedSummary = computed(() => {
     cost: formatCostUsd(dayCost(d)),
     tokens: fmtTok(dayTokens(d)),
     sessions: fmtInt(d.sessionsWorked),
-    model: d.dominantModel ?? '—'
+    model: visibleDominantModel(d, props.visibleModels) ?? '—'
   })
 })
 </script>
