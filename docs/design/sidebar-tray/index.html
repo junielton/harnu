@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sidebar row tray V3.6</title>
+    <link rel="stylesheet" href="../sidebar-redesign/tokens.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 24px;
+        background: var(--color-bg);
+        color: var(--color-text);
+        font:
+          12.5px/1.2 system-ui,
+          sans-serif;
+      }
+      main {
+        display: flex;
+        gap: 24px;
+        align-items: start;
+      }
+      h1 {
+        font-size: 14px;
+      }
+      h2 {
+        font-size: 11.5px;
+        color: var(--color-text-2);
+      }
+      section {
+        container-type: inline-size;
+        background: var(--color-sidebar);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 30px;
+        padding: 0 12px;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+      }
+      .ring {
+        display: grid;
+        width: 16px;
+        flex: none;
+        place-items: center;
+      }
+      .ring::after {
+        content: '';
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--color-green);
+        border-radius: 50%;
+      }
+      .tray {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+      }
+      .cell {
+        display: grid;
+        width: 16px;
+        height: 16px;
+        place-items: center;
+      }
+      .double {
+        width: 36px;
+      }
+      .signal {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        font:
+          10.5px/1 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        color: var(--color-text-4);
+      }
+      .accent {
+        color: var(--color-accent);
+      }
+      svg {
+        width: 11px;
+        height: 11px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .pill {
+        height: 18px;
+        border: 1px solid var(--color-accent-line);
+        border-radius: 999px;
+        background: var(--color-accent-soft);
+        padding: 0 6px;
+        font-size: 10px;
+      }
+      .value {
+        position: relative;
+      }
+      .chevron {
+        position: absolute;
+        inset: -4px 0;
+        display: grid;
+        place-items: center;
+        opacity: 0;
+        color: var(--color-text-4);
+      }
+      .chevron svg {
+        width: 14px;
+        height: 14px;
+      }
+      .chevron,
+      .count {
+        transition: opacity var(--dur-fast) var(--ease);
+      }
+      .row:is(:hover, :focus-within) .chevron {
+        opacity: 1;
+      }
+      .row:is(:hover, :focus-within) .count {
+        opacity: 0;
+      }
+      .more {
+        display: none;
+        border: 0;
+        background: none;
+        padding: 0;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      [popover] {
+        position: fixed;
+        position-area: bottom span-right;
+        position-try-fallbacks:
+          flip-inline,
+          flip-block,
+          flip-inline flip-block;
+        margin: 8px 0;
+        padding: 4px;
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-lg);
+        background: var(--color-surface-2);
+        color: var(--color-text);
+        box-shadow: var(--shadow-pop);
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 8px;
+      }
+      ul {
+        padding: 0;
+        margin: 0;
+      }
+      @container (width < 240px) {
+        .passive {
+          display: none;
+        }
+        .more {
+          display: grid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Folder header trailing tray</h1>
+    <main></main>
+    <script>
+      const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`
+      const icons = {
+        tabs: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>'),
+        tag: icon('<path d="M20 13l-7 7L4 11V4h7zM8 8h.01"/>'),
+        crown: icon('<path d="M3 18h18M4 7l4 4 4-6 4 6 4-4-2 11H6z"/>'),
+        blocked: icon(
+          '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M3 3l18 18"/>'
+        ),
+        panes: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
+        chevron: icon('<path d="m6 9 6 6 6-6"/>')
+      }
+      const signals = {
+        tabs: { label: '3 tabs open here', count: 3, fold: true },
+        tag: { label: 'Planning', fold: true },
+        crown: { label: 'New sessions start as Orchestrator', fold: true, accent: true },
+        blocked: { label: 'Agent control blocked' },
+        panes: { label: 'Show newest new pane', count: 1, accent: true }
+      }
+      const rows = [
+        ['portal', 1, []],
+        ['api-gateway', 2, ['blocked']],
+        ['Research-Notes', 2, ['tabs', 'crown']],
+        ['ProjectAlpha', 1, ['tag', 'crown', 'blocked', 'panes']]
+      ]
+      function cell(id) {
+        const item = signals[id]
+        return `<span class="cell ${item.count ? 'double' : ''} ${item.fold ? 'passive' : ''}"><span class="signal ${item.accent ? 'accent' : ''} ${id === 'panes' ? 'pill' : ''}" title="${item.label}">${icons[id]}${item.count ?? ''}</span></span>`
+      }
+      function row([name, count, items], id) {
+        const folded = items.filter((item) => signals[item].fold)
+        const accent = folded.some((item) => signals[item].accent)
+        return `<div class="row"><span class="ring"></span><span class="name">${name}</span>
+          <div class="tray">
+            ${
+              folded.length
+                ? `<button class="cell signal more ${accent ? 'accent' : ''}" type="button" popovertarget="${id}" aria-label="Show ${folded.length} more signals">+${folded.length}</button>
+            <div popover id="${id}" aria-label="Folder signals"><ul>${folded.map((item) => `<li>${icons[item]}${signals[item].label}</li>`).join('')}</ul></div>`
+                : ''
+            }
+            ${items.map(cell).join('')}
+            <span class="cell value"><span class="signal count">${count}</span><span class="chevron">${icons.chevron}</span></span>
+          </div>
+        </div>`
+      }
+      document.querySelector('main').innerHTML = [210, 320]
+        .map(
+          (width) =>
+            `<div><h2>${width}px</h2><section style="width:${width}px">${rows.map((entry, index) => row(entry, `signals-${width}-${index}`)).join('')}</section></div>`
+        )
+        .join('')
+    </script>
+  </body>
+</html>

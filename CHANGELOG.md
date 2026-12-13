@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-13
+
+### Changed
+
+- **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals. Right-click a folder and choose **Focus on this folder** to narrow the list.
+
 ## 2026-12-12
 
 ### Changed

@@ -85,8 +85,8 @@ async function setWidthAndLocale(width: number, locale: string): Promise<void> {
 /** A failed test restarts the worker and its app, so no test leans on the one before it. */
 async function ensureFocused(): Promise<void> {
   if ((await page.locator('[data-focus-back]').count()) > 0) return
-  await head('api-gateway').hover()
-  await head('api-gateway').locator('[data-focus-button]').click()
+  await head('api-gateway').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Focus on this folder' }).click()
 }
 
 /** The first `needs` other folders wait on the operator, the next `failed` have failed. */
@@ -209,18 +209,21 @@ test.afterAll(async () => {
 
 test('Enter into Focus and back keeps the keyboard on its place', async () => {
   await setWidthAndLocale(268, 'en')
-  const focusButton = head('api-gateway').locator('[data-focus-button]')
-  await head('api-gateway').locator('> button').first().focus()
-  await page.keyboard.press('Tab')
-  await expect(focusButton).toBeFocused()
-
+  const name = head('api-gateway').locator('[data-folder-select]')
+  await name.focus()
+  await page.keyboard.press('Shift+F10')
+  const focusItem = page.getByRole('menuitem', { name: 'Focus on this folder' })
+  await expect(focusItem).toBeVisible()
+  const steps = Number(await focusItem.getAttribute('data-menu-index'))
+  for (let step = 0; step < steps; step++) await page.keyboard.press('ArrowDown')
+  await expect(focusItem).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-focus-back]')).toBeFocused()
 
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-focus-back]')).toHaveCount(0)
-  await expect(focusButton).toBeFocused()
-  await expect(focusButton).toHaveCSS('opacity', '1')
+  await expect(name).toBeFocused()
+  await expect(head('api-gateway').locator('[data-focus-button]')).toHaveCount(0)
 })
 
 const CASES = [

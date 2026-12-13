@@ -2344,18 +2344,17 @@ and right edges, so they hold at any sidebar width.
 | Idle-worktrees row | 26px   | 14px         | 13px `git-branch`                              | 11.5px, `--text-4`              | 12px          |
 | Session row        | 26px   | 24px         | 12px status slot                               | 12.5px, `--text-2`              | 12px          |
 
-Gap between items is 8px in all four. Every item in a row is vertically centred on the row (a check
-tolerance of 0.75px).
+The gap between leading items and between the name and the trailing area is 8px. Every item in a
+row is vertically centred on the row (a check tolerance of 0.75px). Folder header tray cells use
+a 4px internal gap and a tighter 0.5px centre tolerance.
 
-**One right edge.** Every trailing item ends on the same x in every row type (row width − 12px).
+**One right edge.** Every trailing area ends at the same x (row width − 12px).
 
-- **Value slot** (folder header and checkout row): one box, **24 × 16px**. At rest it holds the
-  **count** (10.5px, `--text-4`, `tabular-nums`, right-aligned): a folder header shows its number of
-  checkouts (idle ones included), a checkout row shows its number of sessions **only while folded**
-  (open, the rows below already count themselves). On row hover or keyboard focus the count fades
-  out and the **chevron** fades in **in the same box** (`opacity`, `--dur-fast`). The chevron's hit
-  area is 24 × 24px, overflowing the slot so the row keeps its height, and its ink ends where the
-  digits end. Chevron up = open, chevron down = folded. A checkout with no session has no chevron.
+- **Checkout value slot:** one box, **24 × 16px**. At rest it holds the **count** (10.5px,
+  `--text-4`, `tabular-nums`, right-aligned) only while folded. On row hover or keyboard focus
+  the count fades out and the chevron fades in (`opacity`, `--dur-fast`). The chevron frame is
+  24 × 24px and its ink ends where the digits end. Chevron up = open, chevron down = folded.
+  A checkout with no session has no chevron. The folder header uses the tray's value cell below.
 - **Session row:** `[mission chip] [14px icon slot]`. The 14px slot holds the orchestrator `crown`
   (12px, `--warning`) and is **reserved** when empty, so titles truncate at one x.
 
@@ -2366,7 +2365,7 @@ icon's centre) over its full height, so a checkout's sessions join into one line
 
 #### Folder header
 
-`ring · name · [signals] · [focus] · value slot`.
+`ring · name · trailing tray`.
 
 - Click or Enter on the header **opens the folder's [Folder View](#folder-view-folderviewvue)** and
   expands the folder; it never collapses it. Collapsing is the chevron in the value slot. The
@@ -2377,20 +2376,42 @@ icon's centre) over its full height, so a checkout's sessions join into one line
 - **Name resolution** is the repo-group rule: `repoAliases[repoId]` → the main worktree's alias →
   the derived basename; a standalone folder uses its own alias. Two headers that resolve to the same
   label get the dim `· parent` hint (`--text-4`, 10.5px).
-- **Signals stay visible** (never hover-gated): the agent-blocked `bot-off` (11px, `--text-4`) and the
-  orchestrator-default `crown` (11px, `--accent`) after the name, and the unseen agent-panes pill in its
-  own lane right after the name's button (see [Agent-panes badge](#agent-panes-badge)). A signal of
-  **any** checkout of the folder shows on the header, with the checkout named in the tooltip.
-  A non-git folder adds its tab count first (see "Tab count" under Checkout rows).
-- **Focus button:** `target` 13px in a 16 × 16px box, invisible at rest, shown on header hover or
-  its own keyboard focus. See [Focus](#focus-one-folder). Absent while focused.
-- Context menu: the main checkout's `FolderMenu`; for a repo, also **Rename repo** / **Reset name**.
+- A signal of **any** checkout of the folder shows on the header, with the checkout named in the
+  tooltip. A non-git folder also shows its open tab count (see "Tab count" under Checkout rows).
+- Context menu: the main checkout's `FolderMenu`, with **Focus on this folder**. A repo also
+  offers **Rename repo** / **Reset name**.
+
+#### Sidebar row tray
+
+[`SidebarRowTray.vue`](src/renderer/src/components/SidebarRowTray.vue) lays out the trailing
+signals in one right-aligned container. See the [V3.6 mockup](docs/design/sidebar-tray/index.html).
+The row keeps `s-2` (8px) from name to tray and `s-3` (12px) after the tray. The tray uses
+`s-1` (4px) gaps and centres each item on both axes. A single cell is **16 × 16px** (`s-4`);
+a compound item spans two columns, **36px** wide (16 + 4 + 16). An item may be taller than
+the cell, as with the 18px agent-panes pill. Absent signals consume no space.
+
+- **Order (left to right):** overflow chip, tab count, optional folder tag, orchestrator-default
+  crown (11px, `--accent`), agent-blocked bot-off (11px, `--text-4`), agent-panes pill, value
+  slot. Each added item uses a cell and leaves all cells to its right in place.
+- **Fold:** below about 240px of row width, the tab count, tag and crown go into one 16px
+  **+N** cell (10px tabular text, no border). It uses the most urgent folded item's tone
+  (warning, accent, quiet). The chip opens an anchored list with the signals' full labels.
+  The list uses the popover surface (`bg-surface-2`, `border-border-2`, rounded-lg, shadow-pop),
+  up to 240px wide, with 4px padding and 8px between the chip and list. Enter or Space opens it and Esc closes
+  it. Agent-blocked, agent panes and the value slot stay in the tray.
+- **Hover and keyboard focus:** the signals keep their positions and opacity. Only the value
+  slot swaps its centred count (10.5px, `--text-4`, tabular) for the centred 14px chevron
+  (`opacity`, `--dur-fast`). The chevron hit area is 16 × 24px. The count is the number of
+  checkouts for a repo, or the number of sessions while a standalone folder is folded.
+- **Reuse:** supply each signal's label, tone, fold policy and optional icon, count, or action.
+  Use a keyed slot for custom content and the end slot for the fixed final cell. Mark the row with
+  `@container/sidebar-row` so folding follows the row width.
 
 #### Agent-panes badge
 
 The accent pill on a folder header ("something the agent opened is waiting for you") is a **button of its
-own**, never inside the name's button, in a **36px lane that is always there** (`justify-end`), so the row does
-not shift when the badge appears, its count changes or it goes, and the name only ever truncates to the lane.
+own**, in a centred **36px tray cell** that exists while there are unseen panes.
+The value slot holds its position when the badge appears or disappears.
 
 - **Look:** `PanelRight` 11px + count, 18px tall, `border-accent-line`, `bg-accent-soft`, `--accent`, 10px,
   tabular, fully round. Hover and the open list: `bg-accent-line` + `--text`. The hit area grows with an `::after`
@@ -2433,8 +2454,8 @@ not shift when the badge appears, its count changes or it goes, and the name onl
   no padding, margin or height of its own. An **idle worktree** row (under "n idle worktrees") shows the same count
   in the same place; its layout is read once its row is drawn, so a closed idle list reads nothing.
   A **non-git folder** has no checkout row, so its [folder header](#folder-header) carries the same count, as the
-  first of its signals: inside the name's button, after the name, never under the Focus button nor in the value
-  slot (whose number stays the folded session count). A repo's header never shows it.
+  first inline signal in the tray, or in its overflow on a narrow row. The value slot still shows
+  the folded session count. A repo's header never shows the tab count.
 
 **Idle worktrees.** Worktrees with **no listed session** (after the age filter and archive) fold into
 **one** quiet row per folder, `n idle worktrees` (`opacity .85`), after the checkouts that have
@@ -2614,7 +2635,7 @@ own under Floating panels).
 
 Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy does not change.
 
-- **Enter:** the folder header's `target` button, or the folder menu.
+- **Enter:** choose **Focus on this folder** from the folder context menu.
 - **Back row** (sticky at the top of the list, `z` above folder headers): `chevron-left` 14px +
   `All folders` (pt-BR `Pastas`), and on its right what waits **elsewhere**: `{n} others`, then
   `{k} needs you` and `{j} failed`, joined by `·`. 35px, `padding: 0 14px`, `gap: 6px`, 12px for the
@@ -2638,9 +2659,9 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
   - **L3** (only where it is shorter, i.e. pt-BR, when L2 still does not fit): `needs you` takes its
     short form (`{n} precisa` / `{n} precisam`).
   - A count of zero is not shown. With fewer parts, `others` is back whenever it fits.
-- Focused, the folder is always open and its header offers no collapse and no focus button.
-- **Keyboard:** entering Focus with Enter or Space moves focus to the back row; leaving it moves
-  focus to the Focus button of that folder. A mouse click moves no focus.
+- Focused, the folder is always open and its header offers no collapse.
+- **Keyboard:** activating the menu item with the keyboard moves focus to the back row. Leaving
+  from the back row with the keyboard moves focus to the folder name.
 - Needs attention and the dock stay **global**. Selecting a session of another folder (from
   anywhere) leaves Focus. `Esc` does **not** leave it: it is a view of the list, not an overlay.
 - A selection the operator did not make does **not** leave it: an agent-spawned session taking an
@@ -7026,7 +7047,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
   branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
 - **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
   1. Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name, Show hidden sessions ({n}) / Hide
-     them again (only while there is something to show or it is revealed).
+     them again (only while there is something to show or it is revealed), Focus on this folder (when available).
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent

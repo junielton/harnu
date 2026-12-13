@@ -234,10 +234,14 @@ describe('sidebar flat checkout tree (S-1)', () => {
     const { w } = await boot()
     const repo = block(w, APP)
 
-    for (const row of [repo.get('[data-folder-head]'), checkoutRow(w, APP)]) {
+    const header = repo.get('[data-folder-head]')
+    const checkout = checkoutRow(w, APP)
+    for (const [row, width] of [
+      [header, 'w-4'],
+      [checkout, 'w-6']
+    ] as const) {
       const slot = row.get('[data-value-slot]')
-      // One fixed 24 × 16 box, so the swap can never shift the row.
-      expect(slot.classes()).toEqual(expect.arrayContaining(['relative', 'w-6', 'h-4', 'shrink-0']))
+      expect(slot.classes()).toEqual(expect.arrayContaining(['relative', width, 'h-4', 'shrink-0']))
       const count = slot.get('[data-value-count]')
       const chevron = slot.get('[data-value-chevron]')
       expect(count.classes()).toContain('group-hover:opacity-0')

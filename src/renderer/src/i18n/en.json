@@ -74,10 +74,14 @@
       "unhideAllFailed": "{count} folders could not be unhidden. First error: {reason}",
       "enterHint": "unhide"
     },
+    "tray": {
+      "moreCount": "+{count}",
+      "showMore": "Show {count} more signal | Show {count} more signals",
+      "label": "Folder signals"
+    },
     "focus": {
       "allFolders": "All folders",
-      "enter": "Focus this folder",
-      "enterNamed": "Focus {name}",
+      "enter": "Focus on this folder",
       "others": "{n} other | {n} others",
       "needsYou": "{n} needs you | {n} need you",
       "needsYouShort": "{n} needs you | {n} need you",

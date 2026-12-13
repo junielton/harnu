@@ -2,7 +2,7 @@
 import FleetRing from './FleetRing.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from '@lucide/vue'
+import { BotOff, Columns2, Crown, EyeOff, PanelRight } from '@lucide/vue'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { unseenAgentTabList, type UnseenAgentTab } from '../lib/pane-tab-sync'
 import { checkoutLabel, treeHeaderCursor, type TreeFolder } from '../lib/sidebar-tree'
@@ -15,12 +15,13 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import AgentPaneBadgePopover, { type AgentPaneRow } from './AgentPaneBadgePopover.vue'
 import { densityMetrics } from './sidebar-density'
+import SidebarRowTray, { type TrayItem } from './SidebarRowTray.vue'
 import SidebarValueSlot from './SidebarValueSlot.vue'
 
 /**
  * The folder header of the sidebar tree (design.md §6 "Sidebar tree → Folder
  * header"): one per repo or standalone folder — state ring, name, the signals
- * of any of its checkouts, the Focus button and the shared value slot. A click
+ * of any of its checkouts and the shared value slot. A click
  * selects the folder's Folder View and opens it; only the chevron collapses.
  */
 const props = defineProps<{ tree: TreeFolder }>()
@@ -150,7 +151,7 @@ const blocked = computed(() =>
 const orchestrators = computed(() =>
   members.value.filter((folder) => sessions.orchestratorDefaultPaths.has(folder.path))
 )
-/** Focused, the one folder drawn is always open: no collapse and no focus button. */
+/** The focused folder is always open. */
 const solo = computed(() => sessions.sidebarFocus !== null)
 
 /** A non-git folder has no checkout to count: it shows its sessions only while folded. */
@@ -192,31 +193,61 @@ function signalLabel(label: string, folders: Folder[]): string {
     : label
 }
 
+const trayItems = computed(() => {
+  const items: TrayItem[] = []
+  if (tabCount.value > 0) {
+    items.push({
+      id: 'tab-count',
+      label: t('sidebar.tree.tabCount', tabCount.value, { named: { n: tabCount.value } }),
+      icon: Columns2,
+      count: tabCount.value,
+      fold: 'overflow'
+    })
+  }
+  if (orchestrators.value.length) {
+    items.push({
+      id: 'orchestrator-default',
+      label: signalLabel(t('sidebar.orchestratorDefaultIndicator'), orchestrators.value),
+      icon: Crown,
+      tone: 'accent',
+      fold: 'overflow'
+    })
+  }
+  if (blocked.value.length) {
+    items.push({
+      id: 'agent-blocked',
+      label: signalLabel(t('sidebar.agentBlockedBadge'), blocked.value),
+      icon: BotOff,
+      fold: 'never'
+    })
+  }
+  if (unseen.value) {
+    items.push({ id: 'agent-panes', label: badgeLabel.value, count: unseen.value, fold: 'never' })
+  }
+  return items
+})
+
 function select(): void {
   if (!props.tree.open) sessions.toggleTreeFolder(props.tree.key)
   sessions.selectFolder(props.tree.primary.path)
 }
 
-/** The list is about to move under the pointer: the header's hover card goes with the click. */
-async function focusFolder(event: MouseEvent): Promise<void> {
-  const sidebar = (event.currentTarget as HTMLElement).closest('[data-sidebar]')
-  hoverPreview.leave()
-  ui.closePreview()
-  sessions.enterFocus(props.tree.primary.path)
-  // A key press clicks with no pointer detail: this button unmounts under the keyboard, so hand
-  // focus to the back row that replaced it.
-  if (event.detail !== 0) return
-  await nextTick()
-  sidebar?.querySelector<HTMLElement>('[data-focus-back]')?.focus()
-}
-
-function openMenu(event: MouseEvent): void {
+function openMenu(event: MouseEvent | KeyboardEvent): void {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  dropHoverCard()
   ui.openFolderMenu({
     projectPath: props.tree.primary.path,
-    x: event.clientX,
-    y: event.clientY,
+    x: event instanceof MouseEvent ? event.clientX : rect.left,
+    y: event instanceof MouseEvent ? event.clientY : rect.bottom,
     groupKey: props.tree.group?.key
   })
+}
+
+function onNameKey(event: KeyboardEvent): void {
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+  event.preventDefault()
+  event.stopPropagation()
+  openMenu(event)
 }
 
 function preview(event: MouseEvent): void {
@@ -236,7 +267,7 @@ function preview(event: MouseEvent): void {
     :data-sidebar-row="`${cursor.kind}:${cursor.id}`"
     :data-focused="focused ? 'true' : undefined"
     :data-current="current || undefined"
-    class="sidebar-tree-head sidebar-row group sticky top-[var(--sidebar-tree-back-height,0px)] z-[3] flex w-full items-center gap-2 bg-sidebar pr-3"
+    class="sidebar-tree-head sidebar-row group sticky top-[var(--sidebar-tree-back-height,0px)] z-[3] @container/sidebar-row flex w-full items-center gap-2 bg-sidebar"
     :style="{ height: `${metrics.folderRowHeight}px` }"
     @click="select"
     @contextmenu.prevent="openMenu"
@@ -250,6 +281,7 @@ function preview(event: MouseEvent): void {
       class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch pl-3 text-left text-[12.5px] font-medium text-text"
       :class="allHidden && 'opacity-50'"
       :aria-current="current ? 'page' : undefined"
+      @keydown="onNameKey"
     >
       <EyeOff v-if="allHidden" :size="16" :stroke-width="1.6" class="shrink-0 text-text-4" />
       <FleetRing v-else :state="ring" :label="$t(ringLabel[ring])" />
@@ -259,72 +291,41 @@ function preview(event: MouseEvent): void {
           >· {{ tree.parentHint }}</span
         >
       </span>
-      <!-- Tabs shell S-9: first of the signals, inside the name's button, so it never sits under the Focus button
-           nor in the value slot; the name truncates and nothing else moves. -->
-      <span
-        v-if="tabCount > 0"
-        data-tab-count
-        data-dsqa-part="tab-count"
-        class="flex flex-none items-center gap-0.75 text-eyebrow leading-none font-normal text-text-4 tabular-nums"
-        :title="$t('sidebar.tree.tabCount', tabCount, { named: { n: tabCount } })"
-      >
-        <Columns2 :size="11" :stroke-width="1.6" class="shrink-0" aria-hidden="true" />{{
-          tabCount
-        }}</span
-      >
-      <span
-        v-if="blocked.length"
-        data-signal="agent-blocked"
-        class="shrink-0 text-text-4"
-        :title="signalLabel($t('sidebar.agentBlockedBadge'), blocked)"
-        :aria-label="signalLabel($t('sidebar.agentBlockedBadge'), blocked)"
-        ><BotOff :size="11" :stroke-width="1.6" aria-hidden="true"
-      /></span>
-      <span
-        v-if="orchestrators.length"
-        data-signal="orchestrator-default"
-        class="shrink-0 text-accent"
-        :title="signalLabel($t('sidebar.orchestratorDefaultIndicator'), orchestrators)"
-        :aria-label="signalLabel($t('sidebar.orchestratorDefaultIndicator'), orchestrators)"
-        ><Crown :size="11" :stroke-width="1.6" aria-hidden="true"
-      /></span>
     </button>
-    <!-- The agent-panes badge: its own button (never inside the name's), in a lane that is always there, so the row
-         does not shift when it appears, changes its count or goes. Its hit area grows with ::after, not the row. -->
-    <span data-agent-pane-lane class="flex w-9 shrink-0 items-center justify-end self-stretch">
-      <button
-        v-if="unseen"
-        ref="badgeEl"
-        type="button"
-        data-signal="agent-panes"
-        class="relative flex shrink-0 cursor-pointer items-center gap-[3px] h-[18px] rounded-full border border-accent-line bg-accent-soft px-1.5 text-[10px] text-accent tabular-nums transition-colors duration-(--dur-fast) ease-(--ease) after:absolute after:-inset-x-[3px] after:-inset-y-1 after:content-[''] hover:bg-accent-line hover:text-text focus-visible:outline-1 focus-visible:outline-accent aria-expanded:bg-accent-line aria-expanded:text-text"
-        aria-haspopup="menu"
-        :aria-expanded="listOpen"
-        :title="badgeLabel"
-        :aria-label="badgeLabel"
-        @click.stop="showNewest"
-        @contextmenu.prevent.stop="toggleList"
-        @keydown="onBadgeKey"
-      >
-        <PanelRight :size="11" :stroke-width="1.6" aria-hidden="true" />
-        {{ unseen }}
-      </button>
-    </span>
-    <!-- Invisible at rest, never absent: the reveal is opacity only, so nothing shifts. -->
-    <button
-      v-if="!solo && !allHidden"
-      type="button"
-      data-focus-button
-      data-dsqa-part="focus-button"
-      class="pointer-events-none grid size-4 shrink-0 cursor-pointer place-items-center rounded-[var(--float-radius)] text-text-3 opacity-0 transition-[opacity,color] duration-(--dur-fast) ease-(--ease) group-hover:pointer-events-auto group-hover:opacity-100 hover:text-text focus-visible:pointer-events-auto focus-visible:text-text focus-visible:opacity-100"
-      :title="$t('sidebar.focus.enter')"
-      :aria-label="$t('sidebar.focus.enterNamed', { name: tree.label })"
-      @click.stop="focusFolder"
-      @keydown.enter.stop
-      @keydown.space.stop
-    >
-      <Target :size="13" :stroke-width="1.6" aria-hidden="true" />
-    </button>
+    <SidebarRowTray :items="trayItems" class="pr-3" @overflow-open="dropHoverCard">
+      <template #item-agent-panes>
+        <button
+          ref="badgeEl"
+          type="button"
+          data-signal="agent-panes"
+          class="relative flex shrink-0 cursor-pointer items-center gap-[3px] h-[18px] rounded-full border border-accent-line bg-accent-soft px-1.5 text-[10px] text-accent tabular-nums transition-colors duration-(--dur-fast) ease-(--ease) after:absolute after:-inset-x-[3px] after:-inset-y-1 after:content-[''] hover:bg-accent-line hover:text-text focus-visible:outline-1 focus-visible:outline-accent aria-expanded:bg-accent-line aria-expanded:text-text"
+          aria-haspopup="menu"
+          :aria-expanded="listOpen"
+          :title="badgeLabel"
+          :aria-label="badgeLabel"
+          @click.stop="showNewest"
+          @contextmenu.prevent.stop="toggleList"
+          @keydown="onBadgeKey"
+        >
+          <PanelRight :size="11" :stroke-width="1.6" aria-hidden="true" />
+          {{ unseen }}
+        </button>
+      </template>
+      <template #end>
+        <SidebarValueSlot
+          centered
+          :count="count"
+          :open="foldable ? tree.open : undefined"
+          :label="
+            $t(tree.open ? 'sidebar.tree.foldFolder' : 'sidebar.tree.openFolder', {
+              name: tree.label
+            })
+          "
+          :class="allHidden && 'opacity-50'"
+          @toggle="sessions.toggleTreeFolder(tree.key)"
+        />
+      </template>
+    </SidebarRowTray>
     <AgentPaneBadgePopover
       v-if="listOpen && badgeEl"
       :rows="rows"
@@ -332,15 +333,6 @@ function preview(event: MouseEvent): void {
       @pick="jump"
       @close="closeList"
       @dismiss="listOpen = false"
-    />
-    <SidebarValueSlot
-      :count="count"
-      :open="foldable ? tree.open : undefined"
-      :label="
-        $t(tree.open ? 'sidebar.tree.foldFolder' : 'sidebar.tree.openFolder', { name: tree.label })
-      "
-      :class="allHidden && 'opacity-50'"
-      @toggle="sessions.toggleTreeFolder(tree.key)"
     />
   </div>
 </template>

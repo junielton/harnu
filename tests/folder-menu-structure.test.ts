@@ -148,6 +148,7 @@ describe('folder menu grouping (T4)', () => {
       'rename',
       'alias-from-branch',
       'show-hidden',
+      'focus-folder',
       '|',
       'roadmap',
       'notes-all',
@@ -162,17 +163,15 @@ describe('folder menu grouping (T4)', () => {
       '|',
       'remove-worktree'
     ])
-    // AC-9: the fullest case stays at 14 rows.
-    expect(topLevel().filter((r) => r !== '|')).toHaveLength(14)
+    expect(topLevel().filter((r) => r !== '|')).toHaveLength(15)
   })
 
-  it('removed rows: no New session, New terminal, Focus, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {
+  it('removed rows: no New session, New terminal, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {
     await openMenu()
     const ids = topLevel()
     for (const gone of [
       'new-session',
       'new-terminal',
-      'focus-folder',
       'toggle-older',
       'toggle-archived',
       'notes',
