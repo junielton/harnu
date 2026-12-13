@@ -2668,10 +2668,13 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
   including agent spawns and synthetic ID changes, keep the current folder. Escape leaves the list
   view as it is.
 - An operator can select a session in a dismissed folder and see that folder in Focus. Its
-  dismissal still applies to the full list.
+  dismissal still applies to the full list. Unhiding the folder ends this exception, so hiding it
+  again uses the usual first-folder fallback.
 - In Focus mode, a focused folder with checkouts cycles between open and sessions folded.
-- The mode and focused folder persist. If a remembered folder is removed or newly dismissed, Focus
-  mode uses the first listed folder when one is available. A failed load keeps the saved folder.
+- The mode and focused folder persist. On upgrade, a saved folder from the earlier Focus view
+  starts Focus mode on. With neither a saved folder nor a mode preference, Focus mode starts off.
+  If a remembered folder is removed or newly dismissed, Focus mode uses the first listed folder
+  when one is available. A failed load keeps the saved folder.
 
 ### Return here (bottom dock section)
 
@@ -4114,7 +4117,7 @@ jump palette's `⇥` fallback.
 1. **Focus mode** (leftmost). A 14px target with `aria-pressed`, using `--accent` on
    `--accent-soft` while on. Tooltip and accessible label are **Focus mode: on** or
    **Focus mode: off**. The tooltip includes the rebindable shortcut (default
-   Cmd+Alt+F / Ctrl+Alt+F).
+   Cmd+Alt+F / Ctrl+Alt+F). The shortcut also works while the terminal has keyboard focus.
 2. **Rescan folders**. `refresh-cw` (14px). Forces a fresh disk
    scan and reconciles the store (`sessions.rescan()`) — the escape hatch for
    any watcher gap. Carried over from the old `⋯` menu's first

@@ -8,6 +8,7 @@ import Sidebar from '../src/renderer/src/components/Sidebar.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
 import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import type { FolderEntry, UserProject } from '../src/preload'
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 
@@ -28,6 +29,7 @@ const PORTAL = '/w/org-b/portal'
 const NOTES = '/w/org-b/notes'
 const REPO_ID = `${APP}/.git`
 const FOCUS_KEY = 'om2tab.sidebarFocus'
+const FOCUS_MODE_KEY = 'om2tab.sidebarFocusMode'
 
 // jsdom has no CSS.escape; the sidebar's reveal-and-scroll watches use it.
 ;(globalThis as unknown as { CSS?: { escape: (value: string) => string } }).CSS ??= {
@@ -457,6 +459,24 @@ describe('Global Focus mode', () => {
   const toggle = (): HTMLButtonElement =>
     wrapper!.get('[data-sidebar-focus-toggle]').element as HTMLButtonElement
 
+  it('keeps a legacy focused folder and saves the enabled mode on upgrade', async () => {
+    localStorage.setItem(FOCUS_KEY, JSON.stringify(PORTAL))
+    const store = await boot()
+
+    expect(store.sidebarFocusMode).toBe(true)
+    expect(trees()).toEqual([PORTAL])
+    expect(localStorage.getItem(FOCUS_MODE_KEY)).toBe('true')
+  })
+
+  it('starts with Focus off and records the default when nothing was saved', async () => {
+    const store = await boot()
+
+    expect(store.sidebarFocusMode).toBe(false)
+    expect(back()).toBeNull()
+    expect(trees()).toHaveLength(4)
+    expect(localStorage.getItem(FOCUS_MODE_KEY)).toBe('false')
+  })
+
   it('toggles around the selected session and remembers the mode across restarts', async () => {
     let store = await boot()
     store.select('wt-1')
@@ -595,6 +615,41 @@ describe('Global Focus operator entry points', () => {
 
     expect(store.selectedId).toBe('web-1')
     expect(trees()).toEqual([WEB])
+  })
+
+  it('keeps Focus when an agent resumes another folder’s session to the side', async () => {
+    restoreMode()
+    const store = await boot()
+    installPaneTabSync()
+    store.select('app-1')
+    useHelpersStore(pinia).addResumeHelper(APP, 'web-1', WEB, { origin: 'agent' })
+    await flushPromises()
+
+    const layout = useTabsStore(pinia).layoutOf(APP)
+    expect(Object.values(layout.tabs)).toContainEqual(
+      expect.objectContaining({ kind: 'session', target: 'web-1', openedBy: 'agent' })
+    )
+    expect(trees()).toEqual([`${APP} + ${WT}`])
+    expect(store.selectedId).toBe('app-1')
+  })
+
+  it('falls back when a previously focused dismissed folder is unhidden and hidden again', async () => {
+    restoreMode()
+    const store = await boot()
+    await store.dismissFolder(WEB)
+    store.activateSession('web-1')
+    await flushPromises()
+    expect(trees()).toEqual([WEB])
+
+    await store.unhideFolder(WEB)
+    await flushPromises()
+    expect(trees()).toEqual([WEB])
+
+    await store.dismissFolder(WEB)
+    await flushPromises()
+    expect(store.sidebarFocusMode).toBe(true)
+    expect(trees()).toEqual([store.sidebarTree[0].paths.join(' + ')])
+    expect(trees()).not.toContain(WEB)
   })
 
   it('shows a selected dismissed folder in Focus and preserves its dismissal across reload', async () => {

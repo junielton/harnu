@@ -76,12 +76,12 @@ The record is still kept, and you can set or fix it by hand: right-click a workt
 
 ## Focus on one folder
 
-Turn on **Focus mode** with the target button in the sidebar toolbar. The sidebar shows the selected session's folder, or starts with the first listed folder. The folder stays open with its checkouts and sessions. Use the target again to switch back to the full list. The default shortcut is **Ctrl+Alt+F** (**Cmd+Option+F** on Mac) and can be changed in Settings → Keybindings.
+Turn on **Focus mode** with the target button in the sidebar toolbar. The sidebar shows the selected session's folder, or starts with the first listed folder. The folder stays open with its checkouts and sessions. Use the target again to switch back to the full list. The default shortcut is **Ctrl+Alt+F** (**Cmd+Option+F** on Mac) and can be changed in Settings → Keybindings. It also works while the terminal has keyboard focus.
 
 - Choose **All folders** in the sticky back row to browse the full list with Focus mode still on. Pick a folder or session and the sidebar narrows to that folder again.
 - The back row counts what is waiting elsewhere, for example **7 others · 1 needs you · 1 failed**. Each folder counts once at its most urgent state. As space runs out, the row hides the **others** count, then the **All folders** text. The full label is in the tooltip.
 - **Needs attention** and the bottom dock still cover every folder. When you select a session from another folder, Focus follows it. Agent spawns and other background changes leave your Focus where it is.
-- Harnu remembers the mode and its focused folder across restarts. If that folder is gone or hidden, Focus mode uses the first available folder.
+- Harnu remembers the mode and its focused folder across restarts. If you upgrade with a folder already focused, Focus mode starts on. If the current folder is removed or newly hidden, Focus mode uses the first available folder.
 - Revealing a folder from the command line or PR Stack moves Focus without changing the selected session. Opening a session to the side focuses its folder. If you select a session in a folder you hid, the folder appears in Focus and stays hidden in **All folders**.
 
 ## Sidebar toolbar

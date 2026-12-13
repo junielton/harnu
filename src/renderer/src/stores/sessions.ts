@@ -984,9 +984,22 @@ export const useSessionsStore = defineStore('sessions', () => {
         (typeof v === 'object' && typeof v.hiddenPath === 'string')
     }
   )
-  const sidebarFocusMode = persistedRef('om2tab.sidebarFocusMode', false, {
-    validate: (v) => typeof v === 'boolean'
-  })
+  const sidebarFocusModeKey = 'om2tab.sidebarFocusMode'
+  let initializeFocusMode = false
+  try {
+    initializeFocusMode = localStorage.getItem(sidebarFocusModeKey) === null
+  } catch {
+    // Storage is unavailable. Use the in-memory default.
+  }
+  // Older versions saved the target alone. Persist the inferred mode once.
+  const sidebarFocusMode = persistedRef(
+    sidebarFocusModeKey,
+    initializeFocusMode && savedSidebarFocus.value !== null,
+    {
+      validate: (v) => typeof v === 'boolean',
+      watch: { immediate: initializeFocusMode }
+    }
+  )
   const browsingAllFolders = ref(false)
   const sidebarFocus = computed(() => {
     if (!sidebarFocusMode.value || browsingAllFolders.value) return null
@@ -2899,6 +2912,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (!focusedTree.value?.paths.includes(path)) enterFocus(path)
   }
 
+  const firstListedFocusPath = computed(() => {
+    const first = sidebarTree.value.find(
+      (node) => !manuallyHiddenPaths.value.has(node.primary.path)
+    )
+    return first?.primary.path ?? null
+  })
+
   function toggleSidebarFocusMode(): void {
     savedSidebarFocus.value = null
     browsingAllFolders.value = false
@@ -2908,10 +2928,25 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (selected) {
       followFolderSelection(selected.path)
     } else {
-      const first = sidebarTree.value[0]
-      if (first) enterFocus(first.primary.path)
+      const first = firstListedFocusPath.value
+      if (first !== null) enterFocus(first)
     }
   }
+
+  // Once a dismissed target is unhidden, a later dismissal should evict it like any regular target.
+  watch(
+    () => {
+      const target = savedSidebarFocus.value
+      if (!modelLoaded.value || foldersScanFailed.value || !target || typeof target === 'string') {
+        return null
+      }
+      return manuallyHiddenPaths.value.has(target.hiddenPath) ? null : target.hiddenPath
+    },
+    (path) => {
+      if (path !== null) savedSidebarFocus.value = path
+    },
+    { flush: 'sync' }
+  )
 
   // Reconcile the saved target only after a successful load. Browsing All folders is temporary.
   watch(
@@ -2930,7 +2965,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         (!manuallyHiddenPaths.value.has(path) || typeof savedSidebarFocus.value !== 'string')
       )
         return
-      return sidebarTree.value[0]?.primary.path ?? null
+      return firstListedFocusPath.value
     },
     (path) => {
       if (path === null) savedSidebarFocus.value = null
