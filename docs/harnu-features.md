@@ -1,4 +1,4 @@
-<!-- harnu-features v194 (2026-12-13) -->
+<!-- harnu-features v195 (2026-12-13) -->
 
 # You are running inside Harnu
 
@@ -93,8 +93,10 @@ Antigravity is such a client, and takes an `effort` of `none`, `low`, `medium`, 
 its session binds to `antigravity:<conversationId>` when its first prompt runs. If its row stays unbound, the
 call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there). An Antigravity session's tool
 calls reach the Approval Inbox only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json`.
-A missing, switched-off or unreadable group turns `answersApprovals` off in the client's manifest, and the
-session then asks in its own terminal. The Sentinel does not gate it yet.
+A missing, switched-off or unreadable group turns `answersApprovals` and `toolCallGate` off in the client's
+manifest, and the session then asks in its own terminal. While the group is installed, `toolCallGate` is
+`per-call`: the Sentinel auto-denies a catastrophic `run_command` (agy's shell tool) in an intercepted folder,
+as it does a Claude `Bash` call. An MCP call shows as `call_mcp_tool`, its server and tool in the input.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
