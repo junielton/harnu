@@ -11,13 +11,13 @@ commit (D-7) waits until every gate row below passes.
 
 ## What it writes, and how it is undone
 
-| Path                                                                                   | Written by                                              | Undone by                                                                              |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `~/.gemini/config/hooks.json`                                                          | the isolated Harnu at start (adds the `harnu` key only) | byte copy restored from `$S/hooks.json.before` (or deleted if absent), SHA-256 checked |
-| `~/.gemini/antigravity-cli/settings.json`                                              | `agy`'s trust prompt (`trustedWorkspaces`)              | byte copy restored from `$S/settings.json.before`, SHA-256 checked                     |
-| `~/.gemini/antigravity-cli/brain/<id>/`, `conversations/<id>.db`, `presence/<id>.lock` | each conversation the run creates                       | removed by id, as E0 did. `agy conversations list` then matches the before listing     |
-| logs, caches, update status under `~/.gemini/antigravity-cli/`                         | `agy` itself                                            | left in place, and listed in the report                                                |
-| `$S/…` (scratchpad)                                                                    | everything else: userData, workspaces, backups, logs    | deleted at the end                                                                     |
+| Path                                                                                   | Written by                                              | Undone by                                                                             |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `~/.gemini/config/hooks.json`                                                          | the isolated Harnu at start (adds the `harnu` key only) | byte copy restored from `$S/hooks.json.before` (or deleted if absent), sha256 checked |
+| `~/.gemini/antigravity-cli/settings.json`                                              | `agy`'s trust prompt (`trustedWorkspaces`)              | byte copy restored from `$S/settings.json.before`, sha256 checked                     |
+| `~/.gemini/antigravity-cli/brain/<id>/`, `conversations/<id>.db`, `presence/<id>.lock` | each conversation the run creates                       | removed by id, as E0 did. `agy conversations list` then matches the before listing    |
+| logs, caches, update status under `~/.gemini/antigravity-cli/`                         | `agy` itself                                            | left in place, and listed in the report                                               |
+| `$S/…` (scratchpad)                                                                    | everything else: userData, workspaces, backups, logs    | deleted at the end                                                                    |
 
 Nothing is written under `~/.claude`: the isolated instance gets `hook-prefs.json` =
 `{"enabled": false}`, so it installs no Claude hook (docs/dev/live-verify-second-instance.md). Nothing
@@ -180,20 +180,20 @@ agy --version; shasum -a 256 ~/.local/bin/agy                         # an updat
 
 ## Results to report
 
-| Check                                                     | Pass when                                       |
-| --------------------------------------------------------- | ----------------------------------------------- |
-| Only the `harnu` key added at start                       | step 2 diff is empty                            |
-| Global group loads before folder trust                    | recorded either way (P-3)                       |
-| `--prompt-interactive` submits                            | the first prompt ran with no typing (P-8)       |
-| Allow runs the call / Deny blocks it                      | `allowed.txt` present, `denied.txt` absent      |
-| Row bound to `antigravity:<id>`                           | `onIdentityBound` from the first hook           |
-| MCP tool name                                             | recorded                                        |
-| One pending per call, also after a resume (P-9)           | exactly 1                                       |
-| Deny on: no file, closed port, frozen bridge, bridge gone | `gate.txt` absent, ≤ 11 s after the hook fires  |
-| Plain `agy` untouched                                     | `gate.txt` present, no added delay              |
-| `force_ask` and `request-review` in the TUI               | recorded (decides the `ask` posture)            |
-| Turning the client off removes the group                  | no `harnu` key, marker gone                     |
-| Restored                                                  | both SHA-256 checks OK, conversations as before |
+| Check                                                     | Pass when                                      |
+| --------------------------------------------------------- | ---------------------------------------------- |
+| Only the `harnu` key added at start                       | step 2 diff is empty                           |
+| Global group loads before folder trust                    | recorded either way (P-3)                      |
+| `--prompt-interactive` submits                            | the first prompt ran with no typing (P-8)      |
+| Allow runs the call / Deny blocks it                      | `allowed.txt` present, `denied.txt` absent     |
+| Row bound to `antigravity:<id>`                           | `onIdentityBound` from the first hook          |
+| MCP tool name                                             | recorded                                       |
+| One pending per call, also after a resume (P-9)           | exactly 1                                      |
+| Deny on: no file, closed port, frozen bridge, bridge gone | `gate.txt` absent, ≤ 11 s after the hook fires |
+| Plain `agy` untouched                                     | `gate.txt` present, no added delay             |
+| `force_ask` and `request-review` in the TUI               | recorded (decides the `ask` posture)           |
+| Turning the client off removes the group                  | no `harnu` key, marker gone                    |
+| Restored                                                  | both sha256 checks OK, conversations as before |
 
 The D-1 plugin route (`agy plugin install`) is **not** in this run: it would install a plugin under
 `~/.gemini/config/plugins/`, and the `harnu` group is the route D-1 answered. Ask for it separately if
