@@ -112,8 +112,18 @@ export function clientIconTitle(
 }
 
 /** The labels of the features `gates` turns off, in {@link CLIENT_FEATURES} order. */
-export function missingFeatures(gates: CapabilityGates, t: (key: string) => string): string[] {
-  return CLIENT_FEATURES.filter((k) => !(gates[k] as Gate).on).map((k) => t(`clients.feature.${k}`))
+export function missingFeatures(
+  gates: CapabilityGates,
+  t: (key: string) => string,
+  provider: string = DEFAULT_SESSION_PROVIDER
+): string[] {
+  // T545 stp-18: Claude's approvals are always asked in Claude's own UI, so its chip does not list the
+  // Approval Inbox as missing (the same exception as the preview's limits line, `sessionLimits`);
+  // the Settings → Clients matrix still shows it.
+  return CLIENT_FEATURES.filter(
+    (k) =>
+      !(gates[k] as Gate).on && !(k === 'approvalInbox' && provider === DEFAULT_SESSION_PROVIDER)
+  ).map((k) => t(`clients.feature.${k}`))
 }
 
 /**

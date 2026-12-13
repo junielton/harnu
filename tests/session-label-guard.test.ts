@@ -85,6 +85,10 @@ const ALLOWLIST: AllowEntry[] = [
     reason: 'a sort key, not a label — changing it would reorder the sidebar'
   },
   {
+    file: 'components/ApprovalRow.vue',
+    reason: '`approval.summary` is the tool-call summary ("bash(ls)"), not a session'
+  },
+  {
     file: 'composables/useSessionActions.ts',
     lineIncludes: 'firstPrompt: target.firstPrompt',
     reason: 'the digest\'s "First prompt" section — content, not the name'
