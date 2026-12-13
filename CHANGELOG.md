@@ -14,9 +14,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
-- **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
 - **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual**. Each move offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
+- **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
+- **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
+- **Experimental: Antigravity CLI sessions Harnu starts show in the sidebar.** With the Antigravity client turned on, a conversation Harnu started or resumed shows under its folder once Antigravity reports its id, and stays listed until Harnu restarts. Conversations you start in your own terminal do not appear: Antigravity keeps their folder only in its own database, which Harnu does not read. A conversation folder Harnu cannot read leaves the rows as they were.
+- **Experimental: "no signal" on an Antigravity CLI session counts from your first prompt.** Antigravity says nothing before it, so a session you have not typed in yet no longer shows the crossed-out wifi icon. The 30-second deadline is provisional until it is measured.
 
 ### Changed
 
