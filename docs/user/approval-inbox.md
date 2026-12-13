@@ -75,7 +75,9 @@ no question, no delay.
 
 - **If Harnu cannot be reached, the call is denied.** With Harnu quit, frozen or crashed, the session's
   next tool call is refused within about 10 seconds instead of running unchecked. So is a call
-  when something other than Harnu answers on Harnu's port.
+  whose answer does not come from Harnu: each answer carries proof of the request it answers, so
+  another program that took Harnu's port after it quit cannot let a call through. The proof guards against
+  that kind of mistake, not against a program of yours that sets out to imitate Harnu.
 - **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
   it off.
 - **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,

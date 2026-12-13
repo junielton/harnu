@@ -27,6 +27,8 @@ const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision'> = {
   serializeDecision: serializeAntigravityDecision
 }
 
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+
 const TOKEN = 'route-test-token'
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
@@ -40,7 +42,7 @@ function post(
   path: string,
   body: unknown,
   headers: Record<string, string> = {}
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; reply?: string }> {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body)
     const req = request(
@@ -58,7 +60,14 @@ function post(
       (res) => {
         let text = ''
         res.on('data', (c) => (text += c))
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, text }))
+        res.on('end', () => {
+          const proof = res.headers[AGENT_REPLY_PROOF_HEADER]
+          resolve({
+            status: res.statusCode ?? 0,
+            text,
+            ...(typeof proof === 'string' ? { reply: proof } : {})
+          })
+        })
       }
     )
     req.on('error', reject)
@@ -388,6 +397,43 @@ describe('POST /agent/antigravity/<token>/<event>', () => {
     const { port } = await server({ mode: 'active', resolvers: [decide('deny')] })
     const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
     expect(JSON.parse(r.text)).toEqual({ decision: 'deny', reason: 'r' })
+  })
+
+  // T545 E4: the script proves a reply came from this bridge by the nonce it sent (agent-reply-proof).
+  const NONCE = '0123456789abcdef0123456789abcdef'
+
+  it('echoes a well-formed nonce on every /agent/ answer, gate or not', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    const gate = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, h)
+    expect(gate).toMatchObject({ text: '{"decision":"auto_approve"}', reply: NONCE })
+    const obs = await post(port, `/agent/antigravity/${TOKEN}/PostToolUse`, preToolUse, h)
+    expect(obs.reply).toBe(NONCE)
+    const unattributed = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, {}, h)
+    expect(unattributed).toMatchObject({ text: '{}', reply: NONCE })
+  })
+
+  it('echoes nothing for a malformed nonce, a refused token, an unknown provider or the /hook route', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    for (const bad of ['abc', NONCE.toUpperCase(), `${NONCE}0`, 'g'.repeat(32)]) {
+      const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, {
+        [AGENT_REPLY_NONCE_HEADER]: bad
+      })
+      expect(r.reply).toBeUndefined()
+    }
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    expect(
+      await post(port, `/agent/antigravity/wrong-token/PreToolUse`, preToolUse, h)
+    ).toMatchObject({
+      status: 403
+    })
+    expect(
+      (await post(port, `/agent/antigravity/wrong-token/PreToolUse`, preToolUse, h)).reply
+    ).toBeUndefined()
+    expect(
+      (await post(port, `/agent/nope/${TOKEN}/PreToolUse`, preToolUse, h)).reply
+    ).toBeUndefined()
+    expect((await post(port, `/hook/${TOKEN}/PreToolUse`, {}, h)).reply).toBeUndefined()
   })
 
   // P-9: a resumed conversation runs the hooks of its original workspace and the current folder. The

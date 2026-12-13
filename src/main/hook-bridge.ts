@@ -11,6 +11,11 @@ import {
   removeHookEndpointSync,
   writeHookEndpoint
 } from './hook-endpoint-file'
+import {
+  AGENT_REPLY_NONCE_HEADER,
+  AGENT_REPLY_NONCE_RE,
+  AGENT_REPLY_PROOF_HEADER
+} from '../shared/agent-reply-proof'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import {
   installHooks,
@@ -222,7 +227,19 @@ export function startHookServer(
       if (isAgent) {
         const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
         if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
-        handleAgentHook(req, respond, parts[1], parts[3], {
+        // T545 E4: echo the script's nonce, only now that the token checked out, so a hook script can
+        // tell this bridge's answer from a stranger's on a reused port (agent-reply-proof.ts).
+        const nonce = req.headers[AGENT_REPLY_NONCE_HEADER]
+        const proven = (code: number, body = '{}'): void => {
+          res.writeHead(code, {
+            'content-type': 'application/json',
+            ...(typeof nonce === 'string' && AGENT_REPLY_NONCE_RE.test(nonce)
+              ? { [AGENT_REPLY_PROOF_HEADER]: nonce }
+              : {})
+          })
+          res.end(body)
+        }
+        handleAgentHook(req, proven, parts[1], parts[3], {
           normalizeHook: hooks.normalizeHook,
           serializeDecision: hooks.serializeDecision
         })

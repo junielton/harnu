@@ -22,6 +22,7 @@ import {
   writeAntigravityHookScript
 } from '../src/main/providers/antigravity/hook-script'
 import { ANTIGRAVITY_ROW_ENV } from '../src/main/providers/antigravity/adapter'
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
 
 const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const ROW = 'synthetic-9b2f1c3e-0000-4000-8000-000000000001'
@@ -33,8 +34,20 @@ let dir: string
 let script: string
 let server: Server
 let port = 0
-let reply: { status: number; body: string; hang?: boolean } = { status: 200, body: '{}' }
-const seen: Array<{ url: string; body: string }> = []
+/**
+ * What the test server answers. `proof` says how it treats the script's nonce: `echo` is Harnu's
+ * bridge (the default), `none` a stranger on a reused port, `wrong` a server echoing something else.
+ */
+let reply: { status: number; body: string; hang?: boolean; proof?: 'echo' | 'none' | 'wrong' } = {
+  status: 200,
+  body: '{}'
+}
+const seen: Array<{
+  url: string
+  body: string
+  nonce: string | undefined
+  expect: string | undefined
+}> = []
 
 beforeAll(async () => {
   dir = mkdtempSync(join(realTmpdir(), 'harnu agy hook-')) // a space, as in Application Support
@@ -43,9 +56,15 @@ beforeAll(async () => {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      seen.push({ url: req.url ?? '', body })
+      const nonce = req.headers[AGENT_REPLY_NONCE_HEADER] as string | undefined
+      seen.push({ url: req.url ?? '', body, nonce, expect: req.headers.expect })
       if (reply.hang) return
-      res.writeHead(reply.status, { 'content-type': 'application/json' })
+      const proof = reply.proof ?? 'echo'
+      res.writeHead(reply.status, {
+        'content-type': 'application/json',
+        ...(proof === 'echo' && nonce ? { [AGENT_REPLY_PROOF_HEADER]: nonce } : {}),
+        ...(proof === 'wrong' ? { [AGENT_REPLY_PROOF_HEADER]: '0'.repeat(32) } : {})
+      })
       res.end(reply.body)
     })
   })
@@ -217,20 +236,49 @@ describe.skipIf(!POSIX)('the hook script', () => {
     }
   )
 
-  // A gate never fails open: agy reads an empty or non-JSON reply as "no hook" and runs the call.
+  // A gate never fails open: agy reads an empty, non-JSON or unknown reply as "no hook" and runs the
+  // call (E0, P-4). Two guards: the reply must carry the nonce the script sent (only the bridge that
+  // took the request echoes it), and its body must be one of Harnu's three answers.
+  const STRANGE = [
+    ['{}', '{}'],
+    ['{garbage}', '{garbage}'],
+    ['an unknown decision', '{"decision":"bogus"}'],
+    ['an unrelated object', '{"status":"ok"}'],
+    ['an HTML page', '<html><body>ok</body></html>']
+  ]
+
+  it.each(STRANGE)(
+    'a stranger on the port answering %s with no proof: a gate denies',
+    async (_what, body) => {
+      reply = { status: 200, body, proof: 'none' }
+      expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`))))
+      expect(seen).toHaveLength(1)
+    }
+  )
+
+  it.each(['none', 'wrong'] as const)(
+    "a %s proof on Harnu's own allow: a gate denies",
+    async (proof) => {
+      reply = { status: 200, body: '{"decision":"auto_approve"}', proof }
+      expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`))))
+    }
+  )
+
   it.each([
     ['an empty body', ''],
     ['a body of only whitespace', ' \n'],
-    ['an HTML page (another server on a reused port)', '<html><body>ok</body></html>'],
+    ['{garbage}', '{garbage}'],
+    ['an unknown decision', '{"decision":"bogus"}'],
+    ['an unrelated object', '{"status":"ok"}'],
     ['a JSON array', '["deny"]'],
-    ['truncated JSON', '{"decision":"deny"']
+    ['truncated JSON', '{"decision":"deny"'],
+    ['an HTML page', '<html><body>ok</body></html>']
   ])(
-    'a 200 with %s: a gate denies, an observation event passes it through',
+    'a proven 200 with %s: a gate denies, an observation event passes it through',
     async (_what, body) => {
       reply = { status: 200, body }
       const ep = endpoint(`${port} ${TOKEN}`)
       expectDeny(await run('PreToolUse', harnu(ep)))
-      expect(seen).toHaveLength(1)
       // `$(…)` drops trailing newlines; nothing else changes.
       expect(await run('PostToolUse', harnu(ep))).toMatchObject({
         code: 0,
@@ -239,15 +287,37 @@ describe.skipIf(!POSIX)('the hook script', () => {
     }
   )
 
-  it('a 200 with a JSON object passes through untouched, {} included (agy decides, D-5)', async () => {
+  it("Harnu's three answers pass through with their proof (surrounding whitespace trimmed)", async () => {
     const ep = endpoint(`${port} ${TOKEN}`)
-    for (const body of ['{}', ' {"decision":"auto_approve"}\n']) {
+    for (const body of [
+      '{}',
+      '{"decision":"auto_approve"}',
+      '{"decision":"deny","reason":"Denied in Harnu"}',
+      '{"decision":"deny","reason":"a \\"quoted\\" } reason"}',
+      ' {"decision":"auto_approve"}\n'
+    ]) {
       reply = { status: 200, body }
-      expect(await run('PreToolUse', harnu(ep))).toMatchObject({
-        code: 0,
-        stdout: body.replace(/\n+$/, '')
-      })
+      expect(await run('PreToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: body.trim() })
     }
+  })
+
+  it('every request carries a fresh 32-hex nonce, and no Expect header', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    await run('PreToolUse', harnu(ep))
+    await run('PreToolUse', harnu(ep))
+    expect(seen.map((x) => x.nonce)).toEqual([
+      expect.stringMatching(/^[0-9a-f]{32}$/),
+      expect.stringMatching(/^[0-9a-f]{32}$/)
+    ])
+    expect(seen[0].nonce).not.toBe(seen[1].nonce)
+    expect(seen.map((x) => x.expect)).toEqual([undefined, undefined])
+  })
+
+  it("a large event (over curl's Expect threshold) still gets its proven answer", async () => {
+    reply = { status: 200, body: '{"decision":"auto_approve"}' }
+    const big = JSON.stringify({ ...JSON.parse(FIXTURE), pad: 'a'.repeat(200_000) })
+    const r = await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`)), big)
+    expect(r).toMatchObject({ code: 0, stdout: '{"decision":"auto_approve"}' })
   })
 
   it(
