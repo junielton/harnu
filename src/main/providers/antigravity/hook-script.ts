@@ -95,8 +95,13 @@ case "$token" in ''|*[!A-Za-z0-9-]*) fail ;; esac
 out="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --fail --max-time "$max" \\
   -H 'content-type: application/json' --data-binary @- \\
   "http://127.0.0.1:\${port}/agent/antigravity/\${token}/\${event}" 2>/dev/null)" || fail
-# An empty reply would read as "no hook" to agy: for a gate that is an allow Harnu never gave.
-if [ "$gate" = 1 ] && [ -z "$out" ]; then fail; fi
+# agy reads an empty or non-JSON reply as "no hook" and runs the call: for a gate that is an allow
+# Harnu never gave. So a gate passes on only a reply shaped like a JSON object ({} included, D-5).
+if [ "$gate" = 1 ]; then
+  trimmed="\${out#"\${out%%[![:space:]]*}"}"
+  trimmed="\${trimmed%"\${trimmed##*[![:space:]]}"}"
+  case "$trimmed" in '{'*'}') ;; *) fail ;; esac
+fi
 printf '%s' "$out"
 exit 0
 `
