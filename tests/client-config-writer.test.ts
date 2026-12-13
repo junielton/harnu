@@ -116,6 +116,18 @@ describe('patchClientConfig', () => {
     expect(await fs.readFile(`${file}.backup`, 'utf8')).toContain('"dim"')
   })
 
+  it('backup: false leaves no file beside the edited one (T545 E4)', async () => {
+    await fs.writeFile(file, FIXTURE)
+    const r = await patchClientConfig(
+      file,
+      WRITABLE,
+      { set: { theme: 'backup-off' } },
+      { backup: false }
+    )
+    expect(r.ok).toBe(true)
+    expect(await fs.readdir(path.dirname(file))).toEqual(['settings.json'])
+  })
+
   it('serializes concurrent patches so neither is lost', async () => {
     await fs.writeFile(file, FIXTURE)
     await Promise.all([
