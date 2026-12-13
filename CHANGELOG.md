@@ -44,7 +44,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Sidebar teammate rows now show the moon for hibernated sessions and the outlined dot for archived sessions.**
 - **The coloured stripe on the left edge of a notice shows again.** It was drawn grey; it now has its kind's colour (information, success, warning or error).
-- **A worktree you remove outside Harnu now leaves the sidebar.** After a `git worktree remove` or an `rm -rf` in a terminal, its folder and session rows stayed in the sidebar until you hid them by hand. Once git no longer lists the worktree and its folder is gone, Harnu un-pins it and hides its rows within a couple of seconds. Transcripts are kept. A worktree with a session or terminal still running in it is left until that stops, and shelved worktrees and worktrees on a drive that is not mounted are left alone.
+- **A worktree you remove outside Harnu now leaves the sidebar.** After a `git worktree remove` or an `rm -rf` in a terminal, its folder and session rows stayed in the sidebar until you hid them by hand. Once git no longer lists the worktree and its folder is gone, Harnu un-pins it and hides its rows within a couple of seconds. Transcripts are kept. A worktree with a session or terminal still running in it leaves once that stops. Shelved worktrees, locked worktrees and plain subfolders of the main checkout are left alone, and so are worktrees on an unmounted drive whose folder disappears with it.
 - **A folder deleted from disk no longer shows among the active folders after Harnu has started.** Harnu already checked this when it read your sessions, but dropped the result, so a recently used folder that was gone kept its rows.
 
 ### Removed
