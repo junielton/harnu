@@ -141,9 +141,10 @@ const label = (id: string): string =>
     ?.textContent?.trim() ?? ''
 
 describe('folder menu grouping (T4)', () => {
-  it('open actions on top, then views, then the settings flyouts, Hide, and Remove worktree last', async () => {
+  it('New session and the open actions on top, then views, settings flyouts, Hide, Remove worktree last', async () => {
     await openMenu()
     expect(topLevel()).toEqual([
+      'new-session',
       'open-in-editor',
       'open-folder',
       'rename',
@@ -163,14 +164,13 @@ describe('folder menu grouping (T4)', () => {
       '|',
       'remove-worktree'
     ])
-    expect(topLevel().filter((r) => r !== '|')).toHaveLength(14)
+    expect(topLevel().filter((r) => r !== '|')).toHaveLength(15)
   })
 
-  it('removed rows: no New session, New terminal, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {
+  it('removed rows: no New terminal, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {
     await openMenu()
     const ids = topLevel()
     for (const gone of [
-      'new-session',
       'new-terminal',
       'toggle-older',
       'toggle-archived',
@@ -289,6 +289,28 @@ describe('folder menu grouping (T4)', () => {
   it('subfolder groups New subfolder and Open subfolder', async () => {
     await openMenu()
     expect(await flyout('subfolder')).toEqual(['new-folder', 'open-subfolder'])
+  })
+})
+
+describe('New session on the folder menu', () => {
+  const PLAIN = '/plain/notes'
+
+  it.each([
+    ['main checkout', MAIN],
+    ['linked worktree', WT],
+    ['plain non-git folder', PLAIN]
+  ])('is the first row on a %s, above Open in editor, with the Plus icon', async (_, path) => {
+    useSessionsStore().folders.push({ path: PLAIN, alias: 'notes', sessions: [] } as never)
+    await openMenu(path)
+    expect(topLevel().slice(0, 2)).toEqual(['new-session', 'open-in-editor'])
+    expect(label('new-session')).toBe('New session')
+    expect(document.querySelector('[data-menu-item="new-session"] .lucide-plus')).not.toBeNull()
+  })
+
+  it('is the first row on a repo group header', async () => {
+    await openMenu(MAIN, useSessionsStore().sidebarTree.find((n) => n.group)!.group!.key)
+    expect(topLevel().slice(0, 2)).toEqual(['new-session', 'open-in-editor'])
+    expect(topLevel()).toContain('rename-repo')
   })
 })
 
