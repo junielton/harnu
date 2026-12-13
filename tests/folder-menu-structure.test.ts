@@ -5,6 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 import SessionMenu from '../src/renderer/src/components/SessionMenu.vue'
+import RepoGroupHeader from '../src/renderer/src/components/RepoGroupHeader.vue'
+import { useKeybindingsStore } from '../src/renderer/src/stores/keybindings'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import type { FolderEntry } from '../src/preload'
@@ -311,6 +313,84 @@ describe('New session on the folder menu', () => {
     await openMenu(MAIN, useSessionsStore().sidebarTree.find((n) => n.group)!.group!.key)
     expect(topLevel().slice(0, 2)).toEqual(['new-session', 'open-in-editor'])
     expect(topLevel()).toContain('rename-repo')
+  })
+
+  const row = (): HTMLElement =>
+    document.querySelector<HTMLElement>('[data-menu-item="new-session"]')!
+
+  it.each([
+    ['main checkout', MAIN],
+    ['linked worktree', WT],
+    ['plain non-git folder', PLAIN]
+  ])(
+    'opens the New session dialog on the %s, whatever folder is active, unfolded',
+    async (_, path) => {
+      const store = useSessionsStore()
+      store.folders.push({ path: PLAIN, alias: 'notes', sessions: [] } as never)
+      store.select('o1')
+      store.findFolderByPath(path)!.expanded = false
+      await openMenu(path)
+      row().click()
+      await flushPromises()
+      const ui = useUiStore()
+      expect(ui.dialog).toBe('newSession')
+      expect(ui.newSessionPath).toBe(path)
+      expect(ui.folderMenu.open).toBe(false)
+      expect(store.findFolderByPath(path)!.expanded).toBe(true)
+    }
+  )
+
+  it('targets the main checkout from a repo group header, even when a worktree sorts first', async () => {
+    setActivePinia(createPinia())
+    // Recent activity orders the checkouts: age the main one, so it is not simply the first member.
+    const anHourAgo = new Date(Date.now() - 3_600_000).toISOString()
+    vi.mocked(known.foldersLoad as () => Promise<FolderEntry[]>).mockResolvedValueOnce(
+      DISK.map((f) =>
+        f.path === MAIN ? ({ ...f, sessions: [session('m1', MAIN, anHourAgo)] } as never) : f
+      )
+    )
+    const store = useSessionsStore()
+    await store.reloadModel()
+    const tree = store.sidebarTree.find((n) => n.group)!
+    const header = mount(RepoGroupHeader, {
+      props: { tree },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    wrapper = mount(FolderMenu, { attachTo: document.body, global: { plugins: [i18n] } })
+    await header.find('[data-folder-head]').trigger('contextmenu')
+    await flushPromises()
+    row().click()
+    await flushPromises()
+    expect(useUiStore().newSessionPath).toBe(MAIN)
+    header.unmount()
+  })
+
+  it('hints the current session.newInFolder binding, and nothing while it is unbound', async () => {
+    const keybindings = useKeybindingsStore()
+    await openMenu()
+    expect(row().querySelector('[data-menu-shortcut]')).toBeNull()
+    await keybindings.setBinding('session.newInFolder', 'Mod+Alt+J')
+    await flushPromises()
+    const hint = row().querySelector('[data-menu-shortcut]')?.textContent?.trim()
+    expect(keybindings.chordLabel('session.newInFolder')).not.toBe('')
+    expect(hint).toBe(keybindings.chordLabel('session.newInFolder'))
+  })
+
+  it('is where the keyboard starts: the arrows leave and return to it, and Enter runs it', async () => {
+    await openMenu()
+    const press = async (key: string): Promise<void> => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flushPromises()
+    }
+    expect(document.activeElement).toBe(row())
+    await press('ArrowDown')
+    expect(document.activeElement).not.toBe(row())
+    await press('ArrowUp')
+    expect(document.activeElement).toBe(row())
+    await press('Enter')
+    expect(useUiStore().dialog).toBe('newSession')
+    expect(useUiStore().newSessionPath).toBe(WT)
   })
 })
 

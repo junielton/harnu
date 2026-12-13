@@ -456,7 +456,7 @@ fleet-wide like the sidebar itself.
 | `triangle-alert` · `rotate-ccw`          | Failed block / partial-failure pill / warning callouts (`triangle-alert`) · Retry a failed item (`rotate-ccw`)                                                                                                                                                         |
 | `bookmark` · `sparkles`                  | Keep (`bookmark`) and Ask for an opinion (`sparkles`) on the Cleanup surface — new there; `package-minus` stays Dehydrate and `trash-2` stays Remove                                                                                                                   |
 | `layout-grid` / `list`                   | Cleanup Map / List toggle                                                                                                                                                                                                                                              |
-| `plus`                                   | New session, add folder / add file-folder to chat (Explorer pane row, T100) · the `+` of a tab strip (13px, §6 "Tab strip menus, rename, mission pill and window duties")                                                                                              |
+| `plus`                                   | New session, add folder / add file-folder to chat (Explorer pane row, T100) · the `+` of a tab strip (13px, §6 "Tab strip menus, rename, mission pill and window duties") · New session, first row of the folder menu (§6 "Four menus, one job each")                  |
 | `search`                                 | Global search / Explorer pane search bar (recursive finder, Cluster F)                                                                                                                                                                                                 |
 | `loader-2`                               | Loading spinner (in-flight search in the Explorer pane, `animate-spin` — Cluster F)                                                                                                                                                                                    |
 | `terminal`                               | CWD indicator                                                                                                                                                                                                                                                          |
@@ -2484,8 +2484,8 @@ The value slot holds its position when the badge appears or disappears.
   order. The label is the **branch**; a detached checkout shows its folder name.
 - Click or Enter (or the chevron) **folds and unfolds its sessions**. It does not open a view.
 - Context menu: the `FolderMenu` of that checkout's path. Because the row has no inline actions,
-  that menu carries **Show hidden sessions ({n})** (the older and archived peeks that lived on the
-  old folder row); New session moved to the strip's `+` (T4).
+  that menu carries **New session** (its first row, the `+` that lived on the old folder row; the strip's `+` keeps
+  its own) and **Show hidden sessions ({n})** (the older and archived peeks that lived there).
 - A **non-git folder** has no checkout row: its sessions sit directly under its header, with the same
   indent and guide.
 - **Tab count (tabs shell S-9, R-8).** Between the branch label and the value slot, a checkout row shows how
@@ -6366,7 +6366,7 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
 Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast) and **Open
-folder** (`folder-open`) open its first block (T4). **Pull requests on GitHub** (`external-link`; the `origin` is read
+folder** (`folder-open`) follow **New session** at the top of its first block. **Pull requests on GitHub** (`external-link`; the `origin` is read
 when the menu opens and kept, `lib/github-pulls.ts`) lives in the strip's dots menu (T4). The GitHub row is **always
 drawn**, so a late answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the
 `origin` is not on github.com, with the tooltip "This folder's origin is not on GitHub". A disabled menu row is
@@ -7023,15 +7023,16 @@ Separator: `height: 1px`, bg `--border`, margin `4px 2px`.
 
 #### Four menus, one job each (T4)
 
-Four menus act on a folder or a session. Each has one job, and an action lives in one of them (the two deliberate
+Four menus act on a folder or a session. Each has one job, and an action lives in one of them (the three deliberate
 duplicates are named below). A new action goes in the menu whose job it is.
 
 - **`+` of a tab strip makes things:** New session, Terminal, Browser, File…, Today's note.
 - **The dots of a tab strip open views of the folder and ways out of Harnu:** Roadmap board, PR stack, Review this
   branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
 - **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
-  1. Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name, Show hidden sessions ({n}) / Hide
-     them again (only while there is something to show or it is revealed).
+  1. New session (`plus`; the same New session dialog as the `+`, prefilled with the right-clicked folder, on a repo
+     group header its main checkout), Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name,
+     Show hidden sessions ({n}) / Hide them again (only while there is something to show or it is revealed).
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
@@ -7042,8 +7043,8 @@ duplicates are named below). A new action goes in the menu whose job it is.
   5. Tag (see "Sidebar colour tags").
   6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
 
-  A toggle inside a flyout keeps its
-  on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
+  On a linked git worktree with every condition true the top level has 16 rows, Tag included. A toggle inside a flyout
+  keeps its on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
   own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
   the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
   is left to show.
@@ -7053,11 +7054,11 @@ duplicates are named below). A new action goes in the menu whose job it is.
   No row carries a wrapped paragraph: Remote control shows no explanation at all, and Promote to orchestrator shows a
   one-line hint (at most 60 characters) with its full explanation as the row's tooltip.
 
-The two duplicates: **Open in {editor}** (top of the folder menu and the dots) and **Roadmap board** (folder menu
-and the dots). What left a menu stays reachable: New session and Terminal through `+` and their chords, Focus through
-the folder header's hover button, Today's note through `+`, PR stack, Walks and Pull requests on GitHub through the
-dots, No flicker mode through `session.toggleNoFlicker`. "Open WORKTREE.md" is gone on purpose (the Explorer opens
-it).
+The three duplicates: **New session** (the `+` and the folder menu), **Open in {editor}** (the folder menu's first
+block and the dots) and **Roadmap board** (folder menu and the dots). What left a menu stays reachable: Terminal
+through `+` and its chord, Focus through the folder header's hover button, Today's note through `+`, PR stack, Walks
+and Pull requests on GitHub through the dots, No flicker mode through `session.toggleNoFlicker`. "Open WORKTREE.md" is
+gone on purpose (the Explorer opens it).
 
 #### Session copy actions (Copy ID / transcript path / --resume)
 
@@ -7199,9 +7200,14 @@ it does not promote an existing session and opens no dialog.
 #### Folder context menu (Hide / Unhide)
 
 Right-click menu on a project row (`FolderMenu.vue`). **Where each row sits** (its block or its flyout) is set by
-"#### Four menus, one job each" above; the bullets below describe what each row does. New session, New terminal,
-Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (T4). Items:
+"#### Four menus, one job each" above; the bullets below describe what each row does. New terminal, Focus, PR Stack,
+Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (T4). Items:
 
+- **New session** (icon `plus`, `session.newInFolder`; the first row of every folder row and repo group header) →
+  opens the "### New session dialog" for this menu's folder, whichever folder or tab is active; on a repo group header
+  that folder is the repo's main checkout. It unfolds the folder's rows in the sidebar, so the session the dialog
+  starts has its row on screen. The row shows the action's chord, and no hint while it is unbound (the default).
+  The `+` of a tab strip keeps its own New session: this is a deliberate duplicate. Non-destructive.
 - **Show hidden sessions ({n}) / Hide them again** (icon `eye` / `eye-off`, T4) → reveals the folder's older and
   archived sessions together ({n} counts the groups still hidden) and hides both again. While a chord left one group
   hidden, the row shows that group and leaves the other as it is; Hide them again appears only when nothing is left
@@ -9567,8 +9573,9 @@ color/radius/easing.
 ### New session dialog
 
 `NewSessionDialog.vue` — `Dialog` variant (z-60, peer via `ui.dialog ===
-'newSession'` + `ui.newSessionPath`). Clicking **"+ New session"** in the sidebar opens
-this modal **instead of** firing the session directly. Anatomy:
+'newSession'` + `ui.newSessionPath`). Choosing **New session** in a tab strip's `+` or in the folder menu, or
+clicking **"+ New session"** in the Folder View, opens this modal **instead of** firing the session directly.
+Anatomy:
 
 - **Header:** title `New session` + folder basename (mono `--text-4`), `X` button.
 - **Body (collapsed by default):** an intro line (`Start a new Claude session
