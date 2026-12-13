@@ -309,7 +309,10 @@ function preview(event: MouseEvent): void {
       :class="allHidden && 'opacity-50'"
       :aria-current="current ? 'page' : undefined"
       :aria-keyshortcuts="reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
-      @keydown="onNameKey($event); reorder?.onKeydown($event, tree.key)"
+      @keydown="
+        onNameKey($event)
+        reorder?.onKeydown($event, tree.key)
+      "
     >
       <EyeOff v-if="allHidden" :size="16" :stroke-width="1.6" class="shrink-0 text-text-4" />
       <FleetRing v-else :state="ring" :label="$t(ringLabel[ring])" />
