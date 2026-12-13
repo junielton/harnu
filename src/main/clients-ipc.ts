@@ -9,6 +9,7 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import type { ClientInfo, ProviderId } from '../shared/agent-adapter'
 import {
+  clientDisabled,
   clientInfos,
   notifyClientsChanged,
   onClientsChanged,
@@ -49,6 +50,8 @@ export async function setClientEnabled(
     return { ok: false, error: 'WRITE_FAILED' }
   }
   noteExperimentalClientsSaved(next)
+  // T545 E4: undo what the client wrote outside Harnu's data (Antigravity's hook group), now.
+  if (!on) await clientDisabled(provider)
   notifyClientsChanged()
   return { ok: true }
 }
