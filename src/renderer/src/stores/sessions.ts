@@ -972,18 +972,27 @@ export const useSessionsStore = defineStore('sessions', () => {
     return last
   })
 
-  /**
-   * Focus on one folder (design.md §6 "Sidebar tree → Focus"): the focused folder's primary
-   * checkout path, or null for the full list. Persisted; dropped when it no longer resolves.
-   */
-  const savedSidebarFocus = persistedRef<string | null>('om2tab.sidebarFocus', null, {
-    validate: (v) => v === null || typeof v === 'string'
-  })
+  // A string remembers a regular tree target. Only an explicit selection can expose a
+  // dismissed checkout, so remember that intent alongside its path.
+  const savedSidebarFocus = persistedRef<string | { hiddenPath: string } | null>(
+    'om2tab.sidebarFocus',
+    null,
+    {
+      validate: (v) =>
+        v === null ||
+        typeof v === 'string' ||
+        (typeof v === 'object' && typeof v.hiddenPath === 'string')
+    }
+  )
   const sidebarFocusMode = persistedRef('om2tab.sidebarFocusMode', false, {
     validate: (v) => typeof v === 'boolean'
   })
   const browsingAllFolders = ref(false)
-  const sidebarFocus = computed(() => (browsingAllFolders.value ? null : savedSidebarFocus.value))
+  const sidebarFocus = computed(() => {
+    if (!sidebarFocusMode.value || browsingAllFolders.value) return null
+    const target = savedSidebarFocus.value
+    return typeof target === 'string' ? target : (target?.hiddenPath ?? null)
+  })
 
   /**
    * Sidebar GROUP aliases (T88), keyed by namespaced group key → custom label.
@@ -2660,13 +2669,16 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   function listableVisibleFolders(): Folder[] {
     const ctx = buildClassifyCtx()
+    const focusPath = sidebarFocus.value
+    const target = savedSidebarFocus.value
+    const includesDismissed = target !== null && typeof target === 'object'
     return listableFolders.value.filter((folder) => {
       const zone = classifyFolder(folder, ctx)
-      // A focused folder that went quiet overnight is still where the operator is.
+      // Focus can surface a stale folder or a dismissed checkout the operator explicitly picked.
       return (
         zone === 'pinned' ||
         zone === 'active' ||
-        (zone === 'stale' && folder.path === sidebarFocus.value)
+        (folder.path === focusPath && (zone === 'stale' || includesDismissed))
       )
     })
   }
@@ -2869,40 +2881,31 @@ export const useSessionsStore = defineStore('sessions', () => {
     const node = sidebarTree.value.find((entry) => entry.paths.includes(path))
     // The arrow cursor may sit on a row that is about to leave the screen.
     keyboardCursor.value = null
-    savedSidebarFocus.value = node?.primary.path ?? path
-    browsingAllFolders.value = false
-  }
-
-  function leaveFocus(): void {
-    savedSidebarFocus.value = null
+    savedSidebarFocus.value = manuallyHiddenPaths.value.has(path)
+      ? { hiddenPath: path }
+      : (node?.primary.path ?? path)
     browsingAllFolders.value = false
   }
 
   function showAllFolders(): void {
-    if (sidebarFocusMode.value) browsingAllFolders.value = true
-    else leaveFocus()
-  }
-
-  function canFocusFolder(path: string): boolean {
-    return findFolderByPath(path) !== null && !manuallyHiddenPaths.value.has(path)
+    browsingAllFolders.value = true
   }
 
   function followFolderSelection(path: string): void {
-    if (!sidebarFocusMode.value || !canFocusFolder(path)) return
+    if (!sidebarFocusMode.value || !findFolderByPath(path)) return
     if (filterQuery.value.trim() && !filteredFolders.value.some((folder) => folder.path === path)) {
       setFilterQuery('')
     }
-    if (!isInFocus(path)) enterFocus(path)
+    if (!focusedTree.value?.paths.includes(path)) enterFocus(path)
   }
 
   function toggleSidebarFocusMode(): void {
+    savedSidebarFocus.value = null
+    browsingAllFolders.value = false
     sidebarFocusMode.value = !sidebarFocusMode.value
-    if (!sidebarFocusMode.value) {
-      leaveFocus()
-      return
-    }
+    if (!sidebarFocusMode.value) return
     const selected = selectedId.value && findFolderBySessionId(selectedId.value)
-    if (selected && canFocusFolder(selected.path)) {
+    if (selected) {
       followFolderSelection(selected.path)
     } else {
       const first = sidebarTree.value[0]
@@ -2910,26 +2913,27 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
-  function isInFocus(path: string): boolean {
-    return focusMemberPaths.value?.has(path) === true
-  }
-
-  function leaveOneOffFocusOutside(path: string): void {
-    if (!sidebarFocusMode.value && focusMemberPaths.value && !isInFocus(path)) leaveFocus()
-  }
-
   // Reconcile the saved target only after a successful load. Browsing All folders is temporary.
   watch(
     () => {
-      if (!modelLoaded.value || foldersScanFailed.value || browsingAllFolders.value) return
-      const path = savedSidebarFocus.value
-      if (path !== null && canFocusFolder(path)) return
-      if (sidebarFocusMode.value) return sidebarTree.value[0]?.primary.path ?? null
-      if (path !== null) return null
-      return undefined
+      if (
+        !sidebarFocusMode.value ||
+        !modelLoaded.value ||
+        foldersScanFailed.value ||
+        browsingAllFolders.value
+      )
+        return
+      const path = sidebarFocus.value
+      if (
+        path !== null &&
+        findFolderByPath(path) &&
+        (!manuallyHiddenPaths.value.has(path) || typeof savedSidebarFocus.value !== 'string')
+      )
+        return
+      return sidebarTree.value[0]?.primary.path ?? null
     },
     (path) => {
-      if (path === null) leaveFocus()
+      if (path === null) savedSidebarFocus.value = null
       else if (path !== undefined) enterFocus(path)
     }
   )
@@ -3505,28 +3509,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
     useTabsStore().releaseFolderView()
     const folder = findFolderBySessionId(id)
-    if (folder) {
-      followFolderSelection(folder.path)
-      leaveOneOffFocusOutside(folder.path)
-    }
+    if (folder) followFolderSelection(folder.path)
     selectedId.value = id
     selectedFolderPath.value = null
-  }
-
-  // True only while `selectInBackground` writes; the sync watcher on `selectedId` reads it.
-  let backgroundSelection = false
-
-  /**
-   * A selection the operator did not ask for (an agent spawn taking an empty selection, a row
-   * taking its real id): it reveals the row like any other, but never ends Focus.
-   */
-  function selectInBackground(id: string): void {
-    backgroundSelection = true
-    try {
-      selectedId.value = id
-    } finally {
-      backgroundSelection = false
-    }
   }
 
   /**
@@ -3614,9 +3599,10 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Sidebar watches to scroll the row into view. No-op for an unknown path — the
    * folder may not have merged into the model yet, in which case the caller retries
    * after a reload. Deliberately does NOT select a session (which would resume/spawn
-   * a PTY); it only brings the folder into view.
+   * a PTY). In Focus mode it moves the sidebar to the revealed folder.
    */
   function revealFolder(path: string): void {
+    followFolderSelection(path)
     revealCheckout(path)
     revealFolderPath.value = path
   }
@@ -4210,7 +4196,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // what the operator is currently looking at.
     enqueueAgentBoot(agent.syntheticId)
     armAgentBootDeadline(agent.syntheticId)
-    if (selectedId.value === null) selectInBackground(agent.syntheticId)
+    if (selectedId.value === null) selectedId.value = agent.syntheticId
   }
 
   /**
@@ -4277,7 +4263,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     for (const [cid, entry] of agentCorrelations) {
       if (entry.syntheticId === oldId) clearAgentCorrelation(cid)
     }
-    if (selectedId.value === oldId) selectInBackground(realId)
+    if (selectedId.value === oldId) selectedId.value = realId
     fireMigrate(oldId, realId, via)
     // D8: same in-place swap as `collapseSyntheticInto` — wait for model evidence.
     awaitingConfirm.set(realId, {
@@ -4524,10 +4510,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     revealSessionId.value = sessionId
   }
 
-  function revealCheckout(path: string, { keepFocus = false } = {}): void {
+  function revealCheckout(path: string): void {
     const folder = findFolderByPath(path)
     if (!folder) return
-    if (!keepFocus) leaveOneOffFocusOutside(path)
     folder.expanded = true
     const node = sidebarTree.value.find((entry) => entry.paths.includes(path))
     if (node?.group && collapsedGroupsSet.has(node.key)) collapsedGroupsSet.delete(node.key)
@@ -4566,10 +4551,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         forgetPeeks(node.primary.path)
       }
     }
-    if (level === 0) {
-      if (!sidebarFocusMode.value) leaveFocus()
-      collapseAll()
-    }
+    if (level === 0) collapseAll()
   }
 
   /**
@@ -5123,7 +5105,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const folder = findFolderBySessionId(id)
       if (!folder) return
 
-      revealCheckout(folder.path, { keepFocus: backgroundSelection })
+      revealCheckout(folder.path)
 
       if (session.teamName) {
         const hex = teamHex(session.teamName)
@@ -6518,7 +6500,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     synth.sessionId = realId
     synth.synthetic = false
     synth.forkSourceId = undefined
-    if (selectedId.value === synthId) selectInBackground(realId)
+    if (selectedId.value === synthId) selectedId.value = realId
     fireMigrate(synthId, realId, 'collapse')
     // D8: the model has not seen this id yet — keep the row across reloads
     // until the model confirms it or looks at this folder's slug and omits it.
@@ -6561,7 +6543,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     const live = folders.value.find((f) => f.path === folderPath)
     const idx = live ? live.sessions.indexOf(synth) : -1
     if (live && idx !== -1) live.sessions.splice(idx, 1)
-    if (selectedId.value === synthId) selectInBackground(realId)
+    if (selectedId.value === synthId) selectedId.value = realId
     fireMigrate(synthId, realId, via)
     if (wasAgentControlled) reportMaterialized(synthId, realId, folderPath)
   }
@@ -6631,7 +6613,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         /* the re-key below does not depend on the reload */
       }
       fireMigrate(c.key, sessionId, via)
-      if (selectedId.value === c.key) selectInBackground(sessionId)
+      if (selectedId.value === c.key) selectedId.value = sessionId
     })()
     return true
   }
@@ -6658,7 +6640,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       if (!findSessionById(c.key)) continue
       appliedResumeClaims.add(id)
       fireMigrate(c.key, c.sid, 'companion')
-      if (selectedId.value === c.key) selectInBackground(c.sid)
+      if (selectedId.value === c.key) selectedId.value = c.sid
     }
     for (const id of [...appliedResumeClaims]) if (!keys.has(id)) appliedResumeClaims.delete(id)
   }
@@ -6779,7 +6761,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         const slot = folder.sessions.indexOf(synth)
         if (slot === -1) folder.sessions.push(twin)
         else folder.sessions.splice(slot, 1, twin)
-        if (selectedId.value === synthId) selectInBackground(twin.sessionId)
+        if (selectedId.value === synthId) selectedId.value = twin.sessionId
         fireMigrate(synthId, twin.sessionId, 'resolved-window')
       }
     }
@@ -7357,9 +7339,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     showAllFolders,
     focusedTree,
     focusElsewhere,
-    enterFocus,
-    leaveFocus,
-    isInFocus,
     sidebarSessionRows,
     folderRingLevel,
     sidebarCursorRows,

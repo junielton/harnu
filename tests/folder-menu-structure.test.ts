@@ -148,7 +148,6 @@ describe('folder menu grouping (T4)', () => {
       'rename',
       'alias-from-branch',
       'show-hidden',
-      'focus-folder',
       '|',
       'roadmap',
       'notes-all',
@@ -163,7 +162,7 @@ describe('folder menu grouping (T4)', () => {
       '|',
       'remove-worktree'
     ])
-    expect(topLevel().filter((r) => r !== '|')).toHaveLength(15)
+    expect(topLevel().filter((r) => r !== '|')).toHaveLength(14)
   })
 
   it('removed rows: no New session, New terminal, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {

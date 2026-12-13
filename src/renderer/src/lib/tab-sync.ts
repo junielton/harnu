@@ -81,7 +81,7 @@ export async function showSessionTab(id: string): Promise<void> {
   const layout = tabs.layoutOf(folder)
   if (sessionShownBy(layout, layout.activeGroupId) === id) return
   // A folder still selected beside the session: an agent's spawn took the empty selection in the background
-  // (`selectInBackground`). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
+  // (a direct selection update). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
   if (sessions.selectedFolderPath !== null) {
     placeAgentSessionTab(folder, id)
     return

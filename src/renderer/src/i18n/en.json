@@ -83,7 +83,6 @@
     },
     "focus": {
       "allFolders": "All folders",
-      "enter": "Focus on this folder",
       "others": "{n} other | {n} others",
       "needsYou": "{n} needs you | {n} need you",
       "needsYouShort": "{n} needs you | {n} need you",

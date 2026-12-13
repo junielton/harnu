@@ -2,12 +2,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
-import { defineComponent, h, nextTick } from 'vue'
+import { nextTick } from 'vue'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
-import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
-import { useUiStore } from '../src/renderer/src/stores/ui'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import type { FolderEntry, UserProject } from '../src/preload'
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 
@@ -119,10 +119,6 @@ function installWindow(
   })
 }
 
-const SidebarWithMenu = defineComponent({
-  setup: () => () => h('div', [h(Sidebar), h(FolderMenu)])
-})
-
 let wrapper: VueWrapper | null = null
 /**
  * The current test's stores. Mounts and lookups name it: every store action makes its own Pinia
@@ -142,7 +138,7 @@ async function boot(
   setActivePinia(pinia)
   installWindow(disk, hidden, overrides)
   const store = useSessionsStore()
-  wrapper = mount(SidebarWithMenu, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
+  wrapper = mount(Sidebar, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
   await store.init()
   for (const f of store.folders) f.expanded = true
   await flushPromises()
@@ -161,18 +157,10 @@ const header = (path: string): HTMLElement =>
     `[data-tree-paths^="${path}"] [data-folder-head]`
   ) as HTMLElement
 
-const focusItem = (): HTMLButtonElement | null =>
-  document.querySelector('[data-menu-item="focus-folder"]')
-
-async function openFocusMenu(path: string): Promise<void> {
-  header(path).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-  await flushPromises()
-}
-
 async function focusFolder(path: string): Promise<void> {
-  await openFocusMenu(path)
-  expect(focusItem(), `Focus menu item on ${path}`).not.toBeNull()
-  focusItem()!.click()
+  const store = useSessionsStore(pinia)
+  if (!store.sidebarFocusMode) store.toggleSidebarFocusMode()
+  store.selectFolder(path)
   await flushPromises()
 }
 
@@ -277,7 +265,7 @@ describe('AC-21 Focus on one folder', () => {
     expect([...new Set(seen)]).toEqual([NOTES, 'notes-1'])
   })
 
-  it('leaves Focus at level 0 of the collapse button', async () => {
+  it('folds sessions and expands them again without folding the focused repo', async () => {
     const store = await boot()
     await focusFolder(APP)
     const collapse = (): HTMLElement => find('[data-collapse-level]')!
@@ -290,17 +278,8 @@ describe('AC-21 Focus on one folder', () => {
 
     collapse().click()
     await flushPromises()
-    expect(back()).toBeNull()
-    expect(store.collapseLevel).toBe(0)
-  })
-
-  it('goes from a folder with no checkout row straight to level 0', async () => {
-    await boot()
-    await focusFolder(NOTES)
-    expect(find('[data-collapse-level]')!.getAttribute('data-collapse-level')).toBe('1')
-    find('[data-collapse-level]')!.click()
-    await flushPromises()
-    expect(back()).toBeNull()
+    expect(back()).not.toBeNull()
+    expect(store.collapseLevel).toBe(2)
   })
 
   it('keeps showing a focused folder that has gone quiet', async () => {
@@ -319,7 +298,7 @@ describe('AC-21 Focus on one folder', () => {
       hiddenPaths: []
     }))
     const store = useSessionsStore()
-    wrapper = mount(SidebarWithMenu, {
+    wrapper = mount(Sidebar, {
       global: { plugins: [pinia, i18n] },
       attachTo: document.body
     })
@@ -348,56 +327,13 @@ describe('AC-21 Focus on one folder', () => {
     expect(reached).toEqual([])
   })
 
-  it('leaves no folder hover card behind the Focus menu', async () => {
+  it('returns keyboard focus to the folder name from the back row', async () => {
     await boot()
-    vi.useFakeTimers()
-    try {
-      const ui = useUiStore(pinia)
-      const head = header(APP)
-      head.dispatchEvent(new MouseEvent('mouseenter'))
-      await focusFolder(APP)
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(ui.preview.open).toBe(false)
-
-      // A card already on screen closes too.
-      back()!.click()
-      await nextTick()
-      header(APP).dispatchEvent(new MouseEvent('mouseenter'))
-      await vi.advanceTimersByTimeAsync(500)
-      expect(ui.preview.open).toBe(true)
-      await focusFolder(APP)
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(ui.preview.open).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('hands keyboard focus to the back row, then returns to the folder name', async () => {
-    await boot()
-    const name = (): HTMLElement => header(APP).querySelector('[data-folder-select]')!
-    name().focus()
-    name().dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true })
-    )
-    await flushPromises()
-    expect(focusItem()).not.toBeNull()
-    focusItem()!.click()
-    await flushPromises()
-    expect(document.activeElement).toBe(back())
-
+    await focusFolder(APP)
+    back()!.focus()
     back()!.click()
     await flushPromises()
-    expect(document.activeElement).toBe(name())
-  })
-
-  it('moves no focus after a mouse click', async () => {
-    await boot()
-    await openFocusMenu(APP)
-    focusItem()!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-    await flushPromises()
-    expect(back()).not.toBeNull()
-    expect(document.activeElement).not.toBe(back())
+    expect(document.activeElement).toBe(header(APP).querySelector('[data-folder-select]'))
   })
 
   it('draws each count of the back row on its own', async () => {
@@ -418,81 +354,24 @@ describe('AC-21 Focus on one folder', () => {
   })
 })
 
-describe('AC-21 the folder menu is the other way in', () => {
-  it('enters Focus from the menu with no inline button', async () => {
-    const store = await boot()
-    expect(header(APP).querySelector('[data-focus-button]')).toBeNull()
-    await openFocusMenu(APP)
-    expect(focusItem()?.textContent?.trim()).toBe('Focus on this folder')
-    focusItem()!.click()
-    await flushPromises()
-    expect(store.sidebarFocus).toBe(APP)
-    expect(useUiStore(pinia).folderMenu.open).toBe(false)
-    await openFocusMenu(APP)
-    expect(focusItem()).toBeNull()
-  })
-
-  it('focuses the repo when the menu is opened on a checkout', async () => {
-    const store = await boot()
-    useUiStore(pinia).openFolderMenu({ projectPath: WT, x: 10, y: 10 })
-    await flushPromises()
-    focusItem()!.click()
-    await flushPromises()
-    expect(store.sidebarFocus).toBe(APP)
-  })
-})
-
 describe('AC-23 Focus follows the selection and survives a restart', () => {
-  it('ignores a stored value that is not a path', async () => {
+  it('falls back to the first listed folder for an invalid saved target', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
     localStorage.setItem(FOCUS_KEY, '{"kind":"folder"}')
-    await boot()
-    expect(back()).toBeNull()
-    expect(trees()).toHaveLength(4)
+    const store = await boot()
+    expect(trees()).toHaveLength(1)
+    expect(store.sidebarFocus).toBe(store.sidebarTree[0].primary.path)
   })
 
-  it('leaves and restores focus', async () => {
-    let store = await boot()
-    await focusFolder(APP)
-
-    // A session of the focused folder keeps Focus, in any of its checkouts.
-    store.select('wt-1')
-    await flushPromises()
-    expect(back()).not.toBeNull()
-
-    // A session outside it leaves Focus.
-    store.select('web-1')
-    await flushPromises()
-    expect(back()).toBeNull()
-    expect(trees()).toHaveLength(4)
-
-    // Also when that session was already the selected one (Needs attention row).
-    await focusFolder(APP)
-    expect(store.selectedId).toBe('web-1')
-    expect(back()).not.toBeNull()
-    store.activateSession('web-1')
-    await flushPromises()
-    expect(back()).toBeNull()
-
-    // The focused folder survives a restart…
+  it('falls back to the first listed folder when the restored target no longer exists', async () => {
+    await boot()
     await focusFolder(PORTAL)
-    await nextTick()
     expect(localStorage.getItem(FOCUS_KEY)).toBe(JSON.stringify(PORTAL))
-    store = await boot()
+
+    const store = await boot(defaultDisk().filter((folder) => folder.path !== PORTAL))
     expect(back()).not.toBeNull()
-    expect(trees()).toEqual([PORTAL])
-
-    // …and is dropped when it is no longer known…
-    store = await boot(defaultDisk().filter((f) => f.path !== PORTAL))
-    expect(back()).toBeNull()
-    expect(trees()).toHaveLength(3)
-    await nextTick()
-    expect(localStorage.getItem(FOCUS_KEY)).toBe('null')
-
-    // …or when the operator dismissed it.
-    localStorage.setItem(FOCUS_KEY, JSON.stringify(PORTAL))
-    store = await boot(defaultDisk(), [PORTAL])
-    expect(back()).toBeNull()
-    expect(trees()).toHaveLength(3)
+    expect(trees()).toHaveLength(1)
+    expect(store.sidebarFocus).toBe(store.sidebarTree[0].primary.path)
   })
 
   it('keeps Focus when an agent spawn takes an empty selection', async () => {
@@ -511,10 +390,10 @@ describe('AC-23 Focus follows the selection and survives a restart', () => {
     expect(back()).not.toBeNull()
     expect(trees()).toHaveLength(1)
 
-    // The operator picking that session is still a way out.
+    // The operator picking that session deliberately moves Focus.
     store.select('synthetic-agent')
     await flushPromises()
-    expect(back()).toBeNull()
+    expect(trees()).toEqual([WEB])
   })
 
   it('keeps Focus when a selected new session takes its real id', async () => {
@@ -527,8 +406,10 @@ describe('AC-23 Focus follows the selection and survives a restart', () => {
     })
     store.createNewSession(WEB)
     await flushPromises()
-    // Focus on another folder; the selection stays where it was.
-    await focusFolder(APP)
+    // Reveal another folder without replacing the selection that is about to get its real ID.
+    store.toggleSidebarFocusMode()
+    store.revealFolder(APP)
+    await flushPromises()
 
     added({ slug: encodePathToSlug(WEB), sessionId: 'web-real' })
     await flushPromises()
@@ -538,6 +419,7 @@ describe('AC-23 Focus follows the selection and survives a restart', () => {
   })
 
   it('does not forget the focused folder when the folders fail to load', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
     localStorage.setItem(FOCUS_KEY, JSON.stringify(PORTAL))
     wrapper?.unmount()
     wrapper = null
@@ -557,23 +439,17 @@ describe('AC-23 Focus follows the selection and survives a restart', () => {
     expect(localStorage.getItem(FOCUS_KEY)).toBe(JSON.stringify(PORTAL))
   })
 
-  it('drops Focus as soon as the focused folder is hidden', async () => {
+  it('moves to the first listed folder when the current folder is dismissed', async () => {
     const store = await boot()
     await focusFolder(PORTAL)
     await store.dismissFolder(PORTAL)
     await flushPromises()
-    expect(back()).toBeNull()
+    expect(trees()).toHaveLength(1)
+    expect(store.sidebarFocus).toBe(store.sidebarTree[0].primary.path)
+    expect(store.sidebarFocus).not.toBe(PORTAL)
     await store.unhideFolder(PORTAL)
     await flushPromises()
-    expect(back()).toBeNull()
-  })
-
-  it('leaves Focus when a jump lands on another folder', async () => {
-    const store = await boot()
-    await focusFolder(APP)
-    store.jumpToFolder(WEB)
-    await flushPromises()
-    expect(back()).toBeNull()
+    expect(store.sidebarFocus).not.toBe(PORTAL)
   })
 })
 
@@ -689,5 +565,60 @@ describe('Global Focus mode', () => {
     store.activateSession('notes-real')
     await flushPromises()
     expect(trees()).toEqual([NOTES])
+  })
+})
+
+describe('Global Focus operator entry points', () => {
+  function restoreMode(): void {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
+    localStorage.setItem(FOCUS_KEY, JSON.stringify(APP))
+  }
+
+  it('follows a folder reveal without selecting a session', async () => {
+    restoreMode()
+    const store = await boot()
+    store.select('app-1')
+    store.revealFolder(WEB)
+    await flushPromises()
+
+    expect(store.selectedId).toBe('app-1')
+    expect(trees()).toEqual([WEB])
+  })
+
+  it('follows the resumed session when it opens to the side of another folder', async () => {
+    restoreMode()
+    const store = await boot()
+    installPaneTabSync()
+    store.select('app-1')
+    useHelpersStore(pinia).addResumeHelper(APP, 'web-1', WEB)
+    await flushPromises()
+
+    expect(store.selectedId).toBe('web-1')
+    expect(trees()).toEqual([WEB])
+  })
+
+  it('shows a selected dismissed folder in Focus and preserves its dismissal across reload', async () => {
+    restoreMode()
+    const store = await boot(defaultDisk(), [WEB])
+    store.activateSession('web-1')
+    await flushPromises()
+
+    expect(trees()).toEqual([WEB])
+    expect(find('[data-session-id="web-1"]')).not.toBeNull()
+    expect(store.dismissedFolders.map((folder) => folder.path)).toContain(WEB)
+
+    const restarted = await boot(defaultDisk(), [WEB])
+    expect(trees()).toEqual([WEB])
+    back()!.click()
+    await flushPromises()
+    expect(trees()).toHaveLength(3)
+    expect(trees()).not.toContain(WEB)
+
+    restarted.select('web-1')
+    await flushPromises()
+    expect(trees()).toEqual([WEB])
+    restarted.toggleSidebarFocusMode()
+    await flushPromises()
+    expect(trees()).not.toContain(WEB)
   })
 })

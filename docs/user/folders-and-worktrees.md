@@ -82,7 +82,7 @@ Turn on **Focus mode** with the target button in the sidebar toolbar. The sideba
 - The back row counts what is waiting elsewhere, for example **7 others · 1 needs you · 1 failed**. Each folder counts once at its most urgent state. As space runs out, the row hides the **others** count, then the **All folders** text. The full label is in the tooltip.
 - **Needs attention** and the bottom dock still cover every folder. When you select a session from another folder, Focus follows it. Agent spawns and other background changes leave your Focus where it is.
 - Harnu remembers the mode and its focused folder across restarts. If that folder is gone or hidden, Focus mode uses the first available folder.
-- With the mode off, right-click a folder and choose **Focus on this folder** for one-off Focus. **All folders**, choosing a session from outside the folder, or collapsing the tree to folder headers returns to the full list. With the keyboard, the menu item puts focus on **All folders**, and activating that row puts it back on the folder name.
+- Revealing a folder from the command line or PR Stack moves Focus without changing the selected session. Opening a session to the side focuses its folder. If you select a session in a folder you hid, the folder appears in Focus and stays hidden in **All folders**.
 
 ## Sidebar toolbar
 

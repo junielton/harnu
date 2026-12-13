@@ -406,7 +406,7 @@ const listener: PaneListener = {
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
-      useSessionsStore().selectShown(sessionId)
+      useSessionsStore().selectShown(sessionId, { followFocus: true })
     })
   },
   ensure: async (folder) => {

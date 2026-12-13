@@ -22,7 +22,6 @@ import {
   Puzzle,
   ShieldCheck,
   SlidersHorizontal,
-  Target,
   Sparkles,
   SquareTerminal,
   Globe,
@@ -551,14 +550,6 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
   }
 ])
 
-async function focusFolder(projectPath: string, keyboard: boolean): Promise<void> {
-  ui.closePreview()
-  sessions.enterFocus(projectPath)
-  if (!keyboard) return
-  await nextTick()
-  document.querySelector<HTMLElement>('[data-sidebar] [data-focus-back]')?.focus()
-}
-
 /**
  * The folder menu (T4, design.md §6 "Four menus, one job each"): the open actions on top, then the folder's views and
  * makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree last. New session,
@@ -592,16 +583,6 @@ const entries = computed<MenuItem[]>(() => [
     onSelect: folderActions.run.toggleBranchAlias
   },
   ...showHiddenEntries.value,
-  ...(targetFolder.value && !isHidden.value && !sessions.sidebarFocus && !sessions.sidebarFocusMode
-    ? [
-        {
-          id: 'focus-folder',
-          label: t('sidebar.focus.enter'),
-          icon: Target,
-          onSelect: focusFolder
-        }
-      ]
-    : []),
   // T80 S1: the per-repo Roadmap Kanban board (a wide main-pane view over `.harnu/memory/roadmap/`). Also in the dots.
   {
     id: 'roadmap',

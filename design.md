@@ -2378,8 +2378,7 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   label get the dim `· parent` hint (`--text-4`, 10.5px).
 - A signal of **any** checkout of the folder shows on the header, with the checkout named in the
   tooltip. A non-git folder also shows its open tab count (see "Tab count" under Checkout rows).
-- Context menu: the main checkout's `FolderMenu`, with **Focus on this folder**. A repo also
-  offers **Rename repo** / **Reset name**.
+- Context menu: the main checkout's `FolderMenu`. A repo also offers **Rename repo** / **Reset name**.
 
 #### Sidebar row tray
 
@@ -2639,7 +2638,6 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
   folder in the list when there is no eligible session. The toggle stays on while **All folders**
   shows the full list for picking another folder. Selecting a folder or a session puts that folder
   under the back row again. Turning the toggle off restores the full list.
-- **One-off Focus:** with Focus mode off, choose **Focus on this folder** from the folder context menu.
 - **Back row** (sticky at the top of the list, `z` above folder headers): `chevron-left` 14px +
   `All folders` (pt-BR `Pastas`), and on its right what waits **elsewhere**: `{n} others`, then
   `{k} needs you` and `{j} failed`, joined by `·`. 35px, `padding: 0 14px`, `gap: 6px`, 12px for the
@@ -2664,15 +2662,15 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
     short form (`{n} precisa` / `{n} precisam`).
   - A count of zero is not shown. With fewer parts, `others` is back whenever it fits.
 - Focused, the folder is always open and its header offers no collapse.
-- **Keyboard:** activating the menu item with the keyboard moves focus to the back row. Leaving
-  from the back row with the keyboard moves focus to the folder name.
-- Needs attention and the dock stay **global**. Operator selections follow the selected session's
-  folder in Focus mode and leave one-off Focus when they cross folders. In Focus mode, background
-  selections, including agent spawns and synthetic ID changes, keep the current folder. Escape
-  leaves the list view as it is.
-- In Focus mode, a focused folder with checkouts cycles between open and sessions folded. The
-  folders-folded step leaves one-off Focus.
-- The mode and focused folder persist. If the remembered folder is removed or dismissed, Focus
+- **Keyboard:** activating the back row moves focus to the folder name in the full list.
+- Needs attention and the dock stay **global**. Focus follows operator selections, sessions opened
+  to the side, and folder reveals from the command line or PR Stack. Background selections,
+  including agent spawns and synthetic ID changes, keep the current folder. Escape leaves the list
+  view as it is.
+- An operator can select a session in a dismissed folder and see that folder in Focus. Its
+  dismissal still applies to the full list.
+- In Focus mode, a focused folder with checkouts cycles between open and sessions folded.
+- The mode and focused folder persist. If a remembered folder is removed or newly dismissed, Focus
   mode uses the first listed folder when one is available. A failed load keeps the saved folder.
 
 ### Return here (bottom dock section)
@@ -4132,7 +4130,7 @@ jump palette's `⇥` fallback.
    1, `chevrons-up-down` at level 0. Under it, **level dots** (2 × 2px `currentColor`, 4px apart,
    2px from the button's bottom): three at level 2, two at level 1, none at level 0. Tooltip and
    `aria-label`: `Collapse sessions` / `Collapse folders` / `Expand all`. The level is derived from
-   what is open, never stored. Level 0 also leaves one-off Focus. While a folder is focused in Focus mode, the cycle skips level 0.
+   what is open, never stored. While a folder is focused in Focus mode, the cycle skips level 0.
 
 4. **Hidden**. `eye-off` (14px) + a numeric badge (the dismissed-folder
    count) — badge omitted at `0`, button stays present but visually and
@@ -7056,7 +7054,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
   branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
 - **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
   1. Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name, Show hidden sessions ({n}) / Hide
-     them again (only while there is something to show or it is revealed), Focus on this folder (when available).
+     them again (only while there is something to show or it is revealed).
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent

@@ -83,7 +83,6 @@
     },
     "focus": {
       "allFolders": "Pastas",
-      "enter": "Focar nesta pasta",
       "others": "{n} outra | {n} outras",
       "needsYou": "{n} precisa de você | {n} precisam de você",
       "needsYouShort": "{n} precisa | {n} precisam",
