@@ -103,7 +103,8 @@ async function sizeGroup(side: 0 | 1, width: number): Promise<void> {
   await page.evaluate(
     ([path, side, width]) => {
       const split = document.querySelector<HTMLElement>('[data-split-id]')!
-      const total = split.getBoundingClientRect().width - 1
+      const divider = split.querySelector<HTMLElement>(':scope > [data-split-divider]')!
+      const total = split.getBoundingClientRect().width - divider.getBoundingClientRect().width
       const ratio = side === 0 ? width / total : 1 - width / total
       const vue = (document.querySelector('#app') as unknown as PiniaHost).__vue_app__
       const tabs = vue.config.globalProperties.$pinia._s.get('tabs')!
