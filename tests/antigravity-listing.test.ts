@@ -17,11 +17,16 @@ vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }))
 
 import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
 import {
+  ANTIGRAVITY_FIRST_EVENT_MS,
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   createAntigravityAdapter
 } from '../src/main/providers/antigravity/adapter'
 import type { AntigravityProbeDeps } from '../src/main/providers/antigravity/probe'
-import { adapterFor, registerFactoryForTests } from '../src/main/adapter-registry'
+import {
+  adapterFor,
+  livenessCountsFromFor,
+  registerFactoryForTests
+} from '../src/main/adapter-registry'
 import {
   adapterBindings,
   addRouterSink,
@@ -246,5 +251,50 @@ describe('a bound Antigravity row reaches the fleet in its folder', () => {
     expect(releaseAdapterBinding('synthetic-row')).toBe(true)
     await refreshProviderSessions(P, deps)
     expect(applied[1]?.map((r) => r.sessionId)).toEqual([F1])
+  })
+})
+
+describe('the "no signal" clock of an Antigravity launch (plan D-3, D-4 (b))', () => {
+  function emitted(): {
+    adapter: ReturnType<typeof createAntigravityAdapter>
+    events: AdapterEvent[]
+  } {
+    const events: AdapterEvent[] = []
+    const adapter = createAntigravityAdapter({
+      prober: prober(),
+      storeRoot: () => FIXTURE_ROOT,
+      log: () => {}
+    })
+    void adapter.start({
+      emit: (e: AdapterEvent) => events.push(e),
+      log: { info: () => {}, warn: () => {}, error: () => {} }
+    } as unknown as AdapterContext)
+    return { adapter, events }
+  }
+
+  it('counts from the first prompt, with a provisional 30 s M', () => {
+    expect(ANTIGRAVITY_MANIFEST_DEFAULTS.liveness).toEqual({
+      firstEventMs: ANTIGRAVITY_FIRST_EVENT_MS,
+      countsFrom: 'first-prompt'
+    })
+    expect(ANTIGRAVITY_FIRST_EVENT_MS).toBe(30_000)
+    // Declared by the factory, so it holds from the first launch, before any probe.
+    expect(livenessCountsFromFor(P)).toBe('first-prompt')
+    expect(livenessCountsFromFor('claude')).toBe('launch')
+  })
+
+  it('a launch with a first prompt says it was submitted at spawn', async () => {
+    const { adapter, events } = emitted()
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w', prompt: 'hi' })
+    expect(events[0]).toMatchObject({ type: 'session.started', promptSubmitted: true })
+  })
+
+  it('a launch without one does not, and neither does a resume', async () => {
+    const { adapter, events } = emitted()
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    await adapter.resume!({ harnuSessionId: 'row-2', cwd: '/w', nativeId: F1 })
+    for (const e of events.filter((x) => x.type === 'session.started')) {
+      expect(e).not.toHaveProperty('promptSubmitted')
+    }
   })
 })
