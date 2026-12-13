@@ -10,7 +10,26 @@
  * not part of the interface every adapter implements. Types only.
  */
 import type { AdapterEvent } from '../shared/agent-adapter'
-import type { HookDecision } from './responder-dispatch'
+
+/**
+ * An answer to a gate hook, in Harnu's words; an adapter's `serializeDecision` writes it in its CLI's
+ * shape. Harnu no longer answers permission prompts through a resolver chain (main removed the native
+ * interceptor), so the only producer is an adapter's own answer (T545 D7). It used to live in
+ * `responder-dispatch.ts`.
+ */
+export interface HookDecision {
+  /** allow/deny/ask for PreToolUse/PermissionRequest. */
+  permissionDecision?: 'allow' | 'deny' | 'ask'
+  reason?: string
+  /** Injected context (UserPromptSubmit). */
+  additionalContext?: string
+  /** Rewritten tool input (generic). */
+  updatedInput?: Record<string, unknown>
+  /** Rewritten displayed text (generic). */
+  displayContent?: string
+  /** Who decided (for audit). Never serialized to the wire. */
+  by: string
+}
 
 /** One hook POST, as the bridge normalized it. */
 export interface HookInput {

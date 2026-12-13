@@ -12,7 +12,6 @@ import {
   normalizeAntigravityHook,
   serializeAntigravityDecision
 } from '../src/main/providers/antigravity/hook-events'
-import { sentinelVerdict } from '../src/main/sentinel-core'
 
 const ID = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
 const ROW = 'synthetic-9b2f1c3e-0000-4000-8000-000000000001'
@@ -109,7 +108,7 @@ describe('normalizeAntigravityHook', () => {
     expect(n?.body.tool_input).toBeUndefined()
   })
 
-  it('a catastrophic run_command reaches the Sentinel as a shell command (D-7)', () => {
+  it('a run_command keeps its tool name and its CommandLine input (D-7)', () => {
     const ev = {
       ...fixture('baseline.PreToolUse'),
       toolCall: {
@@ -118,7 +117,8 @@ describe('normalizeAntigravityHook', () => {
       }
     }
     const n = normalizeAntigravityHook('PreToolUse', wrap(ev))
-    expect(sentinelVerdict(n?.body.tool_name, n?.body.tool_input).dangerous).toBe(true)
+    expect(n?.body.tool_name).toBe('run_command')
+    expect(n?.body.tool_input).toMatchObject({ CommandLine: 'rm -rf ~' })
   })
 })
 
