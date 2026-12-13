@@ -20,6 +20,10 @@
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import {
+  AGENT_REPLY_NONCE_HEADER,
+  AGENT_REPLY_PROOF_HEADER
+} from '../../../shared/agent-reply-proof'
 import { ANTIGRAVITY_DECLARED_HOOK_EVENTS } from './contract/contract'
 
 /**
@@ -92,16 +96,35 @@ token="\${line#* }"
 case "$port" in ''|*[!0-9]*) fail ;; esac
 case "$token" in ''|*[!A-Za-z0-9-]*) fail ;; esac
 [ -n "$body" ] || body=null
-out="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --fail --max-time "$max" \\
-  -H 'content-type: application/json' --data-binary @- \\
-  "http://127.0.0.1:\${port}/agent/antigravity/\${token}/\${event}" 2>/dev/null)" || fail
-# agy reads an empty or non-JSON reply as "no hook" and runs the call: for a gate that is an allow
-# Harnu never gave. So a gate passes on only a reply shaped like a JSON object ({} included, D-5).
-if [ "$gate" = 1 ]; then
-  trimmed="\${out#"\${out%%[![:space:]]*}"}"
-  trimmed="\${trimmed%"\${trimmed##*[![:space:]]}"}"
-  case "$trimmed" in '{'*'}') ;; *) fail ;; esac
+url="http://127.0.0.1:\${port}/agent/antigravity/\${token}/\${event}"
+if [ "$gate" = 0 ]; then
+  out="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --fail --max-time "$max" \\
+    -H 'content-type: application/json' --data-binary @- "$url" 2>/dev/null)" || fail
+  printf '%s' "$out"
+  exit 0
 fi
+# A gate. agy reads an empty, non-JSON or unknown reply as "no hook" and runs the call (E0, P-4), so
+# two guards stand between curl and agy. 1. The reply must echo the nonce sent here: only the bridge
+# that checked the token echoes it, never a stranger that took the port after Harnu quit.
+nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+case "$nonce" in ''|*[!0-9a-f]*) fail ;; esac
+[ "\${#nonce}" -eq 32 ] || fail
+# -i puts the headers before the body. "Expect:" stops curl sending Expect: 100-continue, whose
+# interim answer would come first.
+resp="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --fail -i --max-time "$max" \\
+  -H 'Expect:' -H 'content-type: application/json' -H "${AGENT_REPLY_NONCE_HEADER}: $nonce" \\
+  --data-binary @- "$url" 2>/dev/null)" || fail
+hdrs="\${resp%%$'\\r\\n\\r\\n'*}"
+[ "$hdrs" != "$resp" ] || fail
+out="\${resp#*$'\\r\\n\\r\\n'}"
+case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $nonce"$'\\r\\n'*) ;; *) fail ;; esac
+# 2. The body must be one of Harnu's three answers (plan D-5), as the bridge writes them.
+out="\${out#"\${out%%[![:space:]]*}"}"
+out="\${out%"\${out##*[![:space:]]}"}"
+case "$out" in
+  '{}'|'{"decision":"auto_approve"}'|'{"decision":"deny","reason":"'*'"}') ;;
+  *) fail ;;
+esac
 printf '%s' "$out"
 exit 0
 `
