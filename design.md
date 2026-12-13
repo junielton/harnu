@@ -388,8 +388,8 @@ Comfortable; its Compact column is derived from the values Compact already used.
 | Sidebar — minimum width                | 200px                                                         | Drag-resize floor                                                                                                                                                                                                                                                                                                                                                                  |
 | Sidebar — default width                | 268px                                                         | Initial width / reset on double-click                                                                                                                                                                                                                                                                                                                                              |
 | Sidebar — maximum width                | 480px                                                         | Drag-resize ceiling                                                                                                                                                                                                                                                                                                                                                                |
-| Resizable divider — hit area           | 6px                                                           | Handle drag area (`w-1.5`), shared by the sidebar and the split                                                                                                                                                                                                                                                                                                                    |
-| Resizable divider — visible stripe     | 1px                                                           | Colored stripe (`w-px`) flush to the side panel's edge inside the 6px hit area                                                                                                                                                                                                                                                                                                     |
+| Sidebar resize handle                  | `--float-gap` (4px)                                           | The gap between the sidebar and content                                                                                                                                                                                                                                                                                                                                            |
+| Tab group resize handle                | `calc(var(--float-gap) + 2px)` (6px)                          | The gap and the 1px border of each neighbouring island                                                                                                                                                                                                                                                                                                                             |
 | Sidebar list — minimum height          | `min(160px, 40vh)`                                            | The folder list keeps at least this much room while a section is dragged taller; the dock is never pushed off-screen                                                                                                                                                                                                                                                               |
 | Footer / status bar — height           | 24px (`h-6`)                                                  | Full-width footer, fixed to the bottom of the shell                                                                                                                                                                                                                                                                                                                                |
 | Settings dialog — size                 | width `min(92vw, 940px)` · height `min(80vh, 720px)`          | **Fixed-size** dialog derived from the window — switching tabs or searching does not resize it (nav + pane scroll independently)                                                                                                                                                                                                                                                   |
@@ -407,7 +407,7 @@ clamped to `[200, 480]`; a missing/invalid value falls back to the `268` default
 three limits are a runtime dimension (they feed the drag and clamp
 math), not visual tokens — they live as constants in
 `src/renderer/src/stores/layout.ts` (`SIDEBAR_WIDTH_MIN/DEFAULT/MAX`), not in
-`themes.css`. The divider width uses the Tailwind utility `w-1.5`.
+`themes.css`. The divider dimensions use `--float-gap`.
 
 There is no fourth column: the **Inbox rail** and its persisted width and state were removed by the
 sidebar redesign. Pending approvals sit in the sidebar's [bottom dock](#bottom-dock), which is
@@ -6071,12 +6071,10 @@ The layout shell (`App.vue`) can **hide the left sidebar** to give the terminal 
 full width. It's global layout state (persisted alongside `sidebarWidth`), not
 per-worktree. The right auxiliary panel and its toggle are gone (tabs shell S-6, S-10).
 
-- **Left sidebar (folders/sessions).** Collapses via `layout.sidebarCollapsed`. Uses
-  **`v-show`** (not `v-if`) to preserve the list's scroll / filter / expand-state
-  across a collapse round-trip. The resizable divider disappears with it (`v-if`,
-  there's no width to drag). When collapsed, the `<main>` (the tab groups) touches
-  the edge and the terminal takes the space — the `TerminalPane`'s `ResizeObserver`
-  already re-measures the PTY grid on the spot (no special handling).
+- **Left sidebar (folders/sessions).** `layout.sidebarCollapsed` hides the mounted
+  sidebar, preserving its scroll, filter and folder state. The resize divider is removed.
+  The tab groups gain the width up to the canvas frame, and the terminal's
+  `ResizeObserver` re-measures the PTY grid.
 
 **Controls (two, redundant — shortcut + mouse):**
 
