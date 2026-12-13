@@ -100,7 +100,16 @@ export interface SubagentReading {
 }
 
 export type AdapterEvent = { ref: SessionRef; at: number } & (
-  | { type: 'session.started'; provider: ProviderId; cwd: string }
+  | {
+      type: 'session.started'
+      provider: ProviderId
+      cwd: string
+      /**
+       * T545 E5: the launch carried its first prompt on the command line, so it was submitted at
+       * spawn. A client whose M counts from the first prompt is armed now, not at the first Enter.
+       */
+      promptSubmitted?: true
+    }
   | { type: 'identity.bound'; harnuSessionId: HarnuSessionId; nativeId: string }
   | { type: 'state.changed'; state: SessionState }
   | {
@@ -365,6 +374,32 @@ export interface AdapterContext {
   ): Promise<{ stdout: string; stderr: string }>
   /** T545 D7: where a terminal-only adapter delivers a message. Absent: it cannot. */
   prompt?: PromptPort
+  /**
+   * T545 E5: the router's bindings of this adapter's own provider (row id and native id), a fresh
+   * read-only copy per call. An adapter whose client keeps a session's folder where Harnu cannot read
+   * it lists its own rows from these. Absent: the host does not tell.
+   */
+  bindings?(): ReadonlyArray<AdapterBinding>
+  /**
+   * T545 E5: the sessions Harnu started for this provider in earlier runs and this one, with the
+   * folder each was launched in, kept across restarts. Given only to a client that lists only
+   * Harnu's own sessions (`externalSessions: 'none'`); a fresh copy per call.
+   */
+  ownSessions?(): ReadonlyArray<AdapterOwnSession>
+}
+
+/** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
+export interface AdapterOwnSession {
+  readonly nativeId: string
+  readonly cwd: string
+  /** Epoch ms of the binding. */
+  readonly boundAt: number
+}
+
+/** One row Harnu launched and the native id it is bound to (T545 E5). */
+export interface AdapterBinding {
+  readonly harnuSessionId: HarnuSessionId
+  readonly nativeId: string
 }
 
 export interface AgentAdapter {
@@ -464,7 +499,15 @@ export interface CapabilityManifest {
   externalSessions: 'all' | 'own-server' | 'none'
   receivesMessages: boolean
   subagents: 'children' | 'none'
-  liveness: { firstEventMs: number }
+  liveness: {
+    firstEventMs: number
+    /**
+     * T545 E5 (ADR-0028 §5): where M starts. `launch` (absent): at spawn. `first-prompt`: at the first
+     * Enter Harnu writes into the session's PTY, or at spawn when the prompt rode in on the command
+     * line, for a client whose first event fires on the first prompt and that writes nothing before.
+     */
+    countsFrom?: 'launch' | 'first-prompt'
+  }
   launch: {
     models: string[] | 'free-text'
     effort: boolean
