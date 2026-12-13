@@ -952,8 +952,8 @@ describe('delta 1', () => {
   })
 
   const records = [
-    { lastRunAt: at('07:00'), failureStreak: 0, seenKeys: ['seen-www'] },
-    { lastRunAt: at('06:00'), failureStreak: 1, seenKeys: ['seen-api'] }
+    { lastRunAt: at('07:00'), failureStreak: 0, seenKeys: [{ key: 'seen-www', at: at('07:00') }] },
+    { lastRunAt: at('06:00'), failureStreak: 1, seenKeys: [{ key: 'seen-api', at: at('06:00') }] }
   ]
   async function twoProjects() {
     await tmpUserData()
