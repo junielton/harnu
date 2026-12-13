@@ -8,19 +8,7 @@ import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useLayoutStore, SIDEBAR_WIDTH_DEFAULT } from '../src/renderer/src/stores/layout'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 
-/**
- * BUG-247 (floating layout S-2) — the vertical pane dividers.
- *
- *  - AC-3: the hit area stays 6px wide (`w-1.5`) with `cursor-col-resize`, drag
- *    resizes, double-click resets (the sidebar), hover lights `--accent-line`.
- *    Tabs shell S-6: the helper stack and its divider went; a side pane is a tab, so it adds no divider (the
- *    group splits keep their own, tested with the tab layout).
- *  - AC-2 (structural half): the visible 1px line sits FLUSH against the side
- *    panel's edge instead of floating in the middle of the transparent hit
- *    column, so no strip of `--bg` separates the panel from the line (that strip
- *    is what read as a second bar). The visual half is a capture.
- *  - AC-4 (structural half): a collapsed sidebar renders no divider at all.
- */
+/** The sidebar gap remains a drag target while the sidebar is open. */
 
 const none = (): (() => void) => () => {}
 function stubApi(): void {
@@ -127,26 +115,15 @@ afterEach(() => {
 })
 
 describe('divider hit area and reset', () => {
-  it('renders the sidebar divider with a 6px col-resize hit area; a side pane adds none', async () => {
+  it('renders one sidebar resize handle with a centered decorative grip', async () => {
     const w = await mountWithPane()
     const seps = separators(w)
     expect(seps).toHaveLength(1)
-    for (const sep of seps) {
-      expect(sep.classes()).toContain('w-1.5')
-      expect(sep.classes()).toContain('cursor-col-resize')
-      expect(sep.classes()).toContain('shrink-0')
-    }
-  })
-
-  it('lights --accent-line on hover through the hit area (group-hover)', async () => {
-    const w = await mountWithPane()
-    for (const sep of separators(w)) {
-      expect(sep.classes()).toContain('group')
-      const line = sep.get('div')
-      expect(line.classes()).toEqual(
-        expect.arrayContaining(['w-px', 'h-full', 'bg-border-2', 'group-hover:bg-accent-line'])
-      )
-    }
+    expect(seps[0].attributes('data-float-divider')).toBe('')
+    expect(seps[0].classes()).toEqual(
+      expect.arrayContaining(['cursor-col-resize', 'shrink-0', 'items-center', 'justify-center'])
+    )
+    expect(seps[0].get('div').attributes('aria-hidden')).toBe('true')
   })
 
   it('sidebar: drag resizes, double-click resets', async () => {
@@ -165,15 +142,5 @@ describe('divider hit area and reset', () => {
     useLayoutStore().setSidebarCollapsed(true)
     await flushPromises()
     expect(separators(w)).toHaveLength(0)
-  })
-})
-
-describe('single edge at rest (AC-2, structural)', () => {
-  it('puts the visible line flush against the side panel, never centered in the hit column', async () => {
-    const w = await mountWithPane()
-    const [sidebar] = separators(w)
-    // Sidebar is LEFT of its divider → the line hugs the divider's left edge.
-    expect(sidebar.classes()).toContain('justify-start')
-    expect(sidebar.classes()).not.toContain('justify-center')
   })
 })

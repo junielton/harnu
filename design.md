@@ -2562,8 +2562,7 @@ attention` in Section-label type (10.5px / 600, `.06em`, uppercase) `--warning`,
 #### Bottom dock
 
 The bottom of the sidebar column holds, top to bottom: **Needs you**, **Return here**, then the
-Add folder row. Each of the two is a dock section with a 1px `--border` top rule (an island of its
-own under Floating panels).
+Add folder row. Each dock section is an island with its own 1px `--border` outline.
 
 - **Head** (`<button>`, `aria-expanded`), one line: label · count · age · chevron.
   `padding: 8px 12px`, `gap: 6px`, 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
@@ -4262,34 +4261,16 @@ context menus.
 
 ### Resizable divider (handle)
 
-A vertical, draggable bar that separates two panels. Used in two places with the same
-anatomy: between the **sidebar and the content**, and between the **terminal and the
-helper-stack** (split).
+The sidebar and the main area are separated by a vertical drag handle the width of
+`--float-gap`. A centered grip appears on hover (see "Floating panels layout" below).
+A collapsed sidebar has no divider; the window frame supplies the gap.
 
-- **Anatomy — hit area vs. visible line.** Two layers. The **hit area** (drag target) is the
-  outer 6px `<div>` (`w-1.5`, `cursor-col-resize`, `shrink-0`), transparent — it sits on the
-  window's `--bg`. The **visible line** is a 1px child (`w-px`, `h-full`) — thin enough not
-  to compete with the content, while the 6px hit area stays comfortable to drag.
-- **One edge at rest.** The line is **flush against the side panel's edge**, never centered
-  in the hit column: a centered line leaves a strip of `--bg` on each side of it, and next to
-  a `--sidebar` panel that strip reads as a second bar (BUG-247). So the hit column aligns
-  its line toward the panel it belongs to — `justify-start` for the sidebar (panel on the
-  left), `justify-end` for the helper stack (panel on the right). The
-  remaining 5px of `--bg` sit on the content side, where the content's own `--bg` continues
-  them, so they are not an edge. The hit area keeps its full 6px width; only the line moves.
-- **Collapsed.** A collapsed sidebar renders **no divider** (`v-if`).
-  With Floating panels on the dividers change look and the gap is kept in these states; see
-  "Floating panels layout (T626)" below.
-- **Background:** only the 1px stripe is colored — `--border-2` (default) →
-  `--accent-line` on hover (via `group-hover`, since the hover is on the outer hit-area).
 - **Cursor:** `col-resize` when hovering over it.
 - **Drag:** adjusts the width in real time. In the sidebar, the `clientX` delta is
   added to the initial width and clamped to `[200, 480]` (see §4 — Layout dimensions).
-- **Double-click:** resets to the default — 268px for the sidebar,
-  the 0.65 content/helper split for the helper stack.
-- **Motion:** only the background color transition (`--dur` / `--ease`); the width
-  tracks the pointer 1:1 during the drag, **no** easing animation (an animated drag
-  feels laggy). Respects `prefers-reduced-motion` via §7's global reset.
+- **Double-click:** resets the sidebar to 268px.
+- **Motion.** The grip uses `--dur-fast` / `--ease`. Width tracks the pointer 1:1 during a drag.
+  Respects `prefers-reduced-motion` via §7.
 - **A11y:** `role="separator"`, `aria-orientation="vertical"`.
 
 #### Tab groups (tabs shell S-5)
@@ -4367,24 +4348,16 @@ pane is a tab of a group too (next section); the helper stack is gone.
   whole layout (`absolute inset-0`, above the others); the groups under it stay mounted at their size, covered.
   The same again brings them back, and so does another group becoming the active one (a session picked in the
   sidebar or the palette whose tab lives there), so the keyboard never goes to a covered group. In memory only.
-- **Group divider** (`TabLayout.vue`, `data-split-divider`): a 1px `--border` line between two groups,
-  `--accent-line` on hover (`--dur` / `--ease`, colour only), `role="separator"` with `aria-orientation`
-  `vertical` for a side-by-side split and `horizontal` for a split below. The hit area is **6px** across the
-  line, above both neighbours, and stops **3px** short of each end, so where it meets the divider of an outer
-  split (a T junction) the outer one is grabbed. It drags 1:1 with the pointer, clamped so no group gets under
-  280×160, and writes the ratio once, on release; a double click puts it back at half and half, or as near as
-  both minimums allow. The split sides never animate their size (`transition: none`; a drag follows the hand).
-  Each side of a split has a `min-width`/`min-height` equal to the smallest box its own groups fit in, at any
-  depth, so an outer divider or a smaller window shrinks a nested split only down to its groups' minimums,
-  whatever its saved ratio. When the main area is smaller than every minimum together (the 800×500 window with
-  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`) with the
-  app's `.scrollable` bar (thin, nothing drawn at rest, a `--border-2` thumb on hover) in every theme, with
-  Floating panels on or off; never the system bar, whose light track showed in the dark themes (S-12 delta 1).
-- **Floating panels** (tabs shell S-12): each group is an island of its own (`data-island="tab-group"`, see
-  "Floating panels layout" below). The group divider becomes the `--float-gap` between two islands, with no line at
-  rest and the floating grip on hover; it drags, resets and clamps exactly as above, the gap counted as real space:
-  every minimum, clamp and split check counts the divider at its drawn thickness (1px off, `--float-gap` on). A
-  saved ratio is a share of the space without the divider, so turning the setting on or off never changes it.
+- **Group divider** (`TabLayout.vue`, `data-split-divider`): each group is an island
+  (`data-island="tab-group"`) and the divider is the `--float-gap` between its neighbours.
+  It has `role="separator"` with `aria-orientation` set to `vertical` for a side-by-side split
+  or `horizontal` for a split below. The hit area spans the gap and the 1px border of each
+  neighbour. It stops 3px short of each end so the outer divider can be grabbed at T junctions.
+  The grip appears on hover. The divider follows the pointer 1:1, clamped so every group keeps
+  at least 280×160. It writes the ratio once, on release. Double-click resets to half and half,
+  or as near as both minimums allow. A saved ratio is a share of the space excluding the gap.
+  Split sides never animate their size. When the groups' minimums exceed the available area,
+  the layout scrolls with the app's `.scrollable` scrollbar.
 - **Gone with this slice:** the split orientation setting and its Topbar toggle (T627), the stacked helper
   stack, and tucking the session away (T790). Free splits replace them.
 
@@ -4688,18 +4661,11 @@ System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("
   review: Close card, Bounce back, promoting the companion) disposes its folder's companion. Pointing the Review at
   another card or PR ends the companion too, since it read the previous diff. Another folder's Review keeps its own.
 
-#### Floating panels layout (T626)
+#### Floating panels layout
 
-An **opt-in** layout in the style of VS Code's floating panels: every pane is an **island** (its
-own border and rounded corners) sitting on a darker **canvas**, with an even gap between islands
-and no visible divider line at rest. **Off by default.** With it off, the app renders exactly as
-it does without this section: the setting adds no pixel to the default layout.
+Every pane is an **island** with its own border and rounded corners on a darker **canvas**.
+An even gap separates islands, and the resize grip appears on hover.
 
-- **Setting and attribute.** Settings → Appearance → **Floating panels** (a switch). Persisted in
-  `settings.json` as `floatingPanels` (boolean, absent = `false`), and applied as
-  the attribute `data-floating="on"` on `<html>`, the same mechanism as `data-theme`. When off the
-  attribute is **absent** (not `"off"`). **Every** floating rule is scoped to
-  `:root[data-floating]`; nothing outside that scope changes.
 - **Canvas.** The window background behind the islands is the `--canvas` token (§2 Surfaces, §9),
   not `--bg`: `color-mix(in oklab, var(--bg) 62%, black)` on every dark theme, a **hand-picked**
   value on each light theme (the mix would read as a heavy grey slab there). See the per-theme
@@ -4749,9 +4715,8 @@ edges are.
   corners and clips its content (`overflow: hidden`), so the strip's `--sidebar` fill and the 2px `--accent` bar of
   the active tab follow the rounded top corners; the strip keeps its own 1px bottom rule as the inner divider.
 - **Columns are separated by the dividers.** The vertical dividers are exactly
-  `--float-gap` wide (4px; the column dividers carry `data-float-divider`, and the floating
-  rule sets their width/height from the token), so the divider **is** the gap and the drag handle at
-  once. With the layout off they keep the 6px `w-1.5` / `h-1.5` hit area. The divider between two tab groups, side by
+  `--float-gap` wide (4px; the sidebar divider carries `data-float-divider`), so the
+  divider is both the gap and the drag handle. The divider between two tab groups, side by
   side or one above the other, at any depth of splits, is the same `--float-gap` (`data-split-divider`).
 - **Main is not one box.** Each tab group floats on its own.
 - **Covers are one island.** What draws over or instead of the groups — the window strip, the Folder View, a
@@ -4766,10 +4731,10 @@ edges are.
   drag, double-click reset all unchanged); it sits **in the gap**.
 - **On hover** a short **grip** appears centered in the gap: **2px × 36px**, fully rounded
   (`999px`), `--accent-line`, with the `--dur-fast` / `--ease` color transition.
-- **Between tab groups** the hit area is the gap plus the 1px border of each neighbour (`calc(var(--float-gap) +
-2px)`, 6px with the 4px token), so it is as easy to grab as the 6px of the flat layout, and it still stops 3px short
-  of each end (T junctions). It never reaches a scrollbar, a tab or a terminal cell, which all sit inside the
-  borders. The grip is its own child (`data-split-grip`), hidden with the layout off. A drag keeps the offset at which
+- **Between tab groups** the hit area is the gap plus each neighbour’s 1px border
+  (`calc(var(--float-gap) + 2px)`, 6px with the 4px token). It stops 3px short of each end (T junctions) and leaves the
+  scrollbars, tabs and terminal cells inside the borders clear. The grip is its own child
+  (`data-split-grip`). A drag keeps the offset at which
   the hit area was grabbed, so the divider follows the pointer 1:1 from the first move.
 - **A browser page** is a native view with square corners. Inside a group island the page's host stops
   `calc(var(--float-radius) - 1px)` above the island's inner bottom edge, so neither the live page nor its still
@@ -4810,11 +4775,10 @@ and Settings today, and it must accept more sections later without a layout chan
   hard-coded row or border. A section owns its own padding (today `6px 8px`).
 - **Position.** The dock is the last island of the sidebar column, `--float-gap` below the list
   and `--float-gap` above the footer.
-- Off, the dock is the same footer it always was: one section, a 1px `--border` top rule.
 
 ##### Collapsed and hidden states keep the gap
 
-A divider that disappears must never take the gap with it. With the switch on:
+The frame keeps the gap when a divider disappears.
 
 | State             | What supplies the `--float-gap`                                                    |
 | ----------------- | ---------------------------------------------------------------------------------- |
@@ -4913,46 +4877,19 @@ while one is maximized (ratios are meaningless in that state). The maximized
 pane id is **ephemeral, per-worktree state** — never persisted to `helpers.json`
 — so it resets to the normal split on a worktree switch or app restart.
 
-#### Expanding a pane to the window (T628)
+#### Expanding a group to the window
 
-> **Tabs shell S-6:** expand is the **group's**: `pane.expandToWindow` expands the active group, drawn over the
-> others as a maximized one, and the sidebar hides when **Expand hides** is `everything`. Esc, `⌘⇧M` and the
-> binding exit it. It is per folder, in memory, and ends when the operator leaves the folder. The F6 ring holds
-> only the expanded (or maximized) group. The header button described below is gone.
+**Expand to window** draws the active group over the other groups and hides the sidebar.
+The expanded island keeps the canvas frame and the `--float-gap` above the footer.
 
-Maximize works inside the helper stack. **Expand to window** is the stage beyond it: one helper
-pane takes the whole working area of the window. The footer always stays; what else
-hides is the **Expand hides** setting.
-
-- **Enter and exit.** The pane header's `expand` button (before maximize) toggles it. Exits:
-  **Esc**, the same button, or `⌘⇧M` (`pane.toggleMaximize`: while a pane is expanded it exits the
-  expanded view instead of toggling maximize, so the chord stays one action's). `pane.expandToWindow`
-  is a separate bindable action with **no default chord**; it toggles the expanded view for the
-  focused helper pane. Esc is a window listener in the bubble phase that ignores a press an overlay
-  or a text field already took, and a press made inside a terminal: there Esc belongs to the
-  program (Claude Code cancels with it), so a terminal exits with the button or `⌘⇧M`. Only one
-  pane is expanded at a time; expanding another pane re-targets directly.
-- **Expand hides (Settings → Appearance → Layout, a two-option segmented control after Floating panels;
-  `settings.json` key `expandHides`).** `everything`
-  (default): the sidebar and the session area collapse, and only the
-  pane and the footer remain. `session-only`: only the session area collapses; the sidebar
-  stays. Both variants also collapse the other helper panes to nothing (no 24px
-  strips, unlike maximize), and the dividers that touched a collapsed column collapse with it.
-- **No remount, no move.** The pane is never re-parented. It grows because everything around it
-  collapses (`.lm-collapse`, below), so an xterm keeps the same `Terminal` and PTY, and a browser
-  pane keeps its native view. The main terminal inside the collapsed session area keeps the pixel
-  size it had (its host is pinned while the area is collapsed), so it never reflows to two columns;
-  it reflows at most once when the expanded view ends.
-- **State.** Ephemeral, per worktree, never written to `helpers.json`, and cleared when the
-  operator switches worktree or the expanded pane closes. It is independent of maximize: exiting
-  expand returns to whatever maximize or split ratio was there before.
-- **Focus.** The F6 ring holds only the expanded pane (the main terminal and the other panes are
-  not reachable while hidden). Entering expand focuses the pane; exiting returns focus to it.
-- **Both layouts.** With Floating panels on, the expanded
-  pane's island and the footer keep the `--float-gap` gap and the canvas frame; with it off, the pane meets
-  the footer as today (the collapsed session area gives up its share).
-- **Browser panes.** A native view cannot follow the animation, so it is swapped for the JPEG
-  stand-in below for the whole motion (see §7 "Layout motion").
+- **Enter and exit.** Use the tab menu or bind `pane.expandToWindow` (no default chord).
+  The same action, Esc, or `⌘⇧M` (`pane.toggleMaximize`) exits. Esc belongs to a focused terminal,
+  text field, or overlay when it handles the press. Revealing the sidebar also exits expand.
+- **State.** Expansion is per folder, in memory. It ends when the operator leaves the folder
+  or closes the expanded group. The other groups stay mounted beneath it, and ending expand
+  returns to the previous maximize or split state.
+- **Focus.** The F6 ring holds only the expanded group.
+- **Browser panes.** A native view swaps to its JPEG stand-in during the motion (see §7 "Layout motion").
 
 #### Pane focus (T486 U5b)
 
@@ -8755,8 +8692,7 @@ and `om2tab.sidebarWorktreeRail`.
   14px between rows. **Tree**: Deeper indent. **Worktrees**: Group worktrees under main, and under it the sub-switch
   Show state on the Worktrees row, indented 16px and **disabled** (the switch dims, its value is kept) while its parent
   is off.
-- **Deeper indent** is mirrored on `<html>` as `data-sidebar-indent="deeper"` (absent when off, the same mechanism as
-  `data-floating`); the geometry is in [Row anatomy & indentation](#row-anatomy--indentation-fixed-slots).
+- **Deeper indent** is mirrored on `<html>` as `data-sidebar-indent="deeper"` (absent when off); the geometry is in [Row anatomy & indentation](#row-anatomy--indentation-fixed-slots).
 - **Group worktrees** and its state sub-switch drive the [Worktrees group](#worktrees-group) below.
 
 #### Worktrees group
@@ -15360,11 +15296,11 @@ codebase is a bug to fix.
   --rail-working: color-mix(in oklab, var(--green) 40%, transparent);
   --bar-selected: var(--accent);
 
-  /* floating panels (§6 "Floating panels layout"), used only under :root[data-floating] */
+  /* floating panels (§6 "Floating panels layout") */
   --canvas: color-mix(in oklab, var(--bg) 62%, black); /* dark themes; light themes override it */
   --float-gap: 4px; /* between islands, and from an island to the window edge */
   --float-radius: 4px; /* corners of every island; the global --radius (7px) is unchanged */
-  --float-band: 42px; /* height of the three top-band islands */
+  --float-band: 42px; /* height of the sidebar toolbar band */
 }
 
 body {

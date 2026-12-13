@@ -1509,18 +1509,7 @@
     },
     "appearance": {
       "eyebrow": "Aparência",
-      "extensionBadge": "Instalado por {name}",
-      "layoutEyebrow": "Layout",
-      "floatingPanels": {
-        "label": "Painéis flutuantes",
-        "hint": "Mostra cada painel como uma ilha arredondada própria sobre um fundo mais escuro, com um espaço uniforme entre eles. Desligado mantém o layout clássico, de ponta a ponta."
-      },
-      "expandHides": {
-        "label": "Expandir esconde",
-        "hint": "O que sai da frente quando você expande um grupo para a janela. Tudo também esconde a barra lateral; Só a sessão deixa a barra lateral onde está.",
-        "everything": "Tudo",
-        "sessionOnly": "Só a sessão"
-      }
+      "extensionBadge": "Instalado por {name}"
     },
     "sidebarTree": {
       "treeEyebrow": "Árvore",

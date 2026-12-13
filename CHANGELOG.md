@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-12
+
+### Changed
+
+- **Floating panels is now the only layout.** If you had Floating panels turned off, your sidebar and tab groups now appear as rounded islands with gaps between them. **Expand to window** always hides the sidebar. Opening Needs you also brings the sidebar back.
+
 ## 2026-12-10
 
 ### Added

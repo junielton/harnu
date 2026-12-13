@@ -9,8 +9,7 @@ import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
 import { realTmpdir } from '../../helpers/tmp'
 
 /**
- * Tabs shell S-12 (spec "Floating panels setting · Each group is an island"; AC-44, AC-45). With Floating panels on,
- * every tab group is an island: its own border and rounded corners, `--float-gap` from every neighbour at any depth of
+ * Tabs shell S-12 (spec "Floating panels setting · Each group is an island"; AC-44, AC-45). Every tab group is an island: its own border and rounded corners, `--float-gap` from every neighbour at any depth of
  * splits, from the sidebar and from the window edge, no line between groups at rest. The gap is the resize handle: it
  * drags 1:1 with a real mouse, shows the grip on hover, resets on a double click, never lets a group under 280×160,
  * and the keyboard walks the groups as it does without the setting.
@@ -212,8 +211,6 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     await expect(groups()).toHaveCount(3)
     await groups().first().locator('[data-tab-split]').click()
     await expect(groups()).toHaveCount(4)
-    await call('settings', 'setFloatingPanels', true)
-    await expect(page.locator('html[data-floating="on"]')).toHaveCount(1)
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
     })
@@ -415,7 +412,7 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     })
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280)
 
-    // The keyboard walks the four groups as it does without the setting.
+    // The keyboard walks all four groups.
     await groups()
       .first()
       .locator('[data-tab-body]')
@@ -426,19 +423,11 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
       seen.add((await layoutNow()).activeGroupId)
     }
     expect(seen.size).toBe(4)
-
-    // Turning the setting off and on never changes a saved ratio.
-    const before = (await layoutNow()).root
-    await call('settings', 'setFloatingPanels', false)
-    await page.waitForTimeout(300)
-    await call('settings', 'setFloatingPanels', true)
-    await page.waitForTimeout(300)
-    expect((await layoutNow()).root).toEqual(before)
   })
 
   test('a window too small for the groups scrolls with the app scrollbar', async () => {
     // S-12 delta 1: the layout area used the system scrollbar, a light track in the dark themes. It takes the app's
-    // own look in every theme, with the setting on and off: thin, nothing drawn at rest, a --border-2 thumb on hover.
+    // own look in every theme: thin, nothing drawn at rest, a --border-2 thumb on hover.
     const layoutArea = page.locator('[data-tab-layout]')
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(800, 600)
@@ -449,39 +438,35 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     const transparent = 'rgba(0, 0, 0, 0)'
     for (const theme of ['default-dark', 'github-light']) {
       await call('theme', 'set', theme)
-      for (const floating of [true, false]) {
-        await call('settings', 'setFloatingPanels', floating)
-        await page.waitForTimeout(300)
-        const scroll = await layoutArea.evaluate((el) => ({
-          scrolls: el.scrollWidth > el.clientWidth
-        }))
-        expect(scroll.scrolls, `${theme}, floating ${floating}: the layout scrolls`).toBe(true)
+      await page.waitForTimeout(300)
+      const scroll = await layoutArea.evaluate((el) => ({
+        scrolls: el.scrollWidth > el.clientWidth
+      }))
+      expect(scroll.scrolls, `${theme}: the layout scrolls`).toBe(true)
 
-        // The pointer leaves the layout area (to the footer); hover settles a frame later, so poll.
-        await page.mouse.move(2, 590)
-        expect(
-          await layoutArea.evaluate((el) => getComputedStyle(el).scrollbarWidth),
-          `${theme}, floating ${floating}: a thin scrollbar`
-        ).toBe('thin')
-        await expect
-          .poll(() => layoutArea.evaluate((el) => getComputedStyle(el).scrollbarColor), {
-            message: `${theme}, floating ${floating}: nothing drawn at rest`
-          })
-          .toBe(`${transparent} ${transparent}`)
+      // The pointer leaves the layout area (to the footer); hover settles a frame later, so poll.
+      await page.mouse.move(2, 590)
+      expect(
+        await layoutArea.evaluate((el) => getComputedStyle(el).scrollbarWidth),
+        `${theme}: a thin scrollbar`
+      ).toBe('thin')
+      await expect
+        .poll(() => layoutArea.evaluate((el) => getComputedStyle(el).scrollbarColor), {
+          message: `${theme}: nothing drawn at rest`
+        })
+        .toBe(`${transparent} ${transparent}`)
 
-        const area = await box(layoutArea)
-        await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2)
-        const thumb = await colourOf('--color-border-2')
-        await expect
-          .poll(() => layoutArea.evaluate((el) => getComputedStyle(el).scrollbarColor), {
-            message: `${theme}, floating ${floating}: the thumb shows on hover`
-          })
-          .toBe(`${thumb} ${transparent}`)
-        await capture(`delta1-scrollbar-${theme}-${floating ? 'floating' : 'flat'}-800`)
-      }
+      const area = await box(layoutArea)
+      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2)
+      const thumb = await colourOf('--color-border-2')
+      await expect
+        .poll(() => layoutArea.evaluate((el) => getComputedStyle(el).scrollbarColor), {
+          message: `${theme}: the thumb shows on hover`
+        })
+        .toBe(`${thumb} ${transparent}`)
+      await capture(`delta1-scrollbar-${theme}-800`)
     }
     await call('theme', 'set', 'default-dark')
-    await call('settings', 'setFloatingPanels', true)
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
     })

@@ -233,7 +233,7 @@ export const useTabsStore = defineStore('tabs', () => {
 
   /**
    * Expand to window (tabs shell S-6, `pane.expandToWindow`): one group of a folder drawn over the whole layout, as a
-   * maximized one, and the sidebar hidden when the "Expand hides" setting says so. One at a time per folder.
+   * maximized one, with the sidebar hidden. One at a time per folder.
    */
   function expandedGroupOf(folder: string): string | null {
     const id = expanded.value[folder]

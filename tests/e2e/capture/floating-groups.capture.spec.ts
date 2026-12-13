@@ -14,7 +14,7 @@ import { realTmpdir } from '../../helpers/tmp'
  *     tests/e2e/capture/floating-groups.capture.spec.ts
  *
  * then `node tests/e2e/capture/compare-captures.mjs /tmp/caps/base /tmp/caps/head`. Every screen is captured with
- * Floating panels off and on, in a dark and a light theme, at 1280 and 1600. Built app, throwaway `HOME`, neutral
+ * Floating panels in a dark and a light theme, at 1280 and 1600. Built app, throwaway `HOME`, neutral
  * folders, a stand-in `claude` that prints nothing, fixed timestamps so nothing on screen depends on the clock.
  */
 
@@ -107,23 +107,19 @@ async function shoot(name: string): Promise<void> {
   await page.waitForTimeout(600)
   for (const theme of THEMES) {
     await call('theme', 'set', theme)
-    for (const floating of [false, true]) {
-      await call('settings', 'setFloatingPanels', floating)
-      for (const [w, h] of SIZES) {
-        await app.evaluate(
-          ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, h),
-          [w, h] as const
-        )
-        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(w)
-        await page.waitForTimeout(500)
-        await page.screenshot({
-          path: join(OUT, `${name}-${theme}-${w}-${floating ? 'floating' : 'flat'}.png`)
-        })
-      }
+    for (const [w, h] of SIZES) {
+      await app.evaluate(
+        ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, h),
+        [w, h] as const
+      )
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(w)
+      await page.waitForTimeout(500)
+      await page.screenshot({
+        path: join(OUT, `${name}-${theme}-${w}.png`)
+      })
     }
   }
   await call('theme', 'set', 'default-dark')
-  await call('settings', 'setFloatingPanels', false)
 }
 
 test.describe('floating groups captures (tabs shell S-12)', () => {
