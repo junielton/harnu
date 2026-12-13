@@ -63,11 +63,11 @@ function parseRules(css: string): Rule[] {
   return rules
 }
 
-/** Declarations of every rule that has a selector containing `fragment`, merged in source order. */
-function declsFor(rules: Rule[], fragment: string): Record<string, string> {
+/** Declarations of every rule that matches `selector`, merged in source order. */
+function declsFor(rules: Rule[], selector: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const r of rules) {
-    if (r.selectors.some((s) => s.includes(fragment))) Object.assign(out, r.decls)
+    if (r.selectors.includes(selector)) Object.assign(out, r.decls)
   }
   return out
 }
@@ -148,7 +148,7 @@ describe('T658 gap, radius and joined heads', () => {
 
   it('sizes a joined head one px under the band, to account for the island border', () => {
     const rules = parseRules(floatingCss())
-    const head = declsFor(rules, '[data-island-head]')
+    const head = declsFor(rules, '[data-island-head][data-island-band]')
     expect(head.height).toBe('calc(var(--float-band) - 1px)')
     // The head paints no background or border of its own island.
     const bg = rules.find((r) =>

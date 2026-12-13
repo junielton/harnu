@@ -74,7 +74,6 @@ import { formatWindowTitle } from './stores/attention'
 import { useUiStore, SETTINGS_TAB_IDS } from './stores/ui'
 import { useHelpersStore, isAgentTerminalPane } from './stores/helpers'
 import { useLayoutStore } from './stores/layout'
-import { useSettingsStore } from './stores/settings'
 import { useClaudeChangelogStore } from './stores/claudeChangelog'
 import { useCompanionStore } from './stores/companion'
 import {
@@ -139,7 +138,6 @@ const tabs = useTabsStore()
 // Guided walks S-7: the Mission dropdown's "Test it" asks this store whether a walk can start and starts it.
 useWalkStore().installEntry()
 const layout = useLayoutStore()
-const settings = useSettingsStore()
 const claudeChangelog = useClaudeChangelogStore()
 const companion = useCompanionStore()
 // T1 P2: resolved keybindings (defaults ← keybindings.json). Seeded with
