@@ -196,7 +196,14 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
       if (gone.length > 0) save()
       return gone.length
     },
-    flush: () => writing
+    async flush() {
+      // A save queued while one runs rides the next write: wait until nothing new is queued.
+      let seen: Promise<void>
+      do {
+        seen = writing
+        await seen
+      } while (seen !== writing)
+    }
   }
 }
 
