@@ -41,9 +41,10 @@ export interface WorktreeGhostDeps {
    */
   handled?: Set<string>
   /**
-   * Every worktree path (canonical) git listed in this run of the app. Under the main checkout only
-   * a folder that was a worktree is a candidate: a pinned plain subfolder a branch switch deleted
-   * is not. Grows with each listing.
+   * Every worktree path (canonical) git listed for this repo in this run of the app. Under the main
+   * checkout only a folder that was a worktree is a candidate: a pinned plain subfolder a branch
+   * switch deleted is not. Grows with each listing. One repo's only: the reconciler keeps one set
+   * per repo, so a repo nested in another never borrows the outer repo's paths.
    */
   knownWorktrees?: Set<string>
 }
@@ -57,9 +58,11 @@ export async function reconcileUnlistedWorktrees(
   memberPaths: readonly string[],
   listedPaths: readonly string[],
   /** The repo's main worktree as listed: it covers only itself (linked worktrees live inside it). */
-  mainPath?: string
+  mainPath?: string,
+  /** The repo's common dir: a main listed as it (a submodule, a bare repo) covers nothing. */
+  commonDir?: string
 ): Promise<string[]> {
-  return (await reconcileOnce(deps, memberPaths, listedPaths, mainPath)).gone
+  return (await reconcileOnce(deps, memberPaths, listedPaths, mainPath, commonDir)).gone
 }
 
 interface ReconcileResult {
@@ -72,7 +75,8 @@ async function reconcileOnce(
   deps: WorktreeGhostDeps,
   memberPaths: readonly string[],
   listedPaths: readonly string[],
-  mainPath?: string
+  mainPath?: string,
+  commonDir?: string
 ): Promise<ReconcileResult> {
   let liveSkipped = false
   try {
@@ -85,15 +89,21 @@ async function reconcileOnce(
     }
     const listed = await Promise.all(listedPaths.map(canon))
     const main = mainPath === undefined ? undefined : await canon(mainPath)
+    const mainIsCommonDir =
+      main !== undefined && commonDir !== undefined && (await canon(commonDir)) === main
     const byCanon = new Map<string, string>()
     for (const m of memberPaths) {
       const c = await canon(m)
       if (!byCanon.has(c)) byCanon.set(c, m)
     }
     for (const l of listed) deps.knownWorktrees?.add(l)
-    const unlisted = unlistedMembers([...byCanon.keys()], listed, main, [
-      ...(deps.knownWorktrees ?? listed)
-    ])
+    const unlisted = unlistedMembers(
+      [...byCanon.keys()],
+      listed,
+      main,
+      [...(deps.knownWorktrees ?? listed)],
+      mainIsCommonDir
+    )
     // A member git lists again (a re-created worktree) may be handled anew when it goes away again.
     const unlistedSet = new Set(unlisted)
     for (const [c, m] of byCanon) if (!unlistedSet.has(c)) deps.handled?.delete(m)
@@ -146,7 +156,9 @@ export interface WorktreeGhostReconciler {
 /**
  * Runs the reconcile per repo and keeps the last listing of each repo that had a live skip, so
  * {@link WorktreeGhostReconciler.retryLive} can run it again once the process is gone. Runs of one
- * repo are serialized. `subscribeLiveEnded` wires `retryLive` to the PTY exits.
+ * repo are serialized. Each repo gets its own known-worktrees set (`deps.knownWorktrees` is not
+ * used), and its `repoId`, the common dir, tells a submodule's main apart. `subscribeLiveEnded`
+ * wires `retryLive` to the PTY exits.
  */
 export function createWorktreeGhostReconciler(
   deps: WorktreeGhostDeps,
@@ -155,9 +167,15 @@ export function createWorktreeGhostReconciler(
   type Listing = { members: string[]; listed: string[]; main?: string }
   const deferred = new Map<string, Listing>()
   const chains = new Map<string, Promise<unknown>>()
+  const known = new Map<string, Set<string>>()
+  const depsFor = (repoId: string): WorktreeGhostDeps => {
+    let set = known.get(repoId)
+    if (!set) known.set(repoId, (set = new Set()))
+    return { ...deps, knownWorktrees: set }
+  }
   const run = (repoId: string, l: Listing): Promise<string[]> => {
     const next = (chains.get(repoId) ?? Promise.resolve()).then(async () => {
-      const r = await reconcileOnce(deps, l.members, l.listed, l.main)
+      const r = await reconcileOnce(depsFor(repoId), l.members, l.listed, l.main, repoId)
       if (r.liveSkipped) deferred.set(repoId, l)
       else if (deferred.get(repoId) === l) deferred.delete(repoId)
       return r.gone
@@ -189,7 +207,7 @@ export function subscribePtyGone(cb: () => void): void {
   void import('../pty').then(({ onPtyGone }) => onPtyGone(cb))
 }
 
-/** The production deps, with one `handled` set for the life of the app. */
+/** The production deps, with one `handled` set for the life of the app (the reconciler keeps the known worktrees). */
 export function worktreeGhostDeps(getWindow: () => BrowserWindow | null): WorktreeGhostDeps {
   return {
     canonicalize: normalizePath,
@@ -212,7 +230,6 @@ export function worktreeGhostDeps(getWindow: () => BrowserWindow | null): Worktr
     isShelved: isShelvedOnPurpose,
     recheck: (paths) => recheckDiskExistence(paths),
     reconcile: (p) => removeGhostFoldersUnder(getWindow, p),
-    handled: new Set(),
-    knownWorktrees: new Set()
+    handled: new Set()
   }
 }

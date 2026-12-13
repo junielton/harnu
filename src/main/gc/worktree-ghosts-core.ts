@@ -19,32 +19,46 @@ export function isInside(child: string, parent: string): boolean {
  * in one spelling (the shell canonicalizes). The main worktree covers only itself for a folder that
  * was a linked worktree (linked worktrees usually live inside it, `<main>/.claude/worktrees/x`):
  * one under `<main>/.claude/worktrees/`, or inside a path in `knownWorktrees` (what git listed
- * earlier). Any other folder under the main checkout is a plain subfolder that a branch switch can
- * delete, never a candidate. Git's own listing succeeding is the proof the repo is reachable; the
- * shell still requires the folder to be missing on disk and not shelved before it acts.
+ * earlier) that is itself inside the main checkout (a repo nested in another must not borrow the
+ * outer repo's paths). Any other folder under the main checkout is a plain subfolder that a branch
+ * switch can delete, never a candidate. When the listed main is the repo's common dir (a submodule
+ * lists `.git/modules/<name>`, a bare repo lists itself), it covers nothing, so only a folder inside
+ * a path git listed as a worktree before is a candidate. Git's own listing succeeding is the proof
+ * the repo is reachable; the shell still requires the folder to be missing on disk and not shelved
+ * before it acts.
  */
 export function unlistedMembers(
   memberPaths: readonly string[],
   listedPaths: readonly string[],
   mainPath?: string,
-  knownWorktrees: readonly string[] = []
+  knownWorktrees: readonly string[] = [],
+  /** True when `mainPath` is the repo's common dir, not a checkout (a submodule, a bare repo). */
+  mainIsCommonDir = false
 ): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   const claudeWorktrees =
-    mainPath === undefined ? undefined : path.join(mainPath, '.claude', 'worktrees')
+    mainPath === undefined || mainIsCommonDir
+      ? undefined
+      : path.join(mainPath, '.claude', 'worktrees')
   const wasWorktree = (m: string): boolean =>
     (claudeWorktrees !== undefined && isInside(m, claudeWorktrees) && m !== claudeWorktrees) ||
-    knownWorktrees.some((k) => k !== mainPath && isInside(m, k))
+    knownWorktrees.some(
+      (k) =>
+        k !== mainPath &&
+        (mainPath === undefined || mainIsCommonDir || isInside(k, mainPath)) &&
+        isInside(m, k)
+    )
   for (const m of memberPaths) {
     if (seen.has(m)) continue
     seen.add(m)
-    if (
-      listedPaths.some((l) =>
-        l === mainPath ? m === l || (isInside(m, l) && !wasWorktree(m)) : isInside(m, l)
-      )
+    const covered = listedPaths.some((l) =>
+      l !== mainPath
+        ? isInside(m, l)
+        : !mainIsCommonDir && (m === l || (isInside(m, l) && !wasWorktree(m)))
     )
-      continue
+    if (covered) continue
+    if (mainIsCommonDir && !wasWorktree(m)) continue
     out.push(m)
   }
   return out

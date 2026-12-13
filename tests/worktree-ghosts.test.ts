@@ -15,7 +15,8 @@ vi.mock('../src/main/user-projects', () => ({
 }))
 vi.mock('../src/main/fleet-model', () => ({ recheckDiskExistence: async () => [] }))
 
-const { reconcileUnlistedWorktrees } = await import('../src/main/gc/worktree-ghosts')
+const { reconcileUnlistedWorktrees, createWorktreeGhostReconciler } =
+  await import('../src/main/gc/worktree-ghosts')
 type Deps = Parameters<typeof reconcileUnlistedWorktrees>[0]
 
 describe('unlistedMembers', () => {
@@ -45,6 +46,20 @@ describe('unlistedMembers', () => {
 
   it('keeps a sibling worktree outside the main checkout a candidate', () => {
     expect(unlistedMembers(['/r', '/r-wt', '/r/api'], ['/r'], '/r')).toEqual(['/r-wt'])
+  })
+
+  it('ignores a known worktree that is not inside the main checkout (a repo nested in another)', () => {
+    // The outer repo's main `/a` is a known path too, and `/a/inner/api` lies inside it.
+    expect(
+      unlistedMembers(['/a/inner', '/a/inner/api'], ['/a/inner'], '/a/inner', ['/a', '/a/inner'])
+    ).toEqual([])
+  })
+
+  it('lets a common-dir main (a submodule, a bare repo) cover nothing and offer only known worktrees', () => {
+    const main = '/s/.git/modules/lib'
+    expect(
+      unlistedMembers(['/s/lib', '/s/lib/api', '/lib-wt'], [main], main, [main, '/lib-wt'], true)
+    ).toEqual(['/lib-wt'])
   })
 
   it('reports a member once', () => {
@@ -176,5 +191,41 @@ describe('reconcileUnlistedWorktrees', () => {
     })
     await expect(reconcileUnlistedWorktrees(d, ['/r-wt'], ['/r'])).resolves.toEqual([])
     warn.mockRestore()
+  })
+})
+
+describe('repos nested in one another', () => {
+  it('keeps a pinned subfolder of a nested repo that a branch switch deleted', async () => {
+    // Outer repo at /a, its own repo at /a/inner: the outer listing must not make /a/inner/api a
+    // former worktree of the inner one.
+    const d = deps({ missing: ['/a/inner/api'], handled: new Set(), knownWorktrees: new Set() })
+    const ghosts = createWorktreeGhostReconciler(d)
+    await ghosts.onListing('/a/.git', ['/a'], ['/a'], '/a')
+    expect(
+      await ghosts.onListing(
+        '/a/inner/.git',
+        ['/a/inner', '/a/inner/api'],
+        ['/a/inner'],
+        '/a/inner'
+      )
+    ).toEqual([])
+    expect(d.calls).toEqual([])
+  })
+
+  it('keeps a pinned subfolder of a submodule, whose listed main is the common dir', async () => {
+    const main = '/s/.git/modules/lib'
+    const d = deps({
+      missing: ['/s/lib/api', '/lib-wt'],
+      handled: new Set(),
+      knownWorktrees: new Set()
+    })
+    const ghosts = createWorktreeGhostReconciler(d)
+    await ghosts.onListing('/s/.git', ['/s'], ['/s'], '/s')
+    await ghosts.onListing(main, ['/s/lib', '/s/lib/api', '/lib-wt'], [main, '/lib-wt'], main)
+    // The submodule's linked worktree goes away; the branch switch deletes /s/lib/api too.
+    expect(await ghosts.onListing(main, ['/s/lib', '/s/lib/api', '/lib-wt'], [main], main)).toEqual(
+      ['/lib-wt']
+    )
+    expect(d.calls.filter((c) => c.includes('/s/lib/api'))).toEqual([])
   })
 })
