@@ -29,7 +29,8 @@ export interface CardLite {
 }
 
 export interface EventSourceDeps {
-  emit(ev: AutomationEvent): void
+  /** The answer, when there is one, is ignored: a local source sets its own baseline (R-9). */
+  emit(ev: AutomationEvent): unknown
   now(): number
   /** R-7: the session ids automation runs started. */
   tickSessions(): ReadonlySet<string>
@@ -262,21 +263,31 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
 
 // ---- the in-process bus S-4 reads -------------------------------------------------------------
 
-const listeners = new Set<(ev: AutomationEvent) => void>()
+/** A listener may answer a promise: the event is kept once it resolves (the engine's write, R-4). */
+type EventListener = (ev: AutomationEvent) => void | Promise<void>
 
-/** Told of every event a local source emits. Returns the unsubscribe. */
-export function onAutomationEvent(fn: (ev: AutomationEvent) => void): () => void {
+const listeners = new Set<EventListener>()
+
+/** Told of every event a source emits. Returns the unsubscribe. */
+export function onAutomationEvent(fn: EventListener): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
 
-/** Hands `ev` to every listener; a listener that throws never stops the others. */
-export function publishAutomationEvent(ev: AutomationEvent): void {
-  for (const fn of listeners) {
+/**
+ * Hands `ev` to every listener. Resolves `true` once every one of them has kept it, `false` when one
+ * threw or rejected; never rejects. A source that must not lose the event (the notifications cursor,
+ * R-1) waits for it; the local sources ignore it.
+ */
+export async function publishAutomationEvent(ev: AutomationEvent): Promise<boolean> {
+  const answers = [...listeners].map(async (fn) => {
     try {
-      fn(ev)
+      await fn(ev)
+      return true
     } catch (err) {
-      console.warn('[automations] an event listener threw', err)
+      console.warn('[automations] an event listener failed', err)
+      return false
     }
-  }
+  })
+  return (await Promise.all(answers)).every(Boolean)
 }

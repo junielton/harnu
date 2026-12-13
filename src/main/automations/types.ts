@@ -71,15 +71,44 @@ export interface Limits {
 /** Phase 1's pause, per project. `folder-gone` holds a project until its folder is back. */
 export type FolderPause = Omit<WorkerPause, 'why'> & { why: PauseReason | 'folder-gone' }
 
+/**
+ * Automations P5 S-4 (R-4, R-8): one queued event run. A project holds at most one per `subject`;
+ * the events that join it before it starts go to `also`.
+ */
+export interface QueuedRun {
+  /** What the run stands for: `pr:org/repo#418`, `session:<id>`, `card:T12`, `file:<path>`. */
+  subject: string
+  /** The latest event's key and line name the run (R-4). */
+  key: string
+  line: string
+  /** The other keys that joined it, oldest first. */
+  also: string[]
+  /** When its first event arrived. */
+  at: number
+  /** `at` plus the join window: it may start from here on. */
+  closesAt: number
+}
+
+/** A dedupe key already used (R-3), and when. */
+export interface SeenKey {
+  key: string
+  at: number
+}
+
 /** What one automation remembers about one of its projects. */
 export interface FolderState {
   lastRunAt?: number
   failureStreak: number
   paused?: FolderPause
-  /** A due run waiting for a free slot. At most one. */
+  /**
+   * The `clock` subject's one waiting run (a due time or Run now). Event runs wait in `queue`, so
+   * this phase 3 slot is the clock's entry of the per-subject queue (R-8) and reads as it always did.
+   */
   pending?: { key: string; line: string; at: number }
-  /** Dedupe keys already used, the last 200 (phase 5). */
-  seenKeys: string[]
+  /** Automations P5 S-4: event runs waiting for their join to close or for a free slot (R-8). */
+  queue?: QueuedRun[]
+  /** Dedupe keys already used (R-3): every key younger than 14 days, at most 2,000. */
+  seenKeys: SeenKey[]
   /**
    * Skills the prompt named that did not stage at this project's last spawn (stp-12, PRD §10). The
    * row says "Skill not found: /name"; the run still starts. Absent when every one staged.
