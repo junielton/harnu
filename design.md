@@ -3472,8 +3472,8 @@ always starting empty.
 1. **Line 1 — live state dot + title + provenance.** The **6px dot** of a card with a
    linked `session` reflects that session's **`classifyFleetState`** (S3), reusing the
    **sidebar dot's state tokens** (the SAME engine as the sidebar dot — it
-   never diverges): `working` (`anim-pulse-dot` `--green`), `needs-you`
-   (`anim-attention-dot` `--warning`; `return-here` doubles here), `stuck` (hollow ring
+   never diverges): `working` (`anim-pulse-halo` `--green`), `needs-you`
+   (`anim-attention-blink` `--warning`; `return-here` doubles here), `stuck` (hollow ring
    `--red`), `idle` (`--text-4`). No session → hollow ring `--text-4` (placeholder).
    Title in `--text` (13px, leading-snug). On the right, the **provenance icon**: `user`
    `--text-4` (human) or `bot` `--warning` (agent — the marker matters because S2's
@@ -13291,7 +13291,7 @@ marker strip and the expanded drawer.
   a worktree checked out on the PR's branch, a `House` button (10px icon in an
   `h-4 px-[3px]` hit target, `--text-3`, `hover:bg-surface-2 hover:text-text`)
   sits on the branch line's trailing edge, before the copy button, and carries
-  the 6px pulsing dot (`.anim-pulse-dot`, `--green`) when a session is live in
+  the 6px pulsing dot (`.anim-pulse-halo`, `--green`) when a session is live in
   it. Unlike the copy button it is **always visible**, not hover-revealed: "this
   PR is checked out locally" is information, not only an action, and it appears
   on few enough cards to read as a signal rather than as ink. It **reveals** the
@@ -13482,7 +13482,7 @@ text-text-3`, 10px/600, `tabular-nums`), with `−` as U+2212 so it is the width
   to GitHub is a different risk class. This is the same copy-the-command idiom
   as the Cleanup tombstone's restore-hint button.
 - A **live Harnu session** on the linked worktree shows the 6px pulsing dot
-  (`.anim-pulse-dot`, §7), same as the sidebar.
+  (`.anim-pulse-halo`, §7), same as the sidebar.
 
 **Draft worktree node** — the same card at 240px, `border-dashed`, transparent
 background, a `House` icon and the literal word `worktree` where the PR number
@@ -14679,7 +14679,7 @@ store's one `dialog` state (`new`, `edit` or `delete`), so whichever screen asks
 
 | What                    | How                                                                     |
 | ----------------------- | ----------------------------------------------------------------------- |
-| Running dot             | The existing `.anim-pulse-dot`: halo from 6 to 14 px and fading, 1.8 s  |
+| Running dot             | The existing `.anim-pulse-halo`: halo from 6 to 14 px and fading, 1.8 s |
 | Needs-you dot           | The existing needs-input blink: opacity 1 to 0.45, 1.2 s                |
 | Hover on card or button | `--dur` (140 ms) / `--dur-fast` (100 ms), `--ease`                      |
 | Takeover, dialog        | The existing `anim-fade-in`, `anim-fade-in-scale`, `anim-overlay-fade`  |
@@ -14856,7 +14856,7 @@ writes its state as words. A borderless pill, 20 high, padding 0 7, gap 6, radiu
 | Variant   | Shows                                                             | Colour            | Key                          |
 | --------- | ----------------------------------------------------------------- | ----------------- | ---------------------------- |
 | Quiet     | `workflow` 11 (stroke 1.7) and "Automations"                      | `--color-text-4`  | `automations.title`          |
-| Running   | the 6 px running dot (`.anim-pulse-dot`) and "{n} running"        | `--color-green`   | `footer.automations.running` |
+| Running   | the 6 px running dot (`.anim-pulse-halo`) and "{n} running"       | `--color-green`   | `footer.automations.running` |
 | Needs you | the 6 px needs-you dot (the needs-input blink) and "{n} need you" | `--color-warning` | `footer.automations.needYou` |
 
 **Needs you wins over running.** The counts are the Needs-you rows and the runs in progress. The tooltip is
