@@ -380,6 +380,20 @@ export interface AdapterContext {
    * it lists its own rows from these. Absent: the host does not tell.
    */
   bindings?(): ReadonlyArray<AdapterBinding>
+  /**
+   * T545 E5: the sessions Harnu started for this provider in earlier runs and this one, with the
+   * folder each was launched in, kept across restarts. Given only to a client that lists only
+   * Harnu's own sessions (`externalSessions: 'none'`); a fresh copy per call.
+   */
+  ownSessions?(): ReadonlyArray<AdapterOwnSession>
+}
+
+/** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
+export interface AdapterOwnSession {
+  readonly nativeId: string
+  readonly cwd: string
+  /** Epoch ms of the binding. */
+  readonly boundAt: number
 }
 
 /** One row Harnu launched and the native id it is bound to (T545 E5). */
