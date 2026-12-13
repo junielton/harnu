@@ -40,6 +40,12 @@ export interface WorktreeGhostDeps {
    * the set the moment it exists again, so a re-created worktree that goes away again is handled.
    */
   handled?: Set<string>
+  /**
+   * Every worktree path (canonical) git listed in this run of the app. Under the main checkout only
+   * a folder that was a worktree is a candidate: a pinned plain subfolder a branch switch deleted
+   * is not. Grows with each listing.
+   */
+  knownWorktrees?: Set<string>
 }
 
 /**
@@ -68,7 +74,10 @@ export async function reconcileUnlistedWorktrees(
       const c = await canon(m)
       if (!byCanon.has(c)) byCanon.set(c, m)
     }
-    const unlisted = unlistedMembers([...byCanon.keys()], listed, main)
+    for (const l of listed) deps.knownWorktrees?.add(l)
+    const unlisted = unlistedMembers([...byCanon.keys()], listed, main, [
+      ...(deps.knownWorktrees ?? listed)
+    ])
     // A member git lists again (a re-created worktree) may be handled anew when it goes away again.
     const unlistedSet = new Set(unlisted)
     for (const [c, m] of byCanon) if (!unlistedSet.has(c)) deps.handled?.delete(m)
@@ -123,6 +132,7 @@ export function worktreeGhostDeps(getWindow: () => BrowserWindow | null): Worktr
     isShelved: isShelvedOnPurpose,
     recheck: (paths) => recheckDiskExistence(paths),
     reconcile: (p) => removeGhostFoldersUnder(getWindow, p),
-    handled: new Set()
+    handled: new Set(),
+    knownWorktrees: new Set()
   }
 }

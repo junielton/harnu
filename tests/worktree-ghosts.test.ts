@@ -27,10 +27,20 @@ describe('unlistedMembers', () => {
     expect(unlistedMembers(['/r-wt-2'], ['/r', '/r-wt'])).toEqual(['/r-wt-2'])
   })
 
-  it('lets the main worktree cover only itself: a linked worktree usually lives inside it', () => {
-    expect(unlistedMembers(['/r', '/r/.wt/a', '/r/.wt/b/api'], ['/r', '/r/.wt/b'], '/r')).toEqual([
-      '/r/.wt/a'
+  it('lets the main worktree cover only itself for a folder git listed as a worktree before', () => {
+    expect(
+      unlistedMembers(['/r', '/r/.wt/a', '/r/.wt/b/api'], ['/r', '/r/.wt/b'], '/r', ['/r/.wt/a'])
+    ).toEqual(['/r/.wt/a'])
+  })
+
+  it('treats a folder under .claude/worktrees of the main checkout as a worktree', () => {
+    expect(unlistedMembers(['/r', '/r/.claude/worktrees/a/api'], ['/r'], '/r')).toEqual([
+      '/r/.claude/worktrees/a/api'
     ])
+  })
+
+  it('keeps a plain subfolder of the main checkout: a branch switch can delete it, git never listed it', () => {
+    expect(unlistedMembers(['/r', '/r/api'], ['/r'], '/r', ['/r', '/r/.wt/x'])).toEqual([])
   })
 
   it('reports a member once', () => {
@@ -105,10 +115,23 @@ describe('reconcileUnlistedWorktrees', () => {
   })
 
   it('reconciles a folder inside a removed worktree along with it', async () => {
-    const d = deps({ missing: ['/r/.wt/a'] })
+    const d = deps({ missing: ['/r/.wt/a'], knownWorktrees: new Set() })
+    // A first listing that still held it, then the one without it.
+    await reconcileUnlistedWorktrees(
+      d,
+      ['/r', '/r/.wt/a', '/r/.wt/a/api'],
+      ['/r', '/r/.wt/a'],
+      '/r'
+    )
     expect(
       await reconcileUnlistedWorktrees(d, ['/r', '/r/.wt/a', '/r/.wt/a/api'], ['/r'], '/r')
     ).toEqual(['/r/.wt/a', '/r/.wt/a/api'])
+  })
+
+  it('leaves a pinned plain subfolder of the main checkout that a branch switch deleted', async () => {
+    const d = deps({ missing: ['/r/api'] })
+    await reconcileUnlistedWorktrees(d, ['/r', '/r/api'], ['/r'], '/r')
+    expect(d.calls).toEqual([])
   })
 
   it('skips a folder a session still runs in, and retries it on a later listing', async () => {
