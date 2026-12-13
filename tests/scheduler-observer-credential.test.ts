@@ -97,9 +97,26 @@ describe("an observe worker's tick is on the observer credential", () => {
     expect(verifyScopedBearer(serverToken, b)).toMatchObject({ folder: '/work/b' })
   })
 
-  it('an act worker keeps the main config, and a steward an older Harnu left gets no config', async () => {
-    const act = await tickMcpConfigFor(worker({ mode: 'act' }))
-    expect(act).toBe(path.join(h.userDataDir, 'harnu.mcp.json'))
+  // Automations P5 S-12 (R-7): a Make changes run connects on a credential of its own, naming the
+  // automation, the project and the run's session id, in a 0600 file beside the observer's.
+  it("an act worker's run gets a run credential of its own, never the main config", async () => {
+    const sid = '44444444-4444-4444-8444-444444444444'
+    const file = await tickMcpConfigFor(worker({ mode: 'act', id: 'auto-9' }), sid)
+    expect(file).toBe(path.join(h.userDataDir, 'scoped-mcp', `run-${sid}.json`))
+    expect((await fs.stat(file as string)).mode & 0o777).toBe(0o600)
+    const bearer = await bearerIn(file as string)
+    expect(bearer).not.toBe(serverToken)
+    expect(verifyScopedBearer(serverToken, bearer)).toEqual({
+      role: 'run',
+      automationId: 'auto-9',
+      folder: FOLDER,
+      sessionId: sid
+    })
+    // Without the run's session id there is nothing to name: no config, never the main one.
+    expect(await tickMcpConfigFor(worker({ mode: 'act' }))).toBeUndefined()
+  })
+
+  it('a steward an older Harnu left gets no config', async () => {
     const steward = await tickMcpConfigFor(
       worker({ mode: 'steward', category: 'steward', missionId: 'mnt-aaaaaaaa' })
     )
@@ -121,10 +138,10 @@ describe("an observe worker's tick is on the observer credential", () => {
     try {
       expect(await fs.stat(path.join(h.userDataDir, 'harnu.mcp.json'))).toBeTruthy()
       expect(await tickMcpConfigFor(worker())).toBeUndefined()
-      // An act worker is not affected by the writer: it keeps the main config.
-      expect(await tickMcpConfigFor(worker({ mode: 'act' }))).toBe(
-        path.join(h.userDataDir, 'harnu.mcp.json')
-      )
+      // Nor does an act run: it runs without Harnu verbs rather than on the main config.
+      expect(
+        await tickMcpConfigFor(worker({ mode: 'act' }), '44444444-4444-4444-8444-444444444444')
+      ).toBeUndefined()
     } finally {
       setObserverMcpConfigWriter(writeScopedMcpConfig)
     }

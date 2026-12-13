@@ -169,6 +169,9 @@ describe('Scheduler tick (tickArgv)', () => {
       'bypassPermissions',
       '--allowedTools',
       ALLOWED_TOOLS_RULES.join(','),
+      // Automations P5 S-12: an act run never gets the native SendMessage.
+      '--disallowedTools',
+      'SendMessage',
       '--',
       'check the board'
     ])
@@ -190,6 +193,8 @@ describe('Scheduler tick (tickArgv)', () => {
         'json',
         '--permission-mode',
         'bypassPermissions',
+        '--disallowedTools',
+        'SendMessage',
         '--',
         '--dangerously-skip-permissions'
       ]

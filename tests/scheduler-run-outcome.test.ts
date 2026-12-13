@@ -375,6 +375,28 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     })
   })
 
+  // S-2's verifier found the order unpinned: the run's session id must already be in the set at the
+  // moment the child is spawned, or an event of the run's first instant could trigger an automation.
+  it("notes the run's session id before it spawns the run", async () => {
+    const { isTickSession } = await import('../src/main/automations/tick-sessions')
+    const child = new FakeChild()
+    const seenAtSpawn: boolean[] = []
+    h.spawn.mockImplementation((_cmd: string, argv: string[]) => {
+      seenAtSpawn.push(isTickSession(argv[argv.indexOf('--session-id') + 1]))
+      return child
+    })
+    const [worker] = await save(baseDraft(h.userDataDir))
+    await runNow(worker.id)
+    await vi.waitFor(() => {
+      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
+    })
+    expect(seenAtSpawn).toEqual([true])
+    child.emit('exit', 0)
+    await vi.waitFor(async () => {
+      if ((await runsFor(worker.id)).length < 1) throw new Error('run not recorded yet')
+    })
+  })
+
   it('every tick gets its own session id', async () => {
     const a = new FakeChild()
     const b = new FakeChild()

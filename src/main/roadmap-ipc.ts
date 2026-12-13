@@ -1753,7 +1753,12 @@ export async function stampManifestApprovals(
   resolved: readonly ManifestCardResolved[],
   selectedSlugs: readonly string[],
   now: number,
-  substrateOverrides: Readonly<Record<string, string>> = {}
+  substrateOverrides: Readonly<Record<string, string>> = {},
+  /**
+   * Automations P5 S-12: the run whose credential submitted the manifest (`run:<sid>`), or `null` for
+   * any other caller, which removes a `dispatchedBy` an earlier run's stamp left.
+   */
+  dispatchedBy: string | null = null
 ): Promise<{ stamped: string[]; failed: string[] }> {
   const selected = new Set(selectedSlugs)
   const stamped: string[] = []
@@ -1764,9 +1769,10 @@ export async function stampManifestApprovals(
     const approvedAt = new Date(now + offset).toISOString()
     offset += 1
     const override = substrateOverrides[row.slug]
-    const updates: Record<string, string> = {
+    const updates: Record<string, string | null> = {
       approved: approvedAt,
-      approvedBodyHash: row.bodyHash
+      approvedBodyHash: row.bodyHash,
+      dispatchedBy
     }
     if (override !== undefined && isCardSubstrate(override)) updates.substrate = override
     const res = await writeCardFields(folder, row.slug, updates)
