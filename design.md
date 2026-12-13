@@ -7590,7 +7590,8 @@ ids on the first row of the text block (past four, `… and 2 more`) and the col
   (`updateToast`) keeps the DOM node and does not replay it.
 - Exit: the stack is a `<TransitionGroup name="toast">`. The leaving toast fades and drops 6px over
   `--dur-fast` (`ease-in`), pinned where it stood and out of the flow, while the others glide into
-  the gap (`.toast-move`, `--dur`, `--ease`).
+  the gap (`.toast-move`, `--dur`, `--ease`). While it fades it is `inert` and `aria-hidden`: a
+  dismissed toast takes no click or focus and is not read out.
 - Toasts keep their own width, right-aligned: a new or leaving toast never re-wraps another.
 - Reduced motion: no slide in or out; a toast just appears and disappears.
 

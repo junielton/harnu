@@ -16,12 +16,10 @@ import Toast from './Toast.vue'
  * peeks out the bottom-right.
  *
  * Stack direction: `flex-direction: column-reverse`. The store appends new
- * toasts to the end of `toasts` (oldest first in DOM order), so reversing
- * the visual axis means the NEWEST toast renders at the BOTTOM of the
- * column — closest to the cursor in the bottom-right corner, matching
- * Linear / Raycast / macOS notification stacking. Screen-reader order is
- * still oldest→newest (DOM order) thanks to `aria-live="polite"` on the
- * region wrapper.
+ * toasts to the end of `toasts` (oldest first in DOM order), so with the
+ * axis reversed the oldest toast sits in the bottom-right corner and a newer
+ * one appears above it. Screen-reader order is still oldest→newest (DOM
+ * order) thanks to `aria-live="polite"` on the region wrapper.
  *
  * Entry, leave and the settling of the others are the `toast-*` classes of this
  * `<TransitionGroup>`, in `main.css`. The region stays mounted when empty, so the last toast can
@@ -52,8 +50,10 @@ async function onAction(id: string, artAction?: number): Promise<void> {
   }
   ui.dismissToast(id)
 }
+
 /**
- * Take a leaving toast out of the flow where it stands, so the others can close the gap while it
+ * A leaving toast is already dismissed: it takes no click or focus and is gone from assistive tech
+ * while it fades. It is also taken out of the flow where it stands, so the others can close the gap while it
  * fades. Pinned from the right and bottom edges, the two that do not move as the stack shrinks.
  * Every box is read before the first one leaves: several dismissed at once keep their places.
  */
@@ -63,6 +63,8 @@ function pinLeaving(el: Element): void {
   const toast = el as HTMLElement
   const stack = toast.parentElement
   if (!stack) return
+  toast.inert = true
+  toast.setAttribute('aria-hidden', 'true')
   if (!boxes) {
     boxes = new Map(
       (Array.from(stack.children) as HTMLElement[]).map((c) => [
