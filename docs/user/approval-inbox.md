@@ -59,6 +59,27 @@ Copilot asks you itself, in its own terminal, the same way it would without Harn
 
 A Copilot session you start yourself, outside Harnu, never loads Harnu's plugin.
 
+## Antigravity CLI sessions (experimental)
+
+With the experimental Antigravity client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+Harnu follows whether an Antigravity CLI (`agy`) session it starts is working, waiting on you or idle.
+Harnu does not answer Antigravity's permission prompts: Antigravity's own rules apply, as if Harnu were
+not there.
+
+Antigravity has no way to give hooks to one session only, so Harnu adds **one group, named `harnu`, to
+Antigravity's global hooks file**, `~/.gemini/config/hooks.json`. Harnu edits only that group: other
+groups, comments and spacing stay as they were, and Harnu never touches a file it cannot read as JSON.
+It adds the group when Harnu starts with the client on, and removes it when you turn the client off.
+The group runs in every `agy` on your machine, but in one Harnu did not start it does nothing at once:
+no question, no delay.
+
+- **If Harnu cannot be reached, the call is denied.** With Harnu quit, frozen or crashed, the session's
+  next tool call is refused within about 10 seconds instead of running unchecked.
+- **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
+  it off.
+- **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,
+  and a resumed conversation also runs the hooks of the folder it started in.
+
 ## Where this fits together
 
 The Approval Inbox is the human side of the gate described in more detail in [Agent control](agent-control.md) — that page explains what a session can actually do and why each action is or isn't gated; this page is about how you act on what it's asking for.
