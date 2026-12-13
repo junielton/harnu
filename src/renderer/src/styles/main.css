@@ -1124,6 +1124,12 @@ textarea,
 
 /* floating-panels:end */
 
+/* The lifted row exists only during the gesture. Keep the cursor across drop targets. */
+body:has(> [data-reorder-ghost]),
+body:has(> [data-reorder-ghost]) * {
+  cursor: grabbing !important;
+}
+
 .sidebar-tree-scroll {
   scrollbar-gutter: stable;
 }

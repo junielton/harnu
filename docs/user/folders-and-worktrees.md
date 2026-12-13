@@ -62,8 +62,8 @@ A repository with many worktrees can bury `main` under a long list. **Settings �
 
 Move the pointer to the left edge of a folder header, then drag the grip to the gap where you want
 the folder. Press **Esc** to cancel while dragging. With the folder name focused, press **Alt+Up**
-or **Alt+Down** to move it one place. When a move switches the sort to **Manual**, the confirmation
-offers **Undo**. Undo restores the previous sort and keeps any folders added since the move.
+or **Alt+Down** to move it one place. **Undo** applies to the latest move, even after another folder
+appears. If that move switched the sort to **Manual**, Undo also restores the previous sort.
 
 Choose **Manual** in **Settings → Sidebar → Sort folders by** to return to your saved order after
 sorting by **Recent activity** or **Name**. All windows share the order. Activity leaves it in

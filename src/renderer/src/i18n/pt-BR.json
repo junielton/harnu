@@ -9,6 +9,7 @@
     "reorder": {
       "handle": "Arraste para reordenar",
       "nowManual": "As pastas agora são ordenadas manualmente",
+      "orderUpdated": "Ordem das pastas atualizada",
       "undo": "Desfazer",
       "position": "{name} passou para a posição {position} de {total}."
     },

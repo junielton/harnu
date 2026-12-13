@@ -2380,7 +2380,8 @@ worktrees. While filtering, only the matched folders trade places.
   `--surface-2` through 28%, 70% `--surface-2` at 55%, and transparent at 100%.
 - The CSS grip starts 10px from the left and is centred vertically on the state ring. It is
   35 × 15px, with 7 × 3 dots on a 5px pitch (1.05px solid radius and a 1.45px fade radius).
-  The grip uses `--text-2` and `--text` on hover, with a grab cursor and a grabbing cursor while held.
+  The grip uses `--text-2` and `--text` on hover, with a grab cursor. The grabbing cursor stays
+  active across the renderer until the drag ends.
 - The header lifts after 4px of pointer movement and follows the pointer vertically. It spans the
   sidebar edge to edge, preserving the header's content padding. It has a `--surface` fill at
   95% opacity and `--shadow-pop`,
@@ -2389,10 +2390,11 @@ worktrees. While filtering, only the matched folders trade places.
   Drag layers sit above the tree at z-70 for the line and z-71 for the lifted header. If Recent
   activity changes the row order mid-drag, the insertion line follows the current gaps.
 - Escape cancels. A click or a release in the original slot leaves the order alone. Moving a folder
-  to another slot switches to Manual and offers Undo when it changes the sort mode. Undo restores
-  the previous sort and saved order and keeps folders listed since the move. Alt+Up or Alt+Down on a
-  focused folder header moves it one place and announces its new position. With fewer than two
-  visible folders there is no reorder control.
+  to another slot switches to Manual. Each move offers Undo in a toast that replaces any earlier
+  folder-order toast. It reads "Folders now sort manually" when the mode changes and "Folder order
+  updated" in Manual. Undo restores the sort and saved order from before that move and keeps folders
+  listed since then. Alt+Up or Alt+Down on a focused folder header moves it one place and announces
+  its new position. With fewer than two visible folders there is no reorder control.
 
 #### Agent-panes badge
 

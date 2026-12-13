@@ -9,6 +9,7 @@
     "reorder": {
       "handle": "Drag to reorder",
       "nowManual": "Folders now sort manually",
+      "orderUpdated": "Folder order updated",
       "undo": "Undo",
       "position": "{name} moved to position {position} of {total}."
     },

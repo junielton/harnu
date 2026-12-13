@@ -758,7 +758,7 @@ describe('folder handle gestures', () => {
         .indexOf(row!)
       return new DOMRect(0, 20 + index * 30, 268, 30)
     })
-    return { store, handle }
+    return { w, store, handle }
   }
 
   function pointer(handle: Element, type: string, x: number, y: number): void {
@@ -822,5 +822,38 @@ describe('folder handle gestures', () => {
     pointer(handle, 'pointerup', 12, 110)
     expect(names(store)).toEqual(['gamma', 'beta', 'alpha'])
     expect(store.folderSort).toBe('manual')
+  })
+
+  it('cancels an active drag on Escape even when the pointer is over a new slot', async () => {
+    const { store, handle } = await setup()
+    const before = names(store)
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 12, 110)
+    expect(document.querySelector('[data-reorder-ghost]')).not.toBeNull()
+    expect(document.querySelector('[data-reorder-line]')).not.toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(document.querySelector('[data-reorder-ghost]')).toBeNull()
+    expect(document.querySelector('[data-reorder-line]')).toBeNull()
+    pointer(handle, 'pointerup', 12, 110)
+    expect(names(store)).toEqual(before)
+    expect(store.folderSort).toBe('recent')
+    expect(useUiStore().toasts).toHaveLength(0)
+  })
+
+  it.each([
+    { key: 'ArrowUp', order: ['beta', 'alpha', 'gamma'], position: 1 },
+    { key: 'ArrowDown', order: ['alpha', 'gamma', 'beta'], position: 3 }
+  ])('moves a focused folder exactly one slot with Alt+$key', async ({ key, order, position }) => {
+    const { w, store } = await setup()
+    const button = w.findAll<HTMLButtonElement>('[data-folder-select]')[1]
+    button.element.focus()
+    await button.trigger('keydown', { key, altKey: true })
+    await flushPromises()
+
+    expect(names(store)).toEqual(order)
+    expect(store.folderSort).toBe('manual')
+    expect(document.activeElement).toBe(button.element)
+    expect(w.get('[data-reorder-status]').text()).toBe(`beta moved to position ${position} of 3.`)
   })
 })

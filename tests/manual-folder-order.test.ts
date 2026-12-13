@@ -81,3 +81,26 @@ it('restores the prior sort and saved order when Undo follows a new folder', asy
   store.setFolderSort('manual')
   expect(names(store)).toEqual(['beta', 'alpha', 'gamma', 'aardvark'])
 })
+
+it('replaces the previous toast and undoes just the move that the new toast announced', async () => {
+  const store = newStore()
+  const ui = useUiStore()
+  store.folders = [folder('alpha'), folder('beta'), folder('gamma')]
+  store.setFolderSort('name')
+  const [alpha, beta, gamma] = store.sidebarTree
+
+  store.reorderFolders([beta, alpha, gamma])
+  const first = ui.toasts[0]
+  expect(first.action?.label).toBe('Undo')
+  store.reorderFolders([beta, gamma, alpha])
+  expect(names(store)).toEqual(['beta', 'gamma', 'alpha'])
+
+  expect(ui.toasts).toHaveLength(1)
+  const second = ui.toasts[0]
+  expect(second.id).not.toBe(first.id)
+  expect(second.action?.label).toBe('Undo')
+  await second.action!.handler()
+  ui.dismissToast(second.id)
+  expect(store.folderSort).toBe('manual')
+  expect(names(store)).toEqual(['beta', 'alpha', 'gamma'])
+})

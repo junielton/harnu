@@ -4956,6 +4956,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderSort.value = mode
   }
 
+  let folderReorderToastId: string | undefined
+
   /** Rearrange visible headers in place, leaving slots for folders the filter hid. */
   function reorderFolders(rows: readonly TreeFolder[]): void {
     const previousSort = folderSort.value
@@ -4973,11 +4975,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     )
     const appliedOrder = manualFolderOrder.value
     folderSort.value = 'manual'
-    if (previousSort === 'manual') return
-
-    useUiStore().pushToast({
+    const ui = useUiStore()
+    if (folderReorderToastId) ui.dismissToast(folderReorderToastId)
+    folderReorderToastId = ui.pushToast({
       kind: 'info',
-      title: i18n.global.t('sidebar.reorder.nowManual'),
+      title: i18n.global.t(
+        previousSort === 'manual' ? 'sidebar.reorder.orderUpdated' : 'sidebar.reorder.nowManual'
+      ),
       action: {
         label: i18n.global.t('sidebar.reorder.undo'),
         handler: () => {

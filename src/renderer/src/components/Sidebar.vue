@@ -187,6 +187,11 @@ const reorder = useRowReorder({
   keys: () => reorderKeys.value,
   list: () => treeRef.value,
   bounds: () => asideRef.value,
+  prepareCopy(copy) {
+    copy.removeAttribute('data-sidebar-row')
+    copy.removeAttribute('data-folder-path')
+    copy.removeAttribute('data-folder-head')
+  },
   onReorder(order, moved, position) {
     const rows = new Map(sessions.drawnTree.map((row) => [row.key, row]))
     sessions.reorderFolders(order.map((key) => rows.get(key)!))

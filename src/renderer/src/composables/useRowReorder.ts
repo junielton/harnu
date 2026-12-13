@@ -6,6 +6,8 @@ interface RowReorderOptions {
   keys: () => readonly string[]
   list: () => HTMLElement | null
   bounds: () => HTMLElement | null
+  /** Remove any caller-specific attributes from the lifted copy. */
+  prepareCopy?: (copy: HTMLElement) => void
   onReorder: (order: string[], moved: string, position: number) => void
 }
 
@@ -78,7 +80,7 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
 
     event.preventDefault()
     const pointerId = event.pointerId
-    // Capture on the list, which stays mounted when Recent activity moves a header.
+    // Capture on the list, which stays mounted when rows change order.
     list.setPointerCapture(pointerId)
 
     const rect = header.getBoundingClientRect()
@@ -86,9 +88,8 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
     const offsetY = event.clientY - rect.top
     const copy = header.cloneNode(true) as HTMLElement
     copy.querySelector('[data-reorder-handle]')?.remove()
-    copy.removeAttribute('data-sidebar-row')
-    copy.removeAttribute('data-folder-path')
-    copy.removeAttribute('data-folder-head')
+    options.prepareCopy?.(copy)
+    copy.removeAttribute('id')
     copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'))
 
     const ghost = document.createElement('div')
