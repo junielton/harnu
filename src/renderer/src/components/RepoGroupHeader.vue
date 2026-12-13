@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from '@lucide/vue'
+import type { RowReorder } from '../composables/useRowReorder'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { unseenAgentTabList, type UnseenAgentTab } from '../lib/pane-tab-sync'
 import { checkoutLabel, treeHeaderCursor, type TreeFolder } from '../lib/sidebar-tree'
@@ -14,6 +15,7 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import AgentPaneBadgePopover, { type AgentPaneRow } from './AgentPaneBadgePopover.vue'
 import { densityMetrics } from './sidebar-density'
+import SidebarDragHandle from './SidebarDragHandle.vue'
 import SidebarValueSlot from './SidebarValueSlot.vue'
 
 /**
@@ -22,7 +24,7 @@ import SidebarValueSlot from './SidebarValueSlot.vue'
  * of any of its checkouts, the Focus button and the shared value slot. A click
  * selects the folder's Folder View and opens it; only the chevron collapses.
  */
-const props = defineProps<{ tree: TreeFolder }>()
+const props = defineProps<{ tree: TreeFolder; reorder?: RowReorder }>()
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
@@ -218,6 +220,13 @@ function openMenu(event: MouseEvent): void {
   })
 }
 
+function startReorder(event: PointerEvent): void {
+  const header = nameEl.value?.parentElement
+  if (!header) return
+  hoverPreview.leave()
+  props.reorder?.start(event, props.tree.key, header)
+}
+
 function preview(event: MouseEvent): void {
   hoverPreview.enterFolder(
     props.tree.primary.path,
@@ -249,6 +258,8 @@ function preview(event: MouseEvent): void {
       class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch pl-3 text-left text-[12.5px] font-medium text-text"
       :class="allHidden && 'opacity-50'"
       :aria-current="current ? 'page' : undefined"
+      :aria-keyshortcuts="reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
+      @keydown="reorder?.onKeydown($event, tree.key)"
     >
       <EyeOff v-if="allHidden" :size="16" :stroke-width="1.6" class="shrink-0 text-text-4" />
       <span
@@ -341,6 +352,11 @@ function preview(event: MouseEvent): void {
       @pick="jump"
       @close="closeList"
       @dismiss="listOpen = false"
+    />
+    <SidebarDragHandle
+      v-if="reorder"
+      :dragging="reorder.draggingKey.value !== null"
+      @start="startReorder"
     />
     <SidebarValueSlot
       :count="count"

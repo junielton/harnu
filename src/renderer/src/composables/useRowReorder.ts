@@ -1,0 +1,188 @@
+import { nextTick, onScopeDispose, ref, watch, type Ref } from 'vue'
+
+interface RowReorderOptions {
+  keys: () => readonly string[]
+  list: () => HTMLElement | null
+  bounds: () => HTMLElement | null
+  onReorder: (order: string[], moved: string, position: number) => void
+}
+
+export interface RowReorder {
+  draggingKey: Readonly<Ref<string | null>>
+  onKeydown: (event: KeyboardEvent, key: string) => void
+  start: (event: PointerEvent, key: string, header: HTMLElement) => void
+}
+
+/**
+ * Reorders keyed rows inside a list. Each direct child marks the bounds of its
+ * whole row (including any expanded contents) with `data-reorder-key`.
+ */
+export function useRowReorder(options: RowReorderOptions): RowReorder {
+  const draggingKey = ref<string | null>(null)
+  let cancelDrag: (() => void) | undefined
+
+  function move(keys: readonly string[], from: number, to: number): void {
+    if (from < 0 || to < 0 || to >= keys.length) return
+    const order = [...keys]
+    const [key] = order.splice(from, 1)
+    order.splice(to, 0, key)
+    options.onReorder(order, key, to)
+  }
+
+  function onKeydown(event: KeyboardEvent, key: string): void {
+    if (
+      !event.altKey ||
+      event.shiftKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.isComposing ||
+      (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+    ) {
+      return
+    }
+    const keys = options.keys()
+    const from = keys.indexOf(key)
+    if (keys.length < 2 || from < 0 || draggingKey.value !== null) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    const to = from + (event.key === 'ArrowUp' ? -1 : 1)
+    if (to < 0 || to >= keys.length) return
+    const focused = event.currentTarget as HTMLElement
+    move(keys, from, to)
+    // Moving a DOM node can drop focus even though its Vue key is unchanged.
+    void nextTick(() => {
+      if (!focused.isConnected) return
+      focused.focus({ preventScroll: true })
+      focused.scrollIntoView({ block: 'nearest' })
+    })
+  }
+
+  function start(event: PointerEvent, key: string, header: HTMLElement): void {
+    if (event.button !== 0 || !event.isPrimary || draggingKey.value !== null) return
+    const list = options.list()
+    const bounds = options.bounds()
+    const keys = options.keys()
+    const from = keys.indexOf(key)
+    if (!list || !bounds || keys.length < 2 || from < 0) return
+
+    const sections = new Map(
+      Array.from(list.children, (el) => [(el as HTMLElement).dataset.reorderKey, el as HTMLElement])
+    )
+    const rows = keys.map((id) => sections.get(id))
+    if (!rows.every((row): row is HTMLElement => !!row)) return
+
+    const handle = event.currentTarget as HTMLElement
+    event.preventDefault()
+    handle.setPointerCapture(event.pointerId)
+
+    const rect = header.getBoundingClientRect()
+    const style = getComputedStyle(header)
+    const offsetY = event.clientY - rect.top
+    const copy = header.cloneNode(true) as HTMLElement
+    copy.querySelector('[data-reorder-handle]')?.remove()
+    copy.removeAttribute('data-sidebar-row')
+    copy.removeAttribute('data-folder-path')
+    copy.removeAttribute('data-folder-head')
+    copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'))
+
+    const ghost = document.createElement('div')
+    ghost.dataset.reorderGhost = ''
+    ghost.className =
+      'fixed z-[71] pointer-events-none rounded-none border-0 bg-surface opacity-95 shadow-pop'
+    ghost.inert = true
+    ghost.setAttribute('aria-hidden', 'true')
+    copy.classList.add('bg-transparent!')
+    ghost.append(copy)
+
+    const line = document.createElement('div')
+    line.dataset.reorderLine = ''
+    line.className =
+      'fixed z-[70] pointer-events-none h-0.5 rounded-none border-0 bg-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--color-accent)_20%,transparent)]'
+    line.setAttribute('aria-hidden', 'true')
+    document.body.append(line, ghost)
+    draggingKey.value = key
+
+    const listeners = new AbortController()
+    const opts = { signal: listeners.signal }
+    let y = event.clientY
+    let gap = from
+
+    const draw = (): void => {
+      const side = bounds.getBoundingClientRect()
+      for (const el of [ghost, line]) {
+        el.style.left = `${side.left}px`
+        el.style.width = `${side.width}px`
+      }
+      ghost.style.top = `${y - offsetY}px`
+      copy.style.paddingLeft = `${parseFloat(style.paddingLeft) + rect.left - side.left}px`
+      copy.style.paddingRight = `${parseFloat(style.paddingRight) + side.right - rect.right}px`
+
+      // Section edges stay in document order even when their headers are sticky.
+      const edges = rows.map((row) => row.getBoundingClientRect())
+      const gaps = [...edges.map((edge) => edge.top), edges[edges.length - 1].bottom]
+      gap = gaps.reduce(
+        (nearest, top, index) =>
+          Math.abs(top - y) < Math.abs(gaps[nearest] - y) ? index : nearest,
+        0
+      )
+      const listRect = list.getBoundingClientRect()
+      line.hidden = gaps[gap] < listRect.top || gaps[gap] > listRect.bottom
+      line.style.top = `${gaps[gap] - 1}px`
+    }
+
+    function finish(commit: boolean): void {
+      listeners.abort()
+      if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
+      ghost.remove()
+      line.remove()
+      draggingKey.value = null
+      cancelDrag = undefined
+      if (commit) move(keys, from, gap > from ? gap - 1 : gap)
+    }
+
+    cancelDrag = () => finish(false)
+    handle.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerId !== event.pointerId) return
+        y = e.clientY
+        draw()
+      },
+      opts
+    )
+    handle.addEventListener(
+      'pointerup',
+      (e) => {
+        if (e.pointerId !== event.pointerId) return
+        y = e.clientY
+        draw()
+        finish(true)
+      },
+      opts
+    )
+    handle.addEventListener('lostpointercapture', cancelDrag, opts)
+    list.addEventListener('scroll', draw, opts)
+    window.addEventListener('resize', draw, opts)
+    window.addEventListener('blur', cancelDrag, opts)
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        finish(false)
+      },
+      { ...opts, capture: true }
+    )
+    draw()
+  }
+
+  watch(options.keys, (keys, previous) => {
+    if (keys.length !== previous.length || keys.some((key, i) => key !== previous[i]))
+      cancelDrag?.()
+  })
+  onScopeDispose(() => cancelDrag?.())
+
+  return { draggingKey, onKeydown, start }
+}

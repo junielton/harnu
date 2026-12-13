@@ -729,7 +729,8 @@ function jumpToSetting(tabId: SettingsTabId, anchor: string): void {
 // --- Sidebar prefs (spec §7) ----------------------------------------------
 const folderSortOptions: Array<{ value: FolderSortMode; labelKey: string }> = [
   { value: 'recent', labelKey: 'settings.sidebar.folderSortRecent' },
-  { value: 'name', labelKey: 'settings.sidebar.folderSortName' }
+  { value: 'name', labelKey: 'settings.sidebar.folderSortName' },
+  { value: 'manual', labelKey: 'settings.sidebar.folderSortManual' }
 ]
 
 const sortOptions: Array<{ value: SessionSortMode; labelKey: string }> = [
@@ -1594,7 +1595,20 @@ onBeforeUnmount(() => {
               </section>
             </template>
             <template v-else-if="activeTab === 'sidebar'">
-              <!-- Sidebar — opt-in tree proposals, all off by default (design.md "Sidebar tree switches") -->
+              <div class="flex items-center justify-between" style="gap: 12px; margin-bottom: 16px">
+                <span class="text-text-2" style="font-size: 12px">
+                  {{ $t('settings.sidebar.folderSortLabel') }}
+                </span>
+                <SegmentedControl
+                  :options="
+                    folderSortOptions.map((o) => ({ value: o.value, label: $t(o.labelKey) }))
+                  "
+                  :model-value="sessions.folderSort"
+                  :aria-label="$t('settings.sidebar.folderSortLabel')"
+                  @update:model-value="sessions.setFolderSort($event as FolderSortMode)"
+                />
+              </div>
+              <!-- Sidebar tree switches, all off by default. -->
               <section style="margin-bottom: 16px">
                 <div
                   class="text-text-3"
@@ -2403,23 +2417,6 @@ onBeforeUnmount(() => {
                     :model-value="sessions.sidebarDensity"
                     :aria-label="$t('settings.sidebar.densityLabel')"
                     @update:model-value="sessions.setSidebarDensity($event as SidebarDensity)"
-                  />
-                </div>
-                <!-- Sort folders by (folder-sort spec §6) -->
-                <div
-                  class="flex items-center justify-between"
-                  style="gap: 12px; margin-bottom: 10px"
-                >
-                  <span class="text-text-2" style="font-size: 12px">
-                    {{ $t('settings.sidebar.folderSortLabel') }}
-                  </span>
-                  <SegmentedControl
-                    :options="
-                      folderSortOptions.map((o) => ({ value: o.value, label: $t(o.labelKey) }))
-                    "
-                    :model-value="sessions.folderSort"
-                    :aria-label="$t('settings.sidebar.folderSortLabel')"
-                    @update:model-value="sessions.setFolderSort($event as FolderSortMode)"
                   />
                 </div>
                 <!-- Sort sessions by -->

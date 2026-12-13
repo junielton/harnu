@@ -58,6 +58,16 @@ A repository with many worktrees can bury `main` under a long list. **Settings �
 
 **Renaming a repository.** Right-click the header of a repository with two or more checkouts for **Rename repo** (a custom label), **Reset name** (only once you've set one) and **Clean up** (opens Cleanup on that repository). A repository with a single checkout uses the folder's own **Rename…**.
 
+### Arrange folders manually
+
+Move the pointer to the left edge of a folder header, then drag the grip to the gap where you want
+the folder. Press **Esc** to cancel while dragging. With the folder name focused, press **Alt+Up**
+or **Alt+Down** to move it one place. A drop or keyboard move that switches the sort to **Manual** shows an **Undo** button.
+
+Choose **Manual** in **Settings → Sidebar → Sort folders by** to return to your saved order after
+sorting by **Recent activity** or **Name**. All windows share the order. Activity leaves it in
+place, and newly listed folders go at the end.
+
 ## Shelved worktrees
 
 When Cleanup [shelves](cleanup.md#shelving-idle-worktrees) an idle worktree, its folder is gone on purpose but the branch and the sessions are kept. Such a worktree never shows as a normal row, and never as a "ghost" folder either. It waits in a **Shelved** section (pt-BR: **Guardadas**) at the **end of its repository's folder**, after the live worktrees:

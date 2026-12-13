@@ -28,6 +28,7 @@ import {
 } from '@lucide/vue'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
 import { useFolderDrop } from '../composables/useFolderDrop'
+import { useRowReorder } from '../composables/useRowReorder'
 import { useSidebarActions } from '../composables/useSidebarActions'
 import { isMac, macWindowControlsInset } from '../lib/platform'
 
@@ -180,6 +181,23 @@ const willCollapse = computed(() => sessions.collapseLevel > 0)
 
 /** A newly focused folder starts at the top of the list, under its back row. */
 const treeRef = ref<HTMLElement | null>(null)
+const reorderKeys = computed(() => sessions.drawnTree.map((row) => row.key))
+const reorderAnnouncement = ref('')
+const reorder = useRowReorder({
+  keys: () => reorderKeys.value,
+  list: () => treeRef.value,
+  bounds: () => asideRef.value,
+  onReorder(order, moved, position) {
+    const rows = new Map(sessions.drawnTree.map((row) => [row.key, row]))
+    sessions.reorderFolders(order.map((key) => rows.get(key)!))
+    reorderAnnouncement.value = t('sidebar.reorder.position', {
+      name: rows.get(moved)!.label,
+      position: position + 1,
+      total: order.length
+    })
+  }
+})
+
 watch(
   () => sessions.sidebarFocus,
   (path) => {
@@ -404,6 +422,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
       <div data-sidebar-status role="status" class="sr-only">
         {{ partial ? $t('sidebar.loading') : '' }}
       </div>
+      <div data-reorder-status role="status" class="sr-only">{{ reorderAnnouncement }}</div>
       <div
         v-if="sessions.foldersScanFailed"
         data-sidebar-scan-failed
@@ -462,7 +481,12 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
           {{ listStatus === 'empty' ? $t('sidebar.emptyShort') : $t('sidebar.filter.empty') }}
         </div>
 
-        <SidebarTreeFolder v-for="tree in sessions.drawnTree" :key="tree.key" :tree="tree" />
+        <SidebarTreeFolder
+          v-for="tree in sessions.drawnTree"
+          :key="tree.key"
+          :tree="tree"
+          :reorder="reorderKeys.length > 1 ? reorder : undefined"
+        />
         <div v-if="!listStatus" class="h-2" aria-hidden="true" />
       </div>
     </div>

@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createReusableTemplate } from '@vueuse/core'
 import { ChevronRight, Columns2, EyeOff, GitBranch, Home } from '@lucide/vue'
+import type { RowReorder } from '../composables/useRowReorder'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, railState, type RailState, type TreeFolder } from '../lib/sidebar-tree'
 import { splitWorktreeGroup, worktreeGroupCursorId } from '../lib/worktree-group'
@@ -23,7 +24,7 @@ import SidebarValueSlot from './SidebarValueSlot.vue'
  * on, everything after `main` folds under one Worktrees row (design.md §6
  * "Worktrees group").
  */
-const props = defineProps<{ tree: TreeFolder }>()
+const props = defineProps<{ tree: TreeFolder; reorder?: RowReorder }>()
 
 const { t } = useI18n()
 const sessions = useSessionsStore()
@@ -291,8 +292,13 @@ function preview(event: MouseEvent, path: string): void {
     <SidebarShelvedSection v-if="tree.group?.shelved?.length" :group="tree.group" />
   </DefineTail>
 
-  <section :data-tree-folder="tree.key" :data-tree-paths="tree.paths.join('|')">
-    <RepoGroupHeader :tree="tree" />
+  <section
+    :data-tree-folder="tree.key"
+    :data-tree-paths="tree.paths.join('|')"
+    :data-reorder-key="reorder ? tree.key : undefined"
+    :class="reorder?.draggingKey.value === tree.key && 'opacity-35'"
+  >
+    <RepoGroupHeader :tree="tree" :reorder="reorder" />
 
     <div data-folder-content :data-open="tree.open" class="sidebar-disclosure" :inert="!tree.open">
       <div class="sidebar-disclosure-content">
