@@ -2676,8 +2676,12 @@ Add folder row. Each dock section is an island with its own 1px `--border` outli
 - **A section with nothing in it is not rendered at all.**
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
   folder list keeps at least `min(160px, 40vh)`.
-- **Needs you** lists parked MCP confirms, then sessions waiting for input. Its count
-  and age include both. It never opens itself.
+- **Approval rows stack at every width:** the command takes its own line(s), and Allow and Deny sit
+  **under** it, never beside it. The command is shown **whole** (see "Needs you rows"), so no width
+  of the sidebar can hide what is being approved.
+- **Needs you** lists parked MCP confirms, then the Copilot and Antigravity approval rows (T545
+  stp-18), then sessions waiting for input. Confirms lead because they fail closed; approvals come
+  next because they expire in seconds. Its count and age include all three. It never opens itself.
   The OS notification deep-link, `⌘⇧A`, the "Open approvals" palette action and a Fleet card's **Open in
   Needs you** open it (and expand a collapsed sidebar). The Fleet lists the same sessions as urgent
   cards but answers nothing: it links here.
@@ -10261,14 +10265,39 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 
 #### Needs you rows
 
-- **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session. The whole row is one `<button>` (padding
+- **Approval row (`ApprovalRow`, T545 stp-18):** a tool call a **Copilot or Antigravity** session's
+  hook holds for the operator. Claude Code sessions never get one: Harnu does not answer Claude's
+  permission prompts, which are asked in Claude's own UI. Amber dot `bg-warning` (7px, centred on the
+  first text line: `margin-top: 5px`) beside one column that holds, top to bottom (`gap: 6px`):
+  1. the **tool call** (`shell(rm -rf build)`: a technical string, **untranslated**, mono `12.5px` /
+     `1.4`, `--text`), **whole**: it wraps (`white-space: pre-wrap`, `overflow-wrap: anywhere`) between
+     words (each word its own `inline-block`, so a line never breaks after a flag's hyphens; only a
+     word wider than the row is split) and is never clamped, truncated or ellipsised, since this is
+     what the operator approves. It is rebuilt from the wire's full tool input with the same function
+     the main process summarises with: a shell tool shows its command, a file tool its path, any
+     other tool its first argument;
+  2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
+     under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
+  3. **Allow** and **Deny**, left-aligned with the text, wrapping if the column is too narrow for both.
+     Each carries an `aria-label` naming the call and the folder.
+
+  Clicking the **body** (the two text blocks) opens the session's tab (inspection).
+
+- **Short window:** an approval waits **3.5 s** for an answer (the shared Inbox window), well inside
+  each client's own hook limit. With no answer in time, or on any error, Harnu answers nothing and the
+  client asks in its own prompt. The row leaves on Allow, Deny, the timeout and the session's end
+  alike; a click on a row that already left answers nothing and shows the info toast "That request
+  already timed out. The client asked in its own prompt." The dock is the **fast path while you are
+  watching**, not a respond-whenever queue.
+- **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session (a held approval wins,
+  so a session is never both). The whole row is one `<button>` (padding
   `10px 16px`, gap 10px, hover `--surface-2`): a 7px amber dot, then one column
   (gap 2px) with the **question** (the session's `whatsHappening`, else "Needs your input"; 12.5px /
   1.4 `--text`, **not** mono, `pre-wrap`, never clamped) and `<folder alias> · <session summary>`. A click opens the session's tab. **No Allow or Deny**: a question is answered in
   the session. It leaves when the session leaves needs input.
 - **Revealed from the Fleet:** a Fleet card's **Open in Needs you** opens the section (the `⌘⇧A` path),
   scrolls the session's row into view (`block: nearest`), runs the jump flash once (§7) and moves the
-  focus to the question row. No new token.
+  focus to it (the question row, or the approval row's body button). No new token.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,
