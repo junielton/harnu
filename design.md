@@ -7088,10 +7088,11 @@ duplicates are named below). A new action goes in the menu whose job it is.
      control, Intercept tool calls here, Auto-organize on the main checkout, New sessions start as Orchestrator, Let
      agents read terminals I open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
-  4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide, Tag.
-  5. Remove worktree (linked worktree only, destructive, last, never in a flyout).
+  4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
+  5. Tag (see "Sidebar colour tags").
+  6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
 
-  On a linked git worktree with every condition true the top level also includes the Tag row. A toggle inside a flyout keeps its
+  A toggle inside a flyout keeps its
   on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
   own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
   the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
