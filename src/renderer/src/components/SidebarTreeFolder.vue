@@ -206,15 +206,14 @@ function preview(event: MouseEvent, path: string): void {
             item.tabCount
           }}</span
         >
-        <span class="flex shrink-0 items-center gap-1">
-          <SidebarTrayCell v-if="tags.get('checkout', item.folder.path)" data-row-tag>
-            <TagChip :colour="tags.get('checkout', item.folder.path)!" />
-          </SidebarTrayCell>
-          <SidebarValueSlot
-            :count="item.folded && item.count ? item.count : undefined"
-            :open="item.hasRows ? !item.folded : undefined"
-          />
-        </span>
+        <!-- The row gap is 8px. Keep the value slot in place and leave 4px after the tag. -->
+        <SidebarTrayCell v-if="tags.get('checkout', item.folder.path)" data-row-tag class="-me-1">
+          <TagChip :colour="tags.get('checkout', item.folder.path)!" />
+        </SidebarTrayCell>
+        <SidebarValueSlot
+          :count="item.folded && item.count ? item.count : undefined"
+          :open="item.hasRows ? !item.folded : undefined"
+        />
       </button>
       <div
         v-if="item.hasRows"
@@ -297,12 +296,10 @@ function preview(event: MouseEvent, path: string): void {
                 tabs.tabCountOf(folder.path)
               }}</span
             >
-            <span class="flex shrink-0 items-center gap-1">
-              <SidebarTrayCell v-if="tags.get('checkout', folder.path)" data-row-tag>
-                <TagChip :colour="tags.get('checkout', folder.path)!" />
-              </SidebarTrayCell>
-              <SidebarValueSlot />
-            </span>
+            <SidebarTrayCell v-if="tags.get('checkout', folder.path)" data-row-tag class="-me-1">
+              <TagChip :colour="tags.get('checkout', folder.path)!" />
+            </SidebarTrayCell>
+            <SidebarValueSlot />
           </button>
         </div>
       </template>
