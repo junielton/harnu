@@ -6,7 +6,7 @@
  * binds at spawn. Nothing here runs `agy`: the probe's deps are fakes over the 1.5.30 help.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
 import {
@@ -15,6 +15,11 @@ import {
   createAntigravityAdapter
 } from '../src/main/providers/antigravity/adapter'
 import type { AntigravityProbeDeps } from '../src/main/providers/antigravity/probe'
+import type { AntigravityHookDeps } from '../src/main/providers/antigravity/hook-launch'
+import { HARNU_ANTIGRAVITY_ENDPOINT_ENV } from '../src/main/providers/antigravity/hook-script'
+import { checkHarnuGroup, harnuHookGroup } from '../src/main/providers/antigravity/hook-file'
+import { isHookSource, type HookSource } from '../src/main/hook-source'
+import { realTmpdir } from './helpers/tmp'
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
@@ -157,5 +162,143 @@ describe('refused before anything starts', () => {
       /not installed/
     )
     expect(events).toEqual([])
+  })
+})
+
+/**
+ * T545 E4: Harnu's hook group. `start()` writes the script and the `harnu` group and leaves a marker;
+ * a launch hands `agy` the endpoint file only while the group is installed; the manifest answers
+ * approvals only then. Temp directories only: the real home is never resolved here.
+ */
+describe('hooks (E4)', () => {
+  const TOKEN_FREE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
+
+  function hookSetup(endpoint: string | null = '/ud/hook-endpoint'): {
+    adapter: ReturnType<typeof createAntigravityAdapter>
+    deps: AntigravityHookDeps
+    dir: string
+  } {
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-adapter-'))
+    const deps: AntigravityHookDeps = {
+      hooksFile: join(dir, 'home', '.gemini', 'config', 'hooks.json'),
+      scriptDir: join(dir, 'userData', 'antigravity'),
+      markerFile: join(dir, 'userData', 'antigravity', 'hook-group.json'),
+      endpoint: () => endpoint
+    }
+    let text: string | null = null
+    const prober: AntigravityProbeDeps = {
+      resolveCommand: async () => BIN,
+      stamp: async (b) => `${b}|100|1`,
+      readVersion: async () => '1.5.30',
+      runHelp: async () => TOP,
+      store: {
+        read: async () => text,
+        write: async (t) => {
+          text = t
+        }
+      }
+    }
+    const adapter = createAntigravityAdapter({ prober, hooks: deps, log: () => {} })
+    return { adapter, deps, dir }
+  }
+
+  const ctx = {
+    emit: () => {},
+    log: { info: () => {}, warn: () => {}, error: () => {} }
+  } as unknown as AdapterContext
+
+  it('without hook deps nothing is written and approvals stay in the client', async () => {
+    const { adapter } = setup()
+    expect((await adapter.probe()).answersApprovals).toBe(false)
+    expect((await adapter.probe()).toolCallGate).toBe('none')
+    const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(r.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
+  })
+
+  it('start writes the script, the group and the marker; a launch gets the endpoint file', async () => {
+    const { adapter, deps, dir } = hookSetup()
+    await adapter.start(ctx)
+    expect(existsSync(join(deps.scriptDir, 'harnu-hook.sh'))).toBe(true)
+    expect(await checkHarnuGroup(deps.hooksFile, join(deps.scriptDir, 'harnu-hook.sh'))).toBe(
+      'installed'
+    )
+    expect(JSON.parse(readFileSync(deps.markerFile, 'utf8'))).toEqual({ hooksFile: deps.hooksFile })
+    expect((await adapter.probe()).answersApprovals).toBe(true)
+    // D-7: the live check passed (docs/studies/T545-E4-antigravity-live-check.md), so the
+    // Sentinel may deny through the group while it is installed.
+    expect((await adapter.probe()).toolCallGate).toBe('per-call')
+    const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(r.spec.env).toEqual({
+      [ANTIGRAVITY_ROW_ENV]: 'row-1',
+      [HARNU_ANTIGRAVITY_ENDPOINT_ENV]: '/ud/hook-endpoint'
+    })
+    expect(JSON.stringify(r.spec)).not.toMatch(TOKEN_FREE)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('the bridge is not listening: the launch carries no endpoint and still starts', async () => {
+    const { adapter, dir } = hookSetup(null)
+    await adapter.start(ctx)
+    const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(r.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it.each([
+    ['switched off by the operator', 'disabled'],
+    ['removed after start', 'missing'],
+    ['an unparseable file', 'corrupt']
+  ])(
+    'the group %s: no endpoint, approvals in the client, the launch still starts',
+    async (_n, how) => {
+      const { adapter, deps, dir } = hookSetup()
+      await adapter.start(ctx)
+      const script = join(deps.scriptDir, 'harnu-hook.sh')
+      if (how === 'disabled') {
+        writeFileSync(
+          deps.hooksFile,
+          JSON.stringify({ harnu: { ...harnuHookGroup(script), enabled: false } })
+        )
+      } else if (how === 'missing') {
+        writeFileSync(deps.hooksFile, '{}')
+      } else {
+        writeFileSync(deps.hooksFile, '{ nope')
+      }
+      const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+      expect(r.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
+      expect((await adapter.probe()).answersApprovals).toBe(false)
+      expect((await adapter.probe()).toolCallGate).toBe('none')
+      rmSync(dir, { recursive: true, force: true })
+    }
+  )
+
+  it('a group the operator switched off before start stays off, and no marker is written', async () => {
+    const { adapter, deps, dir } = hookSetup()
+    mkdirSync(join(deps.hooksFile, '..'), { recursive: true })
+    const before = JSON.stringify({
+      harnu: { ...harnuHookGroup(join(deps.scriptDir, 'harnu-hook.sh')), enabled: false }
+    })
+    writeFileSync(deps.hooksFile, before)
+    await adapter.start(ctx)
+    expect(readFileSync(deps.hooksFile, 'utf8')).toBe(before)
+    expect(existsSync(deps.markerFile)).toBe(false)
+    expect((await adapter.probe()).answersApprovals).toBe(false)
+    expect((await adapter.probe()).toolCallGate).toBe('none')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('is a hook source with the Antigravity translators', async () => {
+    const { adapter } = hookSetup()
+    expect(isHookSource(adapter)).toBe(true)
+    const hs = adapter as unknown as HookSource
+    expect(hs.serializeDecision?.('PreToolUse', { permissionDecision: 'allow', by: 'x' })).toBe(
+      '{"decision":"auto_approve"}'
+    )
+    expect(
+      hs.normalizeHook?.('SessionStart', { harnuRow: 'row-1', event: { conversationId: ID } })
+    ).toMatchObject({ sessionId: ID, harnuSessionId: 'row-1' })
+    expect(hs.foldHook({ sessionId: ID, event: 'Stop', ts: 1 })).toEqual([
+      { ref: { nativeId: ID }, at: 1, type: 'state.changed', state: 'idle' }
+    ])
   })
 })

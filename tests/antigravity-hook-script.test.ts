@@ -1,0 +1,407 @@
+/**
+ * T545 E4: Harnu's Antigravity hook, run for real with `bash` against a local server.
+ *
+ * `agy`'s user and workspace hooks fail OPEN on any error (vendor changelog 1.5.25; E0 measured it on
+ * 1.5.30: a non-zero exit discards even a printed `deny`). So the script never exits non-zero: a gate
+ * Harnu cannot answer prints an explicit `deny` and exits 0, within the curl limit and far inside the
+ * group's own timeout. Without Harnu's variables (an `agy` Harnu did not start) it prints `{}` at once.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
+import { createServer, type Server } from 'node:http'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
+import {
+  ANTIGRAVITY_GATE_EVENTS,
+  ANTIGRAVITY_HOOK_EVENTS,
+  HARNU_ANTIGRAVITY_ENDPOINT_ENV,
+  HOOK_CURL_MAX_TIME_S,
+  HOOK_GROUP_TIMEOUT_S,
+  HOOK_OBSERVE_MAX_TIME_S,
+  writeAntigravityHookScript
+} from '../src/main/providers/antigravity/hook-script'
+import { ANTIGRAVITY_ROW_ENV } from '../src/main/providers/antigravity/adapter'
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+
+const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
+const ROW = 'synthetic-9b2f1c3e-0000-4000-8000-000000000001'
+const FIXTURE = readFileSync(
+  join(__dirname, 'fixtures/antigravity/1.5.30/hooks/baseline.PreToolUse.json'),
+  'utf8'
+)
+let dir: string
+let script: string
+let server: Server
+let port = 0
+/**
+ * What the test server answers. `proof` says how it treats the script's nonce: `echo` is Harnu's
+ * bridge (the default), `none` a stranger on a reused port, `wrong` a server echoing something else.
+ */
+let reply: { status: number; body: string; hang?: boolean; proof?: 'echo' | 'none' | 'wrong' } = {
+  status: 200,
+  body: '{}'
+}
+const seen: Array<{
+  url: string
+  body: string
+  nonce: string | undefined
+  expect: string | undefined
+}> = []
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(realTmpdir(), 'harnu agy hook-')) // a space, as in Application Support
+  script = await writeAntigravityHookScript(join(dir, "scr'ipt"))
+  server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const nonce = req.headers[AGENT_REPLY_NONCE_HEADER] as string | undefined
+      seen.push({ url: req.url ?? '', body, nonce, expect: req.headers.expect })
+      if (reply.hang) return
+      const proof = reply.proof ?? 'echo'
+      res.writeHead(reply.status, {
+        'content-type': 'application/json',
+        ...(proof === 'echo' && nonce ? { [AGENT_REPLY_PROOF_HEADER]: nonce } : {}),
+        ...(proof === 'wrong' ? { [AGENT_REPLY_PROOF_HEADER]: '0'.repeat(32) } : {})
+      })
+      res.end(reply.body)
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  port = (server.address() as { port: number }).port
+})
+
+afterAll(async () => {
+  server.closeAllConnections()
+  await new Promise<void>((r) => server.close(() => r()))
+  rmSync(dir, { recursive: true, force: true })
+})
+
+afterEach(() => {
+  reply = { status: 200, body: '{}' }
+  seen.length = 0
+})
+
+interface Run {
+  code: number | null
+  stdout: string
+  stderr: string
+  ms: number
+  stdinError: string | null
+}
+
+function run(event: string, env: Record<string, string>, stdin = FIXTURE): Promise<Run> {
+  return new Promise((resolve) => {
+    const started = Date.now()
+    const child = spawn('bash', [script, event], {
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env }
+    })
+    let stdout = ''
+    let stderr = ''
+    let stdinError: string | null = null
+    child.stdin.on('error', (e: NodeJS.ErrnoException) => (stdinError = e.code ?? e.message))
+    child.stdout.on('data', (c) => (stdout += c))
+    child.stderr.on('data', (c) => (stderr += c))
+    child.on('close', (code) =>
+      resolve({ code, stdout, stderr, ms: Date.now() - started, stdinError })
+    )
+    child.stdin.end(stdin)
+  })
+}
+
+function endpoint(content: string): string {
+  const p = join(dir, `endpoint-${Math.random()}`)
+  writeFileSync(p, content)
+  return p
+}
+
+function harnu(endpointFile: string, row = ROW): Record<string, string> {
+  return { [ANTIGRAVITY_ROW_ENV]: row, [HARNU_ANTIGRAVITY_ENDPOINT_ENV]: endpointFile }
+}
+
+function expectDeny(r: Run): void {
+  expect(r.code).toBe(0)
+  expect(JSON.parse(r.stdout)).toMatchObject({ decision: 'deny' })
+  expect(typeof JSON.parse(r.stdout).reason).toBe('string')
+}
+
+async function deadPort(): Promise<number> {
+  const closed = createServer()
+  await new Promise<void>((r) => closed.listen(0, '127.0.0.1', r))
+  const p = (closed.address() as { port: number }).port
+  await new Promise<void>((r) => closed.close(() => r()))
+  return p
+}
+
+const POSIX = process.platform !== 'win32'
+
+describe('the hook constants', () => {
+  it('PreToolUse is the only gate, every declared event is handled, and the group outlasts curl', () => {
+    expect(ANTIGRAVITY_GATE_EVENTS).toEqual(['PreToolUse'])
+    expect([...ANTIGRAVITY_HOOK_EVENTS].sort()).toEqual(
+      [
+        'PostInvocation',
+        'PostToolUse',
+        'PreInvocation',
+        'PreToolUse',
+        'SessionStart',
+        'Stop'
+      ].sort()
+    )
+    expect(HOOK_CURL_MAX_TIME_S).toBe(10)
+    expect(HOOK_OBSERVE_MAX_TIME_S).toBeLessThan(HOOK_CURL_MAX_TIME_S)
+    expect(HOOK_GROUP_TIMEOUT_S).toBe(15)
+    expect(HOOK_GROUP_TIMEOUT_S).toBeGreaterThan(HOOK_CURL_MAX_TIME_S)
+  })
+})
+
+describe.skipIf(!POSIX)('the hook script', () => {
+  it.each([
+    ['no Harnu variable', {}],
+    ['only the row', { [ANTIGRAVITY_ROW_ENV]: ROW }],
+    ['only the endpoint', { [HARNU_ANTIGRAVITY_ENDPOINT_ENV]: '/nowhere' }]
+  ])('%s: prints {} at once, exits 0, makes no request', async (_n, env) => {
+    for (const event of ['PreToolUse', 'Stop']) {
+      const r = await run(event, env as Record<string, string>)
+      expect(r).toMatchObject({ code: 0, stdout: '{}' })
+      expect(r.ms).toBeLessThan(1000)
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('an event that is not ours: prints {} and makes no request', async () => {
+    const r = await run('../../x', harnu(endpoint(`${port} ${TOKEN}`)))
+    expect(r).toMatchObject({ code: 0, stdout: '{}' })
+    expect(seen).toEqual([])
+  })
+
+  it('a 200: posts the stdin wrapped with the row id to the provider route and prints the reply', async () => {
+    reply = { status: 200, body: '{"decision":"auto_approve"}' }
+    const r = await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}\n`)))
+    expect(r).toMatchObject({ code: 0, stdout: '{"decision":"auto_approve"}' })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].url).toBe(`/agent/antigravity/${TOKEN}/PreToolUse`)
+    expect(JSON.parse(seen[0].body)).toEqual({ harnuRow: ROW, event: JSON.parse(FIXTURE) })
+  })
+
+  it('an empty stdin is posted as a null event', async () => {
+    const r = await run('Stop', harnu(endpoint(`${port} ${TOKEN}`)), '')
+    expect(r.code).toBe(0)
+    expect(JSON.parse(seen[0].body)).toEqual({ harnuRow: ROW, event: null })
+  })
+
+  // `agy` writes the event JSON to stdin: leaving without reading it makes it write into a closed pipe.
+  const big = JSON.stringify({ conversationId: 'x', pad: 'a'.repeat(1 << 20) })
+  it.each([
+    ['no variable', 'PreToolUse', (): Record<string, string> => ({})],
+    ['an unknown event', 'Nope', (): Record<string, string> => harnu(endpoint('1 t'))],
+    ['a missing endpoint file', 'PreToolUse', (): Record<string, string> => harnu('/nope')]
+  ])('%s: reads all of stdin before it exits', async (_n, event, env) => {
+    const r = await run(event, env(), big)
+    expect(r.stdinError).toBeNull()
+    expect(r.code).toBe(0)
+  })
+
+  it('a gate denies by answer when the endpoint file is missing or malformed, with no request', async () => {
+    expectDeny(await run('PreToolUse', harnu(join(dir, 'none'))))
+    for (const bad of ['', 'abc def', `${port}`, `${port} to/ken`, `${port} $(touch x)`]) {
+      expectDeny(await run('PreToolUse', harnu(endpoint(bad))))
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('a row id that is not [A-Za-z0-9-]: a gate denies, an observation prints nothing, no request', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    for (const row of ['a"b', '$(touch pwned)', 'a b', '../x']) {
+      expectDeny(await run('PreToolUse', harnu(ep, row)))
+      expect(await run('Stop', harnu(ep, row))).toMatchObject({ code: 0, stdout: '' })
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('a closed port: a gate denies by answer within the curl limit', async () => {
+    const r = await run('PreToolUse', harnu(endpoint(`${await deadPort()} ${TOKEN}`)))
+    expectDeny(r)
+    expect(r.ms).toBeLessThan(HOOK_CURL_MAX_TIME_S * 1000 + 1000)
+  })
+
+  it.each([403, 404, 500])(
+    'a %i: a gate denies, an observation event prints nothing',
+    async (s) => {
+      reply = { status: s, body: '{"decision":"auto_approve"}' }
+      const ep = endpoint(`${port} ${TOKEN}`)
+      expectDeny(await run('PreToolUse', harnu(ep)))
+      expect(await run('PostToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: '' })
+    }
+  )
+
+  // A gate never fails open: agy reads an empty, non-JSON or unknown reply as "no hook" and runs the
+  // call (E0, P-4). Two guards: the reply must carry the nonce the script sent (only the bridge that
+  // took the request echoes it), and its body must be one of Harnu's three answers.
+  const STRANGE = [
+    ['{}', '{}'],
+    ['{garbage}', '{garbage}'],
+    ['an unknown decision', '{"decision":"bogus"}'],
+    ['an unrelated object', '{"status":"ok"}'],
+    ['an HTML page', '<html><body>ok</body></html>']
+  ]
+
+  it.each(STRANGE)(
+    'a stranger on the port answering %s with no proof: a gate denies',
+    async (_what, body) => {
+      reply = { status: 200, body, proof: 'none' }
+      expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`))))
+      expect(seen).toHaveLength(1)
+    }
+  )
+
+  it.each(['none', 'wrong'] as const)(
+    "a %s proof on Harnu's own allow: a gate denies",
+    async (proof) => {
+      reply = { status: 200, body: '{"decision":"auto_approve"}', proof }
+      expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`))))
+    }
+  )
+
+  it.each([
+    ['an empty body', ''],
+    ['a body of only whitespace', ' \n'],
+    ['{garbage}', '{garbage}'],
+    ['an unknown decision', '{"decision":"bogus"}'],
+    ['an unrelated object', '{"status":"ok"}'],
+    ['a JSON array', '["deny"]'],
+    ['truncated JSON', '{"decision":"deny"'],
+    ['an HTML page', '<html><body>ok</body></html>']
+  ])(
+    'a proven 200 with %s: a gate denies, an observation event passes it through',
+    async (_what, body) => {
+      reply = { status: 200, body }
+      const ep = endpoint(`${port} ${TOKEN}`)
+      expectDeny(await run('PreToolUse', harnu(ep)))
+      // `$(…)` drops trailing newlines; nothing else changes.
+      expect(await run('PostToolUse', harnu(ep))).toMatchObject({
+        code: 0,
+        stdout: body.replace(/\n+$/, '')
+      })
+    }
+  )
+
+  it("Harnu's three answers pass through with their proof (surrounding whitespace trimmed)", async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    for (const body of [
+      '{}',
+      '{"decision":"auto_approve"}',
+      '{"decision":"deny","reason":"Denied in Harnu"}',
+      '{"decision":"deny","reason":"a \\"quoted\\" } reason"}',
+      ' {"decision":"auto_approve"}\n'
+    ]) {
+      reply = { status: 200, body }
+      expect(await run('PreToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: body.trim() })
+    }
+  })
+
+  it('a configured proxy never sees a request: the token stays on loopback, the gate gets its answer', async () => {
+    const proxied: string[] = []
+    const proxy = createServer((req, res) => {
+      proxied.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)}`)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"decision":"auto_approve"}')
+    })
+    await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+    const at = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`
+    try {
+      const env = {
+        ...harnu(endpoint(`${port} ${TOKEN}`)),
+        http_proxy: at,
+        HTTP_PROXY: at,
+        ALL_PROXY: at,
+        all_proxy: at
+      }
+      reply = { status: 200, body: '{"decision":"auto_approve"}' }
+      expect(await run('PreToolUse', env)).toMatchObject({
+        code: 0,
+        stdout: '{"decision":"auto_approve"}'
+      })
+      await run('PostToolUse', env)
+      expect(proxied.join('\n')).not.toContain(TOKEN)
+      expect(proxied).toEqual([])
+      expect(seen).toHaveLength(2)
+    } finally {
+      proxy.closeAllConnections()
+      await new Promise<void>((r) => proxy.close(() => r()))
+    }
+  })
+
+  it('a deny passes only as one object: a second value after it denies', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    for (const body of [
+      '{"decision":"deny","reason":"x"}{"decision":"auto_approve"}',
+      '{"decision":"deny","reason":"x"},{"a":"b"}',
+      '{"decision":"deny","reason":"x","extra":"y"}',
+      '{"decision":"deny","reason":"a"b"}'
+    ]) {
+      reply = { status: 200, body }
+      expectDeny(await run('PreToolUse', harnu(ep)))
+      expect(JSON.parse((await run('PreToolUse', harnu(ep))).stdout).reason).not.toBe('x')
+    }
+    for (const reason of ['a "quoted" } reason', 'back\\slash and \\"', '"}{"x":"y', '']) {
+      const body = JSON.stringify({ decision: 'deny', reason })
+      reply = { status: 200, body }
+      expect(await run('PreToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: body })
+    }
+  })
+
+  it('every request carries a fresh 32-hex nonce, and no Expect header', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    await run('PreToolUse', harnu(ep))
+    await run('PreToolUse', harnu(ep))
+    expect(seen.map((x) => x.nonce)).toEqual([
+      expect.stringMatching(/^[0-9a-f]{32}$/),
+      expect.stringMatching(/^[0-9a-f]{32}$/)
+    ])
+    expect(seen[0].nonce).not.toBe(seen[1].nonce)
+    expect(seen.map((x) => x.expect)).toEqual([undefined, undefined])
+  })
+
+  it("a large event (over curl's Expect threshold) still gets its proven answer", async () => {
+    reply = { status: 200, body: '{"decision":"auto_approve"}' }
+    const big = JSON.stringify({ ...JSON.parse(FIXTURE), pad: 'a'.repeat(200_000) })
+    const r = await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`)), big)
+    expect(r).toMatchObject({ code: 0, stdout: '{"decision":"auto_approve"}' })
+  })
+
+  it(
+    'a server that never answers: a gate denies by answer within 11 s',
+    async () => {
+      reply = { status: 200, body: '', hang: true }
+      const r = await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`)))
+      expectDeny(r)
+      expect(r.ms).toBeLessThan(HOOK_CURL_MAX_TIME_S * 1000 + 1000)
+    },
+    (HOOK_CURL_MAX_TIME_S + 5) * 1000
+  )
+
+  it(
+    'a server that never answers: an observation event gives up within its shorter limit',
+    async () => {
+      reply = { status: 200, body: '', hang: true }
+      const r = await run('Stop', harnu(endpoint(`${port} ${TOKEN}`)))
+      expect(r).toMatchObject({ code: 0, stdout: '' })
+      expect(r.ms).toBeLessThan(HOOK_OBSERVE_MAX_TIME_S * 1000 + 1000)
+    },
+    (HOOK_OBSERVE_MAX_TIME_S + 5) * 1000
+  )
+
+  it('never exits non-zero and never prints the token', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    for (const status of [200, 403, 500]) {
+      reply = { status, body: '{}' }
+      for (const event of ANTIGRAVITY_HOOK_EVENTS) {
+        const r = await run(event, harnu(ep))
+        expect(r.code).toBe(0)
+        expect(r.stdout + r.stderr).not.toContain(TOKEN)
+      }
+    }
+  })
+})

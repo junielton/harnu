@@ -42,8 +42,22 @@ import {
   antigravityLaunchArgs,
   type AntigravitySessionStart
 } from './launch-args'
+import { ANTIGRAVITY_ROW_ENV } from './hook-script'
+import type { HookSource } from '../../hook-source'
+import {
+  createAntigravityHookFold,
+  normalizeAntigravityHook,
+  serializeAntigravityDecision
+} from './hook-events'
+import {
+  antigravityHookEnv,
+  prepareAntigravityHooks,
+  type AntigravityHookDeps
+} from './hook-launch'
+import type { HookGroupState } from './hook-file'
 
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
+export { ANTIGRAVITY_ROW_ENV } from './hook-script'
 
 /**
  * What the client list says about Antigravity before any probe. The install and resume commands and
@@ -86,14 +100,18 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   // No exact allowlist (A6, spec §5.9).
   toolRestriction: 'none',
   toolRestrictionExact: false,
-  // A PreToolUse hook gates every call once E4's live check passes (plan D-7).
-  toolCallGate: 'none',
+  // Harnu's PreToolUse hook gates every call, so the Sentinel can deny through it. On since E4's
+  // live check (plan D-7, docs/studies/T545-E4-antigravity-live-check.md). Like `answersApprovals`,
+  // `probe()` turns it off while the group is not installed.
+  toolCallGate: 'per-call',
   // SessionStart injectSteps (E8).
   instructionInjection: 'none',
   // Harnu's MCP only if E9 runs (plan D-2).
   mcpRegistration: 'none',
   headless: false,
-  answersApprovals: false,
+  // PreToolUse through Harnu's hook group (E4). `probe()` turns it off while the group is not
+  // installed (missing, switched off, unparseable), since the group is global (plan D-1, D-7).
+  answersApprovals: true,
   // Harnu's own rows only: the folder is only in agy's SQLite (E0, P-10, plan D-11).
   externalSessions: 'none',
   receivesMessages: false,
@@ -115,6 +133,12 @@ export interface AntigravityAdapterDeps {
   /** `agy`'s conversation store (`brain/`); `~/.gemini/antigravity-cli/brain` by default (E5). */
   storeRoot?: () => string
   log?: (line: string) => void
+  /**
+   * Harnu's hook group (T545 E4). Absent: no hook file is read or written and approvals stay in the
+   * client. Only the adapter registry passes the real paths (`defaultAntigravityHookDeps`), so a
+   * test never reaches the operator's `~/.gemini`.
+   */
+  hooks?: AntigravityHookDeps
 }
 
 function defaultProbeDeps(log: (line: string) => void): AntigravityProbeDeps {
@@ -128,19 +152,14 @@ function defaultProbeDeps(log: (line: string) => void): AntigravityProbeDeps {
   }
 }
 
-/**
- * The variable that carries the row id into `agy`'s environment (T545 E3). E4's hook reads it and
- * wraps each hook body with it, so the first hook binds the row (E1). Not a secret: the bridge token
- * stays in the endpoint file and never enters a spec.
- */
-export const ANTIGRAVITY_ROW_ENV = 'HARNU_ANTIGRAVITY_ROW'
-
 const MISSING_CLI = 'Antigravity CLI is not installed, or Harnu cannot find it on your PATH.'
 
 /** The most launched rows the adapter remembers a folder for: the router's own binding cap. */
 export const ANTIGRAVITY_ROWS_CAP = 4096
 
-export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): AgentAdapter {
+export function createAntigravityAdapter(
+  deps: AntigravityAdapterDeps = {}
+): AgentAdapter & HookSource {
   const log = deps.log ?? ((line: string): void => console.log(line))
   const probeDeps = deps.prober ?? defaultProbeDeps(log)
   const prober = createAntigravityProber(probeDeps)
@@ -185,6 +204,19 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
     return out
   }
 
+  const fold = createAntigravityHookFold()
+  /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
+  let groupState: HookGroupState | null = null
+
+  /**
+   * The probed manifest. While Harnu's group is not installed, approvals go back to the client and
+   * nothing gates a call, so the Sentinel cannot deny one either.
+   */
+  async function manifest(): Promise<CapabilityManifest> {
+    const m = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    return groupState === 'installed' ? m : { ...m, answersApprovals: false, toolCallGate: 'none' }
+  }
+
   /**
    * The spec for one launch, or a throw before anything starts. The probe runs first so a flag the
    * installed `agy` dropped refuses its capability (spec §5.11 layer 1).
@@ -193,6 +225,12 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
     const command = await resolveCommand()
     if (!command) throw new Error(MISSING_CLI)
     const manifest = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    let hookEnv: Record<string, string> = {}
+    if (deps.hooks) {
+      const h = await antigravityHookEnv(deps.hooks, log)
+      groupState = h.state
+      hookEnv = h.env
+    }
     if (start.kind === 'resume' && !manifest.resume) {
       throw new Error(
         'This Antigravity CLI cannot resume a conversation: its help no longer lists --conversation'
@@ -209,7 +247,7 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
       command,
       args,
       cwd: req.cwd,
-      env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId },
+      env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId, ...hookEnv },
       secretEnv: []
     }
   }
@@ -219,10 +257,12 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
     displayName: ANTIGRAVITY_CLIENT_STATICS.displayName,
 
     probe(): Promise<CapabilityManifest> {
-      return prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+      return manifest()
     },
     async start(context): Promise<void> {
       ctx = context
+      // Only while the client is on: the registry starts no adapter for a client that is off.
+      if (deps.hooks) groupState = await prepareAntigravityHooks(deps.hooks, log)
     },
     async dispose(): Promise<void> {
       ctx = null
@@ -263,6 +303,10 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
       }
       return { spec: s, nativeId: req.nativeId }
     },
+    foldHook: (input) => fold.fold(input),
+    forgetHook: (nativeId) => fold.forget(nativeId),
+    normalizeHook: normalizeAntigravityHook,
+    serializeDecision: serializeAntigravityDecision,
     /**
      * Harnu's own bound conversations only (`externalSessions: 'none'`, plan D-11 (b)). A missing
      * store lists none; a store Harnu cannot read rejects, so the fleet keeps what it showed.
