@@ -477,7 +477,16 @@ export interface TickContext {
    * else on the line competes with it.
    */
   sessionId?: string
+  /**
+   * Automations P5 S-4 (R-6): the event run's `Trigger:` line, put before the prompt. Built only from
+   * enum values and ids (`events-core.ts`); anything that is not one line starting `Trigger: ` is
+   * dropped here too.
+   */
+  triggerLine?: string
 }
+
+/** The one shape a trigger line may have: one line, `Trigger: ` first (R-6). */
+const TRIGGER_LINE_RE = /^Trigger: [^\r\n\u2028\u2029]{1,300}$/
 
 /**
  * Automations P4 (PRD §5.1): the line every automation run is asked to end with. Appended with
@@ -518,10 +527,14 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
  */
 export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   const workerPrompt = migrateLegacySkillMentions(worker.prompt)
-  const prompt =
+  const carried =
     worker.carryLastResult && ctx.lastResult
       ? `Last run: ${ctx.lastResult}\n\n${workerPrompt}`
       : workerPrompt
+  const prompt =
+    ctx.triggerLine && TRIGGER_LINE_RE.test(ctx.triggerLine)
+      ? `${ctx.triggerLine}\n\n${carried}`
+      : carried
 
   const flags: string[] = []
 

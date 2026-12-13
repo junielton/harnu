@@ -21,6 +21,9 @@ const OTHER = '/work/org/other'
 const NO_REMOTE = '/work/scratch'
 const SHA_A = '4be1c02' + 'a'.repeat(33)
 
+/** Lets the cursor chain settle: it stores a cursor only after its read's events were kept. */
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
 function fakeReader() {
   const calls: string[] = []
   const demands: ReaderDemand[] = []
@@ -119,7 +122,7 @@ describe('R-9: the notifications cursor at boot', () => {
       kind: 'notifications',
       read: { status: 'unchanged', items: [], cursor: '2026-12-12T10:00:00.000Z' }
     })
-    await Promise.resolve()
+    await flush()
     expect(saved).toEqual(['2026-12-12T10:00:00.000Z'])
     expect(emitted).toEqual([])
   })
@@ -149,7 +152,7 @@ describe('R-9: the notifications cursor at boot', () => {
     expect(emitted.map((e) => [e.folder, e.line])).toEqual([
       [MAIN, 'Trigger: review requested · Org/Repo#418 · 4be1c02']
     ])
-    await Promise.resolve()
+    await flush()
     expect(saved).toEqual(['2026-12-12T07:00:00.000Z'])
   })
 })
@@ -269,5 +272,73 @@ describe('dispose', () => {
     sources.dispose()
     expect(reader.listening()).toBe(false)
     expect(reader.calls.at(-1)).toBe('stop')
+  })
+})
+
+describe('R-4 with R-1: the cursor waits for the engine', () => {
+  const NOTE = {
+    id: '9',
+    repo: 'org/repo',
+    reason: 'review_requested',
+    updatedAt: '2026-12-12T06:59:00Z',
+    subjectType: 'PullRequest',
+    number: 418
+  }
+  const read = (cursor: string, items: unknown[] = [NOTE]): ReaderEvent =>
+    ({ kind: 'notifications', read: { status: 'ok', cursor, items } }) as ReaderEvent
+
+  /** Sources whose `emit` answers a promise the test settles. */
+  async function held() {
+    const answers: Array<(kept: boolean) => void> = []
+    const s = createGithubSources({
+      reader,
+      emit: (ev) => {
+        emitted.push(ev)
+        return new Promise<boolean>((r) => answers.push(r))
+      },
+      now: () => 9_000,
+      mainCheckout: (f) => f,
+      repoName: async () => 'Org/Repo',
+      viewer: () => 'me-dev',
+      loadCursor: async () => null,
+      saveCursor: async (iso) => {
+        saved.push(iso)
+      }
+    })
+    await s.start()
+    await s.reconcile([automation([{ kind: 'pr', on: 'review-requested' }], [MAIN])])
+    return answers
+  }
+
+  it('stores the cursor only once every event of the read was written to the queue', async () => {
+    const answers = await held()
+    reader.push(read('2026-12-12T07:00:00.000Z'))
+    expect(emitted).toHaveLength(1)
+    await flush()
+    // A quit here reads the same notifications again from the stored cursor.
+    expect(saved).toEqual([])
+    answers[0](true)
+    await flush()
+    expect(saved).toEqual(['2026-12-12T07:00:00.000Z'])
+  })
+
+  it('a later read never stores its cursor before an earlier read’s events are kept', async () => {
+    const answers = await held()
+    reader.push(read('2026-12-12T07:00:00.000Z'))
+    reader.push(read('2026-12-12T07:01:00.000Z', []))
+    await flush()
+    expect(saved).toEqual([])
+    answers[0](true)
+    await flush()
+    expect(saved).toEqual(['2026-12-12T07:00:00.000Z', '2026-12-12T07:01:00.000Z'])
+  })
+
+  it('a read whose events were not kept stores no cursor, then or later in this run', async () => {
+    const answers = await held()
+    reader.push(read('2026-12-12T07:00:00.000Z'))
+    answers[0](false)
+    reader.push(read('2026-12-12T07:01:00.000Z', []))
+    await flush()
+    expect(saved).toEqual([])
   })
 })
