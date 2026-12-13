@@ -210,6 +210,7 @@ describe('hooks (E4)', () => {
   it('without hook deps nothing is written and approvals stay in the client', async () => {
     const { adapter } = setup()
     expect((await adapter.probe()).answersApprovals).toBe(false)
+    expect((await adapter.probe()).toolCallGate).toBe('none')
     const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
     expect(r.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
   })
@@ -223,7 +224,9 @@ describe('hooks (E4)', () => {
     )
     expect(JSON.parse(readFileSync(deps.markerFile, 'utf8'))).toEqual({ hooksFile: deps.hooksFile })
     expect((await adapter.probe()).answersApprovals).toBe(true)
-    expect((await adapter.probe()).toolCallGate).toBe('none')
+    // D-7: the live check passed (docs/studies/T545-E4-antigravity-live-check.md), so the
+    // Sentinel may deny through the group while it is installed.
+    expect((await adapter.probe()).toolCallGate).toBe('per-call')
     const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
     expect(r.spec.env).toEqual({
       [ANTIGRAVITY_ROW_ENV]: 'row-1',
@@ -264,6 +267,7 @@ describe('hooks (E4)', () => {
       const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
       expect(r.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
       expect((await adapter.probe()).answersApprovals).toBe(false)
+      expect((await adapter.probe()).toolCallGate).toBe('none')
       rmSync(dir, { recursive: true, force: true })
     }
   )
@@ -279,6 +283,7 @@ describe('hooks (E4)', () => {
     expect(readFileSync(deps.hooksFile, 'utf8')).toBe(before)
     expect(existsSync(deps.markerFile)).toBe(false)
     expect((await adapter.probe()).answersApprovals).toBe(false)
+    expect((await adapter.probe()).toolCallGate).toBe('none')
     rmSync(dir, { recursive: true, force: true })
   })
 
