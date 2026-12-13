@@ -68,7 +68,33 @@ export function normalizeCopilotHook(
           decision: { permissionDecision: 'allow' as const, by: 'harnu-message-read' }
         }
       : undefined
-  return { sessionId, event, ...(gate ? { gate } : {}), body: out, ...(answer ? { answer } : {}) }
+  // T545 stp-18: an MCP call is approved at `permissionRequest`, never at `preToolUse`.
+  const mcp = isCopilotMcpTool(event, body.toolName)
+  return {
+    sessionId,
+    event,
+    ...(gate ? { gate } : {}),
+    body: out,
+    ...(answer ? { answer } : {}),
+    ...(mcp ? { approvalGate: 'PermissionRequest' as const } : {})
+  }
+}
+
+/**
+ * Whether a hook's raw `toolName` is an MCP tool. A4 ("Tool names differ between the two approval
+ * events"): an MCP tool is `<server>/<tool>` in `permissionRequest` and `<server>-<tool>` in
+ * `preToolUse`; built-in tools are single words (`bash`, `view`, `web_fetch`). The slash is the sure
+ * sign. The dash is the only sign `preToolUse` carries; no list of every built-in name exists, so a
+ * built-in with a dash would be read as MCP. That errs safe: its `preToolUse` then answers `{}` and,
+ * with no slash in its `permissionRequest`, Copilot's own prompt asks. It never grants a call.
+ * A4 check 11 and the D-11 live check: a `preToolUse` allow does not grant an MCP call, and
+ * `permissionRequest` still fires for it (A4: even under `--yolo`).
+ */
+export function isCopilotMcpTool(event: string, toolName: unknown): boolean {
+  if (typeof toolName !== 'string') return false
+  if (event === 'permissionRequest') return toolName.includes('/')
+  if (event === 'preToolUse') return toolName.includes('-')
+  return false
 }
 
 /** How `permissionRequest` names Harnu's `message_read` (`<server>/<tool>`, live 1.0.124). */
