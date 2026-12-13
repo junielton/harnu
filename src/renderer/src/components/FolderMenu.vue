@@ -592,7 +592,7 @@ const entries = computed<MenuItem[]>(() => [
     onSelect: folderActions.run.toggleBranchAlias
   },
   ...showHiddenEntries.value,
-  ...(targetFolder.value && !isHidden.value && !sessions.sidebarFocus
+  ...(targetFolder.value && !isHidden.value && !sessions.sidebarFocus && !sessions.sidebarFocusMode
     ? [
         {
           id: 'focus-folder',

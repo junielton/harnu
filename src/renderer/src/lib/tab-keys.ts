@@ -27,7 +27,7 @@ export function stepTabOf(folder: string, dir: 1 | -1): void {
   if (!id) return
   // Read now: the page a forwarded key came from is known only while that key is being handled.
   const fromPage = useBrowserStore().forwardingFrom()
-  focusTabOf(folder, id)
+  focusTabOf(folder, id, { followFocus: true })
   void focusFrontOf(folder, fromPage)
 }
 

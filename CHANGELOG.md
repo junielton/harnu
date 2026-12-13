@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-13
 
+### Added
+
+- **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts.
+
 ### Changed
 
 - **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals. Right-click a folder and choose **Focus on this folder** to narrow the list.

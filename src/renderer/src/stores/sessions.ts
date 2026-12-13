@@ -976,9 +976,14 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Focus on one folder (design.md §6 "Sidebar tree → Focus"): the focused folder's primary
    * checkout path, or null for the full list. Persisted; dropped when it no longer resolves.
    */
-  const sidebarFocus = persistedRef<string | null>('om2tab.sidebarFocus', null, {
+  const savedSidebarFocus = persistedRef<string | null>('om2tab.sidebarFocus', null, {
     validate: (v) => v === null || typeof v === 'string'
   })
+  const sidebarFocusMode = persistedRef('om2tab.sidebarFocusMode', false, {
+    validate: (v) => typeof v === 'boolean'
+  })
+  const browsingAllFolders = ref(false)
+  const sidebarFocus = computed(() => (browsingAllFolders.value ? null : savedSidebarFocus.value))
 
   /**
    * Sidebar GROUP aliases (T88), keyed by namespaced group key → custom label.
@@ -2864,35 +2869,68 @@ export const useSessionsStore = defineStore('sessions', () => {
     const node = sidebarTree.value.find((entry) => entry.paths.includes(path))
     // The arrow cursor may sit on a row that is about to leave the screen.
     keyboardCursor.value = null
-    sidebarFocus.value = node?.primary.path ?? path
+    savedSidebarFocus.value = node?.primary.path ?? path
+    browsingAllFolders.value = false
   }
 
   function leaveFocus(): void {
-    sidebarFocus.value = null
+    savedSidebarFocus.value = null
+    browsingAllFolders.value = false
+  }
+
+  function showAllFolders(): void {
+    if (sidebarFocusMode.value) browsingAllFolders.value = true
+    else leaveFocus()
+  }
+
+  function canFocusFolder(path: string): boolean {
+    return findFolderByPath(path) !== null && !manuallyHiddenPaths.value.has(path)
+  }
+
+  function followFolderSelection(path: string): void {
+    if (!sidebarFocusMode.value || !canFocusFolder(path)) return
+    if (filterQuery.value.trim() && !filteredFolders.value.some((folder) => folder.path === path)) {
+      setFilterQuery('')
+    }
+    if (!isInFocus(path)) enterFocus(path)
+  }
+
+  function toggleSidebarFocusMode(): void {
+    sidebarFocusMode.value = !sidebarFocusMode.value
+    if (!sidebarFocusMode.value) {
+      leaveFocus()
+      return
+    }
+    const selected = selectedId.value && findFolderBySessionId(selectedId.value)
+    if (selected && canFocusFolder(selected.path)) {
+      followFolderSelection(selected.path)
+    } else {
+      const first = sidebarTree.value[0]
+      if (first) enterFocus(first.primary.path)
+    }
   }
 
   function isInFocus(path: string): boolean {
     return focusMemberPaths.value?.has(path) === true
   }
 
-  function leaveFocusOutside(path: string): void {
-    if (focusMemberPaths.value && !focusMemberPaths.value.has(path)) leaveFocus()
+  function leaveOneOffFocusOutside(path: string): void {
+    if (!sidebarFocusMode.value && focusMemberPaths.value && !isInFocus(path)) leaveFocus()
   }
 
-  // A focus that no longer resolves (folder gone, or dismissed) is dropped, but only once a
-  // load has succeeded: neither a cold boot nor a failed scan may forget it.
+  // Reconcile the saved target only after a successful load. Browsing All folders is temporary.
   watch(
     () => {
-      const path = sidebarFocus.value
-      return (
-        path !== null &&
-        modelLoaded.value &&
-        !foldersScanFailed.value &&
-        (!findFolderByPath(path) || manuallyHiddenPaths.value.has(path))
-      )
+      if (!modelLoaded.value || foldersScanFailed.value || browsingAllFolders.value) return
+      const path = savedSidebarFocus.value
+      if (path !== null && canFocusFolder(path)) return
+      if (sidebarFocusMode.value) return sidebarTree.value[0]?.primary.path ?? null
+      if (path !== null) return null
+      return undefined
     },
-    (gone) => {
-      if (gone) leaveFocus()
+    (path) => {
+      if (path === null) leaveFocus()
+      else if (path !== undefined) enterFocus(path)
     }
   )
 
@@ -3467,7 +3505,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
     useTabsStore().releaseFolderView()
     const folder = findFolderBySessionId(id)
-    if (folder) leaveFocusOutside(folder.path)
+    if (folder) {
+      followFolderSelection(folder.path)
+      leaveOneOffFocusOutside(folder.path)
+    }
     selectedId.value = id
     selectedFolderPath.value = null
   }
@@ -3492,13 +3533,18 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Tabs shell S-5 — the session a tab shows becomes the selection: a tab clicked, a folder whose layout has tabs
    * (D-3), the tab shown after a close. Unlike `select`, an open takeover stays: the operator acted on the tabs.
    */
-  function selectShown(id: string): void {
+  function selectShown(id: string, { followFocus = false } = {}): void {
+    if (followFocus) {
+      const folder = findFolderBySessionId(id)
+      if (folder) followFolderSelection(folder.path)
+    }
     selectedId.value = id
     selectedFolderPath.value = null
   }
 
   /** T212 — select a FOLDER, which opens its `FolderView` in the main pane. */
-  function selectFolder(path: string): void {
+  function selectFolder(path: string, { followFocus = true } = {}): void {
+    if (followFocus) followFolderSelection(path)
     // Tabs shell S-7: clicking a folder shows its tabs, also the ones an agent opened behind its Folder View.
     useTabsStore().releaseFolderView()
     selectedFolderPath.value = path
@@ -3638,8 +3684,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * Jump to a FOLDER: OPEN it (select it, so its `FolderView` renders in the
    * main pane — "search means take me there", not "highlight it in the tree"),
-   * expand the repo group it renders under, expand the folder itself (leaving
-   * Focus when it is another folder), then raise the scroll-into-view + flash
+   * expand the repo group it renders under, expand the folder itself,
+   * then raise the scroll-into-view + flash
    * signals `Sidebar.vue` consumes.
    *
    * The selection closes any open takeover for the same reason `select()` does:
@@ -4481,7 +4527,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   function revealCheckout(path: string, { keepFocus = false } = {}): void {
     const folder = findFolderByPath(path)
     if (!folder) return
-    if (!keepFocus) leaveFocusOutside(path)
+    if (!keepFocus) leaveOneOffFocusOutside(path)
     folder.expanded = true
     const node = sidebarTree.value.find((entry) => entry.paths.includes(path))
     if (node?.group && collapsedGroupsSet.has(node.key)) collapsedGroupsSet.delete(node.key)
@@ -4521,7 +4567,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     if (level === 0) {
-      leaveFocus()
+      if (!sidebarFocusMode.value) leaveFocus()
       collapseAll()
     }
   }
@@ -5041,8 +5087,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (folder && filterQuery.value.trim() && !filteredFolders.value.includes(folder)) {
       setFilterQuery('')
     }
-    setCursorToSession(sessionId)
     select(sessionId)
+    setCursorToSession(sessionId)
     revealSessionRow(sessionId)
     return true
   }
@@ -7306,6 +7352,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     sidebarTree,
     drawnTree,
     sidebarFocus,
+    sidebarFocusMode,
+    toggleSidebarFocusMode,
+    showAllFolders,
     focusedTree,
     focusElsewhere,
     enterFocus,

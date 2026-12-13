@@ -70,6 +70,7 @@ export type ShortcutActionId =
   | 'session.closeTerminal'
   | 'sidebar.jump'
   | 'sidebar.rescan'
+  | 'sidebar.toggleFocusMode'
   | 'sidebar.toggleCollapseAll'
   | 'sidebar.hiddenFolders'
   | 'folder.rename'
@@ -369,6 +370,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   // fires over a focused terminal although it has no menu item.
   def('sidebar.jump', 'sidebar', 'Cmd+Shift+F'),
   def('sidebar.rescan', 'sidebar', null),
+  def('sidebar.toggleFocusMode', 'sidebar', 'Cmd+Alt+F'),
   def('sidebar.toggleCollapseAll', 'sidebar', null),
   def('sidebar.hiddenFolders', 'sidebar', null),
   def('sidebar.cursor.down', 'sidebar', 'ArrowDown', { palette: false }),

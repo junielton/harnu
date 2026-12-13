@@ -576,3 +576,118 @@ describe('AC-23 Focus follows the selection and survives a restart', () => {
     expect(back()).toBeNull()
   })
 })
+
+describe('Global Focus mode', () => {
+  const toggle = (): HTMLButtonElement =>
+    wrapper!.get('[data-sidebar-focus-toggle]').element as HTMLButtonElement
+
+  it('toggles around the selected session and remembers the mode across restarts', async () => {
+    let store = await boot()
+    store.select('wt-1')
+    await flushPromises()
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(toggle().title).toContain('Ctrl+Alt+F')
+
+    toggle().click()
+    await flushPromises()
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(trees()).toEqual([`${APP} + ${WT}`])
+
+    store = await boot()
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(store.sidebarFocus).toBe(APP)
+
+    toggle().click()
+    await flushPromises()
+    expect(trees()).toHaveLength(4)
+    await boot()
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(back()).toBeNull()
+  })
+
+  it('starts at the first folder and lets All folders pick another with the mode still on', async () => {
+    await boot()
+    const first = trees()[0]
+    toggle().click()
+    await flushPromises()
+    expect(trees()).toEqual([first])
+
+    back()!.click()
+    await flushPromises()
+    expect(trees()).toHaveLength(4)
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+
+    header(PORTAL).querySelector<HTMLElement>('[data-folder-select]')!.click()
+    await flushPromises()
+    expect(trees()).toEqual([PORTAL])
+    expect(back()).not.toBeNull()
+  })
+
+  it.each([
+    ['session selection', (store: Store) => store.select('web-1')],
+    ['session activation', (store: Store) => store.activateSession('web-1')],
+    ['session jump', (store: Store) => store.jumpToSession('web-1')],
+    ['folder jump', (store: Store) => store.jumpToFolder(WEB)]
+  ] as const)('follows %s to another folder', async (_entry, select) => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
+    localStorage.setItem(FOCUS_KEY, JSON.stringify(APP))
+    const store = await boot()
+    expect(store.sidebarFocus).toBe(APP)
+    select(store)
+    await flushPromises()
+    expect(trees()).toEqual([WEB])
+    expect(back()).not.toBeNull()
+  })
+
+  it('follows session back and forward', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
+    localStorage.setItem(FOCUS_KEY, JSON.stringify(APP))
+    const store = await boot()
+    store.select('app-1')
+    await flushPromises()
+    store.select('web-1')
+    await flushPromises()
+    store.goBack()
+    await flushPromises()
+    expect(trees()).toEqual([`${APP} + ${WT}`])
+    store.goForward()
+    await flushPromises()
+    expect(trees()).toEqual([WEB])
+  })
+
+  it('holds Focus through agent selections and ID hydration, then follows an operator reselect', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
+    localStorage.setItem(FOCUS_KEY, JSON.stringify(APP))
+    let added: (event: { slug: string; sessionId: string }) => void = () => {}
+    const store = await boot(defaultDisk(), [], {
+      onSessionAdded: (cb: typeof added) => {
+        added = cb
+        return () => {}
+      }
+    })
+    store.selectFolder(APP)
+    store.insertAgentSession({
+      syntheticId: 'synthetic-agent',
+      correlationId: 'corr-agent',
+      folderPath: WEB
+    })
+    await flushPromises()
+    expect(store.selectedId).toBe('synthetic-agent')
+    expect(store.sidebarFocus).toBe(APP)
+
+    const synthetic = store.createNewSession(NOTES)!
+    store.selectFolder(APP)
+    store.selectShown(synthetic)
+    await flushPromises()
+    expect(store.sidebarFocus).toBe(APP)
+
+    added({ slug: encodePathToSlug(NOTES), sessionId: 'notes-real' })
+    await flushPromises()
+    expect(store.selectedId).toBe('notes-real')
+    expect(store.sidebarFocus).toBe(APP)
+
+    store.activateSession('notes-real')
+    await flushPromises()
+    expect(trees()).toEqual([NOTES])
+  })
+})
