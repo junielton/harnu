@@ -59,8 +59,9 @@ describe('nav.back / nav.forward rows (§10, AC-44)', () => {
     }
   )
 
-  it('the shielded rows are the mission dropdown, nav.*, pane focus, the tab keys (tabs shell S-11) and terminal.toggle (§7.4)', () => {
+  it('the shielded rows cover Focus mode, the mission dropdown, navigation, pane focus, tab keys and the terminal toggle (§7.4)', () => {
     expect(KEYBINDINGS.filter((d) => d.shield).map((d) => d.id)).toEqual([
+      'sidebar.toggleFocusMode',
       'view.missionProgress',
       'nav.back',
       'nav.forward',

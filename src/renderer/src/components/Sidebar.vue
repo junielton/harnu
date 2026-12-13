@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Target,
   TriangleAlert,
   X
 } from '@lucide/vue'
@@ -168,16 +169,25 @@ watch(
 )
 
 // The header buttons and their keyboard bindings (App.vue) run the same functions.
-const { rescanning, rescan, toggleCollapseAll, toggleJump, toggleHiddenFolders } =
-  useSidebarActions()
+const {
+  rescanning,
+  rescan,
+  nextCollapseLevel,
+  toggleCollapseAll,
+  toggleJump,
+  toggleHiddenFolders
+} = useSidebarActions()
 
 const collapseLabel = computed(() => {
-  if (sessions.collapseLevel === 2) return t('sidebar.menu.collapseSessions')
-  if (sessions.collapseLevel === 1) return t('sidebar.menu.collapseFolders')
+  if (nextCollapseLevel.value === 1) return t('sidebar.menu.collapseSessions')
+  if (nextCollapseLevel.value === 0) return t('sidebar.menu.collapseFolders')
   return t('sidebar.menu.expandAll')
 })
 
-const willCollapse = computed(() => sessions.collapseLevel > 0)
+const willCollapse = computed(() => nextCollapseLevel.value < 2)
+const focusModeLabel = computed(() =>
+  t(sessions.sidebarFocusMode ? 'sidebar.menu.focusModeOn' : 'sidebar.menu.focusModeOff')
+)
 
 /** A newly focused folder starts at the top of the list, under its back row. */
 const treeRef = ref<HTMLElement | null>(null)
@@ -264,7 +274,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
   >
     <!-- Header (42px) — ONE row (T288): the old separate toolbar row merged into
          it, so the tree starts directly under the header. Order, right-aligned:
-         rescan · collapse cycle · hidden(n) · divider · search, with
+         Focus mode · rescan · collapse cycle · hidden(n) · divider · search, with
          search LAST. It still morphs to the inline filter input, which is now
          reached only via the jump palette's `⇥` fallback. On macOS the left
          padding also clears the window controls (traffic lights), which the
@@ -305,6 +315,24 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         </button>
         <template v-if="!sessions.filterActive">
           <template v-if="sessions.folders.length > 0">
+            <button
+              type="button"
+              data-sidebar-focus-toggle
+              class="flex size-[26px] items-center justify-center rounded transition"
+              :class="
+                sessions.sidebarFocusMode
+                  ? 'bg-accent-soft text-accent'
+                  : 'text-text-4 hover:bg-surface hover:text-text'
+              "
+              :title="keybindings.withChord(focusModeLabel, 'sidebar.toggleFocusMode')"
+              :aria-label="focusModeLabel"
+              :aria-pressed="sessions.sidebarFocusMode"
+              @click="sessions.toggleSidebarFocusMode()"
+              @keydown.enter.stop
+              @keydown.space.stop
+            >
+              <Target :size="14" :stroke-width="1.7" />
+            </button>
             <button
               data-sidebar-rescan
               class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
@@ -460,12 +488,12 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
       >
         <!-- Spacer elements, not padding, so the sticky rows stick flush. A status message
              fills what is left of the list on its own. -->
+        <SidebarFocusBack v-if="sessions.sidebarFocus !== null" />
         <div
           v-if="!listStatus || sessions.sidebarFocus !== null"
           class="h-2 shrink-0"
           aria-hidden="true"
         />
-        <SidebarFocusBack v-if="sessions.sidebarFocus !== null" />
         <div
           v-if="listStatus === 'loading'"
           data-sidebar-loading

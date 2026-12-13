@@ -79,7 +79,7 @@ watch(full, measure, { flush: 'post' })
 async function leave(event: MouseEvent): Promise<void> {
   const sidebar = (event.currentTarget as HTMLElement).closest('[data-sidebar]')
   const path = sessions.sidebarFocus
-  sessions.leaveFocus()
+  sessions.showAllFolders()
   // A key press clicks with no pointer detail: this row unmounts under the keyboard, so hand
   // focus to the name of the folder the operator was in.
   if (event.detail !== 0 || !path) return
@@ -97,7 +97,7 @@ async function leave(event: MouseEvent): Promise<void> {
     data-focus-back
     data-dsqa-part="back-row"
     :data-focus-back-level="level"
-    class="sticky top-0 z-[4] mb-1.5 flex h-[35px] w-full shrink-0 cursor-pointer items-center gap-1.5 overflow-hidden border-b border-border bg-sidebar px-3.5 text-left text-[12px] whitespace-nowrap text-text-3 transition-colors duration-(--dur-fast) ease-(--ease) hover:text-text focus-visible:text-text"
+    class="sticky top-0 z-[4] flex h-[35px] w-full shrink-0 cursor-pointer items-center gap-1.5 overflow-hidden border-b border-border bg-sidebar px-3.5 text-left text-[12px] whitespace-nowrap text-text-3 transition-colors duration-(--dur-fast) ease-(--ease) hover:text-text focus-visible:text-text"
     :title="full"
     :aria-label="full"
     @click="leave"

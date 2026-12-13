@@ -203,7 +203,7 @@ function onSplit(down: boolean): void {
       :active="active"
       :chrome="chrome"
       :covered="covered"
-      @focus="(tabId) => focusTabOf(folder, tabId)"
+      @focus="(tabId) => focusTabOf(folder, tabId, { followFocus: true })"
       @show="onShow"
       @close="(tabId) => closeTabOf(folder, tabId)"
       @split="onSplit"

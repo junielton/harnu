@@ -733,9 +733,8 @@ Shortcuts scoped to `terminal` are handled by `installTerminalKeymap`
 `attachCustomKeyEventHandler` — **not** by the native menu — and only
 fire while the terminal (main or helper) is focused.
 
-**The shield (T486 U5a).** An action marked `shield` (Back / Forward, `F6` / `⇧F6` pane
-focus and the unbound terminal toggle) keeps its
-chord away from every terminal: one window **capture** `keydown` listener in `App.vue`
+**The shield (T486 U5a).** An action marked `shield` keeps its chord away from every terminal:
+one window **capture** `keydown` listener in `App.vue`
 matches the press against each shielded action's resolved chord, while no dialog,
 palette or menu holds the keys. A menu-backed action off macOS is only stopped (its
 native accelerator fires); every other match is stopped, `preventDefault`ed and run.
@@ -1469,10 +1468,11 @@ component.**
   away on the next recording. A hand-edited `keybindings.json` entry still loads.
 - **Shield hint** (T486 U5a) — on a shielded action with a chord: "Taken from the
   terminal: the program running there never sees {chord}." `{chord}` is the row's
-  resolved chord, rendered for the platform (`Alt+←` off macOS, `⌘[` on a Mac). Today
-  the shielded rows are Back and Forward (`nav.*`), the pane focus pair
-  (`pane.focusNext` / `pane.focusPrev`) and the terminal toggle (`terminal.toggle`). A
-  user who binds a shielded,
+  resolved chord, rendered for the platform (`Alt+←` off macOS, `⌘[` on a Mac).
+  The shielded rows are Focus mode (`sidebar.toggleFocusMode`), the mission dropdown
+  (`view.missionProgress`), Back and Forward (`nav.back`, `nav.forward`), pane focus
+  (`pane.focusNext`, `pane.focusPrev`), the tab keys (`tab.next`, `tab.prev`, `tab.close`,
+  `tab.reopen`), and the terminal toggle (`terminal.toggle`). A user who binds a shielded
   renderer-only action to an Alt chord off macOS may see the menu bar toggle on the Alt
   release — `docs/user/sessions.md` says so.
 - **Terminal-keeps hint** (T486 U5a) — on a non-shielded action bound to a chord the
@@ -2325,8 +2325,7 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   label get the dim `· parent` hint (`--text-4`, 10.5px).
 - A signal of **any** checkout of the folder shows on the header, with the checkout named in the
   tooltip. A non-git folder also shows its open tab count (see "Tab count" under Checkout rows).
-- Context menu: the main checkout's `FolderMenu`, with **Focus on this folder**. A repo also
-  offers **Rename repo** / **Reset name**.
+- Context menu: the main checkout's `FolderMenu`. A repo also offers **Rename repo** / **Reset name**.
 
 #### Sidebar row tray
 
@@ -2603,12 +2602,15 @@ Add folder row. Each dock section is an island with its own 1px `--border` outli
 
 Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy does not change.
 
-- **Enter:** choose **Focus on this folder** from the folder context menu.
+- **Focus mode:** turn on the toolbar target to show the selected session's folder, or the first
+  folder in the list when there is no eligible session. The toggle stays on while **All folders**
+  shows the full list for picking another folder. Selecting a folder or a session puts that folder
+  under the back row again. Turning the toggle off restores the full list.
 - **Back row** (sticky at the top of the list, `z` above folder headers): `chevron-left` 14px +
   `All folders` (pt-BR `Pastas`), and on its right what waits **elsewhere**: `{n} others`, then
   `{k} needs you` and `{j} failed`, joined by `·`. 35px, `padding: 0 14px`, `gap: 6px`, 12px for the
   label and 10.5px `tabular-nums` for the counts, opaque `--sidebar`, 1px `--border` bottom rule,
-  6px below it. The whole row is the button.
+  0px above it and 8px below it. The whole row is the button.
 - **Colours:** the label, `{n} others` and the `·` separators are `--text-3`; the label and the
   chevron go to `--text` on hover and keyboard focus, as in [Row states](#row-states). `needs you`
   is `--warning` and `failed` is `--red`, the colours of the group rail and Needs attention.
@@ -2628,15 +2630,19 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
     short form (`{n} precisa` / `{n} precisam`).
   - A count of zero is not shown. With fewer parts, `others` is back whenever it fits.
 - Focused, the folder is always open and its header offers no collapse.
-- **Keyboard:** activating the menu item with the keyboard moves focus to the back row. Leaving
-  from the back row with the keyboard moves focus to the folder name.
-- Needs attention and the dock stay **global**. Selecting a session of another folder (from
-  anywhere) leaves Focus. `Esc` does **not** leave it: it is a view of the list, not an overlay.
-- A selection the operator did not make does **not** leave it: an agent-spawned session taking an
-  empty selection, or a new session taking its real id.
-- The collapse cycle's level 0 leaves Focus.
-- The focused folder persists (`om2tab.sidebarFocus`); a folder that is no longer known, or is
-  dismissed, clears it on load. A load that fails clears nothing.
+- **Keyboard:** activating the back row moves focus to the folder name in the full list.
+- Needs attention and the dock stay **global**. Focus follows operator selections, sessions opened
+  to the side, and folder reveals from the command line or PR Stack. Background selections,
+  including agent spawns and synthetic ID changes, keep the current folder. Escape leaves the list
+  view as it is.
+- An operator can select a session in a dismissed folder and see that folder in Focus. Its
+  dismissal still applies to the full list. Unhiding the folder ends this exception, so hiding it
+  again uses the usual first-folder fallback.
+- In Focus mode, a focused folder with checkouts cycles between open and sessions folded.
+- The mode and focused folder persist. On upgrade, a saved folder from the earlier Focus view
+  starts Focus mode on. With neither a saved folder nor a mode preference, Focus mode starts off.
+  If a remembered folder is removed or newly dismissed, Focus mode uses the first listed folder
+  when one is available. A failed load keeps the saved folder.
 
 ### Return here (bottom dock section)
 
@@ -4044,7 +4050,7 @@ sitting in Backlog, so its own status stays untouched.
 
 Motion: default `--dur`/`--ease`; no new keyframe.
 
-### Sidebar toolbar (one-line header: rescan · collapse cycle · hidden · search)
+### Sidebar toolbar (one-line header: Focus mode · rescan · collapse cycle · hidden · search)
 
 The Search button opens the [Sidebar jump palette](#sidebar-jump-palette); it does not turn
 the header into a filter input.
@@ -4054,9 +4060,9 @@ the header into a filter input.
 `gap: 2px`, `justify-content: flex-end`, bottom border `1px --border`. Contents,
 right-aligned, in this order:
 
-    rescan · collapse cycle · hidden(n) │ search
+    Focus mode · rescan · collapse cycle · hidden(n) │ search
 
-The first three are the tree actions, present only when
+The first four are the tree actions, present only when
 `sessions.folders.length > 0` (the same condition the old `⋯` trigger used);
 they are followed by a **1px × 16px `--border-2` divider** (`margin: 0 4px`)
 that separates them from the navigation affordance. **Search is always present
@@ -4065,7 +4071,7 @@ sidebar. All buttons are 26×26px, radius `--radius-sm`, ghost style (`--text-4`
 default, `--text` + `--surface` background on hover), except the Hidden button
 (auto width, `padding: 0 7px`, `gap: 4px`, to fit its count).
 
-At the 200px width floor the four buttons + count + divider need ~140px, so
+At the 200px width floor the five buttons + count + divider need ~170px, so
 nothing collapses behind a `⋯`.
 
 **macOS window-controls inset** still applies to this row's `padding-left`
@@ -4076,7 +4082,11 @@ header: the row swaps to the inline filter input (plus its `X` clear button)
 only while `sessions.filterActive` is on, which now happens exclusively via the
 jump palette's `⇥` fallback.
 
-1. **Rescan folders** (leftmost). `refresh-cw` (14px). Forces a fresh disk
+1. **Focus mode** (leftmost). A 14px target with `aria-pressed`, using `--accent` on
+   `--accent-soft` while on. Tooltip and accessible label are **Focus mode: on** or
+   **Focus mode: off**. The tooltip includes the rebindable shortcut (default
+   Cmd+Alt+F / Ctrl+Alt+F). The shortcut also works while the terminal has keyboard focus.
+2. **Rescan folders**. `refresh-cw` (14px). Forces a fresh disk
    scan and reconciles the store (`sessions.rescan()`) — the escape hatch for
    any watcher gap. Carried over from the old `⋯` menu's first
    item when that menu was removed; the failure path still raises a `danger`
@@ -4085,22 +4095,22 @@ jump palette's `⇥` fallback.
    §7 Motion) — the only feedback that anything is happening, since
    `sessions.rescan()` has no other visible side effect until the watcher
    settles. Tooltip: `$t('sidebar.menu.rescan')`.
-2. **Collapse cycle**. One button, three levels, each click going one down and then back to the top:
+3. **Collapse cycle**. One button, three levels, each click going one down and then back to the top:
    **everything open** → **sessions folded** (checkouts listed) → **folders folded** (headers only) →
    everything open. The icon names what the next click does: `chevrons-down-up` (14px) at levels 2 and
    1, `chevrons-up-down` at level 0. Under it, **level dots** (2 × 2px `currentColor`, 4px apart,
    2px from the button's bottom): three at level 2, two at level 1, none at level 0. Tooltip and
    `aria-label`: `Collapse sessions` / `Collapse folders` / `Expand all`. The level is derived from
-   what is open, never stored. Level 0 also leaves Focus. The drill-depth button is **gone**.
+   what is open, never stored. While a folder is focused in Focus mode, the cycle skips level 0.
 
-3. **Hidden**. `eye-off` (14px) + a numeric badge (the dismissed-folder
+4. **Hidden**. `eye-off` (14px) + a numeric badge (the dismissed-folder
    count) — badge omitted at `0`, button stays present but visually and
    functionally inert. Click opens `SidebarHiddenPopover.vue`, anchored to
    this button's bounding rect (left-aligned, below) — same popover anatomy
    as the Context menu (220px min-width, 24px-tall items, `text-12px`,
    dismissal via Esc / click-outside / wheel), now scoped to just the
    Hidden-folders list (no more Expand/Collapse-all row above it).
-4. **Search** (rightmost, after the divider). `search` (14px). Opens the
+5. **Search** (rightmost, after the divider). `search` (14px). Opens the
    [Sidebar jump palette](#sidebar-jump-palette) — it does NOT filter the tree.
    While the palette is open the button takes the `--accent-soft` background +
    `--accent` icon treatment (the convention for an active icon button); clicking
@@ -6951,7 +6961,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
   branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
 - **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
   1. Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name, Show hidden sessions ({n}) / Hide
-     them again (only while there is something to show or it is revealed), Focus on this folder (when available).
+     them again (only while there is something to show or it is revealed).
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent

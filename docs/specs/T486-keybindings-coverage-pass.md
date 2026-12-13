@@ -608,8 +608,9 @@ must know:
 
 ### 7.4 The generic shield (U5a)
 
-A descriptor field `shield: true` on `pane.focusNext`, `pane.focusPrev`,
-`terminal.toggle`, `nav.back`, `nav.forward`. One window **capture** `keydown` listener
+This pass originally set `shield: true` on `pane.focusNext`, `pane.focusPrev`,
+`terminal.toggle`, `nav.back`, and `nav.forward`. The Shield hint section of
+[design.md](../../design.md) lists the current rows. One window **capture** `keydown` listener
 in `App.vue` replaces `onNavKeydown` (`App.vue:818-831`):
 
 1. Return unless `activeScope() === 'global'` (dialogs, palette, menus keep their keys).

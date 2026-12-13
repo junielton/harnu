@@ -34,8 +34,8 @@ const chord = (p: Partial<Chord>): Chord => ({
 })
 
 describe('KEYBINDINGS table', () => {
-  it('has 126 rebindable actions (113 app and 13 browser pane) and 5 reserved ids', () => {
-    expect(REBINDABLE_IDS).toHaveLength(126)
+  it('has 129 rebindable ids (116 app and 13 browser) and 5 reserved ids', () => {
+    expect(REBINDABLE_IDS).toHaveLength(129)
     expect(RESERVED_IDS).toHaveLength(5)
     expect(RESERVED_IDS).toContain('app.openKeybindings')
     expect(new Set([...REBINDABLE_IDS, ...RESERVED_IDS]).size).toBe(KEYBINDINGS.length)

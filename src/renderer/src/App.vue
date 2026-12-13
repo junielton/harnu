@@ -1206,6 +1206,14 @@ useShortcuts(
       handler: () => sidebarActions.toggleJump()
     },
     {
+      id: 'sidebar.toggleFocusMode',
+      scope: 'global',
+      keys: kb('sidebar.toggleFocusMode'),
+      keysGuard: notInTextEntry,
+      enabled: () => sessions.folders.length > 0,
+      handler: () => sessions.toggleSidebarFocusMode()
+    },
+    {
       id: 'sidebar.rescan',
       scope: 'global',
       keys: kb('sidebar.rescan'),

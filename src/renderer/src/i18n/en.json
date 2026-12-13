@@ -61,6 +61,8 @@
     "dropHint": "Drop to add folder",
     "menu": {
       "label": "Sidebar actions",
+      "focusModeOn": "Focus mode: on",
+      "focusModeOff": "Focus mode: off",
       "rescan": "Rescan folders",
       "rescanFailed": "Rescan failed",
       "expandAll": "Expand all",
@@ -88,7 +90,6 @@
     },
     "focus": {
       "allFolders": "All folders",
-      "enter": "Focus on this folder",
       "others": "{n} other | {n} others",
       "needsYou": "{n} needs you | {n} need you",
       "needsYouShort": "{n} needs you | {n} need you",
@@ -1739,6 +1740,7 @@
       "session_dismiss": "Dismiss a failed new session",
       "session_closeTerminal": "Close the folder terminal",
       "sidebar_jump": "Jump to a folder or session",
+      "sidebar_toggleFocusMode": "Toggle Focus mode",
       "sidebar_rescan": "Rescan folders",
       "sidebar_toggleCollapseAll": "Collapse or expand all folders",
       "sidebar_hiddenFolders": "Show hidden folders",

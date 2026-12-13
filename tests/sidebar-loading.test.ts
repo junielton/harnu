@@ -305,6 +305,7 @@ describe('Sidebar while folders stream in (S-2, AC-19)', () => {
   })
 
   it('keeps a restored focus while partial and shows its folder once it arrives', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
     localStorage.setItem('om2tab.sidebarFocus', JSON.stringify('/w/beta'))
     const stream = installStream()
     const store = useSessionsStore()

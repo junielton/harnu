@@ -267,6 +267,7 @@ describe('sessions store — streamed folders (S-2)', () => {
 
   // The redesigned sidebar has no drill stack: its restored focus plays the same part.
   it('a restored focus survives a late chunk', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
     localStorage.setItem('om2tab.sidebarFocus', JSON.stringify(C))
     const boot = installBoot()
     const store = useSessionsStore()
@@ -288,23 +289,30 @@ describe('sessions store — streamed folders (S-2)', () => {
     expect(store.sidebarFocus).toBe(C)
   })
 
-  it('a focus whose folder never arrives is dropped on done, not before', async () => {
+  it('a missing Focus target falls back to the first folder on done, not before', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
     localStorage.setItem('om2tab.sidebarFocus', JSON.stringify(D))
-    const boot = installBoot()
+    const boot = installBoot([{ path: B }, { path: A }])
     const store = useSessionsStore()
+    store.folderSort = 'name'
     const init = store.init()
     await flushPromises()
-    await boot.chunk(1, [folder(A, 's1')])
+    const folders = [folder(B, 's2'), folder(A, 's1')]
+    await boot.chunk(1, folders)
     await flushPromises()
     expect(store.sidebarFocus).toBe(D)
     boot.done(true)
-    boot.finish([folder(A, 's1')])
+    boot.finish(folders)
     await init
     await flushPromises()
-    expect(store.sidebarFocus).toBeNull()
+    expect(store.sidebarTree.map((node) => node.primary.path)).toEqual([A, B])
+    expect(store.sidebarFocusMode).toBe(true)
+    expect(store.sidebarFocus).toBe(A)
+    expect(store.drawnTree.map((node) => node.primary.path)).toEqual([A])
   })
 
   it('a failed scan keeps a focus whose folder did not arrive', async () => {
+    localStorage.setItem('om2tab.sidebarFocusMode', 'true')
     localStorage.setItem('om2tab.sidebarFocus', JSON.stringify(D))
     const boot = installBoot()
     const store = useSessionsStore()

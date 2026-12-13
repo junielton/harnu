@@ -27,7 +27,8 @@ export async function openViewTabOf(
   const tabs = useTabsStore()
   const sessions = useSessionsStore()
   tabs.releaseFolderView(hostFolder)
-  if (folderOnScreen(sessions) !== hostFolder) sessions.selectFolder(hostFolder)
+  if (folderOnScreen(sessions) !== hostFolder)
+    sessions.selectFolder(hostFolder, { followFocus: false })
   if (!(await ensurePanes(hostFolder))) return
   const input = viewTabInput(kind, params as unknown as ViewTabParams[typeof kind])
   // A Review re-pointed at another card, PR or folder ends the one before it: its companion read that diff.

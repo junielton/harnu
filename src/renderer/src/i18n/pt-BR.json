@@ -61,6 +61,8 @@
     "dropHint": "Solte para adicionar pasta",
     "menu": {
       "label": "Ações da barra lateral",
+      "focusModeOn": "Modo Foco: ativado",
+      "focusModeOff": "Modo Foco: desativado",
       "rescan": "Reescanear pastas",
       "rescanFailed": "Falha ao reescanear",
       "expandAll": "Expandir tudo",
@@ -88,7 +90,6 @@
     },
     "focus": {
       "allFolders": "Pastas",
-      "enter": "Focar nesta pasta",
       "others": "{n} outra | {n} outras",
       "needsYou": "{n} precisa de você | {n} precisam de você",
       "needsYouShort": "{n} precisa | {n} precisam",
@@ -1739,6 +1740,7 @@
       "session_dismiss": "Descartar uma sessão nova que falhou",
       "session_closeTerminal": "Fechar o terminal da pasta",
       "sidebar_jump": "Ir para uma pasta ou sessão",
+      "sidebar_toggleFocusMode": "Alternar modo Foco",
       "sidebar_rescan": "Reescanear pastas",
       "sidebar_toggleCollapseAll": "Recolher ou expandir todas as pastas",
       "sidebar_hiddenFolders": "Mostrar pastas ocultas",
