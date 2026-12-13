@@ -31,6 +31,7 @@ import {
 import { runFile } from './spawn-runner'
 import {
   adapterFor,
+  cleanupDisabledClients,
   knownProviders,
   listsOnlyOwnSessions,
   livenessCountsFromFor,
@@ -122,6 +123,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   }
   // The experimental-clients flag (T545 D1) decides which adapters exist, so it is read first.
   void loadExperimentalClients(readExperimentalClientsSetting)
+    // T545 E4: a client turned off by hand still has its leftovers removed (only where it left any).
+    .then(() => cleanupDisabledClients())
     .then(() =>
       // T545 E5: the ledger is read before the router starts and before the first listing, then
       // conversations whose folder is gone are pruned (one Harnu could not check stays).
