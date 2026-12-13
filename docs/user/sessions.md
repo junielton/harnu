@@ -76,7 +76,7 @@ Copilot cannot do everything Claude Code does, so Harnu hides what would not wor
 
 What is hidden comes from what the installed client says it supports, so a newer client can gain features without a Harnu update.
 
-**Antigravity CLI (experimental) lists only the sessions Harnu started.** Antigravity keeps the folder a conversation belongs to only in its own database, which Harnu does not read, so an `agy` conversation you started in your own terminal does not appear in the sidebar. A conversation Harnu started or resumed shows under the folder Harnu started it in as soon as Antigravity reports its id, at its first prompt, and stays listed until Harnu restarts. If Harnu cannot read Antigravity's conversation folder (`~/.gemini/antigravity-cli/brain`), the rows already shown stay as they are instead of disappearing.
+**Antigravity CLI (experimental) lists only the sessions Harnu started.** Antigravity keeps the folder a conversation belongs to only in its own database, which Harnu does not read, so an `agy` conversation you started in your own terminal does not appear in the sidebar. A conversation Harnu started or resumed shows under the folder Harnu started it in as soon as Antigravity reports its id, at its first prompt. It stays listed after it ends and after Harnu restarts, so you can resume it from the sidebar: Harnu keeps a short list of these conversations (their ids and folders only) in `own-sessions.json` in its own data folder. When Harnu starts, it drops a conversation whose folder Antigravity has deleted (`~/.gemini/antigravity-cli/brain/<id>`). If Harnu cannot read Antigravity's conversation folder, it keeps the rows as they are instead of removing them.
 
 ## The terminal pane
 
