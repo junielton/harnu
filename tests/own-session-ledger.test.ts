@@ -12,7 +12,9 @@ import { realTmpdir } from './helpers/tmp'
 import {
   createOwnSessionLedger,
   OWN_LEDGER_CAP,
-  OWN_LEDGER_FILE
+  OWN_LEDGER_FILE,
+  type LedgerFs,
+  type OwnSessionLedger
 } from '../src/main/own-session-ledger'
 
 const A = '5a1e0c3e-0000-4000-8000-000000000001'
@@ -23,25 +25,35 @@ let dir: string
 let file: string
 let logs: string[]
 let t: number
+/** Every ledger a test made, so no write is still running when its folder is removed. */
+let made: OwnSessionLedger[]
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(join(realTmpdir(), 'own-ledger-'))
   file = join(dir, OWN_LEDGER_FILE)
   logs = []
   t = 1_000
+  made = []
 })
 afterEach(async () => {
+  await Promise.all(made.map((l) => l.flush()))
   await fs.rm(dir, { recursive: true, force: true })
 })
 
-const make = (over: { cap?: number; ownOnly?: (p: string) => boolean } = {}) =>
-  createOwnSessionLedger({
+const make = (
+  over: { cap?: number; ownOnly?: (p: string) => boolean; fs?: LedgerFs } = {}
+): OwnSessionLedger => {
+  const l = createOwnSessionLedger({
     file,
     ownOnly: over.ownOnly ?? ((p) => p === 'antigravity'),
     now: () => t++,
-    log: (l) => logs.push(l),
-    ...(over.cap !== undefined ? { cap: over.cap } : {})
+    log: (line) => logs.push(line),
+    ...(over.cap !== undefined ? { cap: over.cap } : {}),
+    ...(over.fs ? { fs: over.fs } : {})
   })
+  made.push(l)
+  return l
+}
 
 describe('the own-session ledger', () => {
   it('survives a restart: a new instance lists the row with its folder', async () => {
@@ -171,6 +183,7 @@ describe('the own-session ledger', () => {
       })
     ).toBe(0)
     expect(l.entries('antigravity')).toHaveLength(1)
+    await l.flush()
   })
 
   it('hands out copies', async () => {
@@ -181,6 +194,36 @@ describe('the own-session ledger', () => {
     l.entries('antigravity').pop()
     expect([...l.ids('antigravity')]).toEqual([A])
     expect(l.entries('antigravity')).toHaveLength(1)
+    await l.flush()
+  })
+
+  it('a write that dies halfway leaves the previous file whole (temp file, then rename)', async () => {
+    const first = make()
+    await first.load()
+    first.note('antigravity', A, '/w')
+    await first.flush()
+    const before = await fs.readFile(file, 'utf8')
+
+    const writtenTo: string[] = []
+    const dying: LedgerFs = {
+      ...fs,
+      writeFile: (async (path: string, data: string) => {
+        writtenTo.push(path)
+        // Half the bytes land, then the disk fills up.
+        await fs.writeFile(path, data.slice(0, Math.floor(data.length / 2)))
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      }) as LedgerFs['writeFile']
+    }
+    const second = make({ fs: dying })
+    await second.load()
+    second.note('antigravity', B, '/w')
+    await second.flush()
+
+    expect(await fs.readFile(file, 'utf8')).toBe(before)
+    expect(writtenTo).toHaveLength(1)
+    expect(writtenTo[0]).not.toBe(file)
+    expect(await fs.readdir(dir)).toEqual([OWN_LEDGER_FILE])
+    expect(logs.some((line) => /could not save/.test(line))).toBe(true)
   })
 
   it('without a file it is memory only', async () => {

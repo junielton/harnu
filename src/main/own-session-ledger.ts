@@ -14,7 +14,7 @@
  * neither ever throws. The cap drops the oldest. At boot, a conversation whose folder is gone is
  * pruned through the adapter's own `sessionExists`; one that could not be checked is kept.
  */
-import { promises as fs } from 'node:fs'
+import { promises as nodeFs } from 'node:fs'
 import { dirname } from 'node:path'
 import type { ProviderId } from '../shared/agent-adapter'
 import type { RoutedEvent } from './adapter-router'
@@ -40,7 +40,12 @@ export interface OwnSessionLedgerDeps {
   cap?: number
   now?: () => number
   log?: (line: string) => void
+  /** The file system; tests inject a slow or failing one. */
+  fs?: LedgerFs
 }
+
+/** The file calls the ledger makes. */
+export type LedgerFs = Pick<typeof nodeFs, 'readFile' | 'writeFile' | 'rename' | 'mkdir' | 'rm'>
 
 export interface OwnSessionLedger {
   /** Read the file. Missing or corrupt: empty. Never throws. */
@@ -85,6 +90,7 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
   const cap = Math.max(1, deps.cap ?? OWN_LEDGER_CAP)
   const now = deps.now ?? Date.now
   const log = deps.log ?? ((line: string): void => console.warn(line))
+  const fs: LedgerFs = deps.fs ?? nodeFs
   /** provider → native id → entry, insertion-ordered (oldest first). */
   const byProvider = new Map<ProviderId, Map<string, OwnSessionEntry>>()
   let loggedCorrupt = false
@@ -227,4 +233,41 @@ export function recordOwnSessions(
     // Never before the file is read, or a save would drop what it held.
     void ready.then(() => ledger.note(provider, event.nativeId, cwd))
   })
+}
+
+export interface OwnSessionBootDeps {
+  ledger: OwnSessionLedger
+  /** The ledger's `load()`, started early. */
+  loaded: Promise<void>
+  providers(): ProviderId[]
+  ownOnly(provider: ProviderId): boolean
+  /** The provider's one-stat existence check, if its adapter has one. */
+  existsFor(provider: ProviderId): ((nativeId: string) => Promise<boolean | 'unknown'>) | undefined
+  /** Start the adapter router; its adapters read the ledger. */
+  startRouter(): Promise<void>
+  log?: (line: string) => void
+}
+
+/**
+ * The boot order the first listing depends on (T545 E5): the ledger is read before the router
+ * starts and before anything is listed, so the first listing already holds the sessions Harnu
+ * started in earlier runs; then conversations whose folder is gone are pruned. A prune that fails
+ * keeps everything.
+ */
+export async function bootOwnSessions(deps: OwnSessionBootDeps): Promise<void> {
+  await deps.loaded
+  await deps.startRouter()
+  try {
+    await Promise.all(
+      deps
+        .providers()
+        .filter(deps.ownOnly)
+        .map((provider) => {
+          const exists = deps.existsFor(provider)
+          return exists ? deps.ledger.prune(provider, exists) : 0
+        })
+    )
+  } catch (err) {
+    ;(deps.log ?? console.warn)(`[own-sessions] prune failed: ${(err as Error).message}`)
+  }
 }
