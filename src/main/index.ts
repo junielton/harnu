@@ -833,8 +833,7 @@ app.whenReady().then(async () => {
   // (via `hook-bridge.addTaskEventObserver`, wired just above) so a session that
   // ENDS or goes long-idle after committing real work gets an evidence-linked
   // `sessions/<date>-<id8>.md` digest + an immediately-APPLIED hot.md snapshot
-  // (BUG-26: no more Approval Inbox gate), with the outcome recorded in the
-  // shadow log for after-the-fact audit via the Inbox's "Would-have" tab.
+  // with the outcome recorded in the main-process log.
   // Fully main-side → survives renderer reloads.
   registerDigestEngine()
   // T109: Harnu-managed orchestrator guard — install/refresh the hook script into

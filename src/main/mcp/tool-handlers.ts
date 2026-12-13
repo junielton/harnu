@@ -2498,7 +2498,7 @@ function manifestBuildErrorMessage(err: ManifestBuildError): string {
  * The shared "stamp checked cards → build the ACK" body (T104 §2.2, extracted
  * T187 so the silently-allowed path reaches the EXACT same stamping code as
  * the operator-Allow path): stamps `approved` + the disclosed body fingerprint
- * on every selected slug, computes the untouched `skipped` list, shadow-logs
+ * on every selected slug, computes the untouched `skipped` list, logs
  * the outcome, and returns the `submit_manifest` ACK. `resolved` must always
  * be rows a server-side disk read produced (never the agent's own text) —
  * both callers uphold that, just at different times (Allow reuses the rows

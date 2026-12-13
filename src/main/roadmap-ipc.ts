@@ -112,8 +112,7 @@ export type RoadmapWriteCode =
  * already RESERVED server-side — the renderer must `releaseDispatch(grantId)` if
  * the spawn fails) or falls back to the per-card human confirm (`mode:'confirm'`,
  * carrying WHY so the disclosure explains it). Both carry the same server-side
- * boot prompt (linted + capped + framed) the confirm would show — the auto path
- * still built it, so the shadow log / audit has the exact prompt. `provenanceAuthor`
+ * boot prompt (linted, capped and framed) used to launch the session. `provenanceAuthor`
  * lets the UI badge an agent-authored card. `grantId: null` (BUG-43) means the
  * dispatch was authorized by the ask-off posture, not a mission grant — nothing
  * was reserved, so there is nothing to `releaseDispatch`.
@@ -1255,8 +1254,7 @@ async function buildDispatchPrompt(
 
 /**
  * The dispatch gate + reserve — grant snapshot → gate → atomic reserve,
- * manifest fingerprint checked at gate time (T104 §2.3), shadow-logged on the
- * drain-relevant outcomes. Shared by `roadmap:planDispatch` (the card's own
+ * manifest fingerprint checked at gate time (T104 §2.3), with diagnostics for manifest drain outcomes. Shared by `roadmap:planDispatch` (the card's own
  * boot prompt) and `roadmap:planGenerate` (T130 S4, E8, the Docs → Generate
  * prompt) so the background manifest drain, the board's own dispatch, AND a
  * Generate click all decide auto-vs-confirm through the exact same code.

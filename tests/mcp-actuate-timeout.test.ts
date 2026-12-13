@@ -1,8 +1,8 @@
 /**
  * T478 — a mutating verb that opts out of replay (`replayable: false`, i.e. `spawn_terminal`) has
  * no idempotency `callId`, but it is still a mutation: when it trips the tool deadline it must
- * keep its timeout and late-completion audit entries, exactly as a
- * replayable mutation does. A read never gets either.
+ * keep its timeout and late-completion audit entries just like a replayable mutation.
+ * A timed-out read only records the timeout.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'

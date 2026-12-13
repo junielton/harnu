@@ -6,7 +6,6 @@ import {
   AGENT_PREPROMPT_ARGV_MAX_CHARS
 } from '../src/renderer/src/stores/sessions'
 import type { FolderGroup } from '../src/renderer/src/stores/folder-zones'
-import { useUiStore } from '../src/renderer/src/stores/ui'
 import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
 import type { FolderEntry } from '../src/preload'
 import { registerWriter, unregisterWriter } from '../src/renderer/src/lib/terminal-bus'

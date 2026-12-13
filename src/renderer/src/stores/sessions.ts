@@ -3070,7 +3070,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * One Fleet entry per session, cached per session (BUG-265): `null` for an idle or archived-status
-   * session. Needs input is judged with the liveness inputs (`isLive`, the registry, a held approval),
+   * session. Needs input is judged with the liveness inputs (`isLive` and the registry),
    * so a transcript tail of a process that ended before a restart never reads as waiting on the
    * operator (design.md §6 "Fleet icon and panel").
    */

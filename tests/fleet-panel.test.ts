@@ -94,7 +94,7 @@ describe('the Fleet panel', () => {
     const w = await mountPanel()
 
     const card = w.get('[data-fleet-card="s1"]')
-    expect(card.text()).toContain('Needs your input')
+    expect(card.text()).toContain('Waiting for your answer')
     expect(card.text()).toContain('api-gateway')
     expect(w.get('[data-fleet-card="q1"]').text()).toContain('Which port?')
     for (const id of ['s1', 'q1']) {

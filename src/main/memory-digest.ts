@@ -108,8 +108,7 @@ async function writeDigest(
 
 /**
  * Write the `hot.md` snapshot immediately (auto-accept — BUG-26) and record the outcome in the
- * shadow log so it's auditable after the fact via the Approval Inbox's "Would-have" tab. Never
- * throws — a write failure is logged and swallowed (a digest can never crash the app).
+ * main-process log. Write failures are logged and swallowed.
  */
 async function writeHot(
   folder: string,

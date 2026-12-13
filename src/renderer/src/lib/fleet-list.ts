@@ -59,7 +59,6 @@ export function classifyFleetListState(sig: {
   taskState?: TaskState
   transcriptState?: TranscriptState
   registryState?: TaskState
-  hasParkedApproval?: boolean
   isLive?: boolean
   activity: FleetActivity
 }): FleetListState | null {

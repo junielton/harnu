@@ -7202,7 +7202,7 @@ Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no long
   list (they mirror the same flag). Non-destructive, no `window.confirm`.
 
 - **Toggle "Auto-organize conversation into draft cards"** (icon `layout-list`,
-  T106), right after the intercept toggle — the per-repo switch for whether a
+  T106), right after Block / Unblock agent control — the per-repo switch for whether a
   session may organize its own conversation into `backlog` draft cards on the
   roadmap board without being asked. **Default ON.** Alternates:
   - Enabled → **"Turn off auto-organize"** → the session should stop drafting
@@ -10113,8 +10113,8 @@ nonDefaultFlags, commands, deadline }`), each with its own label:
   (`createSession`) / **"Open a terminal in {folder}"** (`spawnTerminal`) /
   **"Create a worktree in {folder}"** (`createWorktree`). `worktree` untranslated.
 
-- **Dismiss / Allow / Deny buttons:** Allow/Deny identical to the hook row's
-  (`bg-green-soft`/`text-green` and `bg-red-soft`/`text-red`), responded via
+- **Dismiss / Allow / Deny buttons:** Allow/Deny use
+  `bg-green-soft`/`text-green` and `bg-red-soft`/`text-red` and respond via
   `mcpConfirmRespond(id, …)`. **Deny** is the safe path and what expiry already does
   for you. **Dismiss** (BUG-32, Ghost variant — §6 Buttons) sits to their left and
   responds via `mcpConfirmDismiss(id)` instead — no verdict, the confirm returns to
@@ -10338,7 +10338,7 @@ pane under it freezes into a still picture.
 - **What it lists:** every session that needs input, failed, is stuck (3 min without a sign of
   life), is working or is done, from every folder; never an archived or idle one, and the sidebar's
   text filter does not change it. Needs input is judged with the liveness inputs (a live process,
-  the registry, a held approval), so a transcript of a process that ended before a restart is not
+  the registry), so a transcript of a process that ended before a restart is not
   urgent.
 - **Order:** by state in the fixed order above, then by creation inside each state. The order
   button (lucide `ArrowDownWideNarrow` / `ArrowUpNarrowWide`, "Newest first — click for oldest
@@ -10381,8 +10381,8 @@ pane under it freezes into a still picture.
   state is hidden by the filter · Show all".
 - **Opening and closing:** the footer icon toggles it. It also **opens by itself** (tabs shell S-4,
   `lib/fleet-arrival.ts`) when a session fails or gets stuck that had not, and it is not a visible
-  session in a focused window. **Needs input never opens it** (BUG-2, 2026-12-04): a held approval or a
-  question belongs to Needs you, and the operator learns of it there, through the OS notification and
+  session in a focused window. **Needs input never opens it** (BUG-2, 2026-12-04): a
+  session waiting for an answer belongs to Needs you, and the operator learns of it there, through the OS notification and
   `⌘⇧A`; it still colours the icon and is a card while the panel is open, and its "Needs your input"
   toast stays. The panel opens within 2 s, also when the filter hides that state
   and also over a full-area view or a browser page. This replaces the rule that nothing opens it by

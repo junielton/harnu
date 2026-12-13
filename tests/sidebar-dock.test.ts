@@ -268,16 +268,16 @@ describe('the bottom dock', () => {
     expect(section(w, 'return-here').exists()).toBe(false)
 
     await nextTick()
-    store.addParkedConfirm(confirm())
+    store.parkedConfirms = new Map([[confirm().id, confirm()]])
     await nextTick()
     // An arriving confirm never opens the section.
     expect(isOpen(w, 'needs-you')).toBe(false)
     await head(w, 'needs-you').trigger('click')
-    store.removeParkedConfirm('c1')
+    store.parkedConfirms = new Map()
     await nextTick()
     expect(section(w, 'needs-you').exists()).toBe(false)
 
-    store.addParkedConfirm(confirm())
+    store.parkedConfirms = new Map([[confirm().id, confirm()]])
     await nextTick()
     expect(isOpen(w, 'needs-you')).toBe(false)
   })
@@ -312,7 +312,7 @@ describe('reaching Needs you', () => {
     await useSessionsStore().init()
     await flushPromises()
     seedFolder()
-    useSessionsStore().addParkedConfirm(confirm())
+    useSessionsStore().parkedConfirms = new Map([[confirm().id, confirm()]])
     await flushPromises()
     return w
   }

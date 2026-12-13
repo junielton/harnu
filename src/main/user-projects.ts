@@ -1384,8 +1384,7 @@ export async function setUserProjectAliasFromBranch(
 
 /**
  * Set the `companionActive` flag (T389 P1W4 per-folder ramp) on a pinned project by `path`.
- * Uses normalized lookup, is idempotent, and accepts pinned
- * projects only.
+ * Normalizes the path and only writes if the flag changes.
  */
 export async function setCompanionActive(
   targetPath: string,

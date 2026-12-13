@@ -490,7 +490,7 @@ export interface McpToolDef {
    * is gone, so it simply means "runs free". The operator can put the confirm back
    * in front of ALL of these at once with the `ask` pref, and can block a folder
    * outright with `agentDenied` — neither of which this flag can override. Still
-   * audited + shadow-logged like any other mutation (`handleToolCall` in
+   * audited like any other mutation (`handleToolCall` in
    * `server.ts`). Omitted ⇒ always confirms.
    */
   silentAllowInAgentFolder?: boolean

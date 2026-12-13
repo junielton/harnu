@@ -5,7 +5,7 @@
  * opened nothing is worse than a false alarm, so every rule that keeps the panel closed rests on
  * evidence, never on a clock.
  *
- * A session that needs input (a held approval or a question) never opens it: Needs you owns those, and
+ * A session that needs input never opens it: Needs you owns those sessions, and
  * the operator learns of them there, through the OS notification and ⌘⇧A (BUG-2, spec
  * `docs/specs/2026-12-04-needs-you-owns-input`). It still colours the icon and is a card in the panel.
  *

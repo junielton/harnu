@@ -34,25 +34,42 @@ it('delivers a parked MCP confirm to Needs you and settles it from the row', asy
   const pinia = createPinia()
   const store = useSessionsStore(pinia)
   const layout = useLayoutStore(pinia)
-  layout.needsYouOpen = true
-  vi.stubGlobal('api', {
-    notify: vi.fn(),
-    pushSend: vi.fn(),
-    requestAttention: vi.fn(),
-    mcpConfirmRespond: (id: string, verdict: string) =>
-      Promise.resolve(handlers.get('mcp:confirm:respond')?.(undefined, { id, verdict }))
-  })
+  const listeners = new Map<string, (payload: ConfirmWire) => void>()
+  const subscribe = (channel: string) => (listener: (payload: ConfirmWire) => void) => {
+    listeners.set(channel, listener)
+    return () => listeners.delete(channel)
+  }
+  vi.stubGlobal(
+    'api',
+    new Proxy(
+      {
+        foldersLoad: async () => [],
+        userProjectsList: async () => ({ projects: [], hiddenPaths: [] }),
+        mcpConfirmsList: async () => handlers.get('mcp:confirm:list')?.(undefined),
+        onMcpConfirmPending: subscribe('mcp:confirm:pending'),
+        onMcpConfirmResolved: subscribe('mcp:confirm:resolved'),
+        mcpConfirmRespond: (id: string, verdict: string) =>
+          Promise.resolve(handlers.get('mcp:confirm:respond')?.(undefined, { id, verdict }))
+      },
+      {
+        get: (target, key: string) =>
+          key in target
+            ? Reflect.get(target, key)
+            : key.startsWith('on')
+              ? () => () => {}
+              : async () => null
+      }
+    )
+  )
   const win = {
     isDestroyed: () => false,
     isFocused: () => false,
     webContents: {
-      send: (channel: string, payload: ConfirmWire) => {
-        if (channel === 'mcp:confirm:pending') store.addParkedConfirm(payload)
-        if (channel === 'mcp:confirm:resolved') store.removeParkedConfirm(payload.id)
-      }
+      send: (channel: string, payload: ConfirmWire) => listeners.get(channel)?.(payload)
     }
   } as unknown as BrowserWindow
   const { confirm } = registerMcpConfirm(() => win)
+  await store.init()
   const wrapper = mount(SidebarNeedsYou, { global: { plugins: [pinia, i18n] } })
   try {
     const parked = confirm.park({
@@ -62,6 +79,7 @@ it('delivers a parked MCP confirm to Needs you and settles it from the row', asy
     })
     expect(parked).toMatchObject({ kind: 'live', mode: 'parked' })
     if (parked.kind !== 'live') throw new Error('MCP confirm did not park')
+    layout.needsYouOpen = true
     await flushPromises()
 
     expect(wrapper.get('[data-dock="needs-you"]').text()).toContain('Create a worktree')
@@ -77,5 +95,6 @@ it('delivers a parked MCP confirm to Needs you and settles it from the row', asy
     expect(store.inboxCount).toBe(0)
   } finally {
     wrapper.unmount()
+    store.$dispose()
   }
 })
