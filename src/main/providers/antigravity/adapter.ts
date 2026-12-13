@@ -42,8 +42,10 @@ import {
   antigravityLaunchArgs,
   type AntigravitySessionStart
 } from './launch-args'
+import { ANTIGRAVITY_ROW_ENV } from './hook-script'
 
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
+export { ANTIGRAVITY_ROW_ENV } from './hook-script'
 
 /**
  * What the client list says about Antigravity before any probe. The install and resume commands and
@@ -127,13 +129,6 @@ function defaultProbeDeps(log: (line: string) => void): AntigravityProbeDeps {
     log
   }
 }
-
-/**
- * The variable that carries the row id into `agy`'s environment (T545 E3). E4's hook reads it and
- * wraps each hook body with it, so the first hook binds the row (E1). Not a secret: the bridge token
- * stays in the endpoint file and never enters a spec.
- */
-export const ANTIGRAVITY_ROW_ENV = 'HARNU_ANTIGRAVITY_ROW'
 
 const MISSING_CLI = 'Antigravity CLI is not installed, or Harnu cannot find it on your PATH.'
 
