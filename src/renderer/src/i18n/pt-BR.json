@@ -2621,7 +2621,9 @@
     "actions": {
       "restartNow": "Reiniciar agora",
       "goToSession": "Ir para a sessão",
-      "downloadUpdate": "Baixar atualização"
+      "downloadUpdate": "Baixar atualização",
+      "openCard": "Abrir card",
+      "openBoard": "Abrir board"
     },
     "updateReady": {
       "title": "Atualização pronta",
@@ -2678,6 +2680,15 @@
       "batch": "{count} cards foram movidos",
       "batchMore": "{ids} e mais {count}",
       "art": "Um card indo para a coluna ao lado"
+    },
+    "cardToast": {
+      "meta": "{id} · {column}"
+    },
+    "createToast": {
+      "added": "{id} entrou em {column}",
+      "batch": "{count} cards entraram em {column}",
+      "batchMixed": "{count} cards entraram",
+      "art": "Um card novo surgindo em uma coluna"
     },
     "wipChip": {
       "title": "Limite de WIP",

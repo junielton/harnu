@@ -2621,7 +2621,9 @@
     "actions": {
       "restartNow": "Restart now",
       "goToSession": "Go to session",
-      "downloadUpdate": "Download update"
+      "downloadUpdate": "Download update",
+      "openCard": "Open card",
+      "openBoard": "Open board"
     },
     "updateReady": {
       "title": "Update ready",
@@ -2678,6 +2680,15 @@
       "batch": "{count} cards moved",
       "batchMore": "{ids} and {count} more",
       "art": "A card moving one column over"
+    },
+    "cardToast": {
+      "meta": "{id} · {column}"
+    },
+    "createToast": {
+      "added": "{id} added to {column}",
+      "batch": "{count} cards added to {column}",
+      "batchMixed": "{count} cards added",
+      "art": "A new card appearing in a column"
     },
     "wipChip": {
       "title": "WIP ceiling",

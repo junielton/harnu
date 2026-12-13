@@ -23,8 +23,9 @@ import Toast from './Toast.vue'
  * still oldest→newest (DOM order) thanks to `aria-live="polite"` on the
  * region wrapper.
  *
- * Per-toast animation comes from `.anim-fade-in` on the Toast component
- * itself — see `main.css` keyframes (no new motion tokens introduced).
+ * Entry, leave and the settling of the others are the `toast-*` classes of this
+ * `<TransitionGroup>`, in `main.css`. The region stays mounted when empty, so the last toast can
+ * leave too.
  */
 const ui = useUiStore()
 
@@ -34,14 +35,15 @@ const ui = useUiStore()
  * the dismiss on a rejection), then dismisses. If the toast or action has
  * already been removed (race), silently no-ops.
  */
-async function onAction(id: string): Promise<void> {
+async function onAction(id: string, artAction?: number): Promise<void> {
   const target = ui.toasts.find((t) => t.id === id)
-  if (!target?.action) {
+  const action = artAction === undefined ? target?.action : target?.artActions?.[artAction]
+  if (!action) {
     ui.dismissToast(id)
     return
   }
   try {
-    await target.action.handler()
+    await action.handler()
   } catch {
     // The action handler is the caller's responsibility — failures are
     // intentionally swallowed here so a broken handler can't trap the
@@ -50,11 +52,38 @@ async function onAction(id: string): Promise<void> {
   }
   ui.dismissToast(id)
 }
+/**
+ * Take a leaving toast out of the flow where it stands, so the others can close the gap while it
+ * fades. Pinned from the right and bottom edges, the two that do not move as the stack shrinks.
+ * Every box is read before the first one leaves: several dismissed at once keep their places.
+ */
+let boxes: Map<Element, { right: string; bottom: string; width: string }> | null = null
+
+function pinLeaving(el: Element): void {
+  const toast = el as HTMLElement
+  const stack = toast.parentElement
+  if (!stack) return
+  if (!boxes) {
+    boxes = new Map(
+      (Array.from(stack.children) as HTMLElement[]).map((c) => [
+        c,
+        {
+          right: `${stack.clientWidth - c.offsetLeft - c.offsetWidth}px`,
+          bottom: `${stack.clientHeight - c.offsetTop - c.offsetHeight}px`,
+          width: `${c.offsetWidth}px`
+        }
+      ])
+    )
+    queueMicrotask(() => (boxes = null))
+  }
+  Object.assign(toast.style, { position: 'absolute', ...boxes.get(toast) })
+}
 </script>
 
 <template>
-  <div
-    v-if="ui.toasts.length > 0"
+  <TransitionGroup
+    tag="div"
+    name="toast"
     style="
       position: fixed;
       bottom: 16px;
@@ -62,10 +91,12 @@ async function onAction(id: string): Promise<void> {
       z-index: 80;
       display: flex;
       flex-direction: column-reverse;
+      align-items: flex-end;
       gap: 8px;
     "
     role="region"
     aria-live="polite"
+    @before-leave="pinLeaving"
   >
     <Toast
       v-for="t in ui.toasts"
@@ -74,5 +105,5 @@ async function onAction(id: string): Promise<void> {
       @dismiss="ui.dismissToast"
       @action="onAction"
     />
-  </div>
+  </TransitionGroup>
 </template>

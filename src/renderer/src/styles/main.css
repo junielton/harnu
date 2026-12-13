@@ -279,6 +279,37 @@ textarea,
 .anim-fade-in {
   animation: fade-in var(--dur) var(--ease) both;
 }
+/* Toast motion (design.md §6 Toast, "Animation"): the stack's <TransitionGroup name="toast">.
+   Entry rises from below, leave is quick, the others glide into the gap. Transitions, not a keyframe
+   animation: Vue drops the move step when a child's animation outlasts its transition. */
+.toast-move {
+  transition: transform var(--dur) var(--ease);
+}
+.toast-enter-active {
+  transition:
+    opacity var(--dur-enter) ease-out,
+    transform var(--dur-enter) ease-out;
+}
+.toast-enter-from {
+  opacity: 0;
+  transform: translateY(16px);
+}
+.toast-leave-active {
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease-in,
+    transform var(--dur-fast) ease-in;
+}
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none;
+  }
+}
 .anim-fade-in-scale {
   animation: fade-in-scale var(--dur) var(--ease) both;
 }

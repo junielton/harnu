@@ -2109,8 +2109,9 @@ const api = {
     ipcRenderer.invoke('routingPolicy:setFolder', folderPath, table),
   routingPolicyResolve: (args: { folder: string; kind?: string }): Promise<ResolvedRouting> =>
     ipcRenderer.invoke('routingPolicy:resolve', args),
-  onRoadmapCardAdded: (cb: (payload: RoadmapCardEvent) => void): (() => void) =>
-    subscribe('roadmap:card:added', cb),
+  onRoadmapCardAdded: (
+    cb: (payload: RoadmapCardEvent & { seed?: boolean }) => void
+  ): (() => void) => subscribe('roadmap:card:added', cb),
   onRoadmapCardChanged: (cb: (payload: RoadmapCardEvent) => void): (() => void) =>
     subscribe('roadmap:card:changed', cb),
   onRoadmapCardRemoved: (cb: (payload: RoadmapCardRemovedEvent) => void): (() => void) =>

@@ -306,6 +306,13 @@ export interface ToastAction {
   handler: () => void | Promise<void>
 }
 
+/** A button of an art toast's row; `ghost` unless it is the one to reach for first. */
+export interface ToastArtAction extends ToastAction {
+  variant?: 'soft' | 'ghost'
+  /** Leading glyph, by what the button opens (`Toast.vue` maps it to a lucide icon). */
+  icon?: 'card' | 'board'
+}
+
 /**
  * A single toast notification. Toasts are visual, non-modal, bottom-right
  * pile; they live outside the four-floating-surface mutex (palette, dialog,
@@ -360,9 +367,17 @@ export interface Toast {
    * T874: an optional art block between the title and the description (design.md §6 Toast,
    * "Status-change art"). `card-move` is the mini-board a roadmap card move plays; `artBackward`
    * mirrors it for a move to an earlier column. No new `kind`: the art rides an `info` toast.
+   * T902: `card-create` is the same art for a card born on the board.
    */
-  art?: 'card-move'
+  art?: 'card-move' | 'card-create'
   artBackward?: boolean
+  /** Second line of an art toast's text block: card id, column and who did it. */
+  artMeta?: string
+  /**
+   * The button row at the bottom of an art toast. Unlike `action`, they never make the whole card
+   * clickable and do not require a sticky toast.
+   */
+  artActions?: ToastArtAction[]
 }
 
 /**
@@ -1234,7 +1249,9 @@ export const useUiStore = defineStore('ui', () => {
    */
   function updateToast(
     id: string,
-    patch: Partial<Pick<Toast, 'title' | 'description' | 'artBackward' | 'timeoutMs'>>
+    patch: Partial<
+      Pick<Toast, 'title' | 'description' | 'artBackward' | 'artMeta' | 'artActions' | 'timeoutMs'>
+    >
   ): boolean {
     const target = toasts.value.find((t) => t.id === id)
     if (!target) return false

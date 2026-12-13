@@ -10,6 +10,21 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-12
+
+### Added
+
+- **A notice when a card is added to your board.** When an agent creates a card on the open Roadmap board, a notice in the corner names it, shows a small picture of it landing in Backlog, and offers **Open card** and **Open board**. Cards you create yourself show no notice.
+
+### Changed
+
+- **Card notices have a new layout and buttons.** The "card moved" notice now shows the picture above the card's title, id and column, with **Open card** and **Open board** at the bottom.
+- **Notices slide in from below and fade out.** When one leaves, the others glide into its place instead of jumping, and each keeps its own width. With reduced motion on, they appear and disappear without moving.
+
+### Fixed
+
+- **The coloured stripe on the left edge of a notice shows again.** It was drawn grey; it now has its kind's colour (information, success, warning or error).
+
 ## 2026-12-10
 
 ### Added

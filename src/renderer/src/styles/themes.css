@@ -80,6 +80,7 @@
   --dur-fast: 100ms;
   --dur: 140ms;
   --dur-slow: 220ms;
+  --dur-enter: 400ms;
 
   /* shadow (popovers only) */
   --shadow-pop:
