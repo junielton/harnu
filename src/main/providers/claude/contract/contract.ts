@@ -152,7 +152,7 @@ export const CLAUDE_DECLARED_COMMANDS: readonly DeclaredCommand[] = [
  * the same Claude Code version declares.
  */
 export const CLAUDE_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent[] = [
-  { event: 'PreToolUse', usedBy: 'hook-installer.ts (guard, Sentinel)', gates: ['toolCallGate'] },
+  { event: 'PreToolUse', usedBy: 'hook-installer.ts (tool activity)', gates: ['toolCallGate'] },
   {
     event: 'PermissionRequest',
     usedBy: 'hook-installer.ts (Approval Inbox)',

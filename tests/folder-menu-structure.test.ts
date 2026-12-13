@@ -238,7 +238,6 @@ describe('folder menu grouping (T4)', () => {
     await openMenu()
     expect(await flyout('agent-access')).toEqual([
       'agent-control',
-      'intercept',
       'orchestrator-default',
       'terminal-read',
       'browser-read',

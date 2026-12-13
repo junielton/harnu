@@ -798,8 +798,6 @@
     "unhide": "Reexibir",
     "hideFailed": "Não foi possível ocultar a pasta",
     "unhideFailed": "Não foi possível reexibir a pasta",
-    "interceptHere": "Interceptar tool calls aqui",
-    "stopIntercept": "Parar de interceptar aqui",
     "autoOrganizeOn": "Ligar auto-organização",
     "autoOrganizeOff": "Desligar auto-organização",
     "orchestratorDefaultOn": "Novas sessões começam como Orquestrador",
@@ -1470,7 +1468,6 @@
     "tabs": {
       "general": "Geral",
       "keybindings": "Atalhos de teclado",
-      "interceptor": "Interceptor",
       "appearance": "Aparência",
       "sidebar": "Barra lateral",
       "startup": "Inicialização",
@@ -1612,20 +1609,6 @@
       "description": "Mostra o estado real de cada sessão (working, precisa de você, falhou) instalando observer hooks só-leitura no ~/.claude/settings.json. Remova quando quiser.",
       "enabled": "Ativado",
       "disabled": "Desativado"
-    },
-    "responder": {
-      "label": "Hook responder (interceptor)",
-      "description": "Deixa o Harnu responder hooks do Claude Code com uma decisão (allow/deny/ask, contexto injetado). Off = só observa.",
-      "modeOff": "Off",
-      "modeShadow": "Shadow",
-      "modeActive": "Active",
-      "shadowHint": "Calcula e loga o que decidiria, mas nunca altera a sessão. Seguro para preview.",
-      "activeHint": "O Harnu pode allow/deny tool calls agora — comece em shadow para conferir primeiro.",
-      "needsHooks": "Ative os session-state hooks primeiro",
-      "trustAll": "Confiar em todas as pastas",
-      "trustAllHint": "Intercepta tool calls em todas as pastas. Desligue para voltar a escolher pasta por pasta.",
-      "rampTitle": "Interceptar por pasta",
-      "rampEmpty": "Nenhuma pasta interceptada ainda — adicione uma abaixo ou ligue Confiar em todas as pastas."
     },
     "notifications": {
       "label": "Notificações do sistema",
@@ -1774,7 +1757,6 @@
       "folder_newWorktree": "Nova worktree…",
       "folder_worktreeMd": "Criar WORKTREE.md / Abrir WORKTREE.md",
       "folder_askAgentWorktreeMd": "Pedir a um agente para escrever o WORKTREE.md",
-      "folder_toggleIntercept": "Interceptar tool calls aqui / Parar de interceptar aqui",
       "folder_toggleAutoOrganize": "Ligar auto-organização / Desligar auto-organização",
       "folder_toggleOrchestratorDefault": "Novas sessões começam como Orquestrador / Parar de iniciar sessões como Orquestrador",
       "folder_toggleHidden": "Ocultar / Reexibir pasta",
@@ -1797,7 +1779,6 @@
       "view_containers": "Alternar os Containers",
       "view_settings_general": "Abrir Configurações: Geral",
       "view_settings_keybindings": "Abrir Configurações: Atalhos de teclado",
-      "view_settings_interceptor": "Abrir Configurações: Interceptor",
       "view_settings_appearance": "Abrir Configurações: Aparência",
       "view_settings_sidebar": "Abrir Configurações: Barra lateral",
       "view_settings_startup": "Abrir Configurações: Inicialização",
@@ -2387,23 +2368,9 @@
       "sessions": "Sessões"
     }
   },
-  "sentinel": {
-    "blockedTitle": "Bloqueou um comando perigoso"
-  },
   "approvalInbox": {
-    "subtitle": "Tool calls esperando por você. Allow ou deny sem trocar de tab.",
     "sections": {
       "needsYou": "Precisa de você"
-    },
-    "allow": "Allow",
-    "deny": "Deny",
-    "expired": "Esse request já expirou — a sessão resolveu no terminal.",
-    "openSession": "Abrir sessão",
-    "allowAria": "Allow {tool} em {folder}",
-    "denyAria": "Deny {tool} em {folder}",
-    "openSessionAria": "Abrir a sessão de {tool}",
-    "row": {
-      "outside": "fora do Harnu"
     },
     "question": {
       "fallback": "Precisa da sua resposta",

@@ -6,7 +6,7 @@ import { i18n } from '@renderer/i18n'
 import SidebarNeedsYou from '../src/renderer/src/components/SidebarNeedsYou.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
 import { useLayoutStore } from '../src/renderer/src/stores/layout'
-import type { TaskState, PendingApprovalWire } from '../src/preload'
+import type { TaskState } from '../src/preload'
 
 /**
  * BUG-2 (spec `2026-12-04-needs-you-owns-input` S-1, AC-1 to AC-4): Needs you owns every session that
@@ -55,16 +55,6 @@ function seed(list: Session[]): void {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any)
 }
-
-const approval = (sessionId: string): PendingApprovalWire =>
-  ({
-    requestId: `r-${sessionId}`,
-    sessionId,
-    toolName: 'Bash',
-    toolInput: { command: 'npm run migrate' },
-    summary: 'Bash(npm run migrate)',
-    createdAtMs: Date.now() - MINUTE
-  }) as PendingApprovalWire
 
 let wrapper: VueWrapper | null = null
 async function mountSection(): Promise<VueWrapper> {
@@ -124,15 +114,7 @@ describe('questions in Needs you', () => {
   it('one row per session', async () => {
     seed([session('s1', 'needs-input', { whatsHappening: 'Run the migration?' })])
     const sessions = useSessionsStore()
-    sessions.addPendingApproval(approval('s1'))
     const w = await mountSection()
-    // The held request wins: an approval row, no question row.
-    expect(w.findAll('[data-needs-you-row="s1"]')).toHaveLength(1)
-    expect(questionIds(w)).toEqual([])
-
-    // The request goes (answered in the terminal, timed out): the question row takes its place.
-    sessions.removePendingApproval('r-s1')
-    await flushPromises()
     expect(questionIds(w)).toEqual(['s1'])
 
     // The session moves on: the row leaves.
@@ -148,7 +130,6 @@ describe('questions in Needs you', () => {
       session('s1', 'needs-input')
     ])
     const sessions = useSessionsStore()
-    sessions.addPendingApproval(approval('s1'))
     const w = await mountSection()
     expect(sessions.inboxCount).toBe(3)
     expect(w.get('[data-dock-head]').text()).toContain('3')
@@ -161,7 +142,6 @@ describe('questions in Needs you', () => {
       session('q1', 'needs-input', { whatsHappening: 'Which port?' }),
       session('s1', 'needs-input')
     ])
-    useSessionsStore().addPendingApproval(approval('s1'))
     const w = await mountSection()
     const layout = useLayoutStore()
 

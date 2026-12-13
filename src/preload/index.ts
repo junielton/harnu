@@ -45,15 +45,12 @@ import type {
 } from '../shared/browser-tabs'
 import type { SpawnKind } from '../shared/spawn-kind'
 import type { ReviewCorrective } from '../main/review-corrective'
-import type { ResponderMode } from '../main/responder-dispatch'
-import type { ShadowEntry } from '../main/responder-registry'
 import type {
   BranchRef,
   WorktreePlanResult,
   WorktreeProgress,
   ExistingWorkMatch
 } from '../main/worktree-core'
-import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
 import type { IdentityBoundWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
 import type { NotifyPayload } from '../main/notifications'
@@ -555,12 +552,6 @@ export type { TranscriptState } from '../main/claude-reader'
 // merged into `stuck` alongside the silence-only rule (`fleet-state.ts`).
 export type { StagnationVerdict } from '../main/claude-reader'
 
-// Hook responder dispatch (hook-responder-dispatch spec). Pure module shapes —
-// the renderer imports the mode + shadow-entry shapes directly.
-export type { ResponderMode } from '../main/responder-dispatch'
-export type { ShadowEntry } from '../main/responder-registry'
-// Approval Inbox (approval-inbox spec). Pure module shapes.
-export type { PendingApprovalWire, ApprovalKind, ApprovalResolvedBy } from '../main/approval-parse'
 export type { IdentityBoundWire } from '../main/adapter-router-ipc'
 export type { SessionSignalWire } from '../main/session-signal'
 
@@ -2444,34 +2435,6 @@ const api = {
   modesList: (): Promise<SessionModeWire[]> => ipcRenderer.invoke('modes:list'),
   onModesChanged: (cb: () => void): (() => void) => subscribe('modes:changed', cb),
 
-  // ---- Hook responder dispatch (hook-responder-dispatch spec §4.6) ----------
-  // The interceptor mode (off/shadow/active). Default 'shadow'. Inert when the
-  // hooks themselves are off (nothing is installed to hold requests).
-  responderStatus: (): Promise<{ mode: ResponderMode; trustAll: boolean; hooksEnabled: boolean }> =>
-    ipcRenderer.invoke('responder:status'),
-  responderSetMode: (mode: ResponderMode): Promise<{ mode: ResponderMode }> =>
-    ipcRenderer.invoke('responder:setMode', mode),
-  // T30: the "Trust all folders" fleet-active escape hatch for the trust ramp.
-  responderSetTrustAll: (enabled: boolean): Promise<{ trustAll: boolean }> =>
-    ipcRenderer.invoke('responder:setTrustAll', enabled),
-  // Shadow-decision ring (consumed by the Approval Inbox shadow-log view, T30).
-  responderGetShadowLog: (): Promise<ShadowEntry[]> => ipcRenderer.invoke('responder:getShadowLog'),
-
-  // ---- Approval Inbox (approval-inbox spec §4.3) ----------------------------
-  // Stream: a new approval was parked by the resolver (active mode only).
-  onApprovalPending: (cb: (a: PendingApprovalWire) => void): (() => void) =>
-    subscribe('hook:approval:pending', cb),
-  // Stream: a parked approval left the queue: answered in Harnu, timed out, superseded, or its
-  // session ended under it (ADR-0028 §3 `by`).
-  onApprovalResolved: (
-    cb: (p: { requestId: string; by: ApprovalResolvedBy }) => void
-  ): (() => void) => subscribe('hook:approval:resolved', cb),
-  // Resolve a parked approval with a decision. { ok: false } = already settled.
-  hookRespond: (requestId: string, decision: 'allow' | 'deny'): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('hook:respond', { requestId, decision }),
-  // Snapshot of live parked approvals (re-hydrates the queue on renderer reload).
-  approvalsList: (): Promise<PendingApprovalWire[]> => ipcRenderer.invoke('hook:approvals:list'),
-
   // ---- Adapter router (T545 C4) ----------------------------------------------
   // Stream: a launched row was bound to its session (`identity.bound`).
   onIdentityBound: (cb: (b: IdentityBoundWire) => void): (() => void) =>
@@ -2966,20 +2929,11 @@ const api = {
   /** The operator focused this pane's header or address bar: main stamps its `lastFocusedAt` (browser-tabs S-4). */
   browserPaneFocused: (paneId: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('browser:pane:focused', paneId),
-  // T31: the Sentinel auto-denied a catastrophic command — surface it prominently.
-  onSentinelBlocked: (cb: (p: { reason: string; sessionId: string }) => void): (() => void) =>
-    subscribe('sentinel:blocked', cb),
 
   // Per-folder agent-control OPT-OUT: block agents in this folder + its subtree
   // (folder context menu toggle / Settings → Control server).
   userProjectsSetAgentDenied: (targetPath: string, denied: boolean): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:setAgentDenied', { targetPath, denied }),
-  // T30: per-folder Approval Inbox intercept ramp opt-in (folder menu + Settings).
-  userProjectsSetInterceptActive: (
-    targetPath: string,
-    allowed: boolean
-  ): Promise<UserProjectsPayload> =>
-    ipcRenderer.invoke('userProjects:setInterceptActive', { targetPath, allowed }),
   // T52: rename a folder's sidebar label (blank resets to the basename).
   userProjectsSetAlias: (targetPath: string, alias: string): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:setAlias', { targetPath, alias }),

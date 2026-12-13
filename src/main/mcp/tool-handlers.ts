@@ -68,7 +68,6 @@ import type { Actor } from '../missions/guard'
 import type { MissionV4 } from '../missions/model'
 import type { StepInput } from '../missions/state'
 import { runV4, type V4Deps, type V4Op } from '../missions/verbs'
-import { listPendingApprovals } from '../approval-resolver'
 import { githubBudget } from '../github-budget-tracker'
 import { githubBudgetPayload } from './github-budget-view'
 import { getScreenStates, getShellSessions } from '../detect/screen-detect'
@@ -260,7 +259,6 @@ import {
   type InflightEntry
 } from './inflight-session-registry'
 import { clearInjectionEscalation, getInjectionEscalations } from './injection-escalation-registry'
-import { pushShadowEntry } from '../responder-registry'
 import {
   appendCardAssetEmbeds,
   buildCardAssetFilename,
@@ -2500,7 +2498,7 @@ function manifestBuildErrorMessage(err: ManifestBuildError): string {
  * The shared "stamp checked cards → build the ACK" body (T104 §2.2, extracted
  * T187 so the silently-allowed path reaches the EXACT same stamping code as
  * the operator-Allow path): stamps `approved` + the disclosed body fingerprint
- * on every selected slug, computes the untouched `skipped` list, shadow-logs
+ * on every selected slug, computes the untouched `skipped` list, logs
  * the outcome, and returns the `submit_manifest` ACK. `resolved` must always
  * be rows a server-side disk read produced (never the agent's own text) —
  * both callers uphold that, just at different times (Allow reuses the rows
@@ -2512,7 +2510,7 @@ async function stampManifestAndAck(
   resolved: readonly ManifestCardResolved[],
   selectedSlugs: readonly string[],
   substrateOverrides: Readonly<Record<string, string>>,
-  shadow: { event: string; by: string; verb: string },
+  approvalSource: string,
   /** Fields the ACK gains, decided once the stamped cards are known (the proactive hint, S-34). */
   extra?: (stamped: readonly string[]) => Promise<Record<string, unknown>>
 ): Promise<CallToolResult> {
@@ -2532,13 +2530,9 @@ async function stampManifestAndAck(
       { kind: 'dispatched', ref: slug, detail: 'manifest' }
     )
   }
-  pushShadowEntry({
-    sessionId: '',
-    event: shadow.event,
-    by: shadow.by,
-    summary: `${shadow.verb} in ${folder}: ${stampResult.stamped.length}/${resolved.length} card(s) stamped (${stampResult.stamped.join(', ') || 'none'})`,
-    ts: Date.now()
-  })
+  console.info(
+    `[roadmap] ${approvalSource} in ${folder}: ${stampResult.stamped.length}/${resolved.length} card(s) stamped (${stampResult.stamped.join(', ') || 'none'})`
+  )
   return textResult({
     ok: true,
     op: 'submit_manifest',
@@ -2647,11 +2641,7 @@ const submitManifestHandler: Handler = async (args, ctx) => {
     if (refusedStep) return errorResult(refusedStep)
     // Partial-go (§2.2): unchecked cards are UNTOUCHED, not denied — including
     // the all-unchecked case, which is a legal no-op Allow, never an error.
-    return stampManifestAndAck(folder, resolved, selectedSlugs, substrateOverrides, {
-      event: 'mcp:submit_manifest',
-      by: 'operator-go',
-      verb: 'manifest go'
-    })
+    return stampManifestAndAck(folder, resolved, selectedSlugs, substrateOverrides, 'manifest go')
   }
 
   // T187: the silently-allowed path — reached with "Ask before agent actions"
@@ -2686,11 +2676,7 @@ const submitManifestHandler: Handler = async (args, ctx) => {
     built.resolved,
     selectedSlugs,
     substrateOverrides,
-    {
-      event: 'roadmap:manifest-stamp',
-      by: 'agent-silent-allow',
-      verb: 'manifest self-approved (agent, ask off)'
-    },
+    'manifest self-approved (agent, ask off)',
     (stamped) =>
       // Missions v4 S-34 (AC-82): each stamped card drains into one session. The operator's own Allow
       // (above) is never hinted: the operator is not a session that should lead a mission.
@@ -3655,7 +3641,6 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
     plan = await store.transact((archived) => {
       if (ctx.deadlineFlag?.fired) return { result: null }
       const states = taskStateRecord()
-      const withApproval = new Set(listPendingApprovals().map((a) => a.sessionId))
       const withCard = new Set(
         guard
           ? guard
@@ -3669,7 +3654,6 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
         folderOf: (id) => folderBySession.get(id),
         isDenied: (folder) => isFolderDenied(folder, ctx.denyFolders, home),
         taskStateOf: (id) => states[id],
-        hasPendingApproval: (id) => withApproval.has(id),
         hasOpenCard: (id) => withCard.has(id)
       })
       return { archive: p.toArchive, unarchive: p.toRestore, result: p }
@@ -3723,7 +3707,6 @@ const hideFolderHandler: Handler = (args, ctx) => {
   const unhide = args.unhide === true
   const home = os.homedir()
   const states = taskStateRecord()
-  const withApproval = new Set(listPendingApprovals().map((a) => a.sessionId))
 
   // Group the scanned sessions by the folder they run in, keyed by the normalized path the
   // store persists (a session counts for its own folder only, never for a parent or child).
@@ -3757,8 +3740,7 @@ const hideFolderHandler: Handler = (args, ctx) => {
       isKnown: (p) => known.has(p),
       isDenied: (p) => isFolderDenied(p, ctx.denyFolders, home),
       hasWorkingSession: (p) =>
-        (sessionsByFolder.get(p) ?? []).some((id) => states[id] === 'working'),
-      hasPendingApproval: (p) => (sessionsByFolder.get(p) ?? []).some((id) => withApproval.has(id))
+        (sessionsByFolder.get(p) ?? []).some((id) => states[id] === 'working')
     })
     return { toHide: plan.toHide, toShow: plan.toShow, result: plan }
   }).then(

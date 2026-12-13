@@ -25,8 +25,7 @@ vi.mock('electron', () => ({
 
 const live = vi.hoisted(() => ({
   taskStates: new Map<string, string>(),
-  liveKeys: new Set<string>(),
-  approvals: [] as Array<{ sessionId: string }>
+  liveKeys: new Set<string>()
 }))
 
 vi.mock('../src/main/hook-bridge', async (orig) => ({
@@ -37,11 +36,6 @@ vi.mock('../src/main/pty', async (orig) => ({
   ...(await orig<typeof import('../src/main/pty')>()),
   liveSessionKeys: () => live.liveKeys
 }))
-vi.mock('../src/main/approval-resolver', async (orig) => ({
-  ...(await orig<typeof import('../src/main/approval-resolver')>()),
-  listPendingApprovals: () => live.approvals
-}))
-
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { parseToolInput } from '../src/main/mcp/validate'
@@ -98,7 +92,6 @@ beforeEach(async () => {
   setSessionArchive(await openSessionArchive(path.join(dir, 'archived-sessions.json')))
   live.taskStates.clear()
   live.liveKeys.clear()
-  live.approvals = []
   clearAuditLog()
 })
 
@@ -135,19 +128,14 @@ describe('archive_session handler', () => {
     expect([...archive.ids()]).toEqual(['s-2'])
   })
 
-  it('refuses a blocked folder, a working session and a parked approval, and archives the rest', async () => {
+  it('refuses a blocked folder, a working session, and archives the rest', async () => {
     live.liveKeys.add('s-working')
     live.taskStates.set('s-working', 'working')
-    live.approvals = [{ sessionId: 's-approval' }]
 
-    const res = await handler(
-      { sessionIds: ['s-blocked', 's-working', 's-approval', 's-1', 'nope'] },
-      ctx()
-    )
+    const res = await handler({ sessionIds: ['s-blocked', 's-working', 's-1', 'nope'] }, ctx())
     expect(rowsOf(res)).toEqual([
       { sessionId: 's-blocked', outcome: 'refused', reason: 'FOLDER_NOT_ALLOWED' },
       { sessionId: 's-working', outcome: 'refused', reason: 'SESSION_WORKING' },
-      { sessionId: 's-approval', outcome: 'refused', reason: 'PENDING_APPROVAL' },
       { sessionId: 's-1', outcome: 'archived' },
       { sessionId: 'nope', outcome: 'notFound' }
     ])

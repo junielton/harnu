@@ -95,7 +95,6 @@ import {
   noticeVerifierRefused
 } from './missions/dispatch'
 import { withPageFileLock } from './mcp/memory-store'
-import { pushShadowEntry } from './responder-registry'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
 import { DATA_DIR, mkdirDataDir, onDataDirMigrated } from './data-dir'
 import { runFile as runGit } from './spawn-runner'
@@ -113,8 +112,7 @@ export type RoadmapWriteCode =
  * already RESERVED server-side — the renderer must `releaseDispatch(grantId)` if
  * the spawn fails) or falls back to the per-card human confirm (`mode:'confirm'`,
  * carrying WHY so the disclosure explains it). Both carry the same server-side
- * boot prompt (linted + capped + framed) the confirm would show — the auto path
- * still built it, so the shadow log / audit has the exact prompt. `provenanceAuthor`
+ * boot prompt (linted, capped and framed) used to launch the session. `provenanceAuthor`
  * lets the UI badge an agent-authored card. `grantId: null` (BUG-43) means the
  * dispatch was authorized by the ask-off posture, not a mission grant — nothing
  * was reserved, so there is nothing to `releaseDispatch`.
@@ -1256,8 +1254,7 @@ async function buildDispatchPrompt(
 
 /**
  * The dispatch gate + reserve — grant snapshot → gate → atomic reserve,
- * manifest fingerprint checked at gate time (T104 §2.3), shadow-logged on the
- * drain-relevant outcomes. Shared by `roadmap:planDispatch` (the card's own
+ * manifest fingerprint checked at gate time (T104 §2.3), with diagnostics for manifest drain outcomes. Shared by `roadmap:planDispatch` (the card's own
  * boot prompt) and `roadmap:planGenerate` (T130 S4, E8, the Docs → Generate
  * prompt) so the background manifest drain, the board's own dispatch, AND a
  * Generate click all decide auto-vs-confirm through the exact same code.
@@ -1295,16 +1292,8 @@ async function gateAndReserve(
   if (gate.mode === 'auto') {
     if (gate.grantId === null) {
       // Posture-authorized (ask off): no grant to reserve, nothing to refund.
-      // Shadow-log the manifest-driven case exactly like the grant path so the
-      // unattended drain keeps its audit trail (AC-6).
       if (manifest?.present && manifest.hashMatches) {
-        pushShadowEntry({
-          sessionId: card.session ?? '',
-          event: 'roadmap:manifest-dispatch',
-          by: 'manifest-drain',
-          summary: `auto-dispatched ${card.slug} (agent autonomy — ask off)`,
-          ts: Date.now()
-        })
+        console.info(`[roadmap] auto-dispatched ${card.slug} (agent autonomy — ask off)`)
       }
       return {
         ok: true,
@@ -1319,18 +1308,8 @@ async function gateAndReserve(
       // Snapshot the just-committed remaining budget synchronously (T77c) so
       // the ACK the renderer echoes reflects THIS spend, race-free.
       const grantBudgetRemaining = remainingFor(gate.grantId)
-      // AC-6: a manifest-driven auto-dispatch is shadow-logged (the human-card
-      // grant path already surfaces in the board UI itself; this is specifically
-      // for the unattended drain, so the Inbox's shadow log has a trail of what
-      // the drain did without a per-card confirm).
       if (manifest?.present && manifest.hashMatches) {
-        pushShadowEntry({
-          sessionId: card.session ?? '',
-          event: 'roadmap:manifest-dispatch',
-          by: 'manifest-drain',
-          summary: `auto-dispatched ${card.slug} (grant ${gate.grantId})`,
-          ts: Date.now()
-        })
+        console.info(`[roadmap] auto-dispatched ${card.slug} (grant ${gate.grantId})`)
       }
       return {
         ok: true,
@@ -1349,13 +1328,9 @@ async function gateAndReserve(
   // anti-bypass case (§2.3) — log it so the operator can see WHEN and WHY a
   // card fell back to a confirm instead of draining silently.
   if (gate.reason === 'manifest-stale') {
-    pushShadowEntry({
-      sessionId: card.session ?? '',
-      event: 'roadmap:manifest-invalidated',
-      by: 'manifest-drain',
-      summary: `${card.slug} manifest stamp invalidated — changed: ${(gate.staleFields ?? []).join(', ') || 'unknown'}`,
-      ts: Date.now()
-    })
+    console.info(
+      `[roadmap] ${card.slug} manifest stamp invalidated — changed: ${(gate.staleFields ?? []).join(', ') || 'unknown'}`
+    )
   }
   return {
     ok: true,

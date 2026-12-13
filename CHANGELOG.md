@@ -20,6 +20,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Sidebar teammate rows now show the moon for hibernated sessions and the outlined dot for archived sessions.**
 
+### Removed
+
+- **Harnu no longer answers Claude Code’s permission prompts.** The Interceptor settings, per-folder trust switches, Sentinel command blocking, and preview log are gone. Use Claude Code’s auto mode for automatic tool-call review. Harnu still shows control-server confirmations and sessions waiting for your input in **Needs you**.
+
 ## 2026-12-10
 
 ### Added

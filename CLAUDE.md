@@ -296,7 +296,6 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Markdown renderer (string→prose, reusable)          | `src/renderer/src/components/MarkdownRenderer.vue` + `lib/markdown.ts` seam      |
 | Unsaved changes dialog (markdown pane close, §6)    | `src/renderer/src/components/UnsavedChangesDialog.vue`                           |
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
-| Approval Inbox row (§6)                             | `src/renderer/src/components/ApprovalRow.vue`                                    |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |

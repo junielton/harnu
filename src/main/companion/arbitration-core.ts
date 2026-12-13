@@ -104,8 +104,7 @@ function configuredMode(f: FactFamily, r: RolloutView): CompanionMode {
 }
 
 /**
- * A folder path as the ramp set keys it: `~` expanded, absolutized, no trailing separator. The
- * same rule as `responder-registry.ts`'s private `normalizeFolder`, so both ramps agree. No
+ * A folder path as the ramp set keys it: `~` expanded, absolutized, no trailing separator. No
  * `realpath`: a symlink divergence falls to the fail-safe off-ramp `shadow`.
  */
 export function normalizeFolder(input: string): string {

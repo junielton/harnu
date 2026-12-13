@@ -654,8 +654,7 @@ Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
 border, `--text-2`). Sizes `md` (28px) / `sm` (26px). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
-`ToggleSwitch` (used e.g. by the hook responder's mode selector when the
-hooks are off, see Integrations). **HTML selects are forbidden
+`ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
 and off-system; convert to `SegmentedControl`.
 
@@ -1140,58 +1139,6 @@ hangs around as "working" (that was the symptom of BUG-23: eternal rows reading 
 working"). A dead synthetic's **Context menu** gains two actions at the top:
 **Retry boot** (`RotateCcw`, re-enqueues the boot in background) and **Dismiss** (`X`,
 destructive `--red`, removes the row — there's no JSONL on disk to delete).
-
-**Hook responder — interceptor mode (hook-responder-dispatch spec).** The Hook
-Bridge, a pure observer by default, gains a 3-state **mode selector** on the
-Settings **Interceptor** tab (`SegmentedControl` off/shadow/active; the
-Hook Bridge switch itself — Session state hooks — lives in General → Integrations):
-`off` = pure observer (legacy); `shadow` (default) = runs the
-resolvers and **logs** what it would decide, but responds `200 {}` (never alters the
-session); `active` = serializes the decision (allow/deny/ask, injected context) that
-Claude Code obeys. Depends on the hooks: with the Hook Bridge off, the selector
-is **disabled** (the `SegmentedControl` disabled state, §6) with a hint. Technical
-nouns (`shadow`, `active`, `allow`, `deny`, `ask`, `hook`, `tool call`,
-`PreToolUse`) **stay untranslated** (§8); the `active` warning has a calm-
-reversibility tone ("start in shadow to check"). No new token — reuses
-`--accent-soft`/`--accent`/`--accent-line` (selected) and `--text-disabled`
-(disabled).
-
-**Trust ramp — the `active` panel.** Selecting `active` **reveals inline,
-right below the selector**, a trust-ramp panel (`border-border` /
-`bg-surface`, radius `6px`, padding `12px`) that decides **where** the gate bites. It's
-the twin of the MCP allowlist (see "### Control server (MCP)") — same anatomy,
-same tokens. Content:
-
-- **"Trust all folders" toggle** (canonical `ToggleSwitch`) at the top, with a calm hint
-  (`SettingHint`): flips the gate on for **all** folders at once (the
-  fleet-active escape hatch). Turning it off returns to per-folder scope without losing the individual flags.
-- **"Intercept per folder" eyebrow** (same eyebrow style as the other Settings
-  blocks: Inter 11px/500 UPPERCASE, `letter-spacing 0.06em`, `--text-3`).
-- **Ramp list:** one row per **pinned folder** (`border-border` / `bg-surface`,
-  radius `6px`, padding `8px 10px`) — alias + mono path (`--text-4` `11px`) on the
-  left, `ToggleSwitch` on the right, toggling the `interceptActive` flag.
-  With "Trust all folders" on, the toggles are **disabled** and read as on.
-- **Empty state (AC13):** when **no** folder is on the ramp **and** Trust-all
-  is off, a `--text-4` `12px` text — "No folders intercepted yet — add one below
-  or turn on Trust all folders." — makes clear that **nothing is being held yet**
-  (never a silent no-op).
-- **No link to the shadow log** (the interceptor's own preview): its list left with the Fleet
-  rail, and its view comes back in Settings (card T809).
-
-**Sentinel — auto-deny.** A safety net above the interceptor: a resolver that
-**auto-DENIES** a small, conservative set of catastrophic commands (`rm -rf /`,
-`dd` to disk, `mkfs`, fork bomb, `chmod 777 /`, force-push to `main`/`master`,
-`curl | sh`) **before** the Approval Inbox holds them. Only acts in a folder's `active`
-on-ramp mode (respects the ramp); in `shadow`/off-ramp it only logs a "would-deny" in the
-shadow log. It's **deny-only** (never grants anything) and conservative (a false positive costs a
-retry, never data). When it denies, it fires a **`danger` toast** (`--red`/`--red-soft`,
-title "Blocked a dangerous command" + the reason) + OS attention — so you know _why_
-a command didn't run (never silent magic). Each block is recorded in the
-shadow log (`by:'sentinel'`).
-
-Technical nouns (`shadow`, `active`, `tool call`, `worktree`) stay untranslated.
-No new token — reuses `--accent`/`--accent-soft`, `--text-3`/`--text-4`,
-`--border`/`--surface`, and the canonical `ToggleSwitch`/`SettingHint`.
 
 ### Bounded list (settings pane)
 
@@ -2594,21 +2541,15 @@ own under Floating panels).
 - **A section with nothing in it is not rendered at all.**
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
   folder list keeps at least `min(160px, 40vh)`.
-- **Approval rows stack at every width** (approved screen: `screens/sidebar.html`, dock open): the
-  command takes its own line(s), and Allow and Deny sit **under** it, never beside it. The command is
-  shown **whole** (see "Needs you rows"), so no width of the sidebar can hide what is being approved.
-- **Needs you** owns every session that waits on the operator (BUG-2, 2026-12-04): the parked agent
-  confirms, then the pending approval rows, then the open questions, with the same anatomy and the
-  same disclosure rules (§6 "Needs you rows"). Confirms lead because they fail closed, approvals come
-  next because they expire in seconds. Its count and age include the questions. It never opens itself;
-  the OS notification deep-link, `⌘⇧A`, the "Open approvals" palette action and a Fleet card's **Open in
+- **Needs you** lists parked MCP confirms, then sessions waiting for input. Its count
+  and age include both. It never opens itself.
+  The OS notification deep-link, `⌘⇧A`, the "Open approvals" palette action and a Fleet card's **Open in
   Needs you** open it (and expand a collapsed sidebar). The Fleet lists the same sessions as urgent
   cards but answers nothing: it links here.
 - **Return here** holds the rows or the Your move cards described below, unchanged inside.
 - **The Fleet rail is gone** (4th column, its minimized strip, the mission-grants strip, the fleet
   cards and Would-have). Fleet state is read from the tree (rings, dots, rails) and Needs attention;
-  grants are listed and revoked in Settings → MCP; the interceptor's preview log leaves
-  the main screen.
+  grants are listed and revoked in Settings → MCP.
 
 #### Focus (one folder)
 
@@ -7030,8 +6971,8 @@ duplicates are named below). A new action goes in the menu whose job it is.
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
-     control, Intercept tool calls here, Auto-organize on the main checkout, New sessions start as Orchestrator, Let
-     agents read terminals I open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
+     control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
+     open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
   5. Remove worktree (linked worktree only, destructive, last, never in a flyout).
@@ -7277,20 +7218,8 @@ Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no long
   can reach into a blocked folder. Same source as the Settings → Control server
   list (they mirror the same flag). Non-destructive, no `window.confirm`.
 
-- Toggle **"Intercept tool calls here"** (icon `shield-check`), right after
-  agent-control, which **flips** the folder's `interceptActive` flag
-  (`userProjectsSetInterceptActive`, T30) — the Approval Inbox trust ramp:
-  - Folder off the ramp → **"Intercept tool calls here"** → under the hook
-    responder's `active` mode (§6 → "Trust ramp"), gated tool calls from this
-    folder start **stopping at the Approval Inbox**.
-  - Folder on the ramp → **"Stop intercepting here"** → back to shadow behavior
-    (logs, never blocks).
-
-  Same source as the Settings → Hook responder ramp list (they mirror the same
-  `interceptFolders` in the store). Non-destructive, no `window.confirm`.
-
 - **Toggle "Auto-organize conversation into draft cards"** (icon `layout-list`,
-  T106), right after the intercept toggle — the per-repo switch for whether a
+  T106), right after Block / Unblock agent control — the per-repo switch for whether a
   session may organize its own conversation into `backlog` draft cards on the
   roadmap board without being asked. **Default ON.** Alternates:
   - Enabled → **"Turn off auto-organize"** → the session should stop drafting
@@ -8849,12 +8778,11 @@ content, the card was widened to `min(92vw, 940px)`.
       timeout clears it (allowing a re-trigger). No new token/color.
   - **v1 scope:** only settings that live **directly** on the dialog's own tabs
     (General → Interface language / Interface scale / Font size / Session state
-    hooks / statusLine / OS notifications / Sound; Appearance → Theme; Interceptor →
-    Hook responder mode / Trust all folders) have an anchor. Fields
-    inside sub-panes
+    hooks / statusLine / OS notifications / Sound; Appearance → Theme) have an anchor.
+    Fields inside sub-panes
     (Claude Boot / Claude config / Endpoints / MCP) appear only as a **tab
     match** (via keywords), not as a setting result. Search resets on every open.
-- **Tabs** (`General`, `Interceptor`, `Appearance`, `Startup`, `Claude config`,
+- **Tabs** (`General`, `Appearance`, `Startup`, `Claude config`,
   `Endpoints`, `MCP`, `Memory`, `Usage history`, `Changelog`, `Claude Code`): each is a
   full-width row (Inter 12.5px/500, `padding 8px 12px`, `text-left`) with a
   **2px accent bar on the left** (`border-l-2`): active = `border-l --accent`
@@ -8897,10 +8825,6 @@ content, the card was widened to `min(92vw, 940px)`.
     fine-tuning). Persisted in `settings.json` (`uiZoom`, clamped `0.5`–`2` as a safety
     net) alongside `terminalFontSize`. **No new §9 token** — reuses the
     existing stepper.
-- **Interceptor:** the **Hook responder** moved out of General — the off/shadow/active
-  mode selector + the trust ramp panel (see "Hook responder — interceptor mode"
-  and "Trust ramp — `active` panel" above). The Hook Bridge switch itself
-  (Session state hooks) stays in General → Integrations.
 - **Startup:** the **Claude Boot** form (global scope) — see "### Claude Boot (Startup)" below.
 - **Claude config:** GUI editor for the global `~/.claude/settings.json` — see "### Claude config (settings.json)" below.
 - **Endpoints:** the **global** registry of Anthropic-compatible custom endpoints (`EndpointsPane.vue`)
@@ -9198,7 +9122,7 @@ actual non-response (the long `PARK_TTL`).
 
 - **Eyebrow** "CONTROL SERVER" (Inter 11px/500 UPPERCASE, `letter-spacing 0.06em`,
   `--text-3` — same style as the other Settings eyebrows).
-- **Toggle on/off:** same anatomy as the hooks/responder toggle — bordered ghost
+- **Toggle on/off:** same anatomy as the hooks toggle — bordered ghost
   segment (`height 28px`, `padding 5px 10px`, `12px`, radius `5px`; active
   `border --accent-line` + `text --accent`). Label "Activate" / state "Off".
   A `description` line (`--text-4` 11px) explains the purpose and "Off
@@ -10096,58 +10020,27 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 
 #### Needs you rows
 
-- **"Needs you" row (`ApprovalRow`):** amber dot `bg-warning` (same as
-  `needs-input`, 7px, centred on the first text line: `margin-top: 5px`) beside one column that holds,
-  top to bottom (`gap: 6px`):
-  1. the **tool call** (`Bash(rm -rf build)` — a technical string, **untranslated**, mono `12.5px` /
-     `1.4`, `--text`), **whole**: it wraps (`white-space: pre-wrap`, `overflow-wrap: anywhere`) between
-     words — each word is its own `inline-block`, so a line never breaks after a flag's hyphens; only a
-     word wider than the row is split — and is never clamped, truncated or ellipsised — this is what the operator is approving. It is built from the
-     wire's full tool input with the same function the main process summarises with, not from the
-     shortened `summary`; a long command makes a tall row, which the dock body scrolls, so Allow is
-     reached after the whole of it. "Whole" means the part that function picks is never cut, not every
-     argument: `Bash` shows its command, the file and search tools their path or pattern, an MCP tool
-     its first argument only, any other tool its name only;
-  2. `<folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px under the call;
-  3. **Allow** and **Deny**, left-aligned with the text, wrapping if the column is too narrow for both.
-
-  Clicking the **body** (the two text blocks) opens the tab (inspection). The parked-confirm row
-  (`McpConfirmRow`, collapsed state) places its dot the same way, keeps a 2-line clamp on its prompt line and `items-start`: it has
-  no buttons until expanded, and expanding shows the full disclosure (the T08 contract).
-
-- **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session Harnu holds no request
-  for (a held approval wins, so a session is never both). The whole row is one `<button>` (padding
-  `10px 16px`, gap 10px, hover `--surface-2`): the same amber dot as the approval row, then one column
+- **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session. The whole row is one `<button>` (padding
+  `10px 16px`, gap 10px, hover `--surface-2`): a 7px amber dot, then one column
   (gap 2px) with the **question** (the session's `whatsHappening`, else "Needs your input"; 12.5px /
-  1.4 `--text`, **not** mono, `pre-wrap`, never clamped) and `<folder alias> · <session summary>` as on
-  the approval row. A click opens the session's tab. **No Allow or Deny**: a question is answered in
+  1.4 `--text`, **not** mono, `pre-wrap`, never clamped) and `<folder alias> · <session summary>`. A click opens the session's tab. **No Allow or Deny**: a question is answered in
   the session. It leaves when the session leaves needs input.
 - **Revealed from the Fleet:** a Fleet card's **Open in Needs you** opens the section (the `⌘⇧A` path),
   scrolls the session's row into view (`block: nearest`), runs the jump flash once (§7) and moves the
-  focus to it (the question row, or the approval row's body button). No new token.
+  focus to the question row. No new token.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,
   `border-radius 5px`, hover `opacity 0.8`.
 - **Empty:** the whole Needs you section (head and body) is not rendered.
-- **Short window:** an approval expires in ~3.5s (the substrate's deadline, below Claude Code's 5s
-  hook timeout) → fail-open, and the session resolves in the terminal. The dock is the **fast path
-  while you're watching**, not a respond-whenever queue.
 
-#### Agent-action variant (MCP control-server confirm)
+#### MCP control-server confirm
 
-The **same queue/overlay** gains a variant for the **MCP control-server
-confirm** (`onMcpConfirmPending`, see "### Control server (MCP)"). It's the
-sign-off row for a **mutation requested by an external agent** (create session / open
-terminal / create worktree). It differs from the hook row on **two non-negotiable
-security points**:
+A parked confirm (`McpConfirmRow`) shows the request to approve a control-server mutation.
+Its collapsed prompt line uses a two-line clamp and a 7px amber dot aligned to the first
+line. Expanding it shows the full disclosure and the Allow and Deny buttons. Unanswered
+confirms deny automatically when their deadline expires.
 
-- **Fail-CLOSED (not fail-open).** Unlike the hook approval (which expires
-  fail-open and resolves in the terminal), this confirm **denies automatically** if you
-  don't respond. The row carries the explicit warning **"Denies in {seconds}s if you don't
-  respond"** (`--text-4` 10.5px, `seconds` in regressive `tabular-nums`, derived
-  from the wire's `deadline` — a ~30s window). Granting by silence would give an external
-  agent privilege — exactly the escalation this gate exists to prevent.
 - **Mandatory disclosure (requirement B2).** Approving an action you **can't
   see** isn't control. The row **must** disclose, before the buttons, the
   fields coming from the `mcp:confirm:pending` wire (`{ id, prompt, permissionMode,
@@ -10237,8 +10130,8 @@ nonDefaultFlags, commands, deadline }`), each with its own label:
   (`createSession`) / **"Open a terminal in {folder}"** (`spawnTerminal`) /
   **"Create a worktree in {folder}"** (`createWorktree`). `worktree` untranslated.
 
-- **Dismiss / Allow / Deny buttons:** Allow/Deny identical to the hook row's
-  (`bg-green-soft`/`text-green` and `bg-red-soft`/`text-red`), responded via
+- **Dismiss / Allow / Deny buttons:** Allow/Deny use
+  `bg-green-soft`/`text-green` and `bg-red-soft`/`text-red` and respond via
   `mcpConfirmRespond(id, …)`. **Deny** is the safe path and what expiry already does
   for you. **Dismiss** (BUG-32, Ghost variant — §6 Buttons) sits to their left and
   responds via `mcpConfirmDismiss(id)` instead — no verdict, the confirm returns to
@@ -10462,7 +10355,7 @@ pane under it freezes into a still picture.
 - **What it lists:** every session that needs input, failed, is stuck (3 min without a sign of
   life), is working or is done, from every folder; never an archived or idle one, and the sidebar's
   text filter does not change it. Needs input is judged with the liveness inputs (a live process,
-  the registry, a held approval), so a transcript of a process that ended before a restart is not
+  the registry), so a transcript of a process that ended before a restart is not
   urgent.
 - **Order:** by state in the fixed order above, then by creation inside each state. The order
   button (lucide `ArrowDownWideNarrow` / `ArrowUpNarrowWide`, "Newest first — click for oldest
@@ -10505,8 +10398,8 @@ pane under it freezes into a still picture.
   state is hidden by the filter · Show all".
 - **Opening and closing:** the footer icon toggles it. It also **opens by itself** (tabs shell S-4,
   `lib/fleet-arrival.ts`) when a session fails or gets stuck that had not, and it is not a visible
-  session in a focused window. **Needs input never opens it** (BUG-2, 2026-12-04): a held approval or a
-  question belongs to Needs you, and the operator learns of it there, through the OS notification and
+  session in a focused window. **Needs input never opens it** (BUG-2, 2026-12-04): a
+  session waiting for an answer belongs to Needs you, and the operator learns of it there, through the OS notification and
   `⌘⇧A`; it still colours the icon and is a card while the panel is open, and its "Needs your input"
   toast stays. The panel opens within 2 s, also when the filter hides that state
   and also over a full-area view or a browser page. This replaces the rule that nothing opens it by

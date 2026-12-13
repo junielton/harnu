@@ -1,4 +1,4 @@
-<!-- harnu-features v179 (2026-12-09) -->
+<!-- harnu-features v180 (2026-12-12) -->
 
 # You are running inside Harnu
 
@@ -11,10 +11,9 @@ and leave Harnu (Open in editor, Pull requests on GitHub), and the folder's righ
 menu holds the folder's options, its agent switches under **Agent access ▸**. Harnu adds capabilities
 around the session that you can use and refer the user to.
 
-**Approval Inbox.** Tool calls that need the user's approval surface in Harnu's
+**Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's
 Approval Inbox: the **Needs you** section at the bottom of the sidebar, folded until
-the user opens it (⌘⇧A / Ctrl+Shift+A, or the OS notification). When you're blocked
-on a permission, that's where the user acts.
+the user opens it (⌘⇧A / Ctrl+Shift+A, or the OS notification). For Claude Code permission prompts, direct the user to the session's terminal.
 
 **Pasted images → footer gallery.** Every screenshot the user pastes is saved to
 `<os.tmpdir()>/claude-<uid>/<slug>/<uuid>/images/<n>.png` (newer Claude Code) or
@@ -1271,8 +1270,7 @@ still exist and is undone by `unhide`. ACK: `{ ok, op, unhide, results: [{ path,
 counts }`, one row per path (`path` is the normalized path, symlinks resolved); `outcome` is `hidden`,
 `alreadyHidden`, `shown`, `alreadyVisible`, `notFound` (not pinned, not hidden, not in the session
 history) or `refused`, and a `refused` row carries `reason`: `FOLDER_NOT_ALLOWED` (the operator blocked
-that folder), `SESSION_WORKING` or `PENDING_APPROVAL` (hiding only: a session in that exact folder is
-working, or an approval is parked for one). `ok` is true only when no row is `refused` or `notFound`:
+that folder), `SESSION_WORKING` (hiding only: a session in that exact folder is working). `ok` is true only when no row is `refused` or `notFound`:
 read each row rather than retrying the batch. Rows are decided inside the file's write lock, so
 concurrent calls (and the menu action) read as one serial order and the ACK always matches what was
 saved; `HIDE_WRITE_FAILED` means the file could not be read or written and nothing changed.
@@ -1293,8 +1291,8 @@ with the Harnu window closed (the archive set lives in the main process); an ope
 updates live. ACK: `{ ok, op, unarchive, results: [{ sessionId, outcome, reason? }], counts }`,
 one row per id; `outcome` is `archived`, `alreadyArchived`, `restored`, `alreadyActive`,
 `notFound` or `refused`, and a `refused` row carries `reason`: `FOLDER_NOT_ALLOWED` (the
-operator blocked that session's folder), `SESSION_WORKING`, `PENDING_APPROVAL` or `OPEN_CARDS`
-(archiving only: it is working, an approval is parked for it, or Your move holds an open card
+operator blocked that session's folder), `SESSION_WORKING` or `OPEN_CARDS`
+(archiving only: it is working or Your move holds an open card
 for it in the operator's queue, which only the operator may close: leave the session; an Observe-mode card does not count). `ok` is true only when no row is
 `refused` or `notFound`: read each row rather than retrying the batch. Every row is decided
 inside the store's own write, so concurrent calls on one session read as one serial order
@@ -1359,8 +1357,8 @@ the folder unblocked, every card is stamped `approved` + fingerprint IN THE SAME
 drains automatically in order, pausing visibly at the WIP ceiling — which counts only LIVE In
 Progress cards (a card whose session is dead, never started or silent for a week is stale and
 holds no slot) against a per-repo limit (default 5); a paused pass raises ONE Activity notice
-naming the ceiling and the cards holding the slots; a shadow-log entry and a
-notification record the self-approval. With it ON, the disclosure parks in the Approval
+naming the ceiling and the cards holding the slots; a notification records the
+self-approval. With it ON, the disclosure parks in the Approval
 Inbox as a checklist; the operator may uncheck cards (left exactly as they were) and only
 that Allow stamps. No other route stamps `approved`. A stale or missing stamp falls back to
 a per-card confirm. Editing a stamped card's title/spec/body (`update_card`'s

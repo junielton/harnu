@@ -13,8 +13,7 @@ import type {
   FleetChangedEvent,
   TrackedRepoWire,
   TrackedWorktreeWire,
-  WorktreesChangedEvent,
-  PendingApprovalWire
+  WorktreesChangedEvent
 } from '../../../preload'
 import {
   classifyFolder,
@@ -36,7 +35,6 @@ import {
 } from '../lib/shelved-sidebar'
 import { useGcStore } from './gc'
 import { persistedRef, persistedSet } from './persisted'
-import { useApprovalQueue } from './session-approvals'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
 import { useLiveRegistry } from './session-live-registry'
 import { useSessionAutoname } from './session-autoname'
@@ -1187,56 +1185,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     return injectPathIntoSession(id, absPath)
   }
 
-  // ---- Approval Inbox (approval-inbox spec §4.4) ----
-  // Fleet-wide queue of tool calls the responder is HOLDING for the operator
-  // (active mode only). Keyed by `requestId`; the Map is reassigned on every
-  // mutation so the zone computeds pick up the change. The folder alias + session
-  // summary are resolved on the fly by the getter, never duplicated here.
-  // Approval Inbox queue (T25 wave 1) — owned by the `useApprovalQueue` composable,
-  // which takes the two cross-cutting readers by injection (`folderAliasOf`,
-  // `findSessionById` are hoisted function declarations below). Destructured so
-  // internal callers + the return object reference the same members unchanged.
-  const {
-    pendingApprovals,
-    pendingApprovalList,
-    pendingApprovalCount,
-    addPendingApproval: queueAddApproval,
-    removePendingApproval: queueRemoveApproval,
-    removeApprovalsForSession: queueRemoveSessionApprovals,
-    resolveApproval: queueResolveApproval
-  } = useApprovalQueue({
-    folderAliasOf,
-    findSessionById,
-    allSessions: () => allSessions.value
-  })
-
-  // Tabs shell S-4: every way a held request comes or goes also marks the session's urgency episode
-  // (`markUrgencyEntered` / `markUrgencyAnswered`), so the Fleet arrival can tell a new request from the
-  // one it already announced, and a request held since before the start from one that just arrived.
-  function addPendingApproval(wire: PendingApprovalWire): void {
-    if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
-    const before = isFleetUrgent(wire.sessionId)
-    queueAddApproval(wire)
-    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
-  }
-  function removePendingApproval(requestId: string): void {
-    const held = pendingApprovals.value.get(requestId)
-    queueRemoveApproval(requestId)
-    if (held) markUrgencyAnswered(held.sessionId)
-  }
-  function removeApprovalsForSession(sessionId: string): void {
-    const had = [...pendingApprovals.value.values()].some((w) => w.sessionId === sessionId)
-    queueRemoveSessionApprovals(sessionId)
-    if (had) markUrgencyAnswered(sessionId)
-  }
-  function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
-    const held = pendingApprovals.value.get(requestId)
-    if (held) markUrgencyAnswered(held.sessionId)
-    return queueResolveApproval(requestId, decision)
-  }
-
   // ---- Parked MCP confirms (T44 S4c) ----
-  // The async sibling of the hook approval queue: agent-action confirms that
+  // Agent-action confirms that
   // arrived while the window was unfocused park here (the focused-modal fast
   // path is `McpConfirmOverlay`). Owned by `useMcpConfirmQueue` (no cross-cutting
   // readers — a parked confirm has no owning session/folder to enrich). The count
@@ -1431,18 +1381,6 @@ export const useSessionsStore = defineStore('sessions', () => {
   const agentDeniedPaths = ref<Set<string>>(new Set())
 
   /**
-   * Set of normalized absolute paths the user put on the Approval Inbox **trust
-   * ramp** (the `interceptActive` flag in `projects.json#projects[]`, T30). Under
-   * global responder mode `active`, only folders in this set (or all folders when
-   * "Trust all folders" is on) actually park tool calls for a human; every other
-   * folder falls back to shadow behavior (logged, never blocked). Twin of
-   * `agentDeniedPaths`: hydrated from `userProjectsList()` on `reloadModel()` and
-   * mirrored from every `userProjects:setInterceptActive` response. Same source as
-   * the Settings → responder ramp list and the Folder context-menu toggle.
-   */
-  const interceptFolders = ref<Set<string>>(new Set())
-
-  /**
    * Set of normalized absolute paths the user opted into **auto-alias** (the
    * `aliasFromBranch` flag in `projects.json#projects[]`, T52). When a path is in
    * this set, the sidebar label falls back to the folder's git branch if the
@@ -1480,7 +1418,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * Set of normalized absolute paths with "new sessions start as Orchestrator"
    * ON (the `orchestratorDefault` flag in `projects.json#projects[]`, T344).
-   * Same track-the-ON-set convention as `interceptFolders`/`aliasFromBranchPaths`
+   * Same track-the-ON-set convention as `aliasFromBranchPaths`
    * (default OFF, so an absent path reads as OFF with no extra bookkeeping).
    * EXACT-PATH ONLY — unlike `autoOrganizeOffPaths`, a linked worktree never
    * inherits a path's membership here (AC-5; see the main-process field's own
@@ -2240,9 +2178,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     const s = findSessionById(sessionId)
     if (!s) return null
     const now = closureNow.value
-    const hasParkedApproval = [...pendingApprovals.value.values()].some(
-      (w) => w.sessionId === sessionId
-    )
     return classifyFleetState(
       {
         taskState: s.taskState,
@@ -2253,7 +2188,6 @@ export const useSessionsStore = defineStore('sessions', () => {
         modifiedMs: Date.parse(s.modified),
         liveAgentCount: runningAgentCount(s),
         lastEventMs: lastEventMs.value.get(sessionId),
-        hasParkedApproval,
         lastViewedMs: lastViewedAt(sessionId),
         isViewing: sessionId === selectedId.value,
         isLive: isLiveSignal(sessionId)
@@ -2337,10 +2271,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
   )
 
-  /** "Needs you" total: parked hook approvals + parked MCP confirms + open questions, the rows
+  /** "Needs you" total: parked MCP confirms and open questions, the rows
    *  of the dock's Needs you section (BUG-2: Needs you owns every session that waits on you). */
   const inboxCount = computed<number>(
-    () => pendingApprovalCount.value + parkedConfirmCount.value + needsYouQuestionList.value.length
+    () => parkedConfirmCount.value + needsYouQuestionList.value.length
   )
 
   /**
@@ -2351,15 +2285,6 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   const sessionById = (id: string): Session | undefined => sessionIndex.value.get(id)?.session
 
-  /** Session ids with a parked hook approval. */
-  const parkedSessionIds = computed<Set<string>>(() => {
-    const ids = new Set<string>()
-    for (const w of pendingApprovals.value.values()) ids.add(w.sessionId)
-    return ids
-  })
-  // Booleans on purpose: a verdict reads these, and a computed that is still `false` wakes nobody, so an
-  // approval for session A or a selection change does not re-run the verdict of session B.
-  const hasParkedFor = createKeyedComputeds<boolean>((id) => parkedSessionIds.value.has(id))
   const isViewingFor = createKeyedComputeds<boolean>((id) => selectedId.value === id)
 
   /** The canonical fleet state of one session: what `classifyFleetState` says for it right now. */
@@ -2376,7 +2301,6 @@ export const useSessionsStore = defineStore('sessions', () => {
         modifiedMs: Date.parse(s.modified),
         liveAgentCount: runningAgentCount(s),
         lastEventMs: lastEventMs.value.get(id),
-        hasParkedApproval: hasParkedFor.get(id),
         lastViewedMs: lastViewedAt(id),
         isViewing: isViewingFor.get(id),
         isLive: isLiveSignal(id)
@@ -2448,8 +2372,6 @@ export const useSessionsStore = defineStore('sessions', () => {
   const triageQueue = computed<Array<{ session: Session; state: FleetState; quietMs: number }>>(
     () => {
       const now = closureNow.value
-      const parked = new Set<string>()
-      for (const w of pendingApprovals.value.values()) parked.add(w.sessionId)
       const rank: Record<string, number> = { 'needs-you': 0, stuck: 1, 'return-here': 2 }
       const out: Array<{ session: Session; state: FleetState; quietMs: number }> = []
       for (const s of allSessions.value) {
@@ -2466,7 +2388,6 @@ export const useSessionsStore = defineStore('sessions', () => {
             modifiedMs: Date.parse(s.modified),
             liveAgentCount: runningAgentCount(s),
             lastEventMs: lastEventMs.value.get(s.sessionId),
-            hasParkedApproval: parked.has(s.sessionId),
             lastViewedMs: lastViewedAt(s.sessionId),
             isViewing: false,
             isLive: isLiveSignal(s.sessionId)
@@ -3149,7 +3070,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * One Fleet entry per session, cached per session (BUG-265): `null` for an idle or archived-status
-   * session. Needs input is judged with the liveness inputs (`isLive`, the registry, a held approval),
+   * session. Needs input is judged with the liveness inputs (`isLive` and the registry),
    * so a transcript tail of a process that ended before a restart never reads as waiting on the
    * operator (design.md §6 "Fleet icon and panel").
    */
@@ -3160,7 +3081,6 @@ export const useSessionsStore = defineStore('sessions', () => {
       taskState: s.taskState,
       transcriptState: s.transcriptState,
       registryState: registryStates.value.get(id),
-      hasParkedApproval: hasParkedFor.get(id),
       isLive: isLiveSignal(id),
       activity: activityVerdicts.get(id)
     })
@@ -3299,24 +3219,19 @@ export const useSessionsStore = defineStore('sessions', () => {
     { immediate: true }
   )
 
-  /** Epoch ms the session entered its Fleet state; a held approval dates a needs-input one. */
+  /** Epoch ms the session entered its Fleet state. */
   function fleetStateSince(sessionId: string): number | null {
-    const held = pendingApprovalList.value.find((a) => a.sessionId === sessionId)
-    if (held && Number.isFinite(held.createdAtMs)) return held.createdAtMs
     return fleetSince.get(sessionId)?.at ?? null
   }
 
   /**
    * BUG-2 (spec `2026-12-04-needs-you-owns-input` S-1): the sessions that wait on the operator with a
-   * question, for Needs you. Every needs-input session of the Fleet that Harnu holds no request for: a
-   * held approval wins, so one session is never both. Oldest first, like the approvals. `since` is when
-   * the session entered needs-input.
+   * question, for Needs you. Oldest first, using the time the session entered needs-input.
    */
   const needsYouQuestionList = computed<NeedsYouQuestion[]>(() => {
-    const held = new Set(pendingApprovalList.value.map((a) => a.sessionId))
     const out: NeedsYouQuestion[] = []
     for (const e of fleetEntries.value) {
-      if (e.state !== 'needs-input' || held.has(e.sessionId)) continue
+      if (e.state !== 'needs-input') continue
       const s = sessionById(e.sessionId)
       out.push({
         sessionId: e.sessionId,
@@ -3335,7 +3250,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     activityVerdicts.prune(index)
     attentionOf.prune(index)
     fleetEntryOf.prune(index)
-    hasParkedFor.prune(index)
     isViewingFor.prune(index)
   })
 
@@ -4732,21 +4646,6 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
-   * Put a folder on (or take it off) the Approval Inbox trust ramp (T30). Writes
-   * the `interceptActive` flag through `userProjectsSetInterceptActive` and mirrors
-   * the resulting list back into `interceptFolders` so the Folder context-menu
-   * toggle and the Settings ramp list stay in lockstep. Returns the updated
-   * pinned-project list for callers that render it.
-   */
-  async function setFolderInterceptActive(path: string, allowed: boolean): Promise<UserProject[]> {
-    const payload = await window.api.userProjectsSetInterceptActive(path, allowed)
-    interceptFolders.value = new Set(
-      payload.projects.filter((p) => p.interceptActive).map((p) => p.path)
-    )
-    return payload.projects
-  }
-
-  /**
    * Rename a folder's sidebar label (T52). Persists the alias via
    * `userProjectsSetAlias` (which creates a pinned record for an auto-discovered
    * folder, or resets to the basename on a blank alias) and reloads so
@@ -5244,9 +5143,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     const before = isFleetUrgent(sessionId)
     s.taskState = next
     markUrgencyEdge(sessionId, prev, next, Date.now(), before)
-    // Left needs-input by another path (terminal answer, Stop, …) → drop its
-    // parked approvals so the inbox doesn't show a row Claude already moved past.
-    if (next !== 'needs-input') removeApprovalsForSession(sessionId)
     if (next === 'failed') {
       s.failureReason = meta?.failureReason ?? 'unknown'
       if (meta?.resetsAt) s.resetsAt = meta.resetsAt
@@ -5859,10 +5755,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     manuallyHiddenPaths.value = new Set(hiddenPaths)
     // Refresh the MCP agent-DENYLIST mirror (the per-folder block) the same way.
     agentDeniedPaths.value = new Set(userProjects.filter((p) => p.agentDenied).map((p) => p.path))
-    // Refresh the Approval Inbox trust-ramp mirror (T30) in lockstep too.
-    interceptFolders.value = new Set(
-      userProjects.filter((p) => p.interceptActive).map((p) => p.path)
-    )
     // Refresh the auto-alias opt-in mirror (T52) the same way.
     aliasFromBranchPaths.value = new Set(
       userProjects.filter((p) => p.aliasFromBranch).map((p) => p.path)
@@ -5877,7 +5769,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // session.
     orchestratorSessionIds.value = new Set(armedSessionIds)
     // Refresh the "new sessions start as Orchestrator" default mirror (T344)
-    // the same way as `interceptFolders`/`aliasFromBranchPaths` — EXACT-PATH
+    // the same way as `aliasFromBranchPaths` — EXACT-PATH
     // only, no worktree inheritance (AC-5).
     orchestratorDefaultPaths.value = new Set(
       userProjects.filter((p) => p.orchestratorDefault).map((p) => p.path)
@@ -7056,21 +6948,6 @@ export const useSessionsStore = defineStore('sessions', () => {
       // Clicking the OS notification of a parked confirm opens the dock's Needs you section.
       cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().openNeedsYou()))
     }
-    // T31: the Sentinel auto-denied a catastrophic command — a danger toast + OS
-    // attention so the operator knows WHY a command didn't run (not silent magic).
-    if (typeof window.api.onSentinelBlocked === 'function') {
-      cleanupFns.push(
-        window.api.onSentinelBlocked(({ reason }) => {
-          useUiStore().pushToast({
-            kind: 'danger',
-            title: i18n.global.t('sentinel.blockedTitle'),
-            description: reason
-          })
-          window.api.requestAttention?.()
-        })
-      )
-    }
-
     // Click-to-focus: a clicked OS notification asks us to select its session.
     cleanupFns.push(
       window.api.onNotifyActivate(({ sessionId }) => whenLoaded(() => activateSession(sessionId)))
@@ -7199,18 +7076,6 @@ export const useSessionsStore = defineStore('sessions', () => {
         .catch(() => {})
     }
 
-    // Approval Inbox: tool calls the responder parks (active mode) stream in here;
-    // a resolved/timed-out one streams a removal. Re-hydrate the live set so a
-    // renderer reload doesn't drop approvals still parked in main.
-    cleanupFns.push(window.api.onApprovalPending((wire) => addPendingApproval(wire)))
-    cleanupFns.push(
-      window.api.onApprovalResolved(({ requestId }) => removePendingApproval(requestId))
-    )
-    void window.api
-      .approvalsList()
-      .then((list) => list.forEach(addPendingApproval))
-      .catch(() => {})
-
     // Parked MCP confirms (T44 S4c): an agent-action confirm that arrived while
     // the window was unfocused parks in the inbox instead of the focused-modal
     // overlay. `addParkedConfirm` self-filters to `mode === 'parked'` and fires
@@ -7229,8 +7094,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // — `onMcpConfirmPending` fires exactly once, at park time in main, so a
     // renderer reload/reconnect after that fire (dev HMR, a crash recovery, a
     // fresh window) used to drop the confirm from every UI surface until the
-    // 30-minute operator-away TTL denied it unseen. Mirrors the `approvalsList()`
-    // rehydration a few lines up for the sibling hook-approval queue. Every
+    // 30-minute operator-away TTL denied it unseen. Every
     // rehydrated confirm is forced into the durable Inbox row (`mode: 'parked'`)
     // regardless of its original render hint — the fast focused-modal is only
     // meaningful in the instant a confirm first arrives, not on a stale reconnect.
@@ -7336,7 +7200,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     dismissedFolders,
     manuallyHiddenPaths,
     agentDeniedPaths,
-    interceptFolders,
     aliasFromBranchPaths,
     autoOrganizeOffPaths,
     orchestratorSessionIds,
@@ -7458,7 +7321,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     dismissFolder,
     unhideFolder,
     setFolderAgentDenied,
-    setFolderInterceptActive,
     renameFolder,
     setFolderAliasFromBranch,
     setFolderAutoOrganize,
@@ -7511,12 +7373,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     toggleOrchestrator,
     registerLiveSession,
     unregisterLiveSession,
-    pendingApprovals,
-    pendingApprovalList,
-    pendingApprovalCount,
-    addPendingApproval,
-    removePendingApproval,
-    resolveApproval,
     parkedConfirms,
     parkedConfirmList,
     parkedConfirmCount,

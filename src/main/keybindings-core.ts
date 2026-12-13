@@ -83,7 +83,6 @@ export type ShortcutActionId =
   | 'folder.newWorktree'
   | 'folder.worktreeMd'
   | 'folder.askAgentWorktreeMd'
-  | 'folder.toggleIntercept'
   | 'folder.toggleAutoOrganize'
   | 'folder.toggleOrchestratorDefault'
   | 'folder.toggleHidden'
@@ -106,7 +105,6 @@ export type ShortcutActionId =
   | 'view.containers'
   | 'view.settings.general'
   | 'view.settings.keybindings'
-  | 'view.settings.interceptor'
   | 'view.settings.appearance'
   | 'view.settings.sidebar'
   | 'view.settings.startup'
@@ -391,7 +389,6 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('folder.newWorktree', 'folders', null),
   def('folder.worktreeMd', 'folders', null),
   def('folder.askAgentWorktreeMd', 'folders', null),
-  def('folder.toggleIntercept', 'folders', null),
   def('folder.toggleAutoOrganize', 'folders', null),
   def('folder.toggleOrchestratorDefault', 'folders', null),
   def('folder.toggleHidden', 'folders', null),
@@ -426,7 +423,6 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   // ⌘⌥S / Ctrl+Alt+S, menu-backed ("Keyboard Shortcuts…" in `menu.ts`).
   def('view.settings.keybindings', 'views', 'Cmd+Alt+S', MENU),
   def('view.settings.general', 'views', null),
-  def('view.settings.interceptor', 'views', null),
   def('view.settings.appearance', 'views', null),
   def('view.settings.sidebar', 'views', null),
   def('view.settings.startup', 'views', null),

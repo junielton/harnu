@@ -4,7 +4,7 @@
  * fresh session, a doc, an issue — the "reuse context without hunting the JSONL"
  * primitive. Framework-free (no fs/electron/DOM) so it's unit-tested in isolation
  * (`tests/context-digest.test.ts`), matching the repo's pure-core discipline
- * (`closure-core` / `grant-core` / `sentinel-core`).
+ * (`closure-core` / `grant-core`).
  *
  * NOT localized: the digest is COPIED CONTENT (like the resume-command / transcript
  * path the menu already copies), technical + structural — the labels are fixed so

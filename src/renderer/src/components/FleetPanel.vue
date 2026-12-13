@@ -42,8 +42,6 @@ import {
 import { failureBadge } from './failure-badge'
 import { humanizeDuration } from './usage-format'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
-import { toolSummary } from '../../../main/approval-parse'
-import type { PendingApprovalWire } from '../../../preload'
 
 const sessions = useSessionsStore()
 const layout = useLayoutStore()
@@ -64,15 +62,6 @@ const filterActive = computed(() => layout.fleetHiddenStates.size > 0)
 const allHidden = computed(
   () => ordered.value.length > 0 && view.value.cards.length + view.value.rows.length === 0
 )
-
-/** The request Harnu holds for a session, if any: its command is the card's waiting line. */
-const held = computed(() => {
-  const bySession = new Map<string, PendingApprovalWire>()
-  for (const a of sessions.pendingApprovalList) {
-    if (!bySession.has(a.sessionId)) bySession.set(a.sessionId, a)
-  }
-  return bySession
-})
 
 const STATE_KEY: Record<FleetListState, string> = {
   'needs-input': 'needsInput',
@@ -99,14 +88,10 @@ function ageOf(id: string): string {
   return ms < 60_000 ? t('fleet.now') : humanizeDuration(ms)
 }
 
-/** What the session waits on: the held command, the question, the failure or the silence. */
+/** What the session waits on: the question, the failure or the silence. */
 function lineOf(e: FleetEntry): string {
   const s = sessions.findSessionById(e.sessionId)
   if (e.state === 'needs-input') {
-    const req = held.value.get(e.sessionId)
-    if (req) {
-      return toolSummary(req.toolName, req.toolInput ?? {}, Number.POSITIVE_INFINITY) || req.summary
-    }
     return s?.whatsHappening || t('fleet.line.needsInput')
   }
   if (e.state === 'errored') {

@@ -77,6 +77,5 @@ describe('locales stay at parity for the outside keys', () => {
       )
     expect(keys(ptBR.harnuMod.external).sort()).toEqual(keys(en.harnuMod.external).sort())
     expect(ptBR.harnuMod.state.outside).toBeTruthy()
-    expect(ptBR.approvalInbox.row.outside).toBeTruthy()
   })
 })

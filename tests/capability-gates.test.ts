@@ -81,12 +81,6 @@ const ROWS: Array<{
     whenOff: 'approvals-in-client'
   },
   {
-    row: 'Sentinel auto-deny (toolCallGate rules is not per-call)',
-    off: (m) => (m.toolCallGate = 'rules'),
-    gate: 'sentinelAutoDeny',
-    whenOff: 'hidden'
-  },
-  {
     row: 'observe Scheduler worker (no headless)',
     off: (m) => (m.headless = false),
     gate: 'observeWorker',
@@ -179,8 +173,7 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
   it('orchestrator_arm and the guard: refused with no tool-call gate, offered with rules or per-call', async () => {
     const none = await gatesWith((m) => (m.toolCallGate = 'none'))
     expect(none.orchestratorGuard).toEqual({ on: false, whenOff: 'refused' })
-    // `none` also hides Sentinel, which needs per-call.
-    othersUnchanged(none, 'orchestratorGuard', 'sentinelAutoDeny')
+    othersUnchanged(none, 'orchestratorGuard')
     expect((await gatesWith((m) => (m.toolCallGate = 'rules'))).orchestratorGuard).toEqual({
       on: true
     })

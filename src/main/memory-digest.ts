@@ -11,7 +11,7 @@
  *  - `writeDigest` / `writeHot` through the serialized memory write path
  *    (`appendMemoryEntry` — server-stamped provenance, multi-writer safe). The `hot.md`
  *    snapshot is applied immediately (BUG-26 removed the review gate) and recorded in the
- *    shadow log (`responder-registry.ts`), so it stays auditable after the fact,
+ *    main-process log, so it stays auditable after the fact,
  *  - the persisted state (`<userData>/memory-digest-state.json`, S-4): read once at
  *    registration, rewritten atomically after every successful digest,
  *  - the failure notice (S-8): a digest the memory write refused or threw on posts one
@@ -31,7 +31,6 @@ import { addTaskEventObserver } from './hook-bridge'
 import { appendMemoryEntry, readMemoryPage, resolveMemoryLocation } from './mcp/memory-store'
 import { resolveMemoryCheckout } from './mcp/memory-core'
 import { probeGitMeta } from './git-probe'
-import { pushShadowEntry } from './responder-registry'
 import { shortSessionId } from './mcp/digest-core'
 import {
   createDigestEngine,
@@ -109,8 +108,7 @@ async function writeDigest(
 
 /**
  * Write the `hot.md` snapshot immediately (auto-accept — BUG-26) and record the outcome in the
- * shadow log so it's auditable after the fact via the Approval Inbox's "Would-have" tab. Never
- * throws — a write failure is logged and swallowed (a digest can never crash the app).
+ * main-process log. Write failures are logged and swallowed.
  */
 async function writeHot(
   folder: string,
@@ -137,13 +135,9 @@ async function writeHot(
       console.warn(`[memory-digest] hot write refused (${res.error}): ${res.detail}`)
       return
     }
-    pushShadowEntry({
-      sessionId,
-      event: 'memory:hotProposal',
-      by: 'auto-accepted',
-      summary: `hot.md auto-updated — ${branch ?? title} (session ${shortSessionId(sessionId)})`,
-      ts: Date.now()
-    })
+    console.info(
+      `[memory-digest] hot.md auto-updated — ${branch ?? title} (session ${shortSessionId(sessionId)})`
+    )
   } catch (err) {
     console.error('[memory-digest] hot write failed', err)
   }

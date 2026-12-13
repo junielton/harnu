@@ -31,7 +31,6 @@ export type FolderAction =
   | 'newWorktree'
   | 'worktreeMd'
   | 'askAgentWorktreeMd'
-  | 'toggleIntercept'
   | 'toggleAutoOrganize'
   | 'toggleOrchestratorDefault'
   | 'toggleHidden'
@@ -267,8 +266,6 @@ export function useFolderMenuActions(): FolderMenuActions {
     newWorktree: (p) => ui.openNewWorktree(p),
     worktreeMd: (p) => void worktreeMd(p),
     askAgentWorktreeMd,
-    toggleIntercept: (p) =>
-      void flip(() => sessions.setFolderInterceptActive(p, !sessions.interceptFolders.has(p))),
     toggleAutoOrganize: (p) =>
       void flip(() => sessions.setFolderAutoOrganize(p, !sessions.isFolderAutoOrganizeOn(p))),
     toggleOrchestratorDefault: (p) =>

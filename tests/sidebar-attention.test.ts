@@ -247,20 +247,15 @@ describe('Needs attention', () => {
     expect(localStorage.getItem('om2tab.attentionOpen')).toBe('false')
   })
 
-  it('says why a row is there: its folder, and the pending command as the tooltip', async () => {
+  it('says why a row is there: its folder, and the question as the tooltip', async () => {
     const { w, store } = await boot()
-    store.addPendingApproval({
-      requestId: 'r1',
-      sessionId: 'needs-old',
-      summary: 'Bash(npm run migrate)',
-      createdAtMs: Date.now()
-    } as Parameters<typeof store.addPendingApproval>[0])
+    store.findSessionById('needs-old')!.whatsHappening = 'Run the migration?'
     await nextTick()
 
     const row = w.get('[data-attention-session="needs-old"]')
     expect(row.text()).toContain('Summary needs-old')
     expect(row.text()).toContain('api-gateway')
-    expect(row.attributes('title')).toBe('Bash(npm run migrate)')
+    expect(row.attributes('title')).toBe('Run the migration?')
     expect(row.find('.fleet-ring--needs-input').exists()).toBe(true)
     expect(
       w.get('[data-attention-session="failed-old"]').find('.fleet-ring--errored').exists()

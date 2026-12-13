@@ -9,7 +9,7 @@
  *
  * Framework-free (no Vue/electron/DOM) so it's unit-tested in isolation
  * (`tests/composer-core.test.ts`), matching the repo's pure-core discipline
- * (`context-digest` / `closure-core` / `sentinel-core`). The env-bound send (the
+ * (`context-digest` / `closure-core`). The env-bound send (the
  * `writeToSession` bus + the two-phase timing) lands with the Composer UI (slice 2).
  */
 

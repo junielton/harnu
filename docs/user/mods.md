@@ -228,9 +228,8 @@ turn never appears in Harnu's watchers is dropped after about half a minute and 
 again.
 
 **What it never does.** Harnu never starts a prompt in an outside session, never sends it a
-message, never aborts or compacts it and never writes into its terminal. It does **not** hold
-its approvals either: the native dialog and any hook behave exactly as before, unless that
-folder is already on the interceptor ramp (see [Approval Inbox](approval-inbox.md)).
+message, never aborts or compacts it and never writes into its terminal. Claude Code handles
+permission prompts in that terminal.
 
 **Turning it off** removes exactly the folder Harnu added. If Harnu had to create the `env`
 object or the key, it removes those too; if you added other folders to the list, they stay.

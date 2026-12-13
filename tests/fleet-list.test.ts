@@ -93,9 +93,6 @@ describe('the Fleet list', () => {
     expect(
       classifyFleetListState({ transcriptState: 'needs-input', isLive: true, activity: 'idle' })
     ).toBe('needs-input')
-    expect(classifyFleetListState({ hasParkedApproval: true, activity: 'working' })).toBe(
-      'needs-input'
-    )
     expect(classifyFleetListState({ taskState: 'failed', activity: 'idle' })).toBe('errored')
     expect(classifyFleetListState({ taskState: 'completed', activity: 'idle' })).toBe('done')
     expect(classifyFleetListState({ taskState: 'working', activity: 'stuck' })).toBe('stuck')
