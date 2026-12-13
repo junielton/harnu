@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Experimental: Harnu can start and resume Antigravity CLI sessions.** With the Antigravity client turned on (it is off by default), an agent's `create_session` with `provider: antigravity` starts `agy` in a Harnu terminal with its first prompt, model, effort and posture (accept edits, auto, plan or bypass), and a saved Antigravity session can be resumed. Harnu refuses, before anything starts, a posture or effort the installed `agy` does not list, a first prompt over 24,000 characters, and a prompt on a resume (type it in the session instead). Approvals and the sidebar link from the first prompt come in a later update. With the flag off, nothing changes.
+- **Experimental: Harnu can start Antigravity CLI sessions.** With the Antigravity client turned on (it is off by default), an agent's `create_session` with `provider: antigravity` starts `agy` in a Harnu terminal with its first prompt, model, effort and posture (accept edits, auto, plan or bypass). Harnu refuses, before anything starts, a posture or effort the installed `agy` does not list and a first prompt over 24,000 characters. Resuming is wired in but not usable yet: an Antigravity session gets a sidebar row Harnu can resume only once a later update links it to Antigravity's own id from its first prompt, and that update brings approvals too. A resume will not take a new prompt (type it in the session instead). With the flag off, nothing changes.
 
 ## 2026-12-12
 
