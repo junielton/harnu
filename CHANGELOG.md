@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-13
+
+### Changed
+
+- **Experimental: Harnu can start and resume Antigravity CLI sessions.** With the Antigravity client turned on (it is off by default), an agent's `create_session` with `provider: antigravity` starts `agy` in a Harnu terminal with its first prompt, model, effort and posture (accept edits, auto, plan or bypass), and a saved Antigravity session can be resumed. Harnu refuses, before anything starts, a posture or effort the installed `agy` does not list, a first prompt over 24,000 characters, and a prompt on a resume (type it in the session instead). Approvals and the sidebar link from the first prompt come in a later update. With the flag off, nothing changes.
+
 ## 2026-12-12
 
 ### Added
