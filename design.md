@@ -2104,8 +2104,10 @@ color (bug caught by a test, `tests/usage-dashboard-format.test.ts`).
 Pure mapping (`modelColor(modelId): string`) in a helper shared by all the
 dashboard's sub-components — never an inline raw color outside of it.
 
-**KPI strip (`UsageDashboardKpiStrip`).** Grid `repeat(6, 1fr)` (2 cols below
-900px), each card = same anatomy as the generic card's `.kpi`
+**KPI strip (`UsageDashboardKpiStrip`).** Grid `repeat(6, 1fr)`, 3 columns when
+the strip itself is under 900px and 2 under 480px (a container query on the strip,
+`@max-[900px]` / `@max-[480px]`, not the window width: the app sidebar already
+takes part of the window, and a window breakpoint spilled values at 960px), each card = same anatomy as the generic card's `.kpi`
 (`bg-surface border-border rounded-lg`, uppercase `--text-3` 11px label, large
 `25px` weight 700 value, delta badge vs. the previous period — green/red
 depending on whether "up is bad" or "up is good" for that metric —, 7-point
@@ -2193,7 +2195,8 @@ reset time)` — the account API keeps echoing the old window's high
     (Peak % and Sessions stay account-wide). Clicking a populated cell
     **highlights the matching bar** in the stacked chart above (same day)
     and shows a one-line summary below the grid (peak, cost, tokens, sessions,
-    dominant model) — clicking again deselects.
+    dominant model, picked from the visible models so the line covers one set)
+    — clicking again deselects.
     Days with no data stay empty/neutral (never a colored "0").
   - **"When you use it" heatmap — direct reuse of `UsageHeatmap`.** Same
     component as the Settings tab (weekday × hour grid, 7×12), fed by the
