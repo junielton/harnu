@@ -271,10 +271,12 @@ function startReorder(event: PointerEvent): void {
 }
 
 function onNameKey(event: KeyboardEvent): void {
-  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-  event.preventDefault()
-  event.stopPropagation()
-  openMenu(event)
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    event.stopPropagation()
+    openMenu(event)
+  }
+  props.reorder?.onKeydown(event, props.tree.key)
 }
 
 function preview(event: MouseEvent): void {
@@ -309,10 +311,7 @@ function preview(event: MouseEvent): void {
       :class="allHidden && 'opacity-50'"
       :aria-current="current ? 'page' : undefined"
       :aria-keyshortcuts="reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
-      @keydown="
-        onNameKey($event)
-        reorder?.onKeydown($event, tree.key)
-      "
+      @keydown="onNameKey"
     >
       <EyeOff v-if="allHidden" :size="16" :stroke-width="1.6" class="shrink-0 text-text-4" />
       <FleetRing v-else :state="ring" :label="$t(ringLabel[ring])" />

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { setActivePinia, createPinia } from 'pinia'
+import { getActivePinia, setActivePinia, createPinia } from 'pinia'
 import { defineComponent, nextTick } from 'vue'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
@@ -604,6 +604,9 @@ describe('sidebar flat checkout tree (S-1)', () => {
   })
 
   it('the collapse shortcut cycles three levels with and without a text filter', async () => {
+    // Captured before any await: a late store action of an earlier test makes its own pinia active
+    // again, and the handler would then act on that test's store.
+    const pinia = getActivePinia()!
     const { w, store } = await boot()
     let actions!: ReturnType<typeof useSidebarActions>
     const host = defineComponent({
@@ -612,7 +615,7 @@ describe('sidebar flat checkout tree (S-1)', () => {
         return () => null
       }
     })
-    wrappers.push(mount(host, { global: { plugins: [i18n] } }))
+    wrappers.push(mount(host, { global: { plugins: [pinia, i18n] } }))
 
     /** The level before, then after each of three presses of the shortcut. */
     const cycle = async (): Promise<number[]> => {
