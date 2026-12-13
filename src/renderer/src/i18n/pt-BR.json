@@ -2427,6 +2427,15 @@
     }
   },
   "approvalInbox": {
+    "allow": "Permitir",
+    "deny": "Negar",
+    "expired": "Esse pedido já expirou. O cliente perguntou no próprio prompt.",
+    "allowAria": "Permitir {tool} em {folder}",
+    "denyAria": "Negar {tool} em {folder}",
+    "openSessionAria": "Abrir a sessão de {tool}",
+    "row": {
+      "outside": "fora do Harnu"
+    },
     "sections": {
       "needsYou": "Precisa de você"
     },

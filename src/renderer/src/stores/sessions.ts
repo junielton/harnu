@@ -19,7 +19,8 @@ import type {
   FleetChangedEvent,
   TrackedRepoWire,
   TrackedWorktreeWire,
-  WorktreesChangedEvent
+  WorktreesChangedEvent,
+  PendingApprovalWire
 } from '../../../preload'
 import {
   classifyFolder,
@@ -43,6 +44,7 @@ import { useGcStore } from './gc'
 import { persistedRef, persistedSet } from './persisted'
 import { useColourTagsStore } from './colour-tags'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
+import { useApprovalQueue } from './session-approvals'
 import { useLiveRegistry } from './session-live-registry'
 import { useSessionAutoname } from './session-autoname'
 import { useSidebarCursor } from './session-cursor'
@@ -1236,6 +1238,41 @@ export const useSessionsStore = defineStore('sessions', () => {
     return injectPathIntoSession(id, absPath)
   }
 
+  // ---- Approval Inbox (T545 stp-18): Copilot and Antigravity gates ----
+  // Tool calls a client's hook holds for the operator, for a few seconds. Keyed by `requestId`; owned
+  // by `useApprovalQueue`, which reads the folder alias and session name by injection.
+  const {
+    pendingApprovals,
+    pendingApprovalList,
+    pendingApprovalCount,
+    addPendingApproval: queueAddApproval,
+    removePendingApproval: queueRemoveApproval,
+    resolveApproval: queueResolveApproval
+  } = useApprovalQueue({
+    folderAliasOf,
+    findSessionById,
+    allSessions: () => allSessions.value
+  })
+
+  // Every way a held request comes or goes also marks the session's urgency episode, so the Fleet
+  // arrival can tell a new request from the one it already announced (tabs shell S-4).
+  function addPendingApproval(wire: PendingApprovalWire): void {
+    if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
+    const before = isFleetUrgent(wire.sessionId)
+    queueAddApproval(wire)
+    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+  }
+  function removePendingApproval(requestId: string): void {
+    const held = pendingApprovals.value.get(requestId)
+    queueRemoveApproval(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+  }
+  function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const held = pendingApprovals.value.get(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+    return queueResolveApproval(requestId, decision)
+  }
+
   // ---- Parked MCP confirms (T44 S4c) ----
   // Agent-action confirms that
   // arrived while the window was unfocused park here (the focused-modal fast
@@ -2331,10 +2368,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
   )
 
-  /** "Needs you" total: parked MCP confirms and open questions, the rows
+  /** "Needs you" total: parked MCP confirms, held client approvals and open questions, the rows
    *  of the dock's Needs you section (BUG-2: Needs you owns every session that waits on you). */
   const inboxCount = computed<number>(
-    () => parkedConfirmCount.value + needsYouQuestionList.value.length
+    () => parkedConfirmCount.value + pendingApprovalCount.value + needsYouQuestionList.value.length
   )
 
   /**
@@ -3411,12 +3448,14 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * BUG-2 (spec `2026-12-04-needs-you-owns-input` S-1): the sessions that wait on the operator with a
-   * question, for Needs you. Oldest first, using the time the session entered needs-input.
+   * question, for Needs you. Oldest first, using the time the session entered needs-input. A session
+   * with a held approval shows that row instead, so one session is never both.
    */
   const needsYouQuestionList = computed<NeedsYouQuestion[]>(() => {
+    const held = new Set(pendingApprovalList.value.map((a) => a.sessionId))
     const out: NeedsYouQuestion[] = []
     for (const e of fleetEntries.value) {
-      if (e.state !== 'needs-input') continue
+      if (e.state !== 'needs-input' || held.has(e.sessionId)) continue
       const s = sessionById(e.sessionId)
       out.push({
         sessionId: e.sessionId,
@@ -7263,6 +7302,17 @@ export const useSessionsStore = defineStore('sessions', () => {
       // Clicking the OS notification of a parked confirm opens the dock's Needs you section.
       cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().openNeedsYou()))
     }
+    // Approval Inbox (T545 stp-18): a client's held tool call streams in; an answered, timed-out or
+    // cancelled one streams its removal. Re-hydrate so a renderer reload keeps the live ones.
+    cleanupFns.push(window.api.onApprovalPending((wire) => addPendingApproval(wire)))
+    cleanupFns.push(
+      window.api.onApprovalResolved(({ requestId }) => removePendingApproval(requestId))
+    )
+    void window.api
+      .approvalsList()
+      .then((list) => list.forEach(addPendingApproval))
+      .catch(() => {})
+
     // Click-to-focus: a clicked OS notification asks us to select its session.
     cleanupFns.push(
       window.api.onNotifyActivate(({ sessionId }) => whenLoaded(() => activateSession(sessionId)))
@@ -7691,6 +7741,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     toggleOrchestrator,
     registerLiveSession,
     unregisterLiveSession,
+    pendingApprovals,
+    pendingApprovalList,
+    pendingApprovalCount,
+    addPendingApproval,
+    removePendingApproval,
+    resolveApproval,
     parkedConfirms,
     parkedConfirmList,
     parkedConfirmCount,
