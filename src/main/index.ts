@@ -154,6 +154,8 @@ import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
 import { registerAutomationsIpc } from './automations/ipc'
 import { startAutomationEventSources } from './automations/event-sources-wiring'
+import { configureTickSessionStore } from './automations/tick-sessions'
+import { fleetTranscriptLocator } from './fleet-index'
 import { startGithubEventSources } from './automations/github-sources-wiring'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
@@ -632,6 +634,11 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  // Automations P5 S-12 (R-7): the sessions automation runs started, read back before any spawn is
+  // judged (a resume of a run's child must not get `harnu.mcp.json`). `pty:create` awaits the load.
+  void configureTickSessionStore(app.getPath('userData'), {
+    transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
+  })
   registerPtyHandlers(() => mainWindow)
   // T564 U1: the browser pane's view host + IPC (bounds, freeze, navigate, Disconnect/Pause).
   registerBrowserIpc(() => mainWindow)

@@ -127,6 +127,7 @@ import {
   mintScopedBearer,
   SCOPED_VERBS,
   scopeCallRefusal,
+  isRunScope,
   scopedAllowedTools,
   scopeKey,
   verifyScopedBearer,
@@ -225,7 +226,7 @@ const transports = new Map<string, StreamableHTTPServerTransport>()
  * or the observe worker of one folder, recognised by its scoped bearer. `scope.sessionId` is the
  * caller's id. The server — not the model's obedience to argv — enforces its role.
  */
-export type McpCaller = { kind: 'scoped'; scope: Scope }
+export type McpCaller = HandlerCaller
 
 /** The key an MCP session is bound to: the scope's key, or '' (ordinary). */
 const callerKey = (caller?: McpCaller): string => (!caller ? '' : scopeKey(caller.scope))
@@ -356,7 +357,9 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
     const name =
       scope.role === 'observer'
         ? `observer-${createHash('sha256').update(scope.folder).digest('hex').slice(0, 16)}`
-        : `${scope.sessionId}`
+        : scope.role === 'run'
+          ? `run-${scope.sessionId}`
+          : `${scope.sessionId}`
     const doc = buildHarnuMcpConfig({ port: listeningPort, token: mintScopedBearer(token, scope) })
     await fs.mkdir(scopedDir(), { recursive: true, mode: 0o700 })
     const file = path.join(scopedDir(), `${name}.json`)
@@ -1192,8 +1195,8 @@ export async function handleToolCall(
   const browserPaneId = QUEUED_BROWSER_OPS.has(def.op) ? strField(args, 'paneId') : undefined
   if (browserPaneId) browserWriteQueue.reserve(args, browserPaneId)
   try {
-    return await (caller?.kind === 'scoped'
-      ? callerOfCall.run({ kind: 'scoped', scope: caller.scope }, () => runToolCall(def, args))
+    return await (caller
+      ? callerOfCall.run(caller, () => runToolCall(def, args))
       : runToolCall(def, args))
   } finally {
     browserWriteQueue.drop(args)
@@ -1964,7 +1967,13 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   // secret and checked the same way. What it proves is WHO is calling (the session id inside it) and
   // what that caller is bound to; both are enforced per call, not trusted from the arguments.
   const scope = presented ? verifyScopedBearer(token, presented) : null
-  const caller: McpCaller | undefined = scope ? { kind: 'scoped', scope } : undefined
+  // Automations P5 S-12: a run's credential is its own kind of caller, which no step or observer check
+  // narrows: it holds every verb, and the verbs that start or reach a session read it.
+  const caller: McpCaller | undefined = !scope
+    ? undefined
+    : isRunScope(scope)
+      ? { kind: 'run', scope }
+      : { kind: 'scoped', scope }
   const guard = parseMcpRequest({
     method: req.method,
     url: req.url,

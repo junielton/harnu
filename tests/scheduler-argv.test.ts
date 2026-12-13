@@ -181,7 +181,15 @@ describe('tickArgv — act mode', () => {
 
   it('bypasses permissions and drops the allowlist', () => {
     expect(valueOf(argv, '--permission-mode')).toBe('bypassPermissions')
-    expect(argv).not.toContain('--disallowedTools')
+    expect(argv).not.toContain('--tools')
+  })
+
+  // Automations P5 S-12 (R-7): the native SendMessage names no run, so a message it sends could not
+  // be told from the operator's; a run messages through `message_session` on its own credential.
+  it('denies the native SendMessage and nothing else', () => {
+    expect(valueOf(argv, '--disallowedTools')).toBe('SendMessage')
+    expect(valueOf(tickArgv(worker({ mode: 'act' }), {}), '--disallowedTools')).toBe('SendMessage')
+    expect(argv.indexOf('--disallowedTools')).toBeLessThan(argv.indexOf('--'))
   })
 
   it('gets the whole Harnu server (and the pre-rename prefix)', () => {

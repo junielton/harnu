@@ -25,7 +25,7 @@
  */
 
 import { powerMonitor, type BrowserWindow } from 'electron'
-import { promises as fs, existsSync } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -492,19 +492,6 @@ export function isSchedulerNotReady(err: unknown): boolean {
   return (err as { code?: unknown } | null)?.code === 'SCHEDULER_NOT_READY'
 }
 
-/**
- * `<userData>/harnu.mcp.json` — the same path `mcp/server.ts` writes (T93).
- * That module doesn't export a getter for its running state, so a tick's MCP
- * wiring is best-effort here: the file's mere presence is treated as "the
- * control server is up", the same TOCTOU-narrowing (not eliminating) posture
- * `shouldInjectMcpConfig`'s doc describes — never point `claude` at a file
- * that doesn't exist right now.
- */
-function mcpConfigPathIfPresent(): string | undefined {
-  const p = join(app.getPath('userData'), 'harnu.mcp.json')
-  return existsSync(p) ? p : undefined
-}
-
 function stageModeOf(mode: WorkerMode): 'observe' | 'act' {
   return mode === 'act' ? 'act' : 'observe'
 }
@@ -851,7 +838,14 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     }
   }
   const lastResult = worker.carryLastResult ? await lastResultFor(worker) : undefined
-  const mcpConfigPath = await tickMcpConfigFor(worker)
+
+  // Automations P5 S-2 (R-7): the run's session id is chosen here and noted before the spawn, so
+  // its own Stop can never trigger an automation, with or without the companion. The companion
+  // still feeds the set when a `/clear` re-keys the binding. S-12: it is minted before the MCP
+  // config too, since a Make changes run's credential names it.
+  const sessionId = randomUUID()
+  noteTickSession(sessionId)
+  const mcpConfigPath = await tickMcpConfigFor(worker, sessionId)
 
   // BUG-111: a tick runs with `--setting-sources ''`, so the globally-installed
   // Harnu hooks never load. Inject them the same way the PTY path does, from the
@@ -862,12 +856,6 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
   const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
-
-  // Automations P5 S-2 (R-7): the run's session id is chosen here and noted before the spawn, so
-  // its own Stop can never trigger an automation, with or without the companion. The companion
-  // still feeds the set when a `/clear` re-keys the binding.
-  const sessionId = randomUUID()
-  noteTickSession(sessionId)
 
   const ctx: TickContext = {
     sessionId,
@@ -925,7 +913,13 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
   child.stderr?.on('data', (d: Buffer) => {
     live.stdout += d.toString()
   })
+  // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
+  const dropRunConfig = (): void => {
+    if (worker.mode === 'act' && mcpConfigPath)
+      void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
+  }
   child.on('error', (err) => {
+    dropRunConfig()
     const l = liveTicks.get(key)
     if (!l || l.settled) return
     l.settled = true
@@ -939,6 +933,7 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     ).then(serveQueue)
   })
   child.on('exit', (code) => {
+    dropRunConfig()
     finishLiveTick(key, code)
   })
 }
@@ -1947,20 +1942,30 @@ export function setObserverMcpConfigWriter(
 
 /**
  * The `--mcp-config` a tick presents. An observe worker has the OBSERVER credential for its folder
- * (the observe allowlist's read verbs, bound to that folder), and when the control server cannot
- * write one (or is not up yet) it gets NO config, never the main one; an `act` worker keeps the
- * main config. `undefined` is "no Harnu verbs for this tick".
+ * (the observe allowlist's read verbs, bound to that folder). A _Make changes_ run has a RUN
+ * credential of its own (Automations P5 S-12, R-7): every verb, naming the automation, the project
+ * and `sessionId`, the run's session id, so what the run starts or messages is known to be its. When
+ * the control server cannot write a credential (or is not up yet) the tick gets NO config, never the
+ * main one. `undefined` is "no Harnu verbs for this tick".
  */
-export async function tickMcpConfigFor(worker: Worker): Promise<string | undefined> {
+export async function tickMcpConfigFor(
+  worker: Worker,
+  sessionId?: string
+): Promise<string | undefined> {
   if (worker.category === 'steward') return undefined
+  // No writer yet (the Scheduler registers before the control server, and a `runOnBoot` worker starts
+  // at once) is the same as no credential: the tick runs WITHOUT Harnu verbs, never on the main config.
+  if (!observerConfigWriter) return undefined
   if (worker.mode === 'observe') {
-    // No writer yet (the Scheduler registers before the control server, and a `runOnBoot` worker starts
-    // at once) is the same as no credential: the tick runs WITHOUT Harnu verbs, never on the main config.
-    return observerConfigWriter
-      ? observerConfigWriter({ role: 'observer', folder: worker.folder })
-      : undefined
+    return observerConfigWriter({ role: 'observer', folder: worker.folder })
   }
-  return mcpConfigPathIfPresent()
+  if (!sessionId) return undefined
+  return observerConfigWriter({
+    role: 'run',
+    automationId: worker.id,
+    folder: worker.folder,
+    sessionId
+  })
 }
 
 /** The MCP config file a steward tick used to write; retiring a steward deletes a leftover one. */
