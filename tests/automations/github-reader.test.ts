@@ -100,23 +100,34 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const prListCalls = (): Call[] => gh.calls.filter((c) => c.args[0] === 'pr')
+const stateOf = (c: Call): string => c.args[c.args.indexOf('--state') + 1]
+const isPrList = (c: Call): boolean => c.args[0] === 'pr' && c.args[1] === 'list'
+
+/** One per PR read: a read starts with the open list (S-13), and the newest list follows it. */
+const prListCalls = (): Call[] => gh.calls.filter((c) => isPrList(c) && stateOf(c) === 'open')
 
 describe('prs', () => {
-  it('reads gh pr list through runGh as consumer automations, GraphQL', async () => {
+  it('reads both gh pr lists through runGh as consumer automations, GraphQL, with the same fields', async () => {
     gh.answer(() => ({ stdout: '[{"number":418,"title":"x"}]' }))
     const r = await reader.prs(REPO)
     expect(r.status).toBe('ok')
+    // The same PR in both lists is one record.
     expect(r.current?.prs).toEqual([{ number: 418, title: 'x' }])
     expect(r.previous).toBeNull()
-    const c = prListCalls()[0]
-    expect(c.args.slice(0, 6)).toEqual(['pr', 'list', '--state', 'all', '--limit', '100'])
-    expect(c.args[7]).toContain('latestReviews')
-    expect(c.opts).toMatchObject({
-      consumer: 'automations',
-      resource: 'graphql',
-      cwd: resolve(REPO)
-    })
+    const lists = gh.calls.filter(isPrList)
+    expect(lists.map((c) => c.args.slice(0, 6))).toEqual([
+      ['pr', 'list', '--state', 'open', '--limit', '200'],
+      ['pr', 'list', '--state', 'all', '--limit', '100']
+    ])
+    expect(lists[0].args[7]).toContain('latestReviews')
+    expect(lists[1].args[7]).toBe(lists[0].args[7])
+    for (const c of lists) {
+      expect(c.opts).toMatchObject({
+        consumer: 'automations',
+        resource: 'graphql',
+        cwd: resolve(REPO)
+      })
+    }
   })
 
   it('serves a read younger than maxAgeMs with no call, and keeps the previous read', async () => {
@@ -172,6 +183,136 @@ describe('prs', () => {
     const r = await reader.prs(REPO, { maxAgeMs: 0 })
     expect(prListCalls()).toHaveLength(1)
     expect(r).toMatchObject({ status: 'paused', current: { prs: [{ number: 1 }] } })
+  })
+})
+
+describe('prs: every open PR and the by-number read (S-13)', () => {
+  const FIELDS = 'latestReviews'
+  const pr = (number: number, state = 'OPEN', updatedAt = '2026-12-13T10:00:00Z') => ({
+    number,
+    state,
+    updatedAt
+  })
+  const json = (v: unknown): Answer => ({ stdout: JSON.stringify(v) })
+
+  /** gh answers by list; a `pr view` answers from `views`, and rejects with a 502 when absent. */
+  function answers(open: unknown[], all: unknown[], views: Record<number, unknown> = {}) {
+    gh.answer((args) => {
+      if (args[1] === 'view') {
+        const v = views[Number(args[2])]
+        return v === undefined ? { reject: { code: 1, stderr: 'gh: HTTP 502' } } : json(v)
+      }
+      return json(args[args.indexOf('--state') + 1] === 'open' ? open : all)
+    })
+  }
+
+  it('merges the open list and the newest list: an open PR outside the newest 100 is read', async () => {
+    answers([pr(12), pr(150)], [pr(150), pr(151, 'MERGED')])
+    const r = await reader.prs(REPO)
+    expect(r.current?.prs.map((x) => x.number).sort((a, b) => a - b)).toEqual([12, 150, 151])
+  })
+
+  it('keeps the record updated later when a PR is in both lists', async () => {
+    answers([pr(5, 'OPEN', '2026-12-13T10:00:00Z')], [pr(5, 'MERGED', '2026-12-13T10:00:40Z')])
+    expect((await reader.prs(REPO)).current?.prs).toEqual([
+      { number: 5, state: 'MERGED', updatedAt: '2026-12-13T10:00:40Z' }
+    ])
+  })
+
+  it('reads a PR that was open and is in neither list by number, as consumer automations', async () => {
+    answers([pr(12)], [pr(12)])
+    await reader.prs(REPO)
+    answers([pr(200)], [pr(200)], { 12: pr(12, 'MERGED') })
+    const r = await reader.prs(REPO, { maxAgeMs: 0 })
+    const views = gh.calls.filter((c) => c.args[1] === 'view')
+    expect(views).toHaveLength(1)
+    expect(views[0].args.slice(0, 3)).toEqual(['pr', 'view', '12'])
+    expect(views[0].args[3]).toBe('--json')
+    expect(views[0].args[4]).toContain(FIELDS)
+    expect(views[0].opts).toMatchObject({
+      consumer: 'automations',
+      resource: 'graphql',
+      cwd: resolve(REPO)
+    })
+    expect(r.current?.prs.find((x) => x.number === 12)?.state).toBe('MERGED')
+    expect(r.previous?.prs.find((x) => x.number === 12)?.state).toBe('OPEN')
+  })
+
+  it('reads by number only a PR that was open: a PR that was merged and drops out is not read again', async () => {
+    answers([pr(12)], [pr(12)])
+    await reader.prs(REPO)
+    answers([pr(200)], [pr(200)], { 12: pr(12, 'MERGED') })
+    await reader.prs(REPO, { maxAgeMs: 0 })
+    gh.calls.length = 0
+    await reader.prs(REPO, { maxAgeMs: 0 })
+    expect(gh.calls.filter((c) => c.args[1] === 'view')).toEqual([])
+  })
+
+  it('carries the last record forward when the by-number read fails, and asks again next read', async () => {
+    answers([pr(12)], [pr(12)])
+    await reader.prs(REPO)
+    answers([pr(200)], [pr(200)]) // no view answer: gh fails
+    const r = await reader.prs(REPO, { maxAgeMs: 0 })
+    expect(r.status).toBe('ok') // it never fails the other PRs' read
+    expect(r.current?.prs.find((x) => x.number === 12)?.state).toBe('OPEN')
+    answers([pr(200)], [pr(200)], { 12: pr(12, 'MERGED') })
+    const again = await reader.prs(REPO, { maxAgeMs: 0 })
+    expect(again.current?.prs.find((x) => x.number === 12)?.state).toBe('MERGED')
+  })
+
+  it('refuses a by-number answer for another PR', async () => {
+    answers([pr(12)], [pr(12)])
+    await reader.prs(REPO)
+    answers([pr(200)], [pr(200)], { 12: pr(99, 'MERGED') })
+    const r = await reader.prs(REPO, { maxAgeMs: 0 })
+    expect(r.current?.prs.map((x) => x.number)).not.toContain(99)
+    expect(r.current?.prs.find((x) => x.number === 12)?.state).toBe('OPEN')
+  })
+
+  it('reads at most 20 PRs by number in one read and carries the rest forward', async () => {
+    const old = Array.from({ length: 25 }, (_, i) => pr(i + 1))
+    answers(old, old)
+    await reader.prs(REPO)
+    const views = Object.fromEntries(old.map((p) => [p.number, pr(p.number, 'MERGED')]))
+    answers([pr(900)], [pr(900)], views)
+    gh.calls.length = 0
+    const r = await reader.prs(REPO, { maxAgeMs: 0 })
+    expect(gh.calls.filter((c) => c.args[1] === 'view')).toHaveLength(20)
+    const states = (n: number) => r.current?.prs.find((x) => x.number === n)?.state
+    expect(states(20)).toBe('MERGED')
+    expect(states(21)).toBe('OPEN') // waits for the next read, still in the snapshot
+    expect(r.current?.prs).toHaveLength(26)
+  })
+
+  it('makes no by-number read once the budget pauses reads mid-read, and keeps the PR', async () => {
+    answers([pr(12)], [pr(12)])
+    await reader.prs(REPO)
+    gh.answer((args) => {
+      if (args[1] === 'view') return json(pr(12, 'MERGED'))
+      // The budget runs out as the newest list is answered.
+      if (args[args.indexOf('--state') + 1] === 'all') budget.paused = true
+      return json([pr(200)])
+    })
+    const r = await reader.prs(REPO, { maxAgeMs: 0 })
+    expect(gh.calls.filter((c) => c.args[1] === 'view')).toEqual([])
+    expect(r.status).toBe('ok')
+    expect(r.current?.prs.find((x) => x.number === 12)?.state).toBe('OPEN')
+  })
+
+  it('fails the whole read when either list fails, and keeps the last good read', async () => {
+    answers([pr(1)], [pr(1)])
+    await reader.prs(REPO)
+    for (const failing of ['open', 'all']) {
+      gh.answer((args) =>
+        args[args.indexOf('--state') + 1] === failing
+          ? { reject: { code: 1, stderr: 'gh: HTTP 502' } }
+          : json([pr(2)])
+      )
+      const r = await reader.prs(REPO, { maxAgeMs: 0 })
+      expect(r.status).toBe('failed')
+      expect(r.current?.prs).toEqual([pr(1)])
+      expect(gh.calls.filter((c) => c.args[1] === 'view')).toEqual([])
+    }
   })
 })
 
@@ -389,14 +530,15 @@ describe('polling', () => {
   it('AC-3: ten automations on one repo cost the same reads as one', async () => {
     reader.setDemand(demand(1))
     await vi.advanceTimersByTimeAsync(10 * 60_000)
-    const one = prListCalls().length
+    const one = gh.calls.length
     reader.stop()
     gh.calls.length = 0
     reader = makeReader() // a cold cache, like the one-automation run had
     reader.setDemand(demand(10))
     await vi.advanceTimersByTimeAsync(10 * 60_000)
-    expect(prListCalls().length).toBe(one)
-    expect(one).toBe(11) // a baseline at once, then one a minute
+    expect(gh.calls.length).toBe(one)
+    // A baseline at once, then one a minute: 11 reads of two lists each.
+    expect(one).toBe(22)
   })
 
   it('a screen asking within the poll period costs nothing', async () => {

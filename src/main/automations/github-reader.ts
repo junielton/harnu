@@ -4,8 +4,11 @@
  *
  * One reader for the app, so ten automations on one repo cost the reads of one (PRD AC-19, D-11):
  *
- *  - `prs(repo, { maxAgeMs })`: one `gh pr list --state all --limit 100` per repo root, single flight,
- *    served while younger than `maxAgeMs`, with the previous read kept so sources can diff.
+ *  - `prs(repo, { maxAgeMs })`: per repo root, single flight, served while younger than `maxAgeMs`,
+ *    with the previous read kept so sources can diff. A read is `gh pr list --state open --limit 200`
+ *    (every open PR) and `--state all --limit 100` (the newest), merged by number (S-13); a PR that
+ *    was open in the last read and is in neither list is read by `gh pr view <n>`, so its merge or
+ *    close is not missed.
  *  - `notifications()`: one app-wide conditional read of `/notifications` since a cursor, never faster
  *    than GitHub's `X-Poll-Interval`; a 304 costs nothing. Filtered to repos with a live PR trigger.
  *  - `issues(repo)`: the same conditional pattern for one repo.
@@ -28,17 +31,22 @@ import {
   COLLABORATORS_PATH,
   POLL_MS,
   READER_MAX_PAGES,
+  READER_OPEN_PR_LIMIT,
   READER_PR_FIELDS,
   READER_PR_LIMIT,
+  READER_VIEW_MAX,
   classifyReaderError,
+  droppedOpenNumbers,
   hasNextPage,
   issuesPath,
   latestUpdatedAt,
+  mergePrLists,
   notificationsPath,
   parseApiInclude,
   parseCollaborators,
   parseIssues,
   parseNotifications,
+  parsePr,
   parsePrList,
   pollIntervalHeaderMs,
   pollIntervalMs,
@@ -181,6 +189,50 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
 
   const key = (repo: string): string => path.resolve(repo)
 
+  /** One `gh pr list` of `state`, or `null` when the answer is not a list. Rejections propagate. */
+  async function prList(
+    cwd: string,
+    state: 'open' | 'all',
+    limit: number
+  ): Promise<ReaderPr[] | null> {
+    const { stdout } = await deps.runGh(
+      ['pr', 'list', '--state', state, '--limit', String(limit), '--json', READER_PR_FIELDS],
+      { ...GH_PR_LIST_OPTS, cwd, consumer: 'automations', resource: 'graphql' }
+    )
+    return parsePrList(stdout)
+  }
+
+  /**
+   * A PR that was open in the last read and is in neither list now is read by number, so its merge or
+   * close is not missed; the answer is added to `list`. A read that fails (or waits for the budget, or
+   * is past {@link READER_VIEW_MAX}) carries the PR's last record forward, still open, so the next
+   * read asks again. It never fails the read of the other PRs.
+   */
+  async function readDropped(
+    cwd: string,
+    last: readonly ReaderPr[],
+    list: ReaderPr[]
+  ): Promise<void> {
+    const byNumber = new Map(last.map((p) => [p.number, p]))
+    const dropped = droppedOpenNumbers(last, list)
+    for (const [i, n] of dropped.entries()) {
+      let fresh: ReaderPr | null = null
+      if (i < READER_VIEW_MAX && !deps.readsPaused()) {
+        try {
+          const { stdout } = await deps.runGh(
+            ['pr', 'view', String(n), '--json', READER_PR_FIELDS],
+            { ...GH_PR_LIST_OPTS, cwd, consumer: 'automations', resource: 'graphql' }
+          )
+          const p = parsePr(stdout)
+          fresh = p !== null && p.number === n ? p : null
+        } catch {
+          fresh = null
+        }
+      }
+      list.push(fresh ?? (byNumber.get(n) as ReaderPr))
+    }
+  }
+
   function prs(repo: string, opts: { maxAgeMs?: number } = {}): Promise<PrRead> {
     const k = key(repo)
     let s = prState.get(k)
@@ -199,21 +251,13 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     if (deps.readsPaused()) return Promise.resolve(served('paused'))
     st.inflight = (async (): Promise<PrRead> => {
       try {
-        const { stdout } = await deps.runGh(
-          [
-            'pr',
-            'list',
-            '--state',
-            'all',
-            '--limit',
-            String(READER_PR_LIMIT),
-            '--json',
-            READER_PR_FIELDS
-          ],
-          { ...GH_PR_LIST_OPTS, cwd: k, consumer: 'automations', resource: 'graphql' }
-        )
-        const list = parsePrList(stdout)
-        if (list === null) return served('failed')
+        // Open first, then the newest: a PR merged between the two calls reads as merged.
+        const open = await prList(k, 'open', READER_OPEN_PR_LIMIT)
+        if (open === null) return served('failed')
+        const all = await prList(k, 'all', READER_PR_LIMIT)
+        if (all === null) return served('failed')
+        const list = mergePrLists(open, all)
+        await readDropped(k, st.current?.prs ?? [], list)
         st.previous = st.current
         st.current = { prs: list, at: deps.now() }
         return served('ok')
