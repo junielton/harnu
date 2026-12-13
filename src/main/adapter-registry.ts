@@ -35,6 +35,7 @@ import {
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   ANTIGRAVITY_PROVIDER_ID
 } from './providers/antigravity/adapter'
+import { defaultAntigravityHookDeps } from './providers/antigravity/hook-launch'
 
 interface Factory {
   make: () => AgentAdapter
@@ -80,7 +81,8 @@ const factories = new Map<ProviderId, Factory>([
   [
     ANTIGRAVITY_PROVIDER_ID,
     {
-      make: () => createAntigravityAdapter(),
+      // The real `~/.gemini` and user-data paths are given here and nowhere else (T545 E4).
+      make: () => createAntigravityAdapter({ hooks: defaultAntigravityHookDeps() }),
       experimental: true,
       // Until E7 offers it in Settings → Clients: on only through the environment or settings.json.
       listedWhenOff: false,
