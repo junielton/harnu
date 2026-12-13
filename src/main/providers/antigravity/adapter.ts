@@ -84,7 +84,7 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   subagents: 'none',
   // Counted from the first prompt (ADR-0028 §5, plan D-4); provisional until E5 measures it.
   liveness: { firstEventMs: 30_000 },
-  // `--effort` and `--mode` / `--dangerously-skip-permissions` (1.5.30 help); `ask` waits for E4.
+  // The effort flag, and --mode or --dangerously-skip-permissions (1.5.30 help); `ask` waits for E4.
   launch: { models: 'free-text', effort: true, postures: [...ANTIGRAVITY_POSTURES] },
   extensions: []
 }
