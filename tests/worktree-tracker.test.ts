@@ -464,7 +464,8 @@ describe('worktree tracker', () => {
       watchers.get('/r/.git/worktrees')!('rename', `w${i}`)
       await vi.advanceTimersByTimeAsync(600)
     }
-    expect(listCalls(deps).length).toBe(4)
+    // One good listing, then each failing re-list tries the probe and then the common dir (T24).
+    expect(listCalls(deps).length).toBe(1 + 3 * 2)
     expect(emitted).toHaveLength(1)
     expect(emitted[0].map((e) => e.path)).toEqual(['/r', '/r/a'])
     expect(warn).toHaveBeenCalledTimes(1)
@@ -573,6 +574,34 @@ describe('worktree tracker', () => {
     // A member that leaves the set takes its parent watch with it.
     t.track([{ repoId: '/r/.git', probePath: '/r', memberPaths: ['/r'] }])
     expect(closed).toContain('/r/.claude/worktrees')
+    t.close()
+  })
+
+  it('T24: with no main checkout in the sidebar, the removed probe worktree is heard and the repo is listed from its common dir', async () => {
+    vi.useFakeTimers()
+    const a = '/w/r-a'
+    const b = '/w/r-b'
+    const both = [wt('/r', 'main'), wt(a), wt(b)]
+    const listing: Record<string, WorktreeListEntry[]> = { [a]: both, '/r/.git': both }
+    const { deps, watchers } = fakeDeps(listing)
+    const emitted: TrackedWorktree[][] = []
+    const t = createWorktreeTracker(deps, (_id, e) => emitted.push(e))
+    t.track([{ repoId: '/r/.git', probePath: a, memberPaths: [a, b] }])
+    await vi.advanceTimersByTimeAsync(10)
+    expect(emitted.at(-1)!.map((e) => e.path)).toEqual(['/r', a, b])
+    // The probe is a linked worktree: its parent is watched for its own name too.
+    const parent = watchers.get('/w')!
+    // `rm -rf` of the probe: `git -C` on it now fails.
+    deps.listWorktrees = vi.fn(async (probe: string) => {
+      if (probe === a) throw new Error("fatal: cannot change to '/w/r-a'")
+      return [wt('/r', 'main'), { ...wt(a), prunable: true }, wt(b)]
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    parent('rename', 'r-a')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(emitted.at(-1)!.map((e) => e.path)).toEqual(['/r', b])
+    expect(listCalls(deps).map(([p]) => p)).toContain('/r/.git')
+    warn.mockRestore()
     t.close()
   })
 })

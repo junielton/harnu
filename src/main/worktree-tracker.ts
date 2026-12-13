@@ -33,8 +33,9 @@
  *   `worktrees` watch only when the dir is gone.
  * - Member watches (T24): an `rm -rf` of a linked worktree leaves `<repoId>/worktrees/<name>` in
  *   place, so the two watches above never hear it. The parent directory of each member other than
- *   the probe path is watched too (at most 32 per repo), filtered to that member's basename (or a
- *   `null` filename): a hit re-lists, and git then reports the entry `prunable`.
+ *   the main checkout is watched too (at most 32 per repo), filtered to that member's basename (or
+ *   a `null` filename): a hit re-lists, and git then reports the entry `prunable`. A listing that
+ *   fails from the probe folder (a linked worktree that was removed) is retried from `repoId`.
  * - A watch that fails with anything but `ENOENT` (`ENOSPC`/`EMFILE`/`EPERM`),
  *   at arm time or later through the watcher's `'error'` event, makes that repo
  *   re-list on window focus, at most once per 30 s. There is no interval timer
@@ -204,7 +205,7 @@ export function createWorktreeTracker(
         // retries a failed re-arm on a focus re-list.
         if (s.lastMtime !== null) armWorktreesWatch(s)
         try {
-          s.raw = await slot(() => deps.listWorktrees(s.repo.probePath))
+          s.raw = await slot(() => listRepo(s))
           s.failLogged = false
         } catch (err) {
           // Review focus 4: keep the last good listing, log once, never throw.
@@ -215,11 +216,25 @@ export function createWorktreeTracker(
           continue
         }
         await publish(s)
+        syncMemberWatches(s)
       } while (s.rerun)
     })().finally(() => {
       s.listing = null
     })
     return s.listing
+  }
+
+  /**
+   * List from the probe folder; when that fails (T24: the probe is a linked worktree that was just
+   * removed, so `git -C` on it fails), list from the common dir, which git accepts too.
+   */
+  async function listRepo(s: RepoState): Promise<WorktreeListEntry[]> {
+    try {
+      return await deps.listWorktrees(s.repo.probePath)
+    } catch (err) {
+      if (s.repo.repoId === s.repo.probePath) throw err
+      return await deps.listWorktrees(s.repo.repoId)
+    }
   }
 
   function schedule(s: RepoState): void {
@@ -339,8 +354,12 @@ export function createWorktreeTracker(
   function syncMemberWatches(s: RepoState): void {
     if (s.closed) return
     const wanted = new Map<string, Set<string>>()
+    // The main checkout's parent is not watched: removing it is not a worktree going away. Until a
+    // listing says which member is the main one, the probe stands for it; when the main checkout
+    // is not in the sidebar the probe is a linked worktree and is watched like the others.
+    const main = s.last ? s.last.find((e) => e.isMainWorktree)?.path : s.repo.probePath
     for (const m of s.repo.memberPaths) {
-      if (m === s.repo.probePath) continue
+      if (m === main) continue
       const parent = dirname(m)
       if (parent === m) continue
       const names = wanted.get(parent)
