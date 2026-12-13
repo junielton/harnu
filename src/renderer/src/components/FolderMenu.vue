@@ -22,6 +22,7 @@ import {
   Puzzle,
   ShieldCheck,
   SlidersHorizontal,
+  Target,
   Sparkles,
   SquareTerminal,
   Globe,
@@ -160,7 +161,7 @@ interface MenuItem {
    */
   badge?: { icon: typeof EyeOff; title: string }
   /** Absent when the row only opens a flyout (`children`). */
-  onSelect?: (projectPath: string) => void | Promise<void>
+  onSelect?: (projectPath: string, keyboard: boolean) => void | Promise<void>
   /** A row that is always drawn but cannot run yet (or here): dimmed, no hover, `aria-disabled`. */
   disabled?: boolean
   /** The row's tooltip, e.g. why it is disabled. */
@@ -534,11 +535,18 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
   }
 ])
 
+async function focusFolder(projectPath: string, keyboard: boolean): Promise<void> {
+  ui.closePreview()
+  sessions.enterFocus(projectPath)
+  if (!keyboard) return
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-sidebar] [data-focus-back]')?.focus()
+}
+
 /**
  * The folder menu (T4, design.md §6 "Four menus, one job each"): the open actions on top, then the folder's views and
  * makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree last. New session,
- * New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots; Focus is
- * the folder header's hover button.
+ * New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots.
  */
 const entries = computed<MenuItem[]>(() => [
   // Tabs shell S-10: the ways out of Harnu, on this menu's folder.
@@ -568,6 +576,16 @@ const entries = computed<MenuItem[]>(() => [
     onSelect: folderActions.run.toggleBranchAlias
   },
   ...showHiddenEntries.value,
+  ...(targetFolder.value && !isHidden.value && !sessions.sidebarFocus
+    ? [
+        {
+          id: 'focus-folder',
+          label: t('sidebar.focus.enter'),
+          icon: Target,
+          onSelect: focusFolder
+        }
+      ]
+    : []),
   // T80 S1: the per-repo Roadmap Kanban board (a wide main-pane view over `.harnu/memory/roadmap/`). Also in the dots.
   {
     id: 'roadmap',
@@ -823,7 +841,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
       e.preventDefault()
       const child = children[subFocusedIndex.value]
       const projectPath = menuState.value.projectPath
-      if (child && projectPath) activate(child, projectPath)
+      if (child && projectPath) activate(child, projectPath, true)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       closeSubFlyout()
@@ -851,7 +869,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
       const child = children[flyoutFocusedIndex.value]
       const projectPath = menuState.value.projectPath
       if (child?.children) openSubFlyoutForKeyboard(child.id)
-      else if (child && projectPath) activate(child, projectPath)
+      else if (child && projectPath) activate(child, projectPath, true)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       closeFlyout()
@@ -888,7 +906,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
       return
     }
     const projectPath = menuState.value.projectPath
-    if (projectPath) activate(item, projectPath)
+    if (projectPath) activate(item, projectPath, true)
   }
 }
 
@@ -948,9 +966,9 @@ function closeFlyout(): void {
   focusItem()
 }
 
-function activate(item: MenuItem, projectPath: string): void {
+function activate(item: MenuItem, projectPath: string, keyboard: boolean): void {
   if (!item.onSelect || item.disabled) return
-  void item.onSelect(projectPath)
+  void item.onSelect(projectPath, keyboard)
   ui.closeFolderMenu()
 }
 
@@ -1141,7 +1159,10 @@ onBeforeUnmount(() => {
                     :data-menu-item="leaf.id"
                     class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
                     style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
-                    @click="menuState.projectPath && activate(leaf, menuState.projectPath)"
+                    @click="
+                      menuState.projectPath &&
+                      activate(leaf, menuState.projectPath, $event.detail === 0)
+                    "
                   >
                     <component :is="leaf.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
                     <span class="flex-1 truncate">{{ leaf.label }}</span>
@@ -1156,7 +1177,10 @@ onBeforeUnmount(() => {
                 :data-menu-item="child.id"
                 class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
                 style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
-                @click="menuState.projectPath && activate(child, menuState.projectPath)"
+                @click="
+                  menuState.projectPath &&
+                  activate(child, menuState.projectPath, $event.detail === 0)
+                "
               >
                 <component :is="child.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
                 <span class="flex-1 truncate">{{ child.label }}</span>
@@ -1202,7 +1226,9 @@ onBeforeUnmount(() => {
                 : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
           "
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
-          @click="menuState.projectPath && activate(entry, menuState.projectPath)"
+          @click="
+            menuState.projectPath && activate(entry, menuState.projectPath, $event.detail === 0)
+          "
         >
           <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
           <span class="flex-1 truncate">{{ entry.label }}</span>

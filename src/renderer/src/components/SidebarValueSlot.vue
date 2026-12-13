@@ -8,6 +8,7 @@ withDefaults(
     count?: number
     open?: boolean
     label?: string
+    centered?: boolean
   }>(),
   { count: undefined, open: undefined, label: undefined }
 )
@@ -16,19 +17,20 @@ defineEmits<{ toggle: [] }>()
 </script>
 
 <template>
-  <!-- The count sits half a pixel down, on the baseline of the larger row label beside it. -->
   <span
     data-value-slot
     data-dsqa-part="value-slot"
-    class="relative flex h-4 w-6 shrink-0 items-center justify-end"
+    class="relative flex h-4 shrink-0 items-center"
+    :class="centered ? 'w-4 justify-center' : 'w-6 justify-end'"
   >
     <span
       data-value-count
-      class="relative top-[0.5px] text-[10.5px] leading-none text-text-4 tabular-nums transition-opacity duration-(--dur-fast) ease-(--ease)"
-      :class="
+      class="relative text-[10.5px] leading-none text-text-4 tabular-nums transition-opacity duration-(--dur-fast) ease-(--ease)"
+      :class="[
+        !centered && 'top-[0.5px]',
         open !== undefined &&
-        'group-hover:opacity-0 group-focus-visible:opacity-0 group-has-focus-visible:opacity-0 group-data-[focused=true]:opacity-0'
-      "
+          'group-hover:opacity-0 group-focus-visible:opacity-0 group-has-focus-visible:opacity-0 group-data-[focused=true]:opacity-0'
+      ]"
       >{{ count }}</span
     >
     <component
@@ -39,9 +41,13 @@ defineEmits<{ toggle: [] }>()
       :type="label ? 'button' : undefined"
       :aria-expanded="label ? open : undefined"
       :aria-label="label"
+      :title="label"
       :aria-hidden="label ? undefined : true"
-      class="absolute -top-1 right-0 grid size-6 place-items-center justify-items-end text-text-4 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover:opacity-100 group-focus-visible:opacity-100 group-has-focus-visible:opacity-100 group-data-[focused=true]:opacity-100"
-      :class="label && 'cursor-pointer rounded-[var(--float-radius)]'"
+      class="absolute -top-1 right-0 grid h-6 place-items-center text-text-4 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover:opacity-100 group-focus-visible:opacity-100 group-has-focus-visible:opacity-100 group-data-[focused=true]:opacity-100"
+      :class="[
+        centered ? 'w-4' : 'w-6 justify-items-end',
+        label && 'cursor-pointer rounded-[var(--float-radius)]'
+      ]"
       @click="
         (event) => {
           if (label) {
@@ -55,7 +61,7 @@ defineEmits<{ toggle: [] }>()
         :is="open ? ChevronUp : ChevronDown"
         :size="label ? 14 : 13"
         :stroke-width="1.6"
-        :class="label ? '-mr-[3.5px]' : '-mr-[3.25px]'"
+        :class="!centered && '-mr-[3.25px]'"
       />
     </component>
   </span>

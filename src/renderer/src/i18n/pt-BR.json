@@ -81,10 +81,14 @@
       "unhideAllFailed": "{count} pastas não puderam ser reexibidas. Primeiro erro: {reason}",
       "enterHint": "reexibir"
     },
+    "tray": {
+      "moreCount": "+{count}",
+      "showMore": "Mostrar mais {count} indicador | Mostrar mais {count} indicadores",
+      "label": "Indicadores da pasta"
+    },
     "focus": {
       "allFolders": "Pastas",
       "enter": "Focar nesta pasta",
-      "enterNamed": "Focar em {name}",
       "others": "{n} outra | {n} outras",
       "needsYou": "{n} precisa de você | {n} precisam de você",
       "needsYouShort": "{n} precisa | {n} precisam",

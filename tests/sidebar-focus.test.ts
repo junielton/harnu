@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
@@ -119,6 +119,10 @@ function installWindow(
   })
 }
 
+const SidebarWithMenu = defineComponent({
+  setup: () => () => h('div', [h(Sidebar), h(FolderMenu)])
+})
+
 let wrapper: VueWrapper | null = null
 /**
  * The current test's stores. Mounts and lookups name it: every store action makes its own Pinia
@@ -138,7 +142,7 @@ async function boot(
   setActivePinia(pinia)
   installWindow(disk, hidden, overrides)
   const store = useSessionsStore()
-  wrapper = mount(Sidebar, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
+  wrapper = mount(SidebarWithMenu, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
   await store.init()
   for (const f of store.folders) f.expanded = true
   await flushPromises()
@@ -157,10 +161,18 @@ const header = (path: string): HTMLElement =>
     `[data-tree-paths^="${path}"] [data-folder-head]`
   ) as HTMLElement
 
+const focusItem = (): HTMLButtonElement | null =>
+  document.querySelector('[data-menu-item="focus-folder"]')
+
+async function openFocusMenu(path: string): Promise<void> {
+  header(path).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  await flushPromises()
+}
+
 async function focusFolder(path: string): Promise<void> {
-  const button = header(path).querySelector<HTMLElement>('[data-focus-button]')
-  expect(button, `Focus button on ${path}`).not.toBeNull()
-  button!.click()
+  await openFocusMenu(path)
+  expect(focusItem(), `Focus menu item on ${path}`).not.toBeNull()
+  focusItem()!.click()
   await flushPromises()
 }
 
@@ -307,7 +319,10 @@ describe('AC-21 Focus on one folder', () => {
       hiddenPaths: []
     }))
     const store = useSessionsStore()
-    wrapper = mount(Sidebar, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
+    wrapper = mount(SidebarWithMenu, {
+      global: { plugins: [pinia, i18n] },
+      attachTo: document.body
+    })
     await store.init()
     await flushPromises()
 
@@ -317,7 +332,7 @@ describe('AC-21 Focus on one folder', () => {
     expect(trees()).not.toContain(NOTES)
   })
 
-  it('keeps Enter and Space on its two buttons away from the global shortcuts', async () => {
+  it('keeps Enter and Space on the back row away from the global shortcuts', async () => {
     await boot()
     const reached: string[] = []
     const spy = (e: KeyboardEvent): void => void reached.push(e.key)
@@ -327,21 +342,20 @@ describe('AC-21 Focus on one folder', () => {
         el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
       }
     }
-    press(header(APP).querySelector('[data-focus-button]')!)
     await focusFolder(APP)
     press(back()!)
     window.removeEventListener('keydown', spy)
     expect(reached).toEqual([])
   })
 
-  it('leaves no folder hover card behind the Focus button', async () => {
+  it('leaves no folder hover card behind the Focus menu', async () => {
     await boot()
     vi.useFakeTimers()
     try {
       const ui = useUiStore(pinia)
       const head = header(APP)
       head.dispatchEvent(new MouseEvent('mouseenter'))
-      head.querySelector<HTMLElement>('[data-focus-button]')!.click()
+      await focusFolder(APP)
       await vi.advanceTimersByTimeAsync(1000)
       expect(ui.preview.open).toBe(false)
 
@@ -351,7 +365,7 @@ describe('AC-21 Focus on one folder', () => {
       header(APP).dispatchEvent(new MouseEvent('mouseenter'))
       await vi.advanceTimersByTimeAsync(500)
       expect(ui.preview.open).toBe(true)
-      header(APP).querySelector<HTMLElement>('[data-focus-button]')!.click()
+      await focusFolder(APP)
       await vi.advanceTimersByTimeAsync(1000)
       expect(ui.preview.open).toBe(false)
     } finally {
@@ -359,25 +373,28 @@ describe('AC-21 Focus on one folder', () => {
     }
   })
 
-  it('hands keyboard focus to the back row, and back to the Focus button', async () => {
+  it('hands keyboard focus to the back row, then returns to the folder name', async () => {
     await boot()
-    const button = (): HTMLElement => header(APP).querySelector('[data-focus-button]')!
-    // Enter on a button reaches it as a click with no pointer detail, which is what click() sends.
-    button().focus()
-    button().click()
+    const name = (): HTMLElement => header(APP).querySelector('[data-folder-select]')!
+    name().focus()
+    name().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true })
+    )
+    await flushPromises()
+    expect(focusItem()).not.toBeNull()
+    focusItem()!.click()
     await flushPromises()
     expect(document.activeElement).toBe(back())
 
     back()!.click()
     await flushPromises()
-    expect(document.activeElement).toBe(button())
+    expect(document.activeElement).toBe(name())
   })
 
   it('moves no focus after a mouse click', async () => {
     await boot()
-    header(APP)
-      .querySelector('[data-focus-button]')!
-      .dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await openFocusMenu(APP)
+    focusItem()!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
     await flushPromises()
     expect(back()).not.toBeNull()
     expect(document.activeElement).not.toBe(back())
@@ -402,40 +419,26 @@ describe('AC-21 Focus on one folder', () => {
 })
 
 describe('AC-21 the folder menu is the other way in', () => {
-  const item = (): HTMLElement | undefined =>
-    [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (el) => el.textContent?.trim() === 'Focus this folder'
-    )
-
-  async function openMenu(path: string): Promise<void> {
-    useUiStore(pinia).openFolderMenu({ projectPath: path, x: 10, y: 10 })
-    await flushPromises()
-  }
-
-  /** What the menu holds, printed when the item is missing. */
-  const menuReport = (store: Store): string =>
-    JSON.stringify({
-      menu: useUiStore(pinia).folderMenu,
-      focus: store.sidebarFocus,
-      hidden: [...store.manuallyHiddenPaths],
-      folders: store.folders.map((f) => f.path),
-      items: [...document.body.querySelectorAll('[role="menuitem"]')].map((el) =>
-        el.textContent?.trim()
-      )
-    })
-
-  it('leaves Focus to the folder header (T4): the menu has no Focus row, the header its hover button', async () => {
+  it('enters Focus from the menu with no inline button', async () => {
     const store = await boot()
-    const menu = mount(FolderMenu, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
+    expect(header(APP).querySelector('[data-focus-button]')).toBeNull()
+    await openFocusMenu(APP)
+    expect(focusItem()?.textContent?.trim()).toBe('Focus on this folder')
+    focusItem()!.click()
+    await flushPromises()
+    expect(store.sidebarFocus).toBe(APP)
+    expect(useUiStore(pinia).folderMenu.open).toBe(false)
+    await openFocusMenu(APP)
+    expect(focusItem()).toBeNull()
+  })
 
-    await openMenu(WT)
-    expect(document.body.querySelector('[data-menu-item]'), menuReport(store)).not.toBeNull()
-    expect(item(), menuReport(store)).toBeUndefined()
-    expect(document.body.querySelector('[data-menu-item="focus-folder"]')).toBeNull()
-    useUiStore(pinia).closeFolderMenu()
-    await openMenu(WEB)
-    expect(item()).toBeUndefined()
-    menu.unmount()
+  it('focuses the repo when the menu is opened on a checkout', async () => {
+    const store = await boot()
+    useUiStore(pinia).openFolderMenu({ projectPath: WT, x: 10, y: 10 })
+    await flushPromises()
+    focusItem()!.click()
+    await flushPromises()
+    expect(store.sidebarFocus).toBe(APP)
   })
 })
 

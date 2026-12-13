@@ -81,12 +81,12 @@ async function leave(event: MouseEvent): Promise<void> {
   const path = sessions.sidebarFocus
   sessions.leaveFocus()
   // A key press clicks with no pointer detail: this row unmounts under the keyboard, so hand
-  // focus to the Focus button of the folder the operator was in.
+  // focus to the name of the folder the operator was in.
   if (event.detail !== 0 || !path) return
   await nextTick()
   const trees = [...(sidebar?.querySelectorAll<HTMLElement>('[data-tree-folder]') ?? [])]
   const tree = trees.find((el) => el.dataset.treePaths?.split('|').includes(path)) ?? trees[0]
-  tree?.querySelector<HTMLElement>('[data-focus-button]')?.focus()
+  tree?.querySelector<HTMLElement>('[data-folder-select]')?.focus()
 }
 </script>
 

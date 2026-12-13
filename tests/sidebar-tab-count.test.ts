@@ -130,7 +130,7 @@ describe('the tab count of a checkout row', () => {
     // The main checkout has no tab: nothing at zero.
     const app = row(wrapper, APP)
     const heightBefore = app.attributes('style')
-    expect(app.find('[data-tab-count]').exists()).toBe(false)
+    expect(app.find('[data-signal="tab-count"]').exists()).toBe(false)
 
     // A tab opens there: the count appears, and the row's height does not change.
     const tabs = useTabsStore()
@@ -188,24 +188,23 @@ describe('the tab count of a folder with no git', () => {
     // No checkout row: the folder's own header shows its two saved tabs, before the folder is opened.
     expect(wrapper.find(`[data-checkout-row][data-checkout-path="${PLAIN}"]`).exists()).toBe(false)
     const notes = head(wrapper, PLAIN)
-    const count = notes.get('[data-tab-count]')
+    const count = notes.get('[data-signal="tab-count"]')
     expect(count.text()).toBe('2')
     expect(count.attributes('title')).toBe('2 tabs open here')
-    // In the signals slot, inside the name's button: never under the Focus button nor in the value slot.
-    expect(count.element.closest('[data-folder-select]')).not.toBeNull()
-    expect(notes.get('[data-focus-button]').find('[data-tab-count]').exists()).toBe(false)
-    expect(notes.get('[data-value-slot]').find('[data-tab-count]').exists()).toBe(false)
+    expect(count.element.closest('[data-sidebar-row-tray]')).not.toBeNull()
+    expect(count.element.closest('[data-tray-cell]')?.getAttribute('data-tray-span')).toBe('2')
+    expect(count.element.closest('[data-folder-select], [data-value-slot]')).toBeNull()
 
     // The other folder has no tab: nothing at zero. A tab opens there: the count appears, the height stays.
     const heightBefore = head(wrapper, EMPTY).attributes('style')
-    expect(head(wrapper, EMPTY).find('[data-tab-count]').exists()).toBe(false)
+    expect(head(wrapper, EMPTY).find('[data-signal="tab-count"]').exists()).toBe(false)
     const tabs = useTabsStore()
     await tabs.load(EMPTY)
     tabs.update(EMPTY, (l) =>
       openTab(l, { kind: 'session', target: 'scr-1', openedBy: 'operator' })
     )
     await flushPromises()
-    expect(head(wrapper, EMPTY).get('[data-tab-count]').text()).toBe('1')
+    expect(head(wrapper, EMPTY).get('[data-signal="tab-count"]').text()).toBe('1')
     expect(head(wrapper, EMPTY).attributes('style')).toBe(heightBefore)
   })
 })
@@ -350,6 +349,6 @@ describe('the tab count never gives a row height of its own', () => {
     await plain.reloadModel()
     wrapper = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
     await flushPromises()
-    expectNoHeightOfItsOwn(head(wrapper, PLAIN).get('[data-tab-count]').element)
+    expectNoHeightOfItsOwn(head(wrapper, PLAIN).get('[data-signal="tab-count"]').element)
   })
 })
