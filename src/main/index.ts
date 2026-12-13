@@ -106,7 +106,11 @@ import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
 import { startClaudeWatcher, type WatcherHandle } from './claude-watcher'
 import { registerWorktreeTracker } from './worktree-tracker-wiring'
-import { reconcileUnlistedWorktrees, worktreeGhostDeps } from './gc/worktree-ghosts'
+import {
+  createWorktreeGhostReconciler,
+  subscribePtyGone,
+  worktreeGhostDeps
+} from './gc/worktree-ghosts'
 import { registerAppMenu, rebuildAppMenu } from './menu'
 import { registerKeybindings, closeKeybindingsWatcher, getResolvedKeybindings } from './keybindings'
 import { registerUpdater } from './updater'
@@ -648,12 +652,16 @@ app.whenReady().then(async () => {
   // repo's `git worktree list` whenever `<common-dir>/worktrees` changes.
   // T24: a member folder that git stops listing, gone from disk and not shelved, was removed outside
   // Harnu (`git worktree remove`, `rm -rf`): reconcile its ghost row like `remove_folder` would.
-  const ghostDeps = worktreeGhostDeps(() => mainWindow)
+  // A folder left because a session or terminal still ran in it is retried when that PTY ends.
+  const ghosts = createWorktreeGhostReconciler(
+    worktreeGhostDeps(() => mainWindow),
+    subscribePtyGone
+  )
   closeWorktreeTracker = registerWorktreeTracker(
     () => mainWindow,
-    (members, entries) =>
-      void reconcileUnlistedWorktrees(
-        ghostDeps,
+    (repoId, members, entries) =>
+      void ghosts.onListing(
+        repoId,
         members,
         entries.map((e) => e.path),
         entries.find((e) => e.isMainWorktree)?.path

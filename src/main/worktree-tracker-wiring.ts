@@ -82,7 +82,7 @@ export function registerWorktreeTracker(
    * Hears every listing the tracker emits, with the repo's member folders as last tracked (T24: a
    * member git stopped listing may be a worktree removed outside Harnu). Runs after the push.
    */
-  onListing?: (memberPaths: string[], entries: TrackedWorktree[]) => void
+  onListing?: (repoId: string, memberPaths: string[], entries: TrackedWorktree[]) => void
 ): () => void {
   const membersByRepo = new Map<string, string[]>()
   const tracker = createWorktreeTracker(productionWorktreeTrackerDeps(), (repoId, entries) => {
@@ -91,7 +91,7 @@ export function registerWorktreeTracker(
     const members = membersByRepo.get(repoId)
     if (onListing && members) {
       try {
-        onListing(members, entries)
+        onListing(repoId, members, entries)
       } catch (err) {
         console.warn('[worktree-tracker] listing listener threw', err)
       }

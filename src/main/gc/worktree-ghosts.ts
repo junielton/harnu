@@ -25,7 +25,7 @@ export interface WorktreeGhostDeps {
   parentReadable(p: string): Promise<boolean>
   /**
    * True when a process Harnu runs (a session or a terminal) sits in the folder or under it. Such a
-   * folder is left alone and not marked handled, so a later listing retries it once the process ends.
+   * folder is left alone and not marked handled; the reconciler retries it when a process ends.
    */
   isLive(p: string): Promise<boolean>
   /** True when the folder is a shelved worktree or inside one (gone on purpose, restored on demand). */
@@ -59,6 +59,22 @@ export async function reconcileUnlistedWorktrees(
   /** The repo's main worktree as listed: it covers only itself (linked worktrees live inside it). */
   mainPath?: string
 ): Promise<string[]> {
+  return (await reconcileOnce(deps, memberPaths, listedPaths, mainPath)).gone
+}
+
+interface ReconcileResult {
+  gone: string[]
+  /** True when a missing folder was left only because a process still runs in it. */
+  liveSkipped: boolean
+}
+
+async function reconcileOnce(
+  deps: WorktreeGhostDeps,
+  memberPaths: readonly string[],
+  listedPaths: readonly string[],
+  mainPath?: string
+): Promise<ReconcileResult> {
+  let liveSkipped = false
   try {
     const canon = async (p: string): Promise<string> => {
       try {
@@ -89,12 +105,15 @@ export async function reconcileUnlistedWorktrees(
       if (existence === 'exists') deps.handled?.delete(member)
       if (existence !== 'missing' || deps.handled?.has(member)) continue
       if (await deps.isShelved(member)) continue
-      if (await deps.isLive(member)) continue
+      if (await deps.isLive(member)) {
+        liveSkipped = true
+        continue
+      }
       const insideGone = gone.some((g) => isInside(member, g))
       if (!insideGone && !(await deps.parentReadable(member))) continue
       gone.push(member)
     }
-    if (gone.length === 0) return []
+    if (gone.length === 0) return { gone, liveSkipped }
     // The model first: the reconcile's `folders:removed` makes the sidebar reload, and that reload
     // must already read the folder as gone, or its recent sessions bring it back as active.
     await deps.recheck(gone)
@@ -102,11 +121,72 @@ export async function reconcileUnlistedWorktrees(
       deps.handled?.add(p)
       await deps.reconcile(p)
     }
-    return gone
+    return { gone, liveSkipped }
   } catch (err) {
     console.warn('[worktree-ghosts] reconcile failed', err)
-    return []
+    return { gone: [], liveSkipped }
   }
+}
+
+export interface WorktreeGhostReconciler {
+  /** A fresh listing of one repo, with its member folders as last tracked. */
+  onListing(
+    repoId: string,
+    memberPaths: readonly string[],
+    listedPaths: readonly string[],
+    mainPath?: string
+  ): Promise<string[]>
+  /**
+   * A process Harnu ran has ended: re-run each repo's last listing that left a folder only because
+   * a process still ran in it. Ending a session changes nothing in git, so no new listing comes.
+   */
+  retryLive(): Promise<void>
+}
+
+/**
+ * Runs the reconcile per repo and keeps the last listing of each repo that had a live skip, so
+ * {@link WorktreeGhostReconciler.retryLive} can run it again once the process is gone. Runs of one
+ * repo are serialized. `subscribeLiveEnded` wires `retryLive` to the PTY exits.
+ */
+export function createWorktreeGhostReconciler(
+  deps: WorktreeGhostDeps,
+  subscribeLiveEnded?: (cb: () => void) => void
+): WorktreeGhostReconciler {
+  type Listing = { members: string[]; listed: string[]; main?: string }
+  const deferred = new Map<string, Listing>()
+  const chains = new Map<string, Promise<unknown>>()
+  const run = (repoId: string, l: Listing): Promise<string[]> => {
+    const next = (chains.get(repoId) ?? Promise.resolve()).then(async () => {
+      const r = await reconcileOnce(deps, l.members, l.listed, l.main)
+      if (r.liveSkipped) deferred.set(repoId, l)
+      else if (deferred.get(repoId) === l) deferred.delete(repoId)
+      return r.gone
+    })
+    chains.set(
+      repoId,
+      next.catch(() => undefined)
+    )
+    return next
+  }
+  const reconciler: WorktreeGhostReconciler = {
+    onListing(repoId, memberPaths, listedPaths, mainPath) {
+      const l: Listing = { members: [...memberPaths], listed: [...listedPaths], main: mainPath }
+      // A newer listing replaces the deferred one; it is deferred again if it skips too.
+      deferred.delete(repoId)
+      return run(repoId, l)
+    },
+    async retryLive() {
+      await Promise.all([...deferred].map(([repoId, l]) => run(repoId, l)))
+    }
+  }
+  subscribeLiveEnded?.(() => void reconciler.retryLive())
+  return reconciler
+}
+
+/** Production: `retryLive` runs whenever a session or terminal PTY ends. */
+export function subscribePtyGone(cb: () => void): void {
+  // Lazy: pty.ts pulls in node-pty, which this module's tests never load.
+  void import('../pty').then(({ onPtyGone }) => onPtyGone(cb))
 }
 
 /** The production deps, with one `handled` set for the life of the app. */

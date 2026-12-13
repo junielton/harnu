@@ -337,6 +337,20 @@ export function setPtyExitObserver(fn: ((x: PtyExitFact) => void) | null): void 
   ptyExitObserver = fn
 }
 
+const ptyGoneListeners = new Set<() => void>()
+
+/**
+ * T24: hears every PTY that ended, a session's or a terminal's, once it has left
+ * {@link livePtyFolders}. Unlike {@link setPtyExitObserver} it takes several listeners and no
+ * session key. Returns the unsubscribe. A listener never blocks or breaks an exit.
+ */
+export function onPtyGone(fn: () => void): () => void {
+  ptyGoneListeners.add(fn)
+  return () => {
+    ptyGoneListeners.delete(fn)
+  }
+}
+
 export interface CreateOpts {
   cwd?: string
   cols: number
@@ -2176,6 +2190,13 @@ async function createPtyUnguarded(
       const r = ptys.get(id)
       if (r?.flush.timer) clearTimeout(r.flush.timer)
       ptys.delete(id)
+      for (const fn of ptyGoneListeners) {
+        try {
+          fn()
+        } catch (err) {
+          console.error('[pty] gone listener threw', err)
+        }
+      }
       // Prune the dead session's hook state (T13/BUG-1) before dropping the index
       // entry — resolve the key while the reverse lookup still holds it.
       const exitedKey = sessionIndex.getSessionKey(id)

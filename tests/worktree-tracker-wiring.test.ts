@@ -30,7 +30,12 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('../src/main/worktree-ipc', () => ({ listWorktrees: h.listWorktrees }))
-vi.mock('../src/main/user-projects', () => ({ normalizePath: async (p: string) => p }))
+vi.mock('../src/main/user-projects', () => ({
+  normalizePath: async (p: string) => p,
+  isShelvedOnPurpose: async () => false,
+  removeGhostFoldersUnder: async () => []
+}))
+vi.mock('../src/main/fleet-model', () => ({ recheckDiskExistence: async () => [] }))
 
 type Mod = typeof import('../src/main/worktree-tracker-wiring')
 let mod: Mod
@@ -153,9 +158,63 @@ describe('registerWorktreeTracker', () => {
     ])
     await vi.waitFor(() => expect(onListing).toHaveBeenCalledTimes(1))
     expect(onListing).toHaveBeenCalledWith(
+      join(dir, '.git'),
       ['/r', '/r-wt-gone'],
       [{ path: '/r', branch: 'main', isMainWorktree: true, locked: false }]
     )
+    close()
+  })
+
+  it('T24: a removed worktree left because a session ran in it is reconciled when the PTY ends, with no new listing', async () => {
+    const { createWorktreeGhostReconciler } = await import('../src/main/gc/worktree-ghosts')
+    h.listWorktrees.mockResolvedValue([
+      { path: '/r', head: 'a', branch: 'main', bare: false, detached: false }
+    ])
+    const live = new Set(['/r-wt'])
+    const reconciled: string[] = []
+    let ptyGone: (() => void) | undefined
+    const ghosts = createWorktreeGhostReconciler(
+      {
+        canonicalize: async (p) => p,
+        existence: async (p) => (p === '/r-wt' ? 'missing' : 'exists'),
+        parentReadable: async () => true,
+        isLive: async (p) => live.has(p),
+        isShelved: async () => false,
+        recheck: async () => [],
+        reconcile: async (p) => reconciled.push(p),
+        handled: new Set(),
+        knownWorktrees: new Set()
+      },
+      (cb) => {
+        ptyGone = cb
+      }
+    )
+    const close = mod.registerWorktreeTracker(
+      () => null,
+      (repoId, members, entries) =>
+        void ghosts.onListing(
+          repoId,
+          members,
+          entries.map((e) => e.path),
+          entries.find((e) => e.isMainWorktree)?.path
+        )
+    )
+    const handler = h.ipcHandlers.get('worktrees:track')!
+    await handler({}, [
+      { repoId: join(dir, '.git'), probePath: '/r', memberPaths: ['/r', '/r-wt'] }
+    ])
+    await vi.waitFor(() => expect(h.listWorktrees).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(reconciled).toEqual([])
+    // The session in it ends: nothing changes in git, so only the PTY exit can retry it.
+    live.clear()
+    ptyGone!()
+    await vi.waitFor(() => expect(reconciled).toEqual(['/r-wt']))
+    expect(h.listWorktrees).toHaveBeenCalledTimes(1)
+    // Handled once: a later PTY exit does not reconcile it again.
+    ptyGone!()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(reconciled).toEqual(['/r-wt'])
     close()
   })
 
