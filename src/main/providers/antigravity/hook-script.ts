@@ -98,7 +98,7 @@ case "$token" in ''|*[!A-Za-z0-9-]*) fail ;; esac
 [ -n "$body" ] || body=null
 url="http://127.0.0.1:\${port}/agent/antigravity/\${token}/\${event}"
 if [ "$gate" = 0 ]; then
-  out="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --fail --max-time "$max" \\
+  out="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --noproxy '*' --fail --max-time "$max" \\
     -H 'content-type: application/json' --data-binary @- "$url" 2>/dev/null)" || fail
   printf '%s' "$out"
   exit 0
@@ -110,8 +110,8 @@ nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
 case "$nonce" in ''|*[!0-9a-f]*) fail ;; esac
 [ "\${#nonce}" -eq 32 ] || fail
 # -i puts the headers before the body. "Expect:" stops curl sending Expect: 100-continue, whose
-# interim answer would come first.
-resp="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --fail -i --max-time "$max" \\
+# interim answer would come first. --noproxy: a configured http_proxy would get the URL, token and all.
+resp="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --noproxy '*' --fail -i --max-time "$max" \\
   -H 'Expect:' -H 'content-type: application/json' -H "${AGENT_REPLY_NONCE_HEADER}: $nonce" \\
   --data-binary @- "$url" 2>/dev/null)" || fail
 hdrs="\${resp%%$'\\r\\n\\r\\n'*}"
@@ -122,7 +122,18 @@ case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $nonce"$'\\r\\n'*)
 out="\${out#"\${out%%[![:space:]]*}"}"
 out="\${out%"\${out##*[![:space:]]}"}"
 case "$out" in
-  '{}'|'{"decision":"auto_approve"}'|'{"decision":"deny","reason":"'*'"}') ;;
+  '{}'|'{"decision":"auto_approve"}') ;;
+  '{"decision":"deny","reason":"'*'"}')
+    # One JSON string between the quotes, nothing after it: once its escaped backslashes and quotes
+    # are gone, no quote may be left (a second object or key would need one).
+    reason="\${out#'{"decision":"deny","reason":"'}"
+    reason="\${reason%'"}'}"
+    bs='\\'
+    q='"'
+    reason="\${reason//"$bs$bs"/}"
+    reason="\${reason//"$bs$q"/}"
+    case "$reason" in *"$q"*) fail ;; esac
+    ;;
   *) fail ;;
 esac
 printf '%s' "$out"
