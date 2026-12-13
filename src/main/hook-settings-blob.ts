@@ -25,7 +25,7 @@
  * lifecycle. High-frequency PreToolUse/PostToolUse and the decision-carrying
  * PreToolUse/PermissionRequest are OMITTED on purpose — chatty events would spam
  * the bridge, and duplicating the global install's PermissionRequest here would
- * double-fire the Approval Inbox. State observation only.
+ * duplicate permission events. State observation only.
  */
 
 import { splitOptionArgs } from './claude-args'

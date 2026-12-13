@@ -17,7 +17,6 @@ import { setLocale, getStoredLocale, type Locale } from '../i18n'
 import type { SessionSortMode } from './session-sort'
 import type { FolderSortMode } from './folder-sort'
 import type { SidebarDensity } from './sidebar-density'
-import type { ResponderMode, UserProject } from '../../../preload'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ChangelogPane from './ChangelogPane.vue'
 import KeybindingsPane from './KeybindingsPane.vue'
@@ -98,8 +97,7 @@ const { t } = useI18n()
 const isOpen = computed(() => ui.dialog === 'settings')
 
 // Tabs (design §6 → Settings dialog). Rendered as a vertical left-sidebar nav.
-// `general` holds the remaining settings; `interceptor` is the extracted Hook
-// responder; `changelog` renders the repo CHANGELOG.md. Reset to `general` on
+// `changelog` renders the repo CHANGELOG.md. Reset to `general` on
 // each open. Each tab carries a `keywords` list so the sidebar search can jump
 // to it by intent (e.g. "sound"/"font"/"theme"/"model") — keywords are internal
 // match hints, not user-facing strings, so they mix en + pt terms and skip i18n.
@@ -156,24 +154,6 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
       'rebind',
       'remapear',
       'hotkey'
-    ]
-  },
-  {
-    id: 'interceptor',
-    labelKey: 'settings.tabs.interceptor',
-    keywords: [
-      'interceptor',
-      'intercept',
-      'interceptar',
-      'responder',
-      'hook',
-      'shadow',
-      'active',
-      'trust',
-      'confiar',
-      'allow',
-      'deny',
-      'ask'
     ]
   },
   {
@@ -460,7 +440,7 @@ const searchQuery = computed(() => tabSearch.value.trim().toLowerCase())
 const searchActive = computed(() => searchQuery.value.length > 0)
 
 // Discrete, searchable settings that live directly in SettingsDialog's own tabs
-// (General / Appearance / Interceptor). Each `anchor` is the DOM `id` on that
+// (General / Appearance). Each `anchor` is the DOM `id` on that
 // setting's row wrapper — `jumpToSetting` scrolls it into view and flashes it.
 // Deep fields inside sub-pane components (Startup/Claude config/Endpoints/MCP)
 // are out of scope for v1 — those surface only as tab-level matches via `tabs`
@@ -648,28 +628,6 @@ const settingsIndex: Array<{
       'claro'
     ],
     anchor: 'set-theme'
-  },
-  {
-    tabId: 'interceptor',
-    labelKey: 'settings.responder.label',
-    keywords: [
-      'interceptor',
-      'hook',
-      'responder',
-      'shadow',
-      'active',
-      'mode',
-      'modo',
-      'allow',
-      'deny'
-    ],
-    anchor: 'set-responder'
-  },
-  {
-    tabId: 'interceptor',
-    labelKey: 'settings.responder.trustAll',
-    keywords: ['trust', 'confiar', 'folder', 'pasta', 'all', 'todas'],
-    anchor: 'set-trustAll'
   }
 ]
 
@@ -846,66 +804,6 @@ async function toggleHarnuAwareness(): Promise<void> {
   }
 }
 
-// Hook responder mode (hook-responder-dispatch spec). off/shadow/active. Inert
-// when the hooks are off → selector disabled. Default 'shadow' (the ramp).
-const responderMode = ref<ResponderMode>('shadow')
-const responderHooksEnabled = ref(true)
-// T30 trust ramp: the "Trust all folders" master switch (fleet-active escape
-// hatch) + the pinned-folder list the per-folder ramp rows render over. The
-// per-folder ramp state itself lives in the sessions store (`interceptFolders`).
-const responderTrustAll = ref(false)
-const rampProjects = ref<UserProject[]>([])
-async function loadResponderStatus(): Promise<void> {
-  try {
-    const s = await window.api.responderStatus()
-    responderMode.value = s.mode
-    responderHooksEnabled.value = s.hooksEnabled
-    responderTrustAll.value = s.trustAll
-  } catch {
-    /* leave default shadow */
-  }
-}
-async function loadRampProjects(): Promise<void> {
-  try {
-    const r = await window.api.userProjectsList()
-    rampProjects.value = Array.isArray(r) ? r : r.projects
-  } catch {
-    rampProjects.value = []
-  }
-}
-async function setResponderMode(mode: ResponderMode): Promise<void> {
-  const prev = responderMode.value
-  responderMode.value = mode // optimistic
-  try {
-    await window.api.responderSetMode(mode)
-  } catch {
-    responderMode.value = prev // revert on failure
-  }
-}
-async function setResponderTrustAll(next: boolean): Promise<void> {
-  const prev = responderTrustAll.value
-  responderTrustAll.value = next // optimistic
-  try {
-    const r = await window.api.responderSetTrustAll(next)
-    responderTrustAll.value = r.trustAll
-  } catch {
-    responderTrustAll.value = prev // revert on failure
-  }
-}
-/** Put a pinned folder on / off the trust ramp (mirrors the folder-menu toggle). */
-async function toggleRampFolder(path: string, next: boolean): Promise<void> {
-  try {
-    await sessions.setFolderInterceptActive(path, next)
-  } catch {
-    /* store mirror simply won't flip — no destructive state */
-  }
-}
-/** Basename of an absolute path — the compact folder alias for a ramp row. */
-function rampBasename(p: string): string {
-  if (!p) return ''
-  const trimmed = p.replace(/\/+$/, '')
-  return trimmed.split('/').pop() || trimmed
-}
 // Haiku auto-name opt-in (haiku-service-autoname spec §4.6). A plain localStorage
 // flag (om2tab.haikuAutoname), default OFF. The sessions store reads the same key
 // when deciding whether to fire; this toggle is just the UI control.
@@ -1097,8 +995,6 @@ watch(isOpen, (open) => {
     void loadHooksStatus()
     void loadStatuslineStatus()
     void loadHarnuAwareness()
-    void loadResponderStatus()
-    void loadRampProjects()
     loadAutonameEnabled()
     void loadQuitConfirm()
     void boot.init()
@@ -1462,134 +1358,6 @@ onBeforeUnmount(() => {
                     :aria-label="$t('settings.appearance.expandHides.label')"
                     @update:model-value="settings.setExpandHides($event as ExpandHides)"
                   />
-                </div>
-              </section>
-            </template>
-            <template v-else-if="activeTab === 'interceptor'">
-              <!-- Interceptor — Hook responder, moved out of General (design §6 →
-                 Settings dialog). Mode selector + T30 trust ramp. All state and
-                 handlers stay in <script setup>. -->
-              <section style="margin-bottom: 16px">
-                <!-- Hook responder mode (hook-responder-dispatch spec). Off/shadow/
-                   active; disabled when the Hook Bridge is off (it has nothing to
-                   intercept). The hint follows the selected mode. -->
-                <div
-                  id="set-responder"
-                  class="flex items-start justify-between"
-                  :class="highlightedAnchor === 'set-responder' ? 'anim-setting-flash' : ''"
-                  style="gap: 12px"
-                >
-                  <div style="flex: 1; min-width: 0">
-                    <div class="text-text-2" style="font-size: 12px">
-                      {{ $t('settings.responder.label') }}
-                    </div>
-                    <SettingHint>{{ $t('settings.responder.description') }}</SettingHint>
-                    <SettingHint v-if="!responderHooksEnabled">
-                      {{ $t('settings.responder.needsHooks') }}
-                    </SettingHint>
-                    <SettingHint v-else-if="responderMode === 'shadow'">
-                      {{ $t('settings.responder.shadowHint') }}
-                    </SettingHint>
-                    <div
-                      v-else-if="responderMode === 'active'"
-                      class="text-warning"
-                      style="font-size: 11px; line-height: 1.5; margin-top: 4px"
-                    >
-                      {{ $t('settings.responder.activeHint') }}
-                    </div>
-                  </div>
-                  <SegmentedControl
-                    :model-value="responderMode"
-                    :options="[
-                      { value: 'off', label: $t('settings.responder.modeOff') },
-                      { value: 'shadow', label: $t('settings.responder.modeShadow') },
-                      { value: 'active', label: $t('settings.responder.modeActive') }
-                    ]"
-                    size="sm"
-                    :disabled="!responderHooksEnabled"
-                    :aria-label="$t('settings.responder.label')"
-                    @update:model-value="setResponderMode($event as ResponderMode)"
-                  />
-                </div>
-
-                <!-- T30 trust ramp: revealed only when active. Trust-all master
-                   switch + per-folder ramp list (twin of the MCP allowlist).
-                   Calm-reversible tone. -->
-                <div
-                  v-if="responderHooksEnabled && responderMode === 'active'"
-                  class="border border-border bg-surface"
-                  style="margin-top: 12px; padding: 12px; border-radius: 6px"
-                >
-                  <!-- Trust all folders (master switch) -->
-                  <div
-                    id="set-trustAll"
-                    class="flex items-start justify-between"
-                    :class="highlightedAnchor === 'set-trustAll' ? 'anim-setting-flash' : ''"
-                    style="gap: 12px"
-                  >
-                    <div style="flex: 1; min-width: 0">
-                      <div class="text-text-2" style="font-size: 12px">
-                        {{ $t('settings.responder.trustAll') }}
-                      </div>
-                      <SettingHint>{{ $t('settings.responder.trustAllHint') }}</SettingHint>
-                    </div>
-                    <ToggleSwitch
-                      :model-value="responderTrustAll"
-                      :aria-label="$t('settings.responder.trustAll')"
-                      @update:model-value="setResponderTrustAll($event)"
-                    />
-                  </div>
-
-                  <!-- Per-folder ramp list -->
-                  <div
-                    class="text-text-3"
-                    style="
-                      font-size: 11px;
-                      font-weight: 500;
-                      letter-spacing: 0.06em;
-                      text-transform: uppercase;
-                      margin-top: 14px;
-                      margin-bottom: 8px;
-                    "
-                  >
-                    {{ $t('settings.responder.rampTitle') }}
-                  </div>
-
-                  <div
-                    v-if="!responderTrustAll && sessions.interceptFolders.size === 0"
-                    class="text-text-4"
-                    style="font-size: 12px; padding: 4px 0"
-                  >
-                    {{ $t('settings.responder.rampEmpty') }}
-                  </div>
-
-                  <div v-if="rampProjects.length > 0" class="flex flex-col" style="gap: 4px">
-                    <div
-                      v-for="p in rampProjects"
-                      :key="p.path"
-                      class="flex items-center justify-between border border-border bg-surface"
-                      style="gap: 12px; padding: 8px 10px; border-radius: 6px"
-                    >
-                      <div style="flex: 1; min-width: 0">
-                        <div class="truncate text-text-2" style="font-size: 12px">
-                          {{ p.alias || rampBasename(p.path) }}
-                        </div>
-                        <div
-                          class="truncate font-mono text-text-4"
-                          style="font-size: 11px"
-                          :title="p.path"
-                        >
-                          {{ p.path }}
-                        </div>
-                      </div>
-                      <ToggleSwitch
-                        :model-value="responderTrustAll || sessions.interceptFolders.has(p.path)"
-                        :disabled="responderTrustAll"
-                        :aria-label="$t('settings.responder.rampTitle')"
-                        @update:model-value="toggleRampFolder(p.path, $event)"
-                      />
-                    </div>
-                  </div>
                 </div>
               </section>
             </template>

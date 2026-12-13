@@ -11,8 +11,7 @@
 export type ArchiveOutcome =
   'archived' | 'alreadyArchived' | 'restored' | 'alreadyActive' | 'notFound' | 'refused'
 
-export type ArchiveRefusal =
-  'FOLDER_NOT_ALLOWED' | 'SESSION_WORKING' | 'PENDING_APPROVAL' | 'OPEN_CARDS'
+export type ArchiveRefusal = 'FOLDER_NOT_ALLOWED' | 'SESSION_WORKING' | 'OPEN_CARDS'
 
 export interface ArchiveRow {
   sessionId: string
@@ -31,7 +30,6 @@ export interface ArchivePlanDeps {
   /** The session's live task state (`working`, `idle`, ...), if any. */
   taskStateOf: (sessionId: string) => string | undefined
   /** Whether an approval is parked for the session right now. */
-  hasPendingApproval: (sessionId: string) => boolean
   /**
    * Whether the operator still owes the session something (an open Your move card). An agent's
    * archive must never close a card, so such a session is refused. Absent means no cards.
@@ -88,10 +86,6 @@ export function planArchiveSession(
     }
     if (deps.taskStateOf(sessionId) === 'working') {
       rows.push({ sessionId, outcome: 'refused', reason: 'SESSION_WORKING' })
-      continue
-    }
-    if (deps.hasPendingApproval(sessionId)) {
-      rows.push({ sessionId, outcome: 'refused', reason: 'PENDING_APPROVAL' })
       continue
     }
     if (deps.hasOpenCard?.(sessionId)) {

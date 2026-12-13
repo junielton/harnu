@@ -33,7 +33,7 @@ import { createCompanionHost } from './host-core'
 import { gateForCli } from './enable-policy'
 import { createEnablePolicy } from './feature-policy'
 import { configureHub, getTaskState, ingest as hubIngest } from '../detect/task-state-hub'
-import { admit, FAMILY_FEATURES, normalizeFolder, type FactSource } from './arbitration-core'
+import { admit, FAMILY_FEATURES, type FactSource } from './arbitration-core'
 import { configureParityLedger, flushParityLedger, recordFact } from './parity-ledger'
 import type { IdentityParityRecord } from './identity-parity-core'
 import { createAppPolicyProbe } from '../claude-policy-probe'
@@ -130,7 +130,6 @@ export function observedMods(folder: string | null): ReturnType<ModsObserved['se
 
 let external: ExternalHost | null = null
 let sessionOwned: ((sid: string) => boolean) | null = null
-let interceptRamp: ReadonlySet<string> = new Set()
 
 /** `pty.ts` tells the host which session ids Harnu spawned (live or parked): a claim never takes one. */
 export function setCompanionSessionOwnedResolver(fn: ((sid: string) => boolean) | null): void {
@@ -376,15 +375,6 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
     observeCap: false,
     parse: (v) => v === true
   })
-  // The ramp of §7.7 is the existing per-folder interceptor flag, read from `projects.json`.
-  const refreshIntercept = (): void => {
-    void import('../user-projects')
-      .then((m) => m.interceptActivePaths())
-      .then((paths) => void (interceptRamp = new Set(paths.map(normalizeFolder))))
-      .catch(() => undefined)
-  }
-  refreshIntercept()
-  setInterval(refreshIntercept, 30_000).unref?.()
   external = createExternalHost({
     install: {
       settingsPath: claudeSettingsPath,
@@ -411,8 +401,6 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
       }).corroborates,
       now: () => performance.now(),
       appendAudit,
-      onRamp: (cwd) => interceptRamp.has(normalizeFolder(cwd)),
-      approvalActive: (cwd) => familyMode('approval', cwd) === 'active',
       log: (l) => console.info(`[companion] ${l}`)
     },
     key: {

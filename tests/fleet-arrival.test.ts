@@ -7,7 +7,7 @@ import { useLayoutStore } from '../src/renderer/src/stores/layout'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { hostViews } from '../src/renderer/src/lib/visible-sessions'
 import { startFleetArrival } from '../src/renderer/src/lib/fleet-arrival'
-import type { PendingApprovalWire, TaskState } from '../src/preload'
+import type { TaskState } from '../src/preload'
 
 /**
  * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", AC-14, AC-15), as revised by BUG-2 (spec
@@ -69,17 +69,6 @@ function set(id: string, over: Partial<Session>): void {
 }
 
 /** A tool call Harnu holds for the operator, as main streams it (live, or rehydrated at startup). */
-function approval(requestId: string, sessionId: string, createdAtMs: number): PendingApprovalWire {
-  return {
-    requestId,
-    sessionId,
-    kind: 'permission',
-    toolName: 'Bash',
-    toolInput: {},
-    createdAtMs,
-    deadlineMs: createdAtMs + 3_500
-  } as unknown as PendingApprovalWire
-}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -155,7 +144,6 @@ describe('the Fleet opens by itself (AC-14)', () => {
     // Its "Needs your input" toast is left alone: the Fleet did not open for it.
     expect(w.ui.toasts.some((t) => t.sessionId === 'b1')).toBe(true)
 
-    w.sessions.addPendingApproval(approval('r-c1', 'c1', Date.now()))
     w.sessions.applyTaskState('c1', 'needs-input')
     await vi.advanceTimersByTimeAsync(5_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
@@ -252,15 +240,6 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
       ],
       { settle: false }
     )
-    // Restored state that loads a moment after the first load is still old: a request held since before
-    // the start, rehydrated 3 s in, only colours the icon. Its age, not a quiet window, says so.
-    await vi.advanceTimersByTimeAsync(3_000)
-    w.sessions.addPendingApproval(approval('r-a3', 'a3', Date.now() - MINUTE))
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect([...w.sessions.fleetUrgentIds].sort()).toEqual(['a1', 'a2', 'a3'])
-    expect(w.ui.fleetPanelOpen).toBe(false)
-    w.sessions.removePendingApproval('r-a3') // it times out; a3 is calm again
-
     // A blip shorter than a second opens nothing.
     set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(300)
@@ -294,12 +273,10 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     await vi.advanceTimersByTimeAsync(20_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
-    // A held request is not an arrival: Needs you owns it.
-    w.sessions.addPendingApproval(approval('r-b1-1', 'b1', Date.now()))
+    // Needs input stays in Needs you.
     w.sessions.applyTaskState('b1', 'needs-input')
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
-    void w.sessions.resolveApproval('r-b1-1', 'allow')
     await vi.advanceTimersByTimeAsync(3_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 

@@ -115,7 +115,6 @@ import { terminalRegistry } from '../src/main/terminal-registry'
 import { terminalLeases, LEASE_IDLE_MS, DENY_COOLDOWN_MS } from '../src/main/terminal-lease'
 import { resolveTerminalGate } from '../src/main/terminal-gate'
 import { ScreenModel, dropScreenModel } from '../src/main/terminal-screen'
-import { clearShadowLog, getShadowLog } from '../src/main/responder-registry'
 import { terminalWriteQueue } from '../src/main/terminal-write-queue'
 import { writeMcpAsk } from '../src/main/mcp/prefs'
 import { getAuditLog, clearAuditLog } from '../src/main/mcp/audit-log'
@@ -1041,25 +1040,6 @@ describe('T484 F3 / F6 — the lease is checked again right before every write',
     terminalLeases.revokeAll()
     expect(body(await send({ terminalId: id, input: 'x' })).ok).toBe(true)
     expect(writesOf(proc)).toEqual(['x'])
-  })
-
-  it('the shadow log records a lease send only when it was typed', async () => {
-    await writeMcpAsk(true)
-    const { id } = await spawnAgent()
-    await confirmAndAnswer({ terminalId: id, input: 'a' }, 'allow')
-    clearShadowLog()
-    duringBarrier(() => terminalLeases.revokeAll())
-    await send({ terminalId: id, input: 'x' })
-    expect(getShadowLog().filter((e) => e.by === 'lease')).toHaveLength(0)
-  })
-
-  it('the shadow log does record a lease send that went out', async () => {
-    await writeMcpAsk(true)
-    const { id } = await spawnAgent()
-    await confirmAndAnswer({ terminalId: id, input: 'a' }, 'allow')
-    clearShadowLog()
-    expect(body(await send({ terminalId: id, input: 'y' })).ok).toBe(true)
-    expect(getShadowLog().filter((e) => e.by === 'lease')).toHaveLength(1)
   })
 })
 

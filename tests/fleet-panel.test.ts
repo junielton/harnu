@@ -7,7 +7,7 @@ import FleetPanel from '../src/renderer/src/components/FleetPanel.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
 import { useLayoutStore } from '../src/renderer/src/stores/layout'
 import { useUiStore } from '../src/renderer/src/stores/ui'
-import type { TaskState, PendingApprovalWire } from '../src/preload'
+import type { TaskState } from '../src/preload'
 
 /**
  * Tabs shell S-3 (spec "The Fleet", AC-10, AC-12, AC-13): the floating Fleet panel, as revised by BUG-2
@@ -59,16 +59,6 @@ function seed(list: Session[]): void {
   } as any)
 }
 
-const approval = (sessionId: string): PendingApprovalWire =>
-  ({
-    requestId: 'r1',
-    sessionId,
-    toolName: 'Bash',
-    toolInput: { command: 'npm run migrate -- --step 3' },
-    summary: 'Bash(npm run migrate -- --step 3)',
-    createdAtMs: Date.now() - 4 * MINUTE
-  }) as PendingApprovalWire
-
 let wrapper: VueWrapper | null = null
 async function mountPanel(): Promise<VueWrapper> {
   useUiStore().openFleetPanel()
@@ -96,17 +86,15 @@ afterEach(() => {
 
 describe('the Fleet panel', () => {
   it('needs-input cards have no answer buttons', async () => {
-    // BUG-2: Needs you owns approvals. The card still shows the held command, but never Allow or Deny.
+    // BUG-2: Needs you owns approvals. The card still shows the session context, but never Allow or Deny.
     seed([
       session('s1', 'needs-input'),
       session('q1', 'needs-input', { whatsHappening: 'Which port?' })
     ])
-    const sessions = useSessionsStore()
-    sessions.addPendingApproval(approval('s1'))
     const w = await mountPanel()
 
     const card = w.get('[data-fleet-card="s1"]')
-    expect(card.text()).toContain('npm run migrate -- --step 3')
+    expect(card.text()).toContain('Needs your input')
     expect(card.text()).toContain('api-gateway')
     expect(w.get('[data-fleet-card="q1"]').text()).toContain('Which port?')
     for (const id of ['s1', 'q1']) {
@@ -114,10 +102,6 @@ describe('the Fleet panel', () => {
       expect(buttons.some((b) => /^(Allow|Deny)$/.test(b.trim()))).toBe(false)
       expect(w.find(`[data-fleet-card="${id}"] [data-fleet-needs-you]`).exists()).toBe(true)
     }
-    // The request goes away: still a card, still the link.
-    sessions.removePendingApproval('r1')
-    await flushPromises()
-    expect(w.find('[data-fleet-card="s1"] [data-fleet-needs-you]').exists()).toBe(true)
   })
 
   it('open in needs you reveals the row', async () => {

@@ -23,8 +23,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 const live = vi.hoisted(() => ({
   userData: '',
   taskStates: new Map<string, string>(),
-  liveKeys: new Set<string>(),
-  approvals: [] as Array<{ sessionId: string }>
+  liveKeys: new Set<string>()
 }))
 
 vi.mock('electron', () => ({
@@ -46,11 +45,6 @@ vi.mock('../src/main/pty', async (orig) => ({
   ...(await orig<typeof import('../src/main/pty')>()),
   liveSessionKeys: () => live.liveKeys
 }))
-vi.mock('../src/main/approval-resolver', async (orig) => ({
-  ...(await orig<typeof import('../src/main/approval-resolver')>()),
-  listPendingApprovals: () => live.approvals
-}))
-
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { parseToolInput } from '../src/main/mcp/validate'
@@ -156,7 +150,6 @@ beforeEach(async () => {
   })
   live.taskStates.clear()
   live.liveKeys.clear()
-  live.approvals = []
   clearAuditLog()
 })
 
@@ -205,19 +198,14 @@ describe('hide_folder handler', () => {
     expect(file.projects.map((p) => p.path)).toEqual([P.pinned])
   })
 
-  it('refuses a blocked folder, a working session and a parked approval, and hides the rest', async () => {
+  it('refuses a blocked folder, a working session, and hides the rest', async () => {
     live.liveKeys.add('s-working')
     live.taskStates.set('s-working', 'working')
-    live.approvals = [{ sessionId: 's-approval' }]
 
-    const res = await handler(
-      { folders: [P.blocked, P.busy, P.approval, P.alpha, P.unknown] },
-      ctx()
-    )
+    const res = await handler({ folders: [P.blocked, P.busy, P.alpha, P.unknown] }, ctx())
     expect(rowsOf(res)).toEqual([
       { path: P.blocked, outcome: 'refused', reason: 'FOLDER_NOT_ALLOWED' },
       { path: P.busy, outcome: 'refused', reason: 'SESSION_WORKING' },
-      { path: P.approval, outcome: 'refused', reason: 'PENDING_APPROVAL' },
       { path: P.alpha, outcome: 'hidden' },
       { path: P.unknown, outcome: 'notFound' }
     ])

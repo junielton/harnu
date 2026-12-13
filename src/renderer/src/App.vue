@@ -1487,13 +1487,6 @@ useShortcuts(
       ...onActiveFolder('askAgentWorktreeMd')
     },
     {
-      id: 'folder.toggleIntercept',
-      scope: 'global',
-      keys: kb('folder.toggleIntercept'),
-      keysGuard: notInTextEntry,
-      ...onActiveFolder('toggleIntercept')
-    },
-    {
       id: 'folder.toggleAutoOrganize',
       scope: 'global',
       keys: kb('folder.toggleAutoOrganize'),

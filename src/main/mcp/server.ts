@@ -135,7 +135,6 @@ import {
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
 import { inFlightFolderFor } from './agent-inflight-registry'
 import { snapshotInheritOnce, addInheritOnce, closeInheritOnce } from './inherit-once-registry'
-import { pushShadowEntry } from '../responder-registry'
 import type { CommandBridge } from '../command-bridge'
 import type { FolderEntry } from '../folder-model'
 import { scanFolders } from '../claude-reader'
@@ -982,7 +981,7 @@ async function folderSettingsAllowsVerb(folder: string, op: McpOp): Promise<bool
  *    verb whose shape allows it can check "did the response already go out?"
  *    before its own final commit step (AC5 — see tool-handlers.ts /
  *    create-session-core.ts).
- *  - A timed-out mutation writes a distinct `:timeout` shadow entry instead
+ *  - A timed-out mutation writes a distinct timeout audit entry instead
  *    of the success entry it would otherwise never reach (AC4).
  */
 export async function actuate(
@@ -1055,7 +1054,6 @@ export async function actuate(
     // Captures only the tool name/folder — never args/ctx (no scope retention).
     const tool = def.name
     const folder = ctx.folder
-    const op = def.op
     // `callId` is the idempotency handle, NOT the "this is a mutation" signal: a verb that opts
     // out of replay (`replayable: false`) has no callId but still owes its late-completion trail.
     const mutates = def.mutates
@@ -1074,13 +1072,6 @@ export async function actuate(
           callId
         })
         auditPersister.schedule()
-        pushShadowEntry({
-          sessionId: '',
-          event: `mcp:${op}:${ok ? 'late-success' : 'late-failure'}`,
-          by: 'system',
-          summary: `${op} ${folder} completed after its TOOL_TIMEOUT already returned`,
-          ts: Date.now()
-        })
       })
       .catch((e) => {
         console.debug(`[mcp] ${tool} rejected after TOOL_TIMEOUT:`, e)
@@ -1108,18 +1099,6 @@ export async function actuate(
       callId
     })
     auditPersister.schedule()
-    // AC4: a distinct timeout shadow entry so the operator sees the ambiguity
-    // rather than a false success — the outer grant/silent-allow branches'
-    // success-only pushShadowEntry never runs for this non-success ACK.
-    if (def.mutates) {
-      pushShadowEntry({
-        sessionId: strField(args, 'sessionId') ?? '',
-        event: `mcp:${def.op}:timeout`,
-        by: 'system',
-        summary: `${def.op} ${ctx.folder} timed out — may still be applying`,
-        ts: Date.now()
-      })
-    }
     return errorResult('TOOL_TIMEOUT')
   }
   if (callId) completeCall(callId, ackIsSuccess(raced.value) ? 'applied' : 'failed', raced.value)
@@ -1364,7 +1343,7 @@ async function runToolCall(
   }
 
   // T44 S5: a grant-allowed mutation. Reserve one unit of budget ATOMICALLY;
-  // actuate + shadow-log on success (spend committed only then). A lost race
+  // actuate (spend committed only on success). A lost race
   // (exhausted/expired) or a failed actuation escalates to the human park.
   if (plan.shouldDispatch && plan.grantAllow) {
     const { grantId } = plan.grantAllow
@@ -1386,21 +1365,11 @@ async function runToolCall(
         // spawn never materialized) previously spent the budget unit regardless —
         // a phantom session burned a real approval. `ackIsSuccess` is the same
         // predicate a handler uses to shape its own ACK, so "the action happened"
-        // can never drift between the two. The shadow log is gated the same way
-        // (invariant 4): it must never claim an action that did not happen.
+        // can never drift between the two.
         if (!ackIsSuccess(res)) {
           release(grantId)
           return res
         }
-        // Invariant 4 (audited): the base audit was written above; add a live
-        // shadow-log entry so the operator sees what the mission did under the grant.
-        pushShadowEntry({
-          sessionId: strField(args, 'sessionId') ?? '',
-          event: `mcp:${def.op}`,
-          by: 'mission-grant',
-          summary: `${def.op} ${folder} (grant ${grantId})`,
-          ts: Date.now()
-        })
         // D3: a worktree the mission just created joins its scope.
         if (def.op === 'create_worktree') {
           const p = resultPayload(res) as { path?: unknown } | undefined
@@ -1425,7 +1394,7 @@ async function runToolCall(
   // the silent-allow branch below carries a leased send and the audit row says `LEASE` too).
   // Actuate directly: no budget (this is not a grant) and no confirm (the earlier Allow created
   // the lease). It must be its own branch — an `allow` carrying none of the other markers would
-  // fall through to `steerError`. Shadow-logged so the operator sees what ran under the lease.
+  // fall through to `steerError`.
   if (plan.shouldDispatch && plan.leaseAllow) {
     const folder = gateFolder ?? ''
     const res = await actuate(def, args, {
@@ -1436,20 +1405,6 @@ async function runToolCall(
       // The handler re-checks the lease right before it writes, whatever the terminal's origin.
       opts: { viaLease: true }
     })
-    // Only a send that actually happened is logged as running under the lease.
-    if (ackIsSuccess(res)) {
-      pushShadowEntry({
-        // `ownerSessionId` is optional on the verb: fall back to who the terminal is connected to.
-        sessionId:
-          strField(args, 'ownerSessionId') ??
-          terminalRegistry.get(plan.leaseAllow.terminalId)?.ownerSessionId ??
-          '',
-        event: `mcp:${def.op}`,
-        by: 'lease',
-        summary: `${def.op} ${auditField(plan.leaseAllow.terminalId)} (write lease)`,
-        ts: Date.now()
-      })
-    }
     return res
   }
 
@@ -1464,27 +1419,13 @@ async function runToolCall(
       denyFolders: policy.denyFolders ?? [],
       bridge: deps?.bridge
     })
-    if (ackIsSuccess(res)) {
-      pushShadowEntry({
-        sessionId:
-          strField(args, 'ownerSessionId') ??
-          browserRegistry.get(plan.browserLeaseAllow.paneId)?.ownerSessionId ??
-          '',
-        event: `mcp:${def.op}`,
-        by: 'lease',
-        summary: `${def.op} ${auditField(plan.browserLeaseAllow.paneId)} (browser lease)`,
-        ts: Date.now()
-      })
-    }
     return res
   }
 
   // T84/T96: a `silentAllowInAgentFolder` verb (open_file's read-only viewer, a
   // board verb's `.md` write) in an agent-allowed folder — silent allow (no
   // per-call confirm; the folder allowlist already permits strictly stronger
-  // mutations). Still a mutation for the audit trail; add a shadow-log entry
-  // (NO budget — this is not a mission grant) so the operator still sees the
-  // action under the folder's standing consent.
+  // mutations). The MCP audit records the action under the folder's standing consent.
   if (plan.shouldDispatch && plan.silentAllowInAgentFolder) {
     const folder = gateFolder ?? ''
     const res = await actuate(def, args, {
@@ -1492,21 +1433,6 @@ async function runToolCall(
       folders,
       denyFolders: policy.denyFolders ?? [],
       bridge: deps?.bridge
-    })
-    // A send to a leased operator terminal rides this path in free mode; its audit row says
-    // LEASE, so the shadow entry must too.
-    const underLease = plan.auditRecord.result.startsWith('LEASE:')
-    pushShadowEntry({
-      sessionId:
-        strField(args, 'sessionId') ??
-        (underLease ? strField(args, 'ownerSessionId') : undefined) ??
-        '',
-      event: `mcp:${def.op}`,
-      by: underLease ? 'lease' : 'agent-allowed',
-      summary: underLease
-        ? `${def.op} ${auditField(strField(args, 'terminalId') ?? strField(args, 'paneId') ?? '')} (write lease)`
-        : `${def.op} ${folder} (agent-allowed folder)`,
-      ts: Date.now()
     })
     return res
   }
@@ -1543,13 +1469,6 @@ async function runToolCall(
       folders,
       denyFolders: policy.denyFolders ?? [],
       bridge: deps?.bridge
-    })
-    pushShadowEntry({
-      sessionId: strField(args, 'sessionId') ?? '',
-      event: `mcp:${def.op}`,
-      by: 'settings-local',
-      summary: `${def.op} ${gateFolder} (always-allowed in settings.local.json)`,
-      ts: Date.now()
     })
     return res
   }
@@ -1787,13 +1706,6 @@ async function grantTerminalLease(
     result: `LEASE_GRANTED: ${auditField(terminalId)}`
   })
   auditPersister.schedule()
-  pushShadowEntry({
-    sessionId: strField(args, 'ownerSessionId') ?? '',
-    event: 'mcp:send_terminal',
-    by: 'operator-allow',
-    summary: `send_terminal ${auditField(terminalId)} (write lease granted; nothing typed)`,
-    ts: Date.now()
-  })
   const denial = shapeDenial('TERMINAL_APPROVED_RESEND', { folder })
   return {
     content: [{ type: 'text', text: JSON.stringify({ ok: false, ...denial }) }],
@@ -1908,13 +1820,6 @@ async function grantBrowserLease(
     result: `LEASE_GRANTED: ${auditField(paneId)}`
   })
   auditPersister.schedule()
-  pushShadowEntry({
-    sessionId: strField(args, 'ownerSessionId') ?? rec.ownerSessionId ?? '',
-    event: `mcp:${op}`,
-    by: 'operator-allow',
-    summary: `${op} ${auditField(paneId)} (browser lease granted; nothing done)`,
-    ts: Date.now()
-  })
   const denial = shapeDenial('BROWSER_APPROVED_RESEND', { folder })
   return {
     content: [{ type: 'text', text: JSON.stringify({ ok: false, ...denial }) }],

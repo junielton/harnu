@@ -69,14 +69,6 @@ export interface UserProject {
    */
   agentAllowed?: boolean
   /**
-   * Whether the Approval Inbox interceptor actively gates tool calls in this
-   * folder (T30 per-folder trust ramp). Optional + fail-safe: a missing value is
-   * `false` (NOT intercepted) — the ramp fails narrow, mirroring `agentAllowed`.
-   * Consumed by the responder registry's `interceptFolders` scope; an off-ramp
-   * folder is previewed in shadow, never blocked.
-   */
-  interceptActive?: boolean
-  /**
    * Whether the Harnu mod's families that are configured `active` act in this folder (T389 P1W4
    * per-folder ramp). Optional + fail-safe: a missing value is `false`, so a configured-`active`
    * family stays `shadow` here. Read through {@link companionActivePaths}.
@@ -1349,33 +1341,6 @@ export async function isUserProjectAgentAllowed(targetPath: string): Promise<boo
 }
 
 /**
- * Set the `interceptActive` flag (T30 per-folder trust ramp) on a project by
- * `path`. Byte-for-byte the {@link setUserProjectAgentAllowed} contract:
- * normalized lookup, idempotent (no write when unchanged), pinned-projects only.
- * Returns the new (or unchanged) file so the caller can re-hydrate the responder
- * registry's `interceptFolders` scope.
- */
-export async function setUserProjectInterceptActive(
-  targetPath: string,
-  allowed: boolean
-): Promise<UserProjectsFile> {
-  return withFileLock(userProjectsPath(), async () => {
-    const file = await readUserProjects()
-    const normalizedPath = await normalizePath(targetPath)
-    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
-    if (idx === -1) return file // not a tracked project — nothing to flag
-    if ((file.projects[idx].interceptActive ?? false) === allowed) return file // unchanged
-    const next: UserProjectsFile = {
-      version: 1,
-      projects: file.projects.map((p, i) => (i === idx ? { ...p, interceptActive: allowed } : p)),
-      hiddenPaths: file.hiddenPaths ?? []
-    }
-    await writeUserProjects(next)
-    return next
-  })
-}
-
-/**
  * Set the `aliasFromBranch` flag (T52 auto-alias) on a project by `path`. If NO
  * record exists (auto-discovered folder), one is CREATED (like
  * {@link setUserProjectAlias}) so the opt-in survives a restart. Idempotent —
@@ -1419,7 +1384,7 @@ export async function setUserProjectAliasFromBranch(
 
 /**
  * Set the `companionActive` flag (T389 P1W4 per-folder ramp) on a pinned project by `path`.
- * Same contract as {@link setUserProjectInterceptActive}: normalized lookup, idempotent, pinned
+ * Uses normalized lookup, is idempotent, and accepts pinned
  * projects only.
  */
 export async function setCompanionActive(
@@ -1446,12 +1411,6 @@ export async function setCompanionActive(
 export async function companionActivePaths(): Promise<string[]> {
   const file = await readUserProjects()
   return file.projects.filter((p) => p.companionActive === true).map((p) => p.path)
-}
-
-/** The normalized paths of pinned folders currently on the intercept ramp (T30). */
-export async function interceptActivePaths(): Promise<string[]> {
-  const file = await readUserProjects()
-  return file.projects.filter((p) => p.interceptActive === true).map((p) => p.path)
 }
 
 /**

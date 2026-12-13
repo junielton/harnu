@@ -113,7 +113,6 @@ export interface NavTargetParams {
 export type SettingsTabId =
   | 'general'
   | 'keybindings'
-  | 'interceptor'
   | 'appearance'
   | 'sidebar'
   | 'startup'
@@ -144,7 +143,6 @@ export type SettingsTabId =
 const SETTINGS_TABS: Record<SettingsTabId, true> = {
   general: true,
   keybindings: true,
-  interceptor: true,
   appearance: true,
   sidebar: true,
   startup: true,

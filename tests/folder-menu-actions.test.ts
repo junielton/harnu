@@ -397,7 +397,6 @@ describe('AC-37 — the menus and the bindings share one function', () => {
       'ui.openClaudeBoot(',
       'ui.openNewWorktree(',
       'ui.openRemoveWorktree(',
-      'sessions.setFolderInterceptActive(',
       'sessions.dismissFolder('
     ])
       expect(menu, call).not.toContain(call)

@@ -189,7 +189,6 @@ const SHORTCUT_OF: Record<string, ShortcutActionId> = {
   'new-worktree': 'folder.newWorktree',
   'worktree-md': 'folder.worktreeMd',
   'worktree-md-agent': 'folder.askAgentWorktreeMd',
-  intercept: 'folder.toggleIntercept',
   'auto-organize': 'folder.toggleAutoOrganize',
   'orchestrator-default': 'folder.toggleOrchestratorDefault',
   hide: 'folder.toggleHidden',
@@ -277,15 +276,6 @@ async function onToggleAgent(folderPath: string): Promise<void> {
     /* Swallow: the denylist mirror simply won't flip — no destructive state to undo. */
   }
 }
-
-/**
- * Whether the menu's target folder is on the Approval Inbox trust ramp (T30).
- * Mirrors `interceptFolders`, the same source as the Settings → responder ramp.
- */
-const isInterceptActive = computed<boolean>(() => {
-  const path = menuState.value.projectPath
-  return path ? sessions.interceptFolders.has(path) : false
-})
 
 /**
  * Whether the menu's target folder currently has "auto-organize conversation
@@ -494,12 +484,6 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
     label: isAgentDenied.value ? t('folderMenu.unblockAgent') : t('folderMenu.blockAgent'),
     icon: Bot,
     onSelect: onToggleAgent
-  },
-  {
-    id: 'intercept',
-    label: isInterceptActive.value ? t('folderMenu.stopIntercept') : t('folderMenu.interceptHere'),
-    icon: ShieldCheck,
-    onSelect: folderActions.run.toggleIntercept
   },
   // T106 (D6): per-repo only — a linked worktree inherits its main worktree's
   // value server-side and never gets this entry (no re-asking per worktree).

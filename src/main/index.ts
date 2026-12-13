@@ -117,7 +117,6 @@ import {
   unhideUserProject,
   onHiddenPathsChanged,
   setUserProjectAgentDenied,
-  setUserProjectInterceptActive,
   setUserProjectAlias,
   setUserProjectAliasFromBranch,
   getUserProjectAutoOrganize,
@@ -129,13 +128,11 @@ import {
   setUserProjectTerminalRead,
   setUserProjectBrowserRead,
   setUserProjectBrowserTrustedHosts,
-  interceptActivePaths,
   setUserProjectBornFrom,
   listBornFromCandidates,
   type UserProject
 } from './user-projects'
 import { registerFolderGitStatusHandlers } from './folder-git-status'
-import { setInterceptFolders } from './responder-registry'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
 import { registerMarkdownWriteHandlers } from './markdown-write'
@@ -1201,17 +1198,6 @@ app.whenReady().then(async () => {
     }
   )
 
-  // T30: the per-folder Approval Inbox intercept ramp. Persists like agentDenied,
-  // then re-hydrates the responder registry's synchronous ramp scope so the gate
-  // sees the change immediately.
-  ipcMain.handle(
-    'userProjects:setInterceptActive',
-    async (_e, { targetPath, allowed }: { targetPath: string; allowed: boolean }) => {
-      const file = await setUserProjectInterceptActive(targetPath, allowed)
-      setInterceptFolders(await interceptActivePaths())
-      return toUserProjectsPayload(file)
-    }
-  )
   // T52: rename a folder's sidebar label (creates a pinned record for an
   // auto-discovered folder so the alias survives a restart; blank resets to the
   // basename). Companion toggle persists the "use branch name" auto-alias opt-in.

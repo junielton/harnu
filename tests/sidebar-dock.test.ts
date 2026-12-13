@@ -48,7 +48,7 @@ import { useYourMoveStore } from '../src/renderer/src/stores/your-move'
 import { PARK_TTL_MS } from '../src/main/mcp/confirm-core'
 import { DESCRIPTOR_BY_ID, KEYBINDINGS } from '../src/main/keybindings-core'
 import type { CardView } from '../src/main/your-move/core'
-import type { McpConfirmPending, PendingApprovalWire } from '../src/preload'
+import type { McpConfirmPending } from '../src/preload'
 
 // jsdom has no CSS.escape; the sidebar's reveal-and-scroll watch uses it, a tick after the test.
 ;(globalThis as unknown as { CSS?: { escape: (value: string) => string } }).CSS ??= {
@@ -123,14 +123,6 @@ const confirm = (): McpConfirmPending =>
     mode: 'parked',
     deadline: Date.now() + PARK_TTL_MS - 11 * MINUTE
   }) as McpConfirmPending
-
-const approval = (): PendingApprovalWire =>
-  ({
-    requestId: 'r1',
-    sessionId: 's1',
-    summary: 'Bash(npm run migrate)',
-    createdAtMs: Date.now() - 2 * MINUTE
-  }) as PendingApprovalWire
 
 const moveCard = (id: string, minutes: number): CardView => ({
   id,
@@ -224,7 +216,6 @@ describe('the bottom dock', () => {
     const w = await mountSidebar()
     const store = useSessionsStore()
     store.parkedConfirms = new Map([[confirm().id, confirm()]])
-    store.addPendingApproval(approval())
     await nextTick()
 
     // Above Add folder, below the list: Needs you, Return here, Add folder.
@@ -244,21 +235,14 @@ describe('the bottom dock', () => {
         'display: none'
       )
     }
-    expect(head(w, 'needs-you').text().replace(/\s+/g, ' ')).toBe('Needs you 2 11m')
+    expect(head(w, 'needs-you').text().replace(/\s+/g, ' ')).toBe('Needs you 1 11m')
     expect(head(w, 'return-here').text().replace(/\s+/g, ' ')).toBe('Return here 2 25m')
 
-    // The open bodies hold the same confirm row, approval row and cards as the rail and zone did.
+    // The open bodies hold the confirm row and Your move cards.
     await head(w, 'needs-you').trigger('click')
     expect(isOpen(w, 'needs-you')).toBe(true)
     const needs = w.get('[data-dock="needs-you"] [data-dock-body]')
     expect(needs.text()).toContain('create_worktree · api-gateway')
-    expect(needs.text()).toContain('Bash(npm run migrate)')
-    expect(needs.text()).toContain('Allow')
-    expect(needs.text()).toContain('Deny')
-    // The parked confirm leads the queue and still hides its buttons until expanded.
-    expect(needs.text().indexOf('create_worktree')).toBeLessThan(
-      needs.text().indexOf('Bash(npm run migrate)')
-    )
     expect(needs.text()).not.toContain('npm ci')
 
     await head(w, 'return-here').trigger('click')
@@ -267,84 +251,14 @@ describe('the bottom dock', () => {
     expect(returns.text()).toContain('Pick the cache backend m2')
   })
 
-  // Beside the buttons the command got 68px of a 268px sidebar and read `Bash(npm run…`, next to a
-  // one-click Allow. It has its own line(s) now, at every width, and the buttons sit under it.
-  it('puts the command on its own line with Allow and Deny under it', async () => {
-    const w = await mountSidebar()
-    useSessionsStore().addPendingApproval(approval())
-    await nextTick()
-    const command = w.get('[data-dock="needs-you"] [data-approval-command]')
-    const actions = w.get('[data-dock="needs-you"] [data-approval-actions]')
-    const column = actions.element.parentElement!
-    expect(column.classList.contains('flex-col')).toBe(true)
-    expect(column.contains(command.element)).toBe(true)
-    expect(
-      command.element.compareDocumentPosition(actions.element) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(actions.findAll('button').map((b) => b.text())).toEqual(['Allow', 'Deny'])
-  })
-
-  it('shows the whole command, however long, with nothing clamped or cut', async () => {
-    const script = 'npm run migrate -- --step 3 --database api_gateway_staging --force --yes'
-    const w = await mountSidebar()
-    useSessionsStore().addPendingApproval({
-      ...approval(),
-      toolName: 'Bash',
-      toolInput: { command: script },
-      // What the main process sends: its short form, cut at 48 characters.
-      summary: `Bash(${script.slice(0, 47)}…)`
-    })
-    await nextTick()
-    const command = w.get('[data-dock="needs-you"] [data-approval-command]')
-    expect(command.text()).toBe(`Bash(${script})`)
-    const classes = command.classes().join(' ')
-    expect(classes).not.toMatch(/line-clamp|truncate|ellipsis/)
-    expect(classes).toContain('whitespace-pre-wrap')
-    expect(classes).toContain('[overflow-wrap:anywhere]')
-    // The buttons name the same whole command to a screen reader.
-    const [allow] = w.get('[data-dock="needs-you"] [data-approval-actions]').findAll('button')
-    expect(allow.attributes('aria-label')).toContain(script)
-  })
-
-  // A browser may break a line after any hyphen, which read `--step` as `--` and `step`. Each word
-  // is a box of its own, so a line breaks between words and only splits a word wider than the row.
-  it('wraps the command between words, keeping its spacing and line breaks', async () => {
-    const script = 'npm run migrate -- --step 3\n  npm run seed:limits'
-    const w = await mountSidebar()
-    useSessionsStore().addPendingApproval({
-      ...approval(),
-      toolName: 'Bash',
-      toolInput: { command: script }
-    })
-    await nextTick()
-    const command = w.get('[data-dock="needs-you"] [data-approval-command]').element
-    expect(command.textContent).toBe(`Bash(${script})`)
-    const words = [...command.querySelectorAll('[data-command-word]')]
-    expect(words.map((word) => word.textContent)).toContain('--step')
-    for (const word of words) {
-      expect(word.textContent).not.toMatch(/\s/)
-      expect([...word.classList]).toEqual(expect.arrayContaining(['inline-block', 'max-w-full']))
-    }
-  })
-
-  // Both rows start with a 7px dot beside a 12.5px / 1.4 line: 5px down centres it (4px sat 1.25px high).
-  it('centres the dot of an approval and of a parked confirm on the first text line', async () => {
+  // The confirm starts with a 7px dot beside a 12.5px / 1.4 line: 5px down centres it (4px sat 1.25px high).
+  it('centres the dot of a parked confirm on the first text line', async () => {
     const w = await mountSidebar()
     const store = useSessionsStore()
     store.parkedConfirms = new Map([[confirm().id, confirm()]])
-    store.addPendingApproval(approval())
     await nextTick()
     const dots = w.findAll('[data-dock="needs-you"] [data-dock-body] .rounded-full.bg-warning')
-    expect(dots.map((dot) => (dot.element as HTMLElement).style.marginTop)).toEqual(['5px', '5px'])
-  })
-
-  it('falls back to the wire summary when the approval carries no tool input', async () => {
-    const w = await mountSidebar()
-    useSessionsStore().addPendingApproval(approval())
-    await nextTick()
-    expect(w.get('[data-dock="needs-you"] [data-approval-command]').text()).toBe(
-      'Bash(npm run migrate)'
-    )
+    expect(dots.map((dot) => (dot.element as HTMLElement).style.marginTop)).toEqual(['5px'])
   })
 
   it('renders nothing for an empty section and never reopens it by itself', async () => {
@@ -353,16 +267,17 @@ describe('the bottom dock', () => {
     expect(section(w, 'needs-you').exists()).toBe(false)
     expect(section(w, 'return-here').exists()).toBe(false)
 
-    store.addPendingApproval(approval())
     await nextTick()
-    // An arriving approval never opens the section.
+    store.addParkedConfirm(confirm())
+    await nextTick()
+    // An arriving confirm never opens the section.
     expect(isOpen(w, 'needs-you')).toBe(false)
     await head(w, 'needs-you').trigger('click')
-    store.removePendingApproval('r1')
+    store.removeParkedConfirm('c1')
     await nextTick()
     expect(section(w, 'needs-you').exists()).toBe(false)
 
-    store.addPendingApproval(approval())
+    store.addParkedConfirm(confirm())
     await nextTick()
     expect(isOpen(w, 'needs-you')).toBe(false)
   })
@@ -371,8 +286,6 @@ describe('the bottom dock', () => {
 describe('the Fleet rail is gone', () => {
   it('the fleet rail does not render', async () => {
     const w = await mountApp()
-    const store = useSessionsStore()
-    store.addPendingApproval(approval())
     await flushPromises()
 
     const html = w.html()
@@ -399,7 +312,7 @@ describe('reaching Needs you', () => {
     await useSessionsStore().init()
     await flushPromises()
     seedFolder()
-    useSessionsStore().addPendingApproval(approval())
+    useSessionsStore().addParkedConfirm(confirm())
     await flushPromises()
     return w
   }

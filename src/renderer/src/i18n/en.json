@@ -798,8 +798,6 @@
     "unhide": "Unhide",
     "hideFailed": "Couldn't hide folder",
     "unhideFailed": "Couldn't unhide folder",
-    "interceptHere": "Intercept tool calls here",
-    "stopIntercept": "Stop intercepting here",
     "autoOrganizeOn": "Turn on auto-organize",
     "autoOrganizeOff": "Turn off auto-organize",
     "orchestratorDefaultOn": "New sessions start as Orchestrator",
@@ -1470,7 +1468,6 @@
     "tabs": {
       "general": "General",
       "keybindings": "Keyboard Shortcuts",
-      "interceptor": "Interceptor",
       "appearance": "Appearance",
       "sidebar": "Sidebar",
       "startup": "Startup",
@@ -1612,20 +1609,6 @@
       "description": "Show real per-session state (working, needs input, failed) by installing read-only observer hooks in ~/.claude/settings.json. Remove anytime.",
       "enabled": "Enabled",
       "disabled": "Disabled"
-    },
-    "responder": {
-      "label": "Hook responder (interceptor)",
-      "description": "Let Harnu answer Claude Code hooks with a decision (allow/deny/ask, injected context). Off = observe only.",
-      "modeOff": "Off",
-      "modeShadow": "Shadow",
-      "modeActive": "Active",
-      "shadowHint": "Computes and logs what it would decide, but never changes the session. Safe to preview.",
-      "activeHint": "Harnu can now allow/deny tool calls — start in shadow to preview first.",
-      "needsHooks": "Enable session-state hooks first",
-      "trustAll": "Trust all folders",
-      "trustAllHint": "Intercept tool calls in every folder. Turn off to go back to picking folders one at a time.",
-      "rampTitle": "Intercept per folder",
-      "rampEmpty": "No folders intercepted yet — add one below or turn on Trust all folders."
     },
     "notifications": {
       "label": "OS notifications",
@@ -1774,7 +1757,6 @@
       "folder_newWorktree": "New worktree…",
       "folder_worktreeMd": "Create WORKTREE.md / Open WORKTREE.md",
       "folder_askAgentWorktreeMd": "Ask an agent to write WORKTREE.md",
-      "folder_toggleIntercept": "Intercept tool calls here / Stop intercepting here",
       "folder_toggleAutoOrganize": "Turn on auto-organize / Turn off auto-organize",
       "folder_toggleOrchestratorDefault": "New sessions start as Orchestrator / Stop starting sessions as Orchestrator",
       "folder_toggleHidden": "Hide / Unhide folder",
@@ -1797,7 +1779,6 @@
       "view_containers": "Toggle Containers",
       "view_settings_general": "Open Settings: General",
       "view_settings_keybindings": "Open Settings: Keyboard Shortcuts",
-      "view_settings_interceptor": "Open Settings: Interceptor",
       "view_settings_appearance": "Open Settings: Appearance",
       "view_settings_sidebar": "Open Settings: Sidebar",
       "view_settings_startup": "Open Settings: Startup",
@@ -2387,23 +2368,9 @@
       "sessions": "Sessions"
     }
   },
-  "sentinel": {
-    "blockedTitle": "Blocked a dangerous command"
-  },
   "approvalInbox": {
-    "subtitle": "Tool calls waiting on you. Allow or deny without switching tabs.",
     "sections": {
       "needsYou": "Needs you"
-    },
-    "allow": "Allow",
-    "deny": "Deny",
-    "expired": "That request already timed out — the session handled it in the terminal.",
-    "openSession": "Open session",
-    "allowAria": "Allow {tool} in {folder}",
-    "denyAria": "Deny {tool} in {folder}",
-    "openSessionAria": "Open the session for {tool}",
-    "row": {
-      "outside": "outside Harnu"
     },
     "question": {
       "fallback": "Needs your input",

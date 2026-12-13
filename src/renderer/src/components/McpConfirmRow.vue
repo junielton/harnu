@@ -2,7 +2,7 @@
 /**
  * One parked agent-confirm row in the Approval Inbox "Needs you" tab (design §6
  * → "Variante agent-action" → parked row; T44 S4c, Decision 3). The async
- * sibling of `ApprovalRow`: a confirm from the MCP control server that arrived
+ * a confirm from the MCP control server that arrived
  * while the window was unfocused, so instead of the focused-modal
  * `McpConfirmOverlay` it parks here to be answered whenever the operator returns.
  *

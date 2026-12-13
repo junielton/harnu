@@ -16,15 +16,14 @@ const sessions = useSessionsStore()
 const layout = useLayoutStore()
 const { t } = useI18n()
 
-/** Why the row is there: the pending command, the question context or the failure. */
+/** Why the row is there: the question context or the failure. */
 function reasonFor(entry: AttentionEntry): string {
   const s = sessions.findSessionById(entry.sessionId)
   if (entry.state === 'failed') {
     const badge = s && failureBadge(s.failureReason, s.resetsAt, Date.now())
     return badge ? t(badge.labelKey) : t('session.statusFailed')
   }
-  const pending = sessions.pendingApprovalList.find((a) => a.sessionId === entry.sessionId)
-  return pending?.summary || s?.whatsHappening || t('session.statusNeedsInput')
+  return s?.whatsHappening || t('session.statusNeedsInput')
 }
 
 const rows = computed(() =>

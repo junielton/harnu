@@ -65,10 +65,6 @@ vi.mock('../src/main/hibernation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/main/hibernation')>()),
   hibernatedKeys: () => new Set()
 }))
-vi.mock('../src/main/approval-resolver', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/main/approval-resolver')>()),
-  listPendingApprovals: () => []
-}))
 vi.mock('../src/main/pr-stack', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/main/pr-stack')>()),
   findPrsForWorktrees: async () => ({

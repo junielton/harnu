@@ -82,7 +82,6 @@ const SPEC_ROWS: Record<string, SpecRow> = {
   'folder.newWorktree': unbound('folders'),
   'folder.worktreeMd': unbound('folders'),
   'folder.askAgentWorktreeMd': unbound('folders'),
-  'folder.toggleIntercept': unbound('folders'),
   'folder.toggleAutoOrganize': unbound('folders'),
   'folder.toggleOrchestratorDefault': unbound('folders'),
   'folder.toggleHidden': unbound('folders'),

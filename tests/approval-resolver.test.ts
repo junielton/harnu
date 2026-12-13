@@ -1,234 +1,81 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mkdtempSync } from 'node:fs'
-import { join } from 'node:path'
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import type { BrowserWindow } from 'electron'
+import { i18n } from '../src/renderer/src/i18n'
+import SidebarNeedsYou from '../src/renderer/src/components/SidebarNeedsYou.vue'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useLayoutStore } from '../src/renderer/src/stores/layout'
+import { closeMcpConfirm, registerMcpConfirm } from '../src/main/mcp/confirm-resolver'
+import type { ConfirmWire } from '../src/main/mcp/confirm-core'
 
-/**
- * Tests for the Approval Inbox parking resolver (approval-inbox spec §5.x). The
- * `electron` mock points app.getPath at a tmpdir (so writeMode persists) and
- * captures ipcMain handlers; a fake window captures the streamed events.
- */
-
-let userDataDir = ''
-const handlers = new Map<string, (...a: unknown[]) => unknown>()
-const sent: Array<{ channel: string; payload: unknown }> = []
+const handlers = vi.hoisted(() => new Map<string, (event: unknown, payload?: unknown) => unknown>())
 
 vi.mock('electron', () => ({
-  app: { getPath: () => userDataDir },
-  ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => handlers.set(ch, fn) }
+  app: { on: vi.fn(), removeListener: vi.fn() },
+  ipcMain: {
+    handle: (channel: string, handler: (event: unknown, payload?: unknown) => unknown) =>
+      handlers.set(channel, handler)
+  }
 }))
 
-import {
-  approvalResolver,
-  respondApproval,
-  listPendingApprovals,
-  registerApprovalResolver,
-  closeApprovals,
-  cancelApprovalsFor,
-  _resetApprovals
-} from '../src/main/approval-resolver'
-import { routeAdapterEvent, resetAdapterRouterForTests } from '../src/main/adapter-router'
-import {
-  writeMode,
-  setInterceptFolders,
-  getShadowLog,
-  _resetResponderState
-} from '../src/main/responder-registry'
-import { parseHookRequest } from '../src/main/responder-dispatch'
-import { realTmpdir } from './helpers/tmp'
+vi.mock('../src/renderer/src/lib/notification-sound', () => ({
+  playNotificationSound: vi.fn()
+}))
 
-/** The worktree folder used as the ramp target for the active parking tests. */
-const WT = '/repo/wt'
-
-const fakeWin = {
-  isDestroyed: () => false,
-  webContents: { send: (channel: string, payload: unknown) => sent.push({ channel, payload }) }
-}
-const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
-const bashReq = (): ReturnType<typeof parseHookRequest> =>
-  parseHookRequest(
-    'PreToolUse',
-    undefined,
-    { session_id: 'S1', cwd: WT, tool_name: 'Bash', tool_input: { command: 'ls' } },
-    'S1'
-  )
-
-beforeEach(() => {
-  userDataDir = mkdtempSync(join(realTmpdir(), 'approval-'))
+afterEach(() => {
+  closeMcpConfirm()
   handlers.clear()
-  sent.length = 0
-  _resetResponderState()
-  _resetApprovals()
-  resetAdapterRouterForTests()
-  registerApprovalResolver({ getWindow: () => fakeWin as never })
+  vi.unstubAllGlobals()
 })
 
-describe('approvalResolver — mode gating', () => {
-  it('abstains synchronously in shadow (no parking, zero latency)', async () => {
-    await writeMode('shadow')
-    const r = approvalResolver.resolve(bashReq(), new AbortController().signal)
-    expect(r).toBeNull()
-    expect(listPendingApprovals()).toHaveLength(0)
+it('delivers a parked MCP confirm to Needs you and settles it from the row', async () => {
+  const pinia = createPinia()
+  const store = useSessionsStore(pinia)
+  const layout = useLayoutStore(pinia)
+  layout.needsYouOpen = true
+  vi.stubGlobal('api', {
+    notify: vi.fn(),
+    pushSend: vi.fn(),
+    requestAttention: vi.fn(),
+    mcpConfirmRespond: (id: string, verdict: string) =>
+      Promise.resolve(handlers.get('mcp:confirm:respond')?.(undefined, { id, verdict }))
   })
-
-  it('abstains in off', async () => {
-    await writeMode('off')
-    expect(approvalResolver.resolve(bashReq(), new AbortController().signal)).toBeNull()
-  })
-
-  it('abstains for a non-tool-gate event even in active', async () => {
-    await writeMode('active')
-    setInterceptFolders([WT]) // arm the per-folder ramp so active parks this folder
-    const req = parseHookRequest(
-      'UserPromptSubmit',
-      undefined,
-      { session_id: 'S1', prompt: 'hi' },
-      'S1'
-    )
-    expect(approvalResolver.resolve(req, new AbortController().signal)).toBeNull()
-  })
-
-  it('active + folder OFF the ramp → preview (no park, one would-gate shadow entry)', async () => {
-    await writeMode('active')
-    setInterceptFolders(['/some/other/folder']) // WT is NOT on the ramp
-    const r = approvalResolver.resolve(bashReq(), new AbortController().signal)
-    expect(r).toBeNull() // never blocked off-ramp
-    expect(listPendingApprovals()).toHaveLength(0)
-    const log = getShadowLog()
-    expect(log).toHaveLength(1)
-    expect(log[0]).toMatchObject({ sessionId: 'S1', by: 'approval-inbox', event: 'PreToolUse' })
-    expect(log[0].summary).toContain('Bash')
-  })
-
-  it('shadow mode → preview (would-gate entry) for a gated event', async () => {
-    await writeMode('shadow')
-    approvalResolver.resolve(bashReq(), new AbortController().signal)
-    expect(listPendingApprovals()).toHaveLength(0)
-    expect(getShadowLog()).toHaveLength(1)
-  })
-})
-
-describe('approvalResolver — parking + resolution (active)', () => {
-  it('parks a tool call, streams it pending, and resolves on Allow/Deny', async () => {
-    await writeMode('active')
-    setInterceptFolders([WT]) // arm the per-folder ramp so active parks this folder
-    const ctrl = new AbortController()
-    const p = approvalResolver.resolve(bashReq(), ctrl.signal) as Promise<unknown>
-    await tick()
-    const pendingEv = sent.find((s) => s.channel === 'hook:approval:pending')
-    expect(pendingEv).toBeTruthy()
-    const wire = pendingEv!.payload as {
-      requestId: string
-      toolName: string
-      toolInput: Record<string, string>
+  const win = {
+    isDestroyed: () => false,
+    isFocused: () => false,
+    webContents: {
+      send: (channel: string, payload: ConfirmWire) => {
+        if (channel === 'mcp:confirm:pending') store.addParkedConfirm(payload)
+        if (channel === 'mcp:confirm:resolved') store.removeParkedConfirm(payload.id)
+      }
     }
-    expect(wire.toolName).toBe('Bash')
-    expect(wire.toolInput).toEqual({ command: 'ls' })
-    expect(listPendingApprovals()).toHaveLength(1)
-
-    expect(respondApproval(wire.requestId, 'deny')).toBe(true)
-    expect(await p).toEqual({ permissionDecision: 'deny', by: 'approval-inbox' })
-    expect(sent.find((s) => s.channel === 'hook:approval:resolved')?.payload).toEqual({
-      requestId: wire.requestId,
-      by: 'harnu'
+  } as unknown as BrowserWindow
+  const { confirm } = registerMcpConfirm(() => win)
+  const wrapper = mount(SidebarNeedsYou, { global: { plugins: [pinia, i18n] } })
+  try {
+    const parked = confirm.park({
+      prompt: 'Create a worktree',
+      permissionMode: 'default',
+      nonDefaultFlags: []
     })
-    expect(listPendingApprovals()).toHaveLength(0)
-  })
+    expect(parked).toMatchObject({ kind: 'live', mode: 'parked' })
+    if (parked.kind !== 'live') throw new Error('MCP confirm did not park')
+    await flushPromises()
 
-  it('fails open (null) + streams timeout when the deadline aborts', async () => {
-    await writeMode('active')
-    setInterceptFolders([WT]) // arm the per-folder ramp so active parks this folder
-    const ctrl = new AbortController()
-    const p = approvalResolver.resolve(bashReq(), ctrl.signal) as Promise<unknown>
-    await tick()
-    expect(listPendingApprovals()).toHaveLength(1)
-    ctrl.abort()
-    expect(await p).toBeNull()
-    expect(sent.find((s) => s.channel === 'hook:approval:resolved')?.payload).toMatchObject({
-      by: 'timeout'
-    })
-    expect(listPendingApprovals()).toHaveLength(0)
-  })
-
-  it('respondApproval returns false for an unknown / already-settled request', async () => {
-    expect(respondApproval('nope', 'allow')).toBe(false)
-    await writeMode('active')
-    setInterceptFolders([WT]) // arm the per-folder ramp so active parks this folder
-    const ctrl = new AbortController()
-    const p = approvalResolver.resolve(bashReq(), ctrl.signal) as Promise<unknown>
-    await tick()
-    const id = (sent[0].payload as { requestId: string }).requestId
-    expect(respondApproval(id, 'allow')).toBe(true)
-    expect(respondApproval(id, 'deny')).toBe(false) // already settled
-    await p
-  })
-})
-
-describe('approval.resolved { by: cancelled } when the session ends (T545 C4, ADR-0028 §3)', () => {
-  async function park(): Promise<{ id: string; p: Promise<unknown> }> {
-    await writeMode('active')
-    setInterceptFolders([WT])
-    const p = approvalResolver.resolve(bashReq(), new AbortController().signal) as Promise<unknown>
-    await tick()
-    return { id: (sent[0].payload as { requestId: string }).requestId, p }
+    expect(wrapper.get('[data-dock="needs-you"]').text()).toContain('Create a worktree')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Create a worktree'))!
+      .trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Deny')!
+      .trigger('click')
+    await expect(parked.settled).resolves.toMatchObject({ verdict: 'deny' })
+    expect(store.inboxCount).toBe(0)
+  } finally {
+    wrapper.unmount()
   }
-
-  it('a session.ended routed for the session settles its parked request with no decision', async () => {
-    const { id, p } = await park()
-    routeAdapterEvent('claude', {
-      ref: { nativeId: 'S1' },
-      at: 1,
-      type: 'session.ended',
-      reason: 'natural'
-    })
-    expect(await p).toBeNull()
-    expect(sent.find((s) => s.channel === 'hook:approval:resolved')?.payload).toEqual({
-      requestId: id,
-      by: 'cancelled'
-    })
-    expect(listPendingApprovals()).toHaveLength(0)
-  })
-
-  it("another session's end leaves the request parked", async () => {
-    const { id } = await park()
-    expect(cancelApprovalsFor('S2')).toBe(0)
-    routeAdapterEvent('claude', {
-      ref: { nativeId: 'S2' },
-      at: 1,
-      type: 'session.ended',
-      reason: 'park'
-    })
-    expect(listPendingApprovals().map((w) => w.requestId)).toEqual([id])
-    respondApproval(id, 'allow')
-  })
-})
-
-describe('hook:respond IPC validation (lesson security/001)', () => {
-  it('rejects an empty requestId or a non allow/deny decision', async () => {
-    const respond = handlers.get('hook:respond')!
-    expect(await respond({}, { requestId: '', decision: 'allow' })).toEqual({ ok: false })
-    expect(await respond({}, { requestId: 'x', decision: 'maybe' })).toEqual({ ok: false })
-    expect(await respond({}, { requestId: 'x' })).toEqual({ ok: false })
-    expect(await respond({}, { requestId: 'unknown-id', decision: 'allow' })).toEqual({ ok: false })
-  })
-
-  it('hook:approvals:list returns the live parked wires', async () => {
-    await writeMode('active')
-    setInterceptFolders([WT]) // arm the per-folder ramp so active parks this folder
-    approvalResolver.resolve(bashReq(), new AbortController().signal)
-    await tick()
-    const list = handlers.get('hook:approvals:list')!
-    expect((await list()) as unknown[]).toHaveLength(1)
-  })
-})
-
-describe('closeApprovals teardown', () => {
-  it('settles every parked approval as timeout and clears', async () => {
-    await writeMode('active')
-    setInterceptFolders([WT]) // arm the per-folder ramp so active parks this folder
-    const p = approvalResolver.resolve(bashReq(), new AbortController().signal) as Promise<unknown>
-    await tick()
-    closeApprovals()
-    expect(await p).toBeNull()
-    expect(listPendingApprovals()).toHaveLength(0)
-  })
 })

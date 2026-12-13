@@ -27,30 +27,6 @@ import {
   type BridgeEvent as HubBridgeEvent,
   type HookPayload
 } from './detect/task-state-hub'
-import {
-  isDispatchable,
-  parseHookRequest,
-  runResolvers,
-  serializeDecision,
-  describeDecision,
-  type ResponderMode,
-  type Resolver
-} from './responder-dispatch'
-import {
-  responderRegistry,
-  echoNoopResolver,
-  readMode,
-  writeMode,
-  getMode,
-  getShadowLog,
-  pushShadowEntry,
-  getTrustAll,
-  writeTrustAll,
-  setInterceptFolders
-} from './responder-registry'
-import { interceptActivePaths } from './user-projects'
-import { registerApprovalResolver, closeApprovals } from './approval-resolver'
-import { registerSentinel } from './sentinel-resolver'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
@@ -65,14 +41,11 @@ export {
 /** Missions v4 S-16b: the path prefix of the summary route, `/mission/<token>/summary`. */
 const MISSION_ROUTE = 'mission'
 
-/** Internal dispatch deadline. STRICTLY < HOOK_TIMEOUT_S*1000 (hook-installer.ts:22 = 5s). */
-const RESPONDER_DEADLINE_MS = 3500
-
 /**
  * Hook Bridge (session-state real-state spec §4.1). A loopback HTTP server in
  * main that receives Claude Code's hook POSTs and forwards them to the renderer
- * as `claude:hook` events. It is a PURE OBSERVER: every request is answered
- * `200 {}` with no decision field, so Harnu can never block or alter a session.
+ * as `claude:hook` events. The observation route answers `200 {}`. The doc-reader
+ * gate and mission summary are served on their own routes.
  *
  * `startHookServer` is the testable core (unit-tested with real localhost POSTs);
  * `registerHookBridge` is the imperative shell that wires it to the window, the
@@ -100,9 +73,6 @@ export function startHookServer(
   onEvent: (ev: BridgeEvent) => void,
   token: string,
   opts: {
-    getMode?: () => ResponderMode
-    registry?: { list: () => readonly Resolver[] }
-    deadlineMs?: number
     /**
      * T2: the answer to a doc-reader gate hook (`POST /docread/<token>/<minLines>`), a
      * `PreToolUse` output JSON. Absent = the route answers `{}` (allow).
@@ -115,14 +85,6 @@ export function startHookServer(
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
   } = {}
 ): Promise<StartedServer> {
-  // Defaults preserve pure-observer behavior, so existing call-sites/tests that
-  // pass no opts keep answering 200 {} with no decision.
-  const getMode = opts.getMode ?? ((): ResponderMode => 'off')
-  const registry = opts.registry
-  const listResolvers = registry
-    ? (): readonly Resolver[] => registry.list() // keep `this` bound to the registry
-    : (): readonly Resolver[] => []
-  const deadlineMs = opts.deadlineMs ?? RESPONDER_DEADLINE_MS
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
@@ -220,7 +182,7 @@ export function startHookServer(
         raw += c
         if (raw.length > 1 << 20) req.destroy()
       })
-      req.on('end', async () => {
+      req.on('end', () => {
         let body: Record<string, unknown> = {}
         try {
           const parsed = JSON.parse(raw || '{}')
@@ -284,40 +246,7 @@ export function startHookServer(
             ...(agentId !== undefined ? { agentId } : {}),
             ...(Object.keys(payload).length > 0 ? { payload } : {})
           })
-
-        // ---- Dispatch branch (responder spec §4.3) — fail-open in EVERYTHING ----
-        // The observation above is byte-for-byte unchanged; this only runs for a
-        // dispatchable event when the responder is on, and always answers within
-        // the internal deadline (< the CC hook timeout) so a request never orphans.
-        const mode = getMode()
-        if (mode === 'off' || !sessionId || !isDispatchable(event, matcher))
-          return respond(200, '{}') // observer / non-dispatchable / no session id → fast path
-
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), deadlineMs)
-        try {
-          const reqObj = parseHookRequest(event, matcher, body, sessionId)
-          const decision = await runResolvers(
-            reqObj,
-            listResolvers(),
-            controller.signal,
-            (by, err) => console.error(`[responder] resolver ${by} threw`, err)
-          )
-          if (mode === 'shadow') {
-            if (decision) {
-              const summary = describeDecision(event, decision)
-              console.info(`[responder] shadow: would ${summary} for ${sessionId}`)
-              pushShadowEntry({ sessionId, event, by: decision.by, summary, ts: Date.now() })
-            }
-            return respond(200, '{}') // shadow NEVER decides
-          }
-          return respond(200, serializeDecision(event, decision)) // active
-        } catch (err) {
-          console.error('[responder] dispatch failed (fail-open):', err)
-          return respond(200, '{}') // fail-open universal
-        } finally {
-          clearTimeout(timer)
-        }
+        respond(200)
       })
       req.on('error', () => respond(400))
     })
@@ -501,18 +430,7 @@ export function setPrCreateHandler(
 
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {
   currentToken = randomUUID()
-  // Register the zero-risk demo resolver + load the persisted mode before the
-  // server starts. v1 ships only the noop resolver (always abstains), so the
-  // dispatch branch is provable end-to-end with no observable effect.
-  responderRegistry.register(echoNoopResolver)
-  registerSentinel(getWindow) // T31: auto-deny catastrophic calls BEFORE the inbox (prio 20)
-  registerApprovalResolver({ getWindow }) // Approval Inbox parking resolver + its IPC
-  await readMode() // hydrate the registry's in-memory mode + trustAll (source of truth)
-  // T30: hydrate the per-folder intercept ramp from projects.json (interceptActive).
-  setInterceptFolders(await interceptActivePaths())
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
-    getMode,
-    registry: responderRegistry,
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? ''
   })
@@ -556,25 +474,6 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
     }
     return { enabled }
   })
-
-  // ---- Hook responder dispatch (hook-responder-dispatch spec §4.6) ----
-  // The interceptor mode (off/shadow/active). `hooksEnabled` rides along because
-  // the responder is inert when the hooks themselves are off (§3.5/§9).
-  ipcMain.handle('responder:status', async () => ({
-    mode: getMode(),
-    trustAll: getTrustAll(), // T30: fleet-active escape hatch (additive)
-    hooksEnabled: await readEnabled()
-  }))
-  ipcMain.handle('responder:setMode', async (_e, mode: ResponderMode) => {
-    await writeMode(mode)
-    return { mode }
-  })
-  // T30: the "Trust all folders" master switch (fleet-active escape hatch).
-  ipcMain.handle('responder:setTrustAll', async (_e, enabled: boolean) => {
-    await writeTrustAll(enabled === true)
-    return { trustAll: getTrustAll() }
-  })
-  ipcMain.handle('responder:getShadowLog', () => getShadowLog())
 }
 
 /**
@@ -586,8 +485,6 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
  * paths that bypass `before-quit`.)
  */
 export async function closeHookBridge(): Promise<void> {
-  closeApprovals() // settle any parked approvals (fail-open) + unregister
-  responderRegistry.unregister('noop') // idempotent — never touches settings.json
   if (currentToken) removeOwnHooksSync(currentToken)
   if (serverClose) {
     const c = serverClose

@@ -1,7 +1,7 @@
 /**
  * T478 — a mutating verb that opts out of replay (`replayable: false`, i.e. `spawn_terminal`) has
  * no idempotency `callId`, but it is still a mutation: when it trips the tool deadline it must
- * keep its `:timeout` shadow entry and its late-completion audit + shadow, exactly as a
+ * keep its timeout and late-completion audit entries, exactly as a
  * replayable mutation does. A read never gets either.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -13,14 +13,6 @@ vi.mock('electron', () => ({
   shell: {},
   BrowserWindow: class {},
   ipcMain: { handle: (): void => {}, on: (): void => {} }
-}))
-
-const shadow = vi.hoisted(() => ({ entries: [] as Array<{ event: string }> }))
-vi.mock('../src/main/responder-registry', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  pushShadowEntry: (e: { event: string }): void => {
-    shadow.entries.push(e)
-  }
 }))
 
 import { actuate } from '../src/main/mcp/server'
@@ -60,42 +52,42 @@ async function runLate(d: McpToolDef): Promise<CallToolResult> {
   return res
 }
 
-const lateAudits = (): number => getAuditLog().filter((r) => r.verdict === 'late-completion').length
-
 beforeEach(() => {
   vi.useFakeTimers()
-  shadow.entries.length = 0
   _resetIdempotencyRegistry()
 })
 afterEach(() => vi.useRealTimers())
 
 describe('actuate — TOOL_TIMEOUT trail for a non-replayable mutation', () => {
-  it('a replayable mutation keeps its timeout shadow entry and late-completion trail (baseline)', async () => {
-    const before = lateAudits()
+  it('a replayable mutation keeps its timeout audit entry and late-completion trail (baseline)', async () => {
+    const offset = getAuditLog().length
     const res = await runLate(def({ op: 'create_session' }, undefined))
     expect(res.isError).toBe(true)
-    expect(shadow.entries.map((e) => e.event)).toEqual([
-      'mcp:create_session:timeout',
-      'mcp:create_session:late-success'
-    ])
-    expect(lateAudits()).toBe(before + 1)
+    expect(
+      getAuditLog()
+        .slice(offset)
+        .map((r) => r.verdict)
+    ).toEqual(['timeout', 'late-completion'])
   })
 
   it('a non-replayable mutation (spawn_terminal) keeps the SAME trail', async () => {
-    const before = lateAudits()
+    const offset = getAuditLog().length
     const res = await runLate(def({ op: 'spawn_terminal', replayable: false }, undefined))
     expect(res.isError).toBe(true)
-    expect(shadow.entries.map((e) => e.event)).toEqual([
-      'mcp:spawn_terminal:timeout',
-      'mcp:spawn_terminal:late-success'
-    ])
-    expect(lateAudits()).toBe(before + 1)
+    expect(
+      getAuditLog()
+        .slice(offset)
+        .map((r) => r.verdict)
+    ).toEqual(['timeout', 'late-completion'])
   })
 
-  it('a read leaves no mutation trail', async () => {
-    const before = lateAudits()
+  it('a read records the timeout without a late mutation entry', async () => {
+    const offset = getAuditLog().length
     await runLate(def({ op: 'list_terminals', mutates: false }, undefined))
-    expect(shadow.entries).toEqual([])
-    expect(lateAudits()).toBe(before)
+    expect(
+      getAuditLog()
+        .slice(offset)
+        .map((r) => r.verdict)
+    ).toEqual(['timeout'])
   })
 })

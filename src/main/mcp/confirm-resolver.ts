@@ -25,10 +25,8 @@
  * advances the focus epoch ({@link ConfirmCore.advanceFocusEpoch}) so a
  * dismissed confirm (D4) doesn't immediately re-promote on the very next focus.
  *
- * SECURITY — these channels are PHYSICALLY DISTINCT from the `hook:*` /
- * `claude:hook` / Approval Inbox channels: the MCP confirm gate is a separate
- * surface from the hook responder, and must never share a channel where a hook
- * payload could be mistaken for (or coerce) a confirm verdict. On teardown
+ * SECURITY — these channels are distinct from `claude:hook` observation IPC.
+ * A hook payload must never be accepted as a confirm verdict. On teardown
  * {@link closeMcpConfirm} denies every parked confirm (`rejectAll`).
  *
  * env-bound (electron IPC) ⇒ e2e-only per ADR-0001.
@@ -98,7 +96,7 @@ export function registerMcpConfirm(getWindow: () => BrowserWindow | null): McpCo
   )
 
   // BUG-25: snapshot of every still-live confirm — the renderer calls this once
-  // at boot (mirrors `hook:approvals:list` in `approval-resolver.ts`) to
+  // at boot to
   // re-hydrate any confirm that parked before it was listening. Without this,
   // `send`'s one-shot `mcp:confirm:pending` fire is the ONLY delivery: a
   // renderer reload (dev HMR, a preload/main restart, a crash recovery) after

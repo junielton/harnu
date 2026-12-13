@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { request } from 'node:http'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // BUG-54: the terminal-ledger integration test below persists through
@@ -11,10 +11,24 @@ vi.mock('electron', () => ({
   app: {
     getPath: () => userDataDir,
     isPackaged: false
-  }
+  },
+  ipcMain: { handle: vi.fn() }
 }))
 
-import { startHookServer, handleBridgeEvent, type BridgeEvent } from '../src/main/hook-bridge'
+vi.mock('../src/main/claude-settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/main/claude-settings')>()),
+  claudeSettingsPath: () => join(userDataDir, 'settings.json')
+}))
+
+import {
+  closeHookBridge,
+  getHookBridgeEndpoint,
+  handleBridgeEvent,
+  registerHookBridge,
+  startHookServer,
+  type BridgeEvent
+} from '../src/main/hook-bridge'
+import { readUserProjects } from '../src/main/user-projects'
 import { markHibernated, resetHibernation } from '../src/main/hibernation'
 import {
   initTerminalLedger,
@@ -50,6 +64,40 @@ function post(
     req.end()
   })
 }
+
+it('boots with legacy interceptor preferences and only observes native permission requests', async () => {
+  userDataDir = mkdtempSync(join(realTmpdir(), 'hook-observer-upgrade-'))
+  const folder = join(userDataDir, 'example-web')
+  writeFileSync(
+    join(userDataDir, 'responder-prefs.json'),
+    JSON.stringify({
+      mode: 'active',
+      trustAll: true
+    })
+  )
+  writeFileSync(
+    join(userDataDir, 'projects.json'),
+    JSON.stringify({
+      version: 1,
+      projects: [{ path: folder, alias: 'Example', interceptActive: true }]
+    })
+  )
+  try {
+    await registerHookBridge(() => null)
+    expect((await readUserProjects()).projects).toMatchObject([{ path: folder, alias: 'Example' }])
+    const endpoint = getHookBridgeEndpoint()!
+    const reply = await post(endpoint.port, `/hook/${endpoint.token}/PermissionRequest/_`, {
+      session_id: 'observer-upgrade',
+      cwd: folder,
+      tool_name: 'Edit',
+      tool_input: { file_path: join(folder, 'example.ts') }
+    })
+    expect(reply).toEqual({ status: 200, text: '{}' })
+  } finally {
+    await closeHookBridge()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
 
 describe('hook bridge server', () => {
   let close: (() => Promise<void>) | null = null

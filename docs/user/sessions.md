@@ -365,7 +365,7 @@ entries on a folder header, have these command ids, all without a shortcut excep
 `folder.rename`, `folder.newFolderTerminal`, `folder.toggleBranchAlias`,
 `folder.bootOptions`, `folder.projectMemory`, `folder.memoryLocation`,
 `folder.newSubfolder`, `folder.openSubfolder`, `folder.newWorktree`,
-`folder.worktreeMd`, `folder.askAgentWorktreeMd`, `folder.toggleIntercept`,
+`folder.worktreeMd`, `folder.askAgentWorktreeMd`,
 `folder.toggleAutoOrganize`, `folder.toggleOrchestratorDefault`,
 `folder.toggleHidden`, `folder.removeWorktree`, `folder.toggleOlder`,
 `folder.toggleArchived`, `repoGroup.rename`, `repoGroup.resetName` and

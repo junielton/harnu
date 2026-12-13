@@ -385,7 +385,6 @@ describe('chips (AC-7)', () => {
       'folder.newWorktree',
       'folder.worktreeMd',
       'folder.askAgentWorktreeMd',
-      'folder.toggleIntercept',
       'folder.toggleAutoOrganize',
       'folder.toggleOrchestratorDefault',
       'folder.toggleHidden',
