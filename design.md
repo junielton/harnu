@@ -8929,7 +8929,7 @@ content, the card was widened to `min(92vw, 940px)`.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
     (11.5px, header row 10.5px/500 `--text-4`, `border-t border-border` rows, `py-1.5`): one row per
     capability (Approval Inbox, Fork, Resume, Usage and cost, Scheduler watch workers, Scheduler act
-    workers, Messages between sessions, Orchestrator guard, Sentinel, Harnu environment doc, Harnu
+    workers, Messages between sessions, Orchestrator guard, Harnu environment doc, Harnu
     agent verbs, Sessions started elsewhere), one column per client. An "on" cell is a lucide `check`
     12px in `--green` (with an `aria-label` "Available"); an "off" cell is the feature's fallback in
     `--text-3` ("Hidden", "Unknown", "Refused", "In the client", "Not delivered", "Not registered",
