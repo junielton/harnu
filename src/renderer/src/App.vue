@@ -251,7 +251,7 @@ installViewTabs()
 // The Mission dropdown hangs from the focused session's tab (tabs shell S-10): mounted once below.
 installMissionAnchor()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
-// Expand to window is per visit (design.md §6 "Expanding a pane to the window → State"): leaving the folder ends it.
+// Expand to window is per visit (design.md §6 "Expanding a group to the window → State"): leaving the folder ends it.
 watch(tabsFolder, (_now, before) => {
   if (before) tabs.exitExpand(before)
 })
