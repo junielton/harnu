@@ -1,4 +1,4 @@
-<!-- harnu-features v196 (2026-12-13) -->
+<!-- harnu-features v197 (2026-12-13) -->
 
 # You are running inside Harnu
 
@@ -13,7 +13,11 @@ around the session that you can use and refer the user to.
 
 **Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's
 Approval Inbox: the **Needs you** section at the bottom of the sidebar, folded until
-the user opens it (⌘⇧A / Ctrl+Shift+A, or the OS notification). For Claude Code permission prompts, direct the user to the session's terminal.
+the user opens it (⌘⇧A / Ctrl+Shift+A, or the OS notification). Harnu never answers Claude Code permission
+prompts: send the user to the session's terminal for those. A tool call of a Copilot or Antigravity session
+Harnu started waits there too, for 3.5 s, as an Allow / Deny row; with no answer in time the client asks in
+its own prompt. In the client capability gates `approvalInbox` is off for Claude (`whenOff:
+'approvals-in-client'`) and on for those two clients.
 
 **Pasted images → footer gallery.** Every screenshot the user pastes is saved to
 `<os.tmpdir()>/claude-<uid>/<slug>/<uuid>/images/<n>.png` (newer Claude Code) or
@@ -94,7 +98,8 @@ its session binds to `antigravity:<conversationId>` when its first prompt runs. 
 call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there). Harnu follows an Antigravity
 session's state only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json`; a missing,
 switched-off or unreadable group turns `answersApprovals` and `toolCallGate` off in the client's manifest.
-Harnu answers no permission prompt for it: the session asks in its own terminal, under Antigravity's rules.
+While the group is installed, each of the session's tool calls waits 3.5 s in Needs you for the user's Allow or
+Deny; with no answer it falls to Antigravity's own rules.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the

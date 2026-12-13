@@ -1,5 +1,6 @@
 import type { ClientInfo } from '../../../shared/agent-adapter'
 import type { CapabilityGates } from '../../../shared/capability-gates'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
 /**
  * Small readers of a row's capability gates (T545 D2, ADR-0028 §8), shared by the session menu, the
@@ -34,10 +35,21 @@ export function agentsShown<T>(agents: T[], gates: CapabilityGates): T[] {
 /**
  * The preview's limits line: what a session of this client gives up inside Harnu, one short phrase
  * each. Empty for a client that gives up none of them.
+ *
+ * `provider` is the row's client; absent means the default client (a bare session id is Claude's).
+ * The one exception to "ask a gate, never the client": Claude's approvals are always asked in
+ * Claude's own UI (T545 stp-18), the way every Claude session has worked since native interception
+ * was removed, so its preview does not list that as something it gives up. The clients matrix still
+ * shows it.
  */
-export function sessionLimits(gates: CapabilityGates, t: (key: string) => string): string[] {
+export function sessionLimits(
+  gates: CapabilityGates,
+  t: (key: string) => string,
+  provider: string = DEFAULT_SESSION_PROVIDER
+): string[] {
   const out: string[] = []
-  if (!gates.approvalInbox.on) out.push(t('sessionLimits.approvalsInClient'))
+  if (!gates.approvalInbox.on && provider !== DEFAULT_SESSION_PROVIDER)
+    out.push(t('sessionLimits.approvalsInClient'))
   if (!gates.environmentDoc.on) out.push(t('sessionLimits.noEnvironmentDoc'))
   if (!gates.mcpVerbs.on) out.push(t('sessionLimits.noMcpVerbs'))
   return out

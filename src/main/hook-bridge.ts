@@ -1,7 +1,12 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createServer, type IncomingMessage } from 'node:http'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { isHookSource, type HookSource, type NormalizedHook } from './hook-source'
+import {
+  isHookSource,
+  type HookDecision,
+  type HookSource,
+  type NormalizedHook
+} from './hook-source'
 import { adapterFor, knownProviders } from './adapter-registry'
 import { connect } from 'node:net'
 import { randomUUID } from 'node:crypto'
@@ -42,6 +47,11 @@ import {
 } from './detect/task-state-hub'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
 import { adapterOwner, withOwner } from './monitor/stall-owner'
+import {
+  askOperator,
+  closeProviderApprovals,
+  registerProviderApprovals
+} from './provider-approvals'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
 export {
@@ -152,14 +162,21 @@ export function startHookServer(
      * launched with the recipient credential. Absent = never: the hook goes through the ordinary gate.
      */
     ownAnswerAllowed?: (provider: string, nativeId: string) => boolean
+    /**
+     * T545 stp-18: the operator's answer to a provider gate (the Approval Inbox), or null for none.
+     * Absent, null, a throw or a rejection: the route answers `{}` and the client's own prompt asks.
+     * Never consulted for Claude Code's `/hook`, which answers no decision.
+     */
+    askOperator?: (provider: string, n: NormalizedHook) => Promise<HookDecision | null>
   } = {}
 ): Promise<StartedServer> {
   /**
    * T545 D1: one POST on the provider route. The provider's adapter puts the body in the bridge's
-   * words and the event is observed under the session's address. Harnu no longer answers
-   * permission prompts (native interception was removed): a gate answers `200 {}` and the CLI's
-   * own prompt asks, never an allow Harnu did not give. The one exception is an answer the adapter
-   * wrote itself (`normalized.answer`, T545 D7), sent back in the provider's shape.
+   * words and the event is observed under the session's address. An answer the adapter wrote itself
+   * (`normalized.answer`, T545 D7) goes back first. Otherwise a gate goes to the Approval Inbox
+   * (`askOperator`, T545 stp-18) and the operator's Allow or Deny is sent back in the provider's
+   * shape; no answer in time, or any error, answers `200 {}` so the CLI's own prompt asks. Never an
+   * allow the operator did not give.
    */
   function handleAgentHook(
     req: IncomingMessage,
@@ -174,7 +191,7 @@ export function startHookServer(
       if (raw.length > 1 << 20) req.destroy()
     })
     req.on('error', () => respond(400))
-    req.on('end', () => {
+    req.on('end', async () => {
       // T545 D7: the adapter's own answer, only for a session launched with the recipient
       // credential (review of #563). Otherwise the hook is the ordinary event it reports.
       const handled = routeAgentHook(
@@ -186,9 +203,17 @@ export function startHookServer(
         (n) => opts.ownAnswerAllowed?.(provider, n.sessionId) === true
       )
       if (!handled) return respond(200, '{}')
-      const { own } = handled
+      const { normalized, own } = handled
       if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
-      return respond(200, '{}')
+      if (!normalized.gate || !opts.askOperator) return respond(200, '{}')
+      try {
+        const decision = await opts.askOperator(provider, normalized)
+        if (!decision) return respond(200, '{}')
+        return respond(200, hooks.serializeDecision(normalized.gate, decision))
+      } catch (err) {
+        console.error('[hook-bridge] provider approval failed (the client asks):', err)
+        return respond(200, '{}')
+      }
     })
   }
 
@@ -595,11 +620,14 @@ export function setOwnAnswerPredicate(fn: (provider: string, nativeId: string) =
 
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {
   currentToken = randomUUID()
+  // T545 stp-18: the Approval Inbox for Copilot and Antigravity gates (never Claude's).
+  registerProviderApprovals(getWindow)
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
     agentHooks: agentHooksFor,
-    ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true
+    ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true,
+    askOperator
   })
   serverClose = started.close
   currentPort = started.port
@@ -659,6 +687,7 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
  * paths that bypass `before-quit`.)
  */
 export async function closeHookBridge(): Promise<void> {
+  closeProviderApprovals() // settle parked gates with no decision, so each client asks
   if (currentToken) removeOwnHooksSync(currentToken)
   removeEndpointFile()
   if (serverClose) {
