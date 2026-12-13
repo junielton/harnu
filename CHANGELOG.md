@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-12
+
+### Added
+
+- **Experimental: the first piece of Antigravity CLI support, off and hidden by default.** With `HARNU_EXPERIMENTAL_CLIENTS=antigravity` (or `"experimentalClients": ["antigravity"]` in Harnu's `settings.json`), Harnu finds the installed `agy`, reads its version and what it supports, and checks again whenever `agy` updates itself. It cannot start Antigravity sessions yet, and Settings → Clients does not offer it yet. With the flag off, nothing changes.
+
 ## 2026-12-11
 
 ### Added

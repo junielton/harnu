@@ -63,7 +63,8 @@ Run workflow). It is not a required check and never runs on a pull request.
    compares the result with `surface.json`.
 2. The run page shows `summary.md`; the full report (`surface.json`, `diff.json`, `summary.md`,
    `issues.json`) is kept as the `claude-drift` artifact for 30 days.
-3. The `report` job files the issues:
+3. The `report` job files the issues. It runs on the daily schedule, and on a hand run (Actions →
+   Run workflow) only when its `file-issues` input is turned on, so a test run files nothing:
 
 | What changed                                 | Result                                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -145,4 +146,59 @@ COPILOT_HOME="$(mktemp -d)" COPILOT_AUTO_UPDATE=false COLUMNS=80 copilot help co
   > tests/fixtures/copilot/help-config-<version>.txt
 npx prettier --write src/main/providers/copilot/contract/surface.json
 npx vitest run tests/copilot-contract.test.ts
+```
+
+## Antigravity CLI
+
+The Antigravity CLI (`agy`) has had the same three layers since T545 E2. Four things set it apart:
+it is closed source, it ships nearly every day, it updates its own binary in place at launch with
+no switch to stop it (E0, P-13), and its help lists neither hooks nor settings keys.
+
+- **Behind the flag, hidden while off.** The adapter (`src/main/providers/antigravity/`) launches
+  nothing yet (E3 adds that). It is registered with `listedWhenOff: false`, so while
+  `experimentalClients` does not name `antigravity` it is not listed anywhere: there is no row in
+  Settings → Clients, no install check, and the id reads as unknown. To work on it, start Harnu
+  with `HARNU_EXPERIMENTAL_CLIENTS=antigravity`.
+- **Probed manifest.** `probe.ts` starts from defaults with every gated capability off, and only
+  ever switches more off: `--conversation` gates `resume`, `--effort` gates `launch.effort`, and
+  `--mode` and `--dangerously-skip-permissions` gate `launch.postures`. Since `agy` replaces its
+  binary in place, the probe is keyed by the binary's stamp (path, size and mtime), not by a version
+  cached for the process. Each probe costs one async `stat`. An unchanged stamp runs no process; a
+  new one runs `agy --version` and `agy --help` once and stores the result under the `antigravity`
+  key of `provider-manifests.json`. E3 calls `probe()` at each launch.
+- **Contract.** `src/main/providers/antigravity/contract/` (see its README). `contract.ts`
+  declares the flags the adapter will pass, the `changelog` command, the hook events E0 saw fire
+  (observation only), the `--settings` keys (for the record) and `ANTIGRAVITY_BEHAVIOUR_PINS`.
+  Those pins are A6 checks 5 to 8 and 12, the E0 fail-open matrix and reply table, and the
+  missing `SessionStart` on resume. `tests/antigravity-contract.test.ts` checks the declared usage
+  against `surface.json`, and checks that the snapshot is exactly what the committed help pages in
+  `tests/fixtures/antigravity/1.5.30/` parse to. Each declared hook event has a scrubbed payload
+  there too.
+- **Watcher (plan D-9).** The `probe-antigravity` job downloads the vendor's installer script
+  (`https://antigravity.google/cli/install.sh`, from the vendor README; the vendor publishes no
+  checksum). It hashes the script first, then runs it under a scratch `HOME` with `--dir
+"$HOME/.local/bin"`, lists the files it wrote there, and fails loudly if the install fails or `agy` is
+  not found afterwards. The script takes only `-d/--dir` and `-h/--help`; the README's `--skip-path` and
+  `--skip-aliases` belong to `agy install`, and the script refuses them. Then
+  `scripts/provider-drift/antigravity-drift.ts check` runs. It runs a copy of the binary, under a
+  scratch `HOME` and an otherwise empty environment, stdin closed and a 20 s limit per run, and
+  never signs in. It reads `--version`, `--help`, and the help of `conversations`, `mcp` and
+  `plugin`. A page that parses to nothing fails the job rather than filing a break. Besides the
+  usual report, its `antigravity-drift` artifact holds `install.json` (the installer's URL and
+  SHA256, the binary's SHA256 and the version) and `changelog.txt` (`agy changelog`, raw).
+  `changelog.txt` is where the behaviour changes the surface diff cannot see are found. The same
+  `report` job files the issues.
+- **Raising the tested range (plan D-8).** `max` may move to a new patch release once its drift
+  report is clean. To move past a minor version, the behaviour pins must first be re-checked by
+  hand with a signed-in CLI, and only with the operator's OK (plan D-10): list `~/.gemini` before
+  the run, and remove what the run added after it. Then refresh the snapshot and the fixtures, and
+  set `ANTIGRAVITY_TESTED_VERSION` and `ANTIGRAVITY_TESTED_RANGE`:
+
+```bash
+npx vite-node scripts/provider-drift/antigravity-drift.ts -- capture --bin "$HOME/.local/bin/agy"
+# The help pages, each from a copy of the binary under a scratch HOME (as the script runs it):
+#   tests/fixtures/antigravity/<version>/help.txt, help-conversations.txt, help-mcp.txt,
+#   help-plugin.txt and version.txt
+npx prettier --write src/main/providers/antigravity/contract/surface.json
+npx vitest run tests/antigravity-contract.test.ts
 ```
