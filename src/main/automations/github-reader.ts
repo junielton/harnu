@@ -27,9 +27,11 @@ import { GH_PR_LIST_OPTS } from '../reaper/scan-core'
 import {
   COLLABORATORS_PATH,
   POLL_MS,
+  READER_MAX_PAGES,
   READER_PR_FIELDS,
   READER_PR_LIMIT,
   classifyReaderError,
+  hasNextPage,
   issuesPath,
   latestUpdatedAt,
   notificationsPath,
@@ -81,6 +83,8 @@ export interface NotificationsRead {
 export interface IssuesRead {
   status: ReadStatus
   items: ReaderIssue[]
+  /** The cursor this read asked from: an issue created at or after it is new (S-3). */
+  since: string
 }
 
 export interface CollaboratorsRead {
@@ -120,15 +124,47 @@ export const COLLABORATORS_TTL_MS = 24 * 3_600_000
 
 const API_OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 16 << 20 } as const
 
-/** A conditional REST read's state: where it reads from, its ETag, and when it may ask again. */
+/** What one conditional read gave: every page's body, and whether it stopped at the page bound. */
+interface PagedAnswer {
+  status: ReadStatus
+  bodies: string[]
+  more: boolean
+  /** The cursor the read asked from. */
+  since: string
+}
+
+/**
+ * A conditional REST read's state: where it reads from, its ETag, and when it may ask again. While a
+ * newest-first read (notifications) continues past the page bound, `before` is where it goes on and
+ * `pendingNewest` the newest time already read, which the cursor moves to once it is done.
+ */
 interface Conditional {
   cursor: string | null
   etag: string | null
   notBefore: number
-  inflight: Promise<{ status: ReadStatus; body: string }> | null
+  before: string | null
+  pendingNewest: string | null
+  inflight: Promise<PagedAnswer> | null
 }
 
-const conditional = (): Conditional => ({ cursor: null, etag: null, notBefore: 0, inflight: null })
+const conditional = (): Conditional => ({
+  cursor: null,
+  etag: null,
+  notBefore: 0,
+  before: null,
+  pendingNewest: null,
+  inflight: null
+})
+
+/** The oldest `updatedAt` of `items` as ISO, or `null` when none parses. */
+function oldestUpdatedAt(items: readonly { updatedAt: string }[]): string | null {
+  let best = Number.POSITIVE_INFINITY
+  for (const it of items) {
+    const t = Date.parse(it.updatedAt)
+    if (Number.isFinite(t) && t < best) best = t
+  }
+  return Number.isFinite(best) ? new Date(best).toISOString() : null
+}
 
 export function createGithubReader(deps: ReaderDeps): GithubReader {
   const prState = new Map<
@@ -192,49 +228,63 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   }
 
   /**
-   * One conditional `gh api -i` read of `pathFor(cursor)`. The first call sets the cursor to now and
-   * reads nothing (a baseline: R-9). A 304, or a call before `X-Poll-Interval` allows, is `unchanged`.
+   * One conditional `gh api -i` read of `pathFor(cursor, page, before)`, following `Link: rel="next"`
+   * up to {@link READER_MAX_PAGES} (review finding 4). The first call sets the cursor to now and reads
+   * nothing (a baseline: R-9). A 304, or a call before `X-Poll-Interval` allows, is `unchanged`. Only
+   * the first page asks with the ETag, and an ETag is kept only for a whole read of one page.
    */
   function conditionalRead(
     c: Conditional,
-    pathFor: (cursor: string) => string,
+    pathFor: (cursor: string, page: number, before?: string) => string,
     cwd: string | undefined
-  ): Promise<{ status: ReadStatus; body: string }> {
+  ): Promise<PagedAnswer> {
     if (c.inflight) return c.inflight
     if (c.cursor === null) {
       c.cursor = new Date(deps.now()).toISOString()
-      return Promise.resolve({ status: 'ok', body: '[]' })
+      return Promise.resolve({ status: 'ok', bodies: [], more: false, since: c.cursor })
     }
-    if (deps.readsPaused()) return Promise.resolve({ status: 'paused', body: '[]' })
-    if (deps.now() < c.notBefore) return Promise.resolve({ status: 'unchanged', body: '[]' })
-    const args = ['api', '-i']
-    if (c.etag) args.push('-H', `If-None-Match: ${c.etag}`)
-    args.push(pathFor(c.cursor))
+    const since = c.cursor
+    const before = c.before ?? undefined
+    const none = (status: ReadStatus): PagedAnswer => ({ status, bodies: [], more: false, since })
+    if (deps.readsPaused()) return Promise.resolve(none('paused'))
+    if (deps.now() < c.notBefore) return Promise.resolve(none('unchanged'))
     const wait = (headers: Record<string, string>): void => {
       c.notBefore = deps.now() + (pollIntervalHeaderMs(headers) ?? 0)
     }
-    c.inflight = (async (): Promise<{ status: ReadStatus; body: string }> => {
+    c.inflight = (async (): Promise<PagedAnswer> => {
+      const bodies: string[] = []
+      let etag: string | null = null
+      let more = false
       try {
-        const { stdout } = await deps.runGh(args, {
-          ...API_OPTS,
-          cwd,
-          consumer: 'automations',
-          resource: 'rest'
-        })
-        const answer = parseApiInclude(stdout)
-        if (!answer) return { status: 'failed', body: '[]' }
-        wait(answer.headers)
-        if (answer.status === 304) return { status: 'unchanged', body: '[]' }
-        if (answer.status !== 200) return { status: 'failed', body: '[]' }
-        c.etag = answer.headers.etag ?? null
-        return { status: 'ok', body: answer.body }
+        for (let page = 1; page <= READER_MAX_PAGES; page++) {
+          const args = ['api', '-i']
+          if (page === 1 && c.etag && !before) args.push('-H', `If-None-Match: ${c.etag}`)
+          args.push(pathFor(since, page, before))
+          const { stdout } = await deps.runGh(args, {
+            ...API_OPTS,
+            cwd,
+            consumer: 'automations',
+            resource: 'rest'
+          })
+          const answer = parseApiInclude(stdout)
+          if (!answer) return none('failed')
+          if (page === 1) wait(answer.headers)
+          if (answer.status === 304 && page === 1) return none('unchanged')
+          if (answer.status !== 200) return none('failed')
+          bodies.push(answer.body)
+          if (page === 1) etag = answer.headers.etag ?? null
+          if (!hasNextPage(answer.headers)) break
+          if (page === READER_MAX_PAGES) more = true
+        }
+        c.etag = bodies.length === 1 && !before ? etag : null
+        return { status: 'ok', bodies, more, since }
       } catch (err) {
         const k = classifyReaderError(err)
-        if (k.kind === 'not-modified') {
+        if (k.kind === 'not-modified' && bodies.length === 0) {
           wait(k.headers)
-          return { status: 'unchanged', body: '[]' }
+          return none('unchanged')
         }
-        return { status: k.kind, body: '[]' }
+        return none(k.kind === 'not-modified' ? 'failed' : k.kind)
       } finally {
         c.inflight = null
       }
@@ -243,9 +293,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   }
 
   /** Move a conditional read's cursor; a new cursor is a new URL, so its ETag no longer applies. */
-  function advance(c: Conditional, items: readonly { updatedAt: string }[]): void {
-    if (c.cursor === null) return
-    const next = latestUpdatedAt(c.cursor, items)
+  function moveCursor(c: Conditional, next: string): void {
     if (next !== c.cursor) {
       c.cursor = next
       c.etag = null
@@ -253,11 +301,27 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   }
 
   async function notifications(): Promise<NotificationsRead> {
-    const r = await conditionalRead(notif, notificationsPath, undefined)
+    const r = await conditionalRead(
+      notif,
+      (cursor, page, before) => notificationsPath(cursor, page, before),
+      undefined
+    )
     let items: ReaderNotification[] = []
-    if (r.status === 'ok') {
-      advance(notif, parseNotifications(r.body, null))
-      items = parseNotifications(r.body, notifRepos)
+    if (r.status === 'ok' && notif.cursor !== null) {
+      const all = r.bodies.flatMap((b) => parseNotifications(b, null))
+      items = r.bodies.flatMap((b) => parseNotifications(b, notifRepos))
+      const newest = latestUpdatedAt(notif.pendingNewest ?? notif.cursor, all)
+      if (r.more) {
+        // Newest first: what is unread is older than this read, so the cursor waits and the next
+        // read continues before the oldest time read here.
+        notif.pendingNewest = newest
+        notif.before = oldestUpdatedAt(all) ?? notif.before
+        notif.etag = null
+      } else {
+        notif.pendingNewest = null
+        notif.before = null
+        moveCursor(notif, newest)
+      }
     }
     return { status: r.status, items, cursor: notif.cursor ?? '' }
   }
@@ -266,11 +330,12 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     const k = key(repo)
     let c = issueState.get(k)
     if (!c) issueState.set(k, (c = conditional()))
-    const r = await conditionalRead(c, issuesPath, k)
-    if (r.status !== 'ok') return { status: r.status, items: [] }
-    const items = parseIssues(r.body)
-    advance(c, items)
-    return { status: 'ok', items }
+    const r = await conditionalRead(c, (cursor, page) => issuesPath(cursor, page), k)
+    if (r.status !== 'ok') return { status: r.status, items: [], since: r.since }
+    const items = r.bodies.flatMap((b) => parseIssues(b))
+    // Oldest first: what a bounded read leaves unread is newer than the last item it read.
+    if (c.cursor !== null) moveCursor(c, latestUpdatedAt(c.cursor, items))
+    return { status: 'ok', items, since: r.since }
   }
 
   async function collaborators(repo: string): Promise<CollaboratorsRead> {
@@ -320,22 +385,30 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   async function beat(): Promise<void> {
     const every = interval()
     if (every === null) return
+    // The demand as the beat starts: a change during it is the next beat's (single flight).
+    const d = demand
     // Ask for a read a little younger than the period, so each beat reads once.
     const maxAgeMs = Math.max(0, every - 1000)
-    for (const repo of demand.prRepos)
-      emit({ kind: 'prs', repo, read: await prs(repo, { maxAgeMs }) })
-    for (const repo of demand.issueRepos) emit({ kind: 'issues', repo, read: await issues(repo) })
-    if (demand.notificationRepos.length > 0)
-      emit({ kind: 'notifications', read: await notifications() })
+    for (const repo of d.prRepos) emit({ kind: 'prs', repo, read: await prs(repo, { maxAgeMs }) })
+    for (const repo of d.issueRepos) emit({ kind: 'issues', repo, read: await issues(repo) })
+    if (d.notificationRepos.length > 0) emit({ kind: 'notifications', read: await notifications() })
   }
+
+  /** A beat is in flight; a demand change meanwhile asks for one more right after it (finding 2). */
+  let beating = false
+  let rerun = false
 
   function schedule(ms: number): void {
     timer = deps.setTimeout(() => {
       timer = null
+      beating = true
       void beat()
         .catch((err) => console.error('[github-reader] beat failed', err))
         .finally(() => {
-          if (hasDemand() && timer === null) schedule(interval() ?? POLL_MS)
+          beating = false
+          const again = rerun
+          rerun = false
+          if (hasDemand() && timer === null) schedule(again ? 0 : (interval() ?? POLL_MS))
         })
     }, ms)
   }
@@ -361,8 +434,11 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
         issueRepos: unique(d.issueRepos, key),
         notificationRepos: unique(d.notificationRepos, (x) => x)
       }
-      notifRepos = new Set(demand.notificationRepos)
-      if (!hasDemand()) clear()
+      notifRepos = new Set(demand.notificationRepos.map((r) => r.toLowerCase()))
+      if (!hasDemand()) {
+        clear()
+        rerun = false
+      } else if (beating) rerun = true
       else if (timer === null) schedule(0)
     },
     onRead(listener) {
@@ -373,6 +449,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     stop() {
       demand = { prRepos: [], issueRepos: [], notificationRepos: [] }
       notifRepos = new Set()
+      rerun = false
       clear()
     }
   }
