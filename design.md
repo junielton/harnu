@@ -6953,8 +6953,8 @@ duplicates are named below). A new action goes in the menu whose job it is.
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
-     control, Intercept tool calls here, Auto-organize on the main checkout, New sessions start as Orchestrator, Let
-     agents read terminals I open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
+     control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
+     open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
   5. Remove worktree (linked worktree only, destructive, last, never in a flyout).

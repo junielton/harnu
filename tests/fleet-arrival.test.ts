@@ -68,8 +68,6 @@ function set(id: string, over: Partial<Session>): void {
   Object.assign(useSessionsStore().findSessionById(id)!, over)
 }
 
-/** A tool call Harnu holds for the operator, as main streams it (live, or rehydrated at startup). */
-
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()

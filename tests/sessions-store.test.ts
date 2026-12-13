@@ -1472,8 +1472,7 @@ describe('useSessionsStore activateSession (BUG-31 — reveal + focus)', () => {
  * `mcp:confirm:pending` (a reload, a fresh window) — that event fires exactly
  * once, at park time, so a late listener never saw the confirm again until the
  * 30-minute operator-away TTL denied it unseen. The fix: `init()` now calls
- * `window.api.mcpConfirmsList()` once at boot (mirrors the sibling
- * and
+ * `window.api.mcpConfirmsList()` once at boot and
  * feeds every still-live wire into the parked-confirm queue the Inbox reads.
  */
 describe('useSessionsStore MCP-confirm rehydration (BUG-25)', () => {
