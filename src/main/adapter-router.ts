@@ -369,7 +369,17 @@ export async function startAdapterRouter(
 ): Promise<void> {
   for (const provider of providers) {
     const adapter = adapterFor(provider)
-    await adapter.start({ ...context, emit: (ev) => void router.route(provider, ev) })
+    await adapter.start({
+      ...context,
+      emit: (ev) => void router.route(provider, ev),
+      // T545 E5: this provider's bindings only, copied, so an adapter can neither see another
+      // client's rows nor change the router's.
+      bindings: () =>
+        router
+          .bindings()
+          .filter((b) => b.provider === provider)
+          .map((b) => Object.freeze({ harnuSessionId: b.harnuSessionId, nativeId: b.nativeId }))
+    })
     void adapter
       .probe()
       .then((m) => {

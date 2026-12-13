@@ -30,6 +30,12 @@ import { providerProbeStore } from '../probe-store'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
+import { antigravityBrainDir } from './paths'
+import {
+  antigravitySessionExists,
+  listAntigravitySessions,
+  type OwnedConversation
+} from './session-store'
 import { createAntigravityProber, type AntigravityProbeDeps, type ManifestDefaults } from './probe'
 import {
   ANTIGRAVITY_POSTURES,
@@ -94,6 +100,8 @@ export interface AntigravityAdapterDeps {
   prober?: AntigravityProbeDeps
   /** Where `agy` is; the probe's own lookup by default. */
   resolveCommand?: () => Promise<string | null>
+  /** `agy`'s conversation store (`brain/`); `~/.gemini/antigravity-cli/brain` by default (E5). */
+  storeRoot?: () => string
   log?: (line: string) => void
 }
 
@@ -117,12 +125,48 @@ export const ANTIGRAVITY_ROW_ENV = 'HARNU_ANTIGRAVITY_ROW'
 
 const MISSING_CLI = 'Antigravity CLI is not installed, or Harnu cannot find it on your PATH.'
 
+/** The most launched rows the adapter remembers a folder for: the router's own binding cap. */
+export const ANTIGRAVITY_ROWS_CAP = 4096
+
 export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): AgentAdapter {
   const log = deps.log ?? ((line: string): void => console.log(line))
   const probeDeps = deps.prober ?? defaultProbeDeps(log)
   const prober = createAntigravityProber(probeDeps)
   const resolveCommand = deps.resolveCommand ?? probeDeps.resolveCommand
+  const storeRoot = deps.storeRoot ?? (() => antigravityBrainDir())
   let ctx: AdapterContext | null = null
+  /**
+   * T545 E5 (plan D-11 (b)): the folder of every row this adapter launched or resumed. `agy` keeps a
+   * conversation's folder only in its SQLite, which Harnu never reads, so the listing joins these
+   * with the router's bindings. Insertion-ordered for the cap.
+   */
+  const rows = new Map<string, { cwd: string; startedAt: number; nativeId?: string }>()
+  function remember(req: LaunchRequest, nativeId?: string): void {
+    rows.delete(req.harnuSessionId)
+    rows.set(req.harnuSessionId, {
+      cwd: req.cwd,
+      startedAt: Date.now(),
+      ...(nativeId !== undefined ? { nativeId } : {})
+    })
+    if (rows.size > ANTIGRAVITY_ROWS_CAP) rows.delete(rows.keys().next().value as string)
+  }
+  /**
+   * The conversations Harnu bound to a row this adapter launched. A row keeps its id once a binding
+   * named it: the router drops the binding when the row migrates, and the row must stay listed.
+   */
+  function owned(): OwnedConversation[] {
+    for (const b of ctx?.bindings?.() ?? []) {
+      const row = rows.get(b.harnuSessionId)
+      if (row) row.nativeId = b.nativeId
+    }
+    const out: OwnedConversation[] = []
+    for (const row of rows.values()) {
+      if (row.nativeId !== undefined) {
+        out.push({ nativeId: row.nativeId, cwd: row.cwd, boundAt: row.startedAt })
+      }
+    }
+    return out
+  }
 
   /**
    * The spec for one launch, or a throw before anything starts. The probe runs first so a flag the
@@ -169,6 +213,7 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
     /** The returned-id path (ADR-0028 §2, E1): the row binds when the first hook posts the id. */
     async launch(req): Promise<LaunchResult> {
       const s = await spec({ kind: 'new' }, req)
+      remember(req)
       ctx?.emit({
         ref: { harnuSessionId: req.harnuSessionId },
         at: Date.now(),
@@ -181,6 +226,7 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
     /** The id is named at launch, so the row binds now, like a minted id. */
     async resume(req): Promise<LaunchResult> {
       const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
+      remember(req, req.nativeId)
       if (ctx) {
         const ref = { harnuSessionId: req.harnuSessionId, nativeId: req.nativeId }
         const at = Date.now()
@@ -198,8 +244,21 @@ export function createAntigravityAdapter(deps: AntigravityAdapterDeps = {}): Age
       }
       return { spec: s, nativeId: req.nativeId }
     },
-    async release(): Promise<void> {
-      // Nothing is held per session yet.
+    /**
+     * Harnu's own bound conversations only (`externalSessions: 'none'`, plan D-11 (b)). A missing
+     * store lists none; a store Harnu cannot read rejects, so the fleet keeps what it showed.
+     */
+    listSessions(req) {
+      return listAntigravitySessions(storeRoot(), owned(), req)
+    },
+    /** One `stat` of `brain/<id>/`; never the SQLite. */
+    async sessionExists(ref): Promise<boolean | 'unknown'> {
+      return ref.nativeId === undefined
+        ? false
+        : antigravitySessionExists(storeRoot(), ref.nativeId)
+    },
+    async release(ref): Promise<void> {
+      if (ref.harnuSessionId !== undefined) rows.delete(ref.harnuSessionId)
     }
   }
 }
