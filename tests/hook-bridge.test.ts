@@ -94,6 +94,14 @@ it('boots with legacy interceptor preferences and only observes native permissio
       tool_input: { file_path: join(folder, 'example.ts') }
     })
     expect(reply).toEqual({ status: 200, text: '{}' })
+    // T545 stp-18: the provider Approval Inbox is wired, yet Claude's own gate still gets no decision.
+    const gate = await post(endpoint.port, `/hook/${endpoint.token}/PreToolUse/Bash`, {
+      session_id: 'observer-upgrade',
+      cwd: folder,
+      tool_name: 'Bash',
+      tool_input: { command: 'rm -rf build' }
+    })
+    expect(gate).toEqual({ status: 200, text: '{}' })
   } finally {
     await closeHookBridge()
     rmSync(userDataDir, { recursive: true, force: true })

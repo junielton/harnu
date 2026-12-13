@@ -269,7 +269,7 @@ describe('the manifest', () => {
       toolRestriction: 'allowlist',
       toolRestrictionExact: true,
       toolCallGate: 'per-call',
-      answersApprovals: true,
+      answersApprovals: false,
       externalSessions: 'all',
       receivesMessages: true,
       subagents: 'children',
@@ -295,10 +295,10 @@ describe('the manifest', () => {
   })
 
   it('leaves the approval and tool-policy commands unrouted on purpose', () => {
-    // The manifest declares these capabilities because Claude has them, but Harnu still reaches
-    // them through its existing paths (the hook bridge, launch flags). Adding one here means
-    // routing it: update the file header of `providers/claude/adapter.ts` with it.
-    expect(CLAUDE_MANIFEST_DEFAULTS.answersApprovals).toBe(true)
+    // Harnu never answers Claude's permission prompts (T545 stp-18), so the manifest says so; the
+    // tool gate stays per call for the orchestrator guard. Adding a command here means routing it:
+    // update the file header of `providers/claude/adapter.ts` with it.
+    expect(CLAUDE_MANIFEST_DEFAULTS.answersApprovals).toBe(false)
     expect(CLAUDE_MANIFEST_DEFAULTS.toolCallGate).toBe('per-call')
     expect(adapter.answerApproval).toBeUndefined()
     expect(adapter.applyToolPolicy).toBeUndefined()
@@ -312,7 +312,12 @@ describe('the manifest', () => {
 
 describe('the fake adapter', () => {
   it('has an optional command exactly when its manifest says so', () => {
-    const full = createFakeAdapter({ ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '1' })
+    // Every capability on, `answersApprovals` included (Claude's own manifest has it off, stp-18).
+    const full = createFakeAdapter({
+      ...CLAUDE_MANIFEST_DEFAULTS,
+      answersApprovals: true,
+      cliVersion: '1'
+    })
     const bare = createFakeAdapter(BARE_MANIFEST)
     for (const cmd of [
       'resume',

@@ -13,9 +13,9 @@ import type { AdapterEvent } from '../shared/agent-adapter'
 
 /**
  * An answer to a gate hook, in Harnu's words; an adapter's `serializeDecision` writes it in its CLI's
- * shape. Harnu no longer answers permission prompts through a resolver chain (main removed the native
- * interceptor), so the only producer is an adapter's own answer (T545 D7). It used to live in
- * `responder-dispatch.ts`.
+ * shape. There is no resolver chain (main removed the native interceptor); the producers are an
+ * adapter's own answer (T545 D7) and the operator's Allow or Deny on a Copilot or Antigravity gate in
+ * the Approval Inbox (`provider-approvals.ts`, T545 stp-18). Claude Code's `/hook` gets neither.
  */
 export interface HookDecision {
   /** allow/deny/ask for PreToolUse/PermissionRequest. */
@@ -67,8 +67,8 @@ export interface NormalizedHook {
   /**
    * A reply the adapter proposes without asking any resolver: no Inbox row, no shadow entry, reported
    * as `event` instead. Only for a call Harnu itself made safe (T545 D7: a session reading its own
-   * message); the bridge uses it only when `ownAnswerAllowed` says so and the mode is `active`, and
-   * otherwise handles the hook as the ordinary event above.
+   * message); the bridge uses it only when `ownAnswerAllowed` says so, and otherwise handles the hook
+   * as the ordinary event above (a gate then goes to the Approval Inbox).
    */
   answer?: { event: string; gate: 'PreToolUse' | 'PermissionRequest'; decision: HookDecision }
 }

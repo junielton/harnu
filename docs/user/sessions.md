@@ -72,7 +72,7 @@ Copilot cannot do everything Claude Code does, so Harnu hides what would not wor
 - The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle". A Copilot session you never sent a prompt to has nothing to resume: selecting it shows **Nothing to resume yet**, not a cloud session.
 - The footer shows no cost and no context for the row, and no "no data yet" note, since Copilot sends none.
 - No subagents are listed under the row.
-- Point at the row: the preview lists what is not available with that client. For Copilot that is Harnu's environment doc and Harnu's MCP verbs. A client that answers its approvals in its own terminal would say that there too.
+- Point at the row: the preview lists what is not available with that client. For Copilot that is Harnu's environment doc and Harnu's MCP verbs. A Copilot or Antigravity session whose tool calls cannot reach Needs you (for example, Antigravity with Harnu's hook group switched off) lists "approvals are answered in the client" there too. Claude Code sessions never list it: their prompts are always asked in Claude's own terminal.
 
 What is hidden comes from what the installed client says it supports, so a newer client can gain features without a Harnu update.
 

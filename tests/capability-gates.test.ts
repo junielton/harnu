@@ -42,12 +42,15 @@ function othersUnchanged(gates: CapabilityGates, ...keys: Array<keyof Capability
   }
 }
 
-describe("Claude's manifest turns every feature on", () => {
-  it('every gate is on, with the declared deadline, models and postures', () => {
+describe("Claude's manifest turns every feature on but Inbox approvals", () => {
+  it('every gate is on but the Approval Inbox, with the declared deadline, models and postures', () => {
     const g = capabilityGates(CLAUDE)
     for (const [k, v] of Object.entries(g)) {
+      if (k === 'approvalInbox') continue
       if (v && typeof v === 'object' && 'on' in v) expect(v, k).toEqual({ on: true })
     }
+    // T545 stp-18: Harnu never answers Claude's permission prompts; they are asked in Claude's UI.
+    expect(g.approvalInbox).toEqual({ on: false, whenOff: 'approvals-in-client' })
     expect(g.noSignalDeadlineMs).toBe(30_000)
     expect(g.modelChoices).toBe('free-text')
     expect(g.postures).toEqual(['ask', 'accept-edits', 'auto', 'read-only', 'plan', 'bypass'])

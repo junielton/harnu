@@ -126,7 +126,7 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 
 While "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs Harnu recognizes in a terminal but does not run (Codex, Aider).
 
-Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere.
+Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere. The **Approval Inbox** row reads **In the client** for Claude Code, whose permission prompts Harnu never answers, and a check for Copilot CLI and Antigravity CLI, whose tool calls wait for you in Needs you.
 
 ## Experimental clients
 
@@ -134,7 +134,8 @@ Harnu is learning to run agent CLIs other than Claude Code. The first is GitHub 
 is **off by default and not finished**. Turning it on lets Harnu read the installed Copilot CLI's
 version and capabilities, lets agents name a Copilot session as `copilot:<id>`, and lets Harnu start
 or resume a Copilot session in a terminal. Harnu follows whether a session it starts is working,
-waiting on you or idle; Copilot's permission prompts stay in its own terminal (see
+waiting on you or idle, and holds each of its tool calls for your Allow or Deny in Needs you for a few
+seconds, after which Copilot asks in its own terminal (see
 [Copilot CLI sessions](approval-inbox.md#copilot-cli-sessions-experimental)). You can start
 one from the New session dialog's client picker (see [Choosing a client](sessions.md#choosing-a-client)),
 and your Copilot sessions show in the sidebar.
@@ -170,7 +171,8 @@ and restart to turn it off again. Harnu never writes to Copilot's own folder (`~
 finished. Settings → Clients does not list it yet, so it is turned on only with
 `"experimentalClients": ["antigravity"]` or `HARNU_EXPERIMENTAL_CLIENTS=antigravity`. Unlike Copilot,
 it **does write to Antigravity's own folder**. While it is on, Harnu keeps one group named `harnu` in
-`~/.gemini/config/hooks.json`, so Harnu can follow the sessions it starts (see
+`~/.gemini/config/hooks.json`, so Harnu can follow the sessions it starts and hold their tool calls
+for your Allow or Deny in Needs you (see
 [Antigravity CLI sessions](approval-inbox.md#antigravity-cli-sessions-experimental)). Harnu changes nothing else
 in that file. It removes the group when you turn the client off, or at the next start after you
 remove the key by hand, but only if Harnu wrote it there.

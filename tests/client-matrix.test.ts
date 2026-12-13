@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest'
 import type { ClientInfo } from '../src/shared/agent-adapter'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
 import { CLIENT_FEATURES } from '../src/renderer/src/lib/client-choice'
 import { matrixRows } from '../src/renderer/src/lib/client-matrix'
 
@@ -45,8 +46,22 @@ describe('matrixRows', () => {
     for (const r of rows) expect(r.cells.map((c) => c.provider)).toEqual(['claude', 'copilot'])
   })
 
-  it('Claude is on everywhere', () => {
-    expect(Object.values(column([CLAUDE], 'claude')).every((v) => v === 'on')).toBe(true)
+  it('Claude is on everywhere but the Approval Inbox, which it asks in its own UI (T545 stp-18)', () => {
+    const claude = column([CLAUDE], 'claude')
+    expect(claude.approvalInbox).toBe('approvals-in-client')
+    const { approvalInbox: _inbox, ...rest } = claude
+    expect(Object.values(rest).every((v) => v === 'on')).toBe(true)
+  })
+
+  it('Copilot and Antigravity show Inbox approvals; Claude does not', () => {
+    const AGY = info('antigravity', {
+      ...structuredClone(ANTIGRAVITY_MANIFEST_DEFAULTS),
+      cliVersion: '1.5.30'
+    })
+    const all = [CLAUDE, COPILOT, AGY]
+    expect(column(all, 'claude').approvalInbox).toBe('approvals-in-client')
+    expect(column(all, 'copilot').approvalInbox).toBe('on')
+    expect(column(all, 'antigravity').approvalInbox).toBe('on')
   })
 
   it("Copilot's column is what its gates say", () => {

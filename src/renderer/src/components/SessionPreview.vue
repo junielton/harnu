@@ -87,7 +87,7 @@ const companionLine = computed(() => stateLine(companion.stateFor(session.value?
 const clients = useClientsStore()
 const gates = computed(() => sessions.gatesOf(session.value ?? {}))
 const limitsLine = computed<string>(() => {
-  const limits = sessionLimits(gates.value, t)
+  const limits = sessionLimits(gates.value, t, session.value?.provider)
   if (limits.length === 0) return ''
   const client = clients.infoFor(session.value?.provider)?.displayName ?? ''
   return t('sessionLimits.title', { client, limits: limits.join(', ') })

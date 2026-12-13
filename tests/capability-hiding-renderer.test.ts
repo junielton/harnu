@@ -169,7 +169,7 @@ describe('the footer', () => {
 
 describe('the limits line of the preview', () => {
   it('names what the client gives up', () => {
-    expect(sessionLimits(OFF, t)).toEqual([
+    expect(sessionLimits(OFF, t, 'copilot')).toEqual([
       'sessionLimits.approvalsInClient',
       'sessionLimits.noEnvironmentDoc',
       'sessionLimits.noMcpVerbs'
@@ -205,10 +205,25 @@ describe('one gate off at a time (the table row each consumer reads)', () => {
     ).toBe('unknown')
   })
   it('approvalInbox', () => {
-    expect(sessionLimits(only('approvalInbox'), t)).toEqual(['sessionLimits.approvalsInClient'])
+    expect(sessionLimits(only('approvalInbox'), t, 'copilot')).toEqual([
+      'sessionLimits.approvalsInClient'
+    ])
   })
   it('environmentDoc', () => {
     expect(sessionLimits(only('environmentDoc'), t)).toEqual(['sessionLimits.noEnvironmentDoc'])
+  })
+  // T545 stp-18: Claude's approvals are asked in Claude's own UI, so its gate is off, yet its preview
+  // lists nothing new; a Copilot or Antigravity row with the gate off (or its client disabled) does.
+  it("a Claude session's preview limits stay as they were", () => {
+    expect(CLAUDE.approvalInbox.on).toBe(false)
+    expect(sessionLimits(CLAUDE, t)).toEqual([])
+    expect(sessionLimits(CLAUDE, t, 'claude')).toEqual([])
+  })
+  it('a Copilot or Antigravity row with the gate off, or its client disabled, says so', () => {
+    expect(sessionLimits(CLAUDE, t, 'copilot')).toEqual(['sessionLimits.approvalsInClient'])
+    expect(sessionLimits(CLAUDE, t, 'antigravity')).toEqual(['sessionLimits.approvalsInClient'])
+    expect(sessionLimits(OFF, t, 'copilot')).toContain('sessionLimits.approvalsInClient')
+    expect(sessionLimits({ ...CLAUDE, approvalInbox: { on: true } }, t, 'copilot')).toEqual([])
   })
   it('mcpVerbs', () => {
     expect(sessionLimits(only('mcpVerbs'), t)).toEqual(['sessionLimits.noMcpVerbs'])

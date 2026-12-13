@@ -13,10 +13,12 @@
  * never needs the pre-binding buffer. The hook bridge's POSTs reach it as a {@link HookSource}
  * (`providers/claude/hook-events.ts`). `dispose` and `release` do nothing.
  *
- * Not routed yet: the manifest declares `answersApprovals` and `toolCallGate: 'per-call'` because
- * Claude has them, but this adapter has no `answerApproval` or `applyToolPolicy`. Harnu still reaches
- * those through its existing paths (the hook bridge, the launch flags), so a caller must not invoke
- * them through the adapter until they are added here. `tests/claude-adapter.test.ts` pins that they
+ * Approvals: `answersApprovals` is false. Harnu never answers Claude Code's permission prompts (native
+ * interception was removed from `/hook`); they are asked in Claude's own UI, and only Copilot and
+ * Antigravity gates reach the Approval Inbox (T545 stp-18). `toolCallGate: 'per-call'` stays: Claude
+ * gates every tool call, which the orchestrator guard relies on. This adapter has no `answerApproval`
+ * or `applyToolPolicy`; the tool policy is reached through the launch flags, so a caller must not
+ * invoke them through the adapter until they are added here. `tests/claude-adapter.test.ts` pins that they
  * are absent. `deliverMessage` (T545 D7) is the cross-session socket write `message_session` has
  * always made, body inline, moved behind the adapter unchanged.
  *
@@ -99,7 +101,8 @@ export const CLAUDE_MANIFEST_DEFAULTS: Omit<CapabilityManifest, 'cliVersion'> = 
   instructionInjection: 'append',
   mcpRegistration: 'launch',
   headless: true,
-  answersApprovals: true,
+  // T545 stp-18: Harnu does not answer Claude's permission prompts (`/hook` answers no decision).
+  answersApprovals: false,
   externalSessions: 'all',
   receivesMessages: true,
   subagents: 'children',
