@@ -18,6 +18,26 @@ happened once — `git worktree`'s toplevel basename is what makes each
 worktree's instance unique). `... down` tears it down. Keep reading for the
 CDP-driven path when you need to assert on `window.api.*` programmatically.
 
+## Which one to use
+
+| Tool            | Command                         | What runs                                                      | Use it for                                  | Starts in      |
+| --------------- | ------------------------------- | -------------------------------------------------------------- | ------------------------------------------- | -------------- |
+| qa-parallel     | `scripts/dev/qa-parallel.sh up` | The real packaged app                                          | Behavior: PTYs, sessions, MCP, disk         | Minutes        |
+| Browser preview | `npm run dev:browser`           | The renderer only, in a browser, with fake data, on a Vite HMR | Layout and visual tweaks, no behavior proof | About a second |
+
+The browser preview serves `http://localhost:5190/`. Set `PORT` to use another port (the port is
+strict, so a busy one fails instead of moving). `scripts/dev/browser-preview.sh status` and `down`
+report and stop the server of the current worktree. Agents can open the URL in a Harnu browser pane
+with `browser_open`.
+
+There is no main process behind it, so terminals stay blank and nothing is saved.
+
+**When a screen renders empty**, it needs fake data. Every `window.api` method without an override
+in `scripts/dev/browser-preview/mock-api.ts` resolves to `null` (`[]` for list-shaped names, and an
+unsubscribe for `on*`). Run `__mockCalls()` in the browser console to see which methods fell back,
+then add an entry to `overrides` with the shape the screen expects. Keep the fake data neutral (see
+"Client confidentiality" in `CLAUDE.md`).
+
 ## Why it doesn't collide with the running instance
 
 Harnu uses Electron's **single-instance lock**, which is keyed on the `userData`
