@@ -1,4 +1,4 @@
-<!-- harnu-features v193 (2026-12-13) -->
+<!-- harnu-features v194 (2026-12-13) -->
 
 # You are running inside Harnu
 
@@ -90,8 +90,11 @@ work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none;
 after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a client that names its own
 session id: it names it only when its first prompt runs, so the session could never be bound; send one;
 Antigravity is such a client, and takes an `effort` of `none`, `low`, `medium`, `high`, `xhigh` or `max`;
-until Harnu's Antigravity hook ships, its session runs but never binds, so the call ends
-`SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there).
+its session binds to `antigravity:<conversationId>` when its first prompt runs. If its row stays unbound, the
+call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there). An Antigravity session's tool
+calls reach the Approval Inbox only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json`.
+A missing, switched-off or unreadable group turns `answersApprovals` off in the client's manifest, and the
+session then asks in its own terminal. The Sentinel does not gate it yet.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the

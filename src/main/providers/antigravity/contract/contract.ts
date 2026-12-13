@@ -119,6 +119,16 @@ const HOOKS = 'providers/antigravity/hook-events.ts (T545 E4)'
  * the watcher can see them; E6 checks each body against its pinned shape at runtime instead.
  * `UserPromptSubmit` is documented but never fired from a workspace `hooks.json` (E0, P-6), so it
  * is not declared.
+ *
+ * Where Harnu subscribes to them (E4, `../hook-file.ts`): one group named `harnu` in the global
+ * `~/.gemini/config/hooks.json`. What backs that file's shape is not all the same kind:
+ *  - **Run live twice:** the workspace `.agents/hooks.json` form, with event keys and `command`
+ *    handlers carrying a `timeout` in seconds, was loaded by `agy` in A6 (1.5.25) and in E0 (1.5.30).
+ *    Those probe files were not committed.
+ *  - **Vendor docs only:** the global location, the named group, its `enabled` key, and the
+ *    `{ matcher, hooks }` entries of `PreToolUse` and `PostToolUse`. Sources: antigravity.google/docs/hooks,
+ *    read 2026-12-13, and the hooks doc the CLI ships. E4's live check records them before
+ *    `toolCallGate` turns on (plan D-7).
  */
 export const ANTIGRAVITY_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<AntigravityGate>[] = [
   {
