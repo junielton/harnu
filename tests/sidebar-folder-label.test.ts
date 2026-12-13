@@ -4,6 +4,8 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import SidebarFolder from '../src/renderer/src/components/SidebarFolder.vue'
+import SessionStatusDot from '../src/renderer/src/components/SessionStatusDot.vue'
+import { setUnmanagedClientsEnabled } from '../src/renderer/src/lib/unmanaged-clients'
 import { useSessionsStore, type Folder, type Session } from '../src/renderer/src/stores/sessions'
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 import type { FolderEntry } from '../src/preload'
@@ -82,6 +84,29 @@ describe('sidebar session label (BUG-78)', () => {
     expect(row.exists()).toBe(true)
     expect(row.text()).toContain('spec-ui')
     expect(row.text()).not.toContain('teammate-summary')
+  })
+
+  it('uses the shared unknown glyph for an unmanaged terminal', () => {
+    const store = useSessionsStore()
+    const term = makeSession({
+      sessionId: 'demo-terminal',
+      projectPath: CWD,
+      isShellTerminal: true
+    })
+    const folder = folderOf([term])
+    store.folders.push(folder)
+    setUnmanagedClientsEnabled(true)
+    store.applyScreenState(term.sessionId, 'idle', 'other')
+    const w = mountFolder(folder)
+    try {
+      const row = w.get('[data-terminal-row]')
+      const glyph = row.getComponent(SessionStatusDot)
+      expect(glyph.props('glyph')).toBe('unknown')
+      expect(glyph.get('[data-test="terminal-dot-unknown"]').classes()).toContain('border-dashed')
+    } finally {
+      w.unmount()
+      setUnmanagedClientsEnabled(false)
+    }
   })
 
   it('AC10: a plain synthetic row still renders the "New session" placeholder', () => {

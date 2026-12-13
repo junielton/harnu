@@ -165,7 +165,7 @@ function onDisconnect(): void {
       <component
         :is="icon.clickSessionId ? 'button' : 'span'"
         ref="iconEl"
-        class="anim-pulse-dot anim-pulse-dot--accent grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-accent-soft text-accent"
+        class="anim-pulse-halo anim-pulse-halo--accent grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-accent-soft text-accent"
         :class="icon.clickSessionId ? 'cursor-pointer' : 'cursor-default'"
         :style="{ '--pulse-from': '0.69' }"
         :aria-label="aria"

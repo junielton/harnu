@@ -762,7 +762,22 @@ active folder, each only when its menu would show that item. Actions that
 act on the sidebar or a selection ignore a key press made in a text field
 (`keysGuard`); the palette and the native menu still run them.
 
+### FleetRing
+
+`FleetRing.vue` draws the [Fleet state ring](#fleet-state-ring) in folder headers, Needs attention
+rows and the Fleet panel. Its `state` prop takes `working`, `needs-input`, `stuck`, `errored`,
+`done` or `idle`. Its `size` prop defaults to 12px, the supported size, and sets the geometry inside
+a centred 16px cell. Pass a translated `label` where the ring announces the state. Leave the label
+unset where surrounding text or the row's accessible name already announces it.
+
 ### Session status
+
+`SessionStatusDot.vue` renders a `RowGlyph` from the shared session state decision. Its glyph is
+centred in a 12px slot by default and fits at the centre of a 16px cell. Teammate rows use a 13px slot.
+The running agent indicator and the Return here dot use a 6px slot to preserve their existing spacing.
+Shelved session rows share the idle and archived glyphs and use the restoring shimmer in the same
+12px slot. Unmanaged terminal rows share the dashed unknown glyph. Session tabs use the same glyphs
+and keep the tooltip on the tab itself.
 
 | State           | Visual                                                               | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -833,13 +848,16 @@ scale (0.43 for the 6px default, 5px → 0.38, 8px → 0.5), and non-square elem
 }
 ```
 
-**Accent variant** (T474) — `.anim-pulse-dot--accent` changes **only** the halo colour:
-`.anim-pulse-dot--accent::after { background: var(--color-accent-soft) }`. Same keyframe,
+Other indicators use `.anim-pulse-halo` for the same halo and `.anim-attention-blink` for the
+same attention blink. The session glyph keeps `.anim-pulse-dot` and `.anim-attention-dot`.
+
+**Accent variant** (T474) — `.anim-pulse-halo--accent` changes **only** the halo colour:
+`.anim-pulse-halo--accent::after { background: var(--color-accent-soft) }`. Same keyframe,
 same geometry, same reduced-motion behaviour. Used by the agent connection chip's leading
 dot (§6); the dot itself carries `bg-accent`.
 
-**Red variant** (T570) — `.anim-pulse-dot--red` changes **only** the halo colour:
-`.anim-pulse-dot--red::after { background: var(--color-red-soft) }`. Same keyframe, geometry and
+**Red variant** (T570) — `.anim-pulse-halo--red` changes **only** the halo colour:
+`.anim-pulse-halo--red::after { background: var(--color-red-soft) }`. Same keyframe, geometry and
 reduced-motion behaviour. Used by the browser pane's network counter (§6 "Network counter"); the dot
 itself carries `bg-red`.
 
@@ -2319,12 +2337,12 @@ padding.
 Rows are **full width**: no side margin, no radius, no fill. Distances are from the row's own left
 and right edges, so they hold at any sidebar width.
 
-| Row                | Height | Left padding | Leading item                      | Label                           | Right padding |
-| ------------------ | ------ | ------------ | --------------------------------- | ------------------------------- | ------------- |
-| Folder header      | 30px   | 12px         | 16px [state ring](#folder-ring)   | 12.5px / 500, `--text`          | 12px          |
-| Checkout row       | 26px   | 14px         | 13px `home` (main) / `git-branch` | branch, mono 11.5px, `--text-4` | 12px          |
-| Idle-worktrees row | 26px   | 14px         | 13px `git-branch`                 | 11.5px, `--text-4`              | 12px          |
-| Session row        | 26px   | 24px         | 12px status slot                  | 12.5px, `--text-2`              | 12px          |
+| Row                | Height | Left padding | Leading item                                   | Label                           | Right padding |
+| ------------------ | ------ | ------------ | ---------------------------------------------- | ------------------------------- | ------------- |
+| Folder header      | 30px   | 12px         | 12px [state ring](#folder-ring) in a 16px slot | 12.5px / 500, `--text`          | 12px          |
+| Checkout row       | 26px   | 14px         | 13px `home` (main) / `git-branch`              | branch, mono 11.5px, `--text-4` | 12px          |
+| Idle-worktrees row | 26px   | 14px         | 13px `git-branch`                              | 11.5px, `--text-4`              | 12px          |
+| Session row        | 26px   | 24px         | 12px status slot                               | 12.5px, `--text-2`              | 12px          |
 
 Gap between items is 8px in all four. Every item in a row is vertically centred on the row (a check
 tolerance of 0.75px).
@@ -2455,7 +2473,7 @@ the progress alone, with 8px of right padding to keep clear of the first of them
 
 #### Folder ring
 
-The folder header's 16px badge is the [Fleet state ring](#fleet-state-ring)
+The folder header's 12px badge in a 16px slot is the [Fleet state ring](#fleet-state-ring)
 (`fleet-ring`), taking the **hottest** session of the folder: `needs-input` → `errored` → `working`
 (`stuck` counts as working) → idle. Idle (and a folder whose sessions are all done) shows the faint
 track only, in `--border-2`, with no dot. It is the folder's one state signal: a header never gets a
@@ -2548,7 +2566,7 @@ not showing under Focus. **Hidden when empty** (no persistent chrome).
 - **Head** (`<button>`, `aria-expanded`): chevron 12px (rotates 90° when open, `--dur-fast`), `Needs
 attention` in Section-label type (10.5px / 600, `.06em`, uppercase) `--warning`, then the count
   (`--text-3`, `tabular-nums`). Open by default; the open state persists.
-- **Row** — one line, **28px**, `padding: 0 12px`, `gap: 8px`, 12.5px: the 16px state ring, the title
+- **Row** — one line, **28px**, `padding: 0 12px`, `gap: 8px`, 12.5px: the 12px state ring in a 16px slot, the title
   (`--text`, truncate) and the folder alias (11px `--text-4`, `max-width: 96px`, truncate), the two
   texts sharing a baseline. Hover `--surface-2`. The reason (the question, the pending command, the
   error) is the tooltip. A click selects the session, expands its folder and checkout, and leaves
@@ -3457,8 +3475,8 @@ always starting empty.
 1. **Line 1 — live state dot + title + provenance.** The **6px dot** of a card with a
    linked `session` reflects that session's **`classifyFleetState`** (S3), reusing the
    **sidebar dot's state tokens** (the SAME engine as the sidebar dot — it
-   never diverges): `working` (`anim-pulse-dot` `--green`), `needs-you`
-   (`anim-attention-dot` `--warning`; `return-here` doubles here), `stuck` (hollow ring
+   never diverges): `working` (`anim-pulse-halo` `--green`), `needs-you`
+   (`anim-attention-blink` `--warning`; `return-here` doubles here), `stuck` (hollow ring
    `--red`), `idle` (`--text-4`). No session → hollow ring `--text-4` (placeholder).
    Title in `--text` (13px, leading-snug). On the right, the **provenance icon**: `user`
    `--text-4` (human) or `bot` `--warning` (agent — the marker matters because S2's
@@ -5081,7 +5099,7 @@ re-reads its state, so "An agent can type here" never outlives the lease. A leas
 idles out after 10 minutes has no such moment; while a lease chip is shown it is
 re-checked every 5s.
 
-**Motion.** The leading dot uses `.anim-pulse-dot.anim-pulse-dot--accent` (§7 — Agent
+**Motion.** The leading dot uses `.anim-pulse-halo.anim-pulse-halo--accent` (§7 — Agent
 activity pulse). Under `prefers-reduced-motion` there is no pulse; the word carries
 the signal.
 
@@ -5165,7 +5183,7 @@ It shows for an agent-opened pane, and while paused or disconnected.
 **Compact agent icon** (browser-tabs S-7, decision D-4; mockup states `agent`, `agent-hover`; the same view serves the
 terminal pane header, see "Agent connection chip"). Connected states no longer draw a text pill: they draw an **18px
 round icon**, `--accent-soft` fill, `bot` 10px `--accent`, 4px left margin, with the `pulse-ring` halo of §7
-(`.anim-pulse-dot.anim-pulse-dot--accent`, `--pulse-from: 0.69` = 18 ÷ 26), always on while the icon shows; no
+(`.anim-pulse-halo.anim-pulse-halo--accent`, `--pulse-from: 0.69` = 18 ÷ 26), always on while the icon shows; no
 halo under `prefers-reduced-motion`. **Tip** on hover and on keyboard focus (the icon is focusable), a `--surface`
 card, 1px `--border-2`, `--radius`, `--shadow-pop`, `padding 6px 9px`, 11px, `line-height: normal`, one line each: the head in `--accent`
 with a `bot` 10px glyph, "Connected to ‹session›"; below it, in `--text-3`, what the agent is doing when a word is
@@ -5188,7 +5206,7 @@ mockup, scenario "Device mode"). Network capture is **off by default**; while an
 header shows a recording pill between the connection chip and the ⋯ button, so the operator can always see that
 traffic is being recorded. Geometry and tokens: `inline-flex`, `gap-1` (5px), `padding 0 4px`, mono 10.5px
 `--red` text with **no fill and no border** (it is a status readout, not a control), a 6px `--red` leading dot
-(`.anim-pulse-dot.anim-pulse-dot--red`; under `prefers-reduced-motion` the dot is still and the word carries the signal), then the
+(`.anim-pulse-halo.anim-pulse-halo--red`; under `prefers-reduced-motion` the dot is still and the word carries the signal), then the
 word `$t('browserPane.network.label')` ("Network") and the time **remaining** until capture stops itself, `m:ss`,
 counting down once a second (the same `formatCountdown` as the pause chip). The native `title` reads
 `$t('browserPane.network.hint')` ("Network capture is on. It stops by itself and records no bodies unless the
@@ -10456,7 +10474,7 @@ pane under it freezes into a still picture.
   at top 2 / right 2 while a state is hidden) and close (`X`, "Close the Fleet").
 - **Cards (needs input, errored, stuck):** `rounded`, `bg-surface`, 1px `border-warning-line` for
   needs input, `border-red-line` for errored and stuck. One button (padding 7px 10px, gap 3px)
-  holds: the state ring (`.fleet-ring--<state>`, 16px) + the title (`text-ui text-text`, truncated,
+  holds: the 12px state ring in a 16px slot + the title (`text-ui text-text`, truncated,
   underlined on hover) + the age (`text-caption text-text-4`, tabular, right, min-width 24px); then,
   indented 24px, what it waits on in `font-mono text-caption text-text-2` (the whole held command,
   wrapping, never cut; else the question, the failure or "No sign of life for 4m"); then the folder
@@ -13276,7 +13294,7 @@ marker strip and the expanded drawer.
   a worktree checked out on the PR's branch, a `House` button (10px icon in an
   `h-4 px-[3px]` hit target, `--text-3`, `hover:bg-surface-2 hover:text-text`)
   sits on the branch line's trailing edge, before the copy button, and carries
-  the 6px pulsing dot (`.anim-pulse-dot`, `--green`) when a session is live in
+  the 6px pulsing dot (`.anim-pulse-halo`, `--green`) when a session is live in
   it. Unlike the copy button it is **always visible**, not hover-revealed: "this
   PR is checked out locally" is information, not only an action, and it appears
   on few enough cards to read as a signal rather than as ink. It **reveals** the
@@ -13467,7 +13485,7 @@ text-text-3`, 10px/600, `tabular-nums`), with `−` as U+2212 so it is the width
   to GitHub is a different risk class. This is the same copy-the-command idiom
   as the Cleanup tombstone's restore-hint button.
 - A **live Harnu session** on the linked worktree shows the 6px pulsing dot
-  (`.anim-pulse-dot`, §7), same as the sidebar.
+  (`.anim-pulse-halo`, §7), same as the sidebar.
 
 **Draft worktree node** — the same card at 240px, `border-dashed`, transparent
 background, a `House` icon and the literal word `worktree` where the PR number
@@ -14664,7 +14682,7 @@ store's one `dialog` state (`new`, `edit` or `delete`), so whichever screen asks
 
 | What                    | How                                                                     |
 | ----------------------- | ----------------------------------------------------------------------- |
-| Running dot             | The existing `.anim-pulse-dot`: halo from 6 to 14 px and fading, 1.8 s  |
+| Running dot             | The existing `.anim-pulse-halo`: halo from 6 to 14 px and fading, 1.8 s |
 | Needs-you dot           | The existing needs-input blink: opacity 1 to 0.45, 1.2 s                |
 | Hover on card or button | `--dur` (140 ms) / `--dur-fast` (100 ms), `--ease`                      |
 | Takeover, dialog        | The existing `anim-fade-in`, `anim-fade-in-scale`, `anim-overlay-fade`  |
@@ -14841,7 +14859,7 @@ writes its state as words. A borderless pill, 20 high, padding 0 7, gap 6, radiu
 | Variant   | Shows                                                             | Colour            | Key                          |
 | --------- | ----------------------------------------------------------------- | ----------------- | ---------------------------- |
 | Quiet     | `workflow` 11 (stroke 1.7) and "Automations"                      | `--color-text-4`  | `automations.title`          |
-| Running   | the 6 px running dot (`.anim-pulse-dot`) and "{n} running"        | `--color-green`   | `footer.automations.running` |
+| Running   | the 6 px running dot (`.anim-pulse-halo`) and "{n} running"       | `--color-green`   | `footer.automations.running` |
 | Needs you | the 6 px needs-you dot (the needs-input blink) and "{n} need you" | `--color-warning` | `footer.automations.needYou` |
 
 **Needs you wins over running.** The counts are the Needs-you rows and the runs in progress. The tooltip is
@@ -15002,7 +15020,7 @@ it ran too long.**
 | Tooltip                    | `--dur`                | `--ease`    | Opens after 250ms of rest (0ms within 500ms of the previous one closing), then `.anim-overlay-fade`; no exit animation (§6 "Tooltip")                                                                                                                                                                       |
 | Divider hover              | 140ms                  | ease-out    | Background `--border-2` → `--accent-line` (width follows the pointer with no easing)                                                                                                                                                                                                                        |
 | Pulse (active status)      | 1.8s loop              | ease-in-out | Breathing halo (`pulse-ring`)                                                                                                                                                                                                                                                                               |
-| Agent activity pulse       | 1.8s loop              | ease-in-out | `pulse-ring` on the agent connection chip's dot while `reading`/`typing`; `.anim-pulse-dot--accent` swaps the halo to `--accent-soft`, no new keyframe. Reduced motion: no pulse                                                                                                                            |
+| Agent activity pulse       | 1.8s loop              | ease-in-out | `pulse-ring` on the agent connection chip's dot while `reading`/`typing`; `.anim-pulse-halo--accent` swaps the halo to `--accent-soft`, no new keyframe. Reduced motion: no pulse                                                                                                                           |
 | Terminal cursor            | 1s                     | steps(1)    | Blinking accent block                                                                                                                                                                                                                                                                                       |
 | Chart bar (BI)             | `--dur`                | `--ease`    | Bar height animates when the period/data changes (`UsageChart`)                                                                                                                                                                                                                                             |
 | Copy button reveal         | `--dur-fast`           | `--ease`    | Opacity 0 → 1 on block hover / button focus-visible (T121 copy affordance)                                                                                                                                                                                                                                  |
@@ -15047,11 +15065,9 @@ hidden`, `opacity: 0`, no margin or border, and `pointer-events: none`. They rep
 
 ### Fleet state ring
 
-The ring is drawn by the sidebar: on each folder header (§6 "Sidebar tree → Folder ring") and on
-each Needs attention row. "Idle" draws the track alone in `--color-border-2`.
-
-It is a **16px ring badge** that IS the state: a badge that needs no title, branch or
-timestamp to be read is a **complete** signal.
+[FleetRing](#fleetring) draws a 12px state badge centred in a 16px slot. The track is always
+present. Working and stuck add arcs. Every state except idle adds a centre dot. Idle draws the
+track alone in `--color-border-2`.
 
 **Anatomy** — three stacked circles, the classic CSS-spinner construction,
 defined once in `main.css` as `fleet-ring` + `fleet-ring--<state>` and never
@@ -15061,7 +15077,7 @@ rebuilt ad-hoc:
 | ------------------- | ---------------------------------------------------------------- |
 | `.fleet-ring-track` | Faint full-border circle — the state hue at low opacity          |
 | `.fleet-ring-arc`   | Same box, `border-color` transparent EXCEPT the accented edge(s) |
-| `.fleet-ring-dot`   | 6px solid centre, the state hue                                  |
+| `.fleet-ring-dot`   | 4px centre, solid in the state hue or outlined for stuck         |
 
 One hue per state at three intensities, so the badge reads as a single colour.
 
@@ -15084,11 +15100,9 @@ is a state, not a wait. It sits inside the unhurried loop family (pulse 1.8s,
 breathe 2.2s).
 
 **Geometry invariant — integers only.** `(--ring-size − --ring-dot) / 2` and
-the border width must both be **integers**. At 16/6 the dot insets by 5px. A
-5px dot would inset by 5.5px, straddle a pixel boundary, antialias
-asymmetrically and **read** as off-centre while being exactly centred. Any
-future size must preserve this. 6px is also the reference proportion: the
-inner diameter is `16 − 2×2 = 12`, so the dot is exactly half of it.
+the border width must both be **integers**. At 12/4 the dot insets by 4px. An odd dot
+diameter on this ring would straddle a pixel boundary and antialias asymmetrically.
+The 2px stroke leaves an inner diameter of `12 − 2×2 = 8`, so the 4px dot is exactly half of it.
 
 **Why a rotated border**, and not the two mechanisms that came before it:
 
@@ -15108,8 +15122,8 @@ inner diameter is `16 − 2×2 = 12`, so the dot is exactly half of it.
   **background-agnostic** — identical on rest, hover, selected, and in every
   theme.
 
-`stuck` is where this technique earns its place: at r≈7 the ring's perimeter
-is only ~45px, so a `stroke-dasharray` fine enough to read as "dashed"
+`stuck` is where this technique earns its place: at r≈5 the ring's perimeter
+is only ~31px, so a `stroke-dasharray` fine enough to read as "dashed"
 renders at ~1px per dash and collapses into a solid circle. Two big
 quarter-gaps survive at any size.
 

@@ -23,7 +23,7 @@ A session row in the sidebar reads, left to right: its status dot, its title, th
 - **No age, context or branch** on the row: hover it and the preview shows them.
 - **Mission chip.** The session leading a mission shows **⚠ n**, the number of things that mission is waiting on you for. Hover the row to read the mission's progress and that count, for example **2/5 · ⚠ 7**, drawn over the end of the title; the tooltip says it in words.
 - **Orchestrator crown**, in its own place at the far right.
-- **Subagents and teammates.** A count chip appears on hover; click it to list or hide them under the session.
+- **Subagents and teammates.** A count chip appears on hover. Click it to list or hide them under the session. Teammate sessions use the same status marks as other session rows, including the moon for hibernation and the outlined dot for archived sessions.
 
 Hover a sidebar row, select a session, or move to a row with the keyboard and its label brightens. A bar on the left marks the row, with an accent colour for selection and a thicker bar for keyboard focus. The row has no highlight box.
 

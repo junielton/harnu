@@ -56,12 +56,12 @@ describe('AC-U1-6 — i18n and the pulse variant', () => {
     }
   })
 
-  it('.anim-pulse-dot--accent swaps only the halo colour to --color-accent-soft', () => {
-    const v = block(css, '.anim-pulse-dot--accent::after')
+  it('.anim-pulse-halo--accent swaps only the halo colour to --color-accent-soft', () => {
+    const v = block(css, '.anim-pulse-halo--accent::after')
     expect(v).toMatch(/background:\s*var\(--color-accent-soft\)/)
     expect(v).not.toMatch(/animation|transform|opacity|inset/)
     // Declared after the base rule so the equal-specificity override wins.
-    expect(css.indexOf('.anim-pulse-dot--accent::after')).toBeGreaterThan(
+    expect(css.indexOf('.anim-pulse-halo--accent::after')).toBeGreaterThan(
       css.indexOf('.anim-pulse-dot::after')
     )
   })
@@ -73,7 +73,7 @@ describe('AC-U1-4 — reduced motion', () => {
     expect(rm).toMatch(/\*::after/)
     expect(rm).toMatch(/animation-duration:\s*0\.01ms !important/)
     expect(rm).toMatch(/animation-iteration-count:\s*1 !important/)
-    expect(block(css, '.anim-pulse-dot--accent::after')).not.toMatch(/animation/)
+    expect(block(css, '.anim-pulse-halo--accent::after')).not.toMatch(/animation/)
   })
 })
 
@@ -83,7 +83,7 @@ describe('AC-U1-1 — the design contract', () => {
     expect(design).toMatch(/\| Agent activity pulse\s+\|/)
     expect(design).toMatch(/\| `unplug`\s+\|/)
     expect(design).toMatch(/\| `bot`\s+\|[^\n]*agent connection chip/)
-    expect(design).toContain('.anim-pulse-dot--accent')
+    expect(design).toContain('.anim-pulse-halo--accent')
   })
 
   it('CLAUDE.md maps the chip to its Vue file', () => {

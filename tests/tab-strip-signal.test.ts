@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import TabStrip from '../src/renderer/src/components/TabStrip.vue'
+import SessionStatusDot from '../src/renderer/src/components/SessionStatusDot.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import type { Tab, TabGroup } from '../src/renderer/src/lib/tab-layout'
 
@@ -84,6 +85,13 @@ describe('a tab with no signal or an unknown state', () => {
   it('a session with no signal set keeps its idle dot and plain title', () => {
     expect(stateOf('t-3')).toBe('idle')
     expect(tab('t-3').attributes('title')).toBe('plain')
+  })
+
+  it('uses the shared glyph while the tab owns its tooltip', () => {
+    const glyph = tab('t-1').getComponent(SessionStatusDot)
+    expect(glyph.props('glyph')).toBe('no-signal')
+    expect(glyph.get('[data-test="session-dot-no-signal"]').attributes('title')).toBeUndefined()
+    expect(tab('t-1').attributes('title')).toContain(en.session.statusNoSignalHint)
   })
 
   it('clearing the signal returns the tab to its state', async () => {

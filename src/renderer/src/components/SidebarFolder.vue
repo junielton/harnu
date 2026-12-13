@@ -10,6 +10,7 @@ import { useHoverPreview } from '../composables/useHoverPreview'
 import { useContextMenu } from '../composables/useContextMenu'
 import { useMissionsStore, type ChipModel } from '../stores/missions'
 import SidebarMissionDetail from './SidebarMissionDetail.vue'
+import SessionStatusDot from './SessionStatusDot.vue'
 import { relativeTime } from '../composables/useRelativeTime'
 import { rowGlyph, terminalGlyph, type RowGlyph } from './session-dot'
 import { failureBadge, type FailureBadge } from './failure-badge'
@@ -20,16 +21,12 @@ import UnmanagedBadge from './UnmanagedBadge.vue'
 import { terminalView } from '../lib/unmanaged-clients'
 import {
   Bot,
-  Check,
   ChevronRight,
-  Cloud,
   CornerDownRight,
   Crown,
-  Moon,
   SquareTerminal,
   TriangleAlert,
   Users,
-  WifiOff,
   X
 } from '@lucide/vue'
 
@@ -259,88 +256,7 @@ function onSelectTeammate(session: Session): void {
         "
         @mouseleave="hoverPreview.leave()"
       >
-        <span class="flex size-3 shrink-0 items-center justify-center">
-          <Cloud
-            v-if="statusDot(s) === 'cloud'"
-            :size="11"
-            :stroke-width="1.6"
-            class="shrink-0 text-text-4"
-            :aria-label="$t('session.statusCloud')"
-          />
-          <!-- hibernated (T119): parked to reclaim memory. Precedes the dot chain —
-               a parked session has no task-state, because nothing is running. Muted, never
-               red: the operator did nothing wrong and nothing was lost. -->
-          <Moon
-            v-else-if="statusDot(s) === 'parked'"
-            :size="11"
-            :stroke-width="1.6"
-            class="shrink-0 text-text-4"
-            :aria-label="$t('session.statusHibernated')"
-          />
-          <span
-            v-else-if="statusDot(s) === 'working'"
-            class="anim-pulse-dot shrink-0 rounded-full bg-green"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusActive')"
-          />
-          <span
-            v-else-if="statusDot(s) === 'needs-input'"
-            class="anim-attention-dot shrink-0 rounded-full bg-warning"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusNeedsInput')"
-          />
-          <span
-            v-else-if="statusDot(s) === 'failed'"
-            class="shrink-0 rounded-full bg-red"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusFailed')"
-          />
-          <span
-            v-else-if="statusDot(s) === 'stuck'"
-            class="shrink-0 rounded-full border border-red"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusStuck')"
-            :title="$t('session.statusStuckHint')"
-          />
-          <!-- T545 C5: no signal (the event channel missed M) and unknown (the adapter cannot
-               know). Never the idle dot, never a confident state (design.md §6). -->
-          <WifiOff
-            v-else-if="statusDot(s) === 'no-signal'"
-            data-test="session-dot-no-signal"
-            :size="11"
-            :stroke-width="1.6"
-            class="shrink-0 text-text-3"
-            :aria-label="$t('session.statusNoSignal')"
-            :title="$t('session.statusNoSignalHint')"
-          />
-          <span
-            v-else-if="statusDot(s) === 'unknown'"
-            data-test="session-dot-unknown"
-            class="shrink-0 rounded-full border border-dashed border-text-3"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusUnknown')"
-            :title="$t('session.statusUnknownHint')"
-          />
-          <Check
-            v-else-if="statusDot(s) === 'completed'"
-            :size="11"
-            :stroke-width="1.8"
-            class="shrink-0 text-text-4"
-            :aria-label="$t('session.statusCompleted')"
-          />
-          <span
-            v-else-if="statusDot(s) === 'archived'"
-            class="shrink-0 rounded-full border border-text-4"
-            style="width: 6px; height: 6px; opacity: 0.55"
-            :aria-label="$t('session.statusArchived')"
-          />
-          <span
-            v-else
-            class="shrink-0 rounded-full bg-text-4"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusIdle')"
-          />
-        </span>
+        <SessionStatusDot :glyph="statusDot(s)" />
 
         <span class="relative min-w-0 flex-1 self-stretch flex items-center">
           <span
@@ -567,10 +483,7 @@ function onSelectTeammate(session: Session): void {
                 class="flex shrink-0 items-center text-green"
                 style="gap: 5px"
               >
-                <span
-                  class="anim-pulse-dot rounded-full bg-green"
-                  style="width: 6px; height: 6px"
-                />
+                <SessionStatusDot glyph="working" :slot-size="6" aria-hidden="true" />
                 <span class="relative top-[0.5px]" style="font-size: 10.5px">{{
                   $t('agent.statusRunning')
                 }}</span>
@@ -611,58 +524,7 @@ function onSelectTeammate(session: Session): void {
           @contextmenu="(e) => onSessionContext(e, tm.sessionId)"
         >
           <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
-          <!-- Status slot — fixed 13×13, centered (design.md §6). Same
-                 fixed-box rule as the session row, one level smaller. -->
-          <span class="flex shrink-0 items-center justify-center" style="width: 13px; height: 13px">
-            <Cloud
-              v-if="!tm.resumable"
-              :size="11"
-              :stroke-width="1.6"
-              class="shrink-0 text-text-4"
-            />
-            <span
-              v-else-if="statusDot(tm) === 'working'"
-              class="anim-pulse-dot shrink-0 rounded-full bg-green"
-              style="width: 6px; height: 6px"
-            />
-            <span
-              v-else-if="statusDot(tm) === 'needs-input'"
-              class="anim-attention-dot shrink-0 rounded-full bg-warning"
-              style="width: 6px; height: 6px"
-            />
-            <span
-              v-else-if="statusDot(tm) === 'failed'"
-              class="shrink-0 rounded-full bg-red"
-              style="width: 6px; height: 6px"
-            />
-            <span
-              v-else-if="statusDot(tm) === 'stuck'"
-              class="shrink-0 rounded-full border border-red"
-              style="width: 6px; height: 6px"
-            />
-            <WifiOff
-              v-else-if="statusDot(tm) === 'no-signal'"
-              :size="11"
-              :stroke-width="1.6"
-              class="shrink-0 text-text-3"
-              :aria-label="$t('session.statusNoSignal')"
-              :title="$t('session.statusNoSignalHint')"
-            />
-            <span
-              v-else-if="statusDot(tm) === 'unknown'"
-              class="shrink-0 rounded-full border border-dashed border-text-3"
-              style="width: 6px; height: 6px"
-              :aria-label="$t('session.statusUnknown')"
-              :title="$t('session.statusUnknownHint')"
-            />
-            <Check
-              v-else-if="statusDot(tm) === 'completed'"
-              :size="11"
-              :stroke-width="1.8"
-              class="shrink-0 text-text-4"
-            />
-            <span v-else class="shrink-0 rounded-full bg-text-4" style="width: 6px; height: 6px" />
-          </span>
+          <SessionStatusDot :glyph="statusDot(tm)" :slot-size="13" />
           <span class="flex-1 truncate leading-[14px]">{{ labelFor(tm) }}</span>
           <span class="tabular-nums text-text-4" style="font-size: 10.5px">{{
             relativeTime(tm.modified)
@@ -712,18 +574,14 @@ function onSelectTeammate(session: Session): void {
         }"
         @click="sessions.select(term.sessionId)"
       >
-        <span class="flex size-3 shrink-0 items-center justify-center">
-          <!-- T544: an Unmanaged terminal's state is unknown, never a guess (design.md §6 Badges). -->
-          <span
-            v-if="terminalGlyph(term, sessions) === 'unknown'"
-            data-test="terminal-dot-unknown"
-            class="shrink-0 rounded-full border border-dashed border-text-3"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusUnknown')"
-            :title="$t('session.statusUnknownHint')"
-          />
+        <!-- T544: an Unmanaged terminal's state is unknown (design.md §6 Badges). -->
+        <SessionStatusDot
+          v-if="terminalGlyph(term, sessions) === 'unknown'"
+          glyph="unknown"
+          unknown-test-id="terminal-dot-unknown"
+        />
+        <span v-else class="flex size-3 shrink-0 items-center justify-center">
           <SquareTerminal
-            v-else
             :size="12"
             :stroke-width="1.6"
             :class="sessions.selectedId === term.sessionId ? 'text-text-2' : 'text-text-4'"

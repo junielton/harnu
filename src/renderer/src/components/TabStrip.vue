@@ -11,15 +11,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Check,
   ChevronRight,
-  Cloud,
   FileText,
   FolderTree,
   Globe,
   Library,
   ListChecks,
-  Moon,
   KanbanSquare,
   GitPullRequest,
   CheckSquare,
@@ -27,7 +24,6 @@ import {
   Shapes,
   SquareSplitHorizontal,
   Terminal,
-  WifiOff,
   X,
   Plus,
   Ellipsis,
@@ -36,6 +32,7 @@ import {
 } from '@lucide/vue'
 import AgentConnectionChip from './AgentConnectionChip.vue'
 import MissionPill from './MissionPill.vue'
+import SessionStatusDot from './SessionStatusDot.vue'
 import TabStripMenu from './TabStripMenu.vue'
 import { useStripMenus } from '../composables/useStripMenus'
 import { startTabPress, tabDrag } from '../composables/useTabDrag'
@@ -641,43 +638,7 @@ const showSidebarTitle = computed(() =>
           >
             <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
             <Terminal v-else-if="tab.terminal && !tab.dot" :size="12" :stroke-width="1.75" />
-            <Cloud
-              v-else-if="tab.dot === 'cloud'"
-              :size="11"
-              :stroke-width="1.6"
-              class="text-text-4"
-            />
-            <Moon
-              v-else-if="tab.dot === 'parked'"
-              :size="11"
-              :stroke-width="1.6"
-              class="text-text-4"
-            />
-            <Check
-              v-else-if="tab.dot === 'completed'"
-              :size="11"
-              :stroke-width="1.8"
-              class="text-text-4"
-            />
-            <WifiOff
-              v-else-if="tab.dot === 'no-signal'"
-              :size="11"
-              :stroke-width="1.6"
-              class="text-text-3"
-            />
-            <span
-              v-else-if="tab.dot"
-              class="size-1.5 rounded-full"
-              :class="{
-                'anim-pulse-dot bg-green': tab.dot === 'working',
-                'anim-attention-dot bg-warning': tab.dot === 'needs-input',
-                'bg-red': tab.dot === 'failed',
-                'border border-red': tab.dot === 'stuck',
-                'border border-dashed border-text-3': tab.dot === 'unknown',
-                'border border-text-4 opacity-55': tab.dot === 'archived',
-                'bg-text-4': tab.dot === 'idle'
-              }"
-            />
+            <SessionStatusDot v-else-if="tab.dot" :glyph="tab.dot" :show-hint="false" />
           </span>
           <span
             v-if="editingId === tab.id"

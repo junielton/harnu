@@ -920,8 +920,8 @@ function openFullDashboard(): void {
           class="size-1.5 flex-none rounded-full"
           :class="
             automationsPill.kind === 'needs'
-              ? 'anim-attention-dot bg-warning'
-              : 'anim-pulse-dot bg-green'
+              ? 'anim-attention-blink bg-warning'
+              : 'anim-pulse-halo bg-green'
           "
         />
         <Workflow v-else :size="11" :stroke-width="1.7" aria-hidden="true" />

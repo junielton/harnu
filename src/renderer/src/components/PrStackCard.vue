@@ -403,7 +403,7 @@ const reviewTarget = computed<{ folder: string; prNumber: number | null } | null
             >
               <span
                 v-if="worktree.sessionLive"
-                class="anim-pulse-dot h-1.5 w-1.5 rounded-full bg-green"
+                class="anim-pulse-halo h-1.5 w-1.5 rounded-full bg-green"
               />
               <House :size="10" />
             </button>
@@ -633,7 +633,7 @@ const reviewTarget = computed<{ folder: string; prNumber: number | null } | null
         <dd v-if="worktree" class="flex items-center gap-1.5 truncate text-text-2">
           <span
             v-if="worktree.sessionLive"
-            class="anim-pulse-dot h-1.5 w-1.5 flex-none rounded-full bg-green"
+            class="anim-pulse-halo h-1.5 w-1.5 flex-none rounded-full bg-green"
           />
           <span class="truncate">{{ worktree.path.split('/').pop() }}</span>
         </dd>
