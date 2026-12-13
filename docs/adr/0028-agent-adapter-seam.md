@@ -317,6 +317,11 @@ How this departs from the RFC's command list, and why:
 | Copilot     | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
 | Antigravity | 30 s | Provisional, hook-shaped. The first event is the `SessionStart` hook, which fires on the first prompt, not when the TUI opens (A6), so for Antigravity M counts from the first prompt. Set from a measurement in its adapter.                          |
 
+Where M starts is declared too (`liveness.countsFrom`, added in T545 E5): `launch` (the default) or
+`first-prompt`. A `first-prompt` client is armed at the first Enter Harnu writes into its PTY, or at launch when
+its first prompt is on the command line, so an idle session nobody has prompted never shows "no signal". The clock
+stays in Harnu's signal monitor for every adapter; only its start moves.
+
 The rule for setting M: three times the measured cold-start p99 on the reference fleet (P8), rounded up to 5 s,
 floor 5 s, ceiling 60 s. The ceiling keeps "no signal" visible before `create_session`'s own deadline. Until C5
 measures Claude, its 30 s is a judgement, not a measurement.
@@ -468,7 +473,7 @@ export interface CapabilityManifest {
   externalSessions: 'all' | 'own-server' | 'none'
   receivesMessages: boolean
   subagents: 'children' | 'none'
-  liveness: { firstEventMs: number }
+  liveness: { firstEventMs: number; countsFrom?: 'launch' | 'first-prompt' }
   launch: {
     models: string[] | 'free-text'
     effort: boolean

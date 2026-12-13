@@ -155,6 +155,7 @@ import {
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
 import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import { noteAgentInput } from './session-signal'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -966,13 +967,16 @@ function dropSessionScreen(ptyId: string): void {
  * What a write from the window means to an agent client's session, whichever route it came by: the
  * IPC handler, or the host's note for one that went on the data port.
  */
-function noteSessionWrite(id: string, data: string): void {
+function noteSessionWrite(rec: PtyRec, id: string, data: string): void {
   // T545 D7: a key the notice guard must not send or erase. Not counted: the emulator's replies to
   // the client's queries, and pointer motion reports (clicks and the wheel still count). A modified F3
   // (`ESC[1;5R`) has the shape of a cursor-position reply, so it is not counted either: one key, and
   // never text that could ride along with Enter.
   if (sessionScreens.has(id) && !isTerminalReply(data) && !isPointerMotion(data))
     sessionOperatorWrites.set(id, operatorWritesTo(id) + 1)
+  // T545 E5 (plan D-4 (b)): for a client whose "no signal" clock starts at the first prompt, the
+  // first Enter starts it. Only that client's PTYs are looked at; nothing of the input is kept.
+  noteAgentInput(rec.agent, data)
 }
 
 /** T545 D7: the live terminal bound to a session key, or null. */
@@ -1008,7 +1012,11 @@ addRouterSink(({ provider, event }) => {
  * `message-notice-guard.ts`). Not the operator's keystrokes: nothing here stamps their typing signal.
  */
 export function writeHarnuBytes(ptyId: string, data: string): void {
-  ptys.get(ptyId)?.pty.write(data)
+  const rec = ptys.get(ptyId)
+  if (!rec) return
+  rec.pty.write(data)
+  // T545 E5: an Enter Harnu wrote can be a client's first prompt (its "no signal" clock).
+  noteAgentInput(rec.agent, data)
 }
 
 /**
@@ -1195,7 +1203,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       data,
       Date.now()
     )
-    noteSessionWrite(id, data)
+    noteSessionWrite(rec, id, data)
     // The echo of an operator key skips the coalesce: the host opens its window before the write.
     rec.pty.write(data, operator === true)
   })
@@ -1213,7 +1221,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         note.data,
         note.at
       )
-      noteSessionWrite(note.id, note.data)
+      noteSessionWrite(rec, note.id, note.data)
     } else {
       applyResizeNote({ registry: terminalRegistry, rec }, note.id, note.cols, note.rows)
     }

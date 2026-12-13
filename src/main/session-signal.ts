@@ -17,6 +17,7 @@
  */
 import type { HarnuSessionId, ProviderId } from '../shared/agent-adapter'
 import type { RoutedEvent } from './adapter-router'
+import { adapterOwner, withOwner } from './monitor/stall-owner'
 
 /** ADR-0028 §5: M is never shorter than this… */
 export const NO_SIGNAL_FLOOR_MS = 5_000
@@ -46,6 +47,11 @@ export interface SessionSignalWire {
 export interface SignalMonitorDeps {
   /** M for a provider, already clamped (see {@link noSignalDeadlineMs}). */
   deadlineMs(provider: ProviderId): number
+  /**
+   * T545 E5: where a provider's M starts (the manifest's `liveness.countsFrom`). Absent: every
+   * provider counts from launch, as before E5.
+   */
+  countsFrom?(provider: ProviderId): 'launch' | 'first-prompt'
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
   /** Told every time a session's `noSignal` or `unknown` flips. */
@@ -57,18 +63,27 @@ export interface SignalMonitor {
   /** A sign of life for a native id that was not routed (the hub recorded it only). */
   noteSign(nativeId: string): void
   /**
+   * T545 E5 (plan D-4 (b)): Harnu wrote an Enter into this row's PTY. For a row whose M counts from
+   * the first prompt and is not armed or heard yet, M starts now. Anything else: nothing.
+   */
+  noteSubmit(harnuSessionId: string): void
+  /**
    * T545 E1: the router dropped an early event while these rows awaited their identity (ADR-0028
    * §2): it may have been theirs, so each shows "no signal" now. Their next event clears it.
    */
   noteDropped(harnuSessionIds: readonly string[]): void
   /** Every session whose `noSignal` or `unknown` is set (re-hydrates a reloaded renderer). */
   snapshot(): SessionSignalWire[]
+  /** T545 E5: whether `provider`'s M waits for the first prompt, so its PTY input is worth a look. */
+  countsFromPrompt(provider: ProviderId): boolean
 }
 
 interface Entry {
   harnuSessionId: string
   nativeId?: string
   timer?: unknown
+  /** T545 E5: M waits for the first prompt (the provider counts from it, and none was sent yet). */
+  awaitingPrompt?: { provider: ProviderId }
   /** Any event arrived after the launch. */
   heard: boolean
   noSignal: boolean
@@ -126,8 +141,24 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     return ref.nativeId !== undefined ? byNative.get(ref.nativeId) : undefined
   }
 
+  /** Start M for `e`: the router's verdict if nothing is heard before it runs out. */
+  function arm(e: Entry, provider: ProviderId, owner: string | null): void {
+    const row = e.harnuSessionId
+    const verdict = (): void => {
+      e.timer = undefined
+      if (e.heard || byRow.get(row) !== e) return
+      e.noSignal = true
+      emit(e)
+    }
+    e.timer = deps.setTimer(
+      owner === null ? verdict : () => withOwner(owner, 'job', verdict),
+      deps.deadlineMs(provider)
+    )
+  }
+
   function heard(e: Entry): void {
     e.heard = true
+    e.awaitingPrompt = undefined
     stopClock(e)
     if (e.noSignal) {
       e.noSignal = false
@@ -151,12 +182,11 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
             noSignal: false,
             unknown: false
           }
-          e.timer = deps.setTimer(() => {
-            e.timer = undefined
-            if (e.heard || byRow.get(row) !== e) return
-            e.noSignal = true
-            emit(e)
-          }, deps.deadlineMs(provider))
+          const fromPrompt = deps.countsFrom?.(provider) === 'first-prompt'
+          if (!fromPrompt) arm(e, provider, null)
+          else if (event.promptSubmitted === true)
+            arm(e, provider, adapterOwner(provider, 'boot-watch'))
+          else e.awaitingPrompt = { provider }
           track(e)
           return
         }
@@ -207,6 +237,13 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       const e = byNative.get(nativeId) ?? byRow.get(nativeId)
       if (e) heard(e)
     },
+    noteSubmit(harnuSessionId) {
+      const e = byRow.get(harnuSessionId) ?? byNative.get(harnuSessionId)
+      const waiting = e?.awaitingPrompt
+      if (!e || !waiting || e.heard || e.timer !== undefined) return
+      e.awaitingPrompt = undefined
+      arm(e, waiting.provider, adapterOwner(waiting.provider, 'boot-watch'))
+    },
     noteDropped(rows) {
       for (const row of rows) {
         const e = byRow.get(row)
@@ -216,7 +253,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
         emit(e)
       }
     },
-    snapshot: () => [...byRow.values()].filter((e) => e.noSignal || e.unknown).map(wireOf)
+    snapshot: () => [...byRow.values()].filter((e) => e.noSignal || e.unknown).map(wireOf),
+    countsFromPrompt: (provider) => deps.countsFrom?.(provider) === 'first-prompt'
   }
 }
 
@@ -232,6 +270,19 @@ export function installSignalMonitor(m: SignalMonitor | null): void {
 /** A hook the hub saw for a native id: the channel is alive, whatever the arbiter decided. */
 export function noteSessionSign(nativeId: string): void {
   monitor?.noteSign(nativeId)
+}
+
+/**
+ * T545 E5 (plan D-4 (b)): bytes Harnu wrote into an agent's PTY. Looked at only for a provider whose
+ * M counts from the first prompt; an Enter in them starts that row's M. Nothing of the bytes is kept
+ * or logged: one `includes` and, at most, one timer.
+ */
+export function noteAgentInput(
+  agent: { provider: ProviderId; harnuSessionId: string } | undefined,
+  data: string
+): void {
+  if (!agent || !monitor || !monitor.countsFromPrompt(agent.provider)) return
+  if (data.includes('\r')) monitor.noteSubmit(agent.harnuSessionId)
 }
 
 export function signalSnapshot(): SessionSignalWire[] {

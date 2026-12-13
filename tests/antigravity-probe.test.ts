@@ -95,7 +95,7 @@ describe('the manifest defaults (every gated capability off until its unit lands
       externalSessions: 'none',
       receivesMessages: false,
       subagents: 'none',
-      liveness: { firstEventMs: 30_000 },
+      liveness: { firstEventMs: 30_000, countsFrom: 'first-prompt' },
       launch: {
         models: 'free-text',
         effort: true,

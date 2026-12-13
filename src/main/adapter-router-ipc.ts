@@ -32,6 +32,7 @@ import { runFile } from './spawn-runner'
 import {
   adapterFor,
   knownProviders,
+  livenessCountsFromFor,
   MANIFEST_WARM_DELAY_MS,
   probeManifest
 } from './adapter-registry'
@@ -74,6 +75,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
   const signals = createSignalMonitor({
     deadlineMs: (provider) => noSignalDeadlineMs(firstEventMs(provider)),
+    // T545 E5: a client whose first event fires on the first prompt counts M from there.
+    countsFrom: livenessCountsFromFor,
     setTimer: (fn, ms) => {
       const t = setTimeout(fn, ms)
       t.unref?.()
