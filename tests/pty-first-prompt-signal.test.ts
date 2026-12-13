@@ -192,7 +192,8 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
 
 import type { SignalMonitor } from '../src/main/session-signal'
 
-const M = 30_000
+/** Any deadline the monitor is given; not a client's M (Antigravity's is ANTIGRAVITY_FIRST_EVENT_MS). */
+const TEST_DEADLINE_MS = 30_000
 let cwd: string
 let stopSweep: () => void = () => {}
 let pty: typeof import('../src/main/pty')
@@ -210,7 +211,7 @@ beforeAll(async () => {
   const signal = await import('../src/main/session-signal')
   let row = ''
   monitor = signal.createSignalMonitor({
-    deadlineMs: () => M,
+    deadlineMs: () => TEST_DEADLINE_MS,
     countsFrom: (p) => (p === 'antigravity' ? 'first-prompt' : 'launch'),
     setTimer: () => {
       armed.push(row)
