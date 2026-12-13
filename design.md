@@ -775,6 +775,9 @@ unset where surrounding text or the row's accessible name already announces it.
 `SessionStatusDot.vue` renders a `RowGlyph` from the shared session state decision. Its glyph is
 centred in a 12px slot by default and fits at the centre of a 16px cell. Teammate rows use a 13px slot.
 The running agent indicator and the Return here dot use a 6px slot to preserve their existing spacing.
+Shelved session rows share the idle and archived glyphs and use the restoring shimmer in the same
+12px slot. Unmanaged terminal rows share the dashed unknown glyph. Session tabs use the same glyphs
+and keep the tooltip on the tab itself.
 
 | State           | Visual                                                               | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2334,12 +2337,12 @@ padding.
 Rows are **full width**: no side margin, no radius, no fill. Distances are from the row's own left
 and right edges, so they hold at any sidebar width.
 
-| Row                | Height | Left padding | Leading item                      | Label                           | Right padding |
-| ------------------ | ------ | ------------ | --------------------------------- | ------------------------------- | ------------- |
-| Folder header      | 30px   | 12px         | 16px [state ring](#folder-ring)   | 12.5px / 500, `--text`          | 12px          |
-| Checkout row       | 26px   | 14px         | 13px `home` (main) / `git-branch` | branch, mono 11.5px, `--text-4` | 12px          |
-| Idle-worktrees row | 26px   | 14px         | 13px `git-branch`                 | 11.5px, `--text-4`              | 12px          |
-| Session row        | 26px   | 24px         | 12px status slot                  | 12.5px, `--text-2`              | 12px          |
+| Row                | Height | Left padding | Leading item                                   | Label                           | Right padding |
+| ------------------ | ------ | ------------ | ---------------------------------------------- | ------------------------------- | ------------- |
+| Folder header      | 30px   | 12px         | 12px [state ring](#folder-ring) in a 16px slot | 12.5px / 500, `--text`          | 12px          |
+| Checkout row       | 26px   | 14px         | 13px `home` (main) / `git-branch`              | branch, mono 11.5px, `--text-4` | 12px          |
+| Idle-worktrees row | 26px   | 14px         | 13px `git-branch`                              | 11.5px, `--text-4`              | 12px          |
+| Session row        | 26px   | 24px         | 12px status slot                               | 12.5px, `--text-2`              | 12px          |
 
 Gap between items is 8px in all four. Every item in a row is vertically centred on the row (a check
 tolerance of 0.75px).

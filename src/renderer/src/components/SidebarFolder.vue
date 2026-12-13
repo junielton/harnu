@@ -574,18 +574,14 @@ function onSelectTeammate(session: Session): void {
         }"
         @click="sessions.select(term.sessionId)"
       >
-        <span class="flex size-3 shrink-0 items-center justify-center">
-          <!-- T544: an Unmanaged terminal's state is unknown, never a guess (design.md §6 Badges). -->
-          <span
-            v-if="terminalGlyph(term, sessions) === 'unknown'"
-            data-test="terminal-dot-unknown"
-            class="shrink-0 rounded-full border border-dashed border-text-3"
-            style="width: 6px; height: 6px"
-            :aria-label="$t('session.statusUnknown')"
-            :title="$t('session.statusUnknownHint')"
-          />
+        <!-- T544: an Unmanaged terminal's state is unknown (design.md §6 Badges). -->
+        <SessionStatusDot
+          v-if="terminalGlyph(term, sessions) === 'unknown'"
+          glyph="unknown"
+          unknown-test-id="terminal-dot-unknown"
+        />
+        <span v-else class="flex size-3 shrink-0 items-center justify-center">
           <SquareTerminal
-            v-else
             :size="12"
             :stroke-width="1.6"
             :class="sessions.selectedId === term.sessionId ? 'text-text-2' : 'text-text-4'"

@@ -644,8 +644,8 @@ textarea,
   }
 }
 
-/* Fleet state ring (design.md §7). The 16px badge that carries session state on
-   every folder header and Needs attention row. It REPLACED the old card border-ring (T151/T160/T161/BUG-51): a
+/* Fleet state ring (design.md §7). The 12px badge in a 16px slot carries session
+   state on every folder header and Needs attention row. It REPLACED the old card border-ring (T151/T160/T161/BUG-51): a
    masked `.anim-ring::before` plus an `<svg><rect>` travelling
    `stroke-dashoffset`. Consumed as `fleet-ring` + `fleet-ring--<state>`;
    never rebuilt ad-hoc per component.

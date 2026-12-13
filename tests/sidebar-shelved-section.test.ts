@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import SidebarShelvedSection from '../src/renderer/src/components/SidebarShelvedSection.vue'
+import SessionStatusDot from '../src/renderer/src/components/SessionStatusDot.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import type { Folder, Session } from '../src/renderer/src/stores/sessions'
@@ -138,6 +139,22 @@ describe('SidebarShelvedSection', () => {
       'a2'
     ])
     expect(restore).not.toHaveBeenCalled()
+  })
+
+  it('uses the shared glyph for idle, archived and restoring sessions', async () => {
+    const { w, store } = mountSection()
+    store.archivedIds = new Set(['a2'])
+    await w.get('[data-sidebar-row^="shelved:"]').trigger('click')
+    await w.get('[data-shelved-id="a"] [role="button"]').trigger('click')
+    const glyph = (id: string) => w.get(`[data-session-id="${id}"]`).getComponent(SessionStatusDot)
+    expect(glyph('a1').props('glyph')).toBe('idle')
+    expect(glyph('a2').props('glyph')).toBe('archived')
+    store.shelvedRestoring = new Map([['a', 'a1']])
+    await w.vm.$nextTick()
+    expect(glyph('a1').props('glyph')).toBe('restoring')
+    expect(glyph('a1').get('.anim-shimmer-dot').attributes('aria-label')).toBe(
+      i18n.global.t('sidebar.shelved.restoring')
+    )
   })
 
   it('AC-3: clicking a session restores that worktree and resumes that session', async () => {

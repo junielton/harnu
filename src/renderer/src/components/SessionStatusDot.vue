@@ -2,7 +2,17 @@
 import { Check, Cloud, Moon, WifiOff } from '@lucide/vue'
 import type { RowGlyph } from './session-dot'
 
-withDefaults(defineProps<{ glyph: RowGlyph; slotSize?: 6 | 12 | 13 }>(), { slotSize: 12 })
+withDefaults(
+  defineProps<{
+    glyph: RowGlyph | 'restoring'
+    slotSize?: 6 | 12 | 13
+    /** Tabs supply their own tooltip. */
+    showHint?: boolean
+    /** Preserve the distinct DOM hook on an unmanaged terminal row. */
+    unknownTestId?: string
+  }>(),
+  { slotSize: 12, showHint: true, unknownTestId: 'session-dot-unknown' }
+)
 </script>
 
 <template>
@@ -46,7 +56,7 @@ withDefaults(defineProps<{ glyph: RowGlyph; slotSize?: 6 | 12 | 13 }>(), { slotS
       v-else-if="glyph === 'stuck'"
       class="size-1.5 shrink-0 rounded-full border border-red"
       :aria-label="$t('session.statusStuck')"
-      :title="$t('session.statusStuckHint')"
+      :title="showHint ? $t('session.statusStuckHint') : undefined"
     />
     <!-- T545 C5: no signal (the event channel missed M) and unknown (the adapter cannot
            know). Never the idle dot, never a confident state (design.md §6). -->
@@ -57,14 +67,14 @@ withDefaults(defineProps<{ glyph: RowGlyph; slotSize?: 6 | 12 | 13 }>(), { slotS
       :stroke-width="1.6"
       class="shrink-0 text-text-3"
       :aria-label="$t('session.statusNoSignal')"
-      :title="$t('session.statusNoSignalHint')"
+      :title="showHint ? $t('session.statusNoSignalHint') : undefined"
     />
     <span
       v-else-if="glyph === 'unknown'"
-      data-test="session-dot-unknown"
+      :data-test="unknownTestId"
       class="size-1.5 shrink-0 rounded-full border border-dashed border-text-3"
       :aria-label="$t('session.statusUnknown')"
-      :title="$t('session.statusUnknownHint')"
+      :title="showHint ? $t('session.statusUnknownHint') : undefined"
     />
     <Check
       v-else-if="glyph === 'completed'"
@@ -77,6 +87,11 @@ withDefaults(defineProps<{ glyph: RowGlyph; slotSize?: 6 | 12 | 13 }>(), { slotS
       v-else-if="glyph === 'archived'"
       class="size-1.5 shrink-0 rounded-full border border-text-4 opacity-55"
       :aria-label="$t('session.statusArchived')"
+    />
+    <span
+      v-else-if="glyph === 'restoring'"
+      class="anim-shimmer-dot size-1.5 shrink-0 rounded-full bg-text-3"
+      :aria-label="$t('sidebar.shelved.restoring')"
     />
     <span
       v-else

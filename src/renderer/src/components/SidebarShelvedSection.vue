@@ -10,6 +10,7 @@ import { useSettingsStore } from '../stores/settings'
 import { useContextMenu } from '../composables/useContextMenu'
 import { sessionTitle } from '../lib/session-label'
 import { densityMetrics } from './sidebar-density'
+import SessionStatusDot from './SessionStatusDot.vue'
 
 /**
  * The "Shelved" section of a repo group (design.md §6 "Shelved section (repo group)", autonomous
@@ -286,30 +287,16 @@ onBeforeUnmount(() => {
             @click="onResume(m, s)"
             @contextmenu="(e) => contextMenu.open(e, s.sessionId)"
           >
-            <span
-              class="flex shrink-0 items-center justify-center"
-              style="width: 12px; height: 12px"
+            <SessionStatusDot
+              :glyph="
+                restoringSession(m) === s.sessionId
+                  ? 'restoring'
+                  : sessions.isArchived(s.sessionId)
+                    ? 'archived'
+                    : 'idle'
+              "
               :style="{ opacity: restoringSession(m) === s.sessionId ? 1 : 0.62 }"
-            >
-              <span
-                v-if="restoringSession(m) === s.sessionId"
-                class="anim-shimmer-dot shrink-0 rounded-full bg-text-3"
-                style="width: 6px; height: 6px"
-                :aria-label="t('sidebar.shelved.restoring')"
-              />
-              <span
-                v-else-if="sessions.isArchived(s.sessionId)"
-                class="shrink-0 rounded-full border border-text-4"
-                style="width: 6px; height: 6px; opacity: 0.55"
-                :aria-label="t('session.statusArchived')"
-              />
-              <span
-                v-else
-                class="shrink-0 rounded-full bg-text-4"
-                style="width: 6px; height: 6px"
-                :aria-label="t('session.statusIdle')"
-              />
-            </span>
+            />
             <span
               class="min-w-0 flex-1 truncate"
               :style="{ opacity: restoringSession(m) === s.sessionId ? 1 : 0.62 }"
