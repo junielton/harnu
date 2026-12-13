@@ -17,6 +17,17 @@ import {
   normalizeCopilotHook,
   serializeCopilotDecision
 } from '../src/main/providers/copilot/hook-events'
+import {
+  normalizeAntigravityHook,
+  serializeAntigravityDecision
+} from '../src/main/providers/antigravity/hook-events'
+
+const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision'> = {
+  normalizeHook: normalizeAntigravityHook,
+  serializeDecision: serializeAntigravityDecision
+}
+
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
 
 const TOKEN = 'route-test-token'
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -31,7 +42,7 @@ function post(
   path: string,
   body: unknown,
   headers: Record<string, string> = {}
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; reply?: string }> {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body)
     const req = request(
@@ -49,7 +60,14 @@ function post(
       (res) => {
         let text = ''
         res.on('data', (c) => (text += c))
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, text }))
+        res.on('end', () => {
+          const proof = res.headers[AGENT_REPLY_PROOF_HEADER]
+          resolve({
+            status: res.statusCode ?? 0,
+            text,
+            ...(typeof proof === 'string' ? { reply: proof } : {})
+          })
+        })
       }
     )
     req.on('error', reject)
@@ -84,7 +102,13 @@ async function server(opts: {
     getMode: () => opts.mode ?? 'off',
     registry: { list: () => resolvers },
     agentHooks: (provider) =>
-      provider === 'copilot' && opts.enabled !== false ? copilotHooks : null,
+      opts.enabled === false
+        ? null
+        : provider === 'copilot'
+          ? copilotHooks
+          : provider === 'antigravity'
+            ? agyHooks
+            : null,
     ownAnswerAllowed: (provider, nativeId) =>
       provider === 'copilot' && (opts.stamped ?? []).includes(nativeId)
   })
@@ -323,5 +347,123 @@ describe('POST /agent/<provider>/<token>/<event>', () => {
     expect(r).toEqual({ status: 200, text: '{}' })
     expect(events[0]).toMatchObject({ sessionId: 'abc', event: 'Stop' })
     expect(events[0].provider).toBeUndefined()
+  })
+})
+
+/** T545 E4: Antigravity on the same route, with the row id its script wraps each body with. */
+describe('POST /agent/antigravity/<token>/<event>', () => {
+  const AGY = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
+  const ROW = 'synthetic-9b2f1c3e-0000-4000-8000-000000000001'
+  const preToolUse = {
+    harnuRow: ROW,
+    event: {
+      conversationId: AGY,
+      hookEventName: 'PreToolUse',
+      cwd: '/w',
+      toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'touch done.txt' } }
+    }
+  }
+
+  it('the first hook carries the row id, so the router can bind the row', async () => {
+    const { port, events } = await server({})
+    const r = await post(port, `/agent/antigravity/${TOKEN}/SessionStart`, {
+      harnuRow: ROW,
+      event: { conversationId: AGY, hookEventName: 'SessionStart', cwd: '/w' }
+    })
+    expect(r).toEqual({ status: 200, text: '{}' })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      sessionId: `antigravity:${AGY}`,
+      provider: 'antigravity',
+      nativeId: AGY,
+      harnuSessionId: ROW,
+      event: 'SessionStart'
+    })
+  })
+
+  it('an Inbox Allow answers auto_approve, with the tool in Claude names', async () => {
+    const { port, requests } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
+    expect(JSON.parse(r.text)).toEqual({ decision: 'auto_approve' })
+    expect(requests[0]).toMatchObject({
+      sessionId: `antigravity:${AGY}`,
+      event: 'PreToolUse',
+      toolName: 'run_command',
+      toolInput: { CommandLine: 'touch done.txt' }
+    })
+  })
+
+  it('a Deny answers deny with its reason', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [decide('deny')] })
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
+    expect(JSON.parse(r.text)).toEqual({ decision: 'deny', reason: 'r' })
+  })
+
+  // T545 E4: the script proves a reply came from this bridge by the nonce it sent (agent-reply-proof).
+  const NONCE = '0123456789abcdef0123456789abcdef'
+
+  it('echoes a well-formed nonce on every /agent/ answer, gate or not', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    const gate = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, h)
+    expect(gate).toMatchObject({ text: '{"decision":"auto_approve"}', reply: NONCE })
+    const obs = await post(port, `/agent/antigravity/${TOKEN}/PostToolUse`, preToolUse, h)
+    expect(obs.reply).toBe(NONCE)
+    const unattributed = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, {}, h)
+    expect(unattributed).toMatchObject({ text: '{}', reply: NONCE })
+  })
+
+  it('echoes nothing for a malformed nonce, a refused token, an unknown provider or the /hook route', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    for (const bad of ['abc', NONCE.toUpperCase(), `${NONCE}0`, 'g'.repeat(32)]) {
+      const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, {
+        [AGENT_REPLY_NONCE_HEADER]: bad
+      })
+      expect(r.reply).toBeUndefined()
+    }
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    expect(
+      await post(port, `/agent/antigravity/wrong-token/PreToolUse`, preToolUse, h)
+    ).toMatchObject({
+      status: 403
+    })
+    expect(
+      (await post(port, `/agent/antigravity/wrong-token/PreToolUse`, preToolUse, h)).reply
+    ).toBeUndefined()
+    expect(
+      (await post(port, `/agent/nope/${TOKEN}/PreToolUse`, preToolUse, h)).reply
+    ).toBeUndefined()
+    expect((await post(port, `/hook/${TOKEN}/PreToolUse`, {}, h)).reply).toBeUndefined()
+  })
+
+  // P-9: a resumed conversation runs the hooks of its original workspace and the current folder. The
+  // live check saw one fire per call for Harnu's global group, but a double fire is pinned here so the
+  // behaviour is known, not assumed: Harnu does not dedupe it. Each fire is its own request, asked
+  // of the resolvers (the Inbox) and answered on its own; agy gets the same decision twice.
+  it('a double PreToolUse fire today: two requests, each asked and answered, nothing deduped', async () => {
+    let n = 0
+    const counting: Resolver = {
+      id: 'count',
+      priority: 1,
+      resolve: () => {
+        n += 1
+        return { permissionDecision: 'allow', reason: `answer ${n}`, by: 'count' }
+      }
+    }
+    const { port, requests, events } = await server({ mode: 'active', resolvers: [counting] })
+    const path = `/agent/antigravity/${TOKEN}/PreToolUse`
+    const [a, b] = await Promise.all([post(port, path, preToolUse), post(port, path, preToolUse)])
+    expect(requests).toHaveLength(2)
+    expect(requests[0]).toMatchObject({ sessionId: `antigravity:${AGY}`, toolName: 'run_command' })
+    expect(requests[1]).toMatchObject({ sessionId: `antigravity:${AGY}`, toolName: 'run_command' })
+    expect(JSON.parse(a.text)).toEqual({ decision: 'auto_approve' })
+    expect(JSON.parse(b.text)).toEqual({ decision: 'auto_approve' })
+    expect(events.filter((e) => e.event === 'PreToolUse')).toHaveLength(2)
+  })
+
+  it('no resolver decides: {} (agy applies its own rules)', async () => {
+    const { port } = await server({ mode: 'active', resolvers: [] })
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse)
+    expect(r.text).toBe('{}')
   })
 })

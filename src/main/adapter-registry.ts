@@ -35,6 +35,10 @@ import {
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   ANTIGRAVITY_PROVIDER_ID
 } from './providers/antigravity/adapter'
+import {
+  defaultAntigravityHookDeps,
+  removeAntigravityHooks
+} from './providers/antigravity/hook-launch'
 
 interface Factory {
   make: () => AgentAdapter
@@ -55,6 +59,12 @@ interface Factory {
    * whether an experimental client that is off is installed, without building its adapter.
    */
   installedVersion?: () => Promise<string | null>
+  /**
+   * Undo what the adapter wrote outside Harnu's own data while it was on (T545 E4: Antigravity's
+   * hook group in the operator's `hooks.json`). Runs when the operator turns the client off, and at a
+   * boot with it off; must touch nothing when the adapter never wrote anything.
+   */
+  onDisabled?: () => Promise<unknown>
 }
 
 const factories = new Map<ProviderId, Factory>([
@@ -80,12 +90,15 @@ const factories = new Map<ProviderId, Factory>([
   [
     ANTIGRAVITY_PROVIDER_ID,
     {
-      make: () => createAntigravityAdapter(),
+      // The real `~/.gemini` and user-data paths are given here and nowhere else (T545 E4).
+      make: () => createAntigravityAdapter({ hooks: defaultAntigravityHookDeps() }),
       experimental: true,
       // Until E7 offers it in Settings → Clients: on only through the environment or settings.json.
       listedWhenOff: false,
       statics: ANTIGRAVITY_CLIENT_STATICS,
-      defaults: ANTIGRAVITY_MANIFEST_DEFAULTS
+      defaults: ANTIGRAVITY_MANIFEST_DEFAULTS,
+      // Only when a marker in Harnu's user data says the group was written (plan D-1).
+      onDisabled: () => removeAntigravityHooks(defaultAntigravityHookDeps().markerFile)
     }
   ]
 ])
@@ -104,6 +117,27 @@ function listedFactory(provider: ProviderId): Factory | undefined {
   const f = factories.get(provider)
   return f && (f.listedWhenOff !== false || isOn(provider, f)) ? f : undefined
 }
+/**
+ * The operator turned `provider` off (T545 E4): undo what its adapter wrote outside Harnu's data.
+ * Never throws: a failure is logged and retried at the next boot with the client off.
+ */
+export async function clientDisabled(provider: ProviderId): Promise<void> {
+  const f = factories.get(provider)
+  if (!f?.experimental || !f.onDisabled) return
+  try {
+    await f.onDisabled()
+  } catch (err) {
+    console.warn(`[clients] cleaning up ${provider} failed`, err)
+  }
+}
+
+/** At boot, after the flag is read: the cleanup of every experimental client that is off. */
+export async function cleanupDisabledClients(): Promise<void> {
+  for (const [id, f] of factories) {
+    if (f.experimental && f.onDisabled && !isClientEnabled(id)) await clientDisabled(id)
+  }
+}
+
 const adapters = new Map<ProviderId, AgentAdapter>()
 /** The last manifest each provider's probe returned (T545 D2): what `clientInfos` reports. */
 const probed = new Map<ProviderId, CapabilityManifest>()
