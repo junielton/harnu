@@ -217,6 +217,39 @@ describe.skipIf(!POSIX)('the hook script', () => {
     }
   )
 
+  // A gate never fails open: agy reads an empty or non-JSON reply as "no hook" and runs the call.
+  it.each([
+    ['an empty body', ''],
+    ['a body of only whitespace', ' \n'],
+    ['an HTML page (another server on a reused port)', '<html><body>ok</body></html>'],
+    ['a JSON array', '["deny"]'],
+    ['truncated JSON', '{"decision":"deny"']
+  ])(
+    'a 200 with %s: a gate denies, an observation event passes it through',
+    async (_what, body) => {
+      reply = { status: 200, body }
+      const ep = endpoint(`${port} ${TOKEN}`)
+      expectDeny(await run('PreToolUse', harnu(ep)))
+      expect(seen).toHaveLength(1)
+      // `$(…)` drops trailing newlines; nothing else changes.
+      expect(await run('PostToolUse', harnu(ep))).toMatchObject({
+        code: 0,
+        stdout: body.replace(/\n+$/, '')
+      })
+    }
+  )
+
+  it('a 200 with a JSON object passes through untouched, {} included (agy decides, D-5)', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    for (const body of ['{}', ' {"decision":"auto_approve"}\n']) {
+      reply = { status: 200, body }
+      expect(await run('PreToolUse', harnu(ep))).toMatchObject({
+        code: 0,
+        stdout: body.replace(/\n+$/, '')
+      })
+    }
+  })
+
   it(
     'a server that never answers: a gate denies by answer within 11 s',
     async () => {
