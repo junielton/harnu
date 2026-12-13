@@ -2104,6 +2104,8 @@
       "sevenDayFoot": "hoje · reset semanal",
       "costToday": "Custo hoje",
       "costTodayFoot": "nocional ao vivo: {cost}",
+      "tokensToday": "Tokens hoje",
+      "tokensTodayFoot": "+ {count} leituras de cache",
       "sessionsToday": "Sessões hoje",
       "sessionsTodayFoot": "pico ao vivo: {count}",
       "projected": "Projetado no reset",
@@ -2117,6 +2119,22 @@
       "metricCost": "Custo",
       "metricRate": "Rate-limit %",
       "metricSessions": "Sessões",
+      "metricTokens": "Tokens",
+      "tokensByType": "Tokens por tipo",
+      "tokensByModel": "Tokens por modelo",
+      "splitBy": "Dividir por",
+      "splitType": "Tipo de token",
+      "splitModel": "Modelo",
+      "includeCacheReads": "Incluir leituras de cache",
+      "footTokensExcluded": "{total} tokens no período · leituras de cache excluídas ({hidden}) · real, dos transcripts",
+      "footTokensIncluded": "{total} tokens no período · leituras de cache incluídas · real, dos transcripts",
+      "hiddenCacheReads": "leituras de cache (ocultas): {n}",
+      "tokenType": {
+        "input": "Entrada",
+        "output": "Saída",
+        "cacheWrite": "Escrita de cache",
+        "cacheRead": "Leitura de cache"
+      },
       "footReal": "Real, dos transcripts",
       "footSessions": "Sessões distintas com ≥ 1 requisição precificada",
       "footRate": "Uso de rate-limit da conta inteira",
@@ -2132,9 +2150,10 @@
       "title": "Calendário de atividade",
       "metricPeak": "Pico %",
       "metricCost": "Custo",
+      "metricTokens": "Tokens",
       "metricSessions": "Sessões",
       "summaryPrompt": "Clique num dia pra ver o resumo",
-      "summary": "{day} · pico {peak}% · {cost} · {sessions} sessões · dominante {model}"
+      "summary": "{day} · pico {peak}% · {cost} · {tokens} tokens · {sessions} sessões · dominante {model}"
     },
     "heatmap": {
       "title": "Quando você usa",
@@ -2144,13 +2163,14 @@
     },
     "rankList": {
       "topModels": "Top modelos",
-      "topModelsHint": "custo + requisições",
+      "topModelsHint": "custo + tokens",
       "topProjects": "Top projetos",
       "topProjectsHint": "custo + sessões",
       "topSessions": "Top sessões",
       "topSessionsHint": "por custo",
-      "requestsSuffix": "{n} requisições",
       "sessionsSuffix": "{n} sessões",
+      "modelSecondary": "{requests} requisições · {tokens} tokens · {cached} em cache",
+      "tokenMix": "Mix de tokens",
       "empty": "Sem dado nesse período ainda."
     },
     "anatomy": {

@@ -2104,8 +2104,10 @@ color (bug caught by a test, `tests/usage-dashboard-format.test.ts`).
 Pure mapping (`modelColor(modelId): string`) in a helper shared by all the
 dashboard's sub-components — never an inline raw color outside of it.
 
-**KPI strip (`UsageDashboardKpiStrip`).** Grid `repeat(5, 1fr)` (2 cols below
-900px), each card = same anatomy as the generic card's `.kpi`
+**KPI strip (`UsageDashboardKpiStrip`).** Grid `repeat(6, 1fr)`, 3 columns when
+the strip itself is under 900px and 2 under 480px (a container query on the strip,
+`@max-[900px]` / `@max-[480px]`, not the window width: the app sidebar already
+takes part of the window, and a window breakpoint spilled values at 960px), each card = same anatomy as the generic card's `.kpi`
 (`bg-surface border-border rounded-lg`, uppercase `--text-3` 11px label, large
 `25px` weight 700 value, delta badge vs. the previous period — green/red
 depending on whether "up is bad" or "up is good" for that metric —, 7-point
@@ -2113,7 +2115,10 @@ sparkline via inline `<svg>`, `--text-3` 11px footer): **5h window** (now,
 delta vs. the previous closed window), **7d window** (today, delta vs.
 yesterday), **cost today** (real, from P5; footer shows the live notional
 value as a secondary reading — same "never hide the notional" rule as the
-Settings tab), **sessions today** (real sessions worked; footer shows the
+Settings tab), **tokens today** (input + output + cache writes, real, from P5 —
+cache reads are left out of the headline because they are about nine tokens in
+ten and would swamp the signal; the footer reads "+ {n} cache reads"; delta vs.
+yesterday, up is neutral-good like sessions), **sessions today** (real sessions worked; footer shows the
 notional peak live sessions), **projected at reset** (circular
 `conic-gradient` gauge, same `projectWindowPeak` formula already used in
 `UsageNowStrip`). No data for the period → `—`, never a false zero.
@@ -2131,7 +2136,7 @@ minmax(280px,1fr)`, `gap: 14px`.
     this component is a sibling variation, not a fork: same "inline SVG, no
     chart library" philosophy, same dashed gridlines, same native `<title>`
     per segment). Metric `SegmentedControl` in the card header: **Cost** /
-    **Rate-limit %** / **Sessions**. In `cost` each bar is stacked by model
+    **Tokens** / **Rate-limit %** / **Sessions**. In `cost` each bar is stacked by model
     (color = categorical palette) — the ONLY metric with per-model
     granularity in the snapshot (`costByModel` per day); `rate-limit %` and
     `sessions` become a single colored bar (green/amber/red meter for
@@ -2141,7 +2146,25 @@ minmax(280px,1fr)`, `gap: 14px`.
     `disabled` (reduced opacity) only in `rate-limit %` mode, which is
     account-wide and has no notion of model at all. Total label at the top
     of each bar; day axis below (rotates -55° on long ranges, same density
-    rule as the T47 P4.5 trajectory).
+    rule as the T47 P4.5 trajectory). Segments are split by a 2px `--surface`
+    divider, and a non-empty segment is never shorter than 4px, so even a
+    sliver (Input on the default Tokens chart) keeps 2px of its color.
+    - **Tokens metric.** A sub-row under the header holds a **Split by**
+      `SegmentedControl` (**Token type** / **Model**, Token type by default),
+      an **Include cache reads** checkbox (off by default) and, for the type
+      split, a legend of the visible token types (dot + label, 11px
+      `--text-3`). Token type stacks each bar input → output → cache write
+      (→ cache read at the base when ticked) in the four
+      `--color-tok-*` tokens (§9); Model stacks by model in the categorical
+      palette, like Cost. Both splits honor the model chips: the type split
+      sums `tokensByModel` over the visible models only. Cache reads stay out
+      of the bars, the axis and the footer total until the box is ticked; with
+      them out, each segment's hover still names the day's cache reads
+      ("cache reads (hidden): 31.2M"). Title: "Tokens by type" / "Tokens by
+      model"; footer: "{n} tokens in range · cache reads excluded ({m})" or
+      "· cache reads included", then "· real, from transcripts". Split and
+      checkbox are view state, not persisted. Values use the compact token
+      format (`420K`, `3.4M`).
     - **Weekly reset split.** When a `sevenDay` window reset happens in the
       middle of a day (`UsageBiDay.weeklyReset`), that day's bar — only in
       `rate-limit %` mode — becomes TWO stacked segments instead of one:
@@ -2164,11 +2187,16 @@ reset time)` — the account API keeps echoing the old window's high
       reset drop and rejects those stragglers (`usage-history-core.ts`).
   - **Activity calendar** (`UsageDashboardCalendar`, NEW): current-month
     grid, week starting Monday, 5–6 rows × 7 columns. Selectable metric
-    (`SegmentedControl`: Peak % / Cost / Sessions) tints each cell on a
+    (`SegmentedControl`: Peak % / Cost / Tokens / Sessions — Tokens is
+    input + output + cache writes) tints each cell on a
     3-point green→amber→red ramp (`color-mix`, no raw color) by relative
-    position within the visible month's min/max. Clicking a populated cell
+    position within the visible month's min/max. The model chips filter Cost
+    and Tokens alike, so a day's cost and tokens always cover the same models
+    (Peak % and Sessions stay account-wide). Clicking a populated cell
     **highlights the matching bar** in the stacked chart above (same day)
-    and shows a one-line summary below the grid — clicking again deselects.
+    and shows a one-line summary below the grid (peak, cost, tokens, sessions,
+    dominant model, picked from the visible models so the line covers one set)
+    — clicking again deselects.
     Days with no data stay empty/neutral (never a colored "0").
   - **"When you use it" heatmap — direct reuse of `UsageHeatmap`.** Same
     component as the Settings tab (weekday × hour grid, 7×12), fed by the
@@ -2178,7 +2206,14 @@ reset time)` — the account API keeps echoing the old window's high
   component reused 3×: **Top models**, **Top projects**, **Top sessions**).
   Each row = rank, name + proportion bar (color from the categorical palette
   for a model; flat `--accent` for a project/session), `$` value + secondary
-  metric (requests/sessions). Clicking a model row toggles the matching
+  metric (requests/sessions). **Top models** (hint "cost + tokens") adds the
+  model's tokens on a secondary line under its bars (`--text-3` 10.5px,
+  truncated) — "{requests} requests · {tokens} tokens · {cached} cached",
+  tokens being input + output + cache writes; the right column then shows only
+  the `$` value — and a thin 3px **token-mix bar** under the proportion bar (input / output /
+  cache write / cache read, the `--color-tok-*` tokens, widths by share of the
+  model's total; its `title` is "Token mix" then one line per type with its
+  share, e.g. "Input <1%", since the bar has no legend). Clicking a model row toggles the matching
   filter chip (same state as the filter bar); clicking a session selects it
   in the anatomy chart below (smooth scroll to the card).
 
@@ -2249,10 +2284,11 @@ told from the path fold into one **Others** row, which is an accordion:
   `<select>` lists it once, last, as "Others"; picking it filters to the
   sessions of every unresolved folder.
 
-**No new tokens.** The whole surface exclusively uses the tokens already
-declared in §9 / `themes.css` — surface, text, accent, and semantic colors
-(green/amber/red) and the categorical model palette above (fixed,
-not theme-derived). Radii, spacing, and motion follow §4/§7 with no exception.
+**Tokens.** The whole surface uses the tokens declared in §9 / `themes.css` —
+surface, text, accent, and semantic colors (green/amber/red), the four
+token-type colors (`--color-tok-*`, §9 "Token-type colours (Usage
+Dashboard)") and the categorical model palette above (fixed, not
+theme-derived). Radii, spacing, and motion follow §4/§7 with no exception.
 **Every scrolling container gets the `.scrollable` class** (thin rule,
 `--border-2` thumb only on hover, transparent track — `main.css`) — never the
 OS's native bar. A container that only needs horizontal scroll also
@@ -15289,6 +15325,13 @@ codebase is a bug to fix.
   --color-syntax-tag: #d1717c;
   --color-syntax-attribute: #ebb368;
 
+  /* token types — Usage Dashboard token chart and Top models mix bar. Defined per theme, see
+     "Token-type colours (Usage Dashboard)" below. Values shown are the default theme's. */
+  --color-tok-input: #8090b4;
+  --color-tok-output: #c9a26b;
+  --color-tok-cache-write: #7a9455;
+  --color-tok-cache-read: #4a423c;
+
   /* diff surfaces — Review pane (§6). The LINE backgrounds are the semantic
      soft tokens above; only the WORD-level marks are their own tokens. */
   --diff-add-word: rgba(122, 148, 85, 0.34);
@@ -15588,6 +15631,42 @@ and the `+`/`−` gutter glyph carry the signal, so the line tint never has to.
 They are **not** Tailwind-namespaced (no `bg-diff-add-word` utility exists) and
 are consumed only through the `.diff-*` helper classes in `main.css`, the same
 way `--term-ansi-*` is consumed only by `themeFromCss`.
+
+### Token-type colours (Usage Dashboard)
+
+Four tokens color the four kinds of tokens a request uses, in the Usage Dashboard's **Tokens** chart
+(split by token type), its hover box and the Top models token-mix bar. Like the syntax colours they
+live in the base `:root` block, not `@theme` (no utility class uses them; they are read only through
+`var()`), and **every `:root[data-theme='…']` block redefines all four** (enforced by
+`tests/usage-dashboard-theme-tokens.test.ts`).
+
+| Token                     | Meaning                                    |
+| ------------------------- | ------------------------------------------ |
+| `--color-tok-input`       | input tokens (the theme's blue)            |
+| `--color-tok-output`      | output tokens (the theme's amber)          |
+| `--color-tok-cache-write` | cache-write tokens (the theme's green)     |
+| `--color-tok-cache-read`  | cache-read tokens (a muted, recessive hue) |
+
+Cache reads get the quiet hue on purpose: they are about nine tokens in ten and cheap, so when the
+**Include cache reads** box is ticked they sit at the base of each bar without drowning the three
+signal colours above them. A bar is always paired with a legend and a hover box, so the colour is
+never the only carrier of meaning.
+
+| `data-theme`       | input     | output    | cache write | cache read |
+| ------------------ | --------- | --------- | ----------- | ---------- |
+| `default-dark`     | `#8090b4` | `#c9a26b` | `#7a9455`   | `#4a423c`  |
+| `light`            | `#2563eb` | `#d97706` | `#16a34a`   | `#a1a1aa`  |
+| `tokyo-night`      | `#7aa2f7` | `#e0af68` | `#9ece6a`   | `#414868`  |
+| `dracula`          | `#8be9fd` | `#ffb86c` | `#50fa7b`   | `#6272a4`  |
+| `catppuccin-mocha` | `#89b4fa` | `#f9e2af` | `#a6e3a1`   | `#585b70`  |
+| `catppuccin-latte` | `#1e66f5` | `#df8e1d` | `#40a02b`   | `#9ca0b0`  |
+| `one-dark`         | `#61afef` | `#e5c07b` | `#98c379`   | `#5c6370`  |
+| `github-dark`      | `#58a6ff` | `#d29922` | `#3fb950`   | `#484f58`  |
+| `github-light`     | `#0969da` | `#bf8700` | `#1a7f37`   | `#afb8c1`  |
+| `gruvbox-dark`     | `#83a598` | `#fabd2f` | `#b8bb26`   | `#665c54`  |
+| `gruvbox-light`    | `#076678` | `#b57614` | `#79740e`   | `#a89984`  |
+| `nord`             | `#81a1c1` | `#ebcb8b` | `#a3be8c`   | `#4c566a`  |
+| `monospace`        | `#a0b2c8` | `#c0b48f` | `#8faf8f`   | `#4a4a4a`  |
 
 ### Syntax colours (code editor)
 

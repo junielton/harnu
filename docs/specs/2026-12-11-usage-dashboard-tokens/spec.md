@@ -88,7 +88,7 @@ then defined in every theme block of `themes.css` (the file requires the full se
 outside `@theme`, like `--color-syntax-*`: no utility class uses them and the chart reads them through `var()`, so
 Tailwind would drop them from `@theme`. The header's full-token-set count gains the four. The same design.md change
 updates the KPI strip paragraph of §6: six cards in `repeat(6, 1fr)` with **Tokens today** after **Cost today**,
-keeping the 2-column layout below 900px. `ChartMetric` becomes
+dropping to 3 columns when the strip itself is under 900px and 2 under 480px (a container query). `ChartMetric` becomes
 `'cost' | 'tokens' | 'rate' | 'sessions'`. The split (type or model) and the cache-read checkbox are view state of
 the chart, not persisted.
 

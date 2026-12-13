@@ -19,8 +19,14 @@ import {
   filterSessions,
   modelColor,
   fmtInt,
+  fmtTok,
+  freshTokens,
+  tokenMix,
+  tokenMixTitle,
   projectBasename,
-  type ChartMetric
+  DEFAULT_TOKEN_CHART_OPTIONS,
+  type ChartMetric,
+  type TokenChartOptions
 } from './usage-dashboard-format'
 import type { UsageBiSnapshot, UsageBiRange } from '../../../preload'
 
@@ -53,7 +59,10 @@ const loadError = ref(false)
 const visibleModels = ref<Set<string>>(new Set())
 const projectFilter = ref<string | null>(null)
 const chartMetric = ref<ChartMetric>('cost')
-const calendarMetric = ref<'rate' | 'cost' | 'sessions'>('rate')
+// Tokens metric view state (T54, D-1/D-2). Held here, not in the chart, so a Range change
+// (which unmounts the chart while it loads) keeps it. Not persisted across dashboard opens.
+const tokenOptions = ref<TokenChartOptions>({ ...DEFAULT_TOKEN_CHART_OPTIONS })
+const calendarMetric = ref<'rate' | 'cost' | 'tokens' | 'sessions'>('rate')
 const highlightedDay = ref<string | null>(null)
 const selectedSessionId = ref<string | null>(null)
 
@@ -127,15 +136,27 @@ const topModelRows = computed<RankRow[]>(() => {
     .slice()
     .sort((a, b) => b.costUsd - a.costUsd)
     .slice(0, TOP_RANK_CAP)
-    .map((m) => ({
-      key: m.model,
-      name: m.model,
-      color: modelColor(m.model),
-      value: m.costUsd,
-      valueLabel: formatCostUsd(m.costUsd),
-      secondaryLabel: t('usageDashboard.rankList.requestsSuffix', { n: fmtInt(m.requestCount) }),
-      dimmed: !visibleModels.value.has(m.model)
-    }))
+    .map((m) => {
+      const mix = m.tokens ? tokenMix(m.tokens) : []
+      return {
+        key: m.model,
+        name: m.model,
+        color: modelColor(m.model),
+        value: m.costUsd,
+        valueLabel: formatCostUsd(m.costUsd),
+        secondaryLabel: '',
+        detailLabel: t('usageDashboard.rankList.modelSecondary', {
+          requests: fmtInt(m.requestCount),
+          tokens: fmtTok(freshTokens(m.tokens)),
+          cached: fmtTok(m.tokens?.cacheReadTokens ?? 0)
+        }),
+        mix,
+        mixTitle: tokenMixTitle(t('usageDashboard.rankList.tokenMix'), mix, (type) =>
+          t(`usageDashboard.chart.tokenType.${type}`)
+        ),
+        dimmed: !visibleModels.value.has(m.model)
+      }
+    })
 })
 const topProjectRows = computed<RankRow[]>(() => {
   if (!snapshot.value) return []
@@ -295,6 +316,7 @@ function onSelectSessionRow(sessionId: string): void {
             <div class="rounded-lg border border-border bg-surface p-3.5">
               <UsageDashboardStackChart
                 v-model:metric="chartMetric"
+                v-model:token-options="tokenOptions"
                 :days="snapshot.days"
                 :visible-models="visibleModels"
                 :today-day="todayDay"
@@ -307,6 +329,7 @@ function onSelectSessionRow(sessionId: string): void {
                 v-model:selected-day="highlightedDay"
                 :days="snapshot.days"
                 :now-ms="now.getTime()"
+                :visible-models="visibleModels"
               />
             </div>
             <div class="rounded-lg border border-border bg-surface p-3.5">

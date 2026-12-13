@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   modelColor,
+  tokenMixTitle,
+  stackSegmentPx,
+  STACK_SEGMENT_MIN_PX,
   deltaBadge,
   fmtTok,
   fmtMoney0,
@@ -25,7 +28,13 @@ import {
   sortProjectRows,
   filterSessions,
   distinctModels,
-  projectBasename
+  projectBasename,
+  freshTokens,
+  visibleDayTokens,
+  tokenRangeTotals,
+  calendarMetricValue,
+  visibleDominantModel,
+  tokenMix
 } from '../src/renderer/src/components/usage-dashboard-format'
 import type {
   SessionAnatomy,
@@ -57,6 +66,10 @@ function session(overrides: Partial<SessionAnatomy> = {}): SessionAnatomy {
   }
 }
 
+function tok(i: number, o: number, r: number, w: number): UsageBiDay['tokens'] {
+  return { inputTokens: i, outputTokens: o, cacheReadTokens: r, cacheWriteTokens: w }
+}
+
 function day(overrides: Partial<UsageBiDay> = {}): UsageBiDay {
   return {
     day: '2026-07-08',
@@ -64,6 +77,11 @@ function day(overrides: Partial<UsageBiDay> = {}): UsageBiDay {
     peak7dPct: 60,
     costUsd: 10,
     costByModel: { 'claude-opus-4-8': 8, 'claude-sonnet-4-6': 2 },
+    tokens: tok(1100, 330, 11000, 220),
+    tokensByModel: {
+      'claude-opus-4-8': tok(1000, 300, 10000, 200),
+      'claude-sonnet-4-6': tok(100, 30, 1000, 20)
+    },
     sessionsWorked: 3,
     dominantModel: 'claude-opus-4-8',
     estimated: false,
@@ -549,5 +567,140 @@ describe('projectBasename', () => {
   })
   it('falls back to the full path for a root-only path', () => {
     expect(projectBasename('/')).toBe('/')
+  })
+})
+
+// ---- Tokens (T54) ------------------------------------------------------------------
+
+describe('token rows', () => {
+  const both = new Set(['claude-opus-4-8', 'claude-sonnet-4-6'])
+
+  it('token rows skip cache reads by default', () => {
+    const [row] = buildStackedRows([day()], 'tokens', both, '2026-07-08')
+    // Split by token type by default (D-2), cache reads left out (D-1).
+    expect(row.segments.map((s) => s.tokenType)).toEqual(['input', 'output', 'cacheWrite'])
+    expect(row.segments.map((s) => s.value)).toEqual([1100, 330, 220])
+    expect(row.total).toBe(1650)
+    // The hover still names the day's cache reads.
+    expect(row.hiddenCacheReads).toBe(11000)
+    expect(tokenRangeTotals([day(), day({ day: '2026-07-09' })], both)).toEqual({
+      fresh: 3300,
+      cacheReads: 22000
+    })
+
+    const [withReads] = buildStackedRows([day()], 'tokens', both, '2026-07-08', {
+      split: 'type',
+      includeCacheReads: true
+    })
+    expect(withReads.segments.map((s) => s.tokenType)).toEqual([
+      'cacheRead',
+      'input',
+      'output',
+      'cacheWrite'
+    ])
+    expect(withReads.total).toBe(12650)
+    expect(withReads.hiddenCacheReads).toBeUndefined()
+  })
+
+  it('token rows honor the model filter', () => {
+    const opusOnly = new Set(['claude-opus-4-8'])
+    const [byType] = buildStackedRows([day()], 'tokens', opusOnly, '2026-07-08')
+    expect(byType.total).toBe(1500)
+    expect(byType.hiddenCacheReads).toBe(10000)
+
+    const [byModel] = buildStackedRows([day()], 'tokens', opusOnly, '2026-07-08', {
+      split: 'model',
+      includeCacheReads: false
+    })
+    expect(byModel.segments).toHaveLength(1)
+    expect(byModel.segments[0].model).toBe('claude-opus-4-8')
+    expect(byModel.segments[0].value).toBe(1500)
+    expect(byModel.segments[0].color).toBe(modelColor('claude-opus-4-8'))
+
+    const [byModelAll] = buildStackedRows([day()], 'tokens', both, '2026-07-08', {
+      split: 'model',
+      includeCacheReads: true
+    })
+    expect(byModelAll.total).toBe(1650 + 11000)
+
+    expect(tokenRangeTotals([day()], opusOnly)).toEqual({ fresh: 1500, cacheReads: 10000 })
+  })
+
+  it('a day with no tokens gives an empty bar', () => {
+    const empty = day({ tokens: tok(0, 0, 0, 0), tokensByModel: {} })
+    const [row] = buildStackedRows([empty], 'tokens', both, '2026-07-08')
+    expect(row.segments).toEqual([])
+    expect(row.total).toBe(0)
+    expect(row.hiddenCacheReads).toBe(0)
+  })
+
+  it('freshTokens and visibleDayTokens leave cache reads out of the headline', () => {
+    expect(freshTokens(tok(1, 2, 100, 3))).toBe(6)
+    expect(freshTokens(null)).toBe(0)
+    expect(visibleDayTokens(day(), new Set(['claude-sonnet-4-6']))).toEqual(tok(100, 30, 1000, 20))
+  })
+
+  it('the calendar tokens metric counts input + output + cache writes', () => {
+    expect(calendarMetricValue(day(), 'tokens')).toBe(1650)
+    expect(calendarMetricValue(day(), 'tokens', new Set(['claude-sonnet-4-6']))).toBe(150)
+    expect(calendarMetricValue(day(), 'cost')).toBe(10)
+    expect(calendarMetricT(day(), 'tokens', 150, 1650)).toBe(1)
+  })
+
+  it('the calendar cost metric honors the model chips, like tokens', () => {
+    expect(calendarMetricValue(day(), 'cost', new Set(['claude-sonnet-4-6']))).toBe(2)
+    expect(
+      calendarMetricValue(day(), 'cost', new Set(['claude-opus-4-8', 'claude-sonnet-4-6']))
+    ).toBe(10)
+  })
+
+  it('the dominant model comes from the visible models, so the day summary covers one set', () => {
+    expect(visibleDominantModel(day())).toBe('claude-opus-4-8')
+    expect(visibleDominantModel(day(), new Set(['claude-sonnet-4-6']))).toBe('claude-sonnet-4-6')
+    expect(visibleDominantModel(day(), new Set(['claude-haiku-4-5']))).toBeNull()
+  })
+
+  it('tokenMix gives each type its share, cache reads included', () => {
+    const mix = tokenMix(tok(10, 20, 60, 10))
+    expect(mix.map((m) => [m.type, m.pct])).toEqual([
+      ['input', 10],
+      ['output', 20],
+      ['cacheWrite', 10],
+      ['cacheRead', 60]
+    ])
+    expect(mix[0].color).toBe('var(--color-tok-input)')
+    expect(tokenMix(tok(0, 0, 0, 0))).toEqual([])
+  })
+})
+
+describe('stackSegmentPx', () => {
+  it('scales a segment to its share of the bar', () => {
+    // total 100 of max 200 on a 190px chart = a 95px bar; a 40% segment = 38px.
+    expect(stackSegmentPx(40, 100, 200, 190)).toBeCloseTo(38)
+  })
+
+  it('keeps a tiny segment tall enough to show colour under its 2px divider', () => {
+    // Input on the default Tokens chart: well under 0.1% of the bar.
+    expect(STACK_SEGMENT_MIN_PX).toBe(4)
+    expect(stackSegmentPx(1, 2000, 2000, 190)).toBe(STACK_SEGMENT_MIN_PX)
+  })
+
+  it('gives an empty segment or an empty bar no height', () => {
+    expect(stackSegmentPx(0, 100, 200, 190)).toBe(0)
+    expect(stackSegmentPx(5, 0, 200, 190)).toBe(0)
+  })
+})
+
+describe('tokenMixTitle', () => {
+  it('names every slice with its share, under the heading', () => {
+    const mix = tokenMix(tok(5, 1800, 200, 8000))
+    const label = (type: string): string => type.toUpperCase()
+    expect(tokenMixTitle('Token mix', mix, label)).toBe(
+      ['Token mix', 'INPUT <1%', 'OUTPUT 18%', 'CACHEWRITE 80%', 'CACHEREAD 2%'].join('\n')
+    )
+  })
+
+  it('is just the heading for an empty mix', () => {
+    expect(tokenMixTitle('Token mix', [], (x) => x)).toBe('Token mix')
   })
 })

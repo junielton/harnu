@@ -6,8 +6,8 @@
  * Terminal ANSI palette (`--term-ansi-*`) is NOT a Tailwind namespace — it is
  * read at runtime by `lib/terminalTheme.ts` (`themeFromCss`) and pushed into
  * xterm's 16-colour theme. Documented in design.md §9 "Terminal ANSI (xterm)".
- * Every theme block below MUST define the full token set (20 UI colours + 9 syntax + 16
- * ANSI + 2 diff-word) — no theme-specific tokens, no gaps.
+ * Every theme block below MUST define the full token set (20 UI colours + 9 syntax + 4
+ * token-type + 16 ANSI + 2 diff-word) — no theme-specific tokens, no gaps.
  */
 @theme {
   /* core surfaces — Ink ramp (warm neutral) */
@@ -144,6 +144,14 @@
   --color-syntax-tag: #d1717c;
   --color-syntax-attribute: #ebb368;
 
+  /* Token-type colours (design.md §9 "Token-type colours (Usage Dashboard)"), read by the
+   * Usage Dashboard's token chart and Top models mix bar through var(). Kept out of @theme like
+   * the syntax colours: no utility class uses them. */
+  --color-tok-input: #8090b4;
+  --color-tok-output: #c9a26b;
+  --color-tok-cache-write: #7a9455;
+  --color-tok-cache-read: #4a423c;
+
   --term-ansi-black: #302a25;
   --term-ansi-red: #c6675a;
   --term-ansi-green: #7a9455;
@@ -210,6 +218,11 @@
   --color-syntax-tag: #dc2626;
   --color-syntax-attribute: #a16207;
 
+  --color-tok-input: #2563eb;
+  --color-tok-output: #d97706;
+  --color-tok-cache-write: #16a34a;
+  --color-tok-cache-read: #a1a1aa;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -274,6 +287,11 @@
   --color-syntax-property: #73daca;
   --color-syntax-tag: #f7768e;
   --color-syntax-attribute: #e0af68;
+
+  --color-tok-input: #7aa2f7;
+  --color-tok-output: #e0af68;
+  --color-tok-cache-write: #9ece6a;
+  --color-tok-cache-read: #414868;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -340,6 +358,11 @@
   --color-syntax-tag: #ff6e6e;
   --color-syntax-attribute: #ffb86c;
 
+  --color-tok-input: #8be9fd;
+  --color-tok-output: #ffb86c;
+  --color-tok-cache-write: #50fa7b;
+  --color-tok-cache-read: #6272a4;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -404,6 +427,11 @@
   --color-syntax-property: #94e2d5;
   --color-syntax-tag: #f38ba8;
   --color-syntax-attribute: #f5c2e7;
+
+  --color-tok-input: #89b4fa;
+  --color-tok-output: #f9e2af;
+  --color-tok-cache-write: #a6e3a1;
+  --color-tok-cache-read: #585b70;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -473,6 +501,11 @@
   --color-syntax-tag: #d20f39;
   --color-syntax-attribute: #b0407f;
 
+  --color-tok-input: #1e66f5;
+  --color-tok-output: #df8e1d;
+  --color-tok-cache-write: #40a02b;
+  --color-tok-cache-read: #9ca0b0;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -538,6 +571,11 @@
   --color-syntax-tag: #e8737d;
   --color-syntax-attribute: #d19a66;
 
+  --color-tok-input: #61afef;
+  --color-tok-output: #e5c07b;
+  --color-tok-cache-write: #98c379;
+  --color-tok-cache-read: #5c6370;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -602,6 +640,11 @@
   --color-syntax-property: #79c0ff;
   --color-syntax-tag: #7ee787;
   --color-syntax-attribute: #ffa657;
+
+  --color-tok-input: #58a6ff;
+  --color-tok-output: #d29922;
+  --color-tok-cache-write: #3fb950;
+  --color-tok-cache-read: #484f58;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -670,6 +713,11 @@
   --color-syntax-tag: #116329;
   --color-syntax-attribute: #953800;
 
+  --color-tok-input: #0969da;
+  --color-tok-output: #bf8700;
+  --color-tok-cache-write: #1a7f37;
+  --color-tok-cache-read: #afb8c1;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -734,6 +782,11 @@
   --color-syntax-property: #83a598;
   --color-syntax-tag: #ff6a56;
   --color-syntax-attribute: #fe8019;
+
+  --color-tok-input: #83a598;
+  --color-tok-output: #fabd2f;
+  --color-tok-cache-write: #b8bb26;
+  --color-tok-cache-read: #665c54;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -803,6 +856,11 @@
   --color-syntax-tag: #9d0006;
   --color-syntax-attribute: #af3a03;
 
+  --color-tok-input: #076678;
+  --color-tok-output: #b57614;
+  --color-tok-cache-write: #79740e;
+  --color-tok-cache-read: #a89984;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -868,6 +926,11 @@
   --color-syntax-tag: #81a1c1;
   --color-syntax-attribute: #dc9680;
 
+  --color-tok-input: #81a1c1;
+  --color-tok-output: #ebcb8b;
+  --color-tok-cache-write: #a3be8c;
+  --color-tok-cache-read: #4c566a;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -932,6 +995,11 @@
   --color-syntax-property: #d0d0d0;
   --color-syntax-tag: #b08a8a;
   --color-syntax-attribute: #a89aae;
+
+  --color-tok-input: #a0b2c8;
+  --color-tok-output: #c0b48f;
+  --color-tok-cache-write: #8faf8f;
+  --color-tok-cache-read: #4a4a4a;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;

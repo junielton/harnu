@@ -2104,6 +2104,8 @@
       "sevenDayFoot": "today · weekly reset",
       "costToday": "Cost today",
       "costTodayFoot": "live notional: {cost}",
+      "tokensToday": "Tokens today",
+      "tokensTodayFoot": "+ {count} cache reads",
       "sessionsToday": "Sessions today",
       "sessionsTodayFoot": "peak live: {count}",
       "projected": "Projected at reset",
@@ -2117,6 +2119,22 @@
       "metricCost": "Cost",
       "metricRate": "Rate-limit %",
       "metricSessions": "Sessions",
+      "metricTokens": "Tokens",
+      "tokensByType": "Tokens by type",
+      "tokensByModel": "Tokens by model",
+      "splitBy": "Split by",
+      "splitType": "Token type",
+      "splitModel": "Model",
+      "includeCacheReads": "Include cache reads",
+      "footTokensExcluded": "{total} tokens in range · cache reads excluded ({hidden}) · real, from transcripts",
+      "footTokensIncluded": "{total} tokens in range · cache reads included · real, from transcripts",
+      "hiddenCacheReads": "cache reads (hidden): {n}",
+      "tokenType": {
+        "input": "Input",
+        "output": "Output",
+        "cacheWrite": "Cache write",
+        "cacheRead": "Cache read"
+      },
       "footReal": "Real, from transcripts",
       "footSessions": "Distinct sessions with ≥ 1 priced request",
       "footRate": "Account-wide rate-limit usage",
@@ -2132,9 +2150,10 @@
       "title": "Activity calendar",
       "metricPeak": "Peak %",
       "metricCost": "Cost",
+      "metricTokens": "Tokens",
       "metricSessions": "Sessions",
       "summaryPrompt": "Click a day to see its summary",
-      "summary": "{day} · peak {peak}% · {cost} · {sessions} sessions · dominant {model}"
+      "summary": "{day} · peak {peak}% · {cost} · {tokens} tokens · {sessions} sessions · dominant {model}"
     },
     "heatmap": {
       "title": "When you use it",
@@ -2144,13 +2163,14 @@
     },
     "rankList": {
       "topModels": "Top models",
-      "topModelsHint": "cost + requests",
+      "topModelsHint": "cost + tokens",
       "topProjects": "Top projects",
       "topProjectsHint": "cost + sessions",
       "topSessions": "Top sessions",
       "topSessionsHint": "by cost",
-      "requestsSuffix": "{n} requests",
       "sessionsSuffix": "{n} sessions",
+      "modelSecondary": "{requests} requests · {tokens} tokens · {cached} cached",
+      "tokenMix": "Token mix",
       "empty": "No data in this range yet."
     },
     "anatomy": {

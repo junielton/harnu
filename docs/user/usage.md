@@ -45,7 +45,18 @@ Also in this tab: a calculator that compares your observed 5-hour-window peaks a
 
 ## Usage Dashboard
 
-**Open full dashboard** (from the footer popover) takes over the main pane with a deeper view: five at-a-glance KPIs (current 5h/7d window, cost today, sessions today, a projection to your next reset), a switchable trajectory chart (cost, rate, or session count over time — including a visual split around the mid-week reset point so you're not comparing usage across two different limit periods as if they were one continuous line), an activity calendar, ranked lists (top models, top projects, top sessions), a per-session "anatomy" view (duration, cost, and token breakdown per session, with subagent activity called out), and an explorer table you can regroup by day, session, model, or project and sort however you like.
+**Open full dashboard** (from the footer popover) takes over the main pane with a deeper view: six at-a-glance KPIs (current 5h/7d window, cost today, tokens today, sessions today, a projection to your next reset), a switchable trajectory chart (cost, tokens, rate, or session count over time — including a visual split around the mid-week reset point so you're not comparing usage across two different limit periods as if they were one continuous line), an activity calendar, ranked lists (top models, top projects, top sessions), a per-session "anatomy" view (duration, cost, and token breakdown per session, with subagent activity called out), and an explorer table you can regroup by day, session, model, or project and sort however you like.
+
+### Tokens
+
+Tokens come in four kinds: **input** (what Claude read fresh), **output** (what it wrote), **cache writes** (context stored for reuse) and **cache reads** (stored context read back). Cache reads are usually about nine tokens in ten and are billed at a small fraction of the input price, so the dashboard's headline token numbers leave them out and count input + output + cache writes only:
+
+- **Tokens today** (the KPI card) shows that number for today, with today's cache reads on the line below it ("+ 31.2M cache reads").
+- **The Tokens chart metric** stacks each day by token type by default. Switch **Split by** to **Model** to stack by model instead. Tick **Include cache reads** to add them to the bars, the axis and the range total under the chart; with the box unticked, hovering a bar still tells you that day's cache reads. The model chips in the filter bar apply in both splits. The split and the checkbox reset each time you open the dashboard.
+- **The activity calendar** has a **Tokens** metric too, and clicking a day shows its tokens in the summary line.
+- **Top models** lists each model's tokens and cached tokens under its bars, with a thin bar showing its mix of the four kinds.
+
+Token counts are read from your session transcripts, like cost. There is no per-hour token figure: the 24h range shows the most recent day.
 
 A "project" in the dashboard is a repository: sessions run in a git worktree or in a subfolder count under the repository's main checkout, so a repository with many worktrees shows as one row. Folders that no longer exist and whose repository can't be worked out from the path land in a single **Others** row at the bottom of the Projects table (whatever you sort by); click it to see each of those folders with its own sessions and cost. **Top projects** leaves Others out, and the project filter lists it once, last.
 
