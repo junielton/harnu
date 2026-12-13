@@ -301,6 +301,57 @@ describe.skipIf(!POSIX)('the hook script', () => {
     }
   })
 
+  it('a configured proxy never sees a request: the token stays on loopback, the gate gets its answer', async () => {
+    const proxied: string[] = []
+    const proxy = createServer((req, res) => {
+      proxied.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)}`)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"decision":"auto_approve"}')
+    })
+    await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+    const at = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`
+    try {
+      const env = {
+        ...harnu(endpoint(`${port} ${TOKEN}`)),
+        http_proxy: at,
+        HTTP_PROXY: at,
+        ALL_PROXY: at,
+        all_proxy: at
+      }
+      reply = { status: 200, body: '{"decision":"auto_approve"}' }
+      expect(await run('PreToolUse', env)).toMatchObject({
+        code: 0,
+        stdout: '{"decision":"auto_approve"}'
+      })
+      await run('PostToolUse', env)
+      expect(proxied.join('\n')).not.toContain(TOKEN)
+      expect(proxied).toEqual([])
+      expect(seen).toHaveLength(2)
+    } finally {
+      proxy.closeAllConnections()
+      await new Promise<void>((r) => proxy.close(() => r()))
+    }
+  })
+
+  it('a deny passes only as one object: a second value after it denies', async () => {
+    const ep = endpoint(`${port} ${TOKEN}`)
+    for (const body of [
+      '{"decision":"deny","reason":"x"}{"decision":"auto_approve"}',
+      '{"decision":"deny","reason":"x"},{"a":"b"}',
+      '{"decision":"deny","reason":"x","extra":"y"}',
+      '{"decision":"deny","reason":"a"b"}'
+    ]) {
+      reply = { status: 200, body }
+      expectDeny(await run('PreToolUse', harnu(ep)))
+      expect(JSON.parse((await run('PreToolUse', harnu(ep))).stdout).reason).not.toBe('x')
+    }
+    for (const reason of ['a "quoted" } reason', 'back\\slash and \\"', '"}{"x":"y', '']) {
+      const body = JSON.stringify({ decision: 'deny', reason })
+      reply = { status: 200, body }
+      expect(await run('PreToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: body })
+    }
+  })
+
   it('every request carries a fresh 32-hex nonce, and no Expect header', async () => {
     const ep = endpoint(`${port} ${TOKEN}`)
     await run('PreToolUse', harnu(ep))
