@@ -674,6 +674,10 @@ function attachLiveTerminal(live: LiveTerminal, into: Host): void {
 /**
  * Detach `live` from the DOM without disposing: stop observing, drop focus listeners and the
  * WebGL context. The Terminal + PTY keep running.
+ *
+ * The order matters (BUG-337): the element leaves the page BEFORE WebGL is dropped. Disposing
+ * the addon puts xterm back on its DOM renderer, which draws every row at once; on the page,
+ * each width it measures forces a style recalculation of the whole document.
  */
 function detachLiveTerminal(live: LiveTerminal): void {
   if (live.resizeObserver) {
@@ -686,10 +690,10 @@ function detachLiveTerminal(live: LiveTerminal): void {
     live.focusCleanup = null
   }
   unregisterFocusedPane(live.focusRegionId)
-  releaseGpuRenderer(live)
   if (live.term.element && live.term.element.parentNode) {
     live.term.element.parentNode.removeChild(live.term.element)
   }
+  releaseGpuRenderer(live)
   live.hostId = null
 }
 
