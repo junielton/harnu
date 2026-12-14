@@ -54,8 +54,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Set up event triggers in the automation dialog.** **Add another** now lists every trigger in groups: Time, Sessions, Missions and board, Files and GitHub. A file trigger asks for its path inside the project, a card trigger for the column it moves to, and a check trigger can be narrowed to pull requests you wrote. GitHub triggers are greyed out, with the reason, when a project is not on GitHub. **Only if** offers only the conditions your triggers can answer: From these people, Not a draft, Has a label, Branch matches and Paths match, beside the window of hours. **From these people** lists everyone who can push to the project and also takes a typed login. An automation that makes changes and that other people can set off cannot be saved without it, and the dialog says why. An open run in an automation's history now says which event started it.
 
+### Changed
+
+- **The Automations screen no longer says events come later.** Its bottom line now reads "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed."
+
 ### Fixed
 
+- **A card trigger now fires in a project that had no cards yet.** If an automation listened for card moves before the project's board existed, the first card written there was never watched, so no move started a run until Harnu restarted. A card that goes back into the same column later, such as Review, then Ready, then Review again, now starts a new run each time. Before, the second move was taken for the first one.
+- **The people picker mentions the PR's author only when it applies.** "The PR's author must be on the list too" now shows only with a review-requested or reply trigger, the two kinds where Harnu checks the author. With an issue or another pull request trigger, the picker no longer shows it.
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
 - **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
 

@@ -282,11 +282,12 @@ function hashOf(text: string): string {
 /**
  * The card source: a card whose status changed since the last read. A card the last read did not
  * hold (new, or the baseline) emits nothing. The card's frontmatter id is quoted only when it is a
- * plain id; else its slug, else nothing.
+ * plain id; else its slug, else nothing. The key ends with the card file's mtime when the read has it
+ * (R-3), so review → in progress → review is two moves, not one seen twice.
  */
 export function cardMovedEvent(
   prev: { status: string } | undefined,
-  card: { id: string; slug: string; status: string },
+  card: { id: string; slug: string; status: string; mtimeMs?: number },
   folder: string,
   at: number
 ): AutomationEvent | null {
@@ -301,7 +302,10 @@ export function cardMovedEvent(
     on: 'moved',
     folder,
     subject,
-    key: `${subject}:moved:${to}`,
+    key:
+      card.mtimeMs !== undefined && Number.isFinite(card.mtimeMs)
+        ? `${subject}:moved:${to}:${Math.trunc(card.mtimeMs)}`
+        : `${subject}:moved:${to}`,
     line: `Trigger: card moved · ${id ?? 'card'} · ${from} → ${to}`,
     facts: {},
     from,
