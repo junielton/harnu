@@ -179,6 +179,8 @@ describe('walk text scale: persistence (AC-3)', () => {
     stubApi()
   })
   afterEach(() => {
+    // `dispose()` cancels any debounced save still pending, so no timer outlives the test.
+    useSettingsStore().dispose()
     vi.useRealTimers()
   })
 
@@ -223,6 +225,13 @@ describe('walk text scale: persistence (AC-3)', () => {
 })
 
 describe('walk text scale: the A- / A+ control (AC-2)', () => {
+  afterEach(() => {
+    // Each A+ / A- click arms a real-time debounced save (150 ms). The file's last tests are quick, so without this the
+    // timer fires after vitest has torn the jsdom environment down and throws `window is not defined` as an unhandled
+    // error, which fails the whole run even though every test passed.
+    useSettingsStore().dispose()
+  })
+
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
@@ -256,6 +265,21 @@ describe('walk text scale: the A- / A+ control (AC-2)', () => {
     expect(w.get('[data-test="walk-text-bigger"]').attributes('disabled')).toBeDefined()
     await w.get('[data-test="walk-text-smaller"]').trigger('click')
     expect(store.walkTextScale).toBe(1.15)
+  })
+
+  it('dispose() cancels the pending debounced save', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useSettingsStore()
+      await store.init()
+      const baseline = vi.getTimerCount()
+      store.stepWalkTextScale('bigger')
+      expect(vi.getTimerCount()).toBe(baseline + 1)
+      store.dispose()
+      expect(vi.getTimerCount()).toBe(baseline)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('has i18n keys in both locales', () => {

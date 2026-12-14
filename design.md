@@ -4428,8 +4428,10 @@ pane is a tab of a group too (next section); the helper stack is gone.
   scrolling list, so it never moves.
 - **Too many tabs:** past the minimum width the list scrolls sideways (no visible scrollbar: a bar would cover
   a 30px strip; a vertical wheel scrolls it too) and keeps the active tab in view: it is scrolled into view when it
-  becomes active, when the group gets narrower and after a reload (the list's first width, a `ResizeObserver`).
-  Nothing else moves the list, so a scroll the operator did by hand stays (a tab opened behind, a wider group). The list carries the strip's
+  becomes active, when the group gets narrower, after a reload (the list's first width, a `ResizeObserver`) and
+  when the active tab grows while it is still partly in view (it takes its full title width a frame after it becomes
+  active). Nothing else moves the list, so a scroll the operator did by hand stays (a tab opened behind, a wider group,
+  and an active tab scrolled wholly out of view that resizes: a new title, the agent chip). The list carries the strip's
   `-1px` bottom margin so the active tab covers the bottom edge and joins its body even while it scrolls (the
   mockup puts that margin on the active tab, where a scrolling list would clip it).
 - **Maximize:** a double click on the empty part of a strip, or `pane.toggleMaximize`, draws the group over the
