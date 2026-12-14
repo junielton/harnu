@@ -107,7 +107,7 @@ const isPrList = (c: Call): boolean => c.args[0] === 'pr' && c.args[1] === 'list
 const prListCalls = (): Call[] => gh.calls.filter((c) => isPrList(c) && stateOf(c) === 'open')
 
 describe('prs', () => {
-  it('reads both gh pr lists through runGh as consumer automations, GraphQL, with the same fields', async () => {
+  it('reads both gh pr lists through runGh as consumer reader (S-8), GraphQL, with the same fields', async () => {
     gh.answer(() => ({ stdout: '[{"number":418,"title":"x"}]' }))
     const r = await reader.prs(REPO)
     expect(r.status).toBe('ok')
@@ -123,7 +123,7 @@ describe('prs', () => {
     expect(lists[1].args[7]).toBe(lists[0].args[7])
     for (const c of lists) {
       expect(c.opts).toMatchObject({
-        consumer: 'automations',
+        consumer: 'reader',
         resource: 'graphql',
         cwd: resolve(REPO)
       })
@@ -219,7 +219,7 @@ describe('prs: every open PR and the by-number read (S-13)', () => {
     ])
   })
 
-  it('reads a PR that was open and is in neither list by number, as consumer automations', async () => {
+  it('reads a PR that was open and is in neither list by number, as consumer reader (S-8)', async () => {
     answers([pr(12)], [pr(12)])
     await reader.prs(REPO)
     answers([pr(200)], [pr(200)], { 12: pr(12, 'MERGED') })
@@ -230,7 +230,7 @@ describe('prs: every open PR and the by-number read (S-13)', () => {
     expect(views[0].args[3]).toBe('--json')
     expect(views[0].args[4]).toContain(FIELDS)
     expect(views[0].opts).toMatchObject({
-      consumer: 'automations',
+      consumer: 'reader',
       resource: 'graphql',
       cwd: resolve(REPO)
     })
@@ -703,5 +703,32 @@ describe('polling', () => {
     reader.setDemand(demand(1))
     await vi.advanceTimersByTimeAsync(2 * 60_000)
     expect(prListCalls()).toHaveLength(3)
+  })
+})
+
+describe('the age a screen asks with, and why a read failed (S-8)', () => {
+  it('freshMs is a little under the poll period: 59 s, 119 s past ten repos, 299 s at low', () => {
+    expect(reader.freshMs()).toBe(59_000)
+    reader.setDemand({
+      prRepos: Array.from({ length: 11 }, (_, i) => `/work/org/r${i}`),
+      issueRepos: [],
+      notificationRepos: []
+    })
+    expect(reader.freshMs()).toBe(119_000)
+    reader.stop()
+    budget.throttle = 'low'
+    expect(reader.freshMs()).toBe(299_000)
+  })
+
+  it('a failed PR read carries the gh rejection, so a screen can say why', async () => {
+    gh.answer(() => ({ reject: { killed: true, signal: 'SIGTERM', message: 'timed out' } }))
+    const r = await reader.prs(REPO)
+    expect(r.status).toBe('failed')
+    expect(r.error).toMatchObject({ killed: true, signal: 'SIGTERM' })
+  })
+
+  it('a good read carries no error', async () => {
+    gh.answer(() => ({ stdout: '[]' }))
+    expect((await reader.prs(REPO)).error).toBeUndefined()
   })
 })

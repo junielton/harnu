@@ -22,13 +22,18 @@ import {
   type GitDirs
 } from './git/refs'
 import { runGh } from './gh-runner'
-import type { GhConsumer } from './github-budget-core'
+import {
+  createGithubReader,
+  githubReader,
+  githubReaderDeps,
+  type GithubReader,
+  type PrRead
+} from './automations/github-reader'
 import { missionCacheTtlMs, prStackBackgroundPaused } from './github-budget-tracker'
 import { isOpenPrViewJson, matchPrLinkToRemote } from './github-remote'
 import { readPrefs, writePrefs, type PrStackPrefs } from './pr-stack-prefs'
-import { GH_PR_LIST_OPTS } from './reaper/scan-core'
 import {
-  parsePrList,
+  parsePrItems,
   buildGraph,
   layoutGraph,
   graphEdges,
@@ -36,7 +41,6 @@ import {
   shapeKey,
   parseReviewThreads,
   withReviewThreads,
-  PR_LIST_LIMIT,
   REVIEW_THREADS_QUERY,
   behindBaseRef,
   parseBehindCount,
@@ -106,43 +110,8 @@ async function runFile(
 }
 
 const GIT_OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 1 << 20 } as const
-/** Budget for the small `gh api graphql` thread query. The PR list uses `GH_PR_LIST_OPTS`. */
+/** Budget for the small `gh api graphql` thread query. The PR list is read by the shared reader. */
 const GH_OPTS = { windowsHide: true, timeout: 15_000, maxBuffer: 1 << 22 } as const
-
-/**
- * The fields the canvas needs. `baseRefName` is the one that matters — it is
- * the entire DAG, and the only reason this query differs in kind from the one
- * the Reaper already runs.
- *
- * The second block is T280's widening: every remaining signal the card row
- * wants, asked for ONCE. Appending a name here costs no extra round trip and
- * no extra rate-limit point (spec §3.1), so the query is deliberately wider
- * than what is drawn today — the render units that consume these fields land
- * afterwards, against a `PrEntry` that already carries them.
- */
-const GH_FIELDS = [
-  'number',
-  'title',
-  'headRefName',
-  'baseRefName',
-  'state',
-  'isDraft',
-  'mergeable',
-  'reviewDecision',
-  'statusCheckRollup',
-  'url',
-  'author',
-  'updatedAt',
-  'createdAt',
-  'mergedAt',
-  'mergeStateStatus',
-  'additions',
-  'deletions',
-  'changedFiles',
-  'reviewRequests',
-  'labels',
-  'autoMergeRequest'
-].join(',')
 
 /** BUG-240: every cache below holds at most this many entries; the oldest insertion goes first. */
 const CACHE_MAX = 512
@@ -215,7 +184,7 @@ export function resetGitJoinCachesForTest(): void {
   verdictCache.clear()
   tipVerdictCache.clear()
   defaultBranchCache.clear()
-  prCache.clear()
+  prReader = createGithubReader(githubReaderDeps)
 }
 
 /** How long a repo with no `origin/HEAD` keeps its `main` fallback before asking git again. */
@@ -262,63 +231,72 @@ async function defaultBranchOf(repoPath: string): Promise<string> {
   return entry.name
 }
 
-/** One `gh pr list` answer: the PRs, whether `gh` is usable, and why a usable one failed. */
+/** One PR read: the PRs, whether `gh` is usable, and why a usable one failed. */
 type PrFetch = { prs: PrEntry[]; ghAvailable: boolean; ghFailure: GhFailure | null }
 
 /**
- * `ghAvailable: false` is reserved for "gh genuinely cannot be used here" (no
- * binary, no login, not a GitHub remote). A slow or failed answer from a usable
- * `gh` is `ghFailure` instead: the caller must treat `prs: []` there as "unknown",
- * not "no PRs" (BUG-148). Sized with the Reaper's bulk-list budget, which the
- * old 15s / 4 MiB one could not survive.
+ * Automations P5 S-8: the PR stack reads pull requests only through the app's shared GitHub reader
+ * (`automations/github-reader.ts`), so the canvas, the mission reads and every automation on a repo
+ * share one read per reader period (PRD AC-19, D-11). A test swaps it with {@link usePrReaderForTest}.
  */
-async function fetchPrs(repoPath: string, consumer: GhConsumer = 'pr-stack'): Promise<PrFetch> {
-  try {
-    const { stdout } = await runGh(
-      ['pr', 'list', '--state', 'all', '--limit', String(PR_LIST_LIMIT), '--json', GH_FIELDS],
-      { ...GH_PR_LIST_OPTS, cwd: repoPath, consumer, resource: 'graphql' }
-    )
-    return { prs: parsePrList(stdout), ghAvailable: true, ghFailure: null }
-  } catch (err) {
-    // Degrade to an empty result rather than an error dialog; the snapshot
-    // carries WHY so the store can keep the last good canvas.
-    const failure = classifyGhFailure(err)
-    return { prs: [], ghAvailable: failure !== null, ghFailure: failure }
+let prReader: GithubReader = githubReader
+
+/** Test seam: read PRs through `reader` (`null` puts the app's reader back). */
+export function usePrReaderForTest(reader: GithubReader | null): void {
+  prReader = reader ?? githubReader
+}
+
+/**
+ * A reader answer as the canvas and the mission join read it. `ghAvailable: false` is reserved for
+ * "gh genuinely cannot be used here" (no binary, no login, not a GitHub remote). A slow or failed
+ * answer from a usable `gh` is `ghFailure` instead: the caller must treat `prs: []` there as
+ * "unknown", not "no PRs" (BUG-148). Reads held back by the budget are `rateLimit`, as a throttled
+ * `gh` call was before the reader (T611). The reader keeps its last good read on a failure; this
+ * answer does not hand it out, so the store keeps its own last good canvas.
+ */
+export function prFetchOf(read: PrRead): PrFetch {
+  switch (read.status) {
+    case 'ok':
+      return { prs: parsePrItems(read.current?.prs ?? []), ghAvailable: true, ghFailure: null }
+    case 'missing':
+    case 'signed-out':
+    case 'no-remote':
+      return { prs: [], ghAvailable: false, ghFailure: null }
+    case 'paused':
+      return { prs: [], ghAvailable: true, ghFailure: 'rateLimit' }
+    case 'failed': {
+      const failure = read.error === undefined ? 'other' : classifyGhFailure(read.error)
+      return { prs: [], ghAvailable: failure !== null, ghFailure: failure }
+    }
   }
 }
 
 /**
- * How long one `gh pr list` serves the mission reads of a repo (Mission v3 §3.8): 60 s, stretched to
- * 5 min while the GitHub budget is `low`, and kept as the last known value while it is `exhausted`
+ * The repo's PRs from the shared reader, served while the reader's last read is younger than
+ * `maxAgeMs`. The canvas' background reload asks with the reader's own age ({@link GithubReader.freshMs}),
+ * so it shares the automations' poll; a load on open and the manual refresh ask with `0`, a fresh read.
+ * The read is charged to consumer `reader` (D-2).
+ */
+async function fetchPrs(repoPath: string, maxAgeMs: number): Promise<PrFetch> {
+  return prFetchOf(await prReader.prs(path.resolve(repoPath), { maxAgeMs }))
+}
+
+/**
+ * How long one PR read serves the mission reads of a repo (Mission v3 §3.8): 60 s, stretched to
+ * 5 min while the GitHub budget is `low`, and kept as the last known value while reads are paused
  * (T611). Read per call, so a state change applies to the next read.
  */
 const prCacheTtlMs = missionCacheTtlMs
 
-/** Per repo root: the fetch in flight, or the last good one and when it landed. */
-const prCache = new Map<string, { settledAt: number | null; result: Promise<PrFetch> }>()
-
 /**
- * Mission v3 §3.8 — {@link fetchPrs} for the mission reads: a single-flight
- * promise per repo root, kept {@link prCacheTtlMs} after it lands. Every
- * `mission_get`, every `mission:list` derive and every door re-derive (MCP and
- * IPC run in this one main process) share it, so a list pass over a repo's
- * missions costs one `gh` round trip, not one per mission. A failure is not
- * kept: the next read retries. The canvas keeps its own fresh fetch.
+ * Mission v3 §3.8 — {@link fetchPrs} for the mission reads, at {@link prCacheTtlMs}. The reader is
+ * single flight per repo root and keeps its last good read, so every `mission_get`, every
+ * `mission:list` derive and every door re-derive (MCP and IPC run in this one main process) share one
+ * read, and share it with the canvas and the automations too (S-8). A failure is not served: the
+ * next read retries.
  */
 function fetchPrsCached(repoPath: string): Promise<PrFetch> {
-  const key = path.resolve(repoPath)
-  const hit = prCache.get(key)
-  if (hit && (hit.settledAt === null || Date.now() - hit.settledAt < prCacheTtlMs())) {
-    return hit.result
-  }
-  const entry = { settledAt: null as number | null, result: fetchPrs(key, 'missions') }
-  prCache.set(key, entry)
-  void entry.result.then((r) => {
-    if (prCache.get(key) !== entry) return
-    if (r.ghAvailable && r.ghFailure === null) entry.settledAt = Date.now()
-    else prCache.delete(key)
-  })
-  return entry.result
+  return fetchPrs(repoPath, prCacheTtlMs())
 }
 
 /** `pending`, or the "gh could not answer in time" result once `ms` elapses. */
@@ -410,14 +388,18 @@ async function behindCounts(repoPath: string, graph: PrGraph): Promise<Record<nu
  */
 export async function loadPrStack(
   repoPath: string,
-  worktrees: WorktreeNode[] = []
+  worktrees: WorktreeNode[] = [],
+  opts: { background?: boolean } = {}
 ): Promise<PrStackSnapshot> {
   // Started first and awaited last: the thread query overlaps the branch
   // probe, `gh pr list` and the behind fan-out instead of queueing after them,
   // so it costs a refresh no extra wall-clock beyond its own round trip.
   const threadsPending = fetchReviewThreads(repoPath)
   const defaultBranch = await defaultBranchOf(repoPath)
-  const { prs, ghAvailable, ghFailure } = await fetchPrs(repoPath)
+  const { prs, ghAvailable, ghFailure } = await fetchPrs(
+    repoPath,
+    opts.background === true ? prReader.freshMs() : 0
+  )
   const topology = buildGraph(prs, defaultBranch)
   const { placements, width, height } = layoutGraph(topology)
   const [behind, threads] = await Promise.all([behindCounts(repoPath, topology), threadsPending])
@@ -600,7 +582,8 @@ async function worktreeHead(worktreePath: string): Promise<Omit<WorktreePrJoin, 
  *
  * Degrades like the canvas: `gh` absent or failing is `ghAvailable: false` with
  * empty PR lists, never a throw. `gh` is not called at all when no ref needs it.
- * A PR number is looked up among the repo's {@link PR_LIST_LIMIT} most recent.
+ * A PR number is looked up among the PRs the shared reader holds: every open one (up to 200) and
+ * the newest 100 of any state.
  *
  * `waitMs` bounds how long THIS call waits for `gh` (a door's re-derive): past
  * it the answer is `ghAvailable: false` — the mission reads its sticky
@@ -851,7 +834,7 @@ export async function loadPrStackThrottled(
   if (opts.background === true && last && prStackBackgroundPaused()) {
     return { ...last, worktrees, edges: graphEdges(last.graph, worktrees) }
   }
-  const snap = await loadPrStack(repoPath, worktrees)
+  const snap = await loadPrStack(repoPath, worktrees, opts)
   // A failed read is "unknown", not a snapshot worth serving later.
   if (snap.ghAvailable && snap.ghFailure === null) lastSnapshots.set(key, snap)
   return snap
