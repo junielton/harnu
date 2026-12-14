@@ -457,3 +457,47 @@ describe('ScreenModel.prepareSend', () => {
     model.dispose()
   })
 })
+
+describe('a resize keeps its place in the output (typing path S-3a)', () => {
+  it('parses the output written before it at the old size', async () => {
+    const { model } = make()
+    // Column 50 of a 40-column screen is the last column; a 60-column one has it.
+    model.write('\x1b[1;50HX', false)
+    model.resize(60, 6)
+    const r = ok(await model.read({ mode: 'screen' }))
+    expect(r.size).toEqual({ cols: 60, rows: 6 })
+    expect(r.text.indexOf('X')).toBe(39)
+  })
+
+  it('both barriers wait for a resize that is queued with no output pending', async () => {
+    const waiting: Array<() => void> = []
+    let hold = false
+    let raw!: (data: string, done: () => void) => void
+    const { model } = make({
+      createTerminal: (o) => {
+        const term = new Terminal({ ...o, allowProposedApi: true })
+        const write = term.write.bind(term)
+        raw = write
+        term.write = ((d: string | Uint8Array, cb?: () => void) =>
+          hold && d === '' ? void waiting.push(cb!) : write(d, cb)) as typeof term.write
+        return term
+      }
+    })
+    model.write('abc', false)
+    hold = true
+    model.resize(60, 10)
+    // The output is parsed, the resize behind it is not applied yet.
+    await new Promise<void>((resolve) => raw('', resolve))
+    let passed = false
+    const barrier = model.barrier().then(() => {
+      passed = true
+    })
+    const reading = model.read({ mode: 'screen' })
+    await Promise.resolve()
+    expect(passed).toBe(false)
+    hold = false
+    for (const release of waiting.splice(0)) release()
+    await barrier
+    expect(ok(await reading).size).toEqual({ cols: 60, rows: 10 })
+  })
+})

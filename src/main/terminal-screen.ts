@@ -135,6 +135,8 @@ export class ScreenModel {
   /** Chunks fed and not yet parsed, oldest first: the head is the one being parsed. */
   private readonly queue: PendingChunk[] = []
   private pendingBytes = 0
+  /** Resizes waiting behind output that is not parsed yet. */
+  private queuedResizes = 0
   private over = false
   private readonly cursors = new Map<string, Cursor>()
   /**
@@ -192,14 +194,26 @@ export class ScreenModel {
     this.checkBacklog()
   }
 
+  /** Applied behind the output written before it, which was printed at the old size. */
   resize(cols: number, rows: number): void {
     if (this.disposed) return
-    this.term.resize(Math.max(1, cols), Math.max(1, rows))
+    const apply = (): void => this.term.resize(Math.max(1, cols), Math.max(1, rows))
+    if (this.parsed) return apply()
+    this.queuedResizes++
+    this.term.write('', () => {
+      this.queuedResizes--
+      if (!this.disposed) apply()
+    })
+  }
+
+  /** Nothing is waiting in the parser's queue, so the screen is what was written. */
+  private get parsed(): boolean {
+    return this.pendingBytes === 0 && this.queuedResizes === 0
   }
 
   /** Resolves `true` when the barrier timed out (the answer may be stale). */
   barrier(timeoutMs: number = this.barrierMs): Promise<boolean> {
-    if (this.disposed || this.pendingBytes === 0) return Promise.resolve(false)
+    if (this.disposed || this.parsed) return Promise.resolve(false)
     return new Promise((resolve) => {
       let settled = false
       const timer = setTimeout(() => {
@@ -321,7 +335,7 @@ export class ScreenModel {
     fn: (timedOut: boolean) => T,
     timeoutMs: number = this.barrierMs
   ): Promise<T> {
-    if (this.disposed || this.pendingBytes === 0) {
+    if (this.disposed || this.parsed) {
       try {
         return Promise.resolve(fn(false))
       } catch (err) {
