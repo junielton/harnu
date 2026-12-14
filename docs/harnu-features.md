@@ -1,4 +1,4 @@
-<!-- harnu-features v183 (2026-12-13) -->
+<!-- harnu-features v184 (2026-12-14) -->
 
 # You are running inside Harnu
 
@@ -746,7 +746,7 @@ used, resetAt, callsPerMin, minutesToEmpty }` (ISO `resetAt`; the pace is GitHub
 last 10 minutes). `tighter` is the bucket with the lower share left, the one the throttle follows.
 `throttle.state` is `normal`, `low`, `exhausted` or `unavailable`. `harnu.byConsumer` is Harnu's
 calls in the tighter bucket's current window per consumer (`missions`, `pr-stack`, `review`,
-`cleanup`, `automations` — the automations' shared GitHub reader: per repo with a live trigger, two `gh pr list` calls a poll (every open PR up to 200, plus the newest 100) and a `gh pr view` only for a PR that dropped out of both, plus the app-wide notifications read and the issues reads; `budget` — the login lookup; a count an older Harnu stored under `steward` still reads); `outside` is the rest of what that bucket spent (an
+`cleanup`, `reader` — the shared PR read every screen and automation asks through: per repo, two `gh pr list` calls (every open PR up to 200, plus the newest 100) at most once a reader period (a minute; five at `low`), and a `gh pr view` only for a PR that dropped out of both; `automations` — what only the automations read: the app-wide notifications read, the issues reads and their confirm reads; `budget` — the login lookup; a count an older Harnu stored under `steward` still reads); `outside` is the rest of what that bucket spent (an
 estimate: other tools or machines on the same login). With `gh` missing or signed out the call still
 returns `ok: true` with `throttle.state: 'unavailable'`, a `reason` and null buckets. `login` is
 `null` when Harnu does not know it. `sampledAt` is the last good poll (they run every minute). On

@@ -16,10 +16,11 @@
  *
  * It polls what {@link GithubReader.setDemand} names, every minute (two past ten repos, five at `low`,
  * never while reads are paused), and tells {@link GithubReader.onRead} listeners about every read.
- * Every call goes through `runGh` as consumer `automations`. A missing `gh`, a signed-out one and a repo
- * without a GitHub remote are statuses it returns, never throws. Nothing calls it yet: the GitHub event
- * sources (S-3) feed its demand, and milestone 2 moves the PR stack, the mission facts and the review
- * pane onto `prs()`.
+ * The shared PR read (`prs()`: both lists and the by-number reads) goes through `runGh` as consumer
+ * `reader`, since every screen shares it (S-8, D-2); the reads only automations make (notifications,
+ * issues, collaborators, `rest`) stay consumer `automations`. A missing `gh`, a signed-out one and a repo
+ * without a GitHub remote are statuses it returns, never throws. The GitHub event sources (S-3) feed its
+ * demand; the PR stack reads `prs()` since S-8, and the mission facts and the review pane follow.
  */
 
 import * as path from 'node:path'
@@ -79,6 +80,8 @@ export interface PrRead {
   status: 'ok' | ReaderFailure
   current: PrSnapshot | null
   previous: PrSnapshot | null
+  /** The `runGh` rejection behind a failed read, so a screen can say why (S-8). */
+  error?: unknown
 }
 
 export interface NotificationsRead {
@@ -130,6 +133,11 @@ export type ReaderEvent =
 
 export interface GithubReader {
   prs(repo: string, opts?: { maxAgeMs?: number }): Promise<PrRead>
+  /**
+   * The age a screen asks `prs()` with to share the poll: a little under the current poll period, the
+   * same age the beat asks with, so a screen and the poll read once a period between them (S-8).
+   */
+  freshMs(): number
   notifications(): Promise<NotificationsRead>
   issues(repo: string): Promise<IssuesRead>
   collaborators(repo: string): Promise<CollaboratorsRead>
@@ -229,7 +237,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   ): Promise<ReaderPr[] | null> {
     const { stdout } = await deps.runGh(
       ['pr', 'list', '--state', state, '--limit', String(limit), '--json', READER_PR_FIELDS],
-      { ...GH_PR_LIST_OPTS, cwd, consumer: 'automations', resource: 'graphql' }
+      { ...GH_PR_LIST_OPTS, cwd, consumer: 'reader', resource: 'graphql' }
     )
     return parsePrList(stdout)
   }
@@ -253,7 +261,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
         try {
           const { stdout } = await deps.runGh(
             ['pr', 'view', String(n), '--json', READER_PR_FIELDS],
-            { ...GH_PR_LIST_OPTS, cwd, consumer: 'automations', resource: 'graphql' }
+            { ...GH_PR_LIST_OPTS, cwd, consumer: 'reader', resource: 'graphql' }
           )
           const p = parsePr(stdout)
           fresh = p !== null && p.number === n ? p : null
@@ -275,10 +283,11 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     if (st.current && deps.now() - st.current.at < maxAge) {
       return Promise.resolve({ status: 'ok', current: st.current, previous: st.previous })
     }
-    const served = (status: PrRead['status']): PrRead => ({
+    const served = (status: PrRead['status'], error?: unknown): PrRead => ({
       status,
       current: st.current,
-      previous: st.previous
+      previous: st.previous,
+      ...(error === undefined ? {} : { error })
     })
     if (deps.readsPaused()) return Promise.resolve(served('paused'))
     st.inflight = (async (): Promise<PrRead> => {
@@ -295,7 +304,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
         return served('ok')
       } catch (err) {
         const c = classifyReaderError(err)
-        return served(c.kind === 'not-modified' ? 'failed' : c.kind)
+        return served(c.kind === 'not-modified' ? 'failed' : c.kind, err)
       } finally {
         st.inflight = null
       }
@@ -438,7 +447,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
 
   function rest(apiPath: string, opts: { maxAgeMs?: number } = {}): Promise<RestPage> {
     const hit = restCache.get(apiPath)
-    const maxAgeMs = opts.maxAgeMs ?? Math.max(0, (interval() ?? POLL_MS) - 1000)
+    const maxAgeMs = opts.maxAgeMs ?? freshMs()
     if (hit && deps.now() - hit.at < maxAgeMs) return Promise.resolve(hit.page)
     const running = restInflight.get(apiPath)
     if (running) return running
@@ -511,6 +520,11 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     })
   }
 
+  /** A little younger than the poll period, so each period reads once. */
+  function freshMs(): number {
+    return Math.max(0, (interval() ?? POLL_MS) - 1000)
+  }
+
   async function beat(): Promise<void> {
     const every = interval()
     if (every === null) return
@@ -549,6 +563,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
 
   return {
     prs,
+    freshMs,
     notifications,
     issues,
     collaborators,
@@ -586,8 +601,8 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   }
 }
 
-/** The app's one reader. */
-export const githubReader: GithubReader = createGithubReader({
+/** The real I/O behind the app's reader (a test seam builds a fresh reader over the same). */
+export const githubReaderDeps: ReaderDeps = {
   runGh,
   now: () => Date.now(),
   throttle: throttleState,
@@ -598,4 +613,7 @@ export const githubReader: GithubReader = createGithubReader({
     return t
   },
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
-})
+}
+
+/** The app's one reader. */
+export const githubReader: GithubReader = createGithubReader(githubReaderDeps)

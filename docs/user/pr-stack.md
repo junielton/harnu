@@ -405,13 +405,18 @@ Two clocks feed the canvas:
 - A **faster refresh while the canvas is open**, because readiness rots quickly:
   an hour is fine for "is this worktree still needed" and far too slow for "is
   this PR green right now". Set it in **Settings → PR Stack**: 30s, 90s
-  (default), 5min, 10min, or off. Each tick is two `gh` calls per open repo
-  (the PR list and one review-thread query), so shorter keeps CI honest and
-  costs more traffic. Turning it off leaves the
-  Refresh button as the only way to fetch. A change applies right away, even to
-  a canvas sitting open behind the dialog.
+  (default), 5min, 10min, or off. Each tick asks one review-thread query of its
+  own, and takes the pull requests from Harnu's shared GitHub reader: the same
+  read your [automations](./automations.md) and the other screens use. That read
+  is made at most once a minute per repo (every five minutes while your GitHub
+  budget runs low), whoever asks for it, so a 30s refresh gets new pull requests
+  once a minute and an open canvas next to automations on the same repo costs no
+  extra list reads. Turning it off leaves the Refresh button as the only way to
+  fetch. A change applies right away, even to a canvas sitting open behind the
+  dialog.
 
-The **Refresh** button in the floating toolbar fetches on demand, and the
+The **Refresh** button in the floating toolbar, and opening the canvas, always
+read GitHub afresh rather than taking the shared read, and the
 timestamp next to it always tells you how stale you are. The icon spins for both
 the manual and the background fetch, so you never have to wonder which is
 running.
@@ -450,7 +455,9 @@ is missing or not authenticated, the canvas says so and stays empty rather than
 guessing — run `gh auth login` and refresh. A slow or failed answer from a working
 `gh` is a different thing: it never shows this message, and never wipes a canvas
 that already has pull requests on it (see "If a refresh fails" above). The PR
-list gets up to two minutes to answer, the same budget the Cleanup scan uses.
+list gets up to two minutes to answer, the same budget the Cleanup scan uses. It
+holds every open pull request (up to 200) and the newest 100 of any state, so an
+old open PR is on the canvas too.
 
 Scope is **one repo at a time**, matching the Roadmap board. That is structural,
 not a limitation for its own sake: the whole arrangement rests on every chain
