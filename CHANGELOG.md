@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
 - **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
 
 ## 2026-12-13
