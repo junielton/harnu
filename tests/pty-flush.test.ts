@@ -231,9 +231,10 @@ describe('createPtyFlusher', () => {
     expect(clock.pending()).toBe(0)
   })
 
-  it('noteInput changes nothing yet', () => {
+  it('noteInput opens a window and sends nothing by itself', () => {
     flusher.push('a', 'held')
     flusher.noteInput('a', clock.now())
+    expect(flusher.windowOpen('a', clock.now())).toBe(true)
     expect(flushed).toEqual([])
     clock.advance(16)
     expect(flushed).toEqual([{ id: 'a', data: 'held', seqEnd: 4 }])
