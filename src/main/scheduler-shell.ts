@@ -68,6 +68,8 @@ import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './sch
 import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
 import type { LeftSteward } from './automations/migrate'
 import { skillsNotFound, withMissingSkills } from './automations/skills-core'
+import { AutomationRuleError, automationRuleRefusal } from './automations/rules-core'
+import { projectRefusal } from './automations/project-checks'
 import {
   openDayCounts,
   summarizeDays,
@@ -1658,6 +1660,17 @@ function withAgentFields(
   return next
 }
 
+/**
+ * Automations P5 S-5: what an agent's automation must be before it is written: the kinds, each
+ * condition where its fact exists and R-10 (`rules-core.ts`), then, when `projects`, what each project
+ * must be for its triggers (a GitHub remote, a file path that stays inside). Throws
+ * {@link AutomationRuleError}, which the verbs answer with its code.
+ */
+async function judgeForAgent(a: StoredAutomation, projects: boolean): Promise<void> {
+  const refusal = automationRuleRefusal(a) ?? (projects ? await projectRefusal(a) : undefined)
+  if (refusal) throw new AutomationRuleError(refusal)
+}
+
 /** Result of {@link createAutomationForAgent} and {@link updateAutomationForAgent}. */
 export interface AutomationAgentResult {
   automation: StoredAutomation
@@ -1703,6 +1716,7 @@ export async function createAutomationForAgent(
     },
     input
   )
+  await judgeForAgent(automation, true)
   await writeAutomations((s) => ({ ...s, automations: [...s.automations, automation] }))
   emitChanged()
   const stored = findAutomation(automation.id) ?? automation
@@ -1722,13 +1736,21 @@ export async function updateAutomationForAgent(input: {
 }): Promise<AutomationAgentResult & { tickInFlight: boolean }> {
   await ready
   writableStore()
-  if (!findAutomation(input.id)) throw new WorkerNotFoundError(input.id)
+  const before = findAutomation(input.id)
+  if (!before) throw new WorkerNotFoundError(input.id)
+  // The projects are read before the write (git, the file system), and only when the set moves them.
+  const moves = input.set.triggers !== undefined || input.set.folders !== undefined
+  await judgeForAgent(withAgentFields(before, input.set), moves)
   const tickInFlight = liveTicksOf(input.id).length > 0
   let found = false
   await writeAutomations((s) =>
     replaceAutomation(s, input.id, (a) => {
       found = true
-      return withAgentFields(a, input.set)
+      const next = withAgentFields(a, input.set)
+      // Judged again on what is really stored now, so a write that landed meanwhile cannot slip by.
+      const refusal = automationRuleRefusal(next)
+      if (refusal) throw new AutomationRuleError(refusal)
+      return next
     })
   )
   if (!found) throw new WorkerNotFoundError(input.id)
