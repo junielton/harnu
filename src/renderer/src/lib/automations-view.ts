@@ -114,14 +114,53 @@ export function describeWhen(
   return describeTimes(t, trigger.days, trigger.at, place)
 }
 
-/** An automation's When, from its first clock trigger; empty when it has none. */
+/**
+ * Automations P5 S-6: what any trigger listens to, in the trigger list's own words ("A review is
+ * requested from you", "A card moves to Review", "docs/plan.md changes"). A clock trigger reads as
+ * `describeWhen`. A kind a newer Harnu wrote reads as its kind.
+ */
+export function describeTrigger(
+  trigger: AutomationTrigger,
+  t: Translate,
+  place: RulePlace = 'rule'
+): string {
+  switch (trigger.kind) {
+    case 'interval':
+    case 'times':
+      return describeWhen(trigger, t, place)
+    case 'session':
+      return t(`automations.trigger.session.${trigger.on}`)
+    case 'mission':
+      return t('automations.trigger.mission')
+    case 'card':
+      return trigger.to
+        ? t('automations.trigger.cardTo', {
+            column: t(`automations.trigger.column.${trigger.to}`)
+          })
+        : t('automations.trigger.card')
+    case 'file':
+      return trigger.path.trim()
+        ? t('automations.trigger.fileAt', { path: trigger.path.trim() })
+        : t('automations.trigger.file')
+    case 'issue':
+      return t('automations.trigger.issue')
+    case 'pr': {
+      const what = t(`automations.trigger.pr.${trigger.on}`)
+      return trigger.mine === true ? t('automations.trigger.mine', { what }) : what
+    }
+    default:
+      return String((trigger as { kind: unknown }).kind)
+  }
+}
+
+/** An automation's When: its first clock trigger, else its first trigger; empty when it has none. */
 export function describeAutomation(
   automation: Pick<AutomationView, 'triggers'>,
   t: Translate,
   place: RulePlace = 'rule'
 ): string {
-  const trigger = clockTrigger(automation.triggers)
-  return trigger ? describeWhen(trigger, t, place) : ''
+  const trigger = clockTrigger(automation.triggers) ?? automation.triggers[0]
+  return trigger ? describeTrigger(trigger, t, place) : ''
 }
 
 // ── The main screen (slice S-4) ─────────────────────────────────────────────────────────────────
