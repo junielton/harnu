@@ -291,6 +291,10 @@ export function cadenceFor(consumer: GhConsumer, i: CadenceInputs): CadenceCell 
       // Automations P5 R-1: the shared reader polls every minute, every 5 at `low`. No row yet
       // (not in CONSUMER_ORDER): its calls count inside Harnu's total until the form slice adds one.
       return cell({ kind: 'every', ms: GATE_BASE_MS }, { kind: 'every', ms: GATE_LOW_MS })
+    case 'reader':
+      // P5 S-8: the shared PR read every screen asks through, at most once per poll period. No row
+      // (not in CONSUMER_ORDER): its calls count inside Harnu's total.
+      return cell({ kind: 'every', ms: GATE_BASE_MS }, { kind: 'every', ms: GATE_LOW_MS })
   }
 }
 

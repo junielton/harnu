@@ -19,10 +19,13 @@
  * resolves the signed-in login (`gh api rate_limit`, the poll, is free and never counted).
  * `steward` is retired (nothing spends as a steward since Missions v4 S-38) and stays a key only so a budget
  * file an older Harnu wrote, which may carry a `steward` count, still reads: it is read, never rewritten.
- * `automations` is the shared GitHub reader of Automations phase 5 (`automations/github-reader.ts`).
+ * `automations` is what only the automations read through the shared GitHub reader of Automations
+ * phase 5 (`automations/github-reader.ts`): notifications, issues, collaborators and confirm reads.
+ * `reader` is that reader's shared PR read (`prs()`), which every screen that moved onto it shares
+ * (P5 S-8, D-2): a screen's own name counts only the calls it still makes alone.
  */
 export type GhConsumer =
-  'missions' | 'pr-stack' | 'review' | 'cleanup' | 'steward' | 'budget' | 'automations'
+  'missions' | 'pr-stack' | 'review' | 'cleanup' | 'steward' | 'budget' | 'automations' | 'reader'
 export const GH_CONSUMERS: readonly GhConsumer[] = [
   'missions',
   'pr-stack',
@@ -30,7 +33,8 @@ export const GH_CONSUMERS: readonly GhConsumer[] = [
   'cleanup',
   'steward',
   'budget',
-  'automations'
+  'automations',
+  'reader'
 ]
 
 /** GitHub keeps two separate buckets. Each GraphQL call is counted as one point (D-3). */

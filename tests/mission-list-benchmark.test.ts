@@ -27,6 +27,8 @@ const GH_MS = 5000
 const h = vi.hoisted(() => ({
   userDataDir: '',
   ghCalls: 0,
+  /** The repo root of every PR read (its `gh pr list --state open`), in order. */
+  prReads: [] as string[],
   spawns: 0,
   /** Every call into `node:fs` and `node:fs/promises`, sync or async, by name (AC-20 asserts none). */
   fsCalls: [] as string[],
@@ -102,8 +104,11 @@ vi.mock('node:child_process', async (importOriginal) => {
     if (file === 'gh') {
       // The claim is about the PR LIST (single-flight per repo); the merge-commit CI
       // lookups of the campaign `main` gate (spec §3.2) are separate, cached calls.
-      if (args[0] === 'pr' && args[1] === 'list') h.ghCalls++
-      else {
+      if (args[0] === 'pr' && args[1] === 'list') {
+        h.ghCalls++
+        // A shared-reader read (P5 S-8) is two lists; it is counted by its first, per repo.
+        if (args.includes('open')) h.prReads.push((opts as { cwd?: string }).cwd ?? '')
+      } else {
         // Anything else (a merge commit's workflow runs) answers at once: the claim is about the list.
         setTimeout(() => cb(null, { stdout: '[]', stderr: '' }), 5)
         return
@@ -252,14 +257,17 @@ describe('mission read latency (Mission v3 §3.8, AC-8; Missions v4 S-40)', () =
   })
 
   it('one observer pass costs one gh call per repo, and the next view reads the last-known state within its bound', async () => {
-    const before = h.ghCalls
+    const reads = (): number => h.prReads.filter((r) => r === roots[2]).length
+    const before = reads()
     const t0 = Date.now()
-    // Three open missions of one repo: one `pr list`, shared (single-flight).
+    // Three open missions of one repo: one PR read, shared (single-flight). Since P5 S-8 the read
+    // goes through the shared GitHub reader: two `gh pr list` calls in a row (every open PR, then
+    // the newest), so it is counted by repo, and earlier tests' reads may still land meanwhile.
     expect(await ipc.observeOpenMissions([roots[2]])).toBe(3)
     const passMs = Date.now() - t0
-    console.info(`[bench] observer pass, one repo: ${passMs} ms (gh ${h.ghCalls - before}×)`)
-    expect(h.ghCalls - before).toBe(1)
-    expect(passMs).toBeLessThanOrEqual(GH_MS + 4000) // one 5 s list, not one per mission
+    console.info(`[bench] observer pass, one repo: ${passMs} ms (reads ${reads() - before}×)`)
+    expect(reads() - before).toBe(1)
+    expect(passMs).toBeLessThanOrEqual(2 * GH_MS + 4000) // one read (two 5 s lists), not one per mission
 
     // A fresh process: empty PR cache, but the sidecar remembers what the pass resolved.
     const { flushLinkCache } = await import('../src/main/mission-link-cache')
