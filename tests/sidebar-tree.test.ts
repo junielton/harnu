@@ -479,7 +479,7 @@ describe('sidebar flat checkout tree (S-1)', () => {
     expect(ui.folderMenu.projectPath).toBe(APP)
     // T4: one Show hidden row counts the older and the archived sessions together.
     expect(items()).toEqual(expect.arrayContaining(['Rename…', 'Show hidden sessions (2)']))
-    expect(items()).not.toContain('New session')
+    expect(items()[0]).toBe('New session')
     expect(items()).not.toContain('Rename repo')
     ui.closeFolderMenu()
     await nextTick()
