@@ -371,9 +371,14 @@ describe('ac-1: a re-request with no new commit starts a new run', () => {
     expect(emitted[0].line).toBe(emitted[1].line)
 
     // The first run started: its key is seen. The re-request still queues a run.
-    const a = automation([], 'review-requested')
+    // A Make changes automation on a PR trigger needs a `people` condition (R-10): without one the
+    // engine drops the event before admitting it, with no skip and no state, so name the requester.
+    const requester = String(emitted[1].facts.login)
+    const a = automation([{ kind: 'people', logins: [requester] }], 'review-requested')
     a.perFolder[MAIN] = { failureStreak: 0, seenKeys: [{ key: keys[0], at: Date.parse(C1) }] }
-    const { state } = look(a, [emitted[0], emitted[1]], Date.parse(C2))
+    const { state, skip } = look(a, [emitted[0], emitted[1]], Date.parse(C2))
+    expect(skip).toEqual([])
+    expect(state).toBeDefined()
     expect(state?.queue?.map((q) => q.key)).toEqual([keys[1]])
   })
 })
