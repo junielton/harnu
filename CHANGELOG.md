@@ -31,6 +31,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **Hiding a recently unhidden folder moves Focus to the first listed folder.**
+- **Experimental: a Copilot CLI session Harnu started denies a tool call whose answer did not come from Harnu.** If Harnu quit and another program took its port, that program's reply (a web page, `{}` or any other text) could reach Copilot as Harnu's answer and let the call run. Harnu's answer now carries proof of the request it answers, and only Harnu's own Allow, Deny or "ask in Copilot" passes; anything else denies the call. The hook also never sends its request through a proxy set in `http_proxy` or `ALL_PROXY`, so Harnu's local key is never sent to a proxy.
 
 ## 2026-12-12
 
