@@ -106,15 +106,20 @@ try {
   child.kill('SIGTERM')
 }
 // F9's fixture: the event stream of one headless run.
-const ex = await pexec(
+// stdin is closed at once: with a piped stdin, `codex exec` reads it to the end and appends it to the
+// prompt, so an open pipe makes it wait forever (seen on the 2026-12-14 signed-in run).
+const execRun = pexec(
   'codex',
   ['exec', '--json', '--skip-git-repo-check', 'Reply with the single word: ok'],
   {
     cwd: proj,
     env,
-    maxBuffer: 10 * 1024 * 1024
+    maxBuffer: 10 * 1024 * 1024,
+    timeout: 180000
   }
-).catch((e) => ({ stdout: e.stdout || '', stderr: String(e.message) }))
+)
+execRun.child.stdin?.end()
+const ex = await execRun.catch((e) => ({ stdout: e.stdout || '', stderr: String(e.message) }))
 out.execJsonEventTypes = ex.stdout
   .split('\n')
   .filter(Boolean)
