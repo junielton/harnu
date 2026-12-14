@@ -1,0 +1,620 @@
+{
+  "date": "2026-12-12T18:03:05.616Z",
+  "codex": "codex-cli 0.174.0",
+  "platform": "darwin arm64",
+  "results": {
+    "S1": {
+      "pass": "pass-with-fix",
+      "summary": "TUI cannot resume a thread with no rollout; after thread/name/set it attaches and its first prompt runs on the Harnu-created thread id",
+      "evidence": {
+        "threadId": "01a26b6b-9ac7-72e0-aa25-088f37e46f48",
+        "rolloutBeforeNameSet": false,
+        "tuiResumeBeforeNameSet": "thread/resume failed during TUI bootstrap: thread/resume failed: no rollout found for thread id 01a26b6b-9ac7-72e0-aa25 -088f37e46f48 (code -32600)",
+        "secondClientResumeBeforeNameSet": "no rollout found for thread id 01a26b6b-9ac7-72e0-aa25-088f37e46f48",
+        "rolloutAfterNameSet": true,
+        "turnStartedThreadId": "01a26b6b-9ac7-72e0-aa25-088f37e46f48",
+        "turnCompletedThreadId": "01a26b6b-9ac7-72e0-aa25-088f37e46f48",
+        "agentReply": "ok",
+        "loadedThreads": ["01a26b6b-9ac7-72e0-aa25-088f37e46f48"],
+        "tuiScreenTail": "› first prompt typed in the TUI\n• ok\n• Working (0s • esc to interrupt)\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE_DIR/s1/proj · harnu-f1-s1\n  ← for agents · ? for shortcuts"
+      }
+    },
+    "S3": {
+      "pass": true,
+      "summary": "approvals from a TUI-started turn reach Harnu; accept/decline settle them and the TUI drops its prompt; a TUI answer shows as serverRequest/resolved; a late answer is dropped silently",
+      "evidence": {
+        "accept": {
+          "request": {
+            "id": 0,
+            "method": "item/commandExecution/requestApproval",
+            "kind": "command",
+            "command": "/bin/zsh -lc 'touch s3-accept.txt'",
+            "availableDecisions": [
+              "accept",
+              {
+                "acceptWithExecpolicyAmendment": {
+                  "execpolicy_amendment": ["touch", "s3-accept.txt"]
+                }
+              },
+              "cancel"
+            ]
+          },
+          "tuiShowedPrompt": true,
+          "tuiPromptGoneAfterAnswer": true,
+          "resolved": {
+            "threadId": "01a26b6b-a764-7ff2-9f86-40e53fbf83f2",
+            "requestId": 0
+          },
+          "fileCreated": true,
+          "turnStatus": "completed",
+          "reply": "done: "
+        },
+        "decline": {
+          "requestId": 1,
+          "resolved": {
+            "threadId": "01a26b6b-a764-7ff2-9f86-40e53fbf83f2",
+            "requestId": 1
+          },
+          "fileCreated": false,
+          "turnStatus": "completed",
+          "reply": "done: exec_command failed: CreateProcess { message: \"Rejected(\\\"rejected by user\\\")\" }"
+        },
+        "answeredInTui": {
+          "requestId": 2,
+          "resolved": {
+            "threadId": "01a26b6b-a764-7ff2-9f86-40e53fbf83f2",
+            "requestId": 2
+          },
+          "harnuMapping": {
+            "event": "approval.resolved",
+            "requestId": 2,
+            "by": "provider-ui"
+          },
+          "lateAnswerReplyFrames": 0,
+          "lateAnswerServerLog": [
+            "2026-12-12T18:02:32.234960Z  WARN codex_app_server::outgoing_message: could not find callback for Integer(2)"
+          ],
+          "harnuLateMapping": "already-settled (resolved arrived before the answer; the server sends nothing back)",
+          "fileCreated": true,
+          "turnStatus": "completed"
+        },
+        "fileAccept": {
+          "request": {
+            "id": 3,
+            "method": "item/fileChange/requestApproval",
+            "params": ["threadId", "turnId", "itemId", "startedAtMs", "reason", "grantRoot"]
+          },
+          "resolved": {
+            "threadId": "01a26b6b-a764-7ff2-9f86-40e53fbf83f2",
+            "requestId": 3
+          },
+          "fileCreated": true,
+          "turnStatus": "completed",
+          "reply": "done: Success. Updated the following files: A $SCRATCH"
+        },
+        "fileDecline": {
+          "request": {
+            "id": 4,
+            "method": "item/fileChange/requestApproval",
+            "params": ["threadId", "turnId", "itemId", "startedAtMs", "reason", "grantRoot"]
+          },
+          "resolved": {
+            "threadId": "01a26b6b-a764-7ff2-9f86-40e53fbf83f2",
+            "requestId": 4
+          },
+          "fileCreated": false,
+          "turnStatus": "completed",
+          "reply": "done: patch rejected by user"
+        },
+        "fileTui": {
+          "request": {
+            "id": 5,
+            "method": "item/fileChange/requestApproval",
+            "params": ["threadId", "turnId", "itemId", "startedAtMs", "reason", "grantRoot"]
+          },
+          "resolved": {
+            "threadId": "01a26b6b-a764-7ff2-9f86-40e53fbf83f2",
+            "requestId": 5
+          },
+          "fileCreated": true,
+          "turnStatus": "completed",
+          "reply": "done: Success. Updated the following files: A $SCRATCH"
+        }
+      }
+    },
+    "S4": {
+      "pass": true,
+      "summary": "trusted once in /hooks, still trusted after the app-server and the TUI restart; trust is written to $CODEX_HOME/config.toml [hooks.state.\"<key>\"] trusted_hash",
+      "evidence": {
+        "entry": "hooks.PreToolUse=[{matcher=\"*\",hooks=[{type=\"command\",command=\"'$SPIKE_DIR/userData/codex/harnu-hook.sh' preToolUse\",timeout=5,onFailure=\"block\"}]}]",
+        "key": "/<session-flags>/config.toml:pre_tool_use:0:0",
+        "currentHash": "sha256:2140aa05df598d7611c061c668dc3e5f7be232953261e9a5eafe2eddfc2020ee",
+        "statusBefore": "untrusted",
+        "statusAfterTrust": "trusted",
+        "statusAfterRestart": "trusted",
+        "hashAfterRestart": "sha256:2140aa05df598d7611c061c668dc3e5f7be232953261e9a5eafe2eddfc2020ee",
+        "serverPids": [28781, 28959],
+        "trustRecord": {
+          "file": "$CODEX_HOME/config.toml",
+          "section": "[hooks.state]\n\n[hooks.state.\"/<session-flags>/config.toml:pre_tool_use:0:0\"]\ntrusted_hash = \"sha256:2140aa05df598d7611c061c668dc3e5f7be232953261e9a5eafe2eddfc2020ee\""
+        },
+        "tuiAfterRestartShowsReview": false,
+        "tuiScreens": {
+          "reviewPrompt": "  Hooks need review\n  1 hook is new or changed.\n  Hooks can run outside the sandbox after you trust them.\n› 1. Review hooks\n  2. Trust all and continue\n  3. Continue without trusting (hooks won't run)\n  enter confirm · esc skip",
+          "hookDetail": "  >_ OpenAI Codex (v0.174.0)\n     $SPIKE_DIR/hooks/proj\n  PreToolUse hooks\n  1 hook needs review before it can run.\n› [!]  1  Unnamed hook · new\n  Event     PreToolUse\n  Matcher   *\n  Source    Session flags - /<session-flags>/config.toml\n  Command   '$SPIKE_DIR/userData/codex/harnu-hook.sh' preToolUse\n  Mode      Sync\n  Timeout   5s\n  Trust     New hook - review required\n  t trust · esc back",
+          "afterTrustKey": "  >_ OpenAI Codex (v0.174.0)\n     $SPIKE_DIR/hooks/proj\n  PreToolUse hooks\n  Turn hooks on or off. Your changes are saved automatically.\n› [x]  1  Unnamed hook\n  Event     PreToolUse\n  Matcher   *\n  Source    Session flags - /<session-flags>/config.toml\n  Command   '$SPIKE_DIR/userData/codex/harnu-hook.sh' preToolUse\n  Mode      Sync\n  Timeout   5s\n  Trust     Trusted\n  space/enter toggle · esc back"
+        }
+      }
+    },
+    "S5": {
+      "pass": true,
+      "summary": "deny blocks shell, apply_patch and MCP under never + danger-full-access: true; with onFailure=\"block\" exit 1, invalid JSON, timeout and exit 2 block and an empty answer lets the call run: true; default policy runs the call on failure: exit1, empty, badjson, sleep",
+      "evidence": {
+        "threadId": "01a26b6b-dcdf-7cb0-b603-6df000a3bd1c",
+        "policy": "approvalPolicy never, sandbox danger-full-access",
+        "deny": {
+          "shell": {
+            "hookCalls": [
+              {
+                "tool_name": "Bash",
+                "session_id": "01a26b6b-dcdf-7cb0-b603-6df000a3bd1c",
+                "src": "env",
+                "event": "PreToolUse"
+              }
+            ],
+            "ran": false,
+            "reply": "done: Command blocked by PreToolUse hook: Harnu guard: denied by the spike. Command: t"
+          },
+          "apply_patch": {
+            "hookCalls": [
+              {
+                "tool_name": "apply_patch",
+                "session_id": "01a26b6b-dcdf-7cb0-b603-6df000a3bd1c",
+                "src": "env",
+                "event": "PreToolUse"
+              }
+            ],
+            "ran": false,
+            "reply": "done: Command blocked by PreToolUse hook: Harnu guard: denied by the spike. Command: *"
+          },
+          "mcp": {
+            "hookCalls": [
+              {
+                "tool_name": "mcp__echo__whoami",
+                "session_id": "01a26b6b-dcdf-7cb0-b603-6df000a3bd1c",
+                "src": "env",
+                "event": "PreToolUse"
+              }
+            ],
+            "ran": false,
+            "reply": "done: Tool call blocked by PreToolUse hook: Harnu guard: denied by the spike. Tool: mc"
+          }
+        },
+        "failure": {
+          "exit1": {
+            "ran": false,
+            "reply": "done: Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configu"
+          },
+          "empty": {
+            "ran": true,
+            "reply": "done: "
+          },
+          "badjson": {
+            "ran": false,
+            "reply": "done: Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configu"
+          },
+          "sleep": {
+            "ran": false,
+            "reply": "done: Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configu"
+          },
+          "exit2": {
+            "ran": false,
+            "reply": "done: Command blocked by PreToolUse hook: blocked by Harnu (exit 2). Command: touch s5"
+          }
+        },
+        "failureDefault": {
+          "exit1": {
+            "ran": true,
+            "reply": "done: "
+          },
+          "empty": {
+            "ran": true,
+            "reply": "done: "
+          },
+          "badjson": {
+            "ran": true,
+            "reply": "done: "
+          },
+          "sleep": {
+            "ran": true,
+            "reply": "done: "
+          }
+        },
+        "allow": {
+          "ran": true,
+          "reply": "done: "
+        },
+        "s6hooks": {
+          "threadWithoutHooks": {
+            "hookCalls": 0,
+            "ran": true
+          },
+          "threadWithServerHook": {
+            "hookCalls": 1,
+            "ran": false
+          }
+        },
+        "defaultEntry": {
+          "entry": "hooks.PreToolUse=[{matcher=\"*\",hooks=[{type=\"command\",command=\"'$SPIKE_DIR/userData/codex/harnu-hook.sh' preToolUse\",timeout=5}]}]",
+          "statusBeforeRetrust": "modified",
+          "keyUnchanged": "/<session-flags>/config.toml:pre_tool_use:0:0",
+          "hashChanged": "sha256:2868aeb2a8386d406f8826319b92086ed854e87bba243dd7656a012324e18e76",
+          "statusAfterRetrust": "trusted",
+          "trustRecordAfter": "[hooks.state]\n\n[hooks.state.\"/<session-flags>/config.toml:pre_tool_use:0:0\"]\ntrusted_hash = \"sha256:2868aeb2a8386d406f8826319b92086ed854e87bba243dd7656a012324e18e76\""
+        }
+      }
+    },
+    "S2": {
+      "pass": true,
+      "summary": "thread/started came after its thread/start response; 2 notifications that arrived before the bind were buffered and replayed to the right row; hook session_id equals the thread id: true",
+      "evidence": {
+        "threadIds": [
+          "01a26b6b-a3ac-7993-a3c1-2e19f71c18b3",
+          "01a26b6b-a3ac-7993-a3c1-2e2e2ed50939"
+        ],
+        "sessionIdEqualsId": true,
+        "arrivalOrder": [
+          "notification remoteControl/status/changed ",
+          "response id=3 thread=01a26b6b-a3ac-7993-a3c1-2e2e2ed50939",
+          "notification thread/started 01a26b6b-a3ac-7993-a3c1-2e2e2ed50939",
+          "response id=2 thread=01a26b6b-a3ac-7993-a3c1-2e19f71c18b3",
+          "notification thread/started 01a26b6b-a3ac-7993-a3c1-2e19f71c18b3"
+        ],
+        "startedBeforeResponse": false,
+        "startedBeforeOwnResponse": [false, false],
+        "bufferedBeforeBind": 2,
+        "boundA": {
+          "event": "identity.bound",
+          "harnuSessionId": "harnu-row-A",
+          "nativeId": "01a26b6b-a3ac-7993-a3c1-2e19f71c18b3",
+          "replayed": ["thread/started"]
+        },
+        "boundB": {
+          "event": "identity.bound",
+          "harnuSessionId": "harnu-row-B",
+          "nativeId": "01a26b6b-a3ac-7993-a3c1-2e2e2ed50939",
+          "replayed": ["thread/started"]
+        },
+        "routedAfterBind": ["harnu-row-A thread/name/updated"],
+        "bufferLeftAfterBind": 0,
+        "hookSessionIds": ["01a26b6b-dcdf-7cb0-b603-6df000a3bd1c"],
+        "hookSessionIdEqualsThreadId": true,
+        "hookEndpointFrom": ["env"]
+      }
+    },
+    "S6": {
+      "pass": true,
+      "summary": "thread/start's config scopes mcp_servers (one MCP process per thread, each with its own env) and hooks to one thread on a shared server",
+      "evidence": {
+        "threadA": {
+          "reply": "done: token=token-A",
+          "mcpToolsOffered": ["mcp__echo[whoami]"]
+        },
+        "threadB": {
+          "reply": "done: token=token-B",
+          "mcpToolsOffered": ["mcp__echo[whoami]"]
+        },
+        "threadWithoutConfig": {
+          "reply": "ok",
+          "mcpToolsOffered": []
+        },
+        "mcpProcesses": [
+          {
+            "pid": 30126,
+            "token": "token-A",
+            "event": "start"
+          },
+          {
+            "pid": 30182,
+            "token": "token-B",
+            "event": "start"
+          },
+          {
+            "pid": 30126,
+            "token": "token-A",
+            "event": "call"
+          },
+          {
+            "pid": 30182,
+            "token": "token-B",
+            "event": "call"
+          }
+        ],
+        "hooks": {
+          "threadWithoutHooks": {
+            "hookCalls": 0,
+            "ran": true
+          },
+          "threadWithServerHook": {
+            "hookCalls": 1,
+            "ran": false
+          }
+        }
+      }
+    },
+    "S7": {
+      "pass": "pass-mock",
+      "summary": "fold idle→working→needs-input→working→idle from turn/started, thread/status/changed and turn/completed: true; tokenUsage: last = the latest model response, total = cumulative for the thread (mock model; real signed-in confirmation pending)",
+      "evidence": {
+        "foldFromS3": [
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "needs-input",
+            "why": "thread/status/changed active [waitingOnApproval]"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "idle",
+            "why": "thread/status/changed idle"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "needs-input",
+            "why": "thread/status/changed active [waitingOnApproval]"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "idle",
+            "why": "thread/status/changed idle"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "needs-input",
+            "why": "thread/status/changed active [waitingOnApproval]"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "idle",
+            "why": "thread/status/changed idle"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "needs-input",
+            "why": "thread/status/changed active [waitingOnApproval]"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "idle",
+            "why": "thread/status/changed idle"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "needs-input",
+            "why": "thread/status/changed active [waitingOnApproval]"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "idle",
+            "why": "thread/status/changed idle"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "needs-input",
+            "why": "thread/status/changed active [waitingOnApproval]"
+          },
+          {
+            "state": "working",
+            "why": "thread/status/changed active []"
+          },
+          {
+            "state": "idle",
+            "why": "thread/status/changed idle"
+          }
+        ],
+        "tokenUsage": [
+          {
+            "turnId": "01a26b6c-1631-7aa1-84f2-c0edfef139ef",
+            "last": {
+              "totalTokens": 1108,
+              "inputTokens": 1049,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 59,
+              "reasoningOutputTokens": 0
+            },
+            "total": {
+              "totalTokens": 1108,
+              "inputTokens": 1049,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 59,
+              "reasoningOutputTokens": 0
+            }
+          },
+          {
+            "turnId": "01a26b6c-1660-71b0-b8a2-433bba379333",
+            "last": {
+              "totalTokens": 1110,
+              "inputTokens": 1050,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 60,
+              "reasoningOutputTokens": 0
+            },
+            "total": {
+              "totalTokens": 2218,
+              "inputTokens": 2099,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 119,
+              "reasoningOutputTokens": 0
+            }
+          },
+          {
+            "turnId": "01a26b6c-1660-71b0-b8a2-433bba379333",
+            "last": {
+              "totalTokens": 1112,
+              "inputTokens": 1051,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 61,
+              "reasoningOutputTokens": 0
+            },
+            "total": {
+              "totalTokens": 3330,
+              "inputTokens": 3150,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 180,
+              "reasoningOutputTokens": 0
+            }
+          }
+        ],
+        "mockReportedPerResponse": "input 1000+k, output 10+k per model response k (mock-llm.mjs)"
+      }
+    },
+    "S8": {
+      "pass": true,
+      "summary": "parking A (TUI closed, thread/unsubscribe) leaves B running on the same server; after a server restart, thread/resume and the TUI restore A with its history",
+      "evidence": {
+        "unsubscribe": {
+          "status": "unsubscribed"
+        },
+        "bTurnAfterPark": "completed",
+        "serverPidUnchangedWhileParked": true,
+        "loadedAfterPark": [
+          "01a26b6c-1706-74f0-8a4b-c1dfc9d52890",
+          "01a26b6c-1791-7a03-bd0c-68a800fb8740"
+        ],
+        "serverPids": [30667, 30967],
+        "threadReadAfterRestart": {
+          "status": {
+            "type": "notLoaded"
+          },
+          "name": "park-a"
+        },
+        "threadListAfterRestart": [
+          {
+            "id": "01a26b6c-1791-7a03-bd0c-68a800fb8740",
+            "name": "shared-b"
+          },
+          {
+            "id": "01a26b6c-1706-74f0-8a4b-c1dfc9d52890",
+            "name": "park-a"
+          }
+        ],
+        "resumedTurns": 1,
+        "resumedStatus": {
+          "type": "idle"
+        },
+        "tuiShowsHistory": true,
+        "turnAfterResume": "completed"
+      }
+    },
+    "S9": {
+      "pass": true,
+      "summary": "a turn/start from Harnu renders in the attached TUI as a user turn, with the reply",
+      "evidence": {
+        "tuiScreenTail": "• ok\n  Worked for <1s • 15:02\n› HELLO FROM HARNU S9\n• ok\n  Worked for <1s • 15:02\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE_DIR/s8/proj · park-a\n  ← for agents · ? for shortcuts"
+      }
+    },
+    "twoServersOneHome": {
+      "secondServerTurn": "completed",
+      "firstServerTurn": "completed",
+      "lockOrDatabaseErrors": []
+    },
+    "S10": {
+      "pass": "measured",
+      "summary": "initialize 53 ms median cold; idle server 82 MB RSS (+0 MB in children: none); 167 notifications/s while streaming, 400 of 412 were deltas, 11 passed the filter",
+      "evidence": {
+        "coldStartMs": [
+          {
+            "connectMs": 105,
+            "initializeMs": 105
+          },
+          {
+            "connectMs": 53,
+            "initializeMs": 54
+          },
+          {
+            "connectMs": 53,
+            "initializeMs": 53
+          },
+          {
+            "connectMs": 52,
+            "initializeMs": 53
+          },
+          {
+            "connectMs": 53,
+            "initializeMs": 53
+          }
+        ],
+        "rssIdleKb": {
+          "total": 84352,
+          "procs": [
+            {
+              "pid": 31295,
+              "ppid": 27635,
+              "rss": 84352,
+              "comm": "~/.nvm/versions/node/v24.21.0/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
+            }
+          ]
+        },
+        "rssIdleSplit": {
+          "serverKb": 84352,
+          "childrenKb": 0,
+          "children": []
+        },
+        "rssAfterStreamKb": 104336,
+        "rssAfterStreamSplit": {
+          "serverKb": 104336,
+          "childrenKb": 0,
+          "children": []
+        },
+        "streamTurn": {
+          "seconds": 2.473,
+          "notifications": 412,
+          "deltas": 400,
+          "perSecond": 166.5992721391023
+        },
+        "filteredConnection": {
+          "received": 411,
+          "passedFilter": 11
+        }
+      }
+    }
+  }
+}
