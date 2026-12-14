@@ -186,6 +186,8 @@ update check off. "UI drawn" is the first moment with five non-blank rows, media
 - `agy` 1.5.27, measured the same day before it updated itself, also sent `CSI c`, `CSI > c` and `CSI > q`.
   The spec's "1.3 s slower without answers" did not reproduce.
 - `agy` was measured up to its "Do you trust the contents of this project?" prompt, not its main screen.
+- The table leaves out `OSC 7501 ; ?`: the run above did not look for it. The recordings below show that
+  Claude Code and `agy` send it at startup.
 
 The first 15 s of each CLI's output is committed in `tests/fixtures/cli-startup/`
 (`scripts/dev/bench/record-cli-startup.mjs`).
