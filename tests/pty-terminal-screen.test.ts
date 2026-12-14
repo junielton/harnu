@@ -113,6 +113,8 @@ async function spawnTerminal(
 
 /** Let the model parse everything fed so far (and so emit its replies). */
 const settle = async (id = 'h-a'): Promise<void> => {
+  // The model reads the host's coalesced copy: flush it, then wait for the parser.
+  await pty.flushTerminalPty(id)
   // One barrier gives up after BARRIER_TIMEOUT_MS (it answers `true`), which on a loaded runner
   // can land mid-parse of a multi-MiB backlog. Re-arm until it reports a full drain.
   while (await screen.screenModelFor(id)!.barrier()) {

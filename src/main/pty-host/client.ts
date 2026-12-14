@@ -29,7 +29,7 @@ export interface PtyExit {
   livedMs: number
 }
 
-export interface RemotePty {
+export interface IPty {
   readonly pid: number
   readonly whenSpawned: Promise<number>
   onData(listener: (data: string) => void): void
@@ -50,7 +50,7 @@ export type RemoteSpawnOptions = PtySpawnOptions & { ptyId?: string }
 export type OutputListener = (id: string, data: string, seq: number, fast: boolean) => void
 
 export interface PtyHostClient {
-  spawn(file: string, args: string[], options: RemoteSpawnOptions): RemotePty
+  spawn(file: string, args: string[], options: RemoteSpawnOptions): IPty
   /** Every PTY's stream: what the ring keeps and the renderer draws. */
   onOutput(listener: OutputListener): void
   /**
@@ -206,7 +206,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     else receive(message)
   })
 
-  function spawn(file: string, args: string[], options: RemoteSpawnOptions): RemotePty {
+  function spawn(file: string, args: string[], options: RemoteSpawnOptions): IPty {
     const { ptyId, ...spawnOptions } = options
     const id = ptyId ?? `pty-${lastIncarnation + 1}`
     const incarnation = ++lastIncarnation

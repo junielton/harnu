@@ -1003,16 +1003,20 @@ describe('(d) the alternate screen is read as the screen, not through the tail f
 
 describe('(e) a send registers one cursor, and never evicts the ones an agent holds', () => {
   it('31 held cursors survive a send that moved the cursor line', async () => {
+    const { flushTerminalPty } = await import('../src/main/pty')
     const { id, proc } = await spawnAgent()
     const model = screenModelFor(id)!
     const held: string[] = []
     for (let i = 0; i < 31; i++) {
       proc.emitData(`line ${i}\r\n`)
+      // The model reads the host's coalesced copy, so a direct read flushes first.
+      await flushTerminalPty(id)
       const r = await model.read({ mode: 'tail', lines: 5 })
       if (!r.ok || !r.cursor) throw new Error('cursor')
       held.push(r.cursor)
     }
     proc.emitData('one more\r\n')
+    await flushTerminalPty(id)
     await model.barrier()
     expect(model.cursorCount).toBe(31)
     const out = body(await send({ terminalId: id, input: 'x', keys: ['Enter'] }))

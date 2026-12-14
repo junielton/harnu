@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   spawns: [] as Array<{ command: string; args: string[]; opts: Record<string, unknown> }>,
   dataCbs: [] as Array<(d: string) => void>,
-  exitCbs: [] as Array<(e: { exitCode: number; signal?: number }) => void>
+  exitCbs: [] as Array<(e: { exitCode: number; signal?: number }) => void>,
+  exitAtOnce: false,
+  flusher: null as import('../src/main/pty-flush').PtyFlusher | null
 }))
 
 vi.mock('electron', () => ({
@@ -29,6 +31,19 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 
+// The drain lives in the PTY host core now: capture the flusher it builds, to watch it drain.
+vi.mock('../src/main/pty-flush', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/pty-flush')>()
+  return {
+    ...real,
+    createPtyFlusher: (deps: Parameters<typeof real.createPtyFlusher>[0]) => {
+      const flusher = real.createPtyFlusher(deps)
+      h.flusher = flusher
+      return flusher
+    }
+  }
+})
+
 vi.mock('node-pty', () => ({
   spawn: (command: string, args: string[], opts: Record<string, unknown>): unknown => {
     h.spawns.push({ command, args: [...args], opts })
@@ -36,9 +51,12 @@ vi.mock('node-pty', () => ({
       pid: 4242,
       onData: (cb: (d: string) => void): void => {
         h.dataCbs.push(cb)
+        if (h.exitAtOnce) setImmediate(() => cb('first words'))
       },
       onExit: (cb: (e: { exitCode: number; signal?: number }) => void): void => {
         h.exitCbs.push(cb)
+        // A process that dies at once: node-pty reports it on the very next turn.
+        if (h.exitAtOnce) setImmediate(() => cb({ exitCode: 1 }))
       },
       write: (): void => {},
       resize: (): void => {},
@@ -62,23 +80,22 @@ beforeEach(() => {
   h.spawns.length = 0
   h.dataCbs.length = 0
   h.exitCbs.length = 0
+  h.exitAtOnce = false
+  vi.restoreAllMocks()
 })
 
 function fakeDeps(): {
   send: ReturnType<typeof vi.fn>
-  flushNow: ReturnType<typeof vi.fn>
   runPolicy: ReturnType<typeof vi.fn>
   deps: Parameters<typeof createPty>[1]
 } {
   const send = vi.fn()
-  const flushNow = vi.fn()
   const runPolicy = vi.fn(() => [] as string[])
   const deps = {
     getWindow: () => ({ webContents: { send } }) as never,
-    flushNow,
     runPolicy
   }
-  return { send, flushNow, runPolicy, deps }
+  return { send, runPolicy, deps }
 }
 
 describe('createPty — callable without an IPC event', () => {
@@ -100,12 +117,16 @@ describe('createPty — callable without an IPC event', () => {
     expect(runPolicy).not.toHaveBeenCalled()
   })
 
-  it('drains through the injected flushNow when the process exits, then announces pty:exit', async () => {
-    const { deps, flushNow, send } = fakeDeps()
+  it('drains the pending output when the process exits, then announces pty:exit', async () => {
+    const { deps, send } = fakeDeps()
     const id = await createPty({ kind: 'shell', cmd: '/bin/sh', cwd, cols: 80, rows: 24 }, deps)
     expect(h.exitCbs).toHaveLength(1)
+    const flush = vi.spyOn(h.flusher!, 'flush')
+    h.dataCbs[0]('last words')
     h.exitCbs[0]({ exitCode: 0 })
-    expect(flushNow).toHaveBeenCalledWith(id)
+    expect(flush).toHaveBeenCalledWith(id)
+    // Drained before the exit is announced, so the renderer sees every byte first.
+    expect(flush.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder.at(-1)!)
     expect(send).toHaveBeenCalledWith('pty:exit', {
       id,
       exitCode: 0,
@@ -114,11 +135,42 @@ describe('createPty — callable without an IPC event', () => {
     })
   })
 
-  it('schedules a flush on output through the injected flushNow once the watermark is hit', async () => {
-    const { deps, flushNow } = fakeDeps()
+  it('drains the output at once when the watermark is hit', async () => {
+    const { deps } = fakeDeps()
     const id = await createPty({ kind: 'shell', cmd: '/bin/sh', cwd, cols: 80, rows: 24 }, deps)
+    const flush = vi.spyOn(h.flusher!, 'flush')
     h.dataCbs[0]('x'.repeat(256 * 1024))
-    expect(flushNow).toHaveBeenCalledWith(id)
+    expect(flush).toHaveBeenCalledWith(id)
+  })
+
+  it('spawns once for two creates of one session key that overlap', async () => {
+    const { deps } = fakeDeps()
+    const opts = {
+      kind: 'shell' as const,
+      cmd: '/bin/sh',
+      cwd,
+      cols: 80,
+      rows: 24,
+      sessionKey: 'create-pty-overlap-key'
+    }
+    const [first, second] = await Promise.all([createPty(opts, deps), createPty(opts, deps)])
+    expect(second).toBe(first)
+    expect(h.spawns).toHaveLength(1)
+  })
+
+  it('announces no output and no exit before the create is answered', async () => {
+    const { deps, send } = fakeDeps()
+    const order: string[] = []
+    send.mockImplementation((channel: string) => order.push(channel))
+    const flush = vi.spyOn(h.flusher!, 'flush')
+    h.exitAtOnce = true
+    await createPty({ kind: 'shell', cmd: '/bin/sh', cwd, cols: 80, rows: 24 }, deps)
+    order.push('answered')
+    // Nothing was drained yet, so neither the output nor the exit has been reported.
+    expect(flush).not.toHaveBeenCalled()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(order).toEqual(['answered', 'pty:exit'])
+    expect(flush).toHaveBeenCalled()
   })
 
   it('with a sessionKey: runs the cap policy, announces readiness, and dedups a second call', async () => {

@@ -77,6 +77,7 @@ import {
   ShelvedRestoreError,
   discardTerminalPty,
   ensureTerminalScreenModel,
+  flushTerminalPty,
   liveSessionKeys,
   sessionOwnedByHarnu,
   spawnOriginForSession,
@@ -1385,6 +1386,7 @@ const readTerminalHandler: Handler = async (args, ctx) => {
 
   const numArg = (key: string): number | undefined =>
     typeof args[key] === 'number' ? (args[key] as number) : undefined
+  await flushWithin(terminalId, BARRIER_TIMEOUT_MS)
   const read = await model.read({
     mode,
     ...(since !== undefined ? { since } : {}),
@@ -1414,6 +1416,22 @@ const needsLease = (rec: { origin: string }, ctx: ToolHandlerCtx): boolean =>
   rec.origin === 'operator' || ctx.opts?.viaLease === true
 
 const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Bring the screen model and the registry up to what the PTY has written: the host coalesces
+ * output, so a verb that reads either asks for it first. `budgetMs` is what is left of the verb's
+ * own timeout; past it the verb reads what it has.
+ */
+async function flushWithin(terminalId: string, budgetMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    flushTerminalPty(terminalId),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, budgetMs)
+    })
+  ])
+  clearTimeout(timer)
+}
 
 /**
  * T482 B5: type into a terminal (spec §4.4). The access rules ran at PLAN level; the same pure gate
@@ -1471,6 +1489,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
       let stopped = null as string | null
       let written: { written: number; complete: boolean }
       try {
+        await flushWithin(terminalId, BARRIER_TIMEOUT_MS)
         // The terminal may have ended or been disconnected while this call waited its turn.
         const again = await resolveTerminalGate(terminalId)
         const lateRefusal = gateTerminalOp('send_terminal', again.state)
@@ -1596,20 +1615,26 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
       // full barrier: a short budget would resolve it late, and a late read shows later output.
       const liveModel = model
       const cut: {
+        /** Set at the Disconnect; the two reads follow the host's `flushed`. */
+        taken: Promise<void> | null
         read: ReturnType<typeof liveModel.read> | null
         /** The tail read, started at the same instant, for when the send's line scrolled away. */
         tail: ReturnType<typeof liveModel.read> | null
-      } = { read: null, tail: null }
+      } = { taken: null, read: null, tail: null }
       let wake: () => void = () => {}
       const woken = new Promise<void>((resolve) => {
         wake = resolve
       })
       const unwatch = terminalRegistry.onDisconnect(terminalId, () => {
-        cut.read ??= liveModel.read(readOpts())
-        cut.tail ??= liveModel.read({ mode: 'tail', lines: 500, scrub })
+        // What the host had received before this instant may still be waiting there: flush it
+        // and start both reads inside the answer, so nothing printed afterwards can be in them.
+        cut.taken ??= flushTerminalPty(terminalId, () => {
+          cut.read ??= liveModel.read(readOpts())
+          cut.tail ??= liveModel.read({ mode: 'tail', lines: 500, scrub })
+        })
         wake()
       })
-      const abort = { is: () => cut.read !== null, wake: () => woken }
+      const abort = { is: () => cut.taken !== null, wake: () => woken }
       let wait: { reason: string; waitedMs: number; match?: string; patternDisabled?: true }
       try {
         if (waitSpec) {
@@ -1655,12 +1680,16 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
             sentAt,
             abort
           })
-          wait = { reason: cut.read !== null ? 'disconnected' : 'none', waitedMs }
+          wait = { reason: cut.taken !== null ? 'disconnected' : 'none', waitedMs }
         }
+        // The screen returned below includes what the host still holds. After a Disconnect the
+        // reads were already taken, and nothing is flushed again.
+        if (!cut.taken) await flushWithin(terminalId, barrierBudget())
       } finally {
         unwatch()
       }
 
+      await cut.taken
       let read = await (cut.read ?? model.read(readOpts(barrierBudget())))
       // The send's anchor is gone: the last 500 lines are the best left, and not exact.
       const lostAnchor = !read.ok
