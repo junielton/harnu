@@ -69,8 +69,11 @@ not answer in time, Copilot asks you itself, in its own terminal.
 
 - **If Harnu cannot be reached, Copilot denies the call.** With Harnu quit, frozen or crashed, a
   Copilot session Harnu started refuses its next tool call ("hook exited with code 2") instead of
-  running it unchecked, within about 10 seconds. Restart Harnu, or start the session again outside
-  Harnu.
+  running it unchecked, within about 10 seconds. So is a call whose answer does not come from
+  Harnu: each answer carries proof of the request it answers, so another program that took Harnu's
+  port after it quit cannot let a call through. The proof guards against that kind of mistake, not
+  against a program of yours that sets out to imitate Harnu. Restart Harnu, or start the session
+  again outside Harnu.
 
 A Copilot session you start yourself, outside Harnu, never loads Harnu's plugin.
 

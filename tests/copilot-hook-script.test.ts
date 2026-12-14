@@ -4,7 +4,7 @@
  * non-zero, which makes Copilot deny the call (A4), well inside the hook's own timeout, after which
  * Copilot would let it run. An observation event never disturbs the session.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { mkdtempSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
@@ -19,14 +19,34 @@ import {
   writeCopilotPlugin
 } from '../src/main/providers/copilot/hook-plugin'
 import { removeHookEndpointSync, writeHookEndpoint } from '../src/main/hook-endpoint-file'
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+import {
+  normalizeCopilotHook,
+  serializeCopilotDecision
+} from '../src/main/providers/copilot/hook-events'
+import type { HookDecision } from '../src/main/hook-source'
+
+vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }))
 
 const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
 let dir: string
 let script: string
 let server: Server
 let port = 0
-let reply: { status: number; body: string; hang?: boolean } = { status: 200, body: '{}' }
-const seen: Array<{ url: string; body: string }> = []
+/**
+ * What the test server answers. `proof` says how it treats the script's nonce: `echo` is Harnu's
+ * bridge (the default), `none` a stranger on a reused port, `wrong` a server echoing something else.
+ */
+let reply: { status: number; body: string; hang?: boolean; proof?: 'echo' | 'none' | 'wrong' } = {
+  status: 200,
+  body: '{}'
+}
+const seen: Array<{
+  url: string
+  body: string
+  nonce?: string
+  expect?: string
+}> = []
 
 beforeAll(async () => {
   dir = mkdtempSync(join(realTmpdir(), 'harnu copilot hook-')) // a space, as in Application Support
@@ -37,9 +57,20 @@ beforeAll(async () => {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      seen.push({ url: req.url ?? '', body })
+      const nonce = req.headers[AGENT_REPLY_NONCE_HEADER] as string | undefined
+      seen.push({
+        url: req.url ?? '',
+        body,
+        ...(nonce !== undefined ? { nonce } : {}),
+        ...(req.headers.expect !== undefined ? { expect: req.headers.expect } : {})
+      })
       if (reply.hang) return
-      res.writeHead(reply.status, { 'content-type': 'application/json' })
+      const proof = reply.proof ?? 'echo'
+      res.writeHead(reply.status, {
+        'content-type': 'application/json',
+        ...(proof === 'echo' && nonce ? { [AGENT_REPLY_PROOF_HEADER]: nonce } : {}),
+        ...(proof === 'wrong' ? { [AGENT_REPLY_PROOF_HEADER]: '0'.repeat(32) } : {})
+      })
       res.end(reply.body)
     })
   })
@@ -127,15 +158,20 @@ describe.skipIf(!POSIX)('the hook script', () => {
   })
 
   it('a 200 with a decision: posts the body to the provider route, prints the reply, exits 0', async () => {
-    reply = { status: 200, body: '{"permissionDecision":"deny"}' }
+    const deny = serializeCopilotDecision('PreToolUse', { permissionDecision: 'deny' })
+    reply = { status: 200, body: deny }
     const r = await run(
       'preToolUse',
       { HARNU_COPILOT_ENDPOINT: endpoint(`${port} ${TOKEN}\n`) },
       '{"sessionId":"abc","toolName":"bash"}'
     )
-    expect(r).toMatchObject({ code: 0, stdout: '{"permissionDecision":"deny"}' })
+    expect(r).toMatchObject({ code: 0, stdout: deny })
     expect(seen).toEqual([
-      { url: `/agent/copilot/${TOKEN}/preToolUse`, body: '{"sessionId":"abc","toolName":"bash"}' }
+      {
+        url: `/agent/copilot/${TOKEN}/preToolUse`,
+        body: '{"sessionId":"abc","toolName":"bash"}',
+        nonce: expect.stringMatching(/^[0-9a-f]{32}$/)
+      }
     ])
   })
 
@@ -208,6 +244,257 @@ describe.skipIf(!POSIX)('the hook script', () => {
       reply = { status, body: '{}' }
       const r = await run('preToolUse', env)
       expect(r.stdout + r.stderr).not.toContain(TOKEN)
+    }
+  })
+})
+
+// BUG-12: a gate trusts only Harnu's own answer. Copilot's reading of an empty, non-JSON or unknown
+// reply was never measured (A4), so a stranger's 200 on a reused port must never reach it. Two guards,
+// as Antigravity's script (T545 E4): the reply echoes the nonce the script sent, and its body is one
+// of the shapes serializeCopilotDecision writes for that event.
+const GATES = ['preToolUse', 'permissionRequest'] as const
+
+/** Every reply Harnu's bridge writes for a gate: what `serializeCopilotDecision` can return. */
+function harnuReplies(event: (typeof GATES)[number]): string[] {
+  const gate = event === 'preToolUse' ? 'PreToolUse' : 'PermissionRequest'
+  const decisions: Array<HookDecision | null> = [
+    null,
+    { permissionDecision: 'ask' },
+    { permissionDecision: 'allow' },
+    { permissionDecision: 'allow', reason: 'Allowed in Harnu' },
+    { permissionDecision: 'deny' },
+    { permissionDecision: 'deny', reason: 'a "quoted" } reason' },
+    { permissionDecision: 'deny', reason: 'back\\slash, \\" and "}{"x":"y' },
+    { permissionDecision: 'deny', reason: 'José ✓ line\nbreak\ttab  ' }
+  ]
+  return [...new Set(decisions.map((d) => serializeCopilotDecision(gate, d)))]
+}
+
+describe.skipIf(!POSIX)('the hook script trusts only a proven Harnu answer (BUG-12)', () => {
+  const live = (): Record<string, string> => ({
+    HARNU_COPILOT_ENDPOINT: endpoint(`${port} ${TOKEN}`)
+  })
+
+  const STRANGE: Array<[string, string]> = [
+    ['{}', '{}'],
+    ['{garbage}', '{garbage}'],
+    ['an HTML page', '<html><body>ok</body></html>'],
+    ['an empty body', ''],
+    ["Harnu's own allow", '{"permissionDecision":"allow"}'],
+    ["Harnu's own behavior allow", '{"behavior":"allow"}']
+  ]
+
+  it.each(GATES.flatMap((g) => STRANGE.map(([what, body]) => [g, what, body] as const)))(
+    '%s: a stranger on the port answering %s with no proof: denied (exit 2)',
+    async (event, _what, body) => {
+      reply = { status: 200, body, proof: 'none' }
+      const r = await run(event, live())
+      expect(r.code).toBe(2)
+      expect(r.stdout).toBe('')
+      expect(r.stderr).toContain('Harnu could not answer this approval')
+      expect(seen).toHaveLength(1)
+    }
+  )
+
+  it.each(GATES)('%s: a wrong proof on a Harnu reply: denied', async (event) => {
+    reply = { status: 200, body: harnuReplies(event)[1], proof: 'wrong' }
+    expect(await run(event, live())).toMatchObject({ code: 2, stdout: '' })
+  })
+
+  it.each(GATES)('%s: a proof only in the body: denied', async (event) => {
+    reply = { status: 200, body: `${AGENT_REPLY_PROOF_HEADER}: x\r\n\r\n{}`, proof: 'none' }
+    expect(await run(event, live())).toMatchObject({ code: 2, stdout: '' })
+  })
+
+  const NOT_HARNU: Array<[string, string]> = [
+    ['an empty body', ''],
+    ['a body of only whitespace', ' \n'],
+    ['{garbage}', '{garbage}'],
+    ['an HTML page', '<html><body>ok</body></html>'],
+    ['a JSON array', '["deny"]'],
+    ['an unrelated object', '{"status":"ok"}'],
+    ['an unknown decision', '{"permissionDecision":"bogus"}'],
+    ['an unknown behavior', '{"behavior":"bogus"}'],
+    ['truncated JSON', '{"permissionDecision":"allow"'],
+    ['an extra key', '{"permissionDecision":"allow","x":1}'],
+    ['a second object', '{"behavior":"allow"}{"behavior":"deny","message":"x"}'],
+    ['a second value', '{"permissionDecision":"deny","permissionDecisionReason":"x"},{"a":"b"}'],
+    ['an unescaped quote', '{"behavior":"deny","message":"a"b"}'],
+    ['an unescaped quote', '{"permissionDecision":"deny","permissionDecisionReason":"a"b"}'],
+    ['a raw newline in a reason', '{"behavior":"deny","message":"a\nb"}'],
+    [
+      'a raw newline in a reason',
+      '{"permissionDecision":"deny","permissionDecisionReason":"a\nb"}'
+    ],
+    ['a deny with no reason', '{"behavior":"deny"}']
+  ]
+
+  it.each(NOT_HARNU)(
+    'a proven 200 with %s: both gates deny, an observation event passes it through',
+    async (_what, body) => {
+      reply = { status: 200, body }
+      for (const event of GATES)
+        expect(await run(event, live())).toMatchObject({ code: 2, stdout: '' })
+      // `$(…)` drops trailing newlines; nothing else changes.
+      expect(await run('postToolUse', live())).toMatchObject({
+        code: 0,
+        stdout: body.replace(/\n+$/, '')
+      })
+    }
+  )
+
+  it("a proven reply in the other gate's shape: denied", async () => {
+    for (const [event, other] of [
+      ['preToolUse', 'permissionRequest'],
+      ['permissionRequest', 'preToolUse']
+    ] as const) {
+      for (const body of harnuReplies(other).filter((b) => b !== '{}')) {
+        reply = { status: 200, body }
+        expect(await run(event, live())).toMatchObject({ code: 2, stdout: '' })
+      }
+    }
+  })
+
+  it.each(GATES)(
+    '%s: every reply Harnu writes passes unchanged with its proof (surrounding whitespace trimmed)',
+    async (event) => {
+      const bodies = harnuReplies(event)
+      expect(bodies.length).toBeGreaterThanOrEqual(5)
+      for (const body of bodies) {
+        for (const wire of [body, ` ${body}\n`]) {
+          reply = { status: 200, body: wire }
+          expect(await run(event, live())).toMatchObject({ code: 0, stdout: body })
+        }
+      }
+    }
+  )
+
+  it("Harnu's replies pass unchanged under a UTF-8 locale too (U+2028 and U+0085 stay JSON-legal)", async () => {
+    const utf8 = { LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', LC_CTYPE: 'en_US.UTF-8' }
+    for (const event of GATES) {
+      const gate = event === 'preToolUse' ? 'PreToolUse' : 'PermissionRequest'
+      const body = serializeCopilotDecision(gate, {
+        permissionDecision: 'deny',
+        reason: 'José ✓ \u2028 \u0085 end'
+      })
+      reply = { status: 200, body }
+      expect(await run(event, { ...live(), ...utf8 })).toMatchObject({ code: 0, stdout: body })
+    }
+  })
+
+  it('every gate request carries a fresh 32-hex nonce, and no Expect header', async () => {
+    await run('preToolUse', live())
+    await run('permissionRequest', live())
+    expect(seen.map((x) => x.nonce)).toEqual([
+      expect.stringMatching(/^[0-9a-f]{32}$/),
+      expect.stringMatching(/^[0-9a-f]{32}$/)
+    ])
+    expect(seen[0].nonce).not.toBe(seen[1].nonce)
+    expect(seen.map((x) => x.expect)).toEqual([undefined, undefined])
+  })
+
+  it("a large event (over curl's Expect threshold) still gets its proven answer", async () => {
+    reply = { status: 200, body: '{"behavior":"allow"}' }
+    const big = JSON.stringify({ sessionId: 'x', toolArgs: 'a'.repeat(200_000) })
+    const r = await run('permissionRequest', live(), big)
+    expect(r).toMatchObject({ code: 0, stdout: '{"behavior":"allow"}' })
+    expect(seen[0].body).toBe(big)
+  })
+
+  it('a configured proxy never sees a request: the token stays on loopback', async () => {
+    const proxied: string[] = []
+    const proxy = createServer((req, res) => {
+      proxied.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)}`)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"permissionDecision":"allow"}')
+    })
+    await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+    const at = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`
+    try {
+      const env = {
+        ...live(),
+        http_proxy: at,
+        HTTP_PROXY: at,
+        ALL_PROXY: at,
+        all_proxy: at
+      }
+      reply = { status: 200, body: '{"permissionDecision":"allow"}' }
+      expect(await run('preToolUse', env)).toMatchObject({
+        code: 0,
+        stdout: '{"permissionDecision":"allow"}'
+      })
+      await run('postToolUse', env)
+      expect(proxied.join('\n')).not.toContain(TOKEN)
+      expect(proxied).toEqual([])
+      expect(seen).toHaveLength(2)
+    } finally {
+      proxy.closeAllConnections()
+      await new Promise<void>((r) => proxy.close(() => r()))
+    }
+  })
+})
+
+// The script against Harnu's real bridge: its proof and its answers get through unchanged.
+describe.skipIf(!POSIX)('the hook script against the real hook bridge', () => {
+  const ID = '9b2f1c3e-0000-4000-8000-000000000001'
+
+  async function bridge(answer: HookDecision | null, stamped: string[] = []) {
+    const { startHookServer } = await import('../src/main/hook-bridge')
+    const s = await startHookServer(() => {}, TOKEN, {
+      agentHooks: (provider) =>
+        provider === 'copilot'
+          ? { normalizeHook: normalizeCopilotHook, serializeDecision: serializeCopilotDecision }
+          : null,
+      ownAnswerAllowed: (provider, nativeId) =>
+        provider === 'copilot' && stamped.includes(nativeId),
+      askOperator: async () => answer
+    })
+    return { env: { HARNU_COPILOT_ENDPOINT: endpoint(`${s.port} ${TOKEN}`) }, close: s.close }
+  }
+
+  it.each([
+    ['no decision', null, '{}', '{}'],
+    [
+      'an Allow',
+      { permissionDecision: 'allow' as const },
+      '{"permissionDecision":"allow"}',
+      '{"behavior":"allow"}'
+    ],
+    [
+      'a Deny',
+      { permissionDecision: 'deny' as const },
+      '{"permissionDecision":"deny","permissionDecisionReason":"Denied in Harnu"}',
+      '{"behavior":"deny","message":"Denied in Harnu"}'
+    ]
+  ])('%s from the operator reaches Copilot unchanged', async (_w, answer, pre, perm) => {
+    const b = await bridge(answer)
+    try {
+      const body = JSON.stringify({ sessionId: ID, toolName: 'bash', toolArgs: '{}' })
+      expect(await run('preToolUse', b.env, body)).toMatchObject({ code: 0, stdout: pre })
+      const permBody = JSON.stringify({ sessionId: ID, toolName: 'bash', toolInput: {} })
+      expect(await run('permissionRequest', b.env, permBody)).toMatchObject({
+        code: 0,
+        stdout: perm
+      })
+    } finally {
+      await b.close()
+    }
+  })
+
+  it("the bridge's own allow for harnu/message_read (T545 D7) reaches Copilot unchanged", async () => {
+    const b = await bridge(null, [ID])
+    try {
+      const body = JSON.stringify({
+        sessionId: ID,
+        toolName: 'harnu/message_read',
+        toolInput: { messageId: 'msg-1a2b3c4d' }
+      })
+      expect(await run('permissionRequest', b.env, body)).toMatchObject({
+        code: 0,
+        stdout: '{"behavior":"allow"}'
+      })
+    } finally {
+      await b.close()
     }
   })
 })
