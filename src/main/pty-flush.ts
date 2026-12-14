@@ -44,6 +44,8 @@ export interface PtyFlusher {
   inject(id: string, data: string): void
   /** The operator typed into `id` at `at`: open, or extend once, its fast-path window. */
   noteInput(id: string, at: number): void
+  /** Whether a keystroke window of `id` is open at `at`, whatever it has sent. */
+  windowOpen(id: string, at: number): boolean
   /** Forget `id` without sending what is pending. */
   drop(id: string): void
 }
@@ -165,6 +167,10 @@ export function createPtyFlusher(deps: PtyFlusherDeps): PtyFlusher {
         w.until = at + KEY_WINDOW_MS
         w.extended = true
       }
+    },
+    windowOpen(id, at) {
+      const w = pending.get(id)?.window
+      return !!w && at < w.until
     },
     drop(id) {
       const s = pending.get(id)
