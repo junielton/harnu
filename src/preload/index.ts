@@ -732,6 +732,8 @@ interface PtyDataPayload {
   data: string
   /** Cumulative bytes emitted by this PTY after this chunk (for adoption dedup). */
   seq: number
+  /** Sent at once by the echo fast path, not by the 16 ms coalesce. */
+  fast?: boolean
 }
 
 interface PtyExitPayload {
@@ -1344,7 +1346,12 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api = {
   ptyCreate: (opts: PtyCreateOpts): Promise<string> => ipcRenderer.invoke('pty:create', opts),
-  ptyWrite: (id: string, data: string): void => ipcRenderer.send('pty:write', id, data),
+  /**
+   * `operator`: true for an operator key (`lib/key-provenance.ts`), never for a paste, a program's
+   * query reply or a write of the app's own. Main then sends that PTY's echo without the coalesce.
+   */
+  ptyWrite: (id: string, data: string, operator?: boolean): void =>
+    ipcRenderer.send('pty:write', id, data, operator === true),
   ptyResize: (id: string, cols: number, rows: number): void =>
     ipcRenderer.send('pty:resize', id, cols, rows),
   ptyDestroy: (id: string): void => {

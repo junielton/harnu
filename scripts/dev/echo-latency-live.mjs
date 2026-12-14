@@ -16,6 +16,9 @@
  * handed to the PTY and the n-th echo token parsed by xterm. It does not include the time a key
  * waits in the page before xterm handles it, nor the paint after the echo.
  *
+ * It also listens to `pty:write` in main and fails unless every typed key arrived there with the
+ * `operator` flag, which is what sends its echo without the output coalesce (S-2).
+ *
  * The window appears on screen for the run; nothing is typed on the real keyboard.
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -214,6 +217,10 @@ async function main() {
       `(() => { const { app } = require('electron'); return { version: app.getVersion(), packaged: app.isPackaged, debugPort: process.argv.some((a) => a.includes('--remote-debugging-port')) } })()`
     )
 
+    // A second listener beside the app's own: what main received for each write to the echo PTY.
+    await inMain(
+      `const writes = (globalThis.__harnuEchoWrites = []); require('electron').ipcMain.on('pty:write', (_e, id, data, operator) => { if (id === ${JSON.stringify(echoPty)}) writes.push({ data, operator: operator === true }) }); return true`
+    )
     const loadBefore = loadAverage()
     const written = streamers.pids.map(bytesWritten)
     const started = Date.now()
@@ -226,6 +233,15 @@ async function main() {
       page(`performance.getEntriesByName('harnu-echo:${echoPty}:${KEYS}').length > 0`)
     )
     const after = await state()
+    const typed = (await inMain('return globalThis.__harnuEchoWrites')).filter(
+      (w) => w.data === 'a'
+    )
+    const flagged = typed.filter((w) => w.operator).length
+    if (typed.length !== KEYS || flagged !== KEYS) {
+      throw new Error(
+        `main received ${typed.length} of ${KEYS} keys, ${flagged} with the operator flag`
+      )
+    }
     const marks = new Map(
       await page(
         `performance.getEntriesByType('mark').filter((m) => m.name.startsWith('harnu-')).map((m) => [m.name, m.startTime])`
@@ -264,6 +280,7 @@ async function main() {
         : 'streaming shells: 0'
     )
     console.log(`keys: ${KEYS} typed, ${gaps.length} echoed, over ${seconds.toFixed(1)} s`)
+    console.log(`keys that reached main with the operator flag: ${flagged}/${KEYS}`)
     console.log(
       `gap (ms): p50 ${percentile(gaps, 50).toFixed(1)}, p95 ${percentile(gaps, 95).toFixed(1)}, min ${gaps[0].toFixed(1)}, max ${gaps[gaps.length - 1].toFixed(1)}`
     )

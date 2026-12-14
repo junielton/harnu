@@ -97,6 +97,7 @@ import { terminalInsetStyle } from '../lib/terminal-inset'
 import { AGENT_TERMINAL_SIZE } from '../../../main/terminal-registry'
 import { themeFromCss } from '../lib/terminalTheme'
 import { installTerminalKeymap } from '../lib/terminalKeymap'
+import { createKeyProvenance } from '../lib/key-provenance'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import TerminalPane from './TerminalPane.vue'
@@ -552,6 +553,10 @@ async function createLiveHelper(
     return live
   }
 
+  // Which writes are the operator's keys (`key-provenance.ts`): main sends their echo at once.
+  const provenance = createKeyProvenance(term)
+  live.ioDisposers.push(() => provenance.dispose())
+
   // Data wiring — single-channel pty:data multiplexer is in preload; the
   // returned disposer removes our callback from the per-id Set. Kept on
   // `ioDisposers` so it survives detach (the PTY keeps filling the buffer).
@@ -560,7 +565,7 @@ async function createLiveHelper(
     // terminal's exit watch when its pane landed, so none is wired here. `adoptTerminal` also
     // wires the pane's input and keeps its xterm's query replies out of the PTY while the
     // replay parses (main's screen model already answered those, spec §5.4).
-    live.ioDisposers.push(await adoptTerminal(window.api, ptyId, term))
+    live.ioDisposers.push(await adoptTerminal(window.api, ptyId, term, provenance.isOperatorKey))
     // Main spawned it at 120x30; tell it the size this pane really has (a hidden tab has none yet:
     // it keeps main's size until it is shown and refits).
     if (!hidden) window.api.ptyResize(ptyId, term.cols, term.rows)
@@ -579,13 +584,16 @@ async function createLiveHelper(
   }
 
   // Match TerminalPane's call style: positional args, not an object payload.
-  if (!agentTerminal) term.onData((data) => window.api.ptyWrite(ptyId, data))
+  if (!agentTerminal) {
+    term.onData((data) => window.api.ptyWrite(ptyId, data, provenance.isOperatorKey(data)))
+  }
   term.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
 
   // Clipboard, word/char-delete, and font-size chords (design.md §6) — same
   // keymap the main pane uses, so the split behaves identically.
   installTerminalKeymap(term, {
-    write: (data) => window.api.ptyWrite(ptyId, data),
+    write: (data) => window.api.ptyWrite(ptyId, data, true),
+    pasting: provenance.pasting,
     fontStep: (delta) => settings.setFontSize(settings.terminalFontSize + delta),
     fontReset: () => settings.setFontSize(DEFAULT_TERMINAL_FONT_SIZE)
   })

@@ -602,10 +602,11 @@ let outputWindow: () => BrowserWindow | null = () => null
 
 /** Output coalescing and byte offsets, one pending buffer per PTY (`pty-flush.ts`). */
 const flusher = createPtyFlusher({
-  now: () => Date.now(),
+  // Monotonic: a wall clock stepped backwards would hold a keystroke window open.
+  now: () => performance.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  onFlush: (id, data, seqEnd) => {
+  onFlush: (id, data, seqEnd, fast) => {
     const rec = ptys.get(id)
     if (!rec) return
     // Record into the ring + advance the cumulative seq BEFORE sending, so the
@@ -616,7 +617,12 @@ const flusher = createPtyFlusher({
     // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
     // genuinely means "this session is doing something".
     rec.lastActivityAt = Date.now()
-    outputWindow()?.webContents.send('pty:data', { id, data, seq: seqEnd })
+    outputWindow()?.webContents.send('pty:data', {
+      id,
+      data,
+      seq: seqEnd,
+      ...(fast ? { fast } : {})
+    })
   }
 })
 
@@ -935,9 +941,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return createPty({ ...opts, terminal }, deps)
   })
 
-  ipcMain.on('pty:write', (_e, id: string, data: string) => {
+  ipcMain.on('pty:write', (_e, id: string, data: string, operator?: boolean) => {
     const rec = ptys.get(id)
     if (!rec) return
+    // The echo of an operator key skips the coalesce (`pty-flush.ts`); opened before the write.
+    if (operator === true) flusher.noteInput(id, performance.now())
     // T474: a registered terminal remembers when the operator last typed. Every other PTY
     // pays one Map lookup and nothing else.
     if (terminalRegistry.hasPty(id)) terminalRegistry.noteOperatorWrite(id, data)
