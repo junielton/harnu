@@ -81,7 +81,6 @@ function merged(over: Parameters<typeof bundle>[1] = {}): WorktreeBundle {
 const idle = (over: Partial<OpenSession> = {}): OpenSession => ({
   sessionId: 'opener-1',
   busy: false,
-  pendingApproval: false,
   openCard: false,
   lastActivityAt: MERGED_AT - 60_000,
   ...over
@@ -295,9 +294,8 @@ describe('release on merge (S-2)', () => {
     // Another open session in the worktree, alone or beside the opener.
     spared([idle({ sessionId: 'someone-else' })])
     spared([idle(), idle({ sessionId: 'someone-else' })])
-    // The opener itself: working, a parked approval, an open Your move card, active after merge.
+    // The opener itself: working, an open Your move card, active after merge.
     spared([idle({ busy: true })])
-    spared([idle({ pendingApproval: true })])
     spared([idle({ openCard: true })])
     spared([idle({ lastActivityAt: MERGED_AT + 1 })])
     spared([idle({ lastActivityAt: null })])

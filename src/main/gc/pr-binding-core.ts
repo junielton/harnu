@@ -24,10 +24,8 @@ export interface BundlePr {
 /** One session open (a live process) in a bound worktree or any folder under it. */
 export interface OpenSession {
   sessionId: string
-  /** Working or waiting for input: never archived. */
+  /** Working or waiting for input (a permission prompt included): never archived. */
   busy: boolean
-  /** An approval is parked for it. */
-  pendingApproval: boolean
   /** The operator's Your move queue holds an open card for it. */
   openCard: boolean
   /** Its transcript's latest activity, epoch ms; null when unknown (then it is never archived). */
@@ -147,7 +145,7 @@ export function archivableOpener(
   if (!sessions || sessions.length !== 1 || since === null) return null
   const s = sessions[0]!
   if (s.sessionId !== openerId) return null
-  if (s.busy || s.pendingApproval || s.openCard) return null
+  if (s.busy || s.openCard) return null
   if (s.lastActivityAt === null || s.lastActivityAt > since) return null
   return s
 }

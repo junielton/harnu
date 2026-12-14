@@ -7,7 +7,6 @@ import {
   type SessionArchiveStore
 } from './session-archive-core'
 import { planArchiveSession } from './mcp/archive-session-core'
-import { listPendingApprovals } from './approval-resolver'
 import { getTaskStates } from './hook-bridge'
 import { liveSessionKeys } from './pty'
 import { holdsTarget, yourMoveGuardStore } from './your-move/guard'
@@ -84,7 +83,6 @@ export async function archiveIdleSessions(sessionIds: string[]): Promise<Readonl
   const guard = await yourMoveGuardStore()
   const plan = await store.transact((archived) => {
     const states = getTaskStates()
-    const withApproval = new Set(listPendingApprovals().map((a) => a.sessionId))
     const withCard = new Set(
       guard
         ? guard
@@ -103,7 +101,6 @@ export async function archiveIdleSessions(sessionIds: string[]): Promise<Readonl
         // `needs-input` is as busy as `working` here: it is waiting on the operator.
         return st === 'needs-input' ? 'working' : st
       },
-      hasPendingApproval: (id) => withApproval.has(id),
       hasOpenCard: (id) => withCard.has(id)
     })
     return { archive: p.toArchive, unarchive: [], result: p }

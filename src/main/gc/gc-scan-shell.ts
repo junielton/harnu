@@ -95,7 +95,6 @@ import type { GcPrefs } from './gc-prefs'
 import { getUserProjectCleanOnPrMerge } from '../user-projects'
 import { getTaskStates } from '../hook-bridge'
 import { liveSessionKeys } from '../pty'
-import { listPendingApprovals } from '../approval-resolver'
 import { holdsTarget, yourMoveGuardStore } from '../your-move/guard'
 import { isInside } from '../containers/containers-core'
 import { canonicalPathKey, type WorktreeBundle } from './bundle-core'
@@ -594,7 +593,6 @@ async function openSessionReader(
 ): Promise<(worktreePath: string) => OpenSession[] | null> {
   const live = liveSessionKeys()
   const states = getTaskStates()
-  const approvals = new Set(listPendingApprovals().map((a) => a.sessionId))
   let cards: Set<string> | null
   try {
     const guard = await yourMoveGuardStore()
@@ -623,7 +621,6 @@ async function openSessionReader(
         out.push({
           sessionId: s.sessionId,
           busy: state === 'working' || state === 'needs-input',
-          pendingApproval: approvals.has(s.sessionId),
           openCard: cards.has(s.sessionId),
           lastActivityAt: sessionActivityAt(s)
         })

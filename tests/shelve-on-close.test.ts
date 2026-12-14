@@ -68,7 +68,6 @@ const recent = (over: Parameters<typeof bundle>[2] = {}): WorktreeBundle =>
 const idleOpener = (over: Partial<OpenSession> = {}): OpenSession => ({
   sessionId: 'opener-1',
   busy: false,
-  pendingApproval: false,
   openCard: false,
   lastActivityAt: CLOSED_AT - 60_000,
   ...over
