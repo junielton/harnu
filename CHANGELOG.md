@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-14
+
+### Fixed
+
+- **Worktrees stay in their repo group when a git lookup fails.** Under load, many worktrees could show up loose in the sidebar, away from their repo, until a later refresh put them back. Harnu now reads which repo a folder belongs to from git's own files, and a lookup that fails no longer erases what it already knows.
+
 ## 2026-12-13
 
 ### Added
