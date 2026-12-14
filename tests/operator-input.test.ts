@@ -28,6 +28,25 @@ describe('isOperatorKeystroke', () => {
     expect(isOperatorKeystroke('\x1b]11;rgb:0000/0000/0000\x07')).toBe(false)
     expect(isOperatorKeystroke('')).toBe(false)
   })
+  it('decrqm and kitty flag replies are not keystrokes', () => {
+    for (const d of [
+      // DECRQM, private and ANSI modes.
+      '\x1b[?2004;2$y',
+      '\x1b[?1049;0$y',
+      '\x1b[4;2$y',
+      // Kitty keyboard flags.
+      '\x1b[?0u',
+      '\x1b[?31u',
+      // The extended form of the cursor position report (DECXCPR).
+      '\x1b[?12;40R'
+    ]) {
+      expect(isOperatorKeystroke(d), JSON.stringify(d)).toBe(false)
+    }
+    // Keys a kitty-protocol terminal sends have no `?`, and stay keystrokes.
+    for (const d of ['\x1b[97u', '\x1b[13;2u', '\x1b[57399u']) {
+      expect(isOperatorKeystroke(d), JSON.stringify(d)).toBe(true)
+    }
+  })
   it('does not count xterm mouse reports (pointer moves and wheel over a terminal that asked for them)', () => {
     for (const d of [
       '\x1b[<0;12;7M',
