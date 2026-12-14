@@ -175,17 +175,18 @@ describe('automation verbs (S-6)', () => {
     expect((await stored()).find((x) => x.id === id)!.folders).toEqual([a, b])
     h.denied = []
 
-    // An event trigger and a non-`hours` condition are refused by name.
+    // A trigger or condition kind that does not run is refused by name (P5 S-5 opened the event
+    // kinds; `mcp-automation-verbs-events.test.ts` covers them).
     const event = await call('create_automation', {
       ...base,
-      triggers: [{ kind: 'pr', on: 'opened' }]
+      triggers: [{ kind: 'webhook' }]
     })
     expect(String(event.error)).toContain('TRIGGER_NOT_AVAILABLE')
     expect(String(event.error)).toContain('interval')
     expect(String(event.error)).toContain('times')
     const cond = await call('create_automation', {
       ...base,
-      conditions: [{ kind: 'branch', glob: 'main' }]
+      conditions: [{ kind: 'weather' }]
     })
     expect(String(cond.error)).toContain('CONDITION_NOT_AVAILABLE')
     expect(String(cond.error)).toContain('hours')

@@ -51,7 +51,12 @@ export interface CardDelivery {
 
 export interface NeedsPointer {
   rowId: string
-  action: 'copyCommand' | 'tryAgain' | 'chooseFolder' | 'removeUnmigrated'
+  action: 'copyCommand' | 'tryAgain' | 'chooseFolder' | 'removeUnmigrated' | 'runAll' | 'onlyNewest'
+  /**
+   * P5 S-5: the row's other answers, shown before `action` (the many-events row's Run all). Absent
+   * when the row has one.
+   */
+  also?: Array<NeedsPointer['action']>
   /** Copy command only: the command that signs in again. */
   command?: string
   /** Choose folder only: the folder that is missing. */

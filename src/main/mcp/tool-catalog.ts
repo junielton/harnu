@@ -2465,7 +2465,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'create_automation',
     description:
-      "Create an automation: one prompt that runs on its own in 1 to 20 projects, with one history, until disabled. `triggers` (1 to 5, any one starts it) are `{ kind: 'interval', everyMinutes, days? }` (days 0 = Sunday to 6; left out, or all seven, is every day, and an every-day interval comes back with no days; a run belongs to the day it starts) or `{ kind: 'times', days, at }` (1 to 12 `HH:MM` times a day; days and times are read in the computer's time zone); any other kind is refused TRIGGER_NOT_AVAILABLE. `conditions` (0 to 8, all must hold) take only `{ kind: 'hours', from, to }` (may cross midnight); any other kind is refused CONDITION_NOT_AVAILABLE. `ifMissed` is `run-once` (default with a `times` trigger: a time the computer slept through runs once when Harnu opens) or `skip` (default for an interval). Born ENABLED. The gates are create_worker's: `mode: 'observe'` (default) runs free; `mode: 'act'`, `allowNetwork: true` and a `systemPrompt` ALWAYS confirm. A blocked folder anywhere in `folders` refuses the whole call FOLDER_NOT_ALLOWED, naming it.",
+      "Create an automation: one prompt that runs on its own in 1 to 20 projects, with one history, until disabled. `triggers` (1 to 5, any one starts it) are `{ kind: 'interval', everyMinutes, days? }` (days 0 = Sunday to 6; left out, or all seven, is every day, and an every-day interval comes back with no days; a run belongs to the day it starts) or `{ kind: 'times', days, at }` (1 to 12 `HH:MM` times a day; days and times are read in the computer's time zone), or an event: `{ kind: 'pr', on, mine? }` (`on` review-requested, updated-after-review, reply, opened, check-red, check-green or merged), `{ kind: 'issue', on: 'opened' }`, `{ kind: 'session', on: 'stopped' | 'needs-input' | 'failed' }`, `{ kind: 'mission', on: 'step-done' }`, `{ kind: 'card', on: 'moved', to? }`, `{ kind: 'file', path }` (inside the project, else BAD_ARGS). Any other kind is refused TRIGGER_NOT_AVAILABLE, and so is a pr or issue trigger in a project whose origin is not on github.com. `conditions` (0 to 8, all must hold): `{ kind: 'hours', from, to }` (may cross midnight) on any trigger; `people` (`logins`) and `label` (`name`, `has`) with a pr or issue trigger; `branch` (`glob`) and `not-draft` with a pr trigger; `paths` (`globs`) with a file trigger and no pr trigger. A condition no trigger offers, `failed-times` or any other kind is refused CONDITION_NOT_AVAILABLE. `mode: 'act'` with a trigger others can cause (pr but merged or a check on your own PR with `mine: true`; issue) needs a `people` condition, else TRIGGER_NEEDS_PEOPLE, refused before any confirm. `ifMissed` is `run-once` (default with a `times` trigger: a time the computer slept through runs once when Harnu opens) or `skip` (default for an interval). Born ENABLED. The gates are create_worker's: `mode: 'observe'` (default) runs free; `mode: 'act'`, `allowNetwork: true` and a `systemPrompt` ALWAYS confirm. A blocked folder anywhere in `folders` refuses the whole call FOLDER_NOT_ALLOWED, naming it.",
     inputSchema: z.object({
       name: z.string().min(1).max(200).describe('Label shown in the Scheduler.'),
       prompt: z
@@ -2483,13 +2483,15 @@ export const MCP_TOOLS: McpToolDef[] = [
         .min(1)
         .max(5)
         .describe(
-          "1 to 5 of `{ kind: 'interval', everyMinutes, days?: [0..6] }` (no days is every day) or `{ kind: 'times', days: [0..6], at: ['HH:MM', ...] }`."
+          "1 to 5 of `{ kind: 'interval', everyMinutes, days?: [0..6] }` (no days is every day), `{ kind: 'times', days: [0..6], at: ['HH:MM', ...] }`, or an event trigger (`pr`, `issue`, `session`, `mission`, `card`, `file`)."
         ),
       conditions: z
         .array(z.object({ kind: z.string().min(1) }).passthrough())
         .max(8)
         .optional()
-        .describe("0 to 8 of `{ kind: 'hours', from: 'HH:MM', to: 'HH:MM' }`."),
+        .describe(
+          "0 to 8 of `hours` (`from`, `to` as 'HH:MM'), `people` (`logins`), `label` (`name`, `has`), `branch` (`glob`), `not-draft` or `paths` (`globs`), each only with a trigger that offers it."
+        ),
       mode: z
         .enum(['observe', 'act'])
         .optional()
@@ -2528,7 +2530,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_automations',
     description:
-      "List automations, optionally only those running in one folder. Each row: id, name, `kind: 'automation'`, mode, enabled, `triggers`, `conditions`, `ifMissed`, the last run, and `projects`: one entry per folder with `folderAlias` (redacted like other fleet reads), `agentControllable`, `nextRunAt` (epoch ms; 0 = the next beat; absent = nothing scheduled), `running`, and when set `paused` (`why` can be `folder-gone`) and `pending` (a run waiting for a free slot). `agentControllable` on the row is false when any of its folders is blocked. Answers `readOnly` when automations.json is from a newer Harnu and every save is refused.",
+      "List automations, optionally only those running in one folder. Each row: id, name, `kind: 'automation'`, mode, enabled, `triggers`, `conditions`, `ifMissed`, the last run, and `projects`: one entry per folder with `folderAlias` (redacted like other fleet reads), `agentControllable`, `nextRunAt` (epoch ms; 0 = the next beat; absent = nothing scheduled), `running`, and when set `paused` (`why` can be `folder-gone`), `pending` (a clock run waiting for a free slot), `queued` (event runs waiting) and `manyEvents` (`{ since, held }`: over 20 queued, only the 5 newest start until the operator answers the Needs you row). The last run carries `trigger`, the `Trigger:` line of the event that started it. `agentControllable` on the row is false when any of its folders is blocked. Answers `readOnly` when automations.json is from a newer Harnu and every save is refused.",
     inputSchema: z.object({
       folder: z.string().min(1).optional().describe('Absolute path: only automations running here.')
     }),
@@ -2538,7 +2540,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'update_automation',
     description:
-      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. `set.triggers` replaces the whole list, so an interval's `{ kind: 'interval', everyMinutes, days? }` is sent with the days it should keep. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` / `set.folders` is present at all, which confirm (the verb cannot see the current mode, so new projects always ask). The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
+      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. `set.triggers` replaces the whole list, so an interval's `{ kind: 'interval', everyMinutes, days? }` is sent with the days it should keep. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` / `set.folders` is present at all, which confirm (the verb cannot see the current mode, so new projects always ask). The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu. The kinds, conditions and TRIGGER_NEEDS_PEOPLE are judged on the stored automation with `set` over it, so that refusal can come after the confirm.",
     inputSchema: z.object({
       id: z
         .string()

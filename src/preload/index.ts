@@ -67,6 +67,7 @@ import type {
   NeedsActResult
 } from '../main/automations/ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
@@ -3589,6 +3590,9 @@ const api = {
   /** One Needs you button; `folder` is Choose folder's pick. */
   automationsNeedsAct: (req: NeedsActRequest): Promise<NeedsActResult> =>
     ipcRenderer.invoke('automations:needsAct', req),
+  /** Automations P5 S-5 (D-12): the project's collaborators with push, for the people picker. */
+  automationsCollaborators: (folder: string): Promise<CollaboratorsRead> =>
+    ipcRenderer.invoke('automations:collaborators', folder),
   /** At most one every 250 ms, with every row, when they changed. */
   onAutomationsNeedsChanged: (cb: (rows: NeedsRow[]) => void): (() => void) =>
     subscribe('automations:needsChanged', cb),
