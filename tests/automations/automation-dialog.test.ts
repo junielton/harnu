@@ -6,10 +6,12 @@
  * `form` (AC-17): the dialog round-trips every phase 3 field and the subject, refuses to save with
  * the reason under the field for no name, no trigger, no prompt or no project, shows "Make changes"
  * in red with its red note, shows the runs-a-week estimate for interval and times triggers, and its
- * trigger list shows the Time group only.
+ * trigger list shows the Time group first.
  *
  * `delete` (AC-18): Delete opens the `md` confirmation with focus on Cancel, says what stops and
  * what is kept, and stops a running run on confirm.
+ *
+ * Phase 5's event triggers are tested in `automation-dialog-events.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -351,13 +353,16 @@ describe('form', () => {
     )
   })
 
-  it('lists the Time group only in the trigger list, and adds the picked trigger', async () => {
+  it('lists the Time group first in the trigger list, and adds the picked trigger', async () => {
     await open([auto({ id: 'ci' })], (s) => s.openEdit('ci'))
     await click(q('[data-test="add-trigger"]'))
     const picker = q('[data-dsqa-part="trigger-picker"]')
     expect(picker).toBeTruthy()
     const items = qa('[data-dsqa-part="trigger-picker"] button').map((b) => b.textContent?.trim())
-    expect(items).toEqual([t('automations.trigger.interval'), t('automations.trigger.times')])
+    expect(items.slice(0, 2)).toEqual([
+      t('automations.trigger.interval'),
+      t('automations.trigger.times')
+    ])
     expect(picker!.textContent).toContain(t('automations.trigger.time'))
     await click(byText('[data-dsqa-part="trigger-picker"] button', t('automations.trigger.times')))
     expect(q('[data-dsqa-part="trigger-picker"]')).toBeNull()
