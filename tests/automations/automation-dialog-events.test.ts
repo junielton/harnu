@@ -286,6 +286,16 @@ describe('Only if', () => {
 })
 
 describe('the people picker and R-10', () => {
+  it('says the PR author must be on the list only for a request or a reply (D-6)', async () => {
+    await open([auto({ id: 'a', triggers: [{ kind: 'issue', on: 'opened' }] })], 'a')
+    await addCondition(t('automations.cond.people'))
+    expect(q('[data-dsqa-part="people-picker"]')).not.toBeNull()
+    expect(q('[data-test="people-author-hint"]')).toBeNull()
+    expect(q('[data-dsqa-part="people-picker"]')!.textContent).not.toContain(
+      t('automations.people.hint')
+    )
+  })
+
   it('cannot save Make changes on a PR trigger without people (AC-9)', async () => {
     await open([auto({ id: 'a', triggers: [{ kind: 'pr', on: 'review-requested' }] })], 'a')
     await click(byText('[role="radio"]', t('automations.form.act')))

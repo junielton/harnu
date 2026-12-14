@@ -5021,7 +5021,7 @@
     "findLabel": "Find",
     "new": "New",
     "newHere": "New here",
-    "caption": "Runs on the clock. Events come later.",
+    "caption": "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.",
     "needs": {
       "title": "Needs you",
       "signIn": "{service} sign-in expired, so {name} is paused",

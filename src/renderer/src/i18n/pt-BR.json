@@ -5021,7 +5021,7 @@
     "findLabel": "Buscar",
     "new": "Nova",
     "newHere": "Nova aqui",
-    "caption": "Roda no relógio. Os eventos chegam depois.",
+    "caption": "Roda no relógio e em eventos do GitHub, de sessões, missões, cards e arquivos. Nada roda com o Harnu fechado.",
     "needs": {
       "title": "Precisa de você",
       "signIn": "O login do {service} expirou, então {name} está pausada",

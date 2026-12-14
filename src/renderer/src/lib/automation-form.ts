@@ -311,6 +311,14 @@ const OFFERED_ON: Record<Exclude<OfferedCondition, 'hours'>, readonly string[]> 
   paths: ['file']
 }
 
+/**
+ * Whether _From these people_ also checks the PR's author (D-6): only a review request and a reply
+ * do, so the picker says so only when one of them is among `triggers`.
+ */
+export function peopleChecksAuthor(triggers: readonly AutomationTrigger[]): boolean {
+  return triggers.some((t) => t.kind === 'pr' && (t.on === 'review-requested' || t.on === 'reply'))
+}
+
 /** What _Only if_ offers for `triggers`: hours always; `paths` never beside a PR trigger. */
 export function conditionsOffered(
   triggers: readonly Pick<AutomationTrigger, 'kind'>[]
