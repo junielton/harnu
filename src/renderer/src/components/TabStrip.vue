@@ -258,15 +258,22 @@ const isShort = (title: string): boolean => title.length < 10
 
 const listEl = ref<HTMLElement | null>(null)
 
+/** The element of the active tab, or null while there is none (or the list is not drawn). */
+function activeTabEl(): HTMLElement | null {
+  const list = listEl.value
+  const id = props.group.activeTabId
+  if (!list || !id) return null
+  return (
+    [...list.querySelectorAll<HTMLElement>('[data-tab-id]')].find((e) => e.dataset.tabId === id) ??
+    null
+  )
+}
+
 /** Keep the active tab inside the visible part of the list (spec "Too many tabs"). */
 function revealActive(): void {
   const list = listEl.value
-  const id = props.group.activeTabId
-  if (!list || !id) return
-  const el = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')].find(
-    (e) => e.dataset.tabId === id
-  )
-  if (!el) return
+  const el = activeTabEl()
+  if (!list || !el) return
   const left = el.offsetLeft - list.offsetLeft
   const right = left + el.offsetWidth
   if (left < list.scrollLeft) list.scrollLeft = left
@@ -280,16 +287,34 @@ function revealActive(): void {
  */
 watch(
   () => props.group.activeTabId,
-  () => void nextTick(revealActive),
+  () =>
+    void nextTick(() => {
+      revealActive()
+      watchActiveTab()
+    }),
   { immediate: true }
 )
 
 /** The list's width the last time it had one; 0 until it is first laid out. */
 let listWidth = 0
 let listObserver: ResizeObserver | null = null
+/**
+ * The active tab keeps its full title width (`shrink-0`) while the others shrink, and that width is only applied a frame
+ * after it becomes active. Revealing it once, at its old width, left its end clipped; so its own size changes bring it
+ * into view again.
+ */
+let activeObserver: ResizeObserver | null = null
+function watchActiveTab(): void {
+  if (!activeObserver) return
+  activeObserver.disconnect()
+  const el = activeTabEl()
+  if (el) activeObserver.observe(el)
+}
 onMounted(() => {
   const list = listEl.value
   if (!list || typeof ResizeObserver === 'undefined') return
+  activeObserver = new ResizeObserver(() => revealActive())
+  watchActiveTab()
   listWidth = list.clientWidth
   listObserver = new ResizeObserver(() => {
     const now = list.clientWidth
@@ -304,6 +329,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   listObserver?.disconnect()
   listObserver = null
+  activeObserver?.disconnect()
+  activeObserver = null
 })
 
 /** Set by an arrow key: the tab it shows takes the keyboard focus once the strip draws it active. */
