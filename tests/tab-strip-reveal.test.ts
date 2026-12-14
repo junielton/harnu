@@ -9,8 +9,9 @@ import TabStrip from '../src/renderer/src/components/TabStrip.vue'
 import type { Tab, TabGroup } from '../src/renderer/src/lib/tab-layout'
 
 /**
- * Tabs shell S-10 (d): the active tab is scrolled into view when it becomes active, when its group gets narrower and
- * after a reload (the strip's first layout); a scroll the operator did by hand stays until one of those happens.
+ * Tabs shell S-10 (d): the active tab is scrolled into view when it becomes active, when its group gets narrower, after
+ * a reload (the strip's first layout) and when it grows while still partly in view; a scroll the operator did by hand
+ * stays until one of those happens.
  *
  * jsdom has no layout, so the strip's geometry is drawn here: every tab is 100px wide, side by side from 0, the list is
  * `width` px wide, and `scrollLeft` is clamped the way a browser clamps it. Before `laidOut` nothing has a size yet

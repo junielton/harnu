@@ -281,9 +281,10 @@ function revealActive(): void {
 }
 
 /*
- * When the active tab is brought into view (tabs shell S-10): when it becomes active, when the group gets narrower and
- * after a reload (the list's first real width). Nothing else moves the list, so a scroll the operator did by hand stays:
- * a tab opened behind the active one, or a group that gets wider, leaves it where it is.
+ * When the active tab is brought into view (tabs shell S-10): when it becomes active, when the group gets narrower, after
+ * a reload (the list's first real width) and when the active tab grows while it is still partly in view. Nothing else
+ * moves the list, so a scroll the operator did by hand stays: a tab opened behind the active one, a group that gets
+ * wider, or an active tab scrolled wholly out of view that resizes, leaves it where it is.
  */
 watch(
   () => props.group.activeTabId,
