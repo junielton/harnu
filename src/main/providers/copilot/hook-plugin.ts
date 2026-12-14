@@ -19,9 +19,18 @@
  * times out lets it run (A4). So curl gives up after {@link HOOK_CURL_MAX_TIME_S}, far inside the
  * hook's {@link HOOK_TIMEOUT_SEC}, and the script exits 2. Any other event exits 0 and prints nothing:
  * a missing Harnu never disturbs a session.
+ *
+ * A gate trusts only Harnu's own answer (BUG-12, as Antigravity's script, T545 E4): the reply must
+ * echo the script's nonce in a header (`../../../shared/agent-reply-proof.ts`), and its body must be
+ * one of the shapes `serializeCopilotDecision` writes for that event. Anything else (a stranger on a
+ * reused port, `{}` without the proof, HTML, an empty body) exits 2. No request goes through a proxy.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import {
+  AGENT_REPLY_NONCE_HEADER,
+  AGENT_REPLY_PROOF_HEADER
+} from '../../../shared/agent-reply-proof'
 import { COPILOT_DECLARED_HOOK_EVENTS } from './contract/contract'
 
 /** How long the script's curl waits for Harnu. The bridge itself answers within 3.5 s. */
@@ -46,10 +55,12 @@ const GATE_EVENTS = ['preToolUse', 'permissionRequest']
 export const COPILOT_HOOK_SCRIPT = `#!/usr/bin/env bash
 # Harnu's Copilot CLI hook (T545 D1). Harnu writes this file and rewrites it; do not edit it.
 # Copilot runs it for each hook event with the event's JSON on stdin. It forwards the JSON to
-# Harnu's hook bridge and prints Harnu's reply. When Harnu cannot be reached, a gate
-# (${GATE_EVENTS.join(', ')}) exits 2, which makes Copilot deny the call; any other event exits 0
-# and prints nothing. In a Copilot session Harnu did not start, it does nothing.
+# Harnu's hook bridge and prints Harnu's reply. When Harnu cannot be reached, or the reply is not
+# Harnu's, a gate (${GATE_EVENTS.join(', ')}) exits 2, which makes Copilot deny the call; any other
+# event exits 0 and prints nothing. In a Copilot session Harnu did not start, it does nothing.
 set -u
+# Byte-wise patterns: in a UTF-8 locale [[:cntrl:]] also matches characters JSON leaves raw (U+2028).
+LC_ALL=C
 # Every exit before curl reads stdin drains it first: Copilot writes the event JSON there, and a
 # script that leaves without reading it makes Copilot write into a closed pipe.
 quit() {
@@ -78,8 +89,54 @@ token="\${line#* }"
 [ "$port" != "$line" ] || fail
 case "$port" in ''|*[!0-9]*) fail ;; esac
 case "$token" in ''|*[!A-Za-z0-9-]*) fail ;; esac
-out="$(curl -sS --fail --max-time "$max" -H 'content-type: application/json' \\
-  --data-binary @- "http://127.0.0.1:\${port}/agent/copilot/\${token}/\${event}" 2>/dev/null)" || fail
+url="http://127.0.0.1:\${port}/agent/copilot/\${token}/\${event}"
+# --noproxy: a configured http_proxy would get the URL, token and all (curl proxies 127.0.0.1 too).
+if [ "$gate" = 0 ]; then
+  out="$(curl -sS --noproxy '*' --fail --max-time "$max" -H 'content-type: application/json' \\
+    --data-binary @- "$url" 2>/dev/null)" || fail
+  printf '%s' "$out"
+  exit 0
+fi
+# A gate. Copilot's reading of an empty, non-JSON or unknown reply was never measured, so two guards
+# stand between curl and Copilot (BUG-12, as Antigravity's script). 1. The reply must echo the nonce
+# sent here: only the bridge that checked the token echoes it, never a stranger that took the port
+# after Harnu quit.
+nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')"
+case "$nonce" in ''|*[!0-9a-f]*) fail ;; esac
+[ "\${#nonce}" -eq 32 ] || fail
+# -i puts the headers before the body. "Expect:" stops curl sending Expect: 100-continue, whose
+# interim answer would come first.
+resp="$(curl -sS --noproxy '*' --fail -i --max-time "$max" -H 'Expect:' \\
+  -H 'content-type: application/json' -H "${AGENT_REPLY_NONCE_HEADER}: $nonce" \\
+  --data-binary @- "$url" 2>/dev/null)" || fail
+hdrs="\${resp%%$'\\r\\n\\r\\n'*}"
+[ "$hdrs" != "$resp" ] || fail
+out="\${resp#*$'\\r\\n\\r\\n'}"
+case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $nonce"$'\\r\\n'*) ;; *) fail ;; esac
+# 2. The body must be one of Harnu's own answers for this event, as the bridge writes them.
+out="\${out#"\${out%%[![:space:]]*}"}"
+out="\${out%"\${out##*[![:space:]]}"}"
+# One JSON string between the prefix $1 and the closing '"}', nothing after it: once its escaped
+# backslashes and quotes are gone, no quote and no control character may be left.
+one_string() {
+  s="\${out#"$1"}"
+  s="\${s%'"}'}"
+  bs='\\'
+  q='"'
+  s="\${s//"$bs$bs"/}"
+  s="\${s//"$bs$q"/}"
+  case "$s" in *"$q"*|*[[:cntrl:]]*) fail ;; esac
+}
+case "$event:$out" in
+  *':{}'|'preToolUse:{"permissionDecision":"allow"}'|'permissionRequest:{"behavior":"allow"}') ;;
+  'preToolUse:{"permissionDecision":"allow","permissionDecisionReason":"'*'"}')
+    one_string '{"permissionDecision":"allow","permissionDecisionReason":"' ;;
+  'preToolUse:{"permissionDecision":"deny","permissionDecisionReason":"'*'"}')
+    one_string '{"permissionDecision":"deny","permissionDecisionReason":"' ;;
+  'permissionRequest:{"behavior":"deny","message":"'*'"}')
+    one_string '{"behavior":"deny","message":"' ;;
+  *) fail ;;
+esac
 printf '%s' "$out"
 exit 0
 `
@@ -87,15 +144,17 @@ exit 0
 /**
  * The Windows twin of {@link COPILOT_HOOK_SCRIPT} (T545 D8). Same contract: read all of stdin first,
  * read the endpoint file, POST the event's bytes unchanged to the bridge within the same limits,
- * print the reply's bytes unchanged, exit 2 for a gate Harnu could not answer, exit 0 and print
- * nothing otherwise. Windows PowerShell 5.1 syntax, so it runs without PowerShell 7. Bytes are copied
- * as streams, never decoded, so no console code page can change the JSON.
+ * never through a proxy, exit 2 for a gate Harnu could not answer or whose reply is not Harnu's
+ * (no proof, or a body outside the event's shapes), exit 0 and print nothing otherwise. Windows
+ * PowerShell 5.1 syntax, so it runs without PowerShell 7. The event and an observation reply are
+ * copied as streams, never decoded; a gate's reply is checked as UTF-8 text and written back as
+ * UTF-8, so no console code page can change the JSON.
  */
 export const COPILOT_HOOK_PS1 = `# Harnu's Copilot CLI hook for Windows (T545 D8). Harnu writes this file and rewrites it; do not edit it.
 # The twin of harnu-hook.sh: Copilot runs it for each hook event with the event's JSON on stdin. It
-# forwards the JSON to Harnu's hook bridge and prints Harnu's reply. When Harnu cannot be reached, a
-# gate (${GATE_EVENTS.join(', ')}) exits 2, which makes Copilot deny the call; any other event exits 0
-# and prints nothing. In a Copilot session Harnu did not start, it does nothing.
+# forwards the JSON to Harnu's hook bridge and prints Harnu's reply. When Harnu cannot be reached, or
+# the reply is not Harnu's, a gate (${GATE_EVENTS.join(', ')}) exits 2, which makes Copilot deny the
+# call; any other event exits 0 and prints nothing. In a Copilot session Harnu did not start, it does nothing.
 param([string]$HookEvent = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -127,13 +186,61 @@ $port = $line.Substring(0, $at)
 $token = $line.Substring($at + 1)
 if ($port -notmatch '^[0-9]+$') { Stop-Hook }
 if ($token -cnotmatch '^[A-Za-z0-9-]+$') { Stop-Hook }
+# HttpWebRequest, not Invoke-WebRequest: Windows PowerShell 5.1 has no -NoProxy, and a configured
+# proxy would get the URL, token and all. Proxy = null sends it straight to 127.0.0.1.
+$nonce = ''
+if ($gate) {
+  # Copilot's reading of an empty, non-JSON or unknown reply was never measured, so two guards stand
+  # between the bridge and Copilot (BUG-12, as Antigravity's script). 1. The reply must echo this
+  # nonce: only the bridge that checked the token echoes it, never a stranger that took the port.
+  $nb = New-Object byte[] 16
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($nb)
+  $nonce = -join ($nb | ForEach-Object { $_.ToString('x2') })
+}
 try {
-  $reply = Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec $max \`
-    -ContentType 'application/json' -Body $in.ToArray() \`
-    -Uri ("http://127.0.0.1:" + $port + "/agent/copilot/" + $token + "/" + $HookEvent)
+  [System.Net.ServicePointManager]::Expect100Continue = $false
+  $req = [System.Net.HttpWebRequest]::Create("http://127.0.0.1:" + $port + "/agent/copilot/" + $token + "/" + $HookEvent)
+  $req.Method = 'POST'
+  $req.Proxy = $null
+  $req.Timeout = $max * 1000
+  $req.ReadWriteTimeout = $max * 1000
+  $req.ContentType = 'application/json'
+  if ($gate) { $req.Headers.Add('${AGENT_REPLY_NONCE_HEADER}', $nonce) }
+  $bytes = $in.ToArray()
+  $req.ContentLength = $bytes.Length
+  $rs = $req.GetRequestStream()
+  $rs.Write($bytes, 0, $bytes.Length)
+  $rs.Close()
+  $resp = $req.GetResponse()
+  $proof = $resp.Headers['${AGENT_REPLY_PROOF_HEADER}']
+  $body = New-Object System.IO.MemoryStream
+  $resp.GetResponseStream().CopyTo($body)
+  $resp.Close()
 } catch { Stop-Hook }
 $out = [Console]::OpenStandardOutput()
-$reply.RawContentStream.WriteTo($out)
+if (-not $gate) {
+  $body.WriteTo($out)
+  $out.Flush()
+  exit 0
+}
+if ($proof -cne $nonce) { Stop-Hook }
+# 2. The body must be one of Harnu's own answers for this event, as the bridge writes them: one JSON
+# string at most, with no raw control character, and nothing after the object.
+$text = [System.Text.Encoding]::UTF8.GetString($body.ToArray()).Trim(" \`t\`r\`n".ToCharArray())
+$str = '"(?:[^"\\\\\\x00-\\x1f]|\\\\["\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*"'
+$shapes = @('^\\{\\}\\z')
+if ($HookEvent -ceq 'preToolUse') {
+  $shapes += '^\\{"permissionDecision":"allow"\\}\\z'
+  $shapes += '^\\{"permissionDecision":"(?:allow|deny)","permissionDecisionReason":' + $str + '\\}\\z'
+} else {
+  $shapes += '^\\{"behavior":"allow"\\}\\z'
+  $shapes += '^\\{"behavior":"deny","message":' + $str + '\\}\\z'
+}
+$known = $false
+foreach ($shape in $shapes) { if ($text -cmatch $shape) { $known = $true } }
+if (-not $known) { Stop-Hook }
+$ok = (New-Object System.Text.UTF8Encoding $false).GetBytes($text)
+$out.Write($ok, 0, $ok.Length)
 $out.Flush()
 exit 0
 `

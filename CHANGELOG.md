@@ -133,6 +133,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A folder deleted from disk no longer shows among the active folders after Harnu has started.** Harnu already checked this when it read your sessions, but dropped the result, so a recently used folder that was gone kept its rows.
 - **Hiding a recently unhidden folder moves Focus to the first listed folder.**
 - **A worktree Harnu removed no longer comes back in the sidebar.** After Cleanup, the Reaper or Remove worktree deleted a worktree, its rows (and rows for folders inside it, such as `WT/api`) went away and then reappeared about two seconds later, and again after a restart, because the session transcripts still named the folder. Folders Harnu removed now stay out of the list for as long as they are gone; a shelved worktree keeps its Shelved row, and a new worktree at the same path shows normally.
+- **Experimental: a Copilot CLI session Harnu started denies a tool call whose answer did not come from Harnu.** If Harnu quit and another program took its port, that program's reply (a web page, `{}` or any other text) could reach Copilot as Harnu's answer and let the call run. Harnu's answer now carries proof of the request it answers, and only Harnu's own Allow, Deny or "ask in Copilot" passes; anything else denies the call. The hook also never sends its request through a proxy set in `http_proxy` or `ALL_PROXY`, so Harnu's local key is never sent to a proxy.
 
 ## 2026-12-12
 
