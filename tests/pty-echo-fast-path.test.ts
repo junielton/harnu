@@ -173,6 +173,60 @@ describe('the keystroke window', () => {
   })
 })
 
+describe('the fast path limits', () => {
+  beforeEach(newFlusher)
+
+  const fastSends = (): Send[] => sends.filter((s) => s.fast)
+  const fastBytes = (): number => fastSends().reduce((t, s) => t + Buffer.byteLength(s.data), 0)
+
+  it('a flood or a held key stays within the window limits', () => {
+    // A flood of large chunks meets the byte limit: 8 sends of 4 KiB, then the coalesce.
+    key()
+    for (let i = 0; i < 100; i++) flusher.push('a', 'x'.repeat(4 * KIB))
+    expect(fastBytes()).toBe(32 * KIB)
+    expect(fastSends()).toHaveLength(8)
+    clock.advance(200)
+
+    // A flood of small chunks meets the send limit: 16 sends, then one coalesced send.
+    sends.length = 0
+    key()
+    for (let i = 0; i < 100; i++) flusher.push('a', 'y')
+    expect(fastSends()).toHaveLength(16)
+    expect(sends).toHaveLength(16)
+    clock.advance(16)
+    expect(sends).toHaveLength(17)
+    expect(sends[16]).toMatchObject({ data: 'y'.repeat(84), fast: false })
+  })
+
+  it('the limits are of the window, so an extension does not renew them', () => {
+    key()
+    for (let i = 0; i < 10; i++) flusher.push('a', 'y')
+    clock.advance(60)
+    key() // extends the same window
+    for (let i = 0; i < 10; i++) flusher.push('a', 'y')
+    expect(fastSends()).toHaveLength(16)
+  })
+
+  it('a held key opens at most 10 windows a second', () => {
+    // Whatever the key repeat rate, a program printing every millisecond gets at most 10 windows of
+    // 16 sends in any second.
+    for (const repeat of [1, 30, 50, 99, 100, 101]) {
+      newFlusher()
+      for (let t = 0; t < 3000; t++) {
+        if (t % repeat === 0) key()
+        flusher.push('a', 'z')
+        clock.advance(1)
+      }
+      const at = fastSends().map((s) => s.at)
+      expect(at.length, `repeat ${repeat} ms`).toBeGreaterThan(0)
+      for (let from = 0; from <= 2000; from += 10) {
+        const inSecond = at.filter((x) => x >= from && x < from + 1000).length
+        expect(inSecond, `repeat ${repeat} ms, second from ${from}`).toBeLessThanOrEqual(10 * 16)
+      }
+    }
+  })
+})
+
 const h = vi.hoisted(() => ({
   userDataDir: '',
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
