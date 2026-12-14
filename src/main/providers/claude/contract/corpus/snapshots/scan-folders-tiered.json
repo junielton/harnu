@@ -68,6 +68,7 @@
     ],
     "repoId": "/work/harnu/.git",
     "isMainWorktree": false,
-    "diskExists": false
+    "diskExists": false,
+    "gitState": "unknown"
   }
 ]
