@@ -4,7 +4,7 @@
  * `node-pty`'s `spawn` are mocked; each fake keeps its `onExit` callback so the test fires the
  * exit itself, after the close or park has already run.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
@@ -22,8 +22,21 @@ const h = vi.hoisted(() => ({
   /** Set to make the next `spawn` throw, as node-pty does when posix_spawnp fails. */
   failNextSpawn: false,
   /** Set to hold the next `resolveClaudeBootArgs` until the promise it returns resolves. */
-  holdBootArgs: undefined as Promise<void> | undefined
+  holdBootArgs: undefined as Promise<void> | undefined,
+  /** While on, the host port is asynchronous: messages wait here until the test delivers them. */
+  deferPort: false,
+  portQueue: [] as Array<() => void>
 }))
+
+// The port to the host, synchronous unless a test turns `deferPort` on (as a process boundary is).
+vi.mock('../src/main/pty-host/protocol', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/pty-host/protocol')>()
+  return {
+    ...real,
+    createPortPair: () =>
+      real.createPortPair((deliver) => (h.deferPort ? void h.portQueue.push(deliver) : deliver()))
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -130,7 +143,13 @@ beforeAll(async () => {
   const router = await import('../src/main/adapter-router')
   router.addRouterSink((e) => routed.push(e))
   stopSweep = pty.stopHibernationSweep
-  const window = { webContents: { send: (): void => {} } }
+  const window = {
+    webContents: {
+      send: (channel: string, payload: unknown): void => {
+        h.sent.push({ channel, payload })
+      }
+    }
+  }
   pty.registerPtyHandlers(() => window as never)
 })
 
@@ -256,5 +275,56 @@ describe('session.ended when the launch fails after session.started', () => {
     h.failNextSpawn = true
     await expect(startSession(FAILED)).rejects.toThrow('posix_spawnp failed.')
     expect(endedFor(FAILED).map((e) => e.reason)).toEqual(['failed'])
+  })
+})
+
+/**
+ * Typing path S-3a: a sideload retry awaits the replacement's spawn, and a park or a destroy can
+ * take the session in that gap. The first process's exit is then finalized exactly once, with the
+ * reason the park or destroy left, and the replacement is killed.
+ */
+describe('a park or destroy while the sideload retry’s spawn is unanswered', () => {
+  const deliverOne = async (): Promise<void> => {
+    h.portQueue.shift()!()
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+
+  afterEach(() => {
+    h.deferPort = false
+    h.portQueue.length = 0
+  })
+
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    pty.setCompanionSpawnProvider(async () => ({
+      pluginDir: path.join(cwd, 'harnu-plugin'),
+      mintToken: () => 'spawn-token'
+    }))
+  })
+
+  it.each([
+    ['park', 'park', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+    ['destroy', 'natural', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']
+  ])('%s: finalizes the first exit once', async (how, reason, key) => {
+    const { fake: first, id } = await startSession(key)
+    const before = h.spawned.length
+    h.deferPort = true
+    first.exit({ exitCode: 1 })
+    // Deliver up to the replacement's spawn reaching the host; its answer stays queued.
+    while (h.spawned.length === before) await deliverOne()
+    const second = h.spawned.at(-1)!
+
+    if (how === 'park') h.handlers.get('pty:park')!({}, key)
+    else h.listeners.get('pty:destroy')!({}, id)
+    expect(endedFor(key)).toEqual([])
+
+    while (h.portQueue.length > 0) await deliverOne()
+
+    expect(endedFor(key).map((e) => e.reason)).toEqual([reason])
+    const exits = h.sent.filter(
+      (m) => m.channel === 'pty:exit' && (m.payload as { id: string }).id === id
+    )
+    expect(exits.map((m) => m.payload)).toEqual([expect.objectContaining({ exitCode: 1, reason })])
+    expect(second.kill).toHaveBeenCalled()
   })
 })
