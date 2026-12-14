@@ -24,6 +24,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Turning off "Allow agents to type into terminals" now stops agent typing at once.** An agent's next keystrokes were refused only after the setting had been saved, so a send already waiting its turn could still type in the meantime.
 - **Hiding a recently unhidden folder moves Focus to the first listed folder.**
 
 ## 2026-12-12
