@@ -245,7 +245,7 @@ describe('newReplies', () => {
   it('every new comment and review body not yours is its own reply, oldest first', () => {
     const replies = newReplies(
       read(
-        [comment(11, 'team-mate', AFTER, 31)],
+        [comment(4100000011, 'team-mate', AFTER, 31)],
         [comment(21, 'review-bot[bot]', '2026-12-13T10:06:00Z')],
         [review(31, 'team-mate', AFTER)]
       ),
@@ -253,7 +253,7 @@ describe('newReplies', () => {
       since
     )
     expect(replies).toEqual([
-      { version: 'inline-11', login: 'team-mate', at: Date.parse(AFTER) },
+      { version: 'inline-4100000011', login: 'team-mate', at: Date.parse(AFTER) },
       { version: 'review-31', login: 'team-mate', at: Date.parse(AFTER) },
       { version: 'comment-21', login: 'review-bot[bot]', at: Date.parse('2026-12-13T10:06:00Z') }
     ])
@@ -262,16 +262,20 @@ describe('newReplies', () => {
   it('an inline comment is judged by its review`s submitted_at, not when it was written', () => {
     const written = '2026-12-13T09:24:00Z' // 36 minutes before the submit
     const r = newReplies(
-      read([comment(11, 'team-mate', written, 31)], [], [review(31, 'team-mate', AFTER, '')]),
+      read(
+        [comment(4100000011, 'team-mate', written, 31)],
+        [],
+        [review(31, 'team-mate', AFTER, '')]
+      ),
       'me-dev',
       since
     )
-    expect(r).toEqual([{ version: 'inline-11', login: 'team-mate', at: Date.parse(AFTER) }])
+    expect(r).toEqual([{ version: 'inline-4100000011', login: 'team-mate', at: Date.parse(AFTER) }])
   })
 
   it('an inline comment whose review was not read (submitted before the cursor) is not new', () => {
     expect(
-      newReplies(read([comment(11, 'team-mate', AFTER, 99)], [], []), 'me-dev', since)
+      newReplies(read([comment(4100000011, 'team-mate', AFTER, 99)], [], []), 'me-dev', since)
     ).toEqual([])
   })
 
