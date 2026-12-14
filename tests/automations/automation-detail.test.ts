@@ -372,6 +372,27 @@ describe('detail', () => {
     expect(w.findAll('[data-dsqa-part=run-result]')).toHaveLength(0)
   })
 
+  it("says an event run's trigger line, and how many events joined it (P5 S-6, R-6)", async () => {
+    const line = 'Trigger: review requested · org/repo#418 · 4be1c02'
+    const { w } = await openDetail({
+      items: [auto({ id: 'pr-review' })],
+      runs: [
+        run(at(9, 12, 27), {
+          status: 'ok',
+          useful: true,
+          summary: 'Reviewed #418',
+          result: 'Reviewed.',
+          trigger: { key: 'k3', line, also: ['k1', 'k2'] }
+        })
+      ]
+    })
+    await w.findAll('[data-dsqa-part=run-row]')[0].trigger('click')
+    const meta = w.get('[data-dsqa-part=run-meta]').text()
+    expect(meta).toContain(t('automations.detail.ranOnEvent', { line, time: '12:27' }))
+    expect(meta).toContain(t('automations.detail.joined', { n: 2 }, 2))
+    expect(meta).not.toContain('Ran on the clock')
+  })
+
   it('puts a run in progress first, with Stop for its project', async () => {
     const busy = auto({ id: 'pr-review' })
     busy.projects = busy.projects.map((p) => (p.folder === WEB ? { ...p, running: true } : p))

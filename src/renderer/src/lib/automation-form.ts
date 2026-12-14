@@ -131,16 +131,34 @@ export function draftToSave(d: AutomationDraft): Partial<AutomationView> {
   }
 }
 
-/** A field the save is refused for. */
-export type Refusal = 'name' | 'trigger' | 'times' | 'hours' | 'prompt' | 'project'
+/**
+ * A field the save is refused for. P5 S-6 adds `path` (a file trigger's path leaves the project),
+ * `github` (a GitHub trigger in a project not on GitHub), `condition` (a condition no trigger offers),
+ * `people` (R-10: Make changes on a trigger others can cause, without people) and `peopleEmpty`.
+ */
+export type Refusal =
+  | 'name'
+  | 'trigger'
+  | 'times'
+  | 'path'
+  | 'github'
+  | 'hours'
+  | 'condition'
+  | 'conditionDetail'
+  | 'people'
+  | 'peopleEmpty'
+  | 'prompt'
+  | 'project'
 
 /**
  * What the dialog's own fields hold that the draft does not: a time or an hours field that does not
  * read as HH:MM never reaches the draft, so saving would keep the old value without a word.
+ * `notOnGithub` lists the projects whose origin was read and is not on GitHub.
  */
 export interface PendingFields {
   badTime?: boolean
   badHours?: boolean
+  notOnGithub?: readonly string[]
 }
 
 /** Why Save is refused, in the order of the fields; empty when it can save. */
@@ -149,11 +167,220 @@ export function refusals(d: AutomationDraft, pending: PendingFields = {}): Refus
   if (d.name.trim() === '') out.push('name')
   if (d.triggers.length === 0) out.push('trigger')
   if (pending.badTime) out.push('times')
+  if (d.triggers.some((t) => t.kind === 'file' && !filePathOk(t.path))) out.push('path')
+  if ((pending.notOnGithub?.length ?? 0) > 0 && d.triggers.some(readsGithub)) out.push('github')
   if (pending.badHours) out.push('hours')
+  if (unofferedConditions(d).length > 0) out.push('condition')
+  if (d.conditions.some(conditionDetailMissing)) out.push('conditionDetail')
+  if (needsPeopleDraft(d)) out.push('people')
+  if (d.conditions.some((c) => c.kind === 'people' && c.logins.length === 0)) {
+    out.push('peopleEmpty')
+  }
   if (!d.otherDo && d.prompt.trim() === '') out.push('prompt')
   if (d.folders.length === 0) out.push('project')
   return out
 }
+
+// ── Event triggers (P5 S-6) ──────────────────────────────────────────────────────────────────────
+
+/** A group of the trigger list (design.md §6 "Trigger list"), in the mockup's order. */
+export interface TriggerGroup {
+  id: 'time' | 'sessions' | 'board' | 'files' | 'github'
+  /** The eyebrow's key. */
+  label: string
+  /** Which of the list's two columns it sits in. */
+  column: 0 | 1
+  /** What picking each item adds, and its label's key. */
+  items: { trigger: AutomationTrigger; label: string }[]
+}
+
+const PR_LABEL = (on: string): string => `automations.trigger.pr.${on}`
+
+export const TRIGGER_GROUPS: readonly TriggerGroup[] = [
+  {
+    id: 'time',
+    label: 'automations.trigger.time',
+    column: 0,
+    items: [
+      { trigger: { kind: 'interval', everyMinutes: 30 }, label: 'automations.trigger.interval' },
+      {
+        trigger: { kind: 'times', days: [1, 2, 3, 4, 5], at: ['09:00'] },
+        label: 'automations.trigger.times'
+      }
+    ]
+  },
+  {
+    id: 'sessions',
+    label: 'automations.trigger.sessions',
+    column: 0,
+    items: (['stopped', 'needs-input', 'failed'] as const).map((on) => ({
+      trigger: { kind: 'session', on },
+      label: `automations.trigger.session.${on}`
+    }))
+  },
+  {
+    id: 'board',
+    label: 'automations.trigger.board',
+    column: 0,
+    items: [
+      { trigger: { kind: 'mission', on: 'step-done' }, label: 'automations.trigger.mission' },
+      { trigger: { kind: 'card', on: 'moved' }, label: 'automations.trigger.card' }
+    ]
+  },
+  {
+    id: 'files',
+    label: 'automations.trigger.files',
+    column: 0,
+    items: [{ trigger: { kind: 'file', path: '' }, label: 'automations.trigger.file' }]
+  },
+  {
+    id: 'github',
+    label: 'automations.trigger.github',
+    column: 1,
+    items: [
+      ...(
+        [
+          'review-requested',
+          'updated-after-review',
+          'reply',
+          'opened',
+          'check-red',
+          'check-green',
+          'merged'
+        ] as const
+      ).map((on) => ({ trigger: { kind: 'pr', on } as AutomationTrigger, label: PR_LABEL(on) })),
+      { trigger: { kind: 'issue', on: 'opened' }, label: 'automations.trigger.issue' }
+    ]
+  }
+]
+
+/** The board's columns, in order: main's `COLUMN_ORDER` (`roadmap-core.ts`), held equal by a test. */
+export const CARD_COLUMNS = ['backlog', 'ready', 'in-progress', 'review', 'done'] as const
+
+/** Whether a trigger reads GitHub, so every project must be on GitHub (main's `needsGithub`). */
+export const readsGithub = (t: Pick<AutomationTrigger, 'kind'>): boolean =>
+  t.kind === 'pr' || t.kind === 'issue'
+
+/** Whether a trigger opens a small form: a clock, a card column, a file path, a check's "yours". */
+export function triggerHasDetail(t: AutomationTrigger): boolean {
+  if (t.kind === 'pr') return t.on === 'check-red' || t.on === 'check-green'
+  return t.kind === 'interval' || t.kind === 'times' || t.kind === 'card' || t.kind === 'file'
+}
+
+/** A file trigger's path is filled in, relative, and stays inside the project (main's `isProjectPath`). */
+export function filePathOk(p: string): boolean {
+  if (p.trim() === '' || p.includes('\u0000')) return false
+  if (/^[\\/]/.test(p) || /^[A-Za-z]:/.test(p)) return false
+  let depth = 0
+  for (const part of p.split(/[\\/]+/)) {
+    if (part === '..') depth--
+    else if (part !== '' && part !== '.') depth++
+    if (depth < 0) return false
+  }
+  return true
+}
+
+/** Who can cause a trigger: the renderer's copy of main's `triggerTrust`, held equal by a test. */
+export function triggerTrustOf(t: AutomationTrigger): 'self' | 'others' {
+  if (t.kind === 'issue') return 'others'
+  if (t.kind !== 'pr') return 'self'
+  if (t.on === 'merged') return 'self'
+  return t.mine === true && (t.on === 'check-red' || t.on === 'check-green') ? 'self' : 'others'
+}
+
+/** R-10: Make changes plus a trigger others can cause, without people (main's `needsPeople`). */
+export function needsPeopleDraft(
+  d: Pick<AutomationDraft, 'mode' | 'triggers' | 'conditions'>
+): boolean {
+  return (
+    d.mode === 'act' &&
+    d.triggers.some((t) => triggerTrustOf(t) === 'others') &&
+    !d.conditions.some((c) => c.kind === 'people')
+  )
+}
+
+/** The condition kinds the form offers, in the order of its menu. Never `failed-times`. */
+export type OfferedCondition = 'hours' | 'people' | 'not-draft' | 'label' | 'branch' | 'paths'
+
+/** Which trigger kinds carry the fact each condition reads (spec § What each condition reads). */
+const OFFERED_ON: Record<Exclude<OfferedCondition, 'hours'>, readonly string[]> = {
+  people: ['pr', 'issue'],
+  'not-draft': ['pr'],
+  label: ['pr', 'issue'],
+  branch: ['pr'],
+  paths: ['file']
+}
+
+/** What _Only if_ offers for `triggers`: hours always; `paths` never beside a PR trigger. */
+export function conditionsOffered(
+  triggers: readonly Pick<AutomationTrigger, 'kind'>[]
+): OfferedCondition[] {
+  const kinds = new Set(triggers.map((t) => t.kind))
+  const out: OfferedCondition[] = ['hours']
+  for (const [kind, on] of Object.entries(OFFERED_ON) as [
+    Exclude<OfferedCondition, 'hours'>,
+    readonly string[]
+  ][]) {
+    if (kind === 'paths' && kinds.has('pr')) continue
+    if (on.some((k) => kinds.has(k as AutomationTrigger['kind']))) out.push(kind)
+  }
+  return out
+}
+
+/** The draft's conditions no trigger offers any more (a trigger was removed, or a newer kind). */
+export function unofferedConditions(
+  d: Pick<AutomationDraft, 'triggers' | 'conditions'>
+): AutomationCondition[] {
+  const offered = conditionsOffered(d.triggers) as string[]
+  return d.conditions.filter((c) => !offered.includes(c.kind))
+}
+
+/** A label, branch or paths condition with nothing filled in, which would match nothing. */
+export function conditionDetailMissing(c: AutomationCondition): boolean {
+  if (c.kind === 'label') return c.name.trim() === ''
+  if (c.kind === 'branch') return c.glob.trim() === ''
+  if (c.kind === 'paths') return c.globs.length === 0
+  return false
+}
+
+/** What a condition's chip says ("From 3 people", "Has the label bug"); `hours` is drawn apart. */
+export function conditionChip(
+  c: AutomationCondition,
+  t: (key: string, named?: Record<string, unknown>, n?: number) => string
+): string {
+  switch (c.kind) {
+    case 'people':
+      return t('automations.cond.peopleChip', { n: c.logins.length }, c.logins.length)
+    case 'label':
+      return c.name.trim() === ''
+        ? t('automations.cond.label')
+        : t(c.has ? 'automations.cond.labelChip' : 'automations.cond.labelNotChip', {
+            name: c.name
+          })
+    case 'branch':
+      return c.glob.trim() === ''
+        ? t('automations.cond.branch')
+        : t('automations.cond.branchChip', { glob: c.glob })
+    case 'paths':
+      return c.globs.length === 0
+        ? t('automations.cond.paths')
+        : t('automations.cond.pathsChip', { globs: c.globs.join(', ') })
+    default:
+      return conditionName(c.kind, t)
+  }
+}
+
+/** A condition kind's name, as the menu lists it ("From these people"); a newer kind reads as itself. */
+export function conditionName(
+  kind: string,
+  t: (key: string, named?: Record<string, unknown>) => string
+): string {
+  const offered: readonly string[] = ['hours', 'people', 'not-draft', 'label', 'branch', 'paths']
+  return offered.includes(kind) ? t(`automations.cond.${kind}`) : kind
+}
+
+/** GitHub's login pattern, a bot's `[bot]` too: main's `GITHUB_LOGIN_RE`, held equal by a test. */
+export const LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$/
 
 /** An interval on `days`; all seven (or none given) is stored as no days at all. */
 export function withIntervalDays(

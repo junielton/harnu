@@ -14677,8 +14677,63 @@ is after `to` and "Start and end must differ." for equal ends.
 its window of the day divided by its minutes, on its chosen days; times: the times inside the window,
 on their days), inside _Only between these hours_ when set, once in every project.
 
-Fields the dialog does not draw (run on boot, the system prompt, and a trigger kind phase 4 cannot
-edit) are kept as stored and saved unchanged.
+**Event triggers** (phase 5). Every trigger is a row; its sentence is `describeTrigger` (`lib/automations-view.ts`),
+the trigger list's own words with the detail filled in ("A card moves to Review", "docs/plan.md changes",
+"A check turns red on a PR you wrote"). A row whose trigger has a detail has the Edit button and opens its
+small form (`when-editor`, same box as the clock's) under it:
+
+- **A file changes**: _Path_, an input (mono) filling the row, placeholder `docs/plan.md`, hint
+  "Relative to the project. A folder counts every file under it." A path that is empty, absolute or climbs
+  out of the project takes `border-red-line` and "Write a path inside the project, like docs/plan.md." and
+  refuses Save (on the row too: `border-red-line`).
+- **A card moves**: _To_, a group of pills 28 high (`aria-pressed`): Any column, Backlog, Ready, In
+  progress, Review, Done.
+- **A check turns red / green**: a tick row (34 high, box 14), "Only PRs you wrote", with the caption "Then
+  the check is yours, so Make changes needs no people." (R-10: `mine` makes a check trust `self`).
+
+With any event trigger the When hint reads "Harnu watches for this by itself. Claude only starts when it
+happens." and the footer's estimate is left out (it counts clock runs only). A GitHub trigger in a project
+not on GitHub refuses Save under When: "{project} is not on GitHub. Remove the GitHub trigger or that
+project."
+
+**Only if, phase 5** (`AutomationConditions.vue`). Beside the window of hours, each condition is a chip like
+a project chip (26 high, radius 5, `--color-surface`, 1 px `--color-border-2`, 11.5 px, a remove button
+16 × 16 "Remove {name}"); a chip with a detail is itself a button ("Edit {name}") that opens its small form
+under the chips (`condition-editor`, the when-editor's box). "Add a condition" opens a menu like the trigger
+list (240 wide, items 28) listing only what the triggers carry (spec § What each condition reads): Only
+between these hours (always), From these people (PR, issue), Not a draft (PR), Has a label (PR, issue),
+Branch matches (PR), Paths match (file, never beside a PR trigger). Never `failed-times`. A kind already
+there is not listed again.
+
+| Condition         | Chip                              | Small form                                                                                     |
+| ----------------- | --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| From these people | From {n} people                   | The people picker (below)                                                                      |
+| Not a draft       | Not a draft                       | none                                                                                           |
+| Has a label       | Has the label {name} (or Without) | Label input (192 wide) · pills Has it, Does not have it                                        |
+| Branch matches    | Branch {glob}                     | Glob input (mono, 256 wide), hint "A glob, like release/\*."                                   |
+| Paths match       | Paths {globs}                     | Globs input (mono, full width), comma separated, hint "Globs, comma separated, like src/\*\*." |
+
+**The people picker** (`people-picker`): pills 28 high, one per login who can push to any of the projects
+(`automationsCollaborators`, sorted), then any chosen login not among them; a pill is a toggle
+(`aria-pressed`, accent when chosen). Under them a status caption while there is something to say ("Reading
+who can push…", "No one else can push here. Type a login.", or why the read failed: not on GitHub, `gh`
+missing, signed out, reads paused, failed), then a login input (mono, 192 wide, placeholder "Add a GitHub
+login") and **Add** (`xs`); a login that is not GitHub's shape says "That is not a GitHub login." in
+`--color-red`. Last, the caption "The PR's author must be on the list too. You always count as the
+author." (D-6).
+
+**Refusals, phase 5**, under Only if, `--color-red` captions as above: a condition no trigger carries any
+more ("{name} needs a trigger that carries it. Remove it, or add such a trigger."; its chip takes
+`border-red-line`), one left empty ("Fill in {name}, or remove it."), R-10 ("Add “From these people”:
+other people can start this, and it makes changes.") and an empty people list ("Pick at least one
+person."). With Make changes on a trigger others can cause, the red note adds "“From these people” is
+required here, because other people write what wakes it."
+
+**The open run row** (detail, _What it did_): an event run's last line starts with its stored trigger line,
+"{line}, at {time}", then "{n} more events joined it" when its join held others, then the model and the
+duration; a clock run keeps "Ran on the clock at {time}".
+
+Fields the dialog does not draw (run on boot, the system prompt) are kept as stored and saved unchanged.
 
 **Effort.** The More field offers three options, Low, Medium and High (`form.effortLow`,
 `form.effortMedium`, `form.effortHigh`). A session can also store `xhigh` or `max`; when an
@@ -14692,10 +14747,26 @@ field keeps it. _Runs on_ says "extra high effort" and "max effort" (`rule.effor
 #### Trigger list
 
 `TriggerPicker.vue` opens over the form, aligned with the fields, under "Add another" (`--color-sidebar`,
-1 px `--color-border`, radius `--radius`, `--shadow-pop`). Items 28 high. **Phase 4 shows the Time group
-only** ("Every few minutes or hours", "On days and times"); the Sessions, Missions and board, and
-Files / GitHub groups are hidden, not disabled, until phase 5. Picking one that needs a detail turns
-the row into its small form in place.
+1 px `--color-border`, radius `--radius`, `--shadow-pop`, padding 4). Items 28 high, icon 13 in
+`--color-text-3`. **Two columns** (phase 5, the mockup's `edit-trigger` state), each a stack of groups
+under an Eyebrow (10.5 / 14, `--color-text-4`, uppercase):
+
+| Column | Group (eyebrow)    | Icon                       | Items                                                                                                                                                                                                 |
+| ------ | ------------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Left   | Time               | `repeat`, `calendar-clock` | Every few minutes or hours · On days and times                                                                                                                                                        |
+| Left   | Sessions           | `square-terminal`          | A session stops · A session needs you · A session fails                                                                                                                                               |
+| Left   | Missions and board | `milestone`                | A mission step is done · A card moves                                                                                                                                                                 |
+| Left   | Files              | `file-text`                | A file changes                                                                                                                                                                                        |
+| Right  | GitHub             | `git-pull-request`         | A review is requested from you · New commits land on a PR you reviewed · Someone replies to you on a PR · A PR is opened · A check turns red · A check turns green · A PR merges · An issue is opened |
+
+Under the GitHub items, a caption (11 / 16, `--color-text-3`, padding 6 / 8 / 2): "GitHub is checked every
+minute." **A project not on GitHub** (its `origin` read with `githubPullsUrl` when the dialog opens or a
+project is added; no `gh` call) disables the GitHub items: `--color-text-disabled`, `cursor-default`, no
+hover fill, `aria-disabled="true"`, reached by the arrows, nothing on a click; the reason, "{project} is
+not on GitHub, so GitHub cannot start it.", is their tooltip and replaces the caption (PRD §10).
+
+Picking an item adds its row. One that needs a detail turns the row into its small form in place (below);
+the others add a row with no Edit button (Remove only).
 
 #### Delete
 

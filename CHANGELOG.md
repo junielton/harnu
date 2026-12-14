@@ -50,6 +50,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-14
 
+### Added
+
+- **Set up event triggers in the automation dialog.** **Add another** now lists every trigger in groups: Time, Sessions, Missions and board, Files and GitHub. A file trigger asks for its path inside the project, a card trigger for the column it moves to, and a check trigger can be narrowed to pull requests you wrote. GitHub triggers are greyed out, with the reason, when a project is not on GitHub. **Only if** offers only the conditions your triggers can answer: From these people, Not a draft, Has a label, Branch matches and Paths match, beside the window of hours. **From these people** lists everyone who can push to the project and also takes a typed login. An automation that makes changes and that other people can set off cannot be saved without it, and the dialog says why. An open run in an automation's history now says which event started it.
+
 ### Fixed
 
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.

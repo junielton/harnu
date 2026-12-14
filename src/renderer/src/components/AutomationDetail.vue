@@ -149,13 +149,21 @@ function toggle(r: AutomationRun): void {
   openKey.value = openKey.value === key ? null : key
 }
 
-/** Why it ran, the model and how long: the open row's last line. */
+/**
+ * Why it ran, the model and how long: the open row's last line. An event run says its stored
+ * trigger line (R-6: ids, enum values and short shas only, never a title) and how many events joined
+ * it; a clock run says when it ran.
+ */
 function meta(r: AutomationRun): string {
-  return [
-    t('automations.detail.ranOnClock', { time: clockTime(r.startedAt) }),
-    props.automation.model,
-    formatDuration(r.durationMs)
-  ].join(' · ')
+  const time = clockTime(r.startedAt)
+  const joined = r.trigger?.also?.length ?? 0
+  const why = r.trigger?.line
+    ? [
+        t('automations.detail.ranOnEvent', { line: r.trigger.line, time }),
+        ...(joined > 0 ? [t('automations.detail.joined', { n: joined }, joined)] : [])
+      ]
+    : [t('automations.detail.ranOnClock', { time })]
+  return [...why, props.automation.model, formatDuration(r.durationMs)].join(' · ')
 }
 
 // ── The rule and the projects ───────────────────────────────────────────────────────────────
