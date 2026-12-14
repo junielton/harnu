@@ -393,3 +393,19 @@ describe('the model is freed when the tombstone window ends (T480)', () => {
     expect(screen.screenModelFor('h-a')).toBeDefined()
   })
 })
+
+describe('a terminal id bound to a new PTY (typing path S-3a)', () => {
+  it('keeps the old PTY’s still-coalesced output off the new screen', async () => {
+    const first = await spawnTerminal('h-a')
+    first.proc.emitData('printed by the old shell\r\n') // still in the host's coalesce window
+    registry.forget('h-a')
+    screen.dropScreenModel('h-a')
+    const second = await spawnTerminal('h-a')
+    second.proc.emitData('printed by the new shell\r\n')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    await settle('h-a')
+    await expect(screen.screenModelFor('h-a')!.read({ mode: 'tail' })).resolves.toMatchObject({
+      text: 'printed by the new shell'
+    })
+  })
+})
