@@ -687,7 +687,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.ideas.def`              | From what you keep doing by hand                                                                                                              | yes   | 7     |
 | `automations.ideas.notNow`           | Not now                                                                                                                                       | yes   | 7     |
 | `automations.ideas.setUp`            | Set it up                                                                                                                                     | yes   | 7     |
-| `automations.caption`                | Runs on the clock. Events come later.                                                                                                         | yes   | 4     |
+| `automations.caption`                | Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.                                  | yes   | 4     |
 | `automations.captionSlow`            | GitHub's hourly limit is almost used, so checks are slower until {time}.                                                                      | no    | 5     |
 | `automations.empty.title`            | Nothing automated yet                                                                                                                         | yes   | 4     |
 | `automations.empty.line`             | Run a prompt on the clock, in the projects you choose.                                                                                        | yes   | 4     |
@@ -847,13 +847,13 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 
 Phase 4 draws the screen as it ships before events exist (phase 4 spec, "Phase 4 copy"), so five rows hold the phase 4 wording, and their later phase rewrites them:
 
-| Key                           | Phase 4 (above)                                            | Rewritten by | Then                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `automations.caption`         | Runs on the clock. Events come later.                      | Phase 5      | Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is closed; what was missed runs once when it opens. |
-| `automations.detail.quiet`    | Checked {n} times, found nothing new.                      | Phase 5      | Checked GitHub {n} times, found nothing new. No Claude used.                                                                        |
-| `automations.detail.offSince` | Off since {date}. It does not run.                         | Phase 5      | Off since {date}. It is not watching GitHub.                                                                                        |
-| `automations.form.whenHint`   | Each run starts a fresh session in every project it is in. | Phase 5      | Harnu watches for this by itself. Claude only starts when it happens.                                                               |
-| `automations.empty.line`      | Run a prompt on the clock, in the projects you choose.     | Phase 6      | Three kinds of help, told apart by when they end. (with the three first-use cards)                                                  |
+| Key                           | Phase 4 (above)                                            | Rewritten by                 | Then                                                                                                         |
+| ----------------------------- | ---------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `automations.caption`         | Runs on the clock. Events come later.                      | Phase 5 (shipped 2026-12-14) | Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed. |
+| `automations.detail.quiet`    | Checked {n} times, found nothing new.                      | Phase 5                      | Checked GitHub {n} times, found nothing new. No Claude used.                                                 |
+| `automations.detail.offSince` | Off since {date}. It does not run.                         | Phase 5                      | Off since {date}. It is not watching GitHub.                                                                 |
+| `automations.form.whenHint`   | Each run starts a fresh session in every project it is in. | Phase 5                      | Harnu watches for this by itself. Claude only starts when it happens.                                        |
+| `automations.empty.line`      | Run a prompt on the clock, in the projects you choose.     | Phase 6                      | Three kinds of help, told apart by when they end. (with the three first-use cards)                           |
 
 Phase 4 counts automation runs, so its summary and pill say "running" (PRD §7.3); phase 6 adds "{n} working" for workers. The slow-checks caption is `automations.captionSlow`: a JSON key cannot be both a message (`automations.caption`) and the parent of another. The sentences that describe an automation's rule ("Every 30 minutes, on weekdays", "Mondays at 09:00") come from one function, `describeAutomation`, built only from the `automations.rule.*` pieces above; design.md ("Rule sentences") maps each sentence shape to its key.
 

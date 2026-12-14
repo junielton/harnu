@@ -26,6 +26,8 @@ export interface CardLite {
   id: string
   slug: string
   status: string
+  /** The card file's mtime (epoch-ms): the move's version (R-3). Absent when it could not be read. */
+  mtimeMs?: number
 }
 
 export interface EventSourceDeps {

@@ -17,6 +17,7 @@ import ptBR from '../../src/renderer/src/i18n/pt-BR.json'
 import {
   CARD_COLUMNS,
   conditionsOffered,
+  peopleChecksAuthor,
   draftFrom,
   LOGIN_RE,
   needsPeopleDraft,
@@ -145,6 +146,22 @@ describe('the trigger list', () => {
 
   it("lists the card columns main's board has", () => {
     expect(CARD_COLUMNS).toEqual([...COLUMN_ORDER])
+  })
+})
+
+describe('peopleChecksAuthor (D-6)', () => {
+  it('is true only with a review-requested or reply trigger', () => {
+    expect(peopleChecksAuthor([{ kind: 'pr', on: 'review-requested' }])).toBe(true)
+    expect(peopleChecksAuthor([{ kind: 'pr', on: 'reply' }])).toBe(true)
+    expect(peopleChecksAuthor([{ kind: 'issue', on: 'opened' }])).toBe(false)
+    expect(peopleChecksAuthor([{ kind: 'pr', on: 'opened' }])).toBe(false)
+    expect(peopleChecksAuthor([{ kind: 'pr', on: 'check-red', mine: false }])).toBe(false)
+    expect(
+      peopleChecksAuthor([
+        { kind: 'issue', on: 'opened' },
+        { kind: 'pr', on: 'reply' }
+      ])
+    ).toBe(true)
   })
 })
 
