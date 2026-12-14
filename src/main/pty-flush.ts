@@ -94,7 +94,9 @@ export function createPtyFlusher(deps: PtyFlusherDeps): PtyFlusher {
       append(stateOf(id), data)
       flush(id)
     },
-    noteInput() {},
+    noteInput() {
+      // No-op in S-1: the keystroke window arrives with the fast path (S-2).
+    },
     drop(id) {
       const s = pending.get(id)
       if (!s) return
