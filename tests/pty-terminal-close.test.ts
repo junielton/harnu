@@ -128,8 +128,20 @@ describe('closeTerminalPty', () => {
   it('keeps the tail of the output as the tombstone snapshot', async () => {
     await spawnTerminal()
     lastProc().emitData('building\r\ndone\r\n')
+    await pty.flushTerminalPty('h-a')
     pty.closeTerminalPty('h-a')
     expect(registry.get('h-a')?.finalSnapshot).toBe('building\r\ndone\r\n')
+  })
+
+  // S-3a's deliberate deviation: a close stays synchronous and drains nothing, so output the host
+  // had not sent yet is not on the tombstone.
+  it('leaves output the host had not sent yet off the tombstone', async () => {
+    await spawnTerminal()
+    lastProc().emitData('sent\r\n')
+    await pty.flushTerminalPty('h-a')
+    lastProc().emitData('still pending')
+    pty.closeTerminalPty('h-a')
+    expect(registry.get('h-a')?.finalSnapshot).toBe('sent\r\n')
   })
 
   it('the exit event that follows does not overwrite the closed tombstone', async () => {

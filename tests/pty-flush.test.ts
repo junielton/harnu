@@ -152,13 +152,17 @@ describe('pty.ts output coalescing, as the renderer sees it', () => {
     expect(channelsFor(id)).toEqual(['pty:data', 'pty:exit'])
   })
 
-  it('a destroy taken with a pending timer sends the pending bytes and nothing later', async () => {
+  // S-3a's deliberate deviation: a destroy no longer drains first, so what the host had not sent
+  // yet (one coalesce window) is dropped with the stream.
+  it('a destroy drops what is still pending and sends nothing later', async () => {
     const { id, proc } = await open()
+    proc.emitData('sent')
+    vi.advanceTimersByTime(16)
     proc.emitData('last')
     h.listeners.get('pty:destroy')!({}, id)
     proc.emitData('after the destroy')
     vi.advanceTimersByTime(32)
-    expect(dataFor(id)).toEqual([{ id, data: 'last', seq: 4 }])
+    expect(dataFor(id)).toEqual([{ id, data: 'sent', seq: 4 }])
   })
 })
 

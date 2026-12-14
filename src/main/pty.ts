@@ -1,5 +1,4 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
-import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
 import { ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
@@ -65,7 +64,16 @@ import { pruneTaskState } from './hook-bridge'
 import { getTaskState } from './detect/task-state-hub'
 import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
-import { createPtyFlusher } from './pty-flush'
+import {
+  flush,
+  inject,
+  killAll,
+  onOutput,
+  release,
+  spawn,
+  type IPty,
+  type PtyExit
+} from './pty-host/client'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
 import { arm, isArmed, shouldArmAtSpawn } from './orchestrator-guard'
@@ -559,6 +567,8 @@ interface PtyRec {
   rendererPaused?: boolean
   modelPaused?: boolean
   paused?: boolean
+  /** The size the last `resized` mark applied: what a screen model built late takes. */
+  applied: { cols: number; rows: number }
 }
 
 /** Pause or resume the PTY to match its two backpressure reasons (T480). */
@@ -607,35 +617,28 @@ const ptys = new Map<string, PtyRec>()
 /** The app window `pty:data` goes to; `registerPtyHandlers` sets it. */
 let outputWindow: () => BrowserWindow | null = () => null
 
-/** Output coalescing and byte offsets, one pending buffer per PTY (`pty-flush.ts`). */
-const flusher = createPtyFlusher({
-  // Monotonic: a wall clock stepped backwards would hold a keystroke window open.
-  now: () => performance.now(),
-  setTimer: (fn, ms) => setTimeout(fn, ms),
-  clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  onFlush: (id, data, seqEnd, fast) => {
-    const rec = ptys.get(id)
-    if (!rec) return
-    // Record into the ring + advance the cumulative seq BEFORE sending, so the
-    // `seq` on the wire is the end offset of these bytes and `pty:replay` (which
-    // flushes first) returns a snapshot whose seq exactly matches.
-    rec.ring.push(data)
-    rec.seq = seqEnd
-    // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
-    // genuinely means "this session is doing something".
-    rec.lastActivityAt = Date.now()
-    outputWindow()?.webContents.send('pty:data', {
-      id,
-      data,
-      seq: seqEnd,
-      ...(fast ? { fast } : {})
-    })
-  }
+/**
+ * Every PTY's output as the host sends it: coalesced, with its byte offset (`pty-host/core.ts`).
+ * It goes into the ring and to the renderer.
+ */
+onOutput((id, data, seqEnd, fast) => {
+  const rec = ptys.get(id)
+  if (!rec) return
+  // Record into the ring + advance the cumulative seq BEFORE sending, so the
+  // `seq` on the wire is the end offset of these bytes and `pty:replay` (which
+  // flushes first) returns a snapshot whose seq exactly matches.
+  rec.ring.push(data)
+  rec.seq = seqEnd
+  // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
+  // genuinely means "this session is doing something".
+  rec.lastActivityAt = Date.now()
+  outputWindow()?.webContents.send('pty:data', {
+    id,
+    data,
+    seq: seqEnd,
+    ...(fast ? { fast } : {})
+  })
 })
-
-function flushNow(id: string): void {
-  flusher.flush(id)
-}
 
 /**
  * Injected provider for the app-managed `--mcp-config` argv (Harnu's own loopback
@@ -872,8 +875,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!ptyId) return
     const rec = ptys.get(ptyId)
     if (!rec) return
-    flushNow(ptyId)
-    flusher.drop(ptyId)
+    release(ptyId)
     // BUG-70 §3.1: tag BEFORE `.kill()` — `onExit` can fire on a later tick, and
     // by then `sessionIndex.getSessionKey(ptyId)` returns undefined (the index
     // entry is removed below), so the ptyId is the only surviving identifier.
@@ -910,7 +912,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 
   // T474: main spawns agent terminals itself, so `createTerminalPty` needs the same deps the
   // IPC handler injects.
-  const deps: CreatePtyDeps = { getWindow, flushNow, runPolicy }
+  const deps: CreatePtyDeps = { getWindow, runPolicy }
   ptyDeps = deps
 
   // The agent-origin `terminal` is main's own door (`createTerminalPty`): the renderer can never
@@ -956,8 +958,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.on('pty:write', (_e, id: string, data: string, operator?: boolean) => {
     const rec = ptys.get(id)
     if (!rec) return
-    // The echo of an operator key skips the coalesce (`pty-flush.ts`); opened before the write.
-    if (operator === true) flusher.noteInput(id, performance.now())
     // T474: a registered terminal remembers when the operator last typed. Every other PTY
     // pays one Map lookup and nothing else.
     if (terminalRegistry.hasPty(id)) terminalRegistry.noteOperatorWrite(id, data)
@@ -965,7 +965,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // operator is not typing in ANY PTY, so every PTY stamps the one main-side signal.
     operatorTyping.note(data)
     if (data.includes('\x03')) rec.lastCtrlCAt = Date.now()
-    rec.pty.write(data)
+    // The echo of an operator key skips the coalesce: the host opens its window before the write.
+    rec.pty.write(data, operator === true)
   })
 
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {
@@ -975,16 +976,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const safeRows = Math.max(1, rows)
     rec.cols = safeCols
     rec.rows = safeRows
-    if (terminalRegistry.hasPty(id)) {
-      terminalRegistry.noteResize(id, safeCols, safeRows)
-      const tid = terminalRegistry.getByPtyId(id)?.terminalId
-      if (tid) screenModelFor(tid)?.resize(safeCols, safeRows)
-    }
-    try {
-      rec.pty.resize(safeCols, safeRows)
-    } catch {
-      // ignore resize errors on dead PTYs
-    }
+    if (terminalRegistry.hasPty(id)) terminalRegistry.noteResize(id, safeCols, safeRows)
+    // The screen model resizes when the host's `resized` mark reaches its place in the output.
+    rec.pty.resize(safeCols, safeRows)
   })
 
   /**
@@ -1000,7 +994,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
 
   ipcMain.on('pty:destroy', (_e, id: string) => {
-    destroyPty(id, flushNow)
+    destroyPty(id)
   })
 
   // Renderer-driven backpressure (T-3.6 wires the watermark math).
@@ -1116,19 +1110,26 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // during adoption that are already inside the snapshot (exact dedup — see
   // dedupeAfterSeq / spec §4.1). Returns empty for an unknown/dead ptyId.
   ipcMain.handle('pty:replay', async (_e, ptyId: string) => {
-    const rec = ptys.get(ptyId)
-    if (!rec) return { data: '', seq: 0 }
-    flushNow(ptyId)
-    const snapshot = { data: rec.ring.snapshot(), seq: rec.seq }
-    // T480 handover (spec §5.4): from this synchronous instant a renderer xterm exists and
-    // receives every later byte live, so it answers their queries. Bytes up to `snapshot.seq`
-    // were fed to the screen model while it was the answerer; the adopting pane drops the
-    // replies its own xterm makes while parsing them.
-    if (terminalRegistry.hasPty(ptyId)) {
-      const tid = terminalRegistry.getByPtyId(ptyId)?.terminalId
-      if (tid) terminalRegistry.setRendererAttached(tid, true)
-    }
-    return snapshot
+    const empty = { data: '', seq: 0 }
+    if (!ptys.has(ptyId)) return empty
+    return new Promise<{ data: string; seq: number }>((resolve) => {
+      // Everything here runs while the host's `flushed` is handled, so no output lands between the
+      // snapshot, its `seq` and the handover below.
+      flush(ptyId, () => {
+        const rec = ptys.get(ptyId)
+        if (!rec) return resolve(empty)
+        const snapshot = { data: rec.ring.snapshot(), seq: rec.seq }
+        // T480 handover (spec §5.4): from this synchronous instant a renderer xterm exists and
+        // receives every later byte live, so it answers their queries. Bytes up to `snapshot.seq`
+        // were fed to the screen model while it was the answerer; the adopting pane drops the
+        // replies its own xterm makes while parsing them.
+        if (terminalRegistry.hasPty(ptyId)) {
+          const tid = terminalRegistry.getByPtyId(ptyId)?.terminalId
+          if (tid) terminalRegistry.setRendererAttached(tid, true)
+        }
+        resolve(snapshot)
+      })
+    })
   })
 
   // Same snapshot, but keyed by sessionKey instead of ptyId — the Fleet status
@@ -1136,12 +1137,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // knowing its ptyId. Resolve via the PtySessionIndex; fail-safe to empty for a
   // session with no live PTY (board falls back to a one-line card).
   ipcMain.handle('pty:replayForSession', async (_e, sessionKey: string) => {
+    const empty = { data: '', seq: 0 }
     const ptyId = sessionIndex.getPtyId(sessionKey)
-    if (!ptyId) return { data: '', seq: 0 }
-    const rec = ptys.get(ptyId)
-    if (!rec) return { data: '', seq: 0 }
-    flushNow(ptyId)
-    return { data: rec.ring.snapshot(), seq: rec.seq }
+    if (!ptyId || !ptys.has(ptyId)) return empty
+    return new Promise<{ data: string; seq: number }>((resolve) => {
+      flush(ptyId, () => {
+        const rec = ptys.get(ptyId)
+        resolve(rec ? { data: rec.ring.snapshot(), seq: rec.seq } : empty)
+      })
+    })
   })
 
   // T119 sweep. The cap only fires when the fleet GROWS — open five sessions, walk away for
@@ -1157,13 +1161,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 }
 
 export function killAllPtys(): void {
-  for (const [id, rec] of ptys) {
-    flusher.drop(id)
-    try {
-      rec.pty.kill()
-    } catch {
-      // ignore
-    }
+  killAll()
+  for (const id of ptys.keys()) {
     const key = sessionIndex.getSessionKey(id)
     if (key) pruneTaskState(key)
   }
@@ -1374,12 +1373,11 @@ export function livePtyFolders(): string[] {
  * A no-op for an unknown id. Returns the raw output the PTY had produced (what a tombstone
  * keeps), or `undefined` when there was nothing to destroy.
  */
-function destroyPty(id: string, flushNow: (id: string) => void): string | undefined {
+function destroyPty(id: string): string | undefined {
   const rec = ptys.get(id)
   if (!rec) return undefined
-  // Flush remaining buffer so callers don't lose data on rapid create/destroy.
-  flushNow(id)
-  flusher.drop(id)
+  // Output the host has not sent yet (at most one coalesce window) is not in this snapshot.
+  release(id)
   const output = rec.ring.snapshot()
   // T474: the exit that follows is the operator's close, not a natural end. Must be set
   // BEFORE kill() — onExit reads it.
@@ -1446,9 +1444,9 @@ function buildScreenModel(rec: PtyRec, cols: number, rows: number): ScreenModel 
  * `approximate`. An exited terminal is seeded from its tombstone's raw tail, which is always
  * approximate. Returns `undefined` for an id the registry does not know.
  *
- * Synchronous on purpose: the coalesce buffer is drained into the ring, the ring is replayed and
- * the model registered in one tick, so no `onData` chunk can fall between the seed and the live
- * feed (it would be missed) or land in both (it would be doubled).
+ * Synchronous on purpose: the ring is replayed and the model registered in one tick, so no chunk
+ * of the output copy can fall between the seed and the live feed (it would be missed) or land in
+ * both (it would be doubled). Output the host has not sent yet reaches the model on the live feed.
  */
 export function ensureTerminalScreenModel(terminalId: string): ScreenModel | undefined {
   const existing = screenModelFor(terminalId)
@@ -1457,8 +1455,7 @@ export function ensureTerminalScreenModel(terminalId: string): ScreenModel | und
   if (!trec) return undefined
   const prec = trec.state === 'running' ? ptys.get(trec.ptyId) : undefined
   if (prec) {
-    ptyDeps?.flushNow(trec.ptyId)
-    const model = buildScreenModel(prec, prec.cols, prec.rows)
+    const model = buildScreenModel(prec, prec.applied.cols, prec.applied.rows)
     const seed = prec.ring.snapshot()
     // The renderer's xterm saw these bytes and answered their queries: replay answers nothing.
     if (seed) model.write(seed, false)
@@ -1504,7 +1501,7 @@ export function closeTerminalPty(terminalId: string): boolean {
   const rec = terminalRegistry.get(terminalId)
   if (!rec || rec.state === 'exited') return false
   terminalLeases.revoke(terminalId)
-  const output = ptyDeps ? destroyPty(rec.ptyId, ptyDeps.flushNow) : undefined
+  const output = ptyDeps ? destroyPty(rec.ptyId) : undefined
   terminalRegistry.markExited(rec.ptyId, null, tailSnapshot(output ?? ''))
   scheduleScreenModelDrop(terminalId, TOMBSTONE_MS)
   return true
@@ -1580,13 +1577,33 @@ export function discardTerminalPty(ptyId: string): void {
   terminalRegistry.forget(terminalId)
   dropScreenModel(terminalId)
   if (!rec) return
-  flusher.drop(ptyId)
   ptys.delete(ptyId)
   try {
     rec.pty.kill()
   } catch {
     // already dead
   }
+  release(ptyId)
+}
+
+/**
+ * Resolves once every byte the host had received from this terminal's PTY is in the ring and the
+ * screen model: the output is coalesced in the host, so a reader asks before it reads. An exited
+ * or unknown terminal resolves at once.
+ */
+export function flushTerminalPty(terminalId: string, done?: () => void): Promise<void> {
+  const trec = terminalRegistry.get(terminalId)
+  if (!trec || trec.state !== 'running' || !ptys.has(trec.ptyId)) {
+    done?.()
+    return Promise.resolve()
+  }
+  return new Promise((resolve) =>
+    flush(trec.ptyId, () => {
+      // Inside the handling of the host's answer: no later output is applied before this runs.
+      done?.()
+      resolve()
+    })
+  )
 }
 
 /**
@@ -1595,8 +1612,6 @@ export function discardTerminalPty(ptyId: string): void {
  */
 export interface CreatePtyDeps {
   getWindow: () => BrowserWindow | null
-  /** Drain one PTY's coalesced buffer to the renderer (and the ring). */
-  flushNow: (id: string) => void
   /** Run the hibernation policy for a trigger, parking whatever it names. */
   runPolicy: (trigger: Trigger) => string[]
 }
@@ -1612,7 +1627,26 @@ export interface CreatePtyDeps {
  * monitor would flag a row with no process as "no signal" and keep it. `announcedKey` is set right
  * after the adapter call and cleared once the PTY is wired, from when `onExit` routes the end.
  */
-export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
+export function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
+  const key = opts.sessionKey
+  if (!key) return launchPty(opts, deps)
+  // A second create for a key whose first is still on its way awaits that one's result: the
+  // session index only learns the key once the host has answered the spawn.
+  const pending = pendingCreates.get(key)
+  if (pending) return pending
+  const created = launchPty(opts, deps)
+  pendingCreates.set(key, created)
+  const settled = (): void => {
+    if (pendingCreates.get(key) === created) pendingCreates.delete(key)
+  }
+  created.then(settled, settled)
+  return created
+}
+
+/** Creates that have not settled, by session key. They are not in the live index. */
+const pendingCreates = new Map<string, Promise<string>>()
+
+async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
   const launch: LaunchGuard = {}
   try {
     return await createPtyUnguarded(opts, deps, launch)
@@ -1663,7 +1697,7 @@ async function createPtyUnguarded(
   deps: CreatePtyDeps,
   launch: LaunchGuard
 ): Promise<string> {
-  const { getWindow, flushNow, runPolicy } = deps
+  const { getWindow, runPolicy } = deps
   // Dedup (I1): if this logical session already has a live PTY, reuse it
   // instead of spawning a duplicate `claude --resume`. This guard lives in
   // the main process, so it survives a renderer reload — the case that
@@ -2056,7 +2090,9 @@ async function createPtyUnguarded(
     env
   }
 
-  const pty = spawn(runCommand, runArgs, spawnOpts)
+  // `id` names the output stream in the host; a spawn that fails throws here as node-pty's would.
+  const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id })
+  await pty.whenSpawned
 
   const spawnedAt = Date.now()
   const rec: PtyRec = {
@@ -2073,6 +2109,7 @@ async function createPtyUnguarded(
     spawnedBy: opts.spawnedBy === 'agent' ? 'agent' : 'operator',
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
+    applied: { cols: opts.cols, rows: opts.rows },
     ...(kind === 'claude-new' && opts.claudeSessionId
       ? { claudeSessionId: opts.claudeSessionId }
       : {})
@@ -2129,32 +2166,153 @@ async function createPtyUnguarded(
 
   // T389: the process behind `rec.pty` can be replaced ONCE by the sideload retry (below), so
   // the data and exit handlers are attached per process rather than once per record.
-  let launchedAt = spawnedAt
   let firstTail = ''
   let blockedTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** The end of this PTY. Runs exactly once, whichever way it ends. */
+  const finalizeExit = (evt: PtyExit): void => {
+    releaseCompanionSpawn(companionOwner, 'pty-exit')
+    // After the sideload retry above, which respawns from the same argv.
+    removeSpilledPromptFiles(id)
+    // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
+    // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
+    // watch) still need the cancel signal on a park. `reason` absent on the wire
+    // means natural (a stale preload/renderer pair keeps today's behavior).
+    const reason: PtyExitReason = isParking(id) ? 'park' : 'natural'
+    clearParking(id)
+    // T484 F1: the shell ended, so the operator's approval to type into it ends with it.
+    const endedTerminal = terminalRegistry.getByPtyId(id)?.terminalId
+    if (endedTerminal) terminalLeases.revoke(endedTerminal)
+    // T474: keep the record as a tombstone; `closed` iff `pty:destroy` ran first.
+    terminalRegistry.markExited(
+      id,
+      evt.exitCode ?? null,
+      terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined
+    )
+    if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
+    getWindow()?.webContents.send('pty:exit', {
+      id,
+      exitCode: evt.exitCode,
+      signal: evt.signal,
+      reason
+    })
+    const r = ptys.get(id)
+    release(id)
+    ptys.delete(id)
+    for (const fn of ptyGoneListeners) {
+      try {
+        fn()
+      } catch (err) {
+        console.error('[pty] gone listener threw', err)
+      }
+    }
+    // Prune the dead session's hook state (T13/BUG-1) before dropping the index
+    // entry — resolve the key while the reverse lookup still holds it.
+    const exitedKey = sessionIndex.getSessionKey(id)
+    if (exitedKey) {
+      // Read the state BEFORE it is pruned: whether the process ended mid-turn is its only proof.
+      if (ptyExitObserver) {
+        try {
+          ptyExitObserver({
+            sessionKey: exitedKey,
+            reason,
+            removedFirst: r !== rec,
+            taskState: getTaskState(exitedKey),
+            lastCtrlCAt: rec.lastCtrlCAt,
+            cwd: rec.cwd,
+            now: Date.now()
+          })
+        } catch (err) {
+          console.error('[pty] exit observer threw', err)
+        }
+      }
+      pruneTaskState(exitedKey)
+    }
+    // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
+    // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
+    // park dropped the index entry before this ran, so it left the key on the record. If the row
+    // was reopened before this exit fired, a new PTY holds that key now, and its binding is not
+    // this process's to release. The same holds while the reopen is still launching: it
+    // announced and bound the row before its PTY reached the index.
+    const reopenedPty = rec.endedKey ? sessionIndex.getPtyId(rec.endedKey) : undefined
+    const reopened =
+      (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
+      (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
+    const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
+    if (endedKey && (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')) {
+      routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+        ref: { harnuSessionId: endedKey },
+        at: Date.now(),
+        type: 'session.ended',
+        reason,
+        ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+        ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+      })
+    }
+    sessionIndex.removeByPtyId(id)
+  }
+
+  // T389 §7.8: a spawn that carried Harnu's plugin dir and died at once without the mod ever
+  // saying hello is retried ONCE without Harnu's own `--plugin-dir` flags and without the token;
+  // `pty:exit` is not forwarded for the first process.
+  const respawnWithoutSideload = async (first: PtyExit): Promise<void> => {
+    let second: IPty | undefined
+    try {
+      reportCompanionSideloadExit(companionOwner, firstTail)
+      releaseCompanionSpawn(companionOwner, 'spawn-aborted')
+      inject(id, '\x1b[2mHarnu: restarted without bundled plugins.\x1b[0m\r\n')
+      const retryEnv = { ...env }
+      delete retryEnv.HARNU_SPAWN_TOKEN
+      second = spawn(runCommand, stripInjectedPluginDirs(runArgs, injectedDirs), {
+        ...spawnOpts,
+        env: retryEnv,
+        ptyId: id
+      })
+      await second.whenSpawned
+      // A park or a destroy may have taken the record while the spawn was unanswered.
+      if (ptys.get(id) === rec && !isParking(id)) {
+        const replacement = second
+        rec.pty = replacement
+        // A new process starts unpaused: put the reasons to hold it back on it.
+        rec.paused = false
+        applyFlow(rec)
+        wire(replacement, true)
+        // Living past the window means the CLI ran without the flags: this machine blocks
+        // sideloaded plugins. In memory for the app run; later spawns skip both flags.
+        blockedTimer = setTimeout(() => {
+          if (ptys.get(id) === rec && rec.pty === replacement) markSideloadBlocked(firstTail)
+        }, RETRY_WINDOW_MS)
+        return
+      }
+    } catch {
+      // could not respawn: forward the first process's exit as today
+    }
+    finalizeExit(first)
+    // Its exit runs nothing: it was never wired.
+    second?.kill()
+    release(id)
+  }
 
   const wire = (proc: IPty, isRetry: boolean): void => {
     proc.onData((data) => {
       if (terminalRegistry.hasPty(id)) terminalRegistry.noteOutput(id, data)
-      // Fed before coalescing (spec §5): the model sees every byte the PTY produced.
+      // The model sees every byte the PTY produced, in the copy the host sends.
       // Looked up per chunk because an operator terminal's model can appear mid-life (T481).
       if (terminalRec) {
         screenModelFor(terminalRec.terminalId)?.write(data, terminalRec.rendererAttached !== true)
       }
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
-      flusher.push(id, data, flushNow)
+    })
+
+    proc.onResized((cols, rows) => {
+      rec.applied = { cols, rows }
+      const tid = terminalRegistry.getByPtyId(id)?.terminalId
+      if (tid) screenModelFor(tid)?.resize(cols, rows)
     })
 
     proc.onExit((evt) => {
-      // Drain any buffered bytes before the exit event so the renderer sees
-      // every byte the child produced.
-      flushNow(id)
       if (blockedTimer) clearTimeout(blockedTimer)
-
-      // T389 §7.8: a spawn that carried Harnu's plugin dir and died at once without the mod
-      // ever saying hello is retried ONCE without Harnu's own `--plugin-dir` flags and without
-      // the token; `pty:exit` is not forwarded for the first process. Never for a spawn that
-      // was not injected, a park or a destroy.
+      // Never for a spawn that was not injected, a park or a destroy.
       if (
         !isRetry &&
         companionInjected &&
@@ -2163,117 +2321,15 @@ async function createPtyUnguarded(
         shouldRetryWithoutSideload({
           injected: true,
           exitCode: evt.exitCode,
-          livedMs: Date.now() - launchedAt,
+          livedMs: evt.livedMs,
           helloSeen: companionHelloSeen(companionOwner),
           retried: false
         })
       ) {
-        try {
-          reportCompanionSideloadExit(companionOwner, firstTail)
-          releaseCompanionSpawn(companionOwner, 'spawn-aborted')
-          flusher.inject(id, '\x1b[2mHarnu: restarted without bundled plugins.\x1b[0m\r\n')
-          const retryEnv = { ...env }
-          delete retryEnv.HARNU_SPAWN_TOKEN
-          const second = spawn(runCommand, stripInjectedPluginDirs(runArgs, injectedDirs), {
-            ...spawnOpts,
-            env: retryEnv
-          })
-          launchedAt = Date.now()
-          rec.pty = second
-          wire(second, true)
-          // Living past the window means the CLI ran without the flags: this machine blocks
-          // sideloaded plugins. In memory for the app run; later spawns skip both flags.
-          blockedTimer = setTimeout(() => {
-            if (ptys.get(id) === rec && rec.pty === second) markSideloadBlocked(firstTail)
-          }, RETRY_WINDOW_MS)
-          return
-        } catch {
-          // could not respawn: forward the first process's exit as today
-        }
+        void respawnWithoutSideload(evt)
+        return
       }
-
-      releaseCompanionSpawn(companionOwner, 'pty-exit')
-      // After the sideload retry above, which respawns from the same argv.
-      removeSpilledPromptFiles(id)
-      // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
-      // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
-      // watch) still need the cancel signal on a park. `reason` absent on the wire
-      // means natural (a stale preload/renderer pair keeps today's behavior).
-      const reason: PtyExitReason = isParking(id) ? 'park' : 'natural'
-      clearParking(id)
-      // T484 F1: the shell ended, so the operator's approval to type into it ends with it.
-      const endedTerminal = terminalRegistry.getByPtyId(id)?.terminalId
-      if (endedTerminal) terminalLeases.revoke(endedTerminal)
-      // T474: keep the record as a tombstone; `closed` iff `pty:destroy` ran first.
-      terminalRegistry.markExited(
-        id,
-        evt.exitCode ?? null,
-        terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined
-      )
-      if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
-      getWindow()?.webContents.send('pty:exit', {
-        id,
-        exitCode: evt.exitCode,
-        signal: evt.signal,
-        reason
-      })
-      const r = ptys.get(id)
-      flusher.drop(id)
-      ptys.delete(id)
-      for (const fn of ptyGoneListeners) {
-        try {
-          fn()
-        } catch (err) {
-          console.error('[pty] gone listener threw', err)
-        }
-      }
-      // Prune the dead session's hook state (T13/BUG-1) before dropping the index
-      // entry — resolve the key while the reverse lookup still holds it.
-      const exitedKey = sessionIndex.getSessionKey(id)
-      if (exitedKey) {
-        // Read the state BEFORE it is pruned: whether the process ended mid-turn is its only proof.
-        if (ptyExitObserver) {
-          try {
-            ptyExitObserver({
-              sessionKey: exitedKey,
-              reason,
-              removedFirst: r !== rec,
-              taskState: getTaskState(exitedKey),
-              lastCtrlCAt: rec.lastCtrlCAt,
-              cwd: rec.cwd,
-              now: Date.now()
-            })
-          } catch (err) {
-            console.error('[pty] exit observer threw', err)
-          }
-        }
-        pruneTaskState(exitedKey)
-      }
-      // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
-      // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
-      // park dropped the index entry before this ran, so it left the key on the record. If the row
-      // was reopened before this exit fired, a new PTY holds that key now, and its binding is not
-      // this process's to release. The same holds while the reopen is still launching: it
-      // announced and bound the row before its PTY reached the index.
-      const reopenedPty = rec.endedKey ? sessionIndex.getPtyId(rec.endedKey) : undefined
-      const reopened =
-        (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
-        (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
-      const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
-      if (
-        endedKey &&
-        (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')
-      ) {
-        routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
-          ref: { harnuSessionId: endedKey },
-          at: Date.now(),
-          type: 'session.ended',
-          reason,
-          ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
-          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
-        })
-      }
-      sessionIndex.removeByPtyId(id)
+      finalizeExit(evt)
     })
   }
   wire(pty, false)
