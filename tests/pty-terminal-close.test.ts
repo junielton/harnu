@@ -74,7 +74,6 @@ let pty: typeof import('../src/main/pty')
 let registry: typeof import('../src/main/terminal-registry').terminalRegistry
 const deps = (): Parameters<typeof import('../src/main/pty').createPty>[1] => ({
   getWindow: () => ({ webContents: { send: vi.fn() } }) as never,
-  flushNow: vi.fn(),
   runPolicy: vi.fn(() => [] as string[])
 })
 
