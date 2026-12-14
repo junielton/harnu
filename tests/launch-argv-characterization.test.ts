@@ -133,7 +133,6 @@ function wireInjectors(on: boolean): void {
 
 const deps = {
   getWindow: () => null,
-  flushNow: (): void => {},
   runPolicy: (): string[] => []
 }
 
