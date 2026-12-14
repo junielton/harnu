@@ -14,6 +14,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 const h = vi.hoisted(() => ({
   userDataDir: '',
   open: '',
+  blocked: false,
   procs: [] as Array<{
     writes: string[]
     onWrite: ((data: string) => void) | null
@@ -65,7 +66,9 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 }))
 vi.mock('../src/main/user-projects', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  readUserProjects: async (): Promise<unknown> => ({ projects: [{ path: h.open }] })
+  readUserProjects: async (): Promise<unknown> => ({
+    projects: [{ path: h.open, ...(h.blocked ? { agentDenied: true } : {}) }]
+  })
 }))
 
 import { handleToolCall, registerMcpServer } from '../src/main/mcp/server'
@@ -165,6 +168,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   h.procs.length = 0
+  h.blocked = false
   await registerMcpServer(() => null, {
     bridge: { dispatch: vi.fn(async () => ({})) } as never,
     confirm: createConfirmCore({
@@ -234,6 +238,14 @@ describe('a rebound terminal id gets no output and no write', () => {
     expect(out.wait).not.toHaveProperty('match')
     expect(JSON.stringify(out)).not.toContain('SCREEN-OF-THE-FIRST-PTY')
     expect(other.writes).toEqual([])
+  })
+
+  it('read_terminal returns no screen when the folder is blocked while it reads', async () => {
+    const { id } = await twoPtys()
+    during('read', () => (h.blocked = true))
+    const out = await call('read_terminal', { terminalId: id })
+    expect(out.error).toContain('FOLDER_NOT_ALLOWED')
+    expect(JSON.stringify(out)).not.toContain('SCREEN-OF-THE-FIRST-PTY')
   })
 
   it('read_terminal returns no screen when the operator disconnects while it reads', async () => {
