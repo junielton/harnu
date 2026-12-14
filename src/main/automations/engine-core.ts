@@ -16,7 +16,12 @@
 
 import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
 import { pauseGate } from '../scheduler-failure-core'
-import { evaluateConditions, type AutomationEvent, type ConditionContext } from './events-core'
+import {
+  evaluateConditions,
+  needsPeople,
+  type AutomationEvent,
+  type ConditionContext
+} from './events-core'
 import {
   missedTime,
   nextIntervalDayStart,
@@ -103,6 +108,10 @@ export const SEEN_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const SEEN_MAX = 2_000
 /** At most this many joined keys ride one queued run; the oldest leave first. */
 export const ALSO_MAX = 100
+/** Over this many queued runs in one project, the many-events row stands (R-8, R-11). */
+export const MANY_EVENTS_AFTER = 20
+/** While it stands, only this many of the newest queued runs may start. */
+export const MANY_EVENTS_KEEP = 5
 
 const emptyState = (): FolderState => ({ failureStreak: 0, seenKeys: [] })
 
@@ -332,6 +341,14 @@ export function triggerMatches(trigger: Trigger, ev: AutomationEvent): boolean {
   }
 }
 
+/**
+ * Whether `trigger` may start `a` at all (R-10): a trigger others can cause on a Make changes
+ * automation with no people condition starts nothing. The verbs and the form refuse to save one; this
+ * holds for a store edited by hand.
+ */
+const trusted = (a: StoredAutomation, trigger: Trigger): boolean =>
+  !needsPeople({ mode: a.mode, triggers: [trigger], conditions: a.conditions })
+
 function matchesIn(
   a: StoredAutomation,
   folder: string,
@@ -344,7 +361,7 @@ function matchesIn(
     ev.folder === folder &&
     a.folders.includes(folder) &&
     !state?.paused &&
-    a.triggers.some((t) => triggerMatches(t, ev))
+    a.triggers.some((t) => triggerMatches(t, ev) && trusted(a, t))
   )
 }
 
@@ -415,6 +432,85 @@ function admitEvent(
   return { state: withQueue(state, next) }
 }
 
+function withoutMany(s: FolderState): FolderState {
+  const { manyEvents: _many, ...rest } = s
+  void _many
+  return rest
+}
+
+function unheld(q: QueuedRun): QueuedRun {
+  const { held: _held, ...rest } = q
+  void _held
+  return rest
+}
+
+/**
+ * R-8, R-11: after events joined `state`'s queue. Over 20 queued runs with no answer, the
+ * many-events mark stands and every run but the 5 newest is held; judged again on every arrival, so
+ * a burst spread over several looks is held too, and runs that start never let the next ones loose.
+ * Run all's answer holds nothing, and is forgotten once the queue is 20 or fewer.
+ */
+function holdMany(state: FolderState, now: number): FolderState {
+  const queue = state.queue ?? []
+  const mark = state.manyEvents
+  if (mark?.answer === 'all' || (!mark && queue.length <= MANY_EVENTS_AFTER)) return state
+  // Newest first by arrival; within one look, the later in the queue is the newer.
+  const newest = new Set(
+    queue
+      .map((q, i) => ({ q, i }))
+      .sort((x, y) => y.q.at - x.q.at || y.i - x.i)
+      .slice(0, MANY_EVENTS_KEEP)
+      .map((x) => x.q.subject)
+  )
+  const next = queue.map((q) => (newest.has(q.subject) ? unheld(q) : { ...q, held: true as const }))
+  return { ...withQueue(state, next), manyEvents: mark ?? { since: now } }
+}
+
+/**
+ * A project's many-events mark that no longer holds anything: the queue is empty, or Run all's
+ * answer has seen it fall to 20 or fewer.
+ */
+function settleMany(state: FolderState): FolderState {
+  const mark = state.manyEvents
+  if (!mark) return state
+  const n = (state.queue ?? []).length
+  if (n === 0 || (mark.answer === 'all' && n <= MANY_EVENTS_AFTER)) return withoutMany(state)
+  return state
+}
+
+/**
+ * The operator's answer on the many-events row (R-11) for one project. `all` (Run all) releases every
+ * held run; `newest` (Only the newest 5) drops them and marks their keys seen, so they never fire
+ * again. Either one clears the row.
+ */
+export function answerManyEvents(
+  state: FolderState,
+  answer: 'all' | 'newest',
+  now: number
+): FolderState {
+  const queue = state.queue ?? []
+  if (answer === 'all') {
+    const released = withQueue(state, queue.map(unheld))
+    return settleMany({
+      ...released,
+      manyEvents: { since: state.manyEvents?.since ?? now, answer }
+    })
+  }
+  const dropped = queue.filter((q) => q.held)
+  const kept = withQueue(
+    state,
+    queue.filter((q) => !q.held)
+  )
+  return withoutMany({
+    ...kept,
+    seenKeys: markSeen(
+      kept.seenKeys,
+      dropped.flatMap((q) => [q.key, ...q.also]),
+      now
+    )
+  })
+}
+
 export function plan(
   automations: readonly StoredAutomation[],
   state: EngineState,
@@ -467,20 +563,24 @@ export function plan(
       // Event runs wait across a restart (AC-6), but not for an automation that is off: nothing
       // started them, so none of their keys is seen.
       if (entry.state.queue && (!runnable || !a.enabled)) entry.state = withQueue(entry.state, [])
+      entry.state = settleMany(entry.state)
       const gate = pauseGate(entry.state.paused, now)
       if (!runnable || gate.blocked) continue
 
       // R-2 to R-5: the events of this look, written to the queue before anything starts (R-4).
+      let arrived = false
       for (const ev of state.events ?? []) {
         if (!matchesIn(a, folder, entry.state, ev)) continue
         const admitted = admitEvent(entry.state, a.conditions, ev, now)
+        arrived ||= admitted.state.queue !== entry.state.queue && !admitted.skip
         entry.state = admitted.state
         if (admitted.skip)
           out.skip.push({ ...project, skipReason: 'condition', trigger: admitted.skip })
       }
-      // A join that has closed may start, also at boot (R-4).
+      if (arrived) entry.state = holdMany(entry.state, now)
+      // A join that has closed may start, also at boot (R-4); a held one waits for the answer (R-11).
       for (const q of entry.state.queue ?? []) {
-        if (q.closesAt <= now)
+        if (q.closesAt <= now && !q.held)
           candidates.push({ a, project, state: entry.state, waiting: true, event: q })
       }
 
@@ -592,7 +692,9 @@ export function plan(
     }
   }
 
-  for (const { project, prev, state: next } of looked) {
+  for (const entry of looked) {
+    entry.state = settleMany(entry.state)
+    const { project, prev, state: next } = entry
     if (next !== prev) out.update.push({ ...project, state: next })
   }
   return out

@@ -104,7 +104,9 @@ const LABEL: Record<NeedsAction, string> = {
   keep: 'automations.update.keep',
   review: 'automations.needs.review',
   showFile: 'automations.needs.showFile',
-  removeUnmigrated: 'automations.needs.remove'
+  removeUnmigrated: 'automations.needs.remove',
+  runAll: 'automations.needs.runAll',
+  onlyNewest: 'automations.needs.onlyNewest'
 }
 
 async function press(row: NeedsRow, action: NeedsAction): Promise<void> {

@@ -332,8 +332,9 @@ import {
 } from '../scheduler-shell'
 import type { StoredAutomation } from '../automations/store'
 import { loadRuns } from '../scheduler-store'
-import type { Condition, Trigger } from '../automations/types'
+import type { Condition, Run as AutomationRun, Trigger } from '../automations/types'
 import { storedInterval } from '../automations/times-core'
+import { AutomationRuleError } from '../automations/rules-core'
 import {
   automationKindRefusal,
   parseCreateAutomation,
@@ -3209,6 +3210,8 @@ function readOnlyError(err: unknown): CallToolResult {
 
 /** The refusals every automation write shares, or `undefined` for an error to rethrow. */
 function automationRefusal(err: unknown): CallToolResult | undefined {
+  // P5 S-5: a rule the automation breaks (`TRIGGER_NEEDS_PEOPLE`, a project with no GitHub remote).
+  if (err instanceof AutomationRuleError) return errorResult(err.message)
   if (isSchedulerNotReady(err) || isWorkerNotFound(err)) {
     return errorResult((err as Error).message)
   }
@@ -3218,20 +3221,48 @@ function automationRefusal(err: unknown): CallToolResult | undefined {
 
 /** A validated trigger, reduced to the fields its kind stores. Other kinds never get this far. */
 function cleanTrigger(t: AutomationTriggerArg): Trigger {
-  if (t.kind === 'interval') {
-    const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
-    return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+  switch (t.kind) {
+    case 'interval': {
+      const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
+      return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+    }
+    case 'times': {
+      const days = [...(t.days as number[])].sort((x, y) => x - y)
+      return { kind: 'times', days, at: [...(t.at as string[])] }
+    }
+    case 'pr': {
+      const on = t.on as Extract<Trigger, { kind: 'pr' }>['on']
+      return typeof t.mine === 'boolean' ? { kind: 'pr', on, mine: t.mine } : { kind: 'pr', on }
+    }
+    case 'card':
+      return typeof t.to === 'string'
+        ? { kind: 'card', on: 'moved', to: t.to }
+        : { kind: 'card', on: 'moved' }
+    case 'file':
+      return { kind: 'file', path: String(t.path) }
+    default:
+      // `issue`, `session` and `mission` store their `on` alone.
+      return { kind: t.kind, on: t.on } as Trigger
   }
-  const days = [...(t.days as number[])].sort((x, y) => x - y)
-  return { kind: 'times', days, at: [...(t.at as string[])] }
 }
 
-/** A validated `hours` condition, reduced to its fields. */
-const cleanCondition = (c: AutomationTriggerArg): Condition => ({
-  kind: 'hours',
-  from: String(c.from),
-  to: String(c.to)
-})
+/** A validated condition, reduced to the fields its kind stores. */
+function cleanCondition(c: AutomationTriggerArg): Condition {
+  switch (c.kind) {
+    case 'people':
+      return { kind: 'people', logins: [...(c.logins as string[])] }
+    case 'label':
+      return { kind: 'label', name: String(c.name), has: c.has === true }
+    case 'branch':
+      return { kind: 'branch', glob: String(c.glob) }
+    case 'not-draft':
+      return { kind: 'not-draft' }
+    case 'paths':
+      return { kind: 'paths', globs: [...(c.globs as string[])] }
+    default:
+      return { kind: 'hours', from: String(c.from), to: String(c.to) }
+  }
+}
 
 /** The verb's validated fields as the shell takes them. */
 function agentFields(v: Record<string, unknown>): Partial<AutomationAgentFields> {
@@ -3305,7 +3336,17 @@ const listAutomationsHandler: Handler = async (args, ctx) => {
             ...automationProjectState(a, f),
             ...(state?.lastRunAt !== undefined ? { lastRunAt: state.lastRunAt } : {}),
             ...(state?.paused ? { paused: state.paused } : {}),
-            ...(state?.pending ? { pending: { at: state.pending.at } } : {})
+            ...(state?.pending ? { pending: { at: state.pending.at } } : {}),
+            // P5 S-5: event runs waiting (R-8), and the many-events row while it stands (R-11).
+            ...(state?.queue?.length ? { queued: state.queue.length } : {}),
+            ...(state?.manyEvents && state.manyEvents.answer === undefined
+              ? {
+                  manyEvents: {
+                    since: state.manyEvents.since,
+                    held: (state.queue ?? []).filter((q) => q.held).length
+                  }
+                }
+              : {})
           }
         })
         const interval = a.triggers.find((t) => t.kind === 'interval')
@@ -3321,7 +3362,19 @@ const listAutomationsHandler: Handler = async (args, ctx) => {
           ifMissed: a.ifMissed,
           agentControllable: projects.every((p) => p.agentControllable),
           projects,
-          ...(last ? { lastRun: { status: last.status, startedAt: last.startedAt } } : {})
+          ...(last
+            ? {
+                lastRun: {
+                  status: last.status,
+                  startedAt: last.startedAt,
+                  // P5 S-5: the event that started it (R-6), ids and enum values only. The history
+                  // file holds automation runs, which carry it.
+                  ...((last as AutomationRun).trigger?.line
+                    ? { trigger: (last as AutomationRun).trigger!.line }
+                    : {})
+                }
+              }
+            : {})
         }
       })
   )

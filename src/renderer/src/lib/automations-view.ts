@@ -669,7 +669,9 @@ const NOT_A_STRIP: ReadonlySet<NeedsRow['kind']> = new Set([
   'watchdogs',
   'transient',
   'usage-limit',
-  'unmigrated'
+  'unmigrated',
+  // P5 S-5: a burst of events holds runs back; it pauses nothing.
+  'many-events'
 ])
 
 export function detailStrip(a: AutomationView, needs: readonly NeedsRow[]): DetailStrip | null {

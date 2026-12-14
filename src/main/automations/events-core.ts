@@ -104,7 +104,8 @@ function minuteOfDay(time: string): number | undefined {
 
 /**
  * Who can cause `trigger`: the "Who writes it" column of PRD §6. Any `pr` event but a merge counts
- * as `others`, even with `mine`; only repo members merge.
+ * as `others`; only repo members merge. A check on your own PR (`mine`) is yours too (R-10): PRD §6
+ * says checks are written by others only on other people's PRs.
  */
 export function triggerTrust(trigger: Trigger): Trust {
   switch (trigger.kind) {
@@ -116,7 +117,10 @@ export function triggerTrust(trigger: Trigger): Trust {
     case 'file':
       return 'self'
     case 'pr':
-      return trigger.on === 'merged' ? 'self' : 'others'
+      if (trigger.on === 'merged') return 'self'
+      return trigger.mine === true && (trigger.on === 'check-red' || trigger.on === 'check-green')
+        ? 'self'
+        : 'others'
     case 'issue':
     default:
       // `default` is a kind written by a newer Harnu.
@@ -126,7 +130,7 @@ export function triggerTrust(trigger: Trigger): Trust {
 
 /**
  * PRD §5.10 rule 2: an automation that can make changes, and that a stranger can start, must say
- * whose events count. Phase 5 enforces it; nothing calls this before then (D-2).
+ * whose events count (R-10). The verbs, the form's save and the engine enforce it.
  */
 export function needsPeople(
   automation: Pick<Automation, 'mode' | 'triggers' | 'conditions'>

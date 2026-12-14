@@ -29,7 +29,8 @@ import {
   WorkerNotFoundError
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
-import { isProjectPath } from './events-core'
+import { isProjectPath, needsPeople } from './events-core'
+import { githubReader, type CollaboratorsRead } from './github-reader'
 import type { Run } from '../scheduler-core'
 import { publishNeedsRows } from '../your-move/source-automations'
 import {
@@ -209,6 +210,10 @@ function assertValid(a: StoredAutomation): void {
     ((what.kind === 'prompt' && typeof what.prompt === 'string') || what.kind === 'worker')
   if (!valid) fail('nothing to do')
   if (a.mode !== 'observe' && a.mode !== 'act') fail('mode is observe or act')
+  // R-10: the form will not save Make changes on a trigger others can cause without its people.
+  if (needsPeople(a)) {
+    fail('TRIGGER_NEEDS_PEOPLE: Make changes on a trigger other people can cause needs its people')
+  }
 }
 
 /** An automation as stored, with the turn-off stamp `ipc.ts` writes (the store keeps unknown keys). */
@@ -340,7 +345,9 @@ const NEEDS_ACTIONS: readonly NeedsAction[] = [
   'keep',
   'review',
   'showFile',
-  'removeUnmigrated'
+  'removeUnmigrated',
+  'runAll',
+  'onlyNewest'
 ]
 
 let watchdogNeeds: WatchdogNeeds | null = null
@@ -599,6 +606,13 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
   pushChanges(getWindow, sent)
   ipcMain.handle('automations:needs', (): Promise<NeedsRow[]> => currentNeeds())
   ipcMain.handle('automations:needsAct', (_e, req: unknown) => needsAct(req))
+  // P5 S-5 (R-10, D-12): the people picker offers the project's collaborators with push, read
+  // through the shared reader (consumer `automations`, cached a day).
+  ipcMain.handle('automations:collaborators', (_e, folder: unknown): Promise<CollaboratorsRead> =>
+    typeof folder === 'string' && folder.length > 0
+      ? githubReader.collaborators(folder)
+      : Promise.resolve({ status: 'failed', logins: [] })
+  )
   needsWindow = getWindow
   needsPublished = null
   needsSent = '[]'
