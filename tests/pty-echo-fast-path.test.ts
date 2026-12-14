@@ -232,8 +232,26 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   listeners: new Map<string, (...args: unknown[]) => void>(),
   procs: [] as unknown[],
-  sent: [] as Array<{ channel: string; payload: Record<string, unknown> }>
+  sent: [] as Array<{ channel: string; payload: Record<string, unknown> }>,
+  /** Everything main posted to the PTY host, in order. */
+  posted: [] as Array<{ type: string; data?: string; operator?: boolean }>
 }))
+
+vi.mock('../src/main/pty-host/protocol', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/pty-host/protocol')>()
+  return {
+    ...real,
+    createPortPair: (schedule?: (deliver: () => void) => void) => {
+      const pair = real.createPortPair(schedule)
+      const post = pair.main.postMessage
+      pair.main.postMessage = (message) => {
+        h.posted.push(message as (typeof h.posted)[number])
+        post(message)
+      }
+      return pair
+    }
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -298,6 +316,7 @@ describe('pty:write, the operator flag', () => {
 
   beforeEach(() => {
     h.sent.length = 0
+    h.posted.length = 0
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   })
 
@@ -332,5 +351,31 @@ describe('pty:write, the operator flag', () => {
     vi.advanceTimersByTime(16)
     expect(dataFor(id)).toEqual([{ id, data: 'a', seq: 1 }])
     expect(dataFor(id)[0]).not.toHaveProperty('fast')
+  })
+  it('only a write the operator typed reaches the host marked as theirs', async () => {
+    const { id } = await open()
+    const write = h.listeners.get('pty:write')!
+    write({}, id, 'typed', true)
+    write({}, id, 'pasted by the app')
+    write({}, id, 'a truthy value is not the flag', 'yes')
+    await h.handlers.get('pty:create')!(
+      {},
+      {
+        kind: 'shell',
+        cmd: '/bin/sh',
+        cwd,
+        cols: 80,
+        rows: 24,
+        terminal: { terminalId: 'h-agent-write', folder: cwd }
+      }
+    )
+    expect(pty.writeTerminalPty('h-agent-write', 'sent by an agent')).toBe(true)
+
+    expect(h.posted.filter((m) => m.type === 'write').map((m) => [m.data, m.operator])).toEqual([
+      ['typed', true],
+      ['pasted by the app', false],
+      ['a truthy value is not the flag', false],
+      ['sent by an agent', false]
+    ])
   })
 })
