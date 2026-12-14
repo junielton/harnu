@@ -1721,18 +1721,30 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
               ? r.text
               : matchSurface(r.text, r.onCursorRow ? prep.cursorOffset : 0, input)
           }
-          const result = await waitForOutput(
-            {
-              now: Date.now,
-              sleep: sleepMs,
-              sentAt,
-              lastOutputAt: () => terminalRegistry.get(terminalId)?.lastOutputAt ?? 0,
-              hasExited: () => rebound() || terminalRegistry.get(terminalId)?.state !== 'running',
-              surface,
-              abort
-            },
-            waitSpec
-          )
+          const io = {
+            now: Date.now,
+            sleep: sleepMs,
+            sentAt,
+            lastOutputAt: () => terminalRegistry.get(terminalId)?.lastOutputAt ?? 0,
+            hasExited: () => rebound() || terminalRegistry.get(terminalId)?.state !== 'running',
+            surface,
+            abort
+          }
+          const waitStarted = Date.now()
+          let result = await waitForOutput(io, waitSpec)
+          // Output the host had not delivered yet was invisible to the wait: deliver it and
+          // try the pattern once more before calling the program quiet or the time up.
+          const gaveUp = result.reason === 'idle' || result.reason === 'timeout'
+          if (gaveUp && waitSpec.pattern !== undefined && !result.patternDisabled) {
+            await flushWithin(terminalId, barrierBudget())
+            const last = await waitForOutput(
+              { ...io, surface: () => surface(barrierBudget()) },
+              { pattern: waitSpec.pattern, timeoutMs: 0 }
+            )
+            if (last.reason === 'pattern' || last.reason === 'disconnected') {
+              result = { ...last, waitedMs: Date.now() - waitStarted }
+            }
+          }
           wait = {
             reason: result.reason,
             waitedMs: result.waitedMs,
