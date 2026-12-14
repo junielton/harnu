@@ -154,6 +154,24 @@ describe('cardMovedEvent', () => {
     })
   })
 
+  it('ends the key with the card file mtime, so a second move to the same column is new (R-3)', () => {
+    const first = cardMovedEvent(
+      { status: 'in-progress' },
+      { id: 'T12', slug: 't12-x', status: 'review', mtimeMs: 1_765_000_000_123.9 },
+      FOLDER,
+      1
+    )
+    const second = cardMovedEvent(
+      { status: 'in-progress' },
+      { id: 'T12', slug: 't12-x', status: 'review', mtimeMs: 1_765_000_090_456 },
+      FOLDER,
+      2
+    )
+    expect(first?.key).toBe('card:T12:moved:review:1765000000123')
+    expect(second?.key).toBe('card:T12:moved:review:1765000090456')
+    expect(first?.line).toBe(second?.line)
+  })
+
   it('emits nothing for a new card or an unchanged status', () => {
     expect(
       cardMovedEvent(undefined, { id: 'T12', slug: 's', status: 'review' }, FOLDER, 1)
