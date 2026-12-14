@@ -19,7 +19,7 @@ import { Terminal } from '@xterm/xterm'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ImageAddon } from '@xterm/addon-image'
 import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
-import { operatorInput } from './operator-input'
+import { isOperatorKeystroke, operatorInput } from './operator-input'
 import { resizeWhenShown, trackShown } from './terminal-shown'
 import {
   acquireGpuRenderer,
@@ -190,6 +190,31 @@ const LOW_WATERMARK = 256 * 1024
 const utf8Encoder = new TextEncoder()
 function byteLength(s: string): number {
   return utf8Encoder.encode(s).length
+}
+
+/**
+ * Echo probe (spec 2026-12-09 typing path, S-1): `performance` marks for each operator key and for
+ * each echo token the terminal has parsed, which `scripts/dev/echo-latency-live.mjs` pairs by number.
+ * Compiled in only by a build with `VITE_HARNU_ECHO_PROBE=1`; any other build drops it as dead code.
+ */
+const ECHO_PROBE = import.meta.env.VITE_HARNU_ECHO_PROBE === '1'
+/** `ESC ] 7777 ; <n> BEL`, the reply of `tests/fixtures/echo-token.mjs`. */
+// eslint-disable-next-line no-control-regex
+const ECHO_TOKEN = /\x1b\]7777;(\d+)\x07/g
+/** Operator keys marked so far, per PTY. */
+const probedKeys = /* @__PURE__ */ new Map<string, number>()
+
+function markKey(ptyId: string, data: string): void {
+  if (!isOperatorKeystroke(data)) return
+  const n = (probedKeys.get(ptyId) ?? 0) + 1
+  probedKeys.set(ptyId, n)
+  performance.mark(`harnu-key:${ptyId}:${n}`)
+}
+
+function markEchoes(ptyId: string, chunk: string): void {
+  for (const token of chunk.matchAll(ECHO_TOKEN)) {
+    performance.mark(`harnu-echo:${ptyId}:${token[1]}`)
+  }
 }
 
 function clearResizeTimer(live: LiveTerminal): void {
@@ -493,6 +518,7 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
         window.api.ptyPauseFlow(live.ptyId)
       }
       t.write(data, () => {
+        if (ECHO_PROBE) markEchoes(live.ptyId, data)
         live.pendingBytes -= n
         if (live.pendingBytes < 0) live.pendingBytes = 0
         if (live.paused && live.pendingBytes <= LOW_WATERMARK) {
@@ -520,12 +546,16 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
   t.onData((data) => {
     // The operator's own typing, for the "do not interleave a delivered user turn" deferral (T573).
     operatorInput.note(ptyId, data)
+    if (ECHO_PROBE) markKey(ptyId, data)
     window.api.ptyWrite(ptyId, data)
   })
   t.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
 
   installTerminalKeymap(t, {
-    write: (data) => window.api.ptyWrite(ptyId, data),
+    write: (data) => {
+      if (ECHO_PROBE) markKey(ptyId, data)
+      window.api.ptyWrite(ptyId, data)
+    },
     fontStep: (delta) => settings.setFontSize(settings.terminalFontSize + delta),
     fontReset: () => settings.setFontSize(DEFAULT_TERMINAL_FONT_SIZE)
   })
