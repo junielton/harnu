@@ -108,3 +108,98 @@ verdict (a state string, a boolean): a computed that is unchanged wakes nothing.
 `tests/perf/support/known-offenders.ts` names the cases that violate the contract today and the bug that
 fixes each. A listed case reports instead of failing, and fails the moment it stops violating: the fix PR
 deletes its line. Run with `PERF_STRICT=1` to see them fail.
+
+## Keystroke-to-echo baseline
+
+The starting point of the typing-path work (`docs/specs/2026-12-09-typing-path/spec.md`, S-1), taken
+before anything changed it. `scripts/dev/echo-latency-live.mjs` drives an unpacked build: ten shells each
+print 4 KiB every 5 ms, and 200 keys are typed into an eleventh, at intervals drawn between 20 and
+150 ms. The gap runs from the key reaching xterm's `onData` to xterm parsing the echo of that key.
+
+```bash
+VITE_HARNU_ECHO_PROBE=1 npm run build:unpack
+node scripts/dev/echo-latency-live.mjs              # add --streams 0 for an idle fleet
+```
+
+Measured on 2026-12-14. Build: Harnu 0.3.47 at `4e0ebbeb9`, packaged, `is.dev=false`, one live WebGL
+context. Machine: 20 x i5-14600KF, 63 GiB, Linux 7.0.0-48, in use by other work (load average below).
+Script and app ran under `nice -n 19`.
+
+| streaming shells | load average (1 min), before and after | p50 (ms) | p95 (ms) | min (ms) | max (ms) |
+| ---------------- | -------------------------------------- | -------- | -------- | -------- | -------- |
+| 10, run 1        | 7.6, 7.8                               | 19.1     | 56.5     | 15.6     | 81.9     |
+| 10, run 2        | 7.9, 8.2                               | 20.4     | 72.4     | 15.5     | 127.0    |
+| 10, run 3        | 7.8, 7.6                               | 34.3     | 131.4    | 16.0     | 227.3    |
+| 0                | 7.6, 8.0                               | 18.6     | 19.8     | 16.0     | 22.1     |
+
+**Baseline with ten streams, median of the three runs: p50 20.4 ms, p95 72.4 ms.** The tail varies by more
+than twice between runs, so compare a later build over several runs, never one.
+
+- Each streaming shell wrote 782 to 787 KiB/s of the nominal 800, so the app kept up and never paused them.
+- With no stream the floor is the 16 ms coalesce timer. The script does not say which thread pays for the
+  rest.
+- The gap leaves out the time a key waits in the page before xterm handles it, and the paint after the
+  echo. What the operator feels is higher than these numbers.
+
+The CI case `tests/perf/echo-latency.perf.ts` drives the PTY flusher alone on a fake clock: with 0, 10 and
+30 other PTYs streaming, every one of 200 echoes waits the full 16 ms for the coalesce timer.
+
+## Terminal path measurements
+
+The measurements quoted in the typing-path spec's Problem section, kept so they can be rerun. Taken on
+2026-12-14 on the machine above, node v22.23.3, each script under `nice -n 19`, with other work running.
+
+### A screen model per PTY (`scripts/dev/bench/headless-cost.mjs`)
+
+`@xterm/headless` at 120 x 40. Two runs, shown as run 1 / run 2: run 1 started at load average 11.0 and
+ended at 11.6, run 2 started at 8.7 and ended at 4.8.
+
+| scrollback | output    | MiB held per model | MiB RSS per model | parse MiB/s | CPU, 30 models (% of one core) | loop delay p99 (ms) | loop delay max (ms) |
+| ---------- | --------- | ------------------ | ----------------- | ----------- | ------------------------------ | ------------------- | ------------------- |
+| 1,000      | plain     | 2.4                | 2.6 / 2.8         | 27 / 18     | 14.0 / 16.1                    | 3.3 / 3.3           | 52 / 13             |
+| 1,000      | SGR-heavy | 2.4                | 3.8 / 3.8         | 22 / 14     | 8.3 / 15.6                     | 1.9 / 3.9           | 11 / 48             |
+| 2,000      | plain     | 4.1 / 4.2          | 5.0 / 5.1         | 18 / 15     | 6.7 / 17.5                     | 1.1 / 3.4           | 29 / 36             |
+| 2,000      | SGR-heavy | 4.1                | 6.2 / 7.5         | 15 / 26     | 12.8 / 18.1                    | 3.3 / 4.0           | 13 / 19             |
+| 10,000     | plain     | 17.8               | 21.5 / 20.8       | 18 / 33     | 11.4 / 19.9                    | 2.8 / 3.3           | 671 / 31            |
+| 10,000     | SGR-heavy | 17.3               | 21.2 / 20.7       | 19 / 25     | 13.4 / 21.7                    | 6.9 / 3.9           | 163 / 41            |
+
+The CPU and delay columns are 30 models in one process, 10 of them fed 200 KiB/s each for 30 s. Memory,
+CPU and loop delay p99 are close to what the spec quotes; the 671 ms worst case of run 1 did not repeat.
+Parser throughput is lower: 14 to 33 MiB/s here against the spec's 23 to 125, on a different corpus and a
+busy machine.
+
+### Startup queries of the agent CLIs (`scripts/dev/bench/cli-queries.mjs`)
+
+Each CLI three times with the terminal's replies and three times without, in an empty folder, nothing
+typed, 15 s per run, load average about 9. Claude Code ran with remote control off and Codex with its
+update check off. "UI drawn" is the first moment with five non-blank rows, median of three.
+
+| CLI                 | queries in every run                                      | only when answered                              | queries sent at | UI drawn, answered / unanswered |
+| ------------------- | --------------------------------------------------------- | ----------------------------------------------- | --------------- | ------------------------------- |
+| Claude Code 2.1.347 | `CSI c`, `OSC 11`, `CSI ? u`, `CSI > q`                   | DECRQM, `CSI t`, a graphics query (`APC G a=q`) | 610 to 845 ms   | 666 / 706 ms                    |
+| Codex 0.174.0       | `CSI c`, `CSI 6 n`, DECRQM, `OSC 10`, `OSC 11`, `CSI ? u` | none                                            | 12 to 14 ms     | 24 / 273 ms                     |
+| `agy` 1.5.30        | DECRQM, `OSC 11`, `CSI ? u`                               | none                                            | 140 to 180 ms   | 157 / 148 ms                    |
+
+- All three drew with nobody answering. Codex draws about 250 ms later without answers.
+- Claude Code's queries arrive in the 200 ms after its first five rows, not before them. No CLI sent a
+  query after its first second.
+- `agy` 1.5.27, measured the same day before it updated itself, also sent `CSI c`, `CSI > c` and `CSI > q`.
+  The spec's "1.3 s slower without answers" did not reproduce.
+- `agy` was measured up to its "Do you trust the contents of this project?" prompt, not its main screen.
+
+The first 15 s of each CLI's output is committed in `tests/fixtures/cli-startup/`
+(`scripts/dev/bench/record-cli-startup.mjs`).
+
+### Replaying the ring (`scripts/dev/bench/ring-fidelity.mjs`)
+
+The real `RingBuffer` (256 KiB) replayed into a fresh xterm, against an xterm that saw every byte, about
+770 KiB of output per case. The result does not depend on the machine.
+
+| case                                              | rows that differ (of 40) | cursor | buffer after replay             |
+| ------------------------------------------------- | ------------------------ | ------ | ------------------------------- |
+| shell output                                      | 0                        | same   | normal                          |
+| full screen, repaints every row                   | 0                        | same   | normal                          |
+| full screen, draws once then updates one row      | 39                       | same   | normal                          |
+| alternate screen: shell output                    | 0                        | same   | **normal**, should be alternate |
+| alternate screen: repaints every row              | 0                        | same   | **normal**, should be alternate |
+| alternate screen: draws once then updates one row | 39                       | same   | **normal**, should be alternate |
