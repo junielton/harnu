@@ -19,7 +19,8 @@ import { Terminal } from '@xterm/xterm'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ImageAddon } from '@xterm/addon-image'
 import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
-import { isOperatorKeystroke, operatorInput } from './operator-input'
+import { operatorInput } from './operator-input'
+import { createKeyProvenance } from './key-provenance'
 import { resizeWhenShown, trackShown } from './terminal-shown'
 import {
   acquireGpuRenderer,
@@ -204,8 +205,7 @@ const ECHO_TOKEN = /\x1b\]7777;(\d+)\x07/g
 /** Operator keys marked so far, per PTY. */
 const probedKeys = /* @__PURE__ */ new Map<string, number>()
 
-function markKey(ptyId: string, data: string): void {
-  if (!isOperatorKeystroke(data)) return
+function markKey(ptyId: string): void {
   const n = (probedKeys.get(ptyId) ?? 0) + 1
   probedKeys.set(ptyId, n)
   performance.mark(`harnu-key:${ptyId}:${n}`)
@@ -543,19 +543,23 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
     })
   )
 
+  const provenance = createKeyProvenance(t)
+  cleanups.push(() => provenance.dispose())
   t.onData((data) => {
     // The operator's own typing, for the "do not interleave a delivered user turn" deferral (T573).
     operatorInput.note(ptyId, data)
-    if (ECHO_PROBE) markKey(ptyId, data)
-    window.api.ptyWrite(ptyId, data)
+    const operator = provenance.isOperatorKey(data)
+    if (ECHO_PROBE && operator) markKey(ptyId)
+    window.api.ptyWrite(ptyId, data, operator)
   })
   t.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
 
   installTerminalKeymap(t, {
     write: (data) => {
-      if (ECHO_PROBE) markKey(ptyId, data)
-      window.api.ptyWrite(ptyId, data)
+      if (ECHO_PROBE) markKey(ptyId)
+      window.api.ptyWrite(ptyId, data, true)
     },
+    pasting: provenance.pasting,
     fontStep: (delta) => settings.setFontSize(settings.terminalFontSize + delta),
     fontReset: () => settings.setFontSize(DEFAULT_TERMINAL_FONT_SIZE)
   })

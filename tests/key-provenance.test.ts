@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable @typescript-eslint/no-empty-function -- addon / ResizeObserver stubs are intentionally no-ops */
 /**
  * Which writes to a PTY are the operator's keys (spec 2026-12-09 typing path, S-2, AC-4).
  *

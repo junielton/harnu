@@ -73,16 +73,19 @@ export interface AdoptTerm {
  * the replay write's callback fires — not when `adoptPtyStream` resolves, which is earlier —
  * and it lives here, next to the adoption, so a pane cannot adopt and forget it.
  *
+ * `isOperatorKey` marks each write for the echo fast path (`key-provenance.ts`); without it none is.
+ *
  * Resolves to one disposer for both the live stream and the input wiring.
  */
 export async function adoptTerminal(
-  api: AdoptApi & { ptyWrite(id: string, data: string): void },
+  api: AdoptApi & { ptyWrite(id: string, data: string, operator?: boolean): void },
   ptyId: string,
-  term: AdoptTerm
+  term: AdoptTerm,
+  isOperatorKey: (data: string) => boolean = () => false
 ): Promise<() => void> {
   let replaying = true
   const input = term.onData((data) => {
-    if (!replaying) api.ptyWrite(ptyId, data)
+    if (!replaying) api.ptyWrite(ptyId, data, isOperatorKey(data))
   })
   const off = await adoptPtyStream(
     api,
