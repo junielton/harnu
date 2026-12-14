@@ -5099,7 +5099,9 @@
       "signInStrip": "O login do {service} expirou, então esta está pausada.",
       "signInStripHint": "Rode o comando em um terminal. Ela volta sozinha.",
       "inProjects": "Em 1 projeto | Em {n} projetos",
-      "thisWeek": "{n} esta semana"
+      "thisWeek": "{n} esta semana",
+      "ranOnEvent": "{line}, às {time}",
+      "joined": "mais {n} evento entrou junto | mais {n} eventos entraram junto"
     },
     "project": {
       "count": "1 automação | {n} automações",
@@ -5157,13 +5159,60 @@
       "needName": "Dê um nome a ela.",
       "needTrigger": "Escolha o que a inicia.",
       "needPrompt": "Escreva o que ela deve fazer.",
-      "needProject": "Escolha pelo menos um projeto."
+      "needProject": "Escolha pelo menos um projeto.",
+      "whenHintEvents": "O Harnu fica de olho nisso sozinho. O Claude só começa quando acontece.",
+      "needPeople": "Adicione “Destas pessoas”: outras pessoas podem iniciar isto, e ela faz alterações.",
+      "needPeopleList": "Escolha pelo menos uma pessoa.",
+      "needGithub": "{name} não está no GitHub. Remova o gatilho do GitHub ou esse projeto.",
+      "actNeedsPeople": "“Destas pessoas” é obrigatório aqui, porque outras pessoas escrevem o que a dispara.",
+      "needConditionDetail": "Preencha {name} ou remova a condição."
     },
     "trigger": {
       "label": "Escolha o que a inicia",
       "time": "Tempo",
       "interval": "A cada alguns minutos ou horas",
-      "times": "Em dias e horários"
+      "times": "Em dias e horários",
+      "sessions": "Sessões",
+      "board": "Missões e quadro",
+      "files": "Arquivos",
+      "github": "GitHub",
+      "githubCaption": "O GitHub é verificado a cada minuto.",
+      "notOnGithub": "{name} não está no GitHub, então o GitHub não pode iniciá-la.",
+      "session": {
+        "stopped": "Uma sessão para",
+        "needs-input": "Uma sessão precisa de você",
+        "failed": "Uma sessão falha"
+      },
+      "mission": "Uma etapa de missão termina",
+      "card": "Um card muda de coluna",
+      "cardTo": "Um card vai para {column}",
+      "file": "Um arquivo muda",
+      "fileAt": "{path} muda",
+      "pr": {
+        "review-requested": "Pedem uma revisão sua",
+        "updated-after-review": "Chegam commits novos num PR que você revisou",
+        "reply": "Alguém responde a você num PR",
+        "opened": "Um PR é aberto",
+        "check-red": "Um check fica vermelho",
+        "check-green": "Um check fica verde",
+        "merged": "Um PR é mergeado"
+      },
+      "mine": "{what} num PR seu",
+      "issue": "Uma issue é aberta",
+      "column": {
+        "backlog": "Backlog",
+        "ready": "Pronto",
+        "in-progress": "Em andamento",
+        "review": "Revisão",
+        "done": "Concluído"
+      },
+      "anyColumn": "Qualquer coluna",
+      "to": "Para",
+      "path": "Caminho",
+      "pathHint": "Relativo ao projeto. Uma pasta conta todo arquivo dentro dela.",
+      "pathBad": "Escreva um caminho dentro do projeto, como docs/plan.md.",
+      "mineLabel": "Só PRs seus",
+      "mineHint": "Aí o check é seu, então Fazer alterações não precisa de pessoas."
     },
     "rule": {
       "row": "{when} · {where}",
@@ -5244,6 +5293,47 @@
       "missionsClosed": "todas as missões fechadas",
       "loading": "Lendo os watchdogs…",
       "failed": "Isso não terminou. Confira a lista de Automações e tente de novo."
+    },
+    "cond": {
+      "menu": "Escolha uma condição",
+      "hours": "Só entre estes horários",
+      "people": "Destas pessoas",
+      "peopleChip": "De {n} pessoa | De {n} pessoas",
+      "not-draft": "Não é rascunho",
+      "label": "Tem uma label",
+      "labelChip": "Tem a label {name}",
+      "labelNotChip": "Sem a label {name}",
+      "labelName": "Label",
+      "labelHas": "Tem",
+      "labelHasNot": "Não tem",
+      "branch": "Branch corresponde",
+      "branchChip": "Branch {glob}",
+      "branchGlob": "Branch",
+      "branchHint": "Um glob, como release/*.",
+      "paths": "Caminhos correspondem",
+      "pathsChip": "Caminhos {globs}",
+      "pathsGlobs": "Caminhos",
+      "pathsHint": "Globs separados por vírgula, como src/**.",
+      "edit": "Editar {name}",
+      "remove": "Remover {name}",
+      "notOffered": "{name} precisa de um gatilho que a traga. Remova-a ou adicione um gatilho assim."
+    },
+    "people": {
+      "label": "Pessoas",
+      "hint": "Quem escreveu o PR também precisa estar na lista. Você sempre conta como autor.",
+      "add": "Adicionar um login do GitHub",
+      "addButton": "Adicionar",
+      "loading": "Lendo quem pode fazer push…",
+      "none": "Ninguém mais pode fazer push aqui. Digite um login.",
+      "badLogin": "Isso não é um login do GitHub.",
+      "remove": "Remover {login}",
+      "unavailable": {
+        "no-remote": "Este projeto não está no GitHub, então ninguém aparece. Digite um login.",
+        "missing": "O gh não está instalado, então ninguém aparece. Digite um login.",
+        "signed-out": "O gh está desconectado, então ninguém aparece. Digite um login.",
+        "paused": "As leituras do GitHub estão pausadas, então ninguém aparece. Digite um login.",
+        "failed": "Não foi possível ler quem pode fazer push. Digite um login."
+      }
     }
   },
   "scheduler": {
