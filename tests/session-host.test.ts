@@ -219,7 +219,7 @@ function termOf(ptyId: string): InstanceType<typeof fakes.FakeTerminal> {
 
 describe('session host (AC-5)', () => {
   it('two hosts share the live terminals', async () => {
-    const { host } = await load()
+    const { host, sessions } = await load()
     const elA = hostEl(100, 30)
     const elB = hostEl(60, 20)
     host.registerHost('A', elA, { focusRegionId: 'main', primary: true })
@@ -247,8 +247,11 @@ describe('session host (AC-5)', () => {
     // Both take typing, each into its own PTY.
     t1.type('a')
     t2.type('b')
-    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-1', 'a')
-    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'b')
+    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-1', 'a', true)
+    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'b', true)
+    // A write of the app's own (a dropped file's path) is no keystroke: it carries no flag.
+    sessions.injectPathIntoSession('s1', '/work/acme/a.txt')
+    expect(env.api.ptyWrite).toHaveBeenLastCalledWith('pty-1', '/work/acme/a.txt ')
 
     // Each fits its own host, and a resize of one host refits only its terminal.
     expect([t1.cols, t1.rows]).toEqual([100, 30])
