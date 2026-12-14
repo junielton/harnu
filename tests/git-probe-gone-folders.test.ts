@@ -26,11 +26,14 @@ let root: string
 
 beforeEach(() => {
   root = mkdtempSync(path.join(realTmpdir(), 'harnu-git-probe-'))
+  // Identity is read from files unless git's discovery is overridden; these tests are about the git path.
+  vi.stubEnv('GIT_CEILING_DIRECTORIES', root)
   runFileMock.mockReset()
   clearGitProbeCache()
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 
