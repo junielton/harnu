@@ -15,7 +15,7 @@ import { githubRepoFromRemote } from '../github-remote'
 import { onAutomationsChange, readAutomations } from '../scheduler-shell'
 import { runFile } from '../spawn-runner'
 import { publishAutomationEvent } from './event-sources'
-import { readCursorFile, writeCursorFile } from './github-cursor-file'
+import { readGithubState, writeGithubState } from './github-cursor-file'
 import { githubReader } from './github-reader'
 import { createGithubSources, type GithubSourceDeps } from './github-sources'
 
@@ -41,8 +41,8 @@ function realDeps(): GithubSourceDeps {
     mainCheckout: repoRoot,
     repoName,
     viewer: () => githubBudget.snapshot().login,
-    loadCursor: () => readCursorFile(cursorFile),
-    saveCursor: (iso) => writeCursorFile(cursorFile, iso)
+    loadState: () => readGithubState(cursorFile),
+    saveState: (state) => writeGithubState(cursorFile, state)
   }
 }
 

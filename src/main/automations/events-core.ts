@@ -8,12 +8,7 @@
 import { globToRegExp, matchesGlob } from '../review-core'
 import type { TaskState } from '../hook-state'
 import { checkState } from '../pr-stack-core'
-import {
-  GITHUB_LOGIN_RE,
-  type ReaderIssue,
-  type ReaderNotification,
-  type ReaderPr
-} from './github-reader-core'
+import { GITHUB_LOGIN_RE, type ReaderIssue, type ReaderPr } from './github-reader-core'
 import type { Automation, Condition, Trigger, Trust } from './types'
 
 /**
@@ -28,6 +23,13 @@ export interface ConditionContext {
   draft?: boolean
   /** GitHub login of whoever caused the event. */
   login?: string
+  /**
+   * A review request or a reply (D-6): the PR's author, `null` when it could not be read. Absent for
+   * every other kind, whose `login` already is the author.
+   */
+  author?: string | null
+  /** The operator's own login: it always passes the author half of D-6. */
+  viewer?: string
   branch?: string
   labels?: readonly string[]
   /** Changed files, relative to the repo root. */
@@ -49,7 +51,11 @@ function holds(condition: Condition, context: ConditionContext): boolean {
     case 'not-draft':
       return context.draft === false
     case 'people':
-      return context.login !== undefined && includesName(condition.logins, context.login)
+      return (
+        context.login !== undefined &&
+        includesName(condition.logins, context.login) &&
+        authorPasses(condition.logins, context)
+      )
     case 'branch':
       // The whole name: `matchesGlob` would also let `main` match `fork/main` by its basename.
       return context.branch !== undefined && globToRegExp(condition.glob).test(context.branch)
@@ -71,6 +77,14 @@ function holds(condition: Condition, context: ConditionContext): boolean {
       // A kind written by a newer Harnu.
       return false
   }
+}
+
+/** D-6: the PR's author is on the list or is the operator; nothing to check when there is no author fact. */
+function authorPasses(logins: readonly string[], context: ConditionContext): boolean {
+  const { author, viewer } = context
+  if (author === undefined) return true
+  if (author === null) return false
+  return includesName(logins, author) || (viewer !== undefined && includesName([viewer], author))
 }
 
 /** GitHub logins and label names ignore case. */
@@ -415,7 +429,7 @@ export interface GithubWhere {
   at: number
 }
 
-const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/
+export const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/
 
 const asObj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
@@ -475,7 +489,7 @@ const PR_LABEL = {
 } as const
 
 /** One PR event. `version` ends the key (R-3); the line carries the short sha when it is safe. */
-function prEvent(
+export function prEvent(
   on: keyof typeof PR_LABEL,
   p: ReaderPr | undefined,
   number: number,
@@ -553,41 +567,8 @@ export function prDiffEvents(
   return out
 }
 
-const REPLY_REASONS = new Set(['mention', 'comment', 'author'])
-
-/**
- * The notifications source: `review_requested` on a PR is "review requested", `mention`, `comment`
- * and `author` are "reply". A review request is keyed by the PR's head sha from the last PR read (a
- * new request after a push is new; a comment on the same thread is not), a reply by the thread's
- * update time. `prs` is that last read, for the sha and the condition facts.
- */
-export function notificationEvents(
-  items: readonly ReaderNotification[],
-  prs: readonly ReaderPr[] | undefined,
-  where: GithubWhere
-): AutomationEvent[] {
-  if (!REPO_RE.test(where.repo)) return []
-  const byNumber = new Map((prs ?? []).map((p) => [p.number, p]))
-  const out: AutomationEvent[] = []
-  for (const n of items) {
-    if (n.repo.toLowerCase() !== where.repo.toLowerCase()) continue
-    if (n.subjectType !== 'PullRequest' || !validNumber(n.number)) continue
-    const on =
-      n.reason === 'review_requested'
-        ? 'review-requested'
-        : REPLY_REASONS.has(n.reason)
-          ? 'reply'
-          : null
-    if (!on) continue
-    const p = byNumber.get(n.number)
-    const updated = Date.parse(n.updatedAt)
-    const time = Number.isFinite(updated) ? String(updated) : 'notime'
-    const sha = p ? sha7(p.headRefOid) : undefined
-    const version = on === 'review-requested' && sha ? sha : time
-    out.push(prEvent(on, p, n.number, version, where))
-  }
-  return out
-}
+// The notifications source is only a hint now: R-12 confirms it with a read before it becomes an
+// event (`github-confirm-core.ts`, stp-16).
 
 /** The issues source: an issue created at or after the cursor the read asked from is new. */
 export function issueOpenedEvents(
