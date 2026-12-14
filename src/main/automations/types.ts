@@ -87,6 +87,11 @@ export interface QueuedRun {
   at: number
   /** `at` plus the join window: it may start from here on. */
   closesAt: number
+  /**
+   * P5 S-5 (R-11): waiting behind the many-events row. It keeps its place and still joins events on
+   * its subject, but never starts until the operator answers.
+   */
+  held?: true
 }
 
 /** A dedupe key already used (R-3), and when. */
@@ -107,6 +112,12 @@ export interface FolderState {
   pending?: { key: string; line: string; at: number }
   /** Automations P5 S-4: event runs waiting for their join to close or for a free slot (R-8). */
   queue?: QueuedRun[]
+  /**
+   * P5 S-5 (R-11): the queue went over 20 at `since`. Without `answer` the many-events row stands and
+   * every queued run but the 5 newest is held; `answer: 'all'` (Run all) keeps the row away until the
+   * queue is 20 or fewer again.
+   */
+  manyEvents?: { since: number; answer?: 'all' }
   /** Dedupe keys already used (R-3): every key younger than 14 days, at most 2,000. */
   seenKeys: SeenKey[]
   /**

@@ -11,26 +11,12 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { repoRoot } from '../data-dir'
 import { githubBudget } from '../github-budget-tracker'
-import { githubRepoFromRemote } from '../github-remote'
 import { onAutomationsChange, readAutomations } from '../scheduler-shell'
-import { runFile } from '../spawn-runner'
 import { publishAutomationEvent } from './event-sources'
 import { readCursorFile, writeCursorFile } from './github-cursor-file'
 import { githubReader } from './github-reader'
 import { createGithubSources, type GithubSourceDeps } from './github-sources'
-
-async function repoName(folder: string): Promise<string | null> {
-  try {
-    const { stdout } = await runFile('git', ['-C', folder, 'remote', 'get-url', 'origin'], {
-      windowsHide: true,
-      timeout: 5_000
-    })
-    const ref = githubRepoFromRemote(stdout)
-    return ref ? `${ref.owner}/${ref.repo}` : null
-  } catch {
-    return null
-  }
-}
+import { repoName } from './project-checks'
 
 function realDeps(): GithubSourceDeps {
   const cursorFile = join(app.getPath('userData'), 'automations-github.json')

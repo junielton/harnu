@@ -163,7 +163,9 @@ const NEEDS_LABEL: Record<NeedsPointer['action'], string> = {
   copyCommand: 'automations.needs.copyCommand',
   tryAgain: 'automations.needs.tryAgain',
   chooseFolder: 'automations.needs.chooseFolder',
-  removeUnmigrated: 'automations.needs.remove'
+  removeUnmigrated: 'automations.needs.remove',
+  runAll: 'automations.needs.runAll',
+  onlyNewest: 'automations.needs.onlyNewest'
 }
 
 /**
@@ -177,7 +179,19 @@ export function buttonsFor(card: CardView): CardButton[] {
     // solving action, and pressing it acts on the cause (spec §Needs you, AC-13).
     const needs = card.needs
     if (!needs || !(needs.action in NEEDS_LABEL)) return []
-    return [fixed('needs-act', NEEDS_LABEL[needs.action], { type: 'needs-act', needs })]
+    // P5 S-5: a row with several answers (many-events) shows each, its solving one last.
+    const others = (needs.also ?? []).filter((a) => a in NEEDS_LABEL)
+    if (others.length === 0) {
+      return [fixed('needs-act', NEEDS_LABEL[needs.action], { type: 'needs-act', needs })]
+    }
+    const { also: _also, ...rest } = needs
+    void _also
+    return [...others, needs.action].map((action) =>
+      fixed(`needs-act-${action}`, NEEDS_LABEL[action], {
+        type: 'needs-act',
+        needs: { ...rest, action }
+      })
+    )
   }
   if (card.source === 'watchdogs') {
     // The offer has no session to open: Keep them, or Review in the dialog over the Scheduler.

@@ -300,4 +300,25 @@ describe('P5 S-4 queue and seen keys', () => {
     expect('queue' in (await read({ queue: [] }))).toBe(false)
     expect('queue' in (await read({ queue: 'x' }))).toBe(false)
   })
+
+  // P5 S-5 (R-11)
+  it('keeps a held run and the many-events mark, and drops a malformed one', async () => {
+    const q = { subject: 'pr:o/r#1', key: 'k', line: 'Trigger: x', also: [], at: 1, closesAt: 2 }
+    const s = await read({
+      queue: [
+        { ...q, held: true },
+        { ...q, subject: 'pr:o/r#2', held: 'yes' }
+      ],
+      manyEvents: { since: 7, answer: 'all' }
+    })
+    expect(s.queue).toEqual([
+      { ...q, held: true },
+      { ...q, subject: 'pr:o/r#2' }
+    ])
+    expect(s.manyEvents).toEqual({ since: 7, answer: 'all' })
+    expect((await read({ manyEvents: { since: 7 } })).manyEvents).toEqual({ since: 7 })
+    expect((await read({ manyEvents: { since: 7, answer: 'x' } })).manyEvents).toEqual({ since: 7 })
+    expect('manyEvents' in (await read({ manyEvents: { since: 'x' } }))).toBe(false)
+    expect('manyEvents' in (await read({ manyEvents: 3 }))).toBe(false)
+  })
 })

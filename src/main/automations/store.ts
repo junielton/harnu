@@ -85,7 +85,8 @@ function readQueue(raw: unknown): QueuedRun[] {
       line: q.line,
       also: q.also,
       at: q.at as number,
-      closesAt: q.closesAt as number
+      closesAt: q.closesAt as number,
+      ...(q.held === true ? { held: true as const } : {})
     })
   }
   return out
@@ -111,6 +112,14 @@ function readFolderState(raw: unknown): FolderState {
   const queue = readQueue(o.queue)
   if (queue.length > 0) state.queue = queue
   else delete state.queue
+  // P5 S-5 (R-11): a mark that is not one is dropped; an answer that is not Run all is no answer.
+  const many: unknown = o.manyEvents
+  if (isObject(many) && Number.isFinite(many.since)) {
+    state.manyEvents = {
+      since: many.since as number,
+      ...(many.answer === 'all' ? { answer: 'all' as const } : {})
+    }
+  } else delete state.manyEvents
   const missing: unknown = state.missingSkills
   if (
     !Array.isArray(missing) ||

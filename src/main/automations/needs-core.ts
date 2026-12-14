@@ -16,6 +16,10 @@
  * not move and the entries `store.ts` could not read, one red row with **Show file** and
  * **Remove**. Retired stewards are not counted: boot removes them and says so once.
  *
+ * Automations P5 S-5 (R-11) adds `many-events:<automationId>`: a project's queue went over 20 and
+ * every run but the 5 newest waits. **Run all** releases them, **Only the newest 5** drops them; the
+ * engine keeps running the 5 newest meanwhile (`engine-core.ts#answerManyEvents`).
+ *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
  */
@@ -26,10 +30,18 @@ import {
   USAGE_LIMIT_ROW_AFTER_MS,
   type SignInService
 } from '../scheduler-failure-core'
+import { answerManyEvents } from './engine-core'
 import type { Automation, FolderState } from './types'
 
 export type NeedsKind =
-  'signin' | 'failures' | 'folder-gone' | 'watchdogs' | 'transient' | 'usage-limit' | 'unmigrated'
+  | 'signin'
+  | 'failures'
+  | 'folder-gone'
+  | 'watchdogs'
+  | 'transient'
+  | 'usage-limit'
+  | 'unmigrated'
+  | 'many-events'
 export type NeedsTone = 'red' | 'amber'
 /** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
 export type NeedsAction =
@@ -42,6 +54,8 @@ export type NeedsAction =
   | 'review'
   | 'showFile'
   | 'removeUnmigrated'
+  | 'runAll'
+  | 'onlyNewest'
 
 /** One automation a row stops, with the projects it stops it in. */
 export interface NeedsSubject {
@@ -146,6 +160,7 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.usageLimit': 'Usage limit reached, so {name} waits until {time}',
   'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
+  'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed'
 }
 
@@ -225,10 +240,19 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
   const gone = new Map<string, Bucket>()
   const transient = new Map<string, Bucket>()
   const limited = new Map<string, Bucket>()
+  const many = new Map<string, Bucket>()
+  /** The queued runs of each automation's held projects: the `{n}` of its row. */
+  const manyQueued = new Map<string, number>()
   let resetAt = 0
   for (const a of input.automations) {
     for (const folder of a.folders) {
-      const paused = a.perFolder[folder]?.paused
+      const state = a.perFolder[folder]
+      // R-11: an open many-events mark, on an automation that is on (turning it off drops the queue).
+      if (a.enabled && state?.manyEvents && state.manyEvents.answer === undefined) {
+        add(many, a.id, a, folder, state.manyEvents.since)
+        manyQueued.set(a.id, (manyQueued.get(a.id) ?? 0) + (state.queue?.length ?? 0))
+      }
+      const paused = state?.paused
       if (!paused) continue
       // A folder that is gone holds its project whether or not the automation is on; the other
       // causes stop mattering once the operator turns it off.
@@ -351,6 +375,18 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
         ? text('automations.needs.usageLimit', { name: subjects[0].name, time })
         : text('automations.needs.usageLimitMany', { n: String(subjects.length), time })),
       resetAt
+    })
+  }
+  for (const [id, b] of many) {
+    const [subject] = subjectsOf(b)
+    rows.push({
+      id: `many-events:${id}`,
+      kind: 'many-events',
+      tone: 'amber',
+      since: b.since,
+      subjects: [subject],
+      actions: ['runAll', 'onlyNewest'],
+      ...text('automations.needs.manyEvents', { n: String(manyQueued.get(id) ?? 0) })
     })
   }
   if (input.unmigrated && input.unmigrated.n > 0) {
@@ -491,6 +527,21 @@ export function planNeedsAct<A extends Automation>(
     }
     case 'removeHere':
       return rewrite((a) => removeFolder(a, row.folder as string))
+    case 'runAll':
+    case 'onlyNewest': {
+      const answer = req.action === 'runAll' ? 'all' : 'newest'
+      const now = input.now ?? Date.now()
+      return rewrite((a) => {
+        const open = a.folders.filter((f) => {
+          const mark = a.perFolder[f]?.manyEvents
+          return mark !== undefined && mark.answer === undefined
+        })
+        if (open.length === 0) return a
+        const perFolder = { ...a.perFolder }
+        for (const f of open) perFolder[f] = answerManyEvents(perFolder[f], answer, now)
+        return { ...a, perFolder }
+      })
+    }
     default:
       return { error: 'NOT_AN_ACTION' }
   }

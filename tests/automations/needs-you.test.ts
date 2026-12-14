@@ -488,6 +488,22 @@ describe('rows and actions · the Your move card', () => {
     expect(buttonsFor(card({ needs: undefined } as Partial<CardView>))).toEqual([])
   })
 
+  it('offers both answers of the many-events row, Run all first (R-11)', () => {
+    const needs = { rowId: 'many-events:prs', action: 'onlyNewest', also: ['runAll'] }
+    const buttons = buttonsFor(card({ kind: 'decide', needs } as unknown as Partial<CardView>))
+    expect(buttons.map((b) => [b.labelKey, b.action])).toEqual([
+      [
+        'automations.needs.runAll',
+        { type: 'needs-act', needs: { rowId: 'many-events:prs', action: 'runAll' } }
+      ],
+      [
+        'automations.needs.onlyNewest',
+        { type: 'needs-act', needs: { rowId: 'many-events:prs', action: 'onlyNewest' } }
+      ]
+    ])
+    expect(new Set(buttons.map((b) => b.id)).size).toBe(2)
+  })
+
   async function mountCard(c: CardView): Promise<VueWrapper> {
     const w = mount(YourMoveCard, {
       props: { card: c, expanded: true },
