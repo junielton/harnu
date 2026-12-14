@@ -1432,6 +1432,8 @@ const readTerminalHandler: Handler = async (args, ctx) => {
   const model = ensureTerminalScreenModel(terminalId)
   if (!model) return steerError('TERMINAL_NOT_FOUND', ctx.folder)
   const home = os.homedir()
+  // The PTY the gate judged. A terminal id can be bound to another one while this call waits.
+  const ptyId = rec.ptyId
 
   const numArg = (key: string): number | undefined =>
     typeof args[key] === 'number' ? (args[key] as number) : undefined
@@ -1444,13 +1446,21 @@ const readTerminalHandler: Handler = async (args, ctx) => {
     scrub: (text) => scrubTerminalText(text, home)
   })
   if (!read.ok) return steerError(read.error, ctx.folder)
+  // The flush and the read are awaits a Disconnect, a folder block or a rebind can cross.
+  const after = await resolveTerminalGate(terminalId)
+  const lateRefusal = gateTerminalOp('read_terminal', after.state)
+  if (lateRefusal) return steerError(lateRefusal, ctx.folder)
+  // Read with no await after it, so this is the record the answer is about.
+  const now = terminalRegistry.get(terminalId)
+  if (!now || now.ptyId !== ptyId) return steerError('TERMINAL_EXITED', ctx.folder)
+  if (now.disconnected) return steerError('TERMINAL_DISCONNECTED', ctx.folder)
   terminalRegistry.noteAgentRead(terminalId)
   const { ok: _ok, ...screen } = read
   return textResult({
     ok: true,
     terminalId,
-    state: rec.state,
-    ...(rec.exit ? { exit: { code: rec.exit.code, reason: rec.exit.reason } } : {}),
+    state: now.state,
+    ...(now.exit ? { exit: { code: now.exit.code, reason: now.exit.reason } } : {}),
     ...screen,
     note: TERMINAL_NOTE
   })
@@ -1522,6 +1532,10 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
     if (needsLease(first.rec, ctx) && !first.state.leaseActive) {
       return steerError('TERMINAL_LEASE_ENDED', ctx.folder)
     }
+    // The PTY this call was judged against. A terminal id can be bound to another one while the
+    // call waits; from then on nothing is typed and nothing of the screen is returned.
+    const ptyId = first.rec.ptyId
+    const rebound = (): boolean => terminalRegistry.get(terminalId)?.ptyId !== ptyId
     model = ensureTerminalScreenModel(terminalId)
     if (!model) return steerError('TERMINAL_NOT_FOUND', ctx.folder)
 
@@ -1547,6 +1561,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
         if (again.rec && needsLease(again.rec, ctx) && !again.state.leaseActive) {
           return steerError('TERMINAL_LEASE_ENDED', ctx.folder)
         }
+        if (rebound()) return steerError('TERMINAL_EXITED', ctx.folder)
         prep = await model.prepareSend()
         sendMark = prep.cursor
         const b = buildSend(
@@ -1584,6 +1599,11 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
         written = await writeSegments(built.segments, {
           write: async (data) => {
             if (!(await mayWrite())) return false
+            // Judged with no await before the write: `writeTerminalPty` finds the PTY by id.
+            if (rebound()) {
+              stopped = 'TERMINAL_EXITED'
+              return false
+            }
             const ok = writeTerminalPty(terminalId, data)
             if (ok) {
               terminalWriteQueue.noteWrite(terminalId, scope)
@@ -1707,7 +1727,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
               sleep: sleepMs,
               sentAt,
               lastOutputAt: () => terminalRegistry.get(terminalId)?.lastOutputAt ?? 0,
-              hasExited: () => (terminalRegistry.get(terminalId)?.state ?? 'exited') === 'exited',
+              hasExited: () => rebound() || terminalRegistry.get(terminalId)?.state !== 'running',
               surface,
               abort
             },
@@ -1745,13 +1765,34 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
       if (!read.ok) read = await (cut.tail ?? model.read({ mode: 'tail', lines: 500, scrub }))
       if (!read.ok) return steerError('CURSOR_EXPIRED', ctx.folder)
 
+      // Built from a fresh lookup with no await before it: state, exit and `operatorTyped` come
+      // from the record the fence compared.
       const rec = terminalRegistry.get(terminalId)
       const { ok: _ok, cursorPos: _cursorPos, size: _size, ...screen } = read
+      if (!rec || rec.ptyId !== ptyId) {
+        const { match: _match, ...unmatched } = wait
+        return textResult({
+          ok: true,
+          terminalId,
+          state: 'exited',
+          sent,
+          wait: unmatched,
+          output: '',
+          truncated: false,
+          droppedLines: 0,
+          altScreen: false,
+          approximate: screen.approximate || prep.approximate || lostAnchor,
+          othersWrote: scope.othersWrote,
+          operatorTyped: false,
+          note: TERMINAL_NOTE,
+          cursor: null
+        })
+      }
       return textResult({
         ok: true,
         terminalId,
-        state: rec?.state ?? 'exited',
-        ...(rec?.exit ? { exit: { code: rec.exit.code, reason: rec.exit.reason } } : {}),
+        state: rec.state,
+        ...(rec.exit ? { exit: { code: rec.exit.code, reason: rec.exit.reason } } : {}),
         sent,
         wait,
         output: screen.text,
@@ -1761,7 +1802,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
         approximate: screen.approximate || prep.approximate || lostAnchor,
         othersWrote: scope.othersWrote,
         operatorTyped:
-          rec?.lastOperatorWriteAt != null && rec.lastOperatorWriteAt >= scope.startedAt,
+          rec.lastOperatorWriteAt != null && rec.lastOperatorWriteAt >= scope.startedAt,
         note: TERMINAL_NOTE,
         cursor: screen.cursor
       })
