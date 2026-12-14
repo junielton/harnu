@@ -484,3 +484,69 @@ describe('leaving a terminal (BUG-337)', () => {
     expect(fakes.gpu.releasedOnPage).toEqual([false, false, false, false])
   })
 })
+
+describe('coming back to a terminal (BUG-337)', () => {
+  /** s1 shown in host A (100x30), with a second host B (60x20) to move it to. */
+  async function shown() {
+    const { host } = await load()
+    const elA = hostEl(100, 30)
+    const elB = hostEl(60, 20)
+    host.registerHost('A', elA, { focusRegionId: 'main', primary: true })
+    host.registerHost('B', elB, { focusRegionId: 'side' })
+    await host.showInHost('A', 's1')
+    return { host, elA, elB, t: termOf('pty-1') }
+  }
+
+  it('takes WebGL again, on the page, and fits the host it lands in', async () => {
+    const { host, elA, t } = await shown()
+    await host.showInHost('A', null)
+    elA.dataset.cols = '72'
+    fakes.gpu.acquire.mockClear()
+    let onPage: boolean | undefined
+    fakes.gpu.acquire.mockImplementationOnce(() => {
+      onPage = t.element?.isConnected
+      return true
+    })
+
+    await host.showInHost('A', 's1')
+
+    expect(fakes.gpu.acquire).toHaveBeenCalledTimes(1)
+    expect(onPage).toBe(true)
+    expect([t.cols, t.rows]).toEqual([72, 30])
+    expect(env.api.ptyResize).toHaveBeenLastCalledWith('pty-1', 72, 30)
+  })
+
+  it('refits the grid when WebGL is lost while it is on the page', async () => {
+    const { host, elA, t } = await shown()
+    await host.showInHost('A', null)
+    await host.showInHost('A', 's1')
+    const onContextLost = fakes.gpu.acquire.mock.calls.at(-1)?.[3]
+    elA.dataset.cols = '90' // the DOM renderer's cells are a different size
+
+    onContextLost?.()
+
+    expect([t.cols, t.rows]).toEqual([90, 30])
+    expect(env.api.ptyResize).toHaveBeenLastCalledWith('pty-1', 90, 30)
+  })
+
+  it('makes the DOM renderer measure again before fitting, when WebGL is refused', async () => {
+    const { host, t } = await shown()
+    // Built off the page, xterm's DOM renderer holds a whole cell of letter spacing until an
+    // option is set again on the page. A move between hosts fits the grid in the same task.
+    const themeSetOnPage = vi.fn<(onPage: boolean) => void>()
+    Object.defineProperty(t.options, 'theme', {
+      configurable: true,
+      get: () => undefined,
+      set: () => themeSetOnPage(t.element?.isConnected === true)
+    })
+    env.api.ptyResize.mockClear()
+    fakes.gpu.acquire.mockReturnValueOnce(false)
+
+    await host.showInHost('B', 's1')
+
+    expect(themeSetOnPage).toHaveBeenCalledWith(true)
+    expect(themeSetOnPage.mock.invocationCallOrder[0]).toBeLessThan(
+      env.api.ptyResize.mock.invocationCallOrder[0]
+    )
+  })
+})
