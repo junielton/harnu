@@ -30,7 +30,9 @@ const BUTTON = read('src/renderer/src/components/ui/Button.vue')
 /** The spec's "Phase 4 copy" table, one key per entry, with its phase 4 English. */
 const PHASE4_COPY: Record<string, string> = {
   'automations.detail.quiet': 'Checked {n} times, found nothing new.',
-  'automations.caption': 'Runs on the clock. Events come later.',
+  // Rewritten by phase 5 (S-7): the screen runs on events now.
+  'automations.caption':
+    'Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.',
   'automations.detail.offSince': 'Off since {date}. It does not run.',
   'automations.needs.signIn': '{service} sign-in expired, so {name} is paused',
   'automations.needs.signInMany': '{service} sign-in expired, so {n} automations are paused',
@@ -206,6 +208,8 @@ describe('copy deck', () => {
     const table = section(SPEC, '#### Phase 4 copy')
     for (const [key, english] of Object.entries(PHASE4_COPY)) {
       if (key === 'automations.readOnly') continue // "(phase 3's read-only message, moved)"
+      // The phase 4 spec pins the phase 4 caption; phase 5 rewrote it (PRD §7.15, the rewrite table).
+      if (key === 'automations.caption') continue
       expect(table.includes(english), `spec Phase 4 copy has ${key}: ${english}`).toBe(true)
     }
     expect(lookup(en, 'scheduler.readOnly')).toBe(PHASE4_COPY['automations.readOnly'])
@@ -222,7 +226,7 @@ describe('copy deck', () => {
     const english = [...DECK.values()].map((r) => r.english).join('\n')
     expect(english).not.toContain('Checked GitHub {n} times')
     expect(english).not.toContain('It is not watching GitHub.')
-    expect(DECK.get('automations.caption')?.english).not.toContain('Listening to GitHub')
+    expect(DECK.get('automations.caption')?.english).not.toContain('Events come later')
   })
 
   it('every PRD §7.15 row names its phase, and every key can live in a JSON file', () => {

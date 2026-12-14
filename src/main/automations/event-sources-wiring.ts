@@ -40,6 +40,18 @@ const isCardFile = (p: string): boolean => {
   return base.endsWith('.md') && !base.startsWith('.')
 }
 
+/** `abs`, or the nearest folder above it that exists; `null` when none does. */
+async function nearestExistingDir(abs: string): Promise<string | null> {
+  let at = abs
+  for (;;) {
+    const st = await fs.stat(at).catch(() => null)
+    if (st?.isDirectory()) return at
+    const up = path.dirname(at)
+    if (up === at) return null
+    at = up
+  }
+}
+
 function watchCards(
   folder: string,
   handlers: { seed(cards: CardLite[]): void; card(card: CardLite): void }
@@ -52,15 +64,6 @@ function watchCards(
     const cards = await scanRoadmapDir(roadmapDir)
     if (closed) return
     handlers.seed(cards.map(lite))
-    const w = chokidar.watch(roadmapDir, {
-      ignoreInitial: true,
-      depth: 0,
-      followSymlinks: false,
-      ignorePermissionErrors: true,
-      ignored: (p: string, stats?: { isDirectory(): boolean }) =>
-        path.resolve(p) !== path.resolve(roadmapDir) && (!!stats?.isDirectory() || !isCardFile(p))
-    })
-    watcher = w
     const read = (p: string): void => {
       const prev = timers.get(p)
       if (prev) clearTimeout(prev)
@@ -68,15 +71,59 @@ function watchCards(
         p,
         setTimeout(() => {
           timers.delete(p)
-          void readCardFile(roadmapDir, path.basename(p)).then((card) => {
-            if (card && !closed) handlers.card(lite(card))
-          })
+          void (async () => {
+            const card = await readCardFile(roadmapDir, path.basename(p))
+            if (!card || closed) return
+            // The move's version (R-3): the card file's mtime.
+            const st = await fs.stat(p).catch(() => null)
+            if (closed) return
+            handlers.card(st ? { ...lite(card), mtimeMs: st.mtimeMs } : lite(card))
+          })()
         }, CARD_DEBOUNCE_MS)
       )
     }
-    w.on('add', read)
-    w.on('change', read)
-    w.on('error', () => undefined) // a watch error never crashes main
+    const root = path.resolve(roadmapDir)
+    // S-7 finding: a project with no card has no board folder yet, and chokidar watching a path that
+    // does not exist sees nothing written under it later. So the watch starts at the nearest folder
+    // that exists and moves one folder down each time the next one on the way appears; once it is on
+    // the board it reads the cards already there (a card the baseline did not hold is no move, so its
+    // next move is the first event).
+    const start = async (ignoreInitial: boolean): Promise<void> => {
+      const base = await nearestExistingDir(root)
+      if (closed || base === null) return
+      const onBoard = base === root
+      let ready = false
+      const w = chokidar.watch(base, {
+        ignoreInitial: onBoard ? ignoreInitial : true,
+        depth: 0,
+        followSymlinks: false,
+        ignorePermissionErrors: true,
+        // The folders on the way to the board pass; past them, only a card file right in the board.
+        ignored: (p: string, stats?: { isDirectory(): boolean }) => {
+          const at = path.resolve(p)
+          if (at === root || (root + path.sep).startsWith(at + path.sep)) return false
+          return path.dirname(at) !== root || !!stats?.isDirectory() || !isCardFile(at)
+        }
+      })
+      watcher = w
+      w.on('ready', () => {
+        ready = true
+      })
+      if (onBoard) {
+        w.on('add', read)
+        w.on('change', read)
+      }
+      // The next folder on the way appeared: move down.
+      w.on('addDir', (p: string) => {
+        const at = path.resolve(p)
+        if (!ready || closed || at === base) return
+        if (at !== root && !(root + path.sep).startsWith(at + path.sep)) return
+        void w.close().catch(() => undefined)
+        void start(false)
+      })
+      w.on('error', () => undefined) // a watch error never crashes main
+    }
+    await start(true)
   })().catch((err) => console.warn('[automations] the card source could not start', err))
   return () => {
     closed = true

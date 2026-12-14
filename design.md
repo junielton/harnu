@@ -14679,8 +14679,9 @@ there is not listed again.
 who can push…", "No one else can push here. Type a login.", or why the read failed: not on GitHub, `gh`
 missing, signed out, reads paused, failed), then a login input (mono, 192 wide, placeholder "Add a GitHub
 login") and **Add** (`xs`); a login that is not GitHub's shape says "That is not a GitHub login." in
-`--color-red`. Last, the caption "The PR's author must be on the list too. You always count as the
-author." (D-6).
+`--color-red`. Last, only with a review-requested or reply trigger (the two kinds D-6 checks the
+author of), the caption "The PR's author must be on the list too. You always count as the author."
+(D-6); with any other trigger the picker shows no such caption.
 
 **Refusals, phase 5**, under Only if, `--color-red` captions as above: a condition no trigger carries any
 more ("{name} needs a trigger that carries it. Remove it, or add such a trigger."; its chip takes

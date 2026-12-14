@@ -221,7 +221,9 @@ describe('search and open', () => {
   it('shows the caption when something exists', async () => {
     stubApi(LIST)
     const w = await open()
-    expect(w.get('[data-dsqa-part=caption]').text()).toBe('Runs on the clock. Events come later.')
+    expect(w.get('[data-dsqa-part=caption]').text()).toBe(
+      'Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.'
+    )
   })
 
   it('opening reads the list and the rows, never a run file', async () => {

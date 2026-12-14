@@ -19,6 +19,7 @@ import {
   conditionName,
   conditionsOffered,
   LOGIN_RE,
+  peopleChecksAuthor,
   unofferedConditions,
   type OfferedCondition
 } from '../lib/automation-form'
@@ -366,7 +367,9 @@ const pillClass = (on: boolean): string =>
           <p v-if="badLogin" data-test="person-bad" class="text-[11px] leading-4 text-red">
             {{ t('automations.people.badLogin') }}
           </p>
-          <p :class="HINT">{{ t('automations.people.hint') }}</p>
+          <p v-if="peopleChecksAuthor(props.triggers)" :class="HINT" data-test="people-author-hint">
+            {{ t('automations.people.hint') }}
+          </p>
         </div>
       </template>
 
