@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-14T12:44:20.461Z",
+  "codex": "codex-cli 0.177.4",
+  "accountType": "chatgpt",
+  "model": "gpt-6-luna",
+  "turns": [
+    {
+      "turnId": "01a27495-27d4-73d3-b31d-13e31a0386b9",
+      "status": "completed"
+    },
+    {
+      "turnId": "01a27495-33d7-7321-9b64-8cd0bc8c87b0",
+      "status": "completed"
+    }
+  ],
+  "tokenUsage": [
+    {
+      "turnId": "01a27495-27d4-73d3-b31d-13e31a0386b9",
+      "last": {
+        "totalTokens": 10844,
+        "inputTokens": 10839,
+        "cachedInputTokens": 9088,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningOutputTokens": 0
+      },
+      "total": {
+        "totalTokens": 10844,
+        "inputTokens": 10839,
+        "cachedInputTokens": 9088,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningOutputTokens": 0
+      },
+      "modelContextWindow": 258400
+    },
+    {
+      "turnId": "01a27495-33d7-7321-9b64-8cd0bc8c87b0",
+      "last": {
+        "totalTokens": 11630,
+        "inputTokens": 11625,
+        "cachedInputTokens": 10624,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningOutputTokens": 0
+      },
+      "total": {
+        "totalTokens": 22474,
+        "inputTokens": 22464,
+        "cachedInputTokens": 19712,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 10,
+        "reasoningOutputTokens": 0
+      },
+      "modelContextWindow": 258400
+    }
+  ],
+  "rateLimitNotifications": 2,
+  "rateLimitsRead": [
+    "ordinaryUsageAllowed",
+    "rateLimits",
+    "rateLimitsByLimitId",
+    "rateLimitResetCredits",
+    "accountId",
+    "rateLimitUpsell"
+  ],
+  "modelList": ["gpt-6-luna", "gpt-5.6-luna"],
+  "execJsonEventTypes": []
+}
