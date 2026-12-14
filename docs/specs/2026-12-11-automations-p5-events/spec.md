@@ -132,14 +132,15 @@ names no actor, so each kind says where its login comes from:
 An event whose login cannot be read (the read failed, the account is gone) carries no login, so a
 `people` condition does not pass and the run does not start.
 
-**A request or a reply checks two people** (D-6, proposed). A review request and a reply each have
+**A request or a reply checks two people** (D-6, resolved 2026-12-13: operator confirmed). A review request and a reply each have
 someone who acted (the requester, the commenter) and someone who wrote the PR. For those two kinds the
 `people` condition passes only when both `facts.login` and `facts.author` are on its list, so a
 teammate asking for your review on a stranger's PR, or a teammate replying on one, never lets a _Make
 changes_ run act on stranger-written content. Your own login always passes the author half, whether
 or not the list names you: on your own PR `facts.author` is you, and a teammate's reply there must
 start the run without you adding yourself (the picker offers you, but nothing adds you). The other PR
-kinds already check the author. S-3 carries `facts.author`; S-5 checks it.
+kinds already check the author. R-12's reads (stp-16) carry `facts.author` and the `people` check
+applies it.
 
 **What each condition reads.** A condition is offered only where its fact exists:
 
@@ -316,9 +317,10 @@ the reason. A later card can add a per-PR files read and a failure count.
 
   All are conditional reads through `runGh` (consumer `automations`), cached by URL for the poll
   period; the cursor is the notifications cursor this poll read from. A failed read (an error, a 5xx,
-  a rate-limit answer) keeps the hint, marked unconfirmed, in a list of its own beside the pending
-  queue of each automation it matched, with the cursor it was read with, and the next poll retries the
-  read over that same window. An unconfirmed hint is not in the joinable queue (R-8): it never starts a
+  a rate-limit answer) keeps the hint, marked unconfirmed, in a list of its own, with the cursor it was
+  read with, and the next poll retries the read over that same window. The list is held on disk beside
+  the notifications cursor and written in the same write (stp-16), and a hint stays in it only while a
+  live automation of its repo listens to its `on`. An unconfirmed hint is not in the joinable queue (R-8): it never starts a
   run, joins nothing and holds no subject's slot. When the read confirms it, its events enter R-4 and
   R-5 like any new event, and the join window opens then. A hint still unconfirmed 24 hours after it
   arrived is dropped alone, with one line in the reader's log: no key is marked seen and nothing
@@ -486,7 +488,7 @@ Each is checked by a session that did not build it.
 | D-3 | Does the Cleanup scanner move onto the reader too?                                                                                                                                                | No (NG-6): D-11 does not name it, and its read is a different shape. A card after milestone 2 can revisit it once the reader has a history mode                                                    | resolved 2026-12-11 (operator)           |
 | D-4 | What does "A session stops" fire on? The hook reducer never emits `stopped` (`hook-state.ts:10`)                                                                                                  | Each turn's end: the `Stop` hook's move into `idle`, deduped by the hook's `ts`, operator sessions only: not a run's own session nor one a run started (R-7). Not the process exit, not a close    | resolved 2026-12-11 (operator)           |
 | D-5 | Conditions are ANDed over the whole automation. What does a _Make changes_ automation with a PR trigger and a clock trigger do, when the forced `people` condition can never pass on a clock run? | Fact conditions apply to event runs only; a clock run checks `hours` alone (R-5). No per-trigger conditions, no refused mix                                                                        | resolved 2026-12-13 (operator)           |
-| D-6 | For a review request and a reply, whose login does the `people` condition check: the one who acted, the PR's author, or both?                                                                     | Both: `facts.login` (the requester or commenter) and `facts.author` must be on the list, so a _Make changes_ run never acts on a PR a stranger wrote. Your own login always passes the author half | proposed 2026-12-13, operator to confirm |
+| D-6 | For a review request and a reply, whose login does the `people` condition check: the one who acted, the PR's author, or both?                                                                     | Both: `facts.login` (the requester or commenter) and `facts.author` must be on the list, so a _Make changes_ run never acts on a PR a stranger wrote. Your own login always passes the author half | resolved 2026-12-13 (operator confirmed) |
 
 ## Amendments · Deviations
 
@@ -498,3 +500,4 @@ Each is checked by a session that did not build it.
 | 2026-12-13 | Third review on #560: a request names you in its own entry, so the newest one naming you counts; review bodies are read too and every new comment or review is its own event, checked before it joins; unconfirmed hints wait outside the joinable queue and are dropped alone; your own login passes the author half of D-6; cards a run dispatches through a manifest get no shared config, a run's `message_session` marks the recipient's next turn and act runs lose `SendMessage` (S-12)                                       |
 | 2026-12-13 | Fourth review on #560: an inline comment is judged by its review's `submitted_at`; the run set is persisted and a resumed session in it keeps its config withheld; a stamp without a run credential clears `dispatchedBy`; a messaged turn drops `needs-input` and `failed` too; S-12 names the `docs/harnu-features.md` and `docs/user` updates                                                                                                                                                                                     |
 | 2026-12-13 | Fifth review on #560: a messaged turn keeps its mark until it ends, and the 10 minutes count only before it starts; withhold records are kept apart from the capped run ids and leave only when their transcript is gone                                                                                                                                                                                                                                                                                                             |
+| 2026-12-13 | stp-16 (R-12 built): D-6 confirmed by the operator; unconfirmed hints are held on disk beside the notifications cursor, in the same write, not per automation in its project state (a hint is matched to automations only once it is an event); a reply's version names its list (`inline-<id>`, `comment-<id>`, `review-<id>`), since the three lists have separate id spaces                                                                                                                                                       |

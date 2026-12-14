@@ -13,7 +13,7 @@ import { repoRoot } from '../data-dir'
 import { githubBudget } from '../github-budget-tracker'
 import { onAutomationsChange, readAutomations } from '../scheduler-shell'
 import { publishAutomationEvent } from './event-sources'
-import { readCursorFile, writeCursorFile } from './github-cursor-file'
+import { readGithubState, writeGithubState } from './github-cursor-file'
 import { githubReader } from './github-reader'
 import { createGithubSources, type GithubSourceDeps } from './github-sources'
 import { repoName } from './project-checks'
@@ -27,8 +27,8 @@ function realDeps(): GithubSourceDeps {
     mainCheckout: repoRoot,
     repoName,
     viewer: () => githubBudget.snapshot().login,
-    loadCursor: () => readCursorFile(cursorFile),
-    saveCursor: (iso) => writeCursorFile(cursorFile, iso)
+    loadState: () => readGithubState(cursorFile),
+    saveState: (state) => writeGithubState(cursorFile, state)
   }
 }
 

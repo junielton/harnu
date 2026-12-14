@@ -337,7 +337,12 @@ describe('notifications', () => {
 
   it('sets the cursor to now on the very first start and makes no call', async () => {
     const r = await reader.notifications()
-    expect(r).toEqual({ status: 'ok', items: [], cursor: '2026-12-12T10:00:00.000Z' })
+    expect(r).toEqual({
+      status: 'ok',
+      items: [],
+      cursor: '2026-12-12T10:00:00.000Z',
+      since: '2026-12-12T10:00:00.000Z'
+    })
     expect(gh.calls).toHaveLength(0)
   })
 
@@ -363,7 +368,12 @@ describe('notifications', () => {
     vi.advanceTimersByTime(60_000)
     gh.answer(() => ({ reject: { code: 1, stdout: RECORDED_304, stderr: 'gh: HTTP 304' } }))
     const u = await reader.notifications()
-    expect(u).toEqual({ status: 'unchanged', items: [], cursor: '2026-12-12T10:02:00.000Z' })
+    expect(u).toEqual({
+      status: 'unchanged',
+      items: [],
+      cursor: '2026-12-12T10:02:00.000Z',
+      since: '2026-12-12T10:02:00.000Z'
+    })
     expect(gh.calls[2].args).toContain('If-None-Match: "e2"')
   })
 
@@ -517,6 +527,80 @@ describe('collaborators', () => {
       'api',
       'repos/{owner}/{repo}/collaborators?permission=push&per_page=100'
     ])
+  })
+})
+
+describe('rest and teams (stp-16, R-12)', () => {
+  const PATH = 'repos/org/repo/issues/418/events?per_page=100'
+
+  it('reads one page through runGh as consumer automations, REST, with its headers', async () => {
+    gh.answer(() => ({
+      stdout: http200([{ id: 1 }], 'Etag: "e1"\nLink: <https://x?page=3>; rel="last"')
+    }))
+    const page = await reader.rest(PATH)
+    expect(page.status).toBe('ok')
+    expect(page.body).toBe('[{"id":1}]')
+    expect(page.headers.link).toContain('rel="last"')
+    expect(gh.calls[0].args).toEqual(['api', '-i', PATH])
+    expect(gh.calls[0].opts).toMatchObject({ consumer: 'automations', resource: 'rest' })
+  })
+
+  it('is cached by path for the poll period, then asks again with the ETag and a 304 serves the cache', async () => {
+    gh.answer(() => ({ stdout: http200([{ id: 1 }]) }))
+    await reader.rest(PATH)
+    await reader.rest(PATH)
+    expect(gh.calls).toHaveLength(1)
+    await reader.rest(`${PATH}&page=2`)
+    expect(gh.calls).toHaveLength(2)
+    vi.advanceTimersByTime(60_000)
+    gh.answer(() => ({ reject: { stdout: 'HTTP/2.0 304 Not Modified\nEtag: "e1"\n\n' } }))
+    const again = await reader.rest(PATH)
+    expect(gh.calls).toHaveLength(3)
+    expect(gh.calls[2].args).toEqual(['api', '-i', '-H', 'If-None-Match: "e1"', PATH])
+    expect(again).toMatchObject({ status: 'ok', body: '[{"id":1}]' })
+  })
+
+  it('single flight per path', async () => {
+    const release = gh.hold()
+    gh.answer(() => ({ stdout: http200([]) }))
+    const a = reader.rest(PATH)
+    const b = reader.rest(PATH)
+    release()
+    await Promise.all([a, b])
+    expect(gh.calls).toHaveLength(1)
+  })
+
+  it('a failure is a status, never a throw; a 5xx is failed; nothing is cached', async () => {
+    gh.answer(() => ({ stdout: 'HTTP/2.0 502 Bad Gateway\n\n{}' }))
+    expect((await reader.rest(PATH)).status).toBe('failed')
+    gh.answer(() => ({ reject: { stderr: 'API rate limit exceeded for user' } }))
+    expect((await reader.rest(PATH)).status).toBe('paused')
+    gh.answer(() => ({ reject: { code: 'ENOENT' } }))
+    expect((await reader.rest(PATH)).status).toBe('missing')
+    expect(gh.calls).toHaveLength(3)
+  })
+
+  it('makes no call while reads are paused', async () => {
+    budget.paused = true
+    expect((await reader.rest(PATH)).status).toBe('paused')
+    expect(gh.calls).toHaveLength(0)
+  })
+
+  it('teams: user/teams as org/slug, cached a day', async () => {
+    gh.answer(() => ({ stdout: http200([{ slug: 'web', organization: { login: 'Org' } }]) }))
+    expect(await reader.teams()).toEqual({ status: 'ok', teams: new Set(['org/web']) })
+    vi.advanceTimersByTime(23 * 3_600_000)
+    await reader.teams()
+    expect(gh.calls).toHaveLength(1)
+    expect(gh.calls[0].args).toEqual(['api', '-i', 'user/teams?per_page=100'])
+  })
+
+  it('the notifications read says which cursor it asked from', async () => {
+    reader.setNotificationCursor('2026-12-12T09:00:00.000Z')
+    gh.answer(() => ({ stdout: http200(threads(1, Date.parse('2026-12-12T09:30:00Z'))) }))
+    const r = await reader.notifications()
+    expect(r.since).toBe('2026-12-12T09:00:00.000Z')
+    expect(r.cursor).toBe('2026-12-12T09:30:00.000Z')
   })
 })
 
