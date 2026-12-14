@@ -652,7 +652,12 @@ function attachLiveTerminal(live: LiveTerminal, into: Host): void {
   host.appendChild(live.term.element)
   live.hostId = into.id
   live.focusRegionId = into.focusRegionId
-  acquireGpuRenderer(live.term, live, undefined, () => refitToRenderer(live, host))
+  if (!acquireGpuRenderer(live.term, live, undefined, () => refitToRenderer(live, host))) {
+    // The DOM renderer was built off the page (BUG-337), where every glyph measures 0 wide, so it
+    // holds a whole cell of letter spacing. Setting an option makes it measure again, before the
+    // fit below reads that spacing.
+    live.term.options.theme = themeFromCss()
+  }
   refitToRenderer(live, host)
   attachResizeObserver(live, host)
   if (live.focusCleanup) {
