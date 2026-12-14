@@ -142,7 +142,8 @@ than twice between runs, so compare a later build over several runs, never one.
   echo. What the operator feels is higher than these numbers.
 
 The CI case `tests/perf/echo-latency.perf.ts` drives the PTY flusher alone on a fake clock: with 0, 10 and
-30 other PTYs streaming, every one of 200 echoes waits the full 16 ms for the coalesce timer.
+30 other PTYs streaming, none of 200 echoes waits for the coalesce timer, because the operator's key opens
+the fast path.
 
 ## Terminal path measurements
 
