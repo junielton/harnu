@@ -2293,21 +2293,25 @@ async function createPtyUnguarded(
     release(id)
   }
 
+  // The screen model this PTY feeds, while its terminal id is still bound to it. Output arrives
+  // coalesced, so some can come in after the id was bound to another PTY.
+  const ownModel = (): ScreenModel | undefined => {
+    const owner = terminalRegistry.getByPtyId(id)
+    return owner?.ptyId === id ? screenModelFor(owner.terminalId) : undefined
+  }
+
   const wire = (proc: IPty, isRetry: boolean): void => {
     proc.onData((data) => {
       if (terminalRegistry.hasPty(id)) terminalRegistry.noteOutput(id, data)
       // The model sees every byte the PTY produced, in the copy the host sends.
       // Looked up per chunk because an operator terminal's model can appear mid-life (T481).
-      if (terminalRec) {
-        screenModelFor(terminalRec.terminalId)?.write(data, terminalRec.rendererAttached !== true)
-      }
+      if (terminalRec) ownModel()?.write(data, terminalRec.rendererAttached !== true)
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
     })
 
     proc.onResized((cols, rows) => {
       rec.applied = { cols, rows }
-      const tid = terminalRegistry.getByPtyId(id)?.terminalId
-      if (tid) screenModelFor(tid)?.resize(cols, rows)
+      ownModel()?.resize(cols, rows)
     })
 
     proc.onExit((evt) => {

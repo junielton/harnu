@@ -1447,13 +1447,16 @@ const readTerminalHandler: Handler = async (args, ctx) => {
   })
   if (!read.ok) return steerError(read.error, ctx.folder)
   // The flush and the read are awaits a Disconnect, a folder block or a rebind can cross.
-  const after = await resolveTerminalGate(terminalId)
+  const file = await readUserProjects()
+  const after = await resolveTerminalGate(terminalId, file)
   const lateRefusal = gateTerminalOp('read_terminal', after.state)
   if (lateRefusal) return steerError(lateRefusal, ctx.folder)
   // Read with no await after it, so this is the record the answer is about.
   const now = terminalRegistry.get(terminalId)
   if (!now || now.ptyId !== ptyId) return steerError('TERMINAL_EXITED', ctx.folder)
   if (now.disconnected) return steerError('TERMINAL_DISCONNECTED', ctx.folder)
+  const denied = file.projects.filter((p) => p.agentDenied === true).map((p) => p.path)
+  if (isFolderDenied(now.folder, denied, home)) return steerError('FOLDER_NOT_ALLOWED', ctx.folder)
   terminalRegistry.noteAgentRead(terminalId)
   const { ok: _ok, ...screen } = read
   return textResult({
