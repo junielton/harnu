@@ -175,6 +175,17 @@ describe('the active tab grows after it was revealed', () => {
     }
     expect(scroll).toBe(1047 - 300)
   })
+
+  it('leaves a hand scroll alone when the tab grows wholly out of view (a new title, the agent chip)', async () => {
+    await strip('t-0')
+    // The operator scrolls the active tab out of sight.
+    scroll = 500
+    activeGrow = 30
+    for (const { cb, target } of [...observers]) {
+      if (target.getAttribute('data-tab-id') === 't-0') cb()
+    }
+    expect(scroll).toBe(500)
+  })
 })
 
 describe('a scroll the operator did by hand stays', () => {

@@ -301,7 +301,8 @@ let listObserver: ResizeObserver | null = null
 /**
  * The active tab keeps its full title width (`shrink-0`) while the others shrink, and that width is only applied a frame
  * after it becomes active. Revealing it once, at its old width, left its end clipped; so its own size changes bring it
- * into view again.
+ * into view again. A tab wholly out of view was scrolled away by hand and is left alone, so a new title or the agent chip
+ * never pulls the strip back.
  */
 let activeObserver: ResizeObserver | null = null
 function watchActiveTab(): void {
@@ -313,7 +314,15 @@ function watchActiveTab(): void {
 onMounted(() => {
   const list = listEl.value
   if (!list || typeof ResizeObserver === 'undefined') return
-  activeObserver = new ResizeObserver(() => revealActive())
+  activeObserver = new ResizeObserver(() => {
+    const el = activeTabEl()
+    if (!el) return
+    const left = el.offsetLeft - list.offsetLeft
+    const right = left + el.offsetWidth
+    // A tab wholly out of view was scrolled away by hand: leave it there.
+    if (right <= list.scrollLeft || left >= list.scrollLeft + list.clientWidth) return
+    revealActive()
+  })
   watchActiveTab()
   listWidth = list.clientWidth
   listObserver = new ResizeObserver(() => {
