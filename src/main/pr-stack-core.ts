@@ -372,10 +372,16 @@ export function parsePrList(stdout: string): PrEntry[] {
   } catch {
     return []
   }
-  if (!Array.isArray(parsed)) return []
+  return Array.isArray(parsed) ? parsePrItems(parsed) : []
+}
 
+/**
+ * {@link parsePrList} over items already parsed: the shared GitHub reader's PRs (P5 S-8), which keep
+ * each `gh pr list` item as GitHub sent it.
+ */
+export function parsePrItems(items: readonly unknown[]): PrEntry[] {
   const out: PrEntry[] = []
-  for (const item of parsed) {
+  for (const item of items) {
     if (!item || typeof item !== 'object') continue
     const raw = item as Record<string, unknown>
     if (typeof raw.headRefName !== 'string' || !raw.headRefName) continue
