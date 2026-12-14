@@ -388,6 +388,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Automations Needs you card (P4 S-5)                 | `src/renderer/src/components/AutomationsNeedsYou.vue`                            |
 | Automation and project details (P4 S-6)             | `AutomationDetail.vue` + `AutomationsProject.vue`                                |
 | Automation dialog + trigger list (P4 S-7)           | `AutomationDialog.vue` + `TriggerPicker.vue` + `lib/automation-form.ts`          |
+| Automation dialog — Only if (P5 S-6)                | `AutomationConditions.vue` + `lib/automation-form.ts`                            |
 | Automation prompt field (skill mentions, T305)      | `src/renderer/src/components/SchedulerPromptField.vue` + `scheduler-mentions.ts` |
 | Roadmap WIP chip + limit stepper (§6 — BUG-197)     | `src/renderer/src/components/RoadmapWipChip.vue`                                 |
 | Mission pill (in the session tab, §6 — T370, S-10)  | `src/renderer/src/components/MissionPill.vue` + `lib/mission-anchor.ts`          |
