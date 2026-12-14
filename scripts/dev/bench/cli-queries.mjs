@@ -51,6 +51,7 @@ const QUERIES = [
   ['foreground colour (OSC 10)', /\x1b\]10;\?(?:\x07|\x1b\\)/g],
   ['background colour (OSC 11)', /\x1b\]11;\?(?:\x07|\x1b\\)/g],
   ['palette colour (OSC 4)', /\x1b\]4;\d+;\?/g],
+  ['OSC 7501 query', /\x1b\]7501;\?(?:\x07|\x1b\\)/g],
   ['keyboard protocol (CSI ? u)', /\x1b\[\?u/g],
   ['version (CSI > q)', /\x1b\[>0?q/g],
   ['window size (CSI t)', /\x1b\[1[468]t/g],
