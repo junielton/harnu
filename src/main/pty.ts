@@ -57,6 +57,7 @@ import { pruneTaskState } from './hook-bridge'
 import { getTaskState } from './detect/task-state-hub'
 import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
+import { createPtyFlusher } from './pty-flush'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
 import { arm, isArmed, shouldArmAtSpawn } from './orchestrator-guard'
@@ -476,22 +477,11 @@ export interface CreateOpts {
   }
 }
 
-// One coalescing window per PTY: 16 ms timer + 256 KB high-watermark burst flush.
-// Buffers raw `pty.onData` strings into a single string and flushes either when
-// the timer fires or when the accumulated byte count hits the watermark.
-// See `findings/05-ipc-streaming-perf.md` §3 for rationale (option c).
-interface FlushState {
-  buf: string
-  size: number
-  timer: ReturnType<typeof setTimeout> | null
-}
-
 interface PtyRec {
   pty: IPty
-  flush: FlushState
   /** Rolling scrollback for replay on renderer re-adoption (I4). */
   ring: RingBuffer
-  /** Total bytes ever flushed to the renderer. Tagged onto each `pty:data`. */
+  /** Total bytes ever flushed to the renderer, as tagged onto the last `pty:data`. */
   seq: number
   /** Logical session key (renderer's `liveTerminals` key). Absent for shells. */
   sessionKey?: string
@@ -583,9 +573,6 @@ export function applyRekeyToRecord(
   if (rec.kind === 'claude-new' || rec.kind === 'claude-fork') rec.kind = 'claude-resume'
 }
 
-const COALESCE_MS = 16
-const HIGH_WATERMARK = 256 * 1024
-
 /**
  * Per-PTY scrollback retained for replay on re-adoption (spec §4.2). 256 KiB
  * matches the renderer backpressure low/high watermarks — enough to repaint a
@@ -594,6 +581,33 @@ const HIGH_WATERMARK = 256 * 1024
 const RING_CAP_BYTES = 256 * 1024
 
 const ptys = new Map<string, PtyRec>()
+
+/** The app window `pty:data` goes to; `registerPtyHandlers` sets it. */
+let outputWindow: () => BrowserWindow | null = () => null
+
+/** Output coalescing and byte offsets, one pending buffer per PTY (`pty-flush.ts`). */
+const flusher = createPtyFlusher({
+  now: () => Date.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  onFlush: (id, data, seqEnd) => {
+    const rec = ptys.get(id)
+    if (!rec) return
+    // Record into the ring + advance the cumulative seq BEFORE sending, so the
+    // `seq` on the wire is the end offset of these bytes and `pty:replay` (which
+    // flushes first) returns a snapshot whose seq exactly matches.
+    rec.ring.push(data)
+    rec.seq = seqEnd
+    // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
+    // genuinely means "this session is doing something".
+    rec.lastActivityAt = Date.now()
+    outputWindow()?.webContents.send('pty:data', { id, data, seq: seqEnd })
+  }
+})
+
+function flushNow(id: string): void {
+  flusher.flush(id)
+}
 
 /**
  * Injected provider for the app-managed `--mcp-config` argv (Harnu's own loopback
@@ -774,29 +788,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   )
   // T389 P4W3: a tokenless claim for a session Harnu spawned (live or parked) is UNAUTHORIZED.
   setCompanionSessionOwnedResolver((sid) => sessionOwnedByHarnu(sid))
-
-  function flushNow(id: string): void {
-    const rec = ptys.get(id)
-    if (!rec) return
-    const s = rec.flush
-    if (s.timer) {
-      clearTimeout(s.timer)
-      s.timer = null
-    }
-    if (!s.buf) return
-    const data = s.buf
-    s.buf = ''
-    s.size = 0
-    // Record into the ring + advance the cumulative seq BEFORE sending, so the
-    // `seq` on the wire is the end offset of these bytes and `pty:replay` (which
-    // calls flushNow first) returns a snapshot whose seq exactly matches.
-    rec.ring.push(data)
-    rec.seq += Buffer.byteLength(data, 'utf8')
-    // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
-    // genuinely means "this session is doing something".
-    rec.lastActivityAt = Date.now()
-    getWindow()?.webContents.send('pty:data', { id, data, seq: rec.seq })
-  }
+  outputWindow = getWindow
 
   /**
    * Project the live PTY table into the pure policy's input shape (T119).
@@ -848,7 +840,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const rec = ptys.get(ptyId)
     if (!rec) return
     flushNow(ptyId)
-    if (rec.flush.timer) clearTimeout(rec.flush.timer)
+    flusher.drop(ptyId)
     // BUG-70 §3.1: tag BEFORE `.kill()` — `onExit` can fire on a later tick, and
     // by then `sessionIndex.getSessionKey(ptyId)` returns undefined (the index
     // entry is removed below), so the ptyId is the only surviving identifier.
@@ -1131,7 +1123,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 
 export function killAllPtys(): void {
   for (const [id, rec] of ptys) {
-    if (rec.flush.timer) clearTimeout(rec.flush.timer)
+    flusher.drop(id)
     try {
       rec.pty.kill()
     } catch {
@@ -1352,7 +1344,7 @@ function destroyPty(id: string, flushNow: (id: string) => void): string | undefi
   if (!rec) return undefined
   // Flush remaining buffer so callers don't lose data on rapid create/destroy.
   flushNow(id)
-  if (rec.flush.timer) clearTimeout(rec.flush.timer)
+  flusher.drop(id)
   const output = rec.ring.snapshot()
   // T474: the exit that follows is the operator's close, not a natural end. Must be set
   // BEFORE kill() — onExit reads it.
@@ -1553,7 +1545,7 @@ export function discardTerminalPty(ptyId: string): void {
   terminalRegistry.forget(terminalId)
   dropScreenModel(terminalId)
   if (!rec) return
-  if (rec.flush.timer) clearTimeout(rec.flush.timer)
+  flusher.drop(ptyId)
   ptys.delete(ptyId)
   try {
     rec.pty.kill()
@@ -1995,7 +1987,6 @@ async function createPtyUnguarded(
   const spawnedAt = Date.now()
   const rec: PtyRec = {
     pty,
-    flush: { buf: '', size: 0, timer: null },
     ring: new RingBuffer(RING_CAP_BYTES),
     seq: 0,
     sessionKey: opts.sessionKey,
@@ -2077,14 +2068,7 @@ async function createPtyUnguarded(
         screenModelFor(terminalRec.terminalId)?.write(data, terminalRec.rendererAttached !== true)
       }
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
-      const s = rec.flush
-      s.buf += data
-      s.size += Buffer.byteLength(data, 'utf8')
-      if (s.size >= HIGH_WATERMARK) {
-        flushNow(id)
-      } else if (!s.timer) {
-        s.timer = setTimeout(() => flushNow(id), COALESCE_MS)
-      }
+      flusher.push(id, data, flushNow)
     })
 
     proc.onExit((evt) => {
@@ -2113,8 +2097,7 @@ async function createPtyUnguarded(
         try {
           reportCompanionSideloadExit(companionOwner, firstTail)
           releaseCompanionSpawn(companionOwner, 'spawn-aborted')
-          rec.flush.buf += '\x1b[2mHarnu: restarted without bundled plugins.\x1b[0m\r\n'
-          flushNow(id)
+          flusher.inject(id, '\x1b[2mHarnu: restarted without bundled plugins.\x1b[0m\r\n')
           const retryEnv = { ...env }
           delete retryEnv.HARNU_SPAWN_TOKEN
           const second = spawn(runCommand, stripInjectedPluginDirs(runArgs, injectedDirs), {
@@ -2161,7 +2144,7 @@ async function createPtyUnguarded(
         reason
       })
       const r = ptys.get(id)
-      if (r?.flush.timer) clearTimeout(r.flush.timer)
+      flusher.drop(id)
       ptys.delete(id)
       // Prune the dead session's hook state (T13/BUG-1) before dropping the index
       // entry — resolve the key while the reverse lookup still holds it.
