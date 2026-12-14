@@ -18,11 +18,18 @@ import headless from '@xterm/headless'
 const { Terminal } = headless
 const COLS = 120
 const ROWS = 40
-/** `RING_CAP_BYTES` in `src/main/pty.ts`. */
-const RING_CAP_BYTES = 256 * 1024
+const RING_CAP_BYTES = appRingCapBytes()
 /** About what one coalesced flush pushes into the ring. */
 const CHUNK = 4096
 const ALT_ON = '\x1b[?1049h'
+
+/** The app's ring size, read from `src/main/pty.ts`, which needs electron and cannot be imported. */
+function appRingCapBytes() {
+  const source = readFileSync(new URL('../../../src/main/pty.ts', import.meta.url), 'utf8')
+  const kib = /const RING_CAP_BYTES = (\d+) \* 1024\b/.exec(source)?.[1]
+  if (!kib) throw new Error('RING_CAP_BYTES was not found in src/main/pty.ts')
+  return Number(kib) * 1024
+}
 
 /** The ring is TypeScript: compile that one file in memory and import it. */
 async function loadRingBuffer() {
