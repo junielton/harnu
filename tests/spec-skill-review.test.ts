@@ -1,12 +1,12 @@
 /**
- * T601 S-9 (card T669) — the Goldfish review of the `spec` skill: the staged reviewers, their
+ * T601 S-9 (card T669) — the Goldfish review of the `spec` skill: its one parallel round, the reviewers'
  * persona files under `agents/`, the paths-only spawn payload, the paraphrase-first comprehension
  * report, the readiness zero-decision rule, the `critics.md` lint of `spec-check`, the no-code
  * check before the approval question, and the records the review leaves in Harnu (a `mission_log`
  * per disposition, a `memory_append` per resolved decision).
  *
  * The skill and its personas are prose, so what is graded is the contract their text states
- * (stable anchors: headings, the verbatim stage table, persona file names, fenced payloads parsed
+ * (stable anchors: headings, the tier table, persona file names, fenced payloads parsed
  * against the real verb schemas, a fenced shell check run in a real git repo) and the code they
  * lean on (the real `critics.md` lint, on the fixtures under `tests/fixtures/spec-skill/review/`).
  * Each text check is a pure function over the texts; every `it` runs it on the shipped files,
@@ -37,7 +37,6 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const SKILL_DIR = path.join(REPO_ROOT, 'resources', 'skills', 'skills', 'spec')
 const FIXTURES = path.join(REPO_ROOT, 'tests', 'fixtures', 'spec-skill', 'review')
 const CHECKER = path.join(SKILL_DIR, 'scripts', 'spec-check.mjs')
-const SPEC = path.join(REPO_ROOT, 'docs', 'specs', '2026-11-harnu-spec', 'spec.md')
 
 const PERSONAS = ['comprehension', 'critic', 'readiness', 'overhead', 'traceability'] as const
 type Persona = (typeof PERSONAS)[number]
@@ -136,13 +135,16 @@ const cells = (line: string): string[] =>
     .split('|')
     .map((c) => c.trim())
 
-/** The stage table rows (`| Tier    | Stage 1` header first), as raw lines. */
-function stageTableLines(md: string): string[] {
-  const lines = md.split('\n')
-  const start = lines.findIndex((l) => /^\| Tier\s+\| Stage 1/.test(l))
-  if (start === -1) return []
-  const out: string[] = []
-  for (let i = start; i < lines.length && lines[i].startsWith('|'); i++) out.push(lines[i])
+/** The tier table of the review section: tier → { reviewers, spawned }. */
+function tierTable(review: string): Map<string, { reviewers: string[]; spawned: number }> {
+  const out = new Map<string, { reviewers: string[]; spawned: number }>()
+  const lines = review.split('\n')
+  const start = lines.findIndex((l) => /^\| Tier\s+\| Reviewers \(one round, in parallel\)/.test(l))
+  if (start === -1) return out
+  for (let i = start + 2; i < lines.length && lines[i].startsWith('|'); i++) {
+    const [tier, reviewers, n] = cells(lines[i])
+    out.set(tier, { reviewers: reviewers.split(',').map((r) => r.trim()), spawned: Number(n) })
+  }
   return out
 }
 
@@ -209,46 +211,77 @@ function schemaProblems(verb: string, payload: Record<string, unknown> | null): 
   return problems
 }
 
-// ---- AC-32: stages ----------------------------------------------------------------------------
+// ---- AC-32: one round (Amendments, 2026-12-14) ------------------------------------------------
 
-function stageProblems({ skill }: Docs): string[] {
-  const problems: string[] = []
-  const review = reviewOf(skill)
-  if (!review) return ['no "## Goldfish review" section']
-  const table = stageTableLines(review)
-  const specTable = stageTableLines(readFileSync(SPEC, 'utf8'))
-  if (specTable.length !== 5) problems.push('the spec stage table could not be read')
-  if (table.join('\n') !== specTable.join('\n'))
-    problems.push('the stage table is not the spec table verbatim')
-  for (const row of table.slice(2)) {
-    const [tier, s1, s2, s3, n] = cells(row)
-    const reviewers = [s1, ...s2.split(','), s3].map((s) => s.trim()).filter((s) => s && s !== '—')
-    if (Number(n) !== reviewers.length)
-      problems.push(`${tier}: ${n} sub-agents for ${reviewers.length} reviewers`)
-    if (Number(n) > 5) problems.push(`${tier}: more than five sub-agents`)
-  }
-  const f = flat(review)
-  if (!/in order/.test(f) || !/in parallel/.test(f))
-    problems.push('stage order and in-stage parallelism are not stated')
-  if (!/at most five sub-agents/.test(f)) problems.push('no five-sub-agent cap per round')
-  if (!/One re-review per stage/.test(f)) problems.push('no one-re-review-per-stage bound')
-  if (!/a Small entry spawns none/.test(f)) problems.push('a Small entry may spawn a reviewer')
-  // Every reviewer of the table has a persona row.
-  const personas = personaTable(review)
-  for (const name of [
+const ROUND: Record<string, string[]> = {
+  Medium: ['comprehension', 'implementation readiness'],
+  Large: ['comprehension', 'hostile critic', 'implementation readiness'],
+  Complex: [
     'comprehension',
     'hostile critic',
     'overhead lens',
     'traceability lens',
     'implementation readiness'
-  ]) {
+  ]
+}
+
+function roundProblems({ skill }: Docs): string[] {
+  const problems: string[] = []
+  const review = reviewOf(skill)
+  if (!review) return ['no "## Goldfish review" section']
+  const table = tierTable(review)
+  if ([...table.keys()].join(',') !== Object.keys(ROUND).join(','))
+    problems.push(`the tier table rows are ${[...table.keys()].join(', ') || 'missing'}`)
+  for (const [tier, { reviewers, spawned }] of table) {
+    if (reviewers.join(',') !== ROUND[tier]?.join(','))
+      problems.push(`${tier}: the round is ${reviewers.join(', ')}`)
+    if (spawned !== reviewers.length)
+      problems.push(`${tier}: ${spawned} sub-agents for ${reviewers.length} reviewers`)
+    if (spawned > 5) problems.push(`${tier}: more than five sub-agents`)
+  }
+
+  const f = flat(review)
+  for (const [problem, re] of [
+    [
+      'the round is not one parallel message',
+      /every reviewer of the tier is spawned in parallel, in one message/
+    ],
+    ['no five-sub-agent cap per round', /at most five sub-agents/],
+    ['no two-round bound', /at most two rounds/],
+    ['a Small entry may spawn a reviewer', /a Small entry spawns none/],
+    ['the reports are not read together', /Wait for every report and read them together/],
+    ['the dispositions are not one write', /In one write, give every finding its disposition/],
+    ['the fixes are not batched', /apply every accepted fix in as few edit calls as you can/],
+    ['`check` does not run once after the fixes', /then run `check` once/],
+    [
+      'a change of behaviour, scope or decision is not escalated',
+      /changes behaviour, scope or a decision is escalated to a D-n for the operator, never folded/
+    ],
+    [
+      'the re-review is not limited to the fixed `Blocker`s and `Major`s',
+      /run again only the reviewers that raised a `Blocker` or `Major` you fixed, in parallel, in one message/
+    ],
+    ['the re-review is not a round-2 row', /a new round-2 row in the Reviewers table/],
+    ['a third round is possible', /never a third round/],
+    [
+      'a `Blocker` open after round 2 does not reach the operator',
+      /still open after round 2 is escalated to a D-n and stays open until the operator answers/
+    ]
+  ] as const) {
+    if (!re.test(f)) problems.push(problem)
+  }
+  if (/\bstaged review\b|\bStage [123]\b|\bper stage\b/i.test(skill))
+    problems.push('the text still describes a staged review')
+  // Every reviewer of the table has a persona row.
+  const personas = personaTable(review)
+  for (const name of ROUND.Complex) {
     if (!personas.has(name)) problems.push(`no persona row for ${name}`)
   }
   return problems
 }
 
-it('stages follow the tier table and cap at five', () => {
-  expectCheck('stages', stageProblems)
+it('one round follows the tier table and caps at five', () => {
+  expectCheck('round', roundProblems)
 })
 
 // ---- AC-33: personas and the spawn payload ----------------------------------------------------

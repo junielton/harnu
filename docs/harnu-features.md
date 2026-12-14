@@ -1,4 +1,4 @@
-<!-- harnu-features v180 (2026-12-12) -->
+<!-- harnu-features v181 (2026-12-14) -->
 
 # You are running inside Harnu
 
@@ -1515,7 +1515,7 @@ tool call. Medium, Large and Complex work gets a spec at `docs/specs/YYYY-MM-DD-
 the mission is born at triage: `mission_create` with the delivery's `doneWhen` (never the approval),
 one step "Approve spec" whose criterion is `by: 'operator'`, and `doc` links to the spec (Complex
 adds the PRD, and the ADR only when the spec records an architectural decision). The skill looks
-facts up before asking, asks decisions one at a time, runs the staged Goldfish review (fresh
+facts up before asking, asks decisions one at a time, runs the one-round Goldfish review (fresh
 read-only reviewers handed only paths, each finding answered in `critics.md`), then `open_file`s the
 spec and asks the one question `Approve this spec?`. On a yes it flips the header to
 `status: approved` and points the operator at the Mission dropdown to tick the criterion on that step

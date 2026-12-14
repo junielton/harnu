@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-14
 
+### Changed
+
+- **Specs cost less to write.** `harnu:spec` now reviews a spec in one round: every reviewer of the tier reads it at the same time, their findings are fixed in one pass, and only a reviewer whose serious finding was fixed looks again, once.
+
 ### Fixed
 
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
