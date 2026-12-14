@@ -1,0 +1,191 @@
+// Scripted Responses-API model for the T545 F1 spike (D-1 option c).
+// Codex runs its real tools, approval engine, hooks, app-server and TUI; only the model is fake.
+// Codex posts to `<base_url>/responses` with `stream: true` and parses the SSE events in
+// codex-rs/codex-api/src/sse/responses.rs (process_responses_event): response.created,
+// response.output_item.done, response.output_text.delta, response.completed.
+//
+// The current turn's user text drives the script (several commands may be joined with " ; "
+// only for SLOW):
+//   SHELL <cmd>          -> exec_command { cmd }
+//   ESC <cmd>            -> exec_command { cmd, sandbox_permissions: require_escalated }
+//   PATCH <file>         -> apply_patch (freeform) adding <file> with one line
+//   CALL <ns/name> <json> -> a function call by name, optionally inside a namespace (MCP tools)
+//   STREAM <n>           -> n text deltas, 5 ms apart (S10)
+//   SLOW <ms> ...        -> wait before the first event, then go on with the rest
+//   anything else        -> "ok"
+// After a tool output comes back, the model answers "done: <first 80 chars of the output>".
+import http from 'node:http'
+import fs from 'node:fs'
+
+const PORT = Number(process.env.MOCK_PORT || 47930)
+const LOG = process.env.MOCK_LOG || new URL('./.work/mock-llm.log', import.meta.url).pathname
+let n = 0
+
+const log = (o) => fs.appendFileSync(LOG, JSON.stringify({ t: Date.now(), ...o }) + '\n')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+function textOf(item) {
+  if (!item) return ''
+  if (typeof item.content === 'string') return item.content
+  if (Array.isArray(item.content)) return item.content.map((c) => c.text || '').join('')
+  return ''
+}
+
+function lastUserText(input) {
+  for (let i = input.length - 1; i >= 0; i--) {
+    const it = input[i]
+    if (it.type === 'message' && it.role === 'user') {
+      const t = textOf(it)
+      // Skip the environment/instructions blocks Codex sends as user messages.
+      if (!t.startsWith('<')) return t
+    }
+  }
+  return ''
+}
+
+function send(res, obj) {
+  res.write(`event: ${obj.type}\ndata: ${JSON.stringify(obj)}\n\n`)
+}
+
+const server = http.createServer((req, res) => {
+  let body = ''
+  req.on('data', (c) => (body += c))
+  req.on('end', async () => {
+    if (req.method !== 'POST' || !req.url.endsWith('/responses')) {
+      log({ path: req.url, method: req.method, ignored: true })
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{}')
+      return
+    }
+    let j = {}
+    try {
+      j = JSON.parse(body || '{}')
+    } catch {
+      // best effort
+    }
+    const input = j.input || []
+    const last = input[input.length - 1] || {}
+    const user = lastUserText(input)
+    const tools = (j.tools || []).map((t) =>
+      t.type === 'namespace'
+        ? `${t.name}[${(t.tools || []).map((x) => x.name).join(',')}]`
+        : t.name || t.type
+    )
+    const k = ++n
+    const thread = req.headers['session_id'] || req.headers['x-codex-window-id'] || ''
+    log({
+      k,
+      thread,
+      lastType: last.type,
+      user: user.slice(0, 200),
+      toolOutput: last.output
+        ? (typeof last.output === 'string' ? last.output : JSON.stringify(last.output)).slice(
+            0,
+            300
+          )
+        : undefined,
+      tools
+    })
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    const respId = 'resp_' + k
+    send(res, { type: 'response.created', response: { id: respId } })
+    let script = user
+    const slow = /^SLOW (\d+)\s*;?\s*(.*)$/s.exec(script)
+    const afterTool = /_output$/.test(last.type || '')
+    if (slow && !afterTool) {
+      await sleep(Number(slow[1]))
+      script = slow[2]
+    }
+    const usage = {
+      input_tokens: 1000 + k,
+      input_tokens_details: { cached_tokens: 0 },
+      output_tokens: 10 + k,
+      output_tokens_details: { reasoning_tokens: 0 },
+      total_tokens: 1010 + 2 * k
+    }
+    let m
+    if (afterTool) {
+      let out =
+        typeof last.output === 'string'
+          ? last.output
+          : Array.isArray(last.output)
+            ? last.output.map((c) => c.text || '').join('\n')
+            : JSON.stringify(last.output)
+      const o = out.indexOf('Output:\n')
+      if (o >= 0) out = out.slice(o + 8)
+      message(res, k, 'done: ' + String(out).replace(/\s+/g, ' ').slice(0, 80))
+    } else if ((m = /^SHELL (.+)$/s.exec(script))) {
+      fnCall(res, k, 'exec_command', { cmd: m[1] })
+    } else if ((m = /^ESC (.+)$/s.exec(script))) {
+      fnCall(res, k, 'exec_command', {
+        cmd: m[1],
+        sandbox_permissions: 'require_escalated',
+        justification: 'spike needs this'
+      })
+    } else if ((m = /^PATCH (\S+)$/.exec(script))) {
+      send(res, {
+        type: 'response.output_item.done',
+        item: {
+          type: 'custom_tool_call',
+          id: 'ctc_' + k,
+          call_id: 'call_' + k,
+          name: 'apply_patch',
+          input: `*** Begin Patch\n*** Add File: ${m[1]}\n+spike ${k}\n*** End Patch\n`
+        }
+      })
+    } else if ((m = /^CALL (\S+) (\{.*\})$/s.exec(script))) {
+      // "namespace/name" calls a tool inside a namespace (MCP servers are offered as one).
+      const [ns, name] = m[1].includes('/') ? m[1].split('/') : [undefined, m[1]]
+      fnCall(res, k, name, JSON.parse(m[2]), ns)
+    } else if ((m = /^STREAM (\d+)$/.exec(script))) {
+      const count = Number(m[1])
+      const id = 'msg_' + k
+      send(res, {
+        type: 'response.output_item.added',
+        item: { type: 'message', id, role: 'assistant', content: [] }
+      })
+      let text = ''
+      for (let i = 0; i < count; i++) {
+        const d = `w${i} `
+        text += d
+        send(res, { type: 'response.output_text.delta', item_id: id, delta: d })
+        await sleep(5)
+      }
+      send(res, {
+        type: 'response.output_item.done',
+        item: { type: 'message', id, role: 'assistant', content: [{ type: 'output_text', text }] }
+      })
+    } else {
+      message(res, k, 'ok')
+    }
+    send(res, { type: 'response.completed', response: { id: respId, usage } })
+    res.end()
+  })
+})
+
+function message(res, k, text) {
+  send(res, {
+    type: 'response.output_item.done',
+    item: {
+      type: 'message',
+      id: 'msg_' + k,
+      role: 'assistant',
+      content: [{ type: 'output_text', text }]
+    }
+  })
+}
+
+function fnCall(res, k, name, args, namespace) {
+  send(res, {
+    type: 'response.output_item.done',
+    item: {
+      type: 'function_call',
+      id: 'fc_' + k,
+      call_id: 'call_' + k,
+      name,
+      ...(namespace ? { namespace } : {}),
+      arguments: JSON.stringify(args)
+    }
+  })
+}
+
+server.listen(PORT, '127.0.0.1', () => console.log('mock responses model on', PORT))
