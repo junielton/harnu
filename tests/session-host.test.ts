@@ -69,7 +69,20 @@ const fakes = vi.hoisted(() => {
     cols: Number(host.dataset.cols ?? 80),
     rows: Number(host.dataset.rows ?? 24)
   })
-  return { FakeTerminal, dims }
+  /**
+   * The GPU renderer, faked. Releasing it is what makes xterm fall back to its DOM renderer and
+   * draw every row at once, so each release records whether the terminal was still on the page.
+   */
+  const gpu = {
+    releasedOnPage: [] as boolean[],
+    acquire: vi.fn(
+      (_term: unknown, _state: unknown, _deps?: unknown, _onContextLost?: () => void) => true
+    ),
+    release: vi.fn((state: { term: { element?: HTMLElement } }) => {
+      gpu.releasedOnPage.push(state.term.element?.isConnected === true)
+    })
+  }
+  return { FakeTerminal, dims, gpu }
 })
 
 vi.mock('@xterm/xterm', () => ({ Terminal: fakes.FakeTerminal }))
@@ -81,8 +94,8 @@ vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
   measureXtermCells: (host: HTMLElement) => fakes.dims(host)
 }))
 vi.mock('../src/renderer/src/lib/terminal-gpu-renderer', () => ({
-  acquireGpuRenderer: () => {},
-  releaseGpuRenderer: () => {}
+  acquireGpuRenderer: fakes.gpu.acquire,
+  releaseGpuRenderer: fakes.gpu.release
 }))
 vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
   registerFileLinkProvider: () => () => {}
@@ -200,6 +213,9 @@ let env: ReturnType<typeof fakeApi>
 beforeEach(() => {
   vi.resetModules()
   fakes.FakeTerminal.all = []
+  fakes.gpu.releasedOnPage = []
+  fakes.gpu.acquire.mockClear()
+  fakes.gpu.release.mockClear()
   FakeResizeObserver.all.clear()
   document.body.innerHTML = ''
   env = fakeApi()
@@ -447,5 +463,24 @@ describe('the sessions on screen reach main (AC-7)', () => {
     expect(env.api.ptySetOnScreen.mock.calls.at(-1)?.[0]).toEqual(['s1', 's3'])
     host.unregisterHost('B')
     expect(env.api.ptySetOnScreen.mock.calls.at(-1)?.[0]).toEqual(['s1'])
+  })
+})
+
+describe('leaving a terminal (BUG-337)', () => {
+  it('takes it off the page before dropping WebGL, however it leaves', async () => {
+    const { host } = await load()
+    const elA = hostEl(100, 30)
+    host.registerHost('A', elA, { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+
+    await host.showInHost('A', 's2') // another session takes the host
+    await host.showInHost('A', null) // the host shows nothing
+    await host.showInHost('A', 's1')
+    host.unregisterHost('A') // the host goes away (a Folder View replaces it)
+    host.registerHost('A', elA, { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true }) // remount
+
+    expect(fakes.gpu.releasedOnPage).toEqual([false, false, false, false])
   })
 })
