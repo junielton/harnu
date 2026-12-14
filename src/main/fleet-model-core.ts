@@ -1,6 +1,7 @@
 import { relative, sep } from 'node:path'
 import type { SessionEntry } from './claude-reader'
 import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
+import type { GitState } from './git-probe'
 import type { ProviderId } from '../shared/agent-adapter'
 import { encodePathToSlug } from '../shared/claude-slug'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
@@ -48,14 +49,17 @@ export const EMPTY_FLEET_STATE: FleetState = Object.freeze({
  * Flatten a `scanFoldersUncached` result back into the model's canonical shape:
  * every session across every folder, plus a `path -> GitMeta` map built from
  * the (only-when-defined) git fields `buildFolderEntry` attaches. Pure — the
- * input `folders` is read-only, nothing is mutated.
+ * input `folders` is read-only, nothing is mutated. `gitStateByPath` holds every
+ * folder read, so a lookup that failed stays apart from a folder that is no repo.
  */
 export function flattenFolders(folders: FolderEntry[]): {
   sessions: SessionEntry[]
   gitByPath: Map<string, GitMeta>
+  gitStateByPath: Map<string, GitState>
 } {
   const sessions: SessionEntry[] = []
   const gitByPath = new Map<string, GitMeta>()
+  const gitStateByPath = new Map<string, GitState>()
   for (const f of folders) {
     sessions.push(...f.sessions)
     const git: GitMeta = {}
@@ -63,8 +67,22 @@ export function flattenFolders(folders: FolderEntry[]): {
     if (f.repoId !== undefined) git.repoId = f.repoId
     if (f.isMainWorktree !== undefined) git.isMainWorktree = f.isMainWorktree
     if (Object.keys(git).length > 0) gitByPath.set(f.path, git)
+    gitStateByPath.set(f.path, f.gitState ?? 'known')
   }
-  return { sessions, gitByPath }
+  return { sessions, gitByPath, gitStateByPath }
+}
+
+/**
+ * The git meta a path holds after one scan read it: `unknown` keeps what was held (or, with nothing
+ * held, takes a meta that names a repo), `not-a-repo` holds nothing, anything else is the answer.
+ */
+function gitMetaAfter(
+  held: GitMeta | undefined,
+  fresh: GitMeta | undefined,
+  gitState: GitState = 'known'
+): GitMeta | undefined {
+  if (gitState === 'unknown') return held ?? (fresh?.repoId ? fresh : undefined)
+  return gitState === 'not-a-repo' ? undefined : fresh
 }
 
 // ---- Provider identity (T545 C3, spec §5.5, ADR-0028 §2) ------------------------------------
@@ -143,9 +161,19 @@ export function transcriptPathIndex(state: FleetState): Map<string, string> {
 export function replaceAllSessions(
   state: FleetState,
   sessions: FleetSessionEntry[],
-  gitByPath: Map<string, GitMeta>
+  gitByPath: Map<string, GitMeta>,
+  gitStateByPath: ReadonlyMap<string, GitState> = new Map()
 ): FleetState {
-  return { sessions, gitByPath, version: state.version + 1 }
+  // A path the scan did not read is not in `gitByPath`, so its meta goes with it.
+  let next = gitByPath
+  for (const [path, gitState] of gitStateByPath) {
+    if (gitState === 'known') continue
+    if (next === gitByPath) next = new Map(gitByPath)
+    const meta = gitMetaAfter(state.gitByPath.get(path), gitByPath.get(path), gitState)
+    if (meta) next.set(path, meta)
+    else next.delete(path)
+  }
+  return { sessions, gitByPath: next, version: state.version + 1 }
 }
 
 /**
@@ -171,8 +199,9 @@ export function slugOfPath(rootDir: string, fullPath: string): string {
  *      entire-slug removal converge — the fresh re-list simply won't include
  *      it any more).
  *   2. `freshSessions` is appended — the changed slugs' current truth.
- *   3. `gitByPath` entries for folder paths seen in `freshGitByPath` are
- *      overwritten; paths untouched by this refresh keep their prior git meta.
+ *   3. `gitByPath` entries for folder paths this refresh read are merged by
+ *      their `freshGitStateByPath` state (see `gitMetaAfter`); paths untouched
+ *      by this refresh keep their prior git meta.
  *
  * A session belonging to an UNCHANGED slug is never touched (reference-equal
  * to what was in `state.sessions` before), which is what lets the shell layer
@@ -201,7 +230,8 @@ export function mergeSlugSessions(
   slugs: string[],
   freshSessions: FleetSessionEntry[],
   freshGitByPath: Map<string, GitMeta>,
-  provider: ProviderId = DEFAULT_SESSION_PROVIDER
+  provider: ProviderId = DEFAULT_SESSION_PROVIDER,
+  freshGitStateByPath: ReadonlyMap<string, GitState> = new Map()
 ): FleetState {
   // T545 C3: the partition is provider plus slug, and an id is matched with its provider, so one
   // provider's refresh never drops or dedupes another provider's rows.
@@ -215,19 +245,35 @@ export function mergeSlugSessions(
       !(s.sessionId !== '' && freshIds.has(qualifiedIdOf(s)))
   )
 
+  const readPaths = new Set([...freshGitByPath.keys(), ...freshGitStateByPath.keys()])
+  const freshGit = [...readPaths].map(
+    (path) =>
+      [
+        path,
+        gitMetaAfter(
+          state.gitByPath.get(path),
+          freshGitByPath.get(path),
+          freshGitStateByPath.get(path)
+        )
+      ] as const
+  )
+
   // No-op pass (AC-28): the fresh listing is field-equal to what the model
   // already holds for these slugs and the git meta it touches is unchanged —
   // return the SAME state so `version` (and every memo keyed on it) holds.
   if (
     slugSessionsUnchanged(state.sessions, kept, freshSessions) &&
-    [...freshGitByPath].every(([path, meta]) => gitMetaEqual(state.gitByPath.get(path), meta))
+    freshGit.every(([path, meta]) => gitMetaEqual(state.gitByPath.get(path), meta))
   ) {
     return state
   }
   const sessions = [...kept, ...freshSessions]
 
   const gitByPath = new Map(state.gitByPath)
-  for (const [path, meta] of freshGitByPath) gitByPath.set(path, meta)
+  for (const [path, meta] of freshGit) {
+    if (meta) gitByPath.set(path, meta)
+    else gitByPath.delete(path)
+  }
 
   return { sessions, gitByPath, version: state.version + 1 }
 }

@@ -286,8 +286,7 @@ async function runBootScan(): Promise<FolderEntry[]> {
   scanOk = ok
   const flat = flattenFolders(folders)
   const sessions = stampProvider(flat.sessions)
-  const gitByPath = flat.gitByPath
-  state = replaceAllSessions(state, sessions, gitByPath)
+  state = replaceAllSessions(state, sessions, flat.gitByPath, flat.gitStateByPath)
   noteDiskExistence(folders)
   noteRefresh([], true)
   booted = true
@@ -469,8 +468,7 @@ async function drainRefresh(): Promise<void> {
         if (ok) {
           const flat = flattenFolders(folders)
           const sessions = stampProvider(flat.sessions)
-          const gitByPath = flat.gitByPath
-          state = replaceAllSessions(state, sessions, gitByPath)
+          state = replaceAllSessions(state, sessions, flat.gitByPath, flat.gitStateByPath)
           noteDiskExistence(folders)
           noteRefresh([], true)
         }
@@ -494,8 +492,15 @@ async function drainRefresh(): Promise<void> {
       const folders = await scanFoldersUncached(opts)
       const flat = flattenFolders(folders)
       const sessions = stampProvider(flat.sessions)
-      const gitByPath = flat.gitByPath
-      state = mergeSlugSessions(state, rootDir(), slugs, sessions, gitByPath)
+      state = mergeSlugSessions(
+        state,
+        rootDir(),
+        slugs,
+        sessions,
+        flat.gitByPath,
+        undefined,
+        flat.gitStateByPath
+      )
       noteDiskExistence(folders)
       noteRefresh(slugs, false)
     } catch (err) {

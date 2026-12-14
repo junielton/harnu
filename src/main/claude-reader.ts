@@ -12,7 +12,7 @@ import type { FileHandle } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { firstRealPrompt, rootRepoPath, stripMetaWrappers } from './claude-reader-derive'
 import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
-import { probeGitMetaBatch } from './git-probe'
+import { gitProbeCounters, probeGitIdentityBatch, type GitState } from './git-probe'
 import { encodePathToSlug } from '../shared/claude-slug'
 import type { ProviderId } from '../shared/agent-adapter'
 import {
@@ -2133,6 +2133,13 @@ export async function scanFoldersStreamed(
   // in the renderer's `classifyFolder`, independent of the three explicit
   // `removeGhostFolder` call sites (belt-and-suspenders after an app restart).
   const gitByPath = new Map<string, GitMeta>()
+  const gitStateByPath = new Map<string, GitState>()
+  const probeFolders = async (paths: string[]): Promise<void> => {
+    for (const [p, probe] of await probeGitIdentityBatch(paths)) {
+      gitByPath.set(p, probe.meta)
+      gitStateByPath.set(p, probe.state)
+    }
+  }
   const diskExistsByPath = new Map<string, boolean>()
   const allSessions: SessionEntry[] = []
   let seq = 0
@@ -2143,9 +2150,9 @@ export async function scanFoldersStreamed(
       const fresh = [...new Set(sessions.map((s) => s.projectPath))].filter(
         (p) => !gitByPath.has(p)
       )
-      for (const [p, meta] of await probeGitMetaBatch(fresh)) gitByPath.set(p, meta)
+      await probeFolders(fresh)
       for (const p of fresh) diskExistsByPath.set(p, existsSync(p))
-      const folders = buildFolderEntries(sessions, gitByPath, diskExistsByPath)
+      const folders = buildFolderEntries(sessions, gitByPath, diskExistsByPath, gitStateByPath)
       if (folders.length === 0) return
       folders.sort((a, b) => folderActivity(b) - folderActivity(a))
       try {
@@ -2184,17 +2191,26 @@ export async function scanFoldersStreamed(
   }
 
   if (!onChunk) {
-    for (const [p, meta] of await probeGitMetaBatch(allSessions.map((s) => s.projectPath)))
-      gitByPath.set(p, meta)
+    await probeFolders(allSessions.map((s) => s.projectPath))
+    if (isFullScan) logGitProbeScan()
     for (const p of new Set(allSessions.map((s) => s.projectPath))) {
       diskExistsByPath.set(p, existsSync(p))
     }
   }
   // Flatten every session across all slugs/worktrees; the folder model regroups
   // them by their own cwd (`projectPath`), so the slug→worktree wrapping dissolves.
-  const folders = buildFolderEntries(allSessions, gitByPath, diskExistsByPath)
+  const folders = buildFolderEntries(allSessions, gitByPath, diskExistsByPath, gitStateByPath)
   folders.sort((a, b) => folderActivity(b) - folderActivity(a))
   return { folders, ok: true }
+}
+
+/** One line per full rescan: what its git lookups cost and how many failed. */
+function logGitProbeScan(): void {
+  const c = gitProbeCounters()
+  console.info(
+    `[git-probe] scan folders=${c.folders} fileReads=${c.fileReads} ` +
+      `gitFallbacks=${c.gitFallbacks} spawns=${c.spawns} unknown=${c.unknown}`
+  )
 }
 
 /** Most-recent activity (ms) of a folder, for sidebar sort. */
