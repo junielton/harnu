@@ -30,7 +30,8 @@ import {
   Trash2,
   Unlink,
   Code2,
-  FolderOpen
+  FolderOpen,
+  Plus
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
@@ -178,6 +179,7 @@ const SHORTCUT_OF: Record<string, ShortcutActionId> = {
   'rename-repo': 'repoGroup.rename',
   'reset-repo-name': 'repoGroup.resetName',
   'cleanup-repo': 'repoGroup.cleanup',
+  'new-session': 'session.newInFolder',
   rename: 'folder.rename',
   'alias-from-branch': 'folder.toggleBranchAlias',
   boot: 'folder.bootOptions',
@@ -537,11 +539,22 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
 ])
 
 /**
- * The folder menu (T4, design.md §6 "Four menus, one job each"): the open actions on top, then the folder's views and
- * makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree last. New session,
- * New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots.
+ * The folder menu (T4, design.md §6 "Four menus, one job each"): New session and the open actions on top, then the
+ * folder's views and makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree
+ * last. New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots.
  */
 const entries = computed<MenuItem[]>(() => [
+  // The same dialog as the strip's `+`, on this menu's folder (a repo group header passes its main checkout).
+  // Unfolding first puts the rows the new session lands in on screen.
+  {
+    id: 'new-session',
+    label: t('sidebar.newSession'),
+    icon: Plus,
+    onSelect: (projectPath: string): void => {
+      sessions.revealCheckout(projectPath)
+      ui.openNewSession(projectPath)
+    }
+  },
   // Tabs shell S-10: the ways out of Harnu, on this menu's folder.
   {
     id: 'open-in-editor',
