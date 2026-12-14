@@ -87,7 +87,6 @@ const TOMBSTONE_MS = 10 * 60_000
 
 const deps = (): Parameters<typeof import('../src/main/pty').createPty>[1] => ({
   getWindow: () => ({ webContents: { send: vi.fn() } }) as never,
-  flushNow: vi.fn(),
   runPolicy: vi.fn(() => [] as string[])
 })
 const lastProc = (): FakeProc => h.procs[h.procs.length - 1] as FakeProc

@@ -34,8 +34,8 @@ export interface PtyFlusherDeps {
 export interface PtyFlusher {
   /**
    * Buffer output of `id`, or send it at once inside a keystroke window. `due` is what the timer and
-   * the burst call to drain it, by default {@link PtyFlusher.flush}: `createPty` passes its injected
-   * `flushNow`, so that seam still sees every one of those drains.
+   * the burst call to drain it, by default {@link PtyFlusher.flush}. The PTY host core passes its own
+   * drain, which also weighs the copy it sends.
    */
   push(id: string, data: string, due?: (id: string) => void): void
   /** Send what is pending now. */

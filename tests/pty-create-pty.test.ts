@@ -2,7 +2,7 @@
  * T475 (agent terminals B0, AC-B0-2) — `createPty` is callable without an IPC event.
  *
  * Spawns a `shell` PTY straight through the exported `createPty`, with injected
- * `getWindow` / `flushNow` / `runPolicy` fakes and `node-pty` stubbed, and checks the
+ * `getWindow` / `runPolicy` fakes and `node-pty` stubbed, and checks the
  * spawn, the returned id, the session registration and the data/exit wiring.
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
