@@ -7,6 +7,8 @@ import type { Terminal } from '@xterm/xterm'
 export interface TerminalKeymapHooks {
   /** Send raw bytes straight to the PTY (for control-byte chords). */
   write: (data: string) => void
+  /** Run a paste of the keymap's own, so the host can tell it from typing (`key-provenance.ts`). */
+  pasting: (paste: () => void) => void
   /** Nudge the terminal font size by `delta` steps (caller clamps + persists). */
   fontStep: (delta: number) => void
   /** Reset the terminal font size to its default. */
@@ -121,7 +123,7 @@ export function installTerminalKeymap(term: Terminal, hooks: TerminalKeymapHooks
     }
     if (clip && e.code === 'KeyV') {
       void navigator.clipboard.readText().then((txt) => {
-        if (txt) term.paste(txt)
+        if (txt) hooks.pasting(() => term.paste(txt))
       })
       return swallow(e)
     }

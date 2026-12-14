@@ -16,8 +16,11 @@ export function isOperatorKeystroke(data: string): boolean {
   if (data === '') return false
   /* eslint-disable no-control-regex */
   // Focus in/out reports, cursor position reports, device attributes / status replies, OSC replies.
-  if (/^\x1b\[(?:[IO]|\d+;\d+R|[?>=][\d;]*c|\d+(?:;\d+)*c|[?]?\d+(?:;\d+)*n)$/.test(data))
+  if (/^\x1b\[(?:[IO]|\??\d+;\d+R|[?>=][\d;]*c|\d+(?:;\d+)*c|[?]?\d+(?:;\d+)*n)$/.test(data))
     return false
+  // DECRQM replies (`CSI ? Pm $ y`, `CSI Pm $ y`) and the kitty keyboard flags reply (`CSI ? u`). A key
+  // the kitty protocol encodes as `CSI … u` has no `?`.
+  if (/^\x1b\[(?:\??[\d;]*\$y|\?[\d;]*u)$/.test(data)) return false
   if (/^\x1b\](?:.|\n)*?(?:\x07|\x1b\\)$/.test(data)) return false
   if (/^\x1bP(?:.|\n)*?\x1b\\$/.test(data)) return false
   // Mouse reports (xterm mouse tracking): SGR `ESC [ < b ; x ; y M|m` and the legacy `ESC [ M b x y`. Moving or
