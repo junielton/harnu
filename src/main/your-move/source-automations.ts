@@ -2,8 +2,9 @@
  * Automations P4 S-3: each Needs you row of the Automations takeover is also a Your move card
  * (`docs/specs/2026-12-08-automations-p4-screen/spec.md` §Needs you, "Your move").
  *
- * - **One card per occurrence** of a sign-in, failures, folder-gone, transient (past 24 hours) or
- *   usage-limit (reset more than 5 hours away) row. Its `sourceKey` is the
+ * - **One card per occurrence** of a sign-in, failures, folder-gone, transient (past 24 hours),
+ *   usage-limit (reset more than 5 hours away) or many-events (P5 S-5, a `decide` card with both
+ *   answers) row. Its `sourceKey` is the
  *   row id plus the row's `since`, so a cause that clears and comes back is a new card. While a row
  *   stands its card stays the same card, even when the row narrows (one of five automations signs in
  *   again by itself) and its `since` moves.
@@ -50,14 +51,18 @@ const KIND: Readonly<Record<string, CardKind>> = {
   transient: 'check',
   'usage-limit': 'check',
   // Delta 1: the operator removes the old entries; the card's action is Remove (its confirm first).
-  unmigrated: 'do'
+  unmigrated: 'do',
+  // P5 S-5 (R-11): Run all, or Only the newest 5; either one clears it.
+  'many-events': 'decide'
 }
 
 const SOLVES: ReadonlySet<NeedsAction> = new Set([
   'copyCommand',
   'tryAgain',
   'chooseFolder',
-  'removeUnmigrated'
+  'removeUnmigrated',
+  'runAll',
+  'onlyNewest'
 ])
 
 /** The row id a card stands for: its `needs` pointer, or the key before the `@since`. */
@@ -77,10 +82,14 @@ function labelFor(row: NeedsRow, ctx: AutomationsCardCtx): string | null {
 }
 
 function pointer(row: NeedsRow): NeedsPointer {
-  const action = [...row.actions].reverse().find((a) => SOLVES.has(a)) as NeedsPointer['action']
+  const solving = row.actions.filter((a) => SOLVES.has(a)) as Array<NeedsPointer['action']>
+  // The last is the one that solves it; a row with several answers carries the others too.
+  const action = solving[solving.length - 1]
+  const also = solving.slice(0, -1)
   return {
     rowId: row.id,
     action,
+    ...(also.length > 0 ? { also } : {}),
     ...(action === 'copyCommand' && row.command ? { command: row.command } : {}),
     ...(action === 'chooseFolder' && row.folder ? { folder: row.folder } : {})
   }
