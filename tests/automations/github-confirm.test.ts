@@ -165,7 +165,7 @@ describe('reply: three lists', () => {
 
   it('reads the inline comments, the conversation and the reviews; one reply each', async () => {
     const { deps, asked } = fakeDeps({
-      [INLINE]: ok([comment(11, 'team-mate', BEFORE, 31)]),
+      [INLINE]: ok([comment(4100000011, 'team-mate', BEFORE, 31)]),
       [ISSUE]: ok([comment(21, 'review-bot[bot]', '2026-12-13T10:06:00Z')]),
       [REVIEWS]: ok([review(30, 'team-mate', BEFORE), review(31, 'team-mate', AFTER, '')])
     })
@@ -173,7 +173,7 @@ describe('reply: three lists', () => {
     expect(r).toEqual({
       ok: true,
       replies: [
-        { version: 'inline-11', login: 'team-mate', at: Date.parse(AFTER) },
+        { version: 'inline-4100000011', login: 'team-mate', at: Date.parse(AFTER) },
         { version: 'comment-21', login: 'review-bot[bot]', at: Date.parse('2026-12-13T10:06:00Z') }
       ]
     })
@@ -183,7 +183,7 @@ describe('reply: three lists', () => {
   it('follows every comments page by `next`, and walks the reviews back from the last page', async () => {
     const { deps, asked } = fakeDeps({
       [INLINE]: ok([], link({ next: 2, last: 2 })),
-      [`${INLINE}&page=2`]: ok([comment(12, 'team-mate', AFTER)]),
+      [`${INLINE}&page=2`]: ok([comment(4100000012, 'team-mate', AFTER)]),
       [ISSUE]: ok([]),
       [REVIEWS]: ok([review(1, 'x', BEFORE)], link({ next: 2, last: 3 })),
       [`${REVIEWS}&page=3`]: ok([review(40, 'team-mate', AFTER)]),
@@ -191,7 +191,7 @@ describe('reply: three lists', () => {
     })
     const r = await confirmHint(deps, hint('reply'), 'me-dev')
     expect(r.ok && r.replies?.map((x) => x.version)).toEqual([
-      'inline-12',
+      'inline-4100000012',
       'review-39',
       'review-40'
     ])
