@@ -501,7 +501,18 @@ it(
       }
     ])
     const unit = join(tmp, 'units/usage')
-    const fixed = { input: 100, cacheWrite: 0, cacheRead: 0, output: 10, total: 110 }
+    // The run's models (`full-opus`, `full-sonnet`) are made up, so they have no list price.
+    const fixed = {
+      input: 100,
+      cacheWrite: 0,
+      cacheRead: 0,
+      output: 10,
+      total: 110,
+      cost: {
+        code: 'UNKNOWN_PRICE',
+        message: 'A recorded model has no list price in the bake-off.'
+      }
+    }
     expect(result.usage).toEqual({ contestant: fixed, operator: fixed })
     expect(result.subAgents).toBe(3)
     expect(existsSync(join(unit, `transcripts/contestant/${result.sessionId}.jsonl`))).toBe(true)
