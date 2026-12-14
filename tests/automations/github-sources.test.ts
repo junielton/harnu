@@ -1,7 +1,7 @@
 /**
  * Automations P5 S-3 — the GitHub event sources: what they ask the reader for, what they emit from
  * its reads, their own last-seen PR read per repo (review finding 3), and the notifications cursor
- * at boot (R-9).
+ * at boot (R-9). Confirming a notification (R-12) is `github-sources-confirm.test.ts`.
  */
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -48,6 +48,25 @@ function fakeReader() {
     stop() {
       calls.push('stop')
     },
+    rest: async (p: string) => {
+      calls.push(`rest:${p}`)
+      return p.toLowerCase() === 'repos/org/repo/issues/418/events?per_page=100'
+        ? {
+            status: 'ok' as const,
+            headers: {},
+            body: JSON.stringify([
+              {
+                id: 55,
+                event: 'review_requested',
+                created_at: '2026-12-12T06:59:00Z',
+                review_requester: { login: 'octo-cat' },
+                requested_reviewer: { login: 'me-dev' }
+              }
+            ])
+          }
+        : { status: 'failed' as const, headers: {}, body: '' }
+    },
+    teams: async () => ({ status: 'ok' as const, teams: new Set<string>() }),
     push(e: ReaderEvent) {
       listener?.(e)
     },
@@ -75,9 +94,9 @@ beforeEach(() => {
     mainCheckout: (f) => f.replace(/\/\.worktrees\/[^/]+$/, ''),
     repoName: async (f) => (f.startsWith(MAIN) ? 'Org/Repo' : f === OTHER ? 'org/other' : null),
     viewer: () => viewer,
-    loadCursor: async () => stored,
-    saveCursor: async (iso) => {
-      saved.push(iso)
+    loadState: async () => ({ cursor: stored, hints: [] }),
+    saveState: async (s) => {
+      saved.push(s.cursor)
     }
   })
 })
@@ -115,19 +134,29 @@ describe('R-9: the notifications cursor at boot', () => {
     await sources.start()
     expect(reader.calls.some((c) => c.startsWith('cursor:'))).toBe(false)
     await sources.reconcile([automation([{ kind: 'pr', on: 'review-requested' }], [MAIN])])
-    const first = { status: 'ok', items: [], cursor: '2026-12-12T10:00:00.000Z' } as const
+    const first = {
+      status: 'ok',
+      items: [],
+      cursor: '2026-12-12T10:00:00.000Z',
+      since: '2026-12-12T10:00:00.000Z'
+    } as const
     reader.push({ kind: 'notifications', read: first })
     reader.push({ kind: 'notifications', read: first })
     reader.push({
       kind: 'notifications',
-      read: { status: 'unchanged', items: [], cursor: '2026-12-12T10:00:00.000Z' }
+      read: {
+        status: 'unchanged',
+        items: [],
+        cursor: '2026-12-12T10:00:00.000Z',
+        since: '2026-12-12T10:00:00.000Z'
+      }
     })
     await flush()
     expect(saved).toEqual(['2026-12-12T10:00:00.000Z'])
     expect(emitted).toEqual([])
   })
 
-  it('a review requested while Harnu was closed emits at boot, with the sha of the PR read', async () => {
+  it('a review requested while Harnu was closed emits at boot, once its read confirms it', async () => {
     stored = '2026-12-11T22:00:00.000Z'
     await sources.start()
     await sources.reconcile([automation([{ kind: 'pr', on: 'review-requested' }], [MAIN])])
@@ -137,6 +166,7 @@ describe('R-9: the notifications cursor at boot', () => {
       read: {
         status: 'ok',
         cursor: '2026-12-12T07:00:00.000Z',
+        since: '2026-12-11T22:00:00.000Z',
         items: [
           {
             id: '9',
@@ -149,10 +179,14 @@ describe('R-9: the notifications cursor at boot', () => {
         ]
       }
     })
-    expect(emitted.map((e) => [e.folder, e.line])).toEqual([
-      [MAIN, 'Trigger: review requested · Org/Repo#418 · 4be1c02']
-    ])
     await flush()
+    expect(emitted.map((e) => [e.folder, e.key, e.line])).toEqual([
+      [
+        MAIN,
+        'pr:Org/Repo#418:review-requested:55',
+        'Trigger: review requested · Org/Repo#418 · 4be1c02'
+      ]
+    ])
     expect(saved).toEqual(['2026-12-12T07:00:00.000Z'])
   })
 })
@@ -278,14 +312,17 @@ describe('dispose', () => {
 describe('R-4 with R-1: the cursor waits for the engine', () => {
   const NOTE = {
     id: '9',
-    repo: 'org/repo',
+    repo: 'Org/Repo',
     reason: 'review_requested',
     updatedAt: '2026-12-12T06:59:00Z',
     subjectType: 'PullRequest',
     number: 418
   }
   const read = (cursor: string, items: unknown[] = [NOTE]): ReaderEvent =>
-    ({ kind: 'notifications', read: { status: 'ok', cursor, items } }) as ReaderEvent
+    ({
+      kind: 'notifications',
+      read: { status: 'ok', cursor, since: '2026-12-12T06:00:00.000Z', items }
+    }) as ReaderEvent
 
   /** Sources whose `emit` answers a promise the test settles. */
   async function held() {
@@ -300,26 +337,32 @@ describe('R-4 with R-1: the cursor waits for the engine', () => {
       mainCheckout: (f) => f,
       repoName: async () => 'Org/Repo',
       viewer: () => 'me-dev',
-      loadCursor: async () => null,
-      saveCursor: async (iso) => {
-        saved.push(iso)
+      loadState: async () => ({ cursor: null, hints: [] }),
+      saveState: async (st) => {
+        saved.push(st.cursor)
+        hintsSaved.push(st.hints.length)
       }
     })
     await s.start()
     await s.reconcile([automation([{ kind: 'pr', on: 'review-requested' }], [MAIN])])
     return answers
   }
+  let hintsSaved: number[]
+  beforeEach(() => {
+    hintsSaved = []
+  })
 
   it('stores the cursor only once every event of the read was written to the queue', async () => {
     const answers = await held()
     reader.push(read('2026-12-12T07:00:00.000Z'))
-    expect(emitted).toHaveLength(1)
     await flush()
+    expect(emitted).toHaveLength(1)
     // A quit here reads the same notifications again from the stored cursor.
     expect(saved).toEqual([])
     answers[0](true)
     await flush()
     expect(saved).toEqual(['2026-12-12T07:00:00.000Z'])
+    expect(hintsSaved).toEqual([0])
   })
 
   it('a later read never stores its cursor before an earlier read’s events are kept', async () => {
@@ -333,12 +376,13 @@ describe('R-4 with R-1: the cursor waits for the engine', () => {
     expect(saved).toEqual(['2026-12-12T07:00:00.000Z', '2026-12-12T07:01:00.000Z'])
   })
 
-  it('a read whose events were not kept stores no cursor, then or later in this run', async () => {
+  it('a read whose events were not kept stores its cursor with the hint held beside it', async () => {
     const answers = await held()
     reader.push(read('2026-12-12T07:00:00.000Z'))
-    answers[0](false)
-    reader.push(read('2026-12-12T07:01:00.000Z', []))
     await flush()
-    expect(saved).toEqual([])
+    answers[0](false)
+    await flush()
+    expect(saved).toEqual(['2026-12-12T07:00:00.000Z'])
+    expect(hintsSaved).toEqual([1])
   })
 })

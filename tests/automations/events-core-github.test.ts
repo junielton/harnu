@@ -1,22 +1,17 @@
 /**
  * Automations P5 S-3 — the GitHub events' pure builders: the PR diff (opened, merged, check red and
- * green, updated after review), notifications (review requested, reply) and issues, on pairs of reads
+ * green, updated after review), and issues (notifications are R-12's hints: `github-confirm-core.test.ts`), on pairs of reads
  * in the shape `gh` and the reader give them. Nothing a stranger wrote reaches a line or a key (R-6,
  * AC-5).
  */
 import { describe, expect, it } from 'vitest'
 import {
   issueOpenedEvents,
-  notificationEvents,
   prDiffEvents,
   wantedGithub,
   type GithubWhere
 } from '../../src/main/automations/events-core'
-import type {
-  ReaderIssue,
-  ReaderNotification,
-  ReaderPr
-} from '../../src/main/automations/github-reader-core'
+import type { ReaderIssue, ReaderPr } from '../../src/main/automations/github-reader-core'
 import type { Automation, Trigger } from '../../src/main/automations/types'
 
 const FOLDER = '/work/org/repo'
@@ -183,74 +178,6 @@ describe('prDiffEvents', () => {
     expect(prDiffEvents([pr(417)], [pr(418), pr(417)], { ...where, repo: 'org/repo\nx' })).toEqual(
       []
     )
-  })
-})
-
-describe('notificationEvents', () => {
-  const n = (over: Partial<ReaderNotification> = {}): ReaderNotification => ({
-    id: '901',
-    repo: 'org/repo',
-    reason: 'review_requested',
-    updatedAt: '2026-12-12T10:01:00Z',
-    subjectType: 'PullRequest',
-    number: 418,
-    ...over
-  })
-
-  it('review requested: the AC-1 line, the sha from the last PR read, the PR facts', () => {
-    const [ev] = notificationEvents([n()], [pr(418)], where)
-    expect(ev).toEqual({
-      kind: 'pr',
-      on: 'review-requested',
-      folder: FOLDER,
-      subject: 'pr:org/repo#418',
-      key: 'pr:org/repo#418:review-requested:4be1c02',
-      line: 'Trigger: review requested · org/repo#418 · 4be1c02',
-      facts: { login: 'octo-cat', branch: 'feat/search', draft: false, labels: ['bug'] },
-      mine: false,
-      at: 5_000
-    })
-  })
-
-  it('without the PR in the last read, the version is the notification time and no sha', () => {
-    const [ev] = notificationEvents([n()], undefined, where)
-    expect(ev.key).toBe(`pr:org/repo#418:review-requested:${Date.parse('2026-12-12T10:01:00Z')}`)
-    expect(ev.line).toBe('Trigger: review requested · org/repo#418')
-    expect(ev.facts).toEqual({})
-  })
-
-  it('reply: mention, comment and author on a PR, keyed by the notification time', () => {
-    const evs = notificationEvents(
-      [
-        n({ reason: 'mention' }),
-        n({ reason: 'comment', number: 419 }),
-        n({ reason: 'author', number: 420 })
-      ],
-      [pr(418)],
-      where
-    )
-    expect(ons(evs)).toEqual(['reply', 'reply', 'reply'])
-    expect(evs[0].key).toBe(`pr:org/repo#418:reply:${Date.parse('2026-12-12T10:01:00Z')}`)
-    expect(evs[0].line).toBe('Trigger: reply · org/repo#418 · 4be1c02')
-  })
-
-  it('ignores other reasons, other subjects, other repos and threads without a number', () => {
-    expect(
-      notificationEvents(
-        [
-          n({ reason: 'subscribed' }),
-          n({ subjectType: 'Issue' }),
-          n({ repo: 'org/other' }),
-          n({ number: null })
-        ],
-        [pr(418)],
-        where
-      )
-    ).toEqual([])
-  })
-
-  it('matches the repo whatever its case', () => {
-    expect(notificationEvents([n({ repo: 'Org/Repo' })], [pr(418)], where)).toHaveLength(1)
   })
 })
 

@@ -24,6 +24,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Automations check a review request or a reply with GitHub before they run.** A GitHub notification is now only a hint: Harnu reads the pull request once to confirm it, so asking for your review again on the same commit starts a new run, and every new comment or review body is its own event, so a bot's comment after a teammate's reply no longer hides the reply. If GitHub can't be read, Harnu keeps the hint and tries again on the next check for up to 24 hours, so a review request is not lost. With **From these people**, a review request or a reply must come from someone on the list on a pull request written by someone on the list or by you.
 - **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals.
 - **Each _Make changes_ run now connects to Harnu with a key of its own.** It can still do everything it could before, but Harnu now knows which sessions, cards and messages a run caused. A session a run starts, directly or through a card it sends to the board, gets no Harnu tools of its own, even when it is resumed later, so it cannot start another. That session, and the turn a run's message causes in another session, never start an automation that listens for sessions. _Make changes_ runs no longer get Claude's own `SendMessage` tool: a run messages another session through Harnu instead. (Automations phase 5, S-12.)
 

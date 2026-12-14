@@ -27,6 +27,7 @@ import type { ThrottleState } from '../github-budget-core'
 import { runGh, type GhResult, type GhRunOptions } from '../gh-runner'
 import { githubReadsPaused, throttleState } from '../github-budget-tracker'
 import { GH_PR_LIST_OPTS } from '../reaper/scan-core'
+import { parseTeams } from './github-confirm-core'
 import {
   COLLABORATORS_PATH,
   POLL_MS,
@@ -86,6 +87,8 @@ export interface NotificationsRead {
   items: ReaderNotification[]
   /** The cursor after this read (S-3 stores it, R-9). */
   cursor: string
+  /** The cursor this read asked from: the window a hint it brings is confirmed over (R-12). */
+  since: string
 }
 
 export interface IssuesRead {
@@ -107,6 +110,19 @@ export interface ReaderDemand {
   notificationRepos: string[]
 }
 
+/** One REST page (R-12's confirm reads): its status, its headers (names lower-cased) and body. */
+export interface RestPage {
+  status: 'ok' | ReaderFailure
+  headers: Record<string, string>
+  body: string
+}
+
+export interface TeamsRead {
+  status: 'ok' | ReaderFailure
+  /** Lower-case `org/slug`. */
+  teams: Set<string>
+}
+
 export type ReaderEvent =
   | { kind: 'prs'; repo: string; read: PrRead }
   | { kind: 'notifications'; read: NotificationsRead }
@@ -117,6 +133,13 @@ export interface GithubReader {
   notifications(): Promise<NotificationsRead>
   issues(repo: string): Promise<IssuesRead>
   collaborators(repo: string): Promise<CollaboratorsRead>
+  /**
+   * One `gh api -i` page of `apiPath`, cached by path for `maxAgeMs` (default: the poll period),
+   * then asked again with its ETag; a 304 serves the cached page (R-12).
+   */
+  rest(apiPath: string, opts?: { maxAgeMs?: number }): Promise<RestPage>
+  /** Your teams, cached a day (R-12: a request to a team you are in names you). */
+  teams(): Promise<TeamsRead>
   setNotificationCursor(iso: string): void
   notificationCursor(): string | null
   setDemand(demand: ReaderDemand): void
@@ -129,6 +152,13 @@ export interface GithubReader {
 
 /** The collaborators read is cached a day (R-10). */
 export const COLLABORATORS_TTL_MS = 24 * 3_600_000
+
+/** Your teams are read once a day (R-12). */
+export const TEAMS_TTL_MS = 24 * 3_600_000
+export const TEAMS_PATH = 'user/teams?per_page=100'
+
+/** At most this many REST pages stay cached; the oldest leaves first. */
+export const REST_CACHE_MAX = 500
 
 const API_OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 16 << 20 } as const
 
@@ -182,6 +212,8 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   const notif = conditional()
   const issueState = new Map<string, Conditional>()
   const collab = new Map<string, { at: number; logins: string[] }>()
+  const restCache = new Map<string, { at: number; etag: string | null; page: RestPage }>()
+  const restInflight = new Map<string, Promise<RestPage>>()
   const listeners = new Set<(e: ReaderEvent) => void>()
   let demand: ReaderDemand = { prRepos: [], issueRepos: [], notificationRepos: [] }
   let notifRepos = new Set<string>()
@@ -367,7 +399,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
         moveCursor(notif, newest)
       }
     }
-    return { status: r.status, items, cursor: notif.cursor ?? '' }
+    return { status: r.status, items, cursor: notif.cursor ?? '', since: r.since }
   }
 
   async function issues(repo: string): Promise<IssuesRead> {
@@ -402,6 +434,59 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
       const c = classifyReaderError(err)
       return { status: c.kind === 'not-modified' ? 'failed' : c.kind, logins: hit?.logins ?? [] }
     }
+  }
+
+  function rest(apiPath: string, opts: { maxAgeMs?: number } = {}): Promise<RestPage> {
+    const hit = restCache.get(apiPath)
+    const maxAgeMs = opts.maxAgeMs ?? Math.max(0, (interval() ?? POLL_MS) - 1000)
+    if (hit && deps.now() - hit.at < maxAgeMs) return Promise.resolve(hit.page)
+    const running = restInflight.get(apiPath)
+    if (running) return running
+    const fail = (status: ReaderFailure): RestPage => ({ status, headers: {}, body: '' })
+    if (deps.readsPaused()) return Promise.resolve(fail('paused'))
+    const keep = (etag: string | null, page: RestPage): RestPage => {
+      restCache.delete(apiPath)
+      restCache.set(apiPath, { at: deps.now(), etag, page })
+      while (restCache.size > REST_CACHE_MAX) {
+        restCache.delete(restCache.keys().next().value as string)
+      }
+      return page
+    }
+    const read = (async (): Promise<RestPage> => {
+      const args = ['api', '-i']
+      if (hit?.etag) args.push('-H', `If-None-Match: ${hit.etag}`)
+      args.push(apiPath)
+      try {
+        const { stdout } = await deps.runGh(args, {
+          ...API_OPTS,
+          consumer: 'automations',
+          resource: 'rest'
+        })
+        const answer = parseApiInclude(stdout)
+        if (answer?.status === 304 && hit) return keep(hit.etag, hit.page)
+        if (!answer || answer.status !== 200) return fail('failed')
+        return keep(answer.headers.etag ?? null, {
+          status: 'ok',
+          headers: answer.headers,
+          body: answer.body
+        })
+      } catch (err) {
+        const k = classifyReaderError(err)
+        if (k.kind === 'not-modified') return hit ? keep(hit.etag, hit.page) : fail('failed')
+        return fail(k.kind)
+      } finally {
+        restInflight.delete(apiPath)
+      }
+    })()
+    restInflight.set(apiPath, read)
+    return read
+  }
+
+  async function teams(): Promise<TeamsRead> {
+    const page = await rest(TEAMS_PATH, { maxAgeMs: TEAMS_TTL_MS })
+    return page.status === 'ok'
+      ? { status: 'ok', teams: parseTeams(page.body) }
+      : { status: page.status, teams: new Set() }
   }
 
   function emit(e: ReaderEvent): void {
@@ -467,6 +552,8 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     notifications,
     issues,
     collaborators,
+    rest,
+    teams,
     setNotificationCursor(iso) {
       notif.cursor = iso
       notif.etag = null
