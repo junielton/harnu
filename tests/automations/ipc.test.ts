@@ -326,3 +326,59 @@ describe('automations channels', () => {
     expect(born.offAt).toBeGreaterThanOrEqual(before)
   })
 })
+
+describe('automations:save and the automation client (T545 D6)', () => {
+  /** An automation an agent put on Copilot, which is off here (the default). */
+  async function onCopilot(): Promise<AutomationView> {
+    const saved = await call<AutomationView>('automations:save', draft('watch', { model: 'auto' }))
+    await settle()
+    stop?.()
+    const file = JSON.parse(await onDisk()) as { automations: Array<Record<string, unknown>> }
+    file.automations[0].provider = 'copilot'
+    await fs.writeFile(path.join(h.userDataDir, 'automations.json'), JSON.stringify(file))
+    await boot()
+    return { ...saved, provider: 'copilot' }
+  }
+
+  it('an edit that leaves the client, mode, model and system prompt alone saves, and keeps the client', async () => {
+    const a = await onCopilot()
+    const saved = await call<AutomationView>('automations:save', { ...a, name: 'renamed' })
+    expect(saved).toMatchObject({ name: 'renamed', provider: 'copilot' })
+  })
+
+  it('an edit the client would have to run is refused with its code, and nothing is written', async () => {
+    const a = await onCopilot()
+    const before = await onDisk()
+    await expect(call('automations:save', { ...a, mode: 'act' })).rejects.toThrow(
+      /^CLIENT_DISABLED: /
+    )
+    await expect(call('automations:save', { ...a, model: 'haiku' })).rejects.toThrow(
+      /^CLIENT_DISABLED: /
+    )
+    expect(await onDisk()).toBe(before)
+  })
+
+  it('with a store from a newer Harnu, an edit the client would refuse says read-only first', async () => {
+    const a = await onCopilot()
+    stop?.()
+    const file = JSON.parse(await onDisk()) as Record<string, unknown>
+    await fs.writeFile(
+      path.join(h.userDataDir, 'automations.json'),
+      JSON.stringify({ ...file, version: 2 })
+    )
+    await boot()
+    const before = await onDisk()
+    const refused = call('automations:save', { ...a, mode: 'act' })
+    await expect(refused).rejects.toThrow(/version 2, which this Harnu does not know/)
+    await expect(refused).rejects.not.toThrow(/CLIENT_DISABLED/)
+    expect(await onDisk()).toBe(before)
+  })
+
+  it('the dialog cannot move an automation to another client', async () => {
+    const saved = await call<AutomationView>(
+      'automations:save',
+      draft('plain', { provider: 'copilot', model: 'auto' })
+    )
+    expect(saved.provider).toBeUndefined()
+  })
+})

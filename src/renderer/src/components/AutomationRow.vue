@@ -54,6 +54,11 @@ function subjectIcon(subject: Subject): Node {
  * and a component instance per row was a sixth of the open's time (AC-12).
  */
 import type { AutomationRowModel } from '../lib/automations-view'
+import { Bot } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
+import { clientIconTitle } from '../lib/client-choice'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
+import { useClientsStore } from '../stores/clients'
 import { vBars } from './ui/DayBars.vue'
 
 defineProps<{
@@ -66,6 +71,20 @@ defineProps<{
   barsLabels: string[]
 }>()
 defineEmits<{ open: [id: string] }>()
+
+const { t } = useI18n()
+
+/**
+ * T545 D6: the client icon's title (§6 "Client icon", "{client} · Experimental") for an automation
+ * on a client other than Claude Code, which ends its name line with that icon; null on the default
+ * client, whose row is unchanged.
+ */
+function clientLabel(row: AutomationRowModel): string | null {
+  const provider = row.automation.provider
+  // The clients store is read only for such a row: a Claude Code row stays as cheap as before.
+  if (provider === undefined || provider === DEFAULT_SESSION_PROVIDER) return null
+  return clientIconTitle(provider, useClientsStore().infoFor(provider), t)
+}
 
 function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
   return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
@@ -92,12 +111,24 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
       :class="{ 'opacity-55': row.off }"
     />
     <span class="flex min-w-0 flex-1 flex-col" :class="{ 'opacity-55': row.off }">
-      <span
-        data-dsqa-part="automation-name"
-        class="truncate text-[12.5px] leading-[18px] font-medium text-text"
-        :title="row.automation.name"
-        >{{ row.automation.name }}</span
-      >
+      <span class="flex min-w-0 items-center gap-1.5">
+        <span
+          data-dsqa-part="automation-name"
+          class="truncate text-[12.5px] leading-[18px] font-medium text-text"
+          :title="row.automation.name"
+          >{{ row.automation.name }}</span
+        >
+        <Bot
+          v-if="clientLabel(row)"
+          data-dsqa-part="client-icon"
+          :size="10"
+          :stroke-width="1.6"
+          class="flex-none text-text-4"
+          :title="clientLabel(row)!"
+          :aria-label="clientLabel(row)!"
+          role="img"
+        />
+      </span>
       <span
         v-if="warns?.[i]"
         data-dsqa-part="automation-caption"

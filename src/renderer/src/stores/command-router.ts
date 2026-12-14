@@ -106,7 +106,9 @@ export interface CommandRouterActions {
   insertAgentSession(
     session: AgentSession,
     prePrompt?: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    /** T545 D3: the client the session runs on; absent for the default client. */
+    opts?: { provider: string }
   ): void
   /**
    * Headless: append a shell helper to a worktree's stack; returns the pane id. `terminal` is
@@ -159,7 +161,8 @@ export interface CommandRouterActions {
     folder: string
     text: string
     /** `walk` (S-2): a `[harnu-walk]` turn from a guided walk. */
-    source: 'page-event' | 'overlay' | 'walk'
+    /** `message` (T545 D7): a `[harnu-message]` notice, for exactly `sessionId`; `folder` may be empty. */
+    source: 'page-event' | 'overlay' | 'walk' | 'message'
   }): UserTurnResult | Promise<UserTurnResult>
   /**
    * T171 `close_file`: close the non-PTY, file/folder-backed pane (markdown /
@@ -189,7 +192,9 @@ export interface CommandRouterActions {
   dispatchCardSession?(
     folderPath: string,
     prompt: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    /** T545 D3: the card's client; absent for the default client. */
+    opts?: { provider: string }
   ): string | null
   /**
    * BUG-63: register a just-created worktree's folder into the live model
@@ -342,7 +347,13 @@ export interface ThrownError {
 
 /** Success of `session.userTurn` (T569 U2): delivered, parked (main wakes it and asks again) or held. */
 export type UserTurnResult =
-  { delivered: true; sessionId: string } | { parked: true; sessionId: string } | { held: true }
+  | { delivered: true; sessionId: string }
+  | { parked: true; sessionId: string }
+  | { held: true }
+  /** T545 D7: a message notice was not delivered and nothing of it is left at the prompt. */
+  | { busy: true; sessionId: string }
+  /** T545 D7: a message notice was typed but could not be submitted or cleared; it may still be there. */
+  | { stranded: true; sessionId: string }
 
 /** Every shape `dispatch` can return; discriminated by key presence. */
 export type DispatchResult =
@@ -398,8 +409,13 @@ function handleSessionCreate(actions: CommandRouterActions, payload: unknown): D
       }
     : undefined
 
+  // T545 D3: the client main checked. Only a non-empty string rides along; main never sends the default.
+  if (payload.provider !== undefined && !isNonEmptyString(payload.provider)) return BAD_ARGS
+  const provider = payload.provider
+
   const agent = makeAgentSession(folder, actions.genId)
-  actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
+  if (provider) actions.insertAgentSession(agent, payload.prePrompt, bootOverride, { provider })
+  else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
   return { syntheticId: agent.syntheticId, correlationId: agent.correlationId }
 }
 
@@ -520,12 +536,22 @@ function handleSessionUserTurn(
 ): DispatchResult | Promise<DispatchResult> {
   if (!actions.deliverUserTurn) return { ok: false, error: 'deliverUserTurn not wired' }
   if (!isRecord(payload)) return BAD_ARGS
-  if (!isNonEmptyString(payload.folder) || !isNonEmptyString(payload.text)) return BAD_ARGS
   const source =
-    payload.source === 'overlay' ? 'overlay' : payload.source === 'walk' ? 'walk' : 'page-event'
+    payload.source === 'overlay'
+      ? 'overlay'
+      : payload.source === 'walk'
+        ? 'walk'
+        : payload.source === 'message'
+          ? 'message'
+          : 'page-event'
+  // A message notice names its session exactly and has no folder to fall back to (T545 D7).
+  const folderOk =
+    source === 'message' ? typeof payload.folder === 'string' : isNonEmptyString(payload.folder)
+  if (!folderOk || !isNonEmptyString(payload.text)) return BAD_ARGS
+  if (source === 'message' && !isNonEmptyString(payload.sessionId)) return BAD_ARGS
   const out = actions.deliverUserTurn({
     sessionId: isNonEmptyString(payload.sessionId) ? payload.sessionId : null,
-    folder: payload.folder,
+    folder: payload.folder as string,
     text: payload.text,
     source
   })
@@ -616,10 +642,15 @@ function handleSessionDispatchCard(
         ...(isNonEmptyString(boot.effort) ? { effort: boot.effort } : {})
       }
     : undefined
+  // T545 D3: the card's client, which main checked before it dispatched.
+  if (payload.provider !== undefined && !isNonEmptyString(payload.provider)) return BAD_ARGS
+  const provider = payload.provider
   const adoptedResult = readAdoptedFolder(payload.adopted)
   if (!adoptedResult.ok) return BAD_ARGS
   if (adoptedResult.adopted) actions.registerFolder?.(adoptedResult.adopted)
-  const sessionId = actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
+  const sessionId = provider
+    ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, { provider })
+    : actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
   if (!sessionId) return { error: 'FOLDER_NOT_FOUND' }
   return { sessionId }
 }

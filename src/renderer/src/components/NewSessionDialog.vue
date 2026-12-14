@@ -5,9 +5,21 @@ import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useClaudeBootStore } from '../stores/claudeBoot'
+import { useClientsStore } from '../stores/clients'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
+import ClientPicker from './ClientPicker.vue'
+import ClientLaunchForm from './ClientLaunchForm.vue'
 import type { ClaudeBootConfig } from '../../../preload'
+import type { ProviderId } from '../../../shared/agent-adapter'
+import type { ClientLaunchConfig } from '../../../shared/client-settings'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
+import {
+  isPickableClient,
+  preselectClient,
+  readLastClients,
+  rememberClient
+} from '../lib/client-choice'
 
 /**
  * New session launch dialog (design.md §6 — New session). Clicking "+ New
@@ -17,11 +29,15 @@ import type { ClaudeBootConfig } from '../../../preload'
  * launch override layered on top of the global + per-folder Claude Boot config
  * (session wins) — passed to `createNewSession` and forwarded to the spawn, not
  * persisted. Start is default-focused so Enter launches.
+ *
+ * T545 D4: with two or more enabled clients, a "Run with" row picks the client. T545 D5: another
+ * client's Advanced section is its own launch form (`ClientLaunchForm`), only what it declares.
  */
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const boot = useClaudeBootStore()
+const clients = useClientsStore()
 const { t } = useI18n()
 
 const isOpen = computed(() => ui.dialog === 'newSession')
@@ -38,19 +54,72 @@ const config = ref<ClaudeBootConfig>({})
 const inherited = ref<ClaudeBootConfig>({})
 const advancedOpen = ref(false)
 
+// ── Client choice (T545 D4) ────────────────────────────────────────────────────────────────────
+const provider = ref<ProviderId>(DEFAULT_SESSION_PROVIDER)
+const showPicker = computed(() => clients.enabledClients.length >= 2)
+const isDefaultClient = computed(() => provider.value === DEFAULT_SESSION_PROVIDER)
+const clientName = computed(() => clients.infoFor(provider.value)?.displayName ?? provider.value)
+const pickerRef = ref<InstanceType<typeof ClientPicker> | null>(null)
+
+/**
+ * Another client's one-shot launch options (T545 D5): its own launch form, inheriting its saved
+ * global ⊕ folder defaults, sent with the new session and never persisted.
+ */
+const clientConfig = ref<ClientLaunchConfig>({})
+const clientInherited = ref<ClientLaunchConfig>({})
+
+async function resetClientLaunch(): Promise<void> {
+  clientConfig.value = {}
+  clientInherited.value = {}
+  const p = provider.value
+  if (p === DEFAULT_SESSION_PROVIDER || !folderPath.value) return
+  const resolved = await window.api.clientBootGetResolved(p, folderPath.value)
+  if (provider.value === p) clientInherited.value = resolved
+}
+watch(provider, () => void resetClientLaunch())
+
+async function preselect(path: string): Promise<void> {
+  if (!showPicker.value) {
+    provider.value = DEFAULT_SESSION_PROVIDER
+    return
+  }
+  const pickable = clients.enabledClients.filter(isPickableClient).map((c) => c.provider)
+  const folderDefault = (await boot.getFolder(path)).client
+  provider.value = preselectClient(path, pickable, readLastClients(), folderDefault)
+}
+
+// A probe can answer after the dialog opened: move off a client it found not installed.
+watch(
+  () => clients.infoFor(provider.value)?.installed,
+  (installed) => {
+    if (installed === false && isOpen.value) void preselect(folderPath.value)
+  }
+)
+
 async function refreshInherited(): Promise<void> {
   inherited.value = await boot.getResolved(folderPath.value)
 }
 
 async function start(): Promise<void> {
   const path = folderPath.value
+  const chosen = provider.value
+  const picked = showPicker.value
   const override = config.value
+  const options = JSON.parse(JSON.stringify(clientConfig.value)) as ClientLaunchConfig
   ui.closeDialog()
   // Closing hands focus back to where it was when the dialog opened — often the terminal of the session on screen
   // (a strip `+` menu gives it back there before opening this dialog). Focus landing inside a terminal selects its
   // session, so selecting the new one first would be undone right away. Launch once the focus is back.
   await nextTick()
-  if (path) sessions.createNewSession(path, override)
+  if (!path) return
+  if (picked) rememberClient(path, chosen)
+  if (chosen === DEFAULT_SESSION_PROVIDER) sessions.createNewSession(path, override)
+  else sessions.createNewSession(path, undefined, undefined, { provider: chosen, options })
+}
+
+/** The client menu shows whether each client is installed; main runs the version check. */
+function probeUnknownClients(): void {
+  for (const c of clients.infos) if (c.installed !== true) void clients.probe(c.provider)
 }
 
 function cancel(): void {
@@ -68,6 +137,8 @@ function onKeydown(e: KeyboardEvent): void {
   if (!isOpen.value) return
   if (e.key === 'Escape') {
     e.stopPropagation()
+    // An open client menu closes first; the dialog stays.
+    if (pickerRef.value?.closeMenu()) return
     cancel()
   }
 }
@@ -77,7 +148,8 @@ watch(isOpen, async (open) => {
     // Reset to a clean launch every time the dialog opens.
     config.value = {}
     advancedOpen.value = false
-    await refreshInherited()
+    void resetClientLaunch()
+    await Promise.all([refreshInherited(), preselect(folderPath.value)])
     window.addEventListener('keydown', onKeydown, true)
   } else {
     window.removeEventListener('keydown', onKeydown, true)
@@ -154,13 +226,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 
         <!-- Body -->
         <div class="scrollable flex-1 overflow-y-auto" style="padding: 14px 18px">
+          <ClientPicker
+            v-if="showPicker"
+            ref="pickerRef"
+            v-model="provider"
+            :enabled="clients.enabledClients"
+            :all="clients.infos"
+            @menu-open="probeUnknownClients()"
+          />
           <p class="text-text-3" style="font-size: 12px; line-height: 1.5; margin-bottom: 14px">
-            {{ t('newSession.intro', { folder: folderName }) }}
+            {{
+              showPicker
+                ? t('newSession.introClient', { client: clientName, folder: folderName })
+                : t('newSession.intro', { folder: folderName })
+            }}
           </p>
 
           <!-- Advanced disclosure -->
           <button
             type="button"
+            data-test="new-session-advanced"
             class="flex w-full items-center text-left text-text-2 transition hover:text-text"
             style="gap: 7px; font-size: 12px; font-weight: 500"
             :aria-expanded="advancedOpen"
@@ -179,8 +264,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
             <span>{{ t('newSession.advanced') }}</span>
           </button>
 
-          <div v-if="advancedOpen" style="margin-top: 14px">
+          <div
+            v-if="advancedOpen && isDefaultClient"
+            data-test="claude-boot-form"
+            style="margin-top: 14px"
+          >
             <ClaudeBootForm v-model="config" :inherited="inherited" scope="session" />
+          </div>
+          <div v-else-if="advancedOpen" data-test="client-launch" style="margin-top: 14px">
+            <ClientLaunchForm
+              :provider="provider"
+              :model-value="clientConfig"
+              :inherited="clientInherited"
+              scope="session"
+              @update:model-value="clientConfig = $event as ClientLaunchConfig"
+            />
           </div>
         </div>
 

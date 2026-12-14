@@ -62,6 +62,7 @@ import {
 } from '@lucide/vue'
 import { useUsageStore } from '../stores/usage'
 import { useSessionsStore } from '../stores/sessions'
+import { useClientsStore } from '../stores/clients'
 import { sessionTitle } from '../lib/session-label'
 import { useClaudeStatusStore } from '../stores/claude-status'
 import { useReaperStore } from '../stores/reaper'
@@ -92,6 +93,7 @@ import {
 import { severityDotClass, severityLabelKey } from './claude-status-format'
 import {
   fitFooterChips,
+  footerExpectsTelemetry,
   footerSessionChips,
   type FooterChip,
   type FooterChipKey
@@ -221,6 +223,8 @@ const automationsAriaLabel = computed(() =>
 // granularity UsagePanel's "resets in X" lines use, no second timer. Declared before the
 // footer state below, which reads it inside an immediate watcher (BUG-196).
 const now = useNow({ interval: 60_000 })
+// T545 D2: the selected row's client decides which usage chips exist.
+const clients = useClientsStore()
 const sess = computed(() => sessions.selectedSession)
 // Correlate by the Session object, not the raw id: a still-synthetic new session
 // has telemetry keyed by the real Claude uuid, so a fallback-by-cwd inside
@@ -234,11 +238,14 @@ const sess = computed(() => sessions.selectedSession)
 const footerState = computed(() => usage.footerStateFor(sess.value, now.value.getTime()))
 const tele = computed(() => (footerState.value.kind === 'none' ? null : footerState.value.tele))
 const dimmed = computed(() => footerState.value.kind === 'stale')
-const chips = computed(() => footerSessionChips(tele.value, sess.value))
+const gates = computed(() => (sess.value ? clients.gatesForSession(sess.value) : undefined))
+const chips = computed(() => footerSessionChips(tele.value, sess.value, gates.value))
 // Why the chips are dimmed (or absent): a one-word label after them, with a sentence as tooltip.
 // A synthetic session is about to receive its first blob, so no reason is shown for it.
 const reason = computed<{ label: string; aria: string } | null>(() => {
   const st = footerState.value
+  // T545 D2: a client with no status line never sends a blob, so "no data yet" would never clear.
+  if (!footerExpectsTelemetry(gates.value)) return null
   if (st.kind === 'stale') {
     return st.reason === 'expired'
       ? { label: t('footer.reasonExpired'), aria: t('footer.a11yReasonExpired') }
@@ -257,7 +264,8 @@ const ageSuffix = computed(() => {
 watch(
   () => [sess.value?.sessionId, footerState.value.kind] as const,
   () => {
-    if (footerState.value.kind === 'none') void usage.ensureTranscriptFallback(sess.value)
+    if (footerState.value.kind === 'none' && footerExpectsTelemetry(gates.value))
+      void usage.ensureTranscriptFallback(sess.value)
   },
   { immediate: true }
 )

@@ -114,6 +114,9 @@ function readAutomation(raw: unknown): StoredAutomation | string {
     perFolder
   }
   if (!(typeof out.pinnedAt === 'number' && Number.isFinite(out.pinnedAt))) delete out.pinnedAt
+  // T545 D6: an unknown client is kept as stored (a run is skipped with the reason), never rewritten.
+  const stored: unknown = out.provider
+  if (!(typeof stored === 'string' && stored.length > 0)) delete out.provider
   return out
 }
 

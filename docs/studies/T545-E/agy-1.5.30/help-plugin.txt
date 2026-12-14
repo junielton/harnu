@@ -1,0 +1,15 @@
+Usage: agy plugin <command> [arguments]
+
+Commands:
+  list [--json]          List installed plugins
+  import [source]        Import plugins from gemini or claude
+  install <target>       Install a plugin (supports plugin[@marketplace])
+  uninstall <name>       Uninstall a plugin
+  enable <name>          Enable a plugin
+  disable <name>         Disable a plugin
+  validate [target] [--strict] [--json]
+                         Check a plugin's manifest and files: a directory,
+                         a .zip, a URL, or the plugins of a marketplace.json
+                         (see validate --help)
+  link <mp> <target>     Generate link to a marketplace
+  help                   Show this help

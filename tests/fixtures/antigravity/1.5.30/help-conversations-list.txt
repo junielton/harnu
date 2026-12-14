@@ -1,0 +1,9 @@
+Usage: agy conversations list [flags]
+
+List saved conversations and disk usage
+
+Flags:
+  -h       Show help
+  --help   Show help
+  --limit  Maximum conversations to show (0 for all) (default 20)
+  --sort   Sort order: size or age (default size)

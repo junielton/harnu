@@ -465,3 +465,25 @@ describe('delete', () => {
     expect(store.nav).toEqual({ view: 'main' })
   })
 })
+
+describe('a save the automation client refuses (T545 D6)', () => {
+  it('says the refusal in the operator language, naming the client', async () => {
+    api.automationsSave.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'automations:save': Error: MODEL_NOT_RECOGNIZED: no")
+    )
+    await open([auto({ id: 'ci', provider: 'copilot', model: 'auto' })], (s) => s.openEdit('ci'))
+    await click(q('[data-test="save"]'))
+    expect(document.body.textContent).toContain(
+      t('scheduler.refusal.modelNotRecognized', { client: 'copilot' })
+    )
+  })
+
+  it('names the default client when the automation has none', async () => {
+    api.automationsSave.mockRejectedValueOnce(new Error('CLIENT_DISABLED: off'))
+    await open([auto({ id: 'ci' })], (s) => s.openEdit('ci'))
+    await click(q('[data-test="save"]'))
+    expect(document.body.textContent).toContain(
+      t('scheduler.refusal.clientDisabled', { client: 'Claude Code' })
+    )
+  })
+})

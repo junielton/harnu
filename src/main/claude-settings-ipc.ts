@@ -8,6 +8,10 @@ import {
   type SettingsPatch,
   UNSET
 } from './claude-settings'
+import { clientInfos, configDescriptorFor } from './adapter-registry'
+import { patchClientConfig, readClientConfig } from './client-config-writer'
+import type { CapabilityManifest, ProviderId } from '../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /**
  * IPC bridge for the "Claude config" Settings tab (issue #16, Phases 1–2). The
@@ -101,7 +105,63 @@ async function applyWirePatch(wire: ClaudeSettingsWire): Promise<ClaudeSettingsP
   }
 }
 
+// ── Any client's config file (T545 D5) ─────────────────────────────────────────────────────────
+
+/** What the config tab reads for one client: its file, and whether it may be edited. */
+export interface ClientSettingsRead extends ClaudeSettingsRead {
+  /** The client is outside the range Harnu was tested against: every write is refused. */
+  readOnly: boolean
+}
+
+/**
+ * Whether another client's config file is read-only: it is, unless the client is enabled and its
+ * probed manifest says it is inside the tested range. A probe that has not answered yet is not a
+ * yes (spec §5.11: config writes stop out of range).
+ */
+export function configReadOnly(
+  info: { enabled: boolean; manifest: CapabilityManifest | null } | undefined
+): boolean {
+  if (!info?.enabled || !info.manifest) return true
+  return !info.manifest.withinTestedRange
+}
+
+function readOnlyFor(provider: ProviderId): boolean {
+  return configReadOnly(clientInfos().find((c) => c.provider === provider))
+}
+
+/**
+ * Read a client's config file. The default client reads exactly as `claudeSettings:read` does;
+ * another reads the first file its descriptor names, through the span writer's tolerant parser.
+ */
+export async function readClientSettings(provider: ProviderId): Promise<ClientSettingsRead> {
+  if (provider === DEFAULT_SESSION_PROVIDER) return { ...(await readForUi()), readOnly: false }
+  const d = configDescriptorFor(provider)
+  if (!d || d.files.length === 0) throw new Error(`Client "${provider}" declares no config file`)
+  return { ...(await readClientConfig(d.files[0].path)), readOnly: readOnlyFor(provider) }
+}
+
+/** Patch a client's config file: Claude's writer for the default client, the span writer else. */
+export async function patchClientSettings(
+  provider: ProviderId,
+  wire: ClaudeSettingsWire
+): Promise<ClaudeSettingsPatchResult> {
+  if (provider === DEFAULT_SESSION_PROVIDER) return applyWirePatch(wire)
+  const d = configDescriptorFor(provider)
+  if (!d || d.files.length === 0) return { ok: false, error: 'no config file' }
+  try {
+    return await patchClientConfig(d.files[0].path, d.writable, wire, {
+      readOnly: readOnlyFor(provider)
+    })
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export function registerClaudeSettingsHandlers(): void {
   ipcMain.handle('claudeSettings:read', () => readForUi())
   ipcMain.handle('claudeSettings:patch', (_e, wire: ClaudeSettingsWire) => applyWirePatch(wire))
+  ipcMain.handle('clientSettings:read', (_e, provider: ProviderId) => readClientSettings(provider))
+  ipcMain.handle('clientSettings:patch', (_e, provider: ProviderId, wire: ClaudeSettingsWire) =>
+    patchClientSettings(provider, wire)
+  )
 }

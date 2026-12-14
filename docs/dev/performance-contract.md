@@ -109,8 +109,11 @@ fleet measured on 2026-11-11 (the input-lag investigation behind BUG-261 and BUG
 deterministically, and never committed.
 
 **How it is checked.** _Enforced_: every case in the `perf` job (`scale.perf.ts`, `fleet-store.perf.ts`,
-`fleet-palette.perf.ts`, `cold-boot.perf.ts`) runs on this fixture. The fixture is Claude-shaped today: it
-generates `~/.claude/projects/<slug>/<id>.jsonl` transcripts only.
+`fleet-palette.perf.ts`, `cold-boot.perf.ts`) runs on this fixture. A case that sets
+`fixture: { copilot: true }` also gets a Copilot CLI session store (T545 D8): 10,000 sessions under
+`session-state/<id>/`, 15 of them holding a lock, spread over the worktrees. Every other case builds the
+Claude fixture exactly as before. `scripts/perf/reference-fleet.mjs` runs the suite at a pinned commit, folds
+several runs into medians, and compares two folds (`--compare`).
 
 **An adapter must** be measured on the reference fleet before its feature flag is lifted (spec §5.12, plan
 item D8): its task times, how often it runs, and what its cost scales with. That needs the fixture to generate
@@ -133,9 +136,10 @@ samples the stack of a stall nobody owns (`stall-watchdog.ts`). On the renderer,
 (`src/shared/stall-core.ts` and its tests). The monitor's own cost is held under 1 % of each thread,
 _enforced_ by `tests/perf/monitor-overhead.perf.ts`.
 
-**An adapter must** run its work under an owner that names the adapter (for example `adapter:<provider>.<job>`),
-so a stall from a second provider is never reported as Claude's or as unowned. The owner naming scheme for
-adapters is not set yet; the ADR for T545 should fix it.
+**An adapter must** run its work under an owner that names the adapter, so a stall from a second provider is
+never reported as Claude's or as unowned. The scheme is `adapter:<provider>.<job>` with the owner kind `job`
+(ADR-0028 §10): for Copilot, `list`, `boot-watch`, `hook:<event>` and `headless-parse`
+(`tests/stall-owner-adapter.test.ts`).
 
 ### Numbers not cited anywhere: P2, P5, P6, P7
 
@@ -205,7 +209,29 @@ session store on each call. Resolving a session by id uses the id-to-transcript 
 **Why.** BUG-261 was a directory probe per lookup. Its fix is `createTranscriptLocator`
 (`src/main/transcript-locator.ts`, shared through `src/main/fleet-index.ts`): the fleet model answers for
 every session it lists, one listing of every slug builds an id-to-slug index for the rest, and found and missing
-ids are remembered. Lookups are keyed `provider:nativeId`. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
+ids are remembered. Lookups are keyed `provider:nativeId`. The Copilot listing keeps an index per store root
+(`src/main/providers/copilot/session-store.ts`, T545 D8): one directory listing per call, a full read only of a
+new session, and a size-and-time check of the newest 1,000 plus a rotating tenth of the rest. Measured on the
+reference fleet (10,000 Copilot sessions, 2026-12-11, medians of 3 runs, `docs/studies/T545-D8/copilot-index.folded.json`):
+3,801 fs calls and 57 ms of CPU per 30 s tick, against 31,001 and 643 ms for the listing before the index
+(`copilot-before-index.folded.json`, the same cases over the old `session-store.ts`). The first listing after
+start still reads the whole store once: 51,001 fs calls and about 1 s of CPU (all threads) at 1×. Done in one
+go, its worst busy run was 32 ms at 1× and 68 ms at 0.25×, over the 50 ms limit (`copilot-index-3.jsonl`, load
+average 14). Every listing now works in batches (`runInBatches`): at most 200 sessions and 16 ms each, with an
+8 ms pause so the loop goes idle in between. A listing that lands while one runs waits for it and for one
+follow-up refresh, shared by every such call, so a session started during the first fill is in its answer.
+Measured 2026-12-12 (medians of 3 runs, `copilot-fill.folded.json`): the first listing's worst busy run is
+6.0 ms at 1× and 6.0 ms at 0.25×, with 51,001 fs calls, 1,021 ms of CPU and 730 ms of wall time at 1×, so the
+sessions fill in under a second after start (`main/copilot-first-listing`, `tests/perf/copilot-first-listing.perf.ts`).
+Those runs were taken at f41ad9cd, before the branch was rebased; b523f8de, merged in 8c8fc43a, holds the same
+`session-store.ts`. The batches cost the 30 s tick some CPU and save it its busy runs: an A/B at c285872e, the
+same cases with and without them (`copilot-tick-batched.folded.json` against `copilot-tick-one-go.folded.json`,
+the latter with `session-store.ts` overlaid from 3c57e085, the last commit before the batches; medians of 3, run
+one after the other), put the tick at 3,801 fs calls either way, 75 ms of CPU and a worst busy run of 3.8 ms
+batched against 56 ms and 16 ms in one go. In the same A/B the first listing without batches reached 74 ms at
+0.25× in one run (`copilot-tick-one-go-1.jsonl`). Every run's meta records `exitCode` 1 because
+`cold-boot.perf.ts` fails on the measuring Mac in every run, at the baseline commit too, and passes on CI; no
+Copilot case failed in a batched run. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
 computed that reads the fleet.
 
 **How it is checked.** _Enforced_ through P4 for every job that has a perf case (the locator is driven by

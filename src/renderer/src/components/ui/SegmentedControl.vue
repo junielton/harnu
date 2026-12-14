@@ -27,6 +27,12 @@ interface SegOption {
   danger?: boolean
   icon?: Component
   /**
+   * A short word drawn after the label as the compact Default badge (design.md §6
+   * "SegmentedControl" → badge; the client picker's "Experimental"). Part of the
+   * option's label, not a control.
+   */
+  badge?: string
+  /**
    * Disable this ONE option while the rest of the group stays interactive — the
    * documented disabled treatment (opacity 0.4, non-interactive) applied per pill
    * instead of to the whole control. For a choice that is unavailable in the
@@ -144,6 +150,12 @@ function optionDisabled(opt: SegOption): boolean {
           :style="{ marginRight: size === 'sm' ? '5px' : '6px' }"
         />
         {{ opt.label }}
+        <span
+          v-if="opt.badge"
+          data-test="seg-badge"
+          class="ml-1.5 inline-flex h-4 shrink-0 items-center rounded-full border border-border bg-surface px-1.5 text-[10px] font-medium text-text-3"
+          >{{ opt.badge }}</span
+        >
       </button>
     </div>
     <slot name="trailing" />

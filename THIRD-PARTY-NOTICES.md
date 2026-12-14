@@ -240,7 +240,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## npm packages (227)
+## npm packages (228)
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -282,7 +282,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @intlify/devtools-types | 11.4.6 | MIT |
 | @intlify/message-compiler | 11.4.6 | MIT |
 | @intlify/shared | 11.4.6 | MIT |
-| @jridgewell/sourcemap-codec | 1.5.5 | MIT |
+| @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | @lezer/common | 1.5.7 | MIT |
 | @lezer/css | 1.3.9 | MIT |
 | @lezer/highlight | 1.2.5 | MIT |
@@ -352,7 +352,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | dompurify | 3.4.16 | (MPL-2.0 OR Apache-2.0) |
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
-| electron-updater | 6.8.9 | MIT |
+| electron-updater | 6.8.11 | MIT |
 | encodeurl | 2.0.0 | MIT |
 | entities | 4.5.0 | BSD-2-Clause |
 | entities | 7.0.1 | BSD-2-Clause |
@@ -396,6 +396,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | js-yaml | 4.3.2 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | json-schema-typed | 8.0.2 | BSD-2-Clause |
+| jsonc-parser | 3.3.1 | MIT |
 | jsonfile | 6.2.1 | MIT |
 | lazy-val | 1.0.5 | MIT |
 | linkify-it | 5.0.2 | MIT |
@@ -1533,7 +1534,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @jridgewell/sourcemap-codec@1.5.5 — MIT
+### @jridgewell/sourcemap-codec@1.6.0 — MIT
 
 https://github.com/jridgewell/sourcemaps
 
@@ -4259,7 +4260,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### electron-updater@6.8.9 — MIT
+### electron-updater@6.8.11 — MIT
 
 https://github.com/electron-userland/electron-builder
 
@@ -5668,6 +5669,34 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### jsonc-parser@3.3.1 — MIT
+
+https://github.com/microsoft/node-jsonc-parser
+
+```text
+The MIT License (MIT)
+
+Copyright (c) Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### jsonfile@6.2.1 — MIT

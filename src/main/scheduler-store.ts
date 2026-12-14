@@ -25,6 +25,9 @@ import { join } from 'node:path'
 import { atomicWriteFile } from './mcp/atomic-write'
 import { resolveNotifyOn, type Run, type Worker } from './scheduler-core'
 import { normalizePause } from './scheduler-failure-core'
+import { adapterExists } from './adapter-registry'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import type { ProviderId } from '../shared/agent-adapter'
 
 /** Runs kept per worker. ~17 hours of a 5-minute worker. */
 export const RUN_RETENTION = 200
@@ -76,8 +79,8 @@ export function pendingNoticeOf(text: string): NetworkLossNotice[] {
  * Two directions, both handled here so the rest of the process never sees a
  * stale shape:
  *
- * - **Fields that were removed.** `keepTranscript` (BUG-115) and `provider`
- *   (BUG-114) were both persisted and both did nothing — one selected an output
+ * - **Fields that were removed.** `keepTranscript` (BUG-115) and the old endpoint-id `provider`
+ *   (BUG-114; T545 D6 reuses the name for a client id, see below) were both persisted and both did nothing — one selected an output
  *   format nothing consumed, the other was never read on the spawn path at all.
  *   They are dropped on read, so they also stop being written back out the next
  *   time the file is saved: an old file loads, and heals.
@@ -126,8 +129,18 @@ function normalizeWorker(w: Worker): Worker {
     // strips it. Only a finite number counts; anything else resolves to unpinned.
     ...(typeof w.pinnedAt === 'number' && Number.isFinite(w.pinnedAt)
       ? { pinnedAt: w.pinnedAt }
-      : {})
+      : {}),
+    // T545 D6: kept only when it names another client Harnu ships. The default client is never
+    // written (a store of Claude workers round-trips byte for byte), and a pre-BUG-114 value was an
+    // endpoint id, not a client: dropping it keeps that worker on the client it always ran on.
+    ...(isOtherShippedClient(w.provider) ? { provider: w.provider } : {})
   }
+}
+
+/** T545 D6: an id naming a client Harnu ships that is not the default one. */
+function isOtherShippedClient(id: unknown): id is ProviderId {
+  if (typeof id !== 'string' || id === DEFAULT_SESSION_PROVIDER) return false
+  return adapterExists(id)
 }
 
 /** One worker the BUG-166 migration just took the network away from. */

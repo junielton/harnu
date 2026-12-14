@@ -1,0 +1,8 @@
+Usage: agy conversations <subcommand> [flags] [args]
+
+Available subcommands:
+  list     List saved conversations and disk usage
+  clean    Delete old or specific saved conversations
+  compact  Shrink idle conversations, keeping the originals as backups
+
+Run "agy conversations <subcommand> --help" for flags and examples.

@@ -1,0 +1,101 @@
+/**
+ * Antigravity CLI's hooks in Harnu's words (T545 E4; payloads probed on 1.5.30, E0 P-6). Pure.
+ *
+ *  - `normalizeAntigravityHook` reads the body Harnu's script posts, `{"harnuRow": <row id>,
+ *    "event": <agy's JSON>}` (`hook-script.ts`), and puts it in the Claude-named fields the bridge
+ *    already reads (`session_id`, `tool_name`, `tool_input`, `cwd`). `session_id` is the session's
+ *    address (`antigravity:<conversationId>`). The row id rides as `harnuSessionId`, so the router
+ *    binds the row on the first hook (the returned-id path, ADR-0028 §2, E1).
+ *  - `toolCall.name` is the tool's name as `agy` matches it (`run_command`); `toolCall.args` its input.
+ *  - The fold sees only the event name, so a `Stop` that is not `fullyIdle` is renamed
+ *    {@link STOP_NOT_IDLE_EVENT}, which moves no state. The fold keeps no memory: a resumed
+ *    conversation that fires a hook twice (E0 P-9) folds to the same state twice.
+ *  - `serializeAntigravityDecision` writes plan D-5's replies: Allow is `auto_approve` (the only
+ *    reply that grants past `request-review`, E0; it also overrides the operator's own `ask` rules,
+ *    A6 check 7), Deny is `deny` with a reason, anything else `{}` (since 1.5.30: `agy`'s own rules).
+ */
+import type { AdapterEvent } from '../../../shared/agent-adapter'
+import type { HookInput, NormalizedHook } from '../../hook-source'
+import type { HookDecision } from '../../hook-source'
+import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** The row ids the script lets through (`[A-Za-z0-9-]`). */
+const ROW_RE = /^[A-Za-z0-9-]+$/
+
+/** The event a `Stop` that leaves the agent working is reported as. The fold moves nothing for it. */
+export const STOP_NOT_IDLE_EVENT = 'StopNotIdle'
+
+function objectOf(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+export function normalizeAntigravityHook(
+  event: string,
+  body: Record<string, unknown>
+): NormalizedHook | null {
+  const wrapped = 'harnuRow' in body || 'event' in body
+  const ev = wrapped ? objectOf(body.event) : body
+  if (!ev) return null
+  const id = ev.conversationId
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return null
+  const out: Record<string, unknown> = { session_id: `${ANTIGRAVITY_PROVIDER_ID}:${id}` }
+  const call = objectOf(ev.toolCall)
+  if (call && typeof call.name === 'string') out.tool_name = call.name
+  const args = objectOf(call?.args)
+  if (args) out.tool_input = args
+  if (typeof ev.cwd === 'string') out.cwd = ev.cwd
+  const row = wrapped && typeof body.harnuRow === 'string' && ROW_RE.test(body.harnuRow)
+  const name = event === 'Stop' && ev.fullyIdle !== true ? STOP_NOT_IDLE_EVENT : event
+  return {
+    sessionId: id,
+    event: name,
+    ...(event === 'PreToolUse' ? { gate: 'PreToolUse' as const } : {}),
+    ...(row ? { harnuSessionId: body.harnuRow as string } : {}),
+    body: out
+  }
+}
+
+const STATE_OF: Record<string, 'idle' | 'working'> = {
+  SessionStart: 'working',
+  PreInvocation: 'working',
+  PreToolUse: 'working',
+  Stop: 'idle'
+}
+
+export interface AntigravityHookFold {
+  fold(input: HookInput): AdapterEvent[]
+  forget(nativeId: string): void
+}
+
+export function createAntigravityHookFold(): AntigravityHookFold {
+  return {
+    fold(input) {
+      const state = STATE_OF[input.event]
+      // PostToolUse, PostInvocation, a Stop that is not idle and any unknown event move nothing.
+      return state
+        ? [{ ref: { nativeId: input.sessionId }, at: input.ts, type: 'state.changed', state }]
+        : []
+    },
+    forget() {
+      // Nothing remembered.
+    }
+  }
+}
+
+const DENIED_IN_HARNU = 'Denied in Harnu'
+
+export function serializeAntigravityDecision(
+  _gate: 'PreToolUse' | 'PermissionRequest',
+  decision: HookDecision | null
+): string {
+  const d = decision?.permissionDecision
+  if (d === 'allow') return JSON.stringify({ decision: 'auto_approve' })
+  if (d === 'deny') {
+    return JSON.stringify({ decision: 'deny', reason: decision?.reason || DENIED_IN_HARNU })
+  }
+  return '{}'
+}

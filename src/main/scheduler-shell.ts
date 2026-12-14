@@ -50,7 +50,12 @@ import {
   runNotificationText,
   shouldNotifyRun,
   splitResultLine,
-  tickArgv,
+  tickPlan,
+  workerClientRefusal,
+  workerProvider,
+  type ClientForWorker,
+  type WorkerChange,
+  type WorkerClientRefusalCode,
   unpinWorker,
   usefulOf,
   type Effort,
@@ -110,6 +115,10 @@ import {
   type SignInService
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
+import type { HeadlessResult, ProcessSpec } from '../shared/agent-adapter'
+import { adapterFor, clientInfos, probeManifest } from './adapter-registry'
+import { isCliNotInstalled } from './cli-not-installed'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /** How often the ticker looks for due workers. Not a per-worker timer. */
 const TICK_INTERVAL_MS = 30_000
@@ -117,27 +126,19 @@ const TICK_INTERVAL_MS = 30_000
 /** `runOnBoot` workers are staggered by this much, in list order (spec §4.6). */
 const BOOT_STAGGER_MS = 5_000
 
-/** Roll `permission_denials` up as "Tool ×N", newest tool order preserved. */
-function rollupDenials(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const counts = new Map<string, number>()
-  for (const d of raw) {
-    const name = (d as { tool_name?: string })?.tool_name
-    if (typeof name !== 'string') continue
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  }
-  return [...counts].map(([tool, n]) => `${tool} ×${n}`)
-}
-
 /**
  * Interpret one finished tick. Pure: the spawn is env-bound but *reading what
  * the process said* is where the bugs live, so it is unit-tested separately.
- * A non-zero exit is an error even when the JSON parsed — a `claude` that
+ * A non-zero exit is an error even when the output parsed — a CLI that
  * printed a result and then failed is not a healthy tick.
  *
  * Automations P4: a run started with the `result:` instruction (`asked`) has its last `result:`
  * line read off the RAW result, before {@link capResult} could cut it, and removed from what is
  * stored, so the notification and Carry the last result read what they read before.
+ *
+ * T545 D6: `parse` is the worker's adapter's `parseHeadlessOutput`, so the
+ * record no longer assumes Claude's envelope. What a client does not report
+ * stays at zero.
  */
 export function runFromResult(
   workerId: string,
@@ -145,6 +146,7 @@ export function runFromResult(
   endedAt: number,
   stdout: string,
   exitCode: number,
+  parse: (stdout: string) => HeadlessResult,
   opts: { asked?: boolean } = {}
 ): ProjectRun {
   const base = {
@@ -157,10 +159,8 @@ export function runFromResult(
     numTurns: 0,
     costUsd: 0
   }
-  let doc: Record<string, unknown> | undefined
-  try {
-    doc = JSON.parse(stdout.trim().split('\n').pop() ?? '') as Record<string, unknown>
-  } catch {
+  const doc = parse(stdout)
+  if (!doc.ok) {
     return {
       ...base,
       status: 'error',
@@ -168,10 +168,10 @@ export function runFromResult(
       terminalReason: 'unparseable'
     }
   }
-  const usage = (doc.usage ?? {}) as Record<string, number>
-  const failed = doc.is_error === true || exitCode !== 0
+  const usage = doc.usage
+  const failed = doc.isError || exitCode !== 0
   const status: RunStatus = failed ? 'error' : 'ok'
-  const raw = typeof doc.result === 'string' ? doc.result : ''
+  const raw = doc.text
   let result = raw
   let said: Pick<ProjectRun, 'asked' | 'useful' | 'summary'> = {}
   if (opts.asked) {
@@ -185,16 +185,16 @@ export function runFromResult(
     status,
     result: capResult(result),
     ...said,
-    terminalReason: typeof doc.terminal_reason === 'string' ? doc.terminal_reason : '',
-    numTurns: typeof doc.num_turns === 'number' ? doc.num_turns : 0,
-    costUsd: typeof doc.total_cost_usd === 'number' ? doc.total_cost_usd : 0,
+    terminalReason: doc.stopReason ?? '',
+    numTurns: doc.turns ?? 0,
+    costUsd: usage?.costUsd ?? 0,
     tokens: {
-      in: usage.input_tokens ?? 0,
-      out: usage.output_tokens ?? 0,
-      cacheRead: usage.cache_read_input_tokens ?? 0,
-      cacheWrite: usage.cache_creation_input_tokens ?? 0
+      in: usage?.inputTokens ?? 0,
+      out: usage?.outputTokens ?? 0,
+      cacheRead: usage?.cacheReadTokens ?? 0,
+      cacheWrite: usage?.cacheWriteTokens ?? 0
     },
-    denials: rollupDenials(doc.permission_denials)
+    denials: doc.denials ?? []
   }
 }
 
@@ -203,7 +203,7 @@ function runForOutcome(
   workerId: string,
   startedAt: number,
   endedAt: number,
-  status: Extract<RunStatus, 'timeout' | 'stopped' | 'error'>,
+  status: Extract<RunStatus, 'timeout' | 'stopped' | 'error' | 'skipped'>,
   result: string,
   asked = false
 ): ProjectRun {
@@ -240,7 +240,12 @@ interface LiveTick {
   companionOwner?: SpawnOwner
   /** BUG-169: mentions the stager refused for this tick, shown in the run's denials. */
   skillRejections: string[]
+  /** T545 D6: the worker's client's reader for what the tick printed. */
+  parse: (stdout: string) => HeadlessResult
 }
+
+/** A client with no headless reader: every output reads as unparseable, and is kept as text. */
+const UNREADABLE = (): HeadlessResult => ({ ok: false, reason: 'unparseable' })
 
 /**
  * T389: the companion mod's spawn provider for ticks (the same one `pty.ts` uses). `null` — the
@@ -550,6 +555,25 @@ async function notifySelf(
   }
 }
 
+/**
+ * T545 D6: one warning when a worker's ticks start being skipped because its client cannot run it
+ * (a gate the CLI no longer passes, a CLI that is gone). A skipped run never notifies on its own,
+ * so without this a client release that drops a declared flag would stall every worker silently.
+ * Keyed per worker and cause, so it is said once a week, not once a tick.
+ */
+async function noticeClientSkip(worker: Worker, client: string, cause: string): Promise<void> {
+  await notifySelf(
+    worker,
+    {
+      text: `Runs are being skipped: ${client} can't run this automation right now. Its run history says why.`,
+      key: 'scheduler.notice.clientSkipped',
+      params: { client }
+    },
+    'warning',
+    `scheduler:${worker.id}:client-skip:${cause}`
+  )
+}
+
 /** The notice a failure step owes, as text the renderer can translate (`scheduler.notice.*`). */
 function failureNoticeText(notice: FailureNotice, service: SignInService | undefined): NoticeText {
   switch (notice) {
@@ -729,7 +753,9 @@ function finishLiveTick(key: string, exitCode: number | null): void {
   } else if (live.outcome === 'stopped') {
     run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout, true)
   } else {
-    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, { asked: true })
+    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, live.parse, {
+      asked: true
+    })
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
   void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000)).then(
@@ -785,9 +811,24 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     return
   }
 
-  const claudePath = await resolveClaudePath()
   const startedAt = Date.now()
-  if (!claudePath) {
+
+  // T545 D6: the tick runs on its worker's client. A client that was turned off, or can no longer
+  // run this worker (its allowlist stopped being exact), skips the tick: the operator's switch is
+  // not the worker failing, so it neither counts toward a pause nor disables anything.
+  const provider = workerProvider(worker)
+  const client = await clientForWorker(provider).catch(() => null)
+  const refusal = workerClientRefusal(worker, client, {
+    isCreate: false,
+    modelSet: false,
+    modeSet: true,
+    systemPromptSet: true
+  })
+  // An installed client Harnu could not check is an error run, not a skip: nothing starts, and the
+  // run says why. A client that is not installed stays a skip (plan D-8).
+  const uncheckedFailure =
+    refusal?.code === 'CLIENT_UNCHECKED' && client?.manifest.unchecked !== 'not-installed'
+  if (uncheckedFailure) {
     await completeTick(
       worker,
       runForOutcome(
@@ -795,11 +836,30 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
         startedAt,
         Date.now(),
         'error',
-        'Could not find the `claude` CLI on PATH.'
+        `${refusal.code}: ${refusal.message}`
       )
     )
     return
   }
+  if (refusal || !client) {
+    await completeTick(
+      worker,
+      runForOutcome(
+        worker.id,
+        startedAt,
+        Date.now(),
+        'skipped',
+        refusal?.message ?? `Harnu has no client "${provider}".`
+      )
+    )
+    // The operator's own switch needs no notice; anything else would stall the worker silently.
+    if (refusal?.code !== 'CLIENT_DISABLED') {
+      await noticeClientSkip(worker, client?.displayName ?? provider, refusal?.code ?? 'UNKNOWN')
+    }
+    return
+  }
+  const adapter = adapterFor(provider)
+  const extensions = client.manifest.extensions
 
   // T305: the prompt's `/skill` mentions are staged alongside the folder's
   // enabled bundled skills. Derived from `worker.prompt` HERE, at spawn time —
@@ -807,10 +867,12 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
   // text the model reads from ever disagreeing.
   // BUG-169: an observe tick is staged in observe mode — bundled names resolve to the bundled
   // skill, and a skill that declares hooks is refused and reported on the run.
+  // T545 D6: Harnu's bundled skills and companion mod are Claude Code plugins; a client whose
+  // manifest does not list them gets neither.
   const mentions = parseSkillMentions(worker.prompt)
-  const staging = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
-    () => null
-  )
+  const staging = extensions.includes('bundled-skills')
+    ? await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(() => null)
+    : null
   const { staged, rejected: skillRejected } = staging ?? { staged: null, rejected: [] }
   // stp-12 (PRD §10): the run starts anyway; the row says "Skill not found: /name". Not when
   // staging itself failed, which says nothing about the skills.
@@ -838,7 +900,9 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
 
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
-  const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+  const companionPlan = extensions.includes('companion-mod')
+    ? await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+    : null
 
   const ctx: TickContext = {
     ...(companionPlan ? { companionPluginDir: companionPlan.pluginDir } : {}),
@@ -850,15 +914,51 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     askResult: true
   }
 
-  const argv = tickArgv(worker, ctx)
+  const plan = tickPlan(worker, ctx)
+  let spec: ProcessSpec
+  try {
+    if (!adapter.runHeadless)
+      throw new Error(`${client.displayName ?? provider} has no headless run.`)
+    spec = await adapter.runHeadless({
+      cwd: worker.folder,
+      model: plan.model,
+      effort: plan.effort,
+      prompt: { at: 'end', text: plan.prompt },
+      tick: plan
+    })
+  } catch (err) {
+    // A plan the client cannot spell is an error run, and so is a missing `claude`, as it always
+    // was. Another client's missing CLI is skipped (plan D-8): the operator never installed it,
+    // which is not the worker failing.
+    const notInstalled = provider !== DEFAULT_SESSION_PROVIDER && isCliNotInstalled(err)
+    if (notInstalled)
+      await noticeClientSkip(worker, client.displayName ?? provider, 'NOT_INSTALLED')
+    await completeTick(
+      worker,
+      runForOutcome(
+        worker.id,
+        startedAt,
+        Date.now(),
+        notInstalled ? 'skipped' : 'error',
+        err instanceof Error ? err.message : String(err)
+      ),
+      skillRejected.map(skillRejectionText)
+    )
+    return
+  }
+
   const companionOwner: SpawnOwner | undefined = companionPlan
     ? { kind: 'tick', workerId: worker.id, runId: randomUUID() }
     : undefined
-  const env = tickEnv(
+  const tokenEnv = tickEnv(
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  const child = spawnChild(claudePath, argv, {
+  // The client's own variables over the tick's. A client that adds none (Claude) leaves the env
+  // exactly as it always was: inherited unless a token changed it.
+  const env =
+    Object.keys(spec.env).length > 0 ? { ...(tokenEnv ?? process.env), ...spec.env } : tokenEnv
+  const child = spawnChild(spec.command, spec.args, {
     cwd: worker.folder,
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
@@ -880,6 +980,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     settled: false,
     timeoutHandle,
     skillRejections: skillRejected.map(skillRejectionText),
+    parse: adapter.parseHeadlessOutput ?? UNREADABLE,
     ...(companionOwner ? { companionOwner } : {})
   }
   liveTicks.set(key, live)
@@ -1194,6 +1295,8 @@ export interface CreateWorkerAgentInput {
   timeoutSeconds?: number
   /** BUG-166: opt in to WebFetch. Defaults to off. */
   allowNetwork?: boolean
+  /** T545 D6: the client the worker runs on. Omitted: the default client. */
+  provider?: string
 }
 
 /** Result of {@link createWorkerForAgent}. */
@@ -1231,6 +1334,10 @@ export async function createWorkerForAgent(
   const base = newWorker(randomUUID())
   const worker: Worker = {
     ...base,
+    // T545 D6: the default client is stored as no field at all (the store drops it anyway).
+    ...(input.provider !== undefined && input.provider !== workerProvider(base)
+      ? { provider: input.provider }
+      : {}),
     name: input.name,
     prompt: input.prompt,
     folder: input.folder,
@@ -1242,6 +1349,7 @@ export async function createWorkerForAgent(
     allowNetwork: input.allowNetwork === true,
     enabled: true
   }
+  await assertClientTakes(worker, { isCreate: true, modelSet: input.model !== undefined })
   await writeAutomations((s) => ({
     ...s,
     automations: [...s.automations, fromWorker(worker, undefined, { by: 'session' })]
@@ -1251,7 +1359,10 @@ export async function createWorkerForAgent(
   const mentions = parseSkillMentions(worker.prompt)
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
-  if (mentions.length > 0) {
+  if (mentions.length > 0 && !(await takesHarnuSkills(worker))) {
+    // T545 D6: a client that takes no Harnu skills stages none, so every mention is unresolved.
+    missingSkills = mentions
+  } else if (mentions.length > 0) {
     const out = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
       () => null
     )
@@ -1268,6 +1379,8 @@ export interface AgentWorkerRow {
   name: string
   folder: string
   mode: WorkerMode
+  /** T545 D6: the client it runs on. */
+  provider: string
   everyMinutes: number
   enabled: boolean
   lastRun?: { status: RunStatus; startedAt: number }
@@ -1291,6 +1404,7 @@ export async function listWorkersForAgent(folder?: string): Promise<AgentWorkerR
         name: w.name,
         folder: w.folder,
         mode: w.mode,
+        provider: workerProvider(w),
         everyMinutes: w.everyMinutes,
         enabled: w.enabled
       }
@@ -1298,6 +1412,133 @@ export async function listWorkersForAgent(folder?: string): Promise<AgentWorkerR
       return row
     })
   )
+}
+
+/**
+ * T545 D6: thrown by {@link createWorkerForAgent}, {@link updateWorkerForAgent} and the form's save
+ * when the worker's client cannot run it (`workerClientRefusal`). Nothing has been written.
+ */
+export class WorkerClientRefusedError extends Error {
+  constructor(
+    readonly code: WorkerClientRefusalCode,
+    message: string
+  ) {
+    super(`${code}: ${message}`)
+    this.name = 'WorkerClientRefusedError'
+  }
+}
+
+/** Recognise the refusal across module instances (see {@link isWorkerNotFound}). */
+export function isWorkerClientRefused(err: unknown): err is WorkerClientRefusedError {
+  return (err as { name?: unknown } | null)?.name === 'WorkerClientRefusedError'
+}
+
+/**
+ * T545 D6: what `workerClientRefusal` needs about `provider`'s client, from the registry. A client
+ * that is on but not probed yet is probed now (cached per CLI version, so this runs no process twice),
+ * and so is one whose last probe could not check it: a failed probe is not cached, so this asks again.
+ */
+export async function clientForWorker(provider: string): Promise<ClientForWorker | null> {
+  const info = clientInfos().find((c) => c.provider === provider)
+  if (!info) return null
+  const needsProbe = info.enabled && (!info.manifest || info.manifest.unchecked !== undefined)
+  const manifest = needsProbe ? await probeManifest(provider) : info.manifest
+  if (!manifest) return null
+  if (!info.enabled) return { displayName: info.displayName, enabled: false, manifest }
+  const adapter = adapterFor(provider)
+  return {
+    displayName: info.displayName,
+    enabled: true,
+    manifest,
+    ...(adapter.validateModel ? { validateModel: (m) => adapter.validateModel!(m) } : {})
+  }
+}
+
+/** T545 D6: whether `w`'s client loads Harnu's bundled skills (a Claude Code plugin). */
+async function takesHarnuSkills(w: Pick<Worker, 'provider'>): Promise<boolean> {
+  const client = await clientForWorker(workerProvider(w)).catch(() => null)
+  return client?.manifest.extensions.includes('bundled-skills') ?? false
+}
+
+/** What the client rule reads off a worker or an automation. */
+type ClientView = Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'>
+
+/** The client rule's verdict on `w`, with its client looked up now. */
+async function clientRefusalOf(
+  w: ClientView,
+  change: WorkerChange
+): Promise<{ code: WorkerClientRefusalCode; message: string } | null> {
+  return workerClientRefusal(w, await clientForWorker(workerProvider(w)), change)
+}
+
+/** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
+async function assertClientTakes(w: ClientView, change: WorkerChange): Promise<void> {
+  const refusal = await clientRefusalOf(w, change)
+  if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
+}
+
+/** Called by a write on what it is about to commit; throws to commit nothing. */
+type ClientJudge = (w: ClientView, change: WorkerChange) => void
+
+/** The edit being judged left another client than the one looked up; {@link writeJudged} retries. */
+class ClientMovedSignal extends Error {
+  constructor(readonly provider: string) {
+    super(`the automation moved to the client "${provider}" while it was being saved; try again`)
+    this.name = 'ClientMovedSignal'
+  }
+}
+
+/**
+ * T545 D6: run a write that judges, by the client rule, the automation it commits, on the state it
+ * commits. Looking a client up is async and a write's decision is not, so the client of `provider`
+ * (what the edit leaves on the snapshot the caller read) is looked up first; when the committed state
+ * leaves another client (another edit moved it meanwhile), the write throws and runs again with that
+ * client. The check and the write therefore never see two states.
+ */
+async function writeJudged<T>(
+  provider: string,
+  run: (judge: ClientJudge) => Promise<T>
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const want = provider
+    const client = await clientForWorker(want)
+    await beforeJudgedAttempt?.(attempt)
+    try {
+      return await run((w, change) => {
+        if (workerProvider(w) !== want) throw new ClientMovedSignal(workerProvider(w))
+        const refusal = workerClientRefusal(w, client, change)
+        if (refusal) throw new WorkerClientRefusedError(refusal.code, refusal.message)
+      })
+    } catch (err) {
+      if (!(err instanceof ClientMovedSignal)) throw err
+      // Another edit keeps moving it: say so with a code, never let the signal escape.
+      if (attempt >= 3)
+        throw new WorkerClientRefusedError(
+          'CLIENT_CHANGED',
+          'The automation moved to another client while this change was being saved. Read it again, then retry.'
+        )
+      provider = err.provider
+    }
+  }
+}
+
+/** Test seam: runs in {@link writeJudged} after each attempt's client lookup, before its write. */
+let beforeJudgedAttempt: ((attempt: number) => Promise<void>) | null = null
+
+/** Test only: set (or clear, with null) the {@link writeJudged} attempt seam. */
+export function _setBeforeJudgedAttemptForTest(
+  fn: ((attempt: number) => Promise<void>) | null
+): void {
+  beforeJudgedAttempt = fn
+}
+
+/**
+ * T545 D6: throw what a write would throw before the store can take it (not loaded yet, or a file
+ * from a newer Harnu), so a call refused for that never meets the client rule first.
+ */
+export async function assertAutomationsWritable(): Promise<void> {
+  await ready
+  writableStore()
 }
 
 /**
@@ -1357,6 +1598,7 @@ export type UpdateWorkerPatch = Partial<
     | 'extraReadCommands'
     | 'systemPrompt'
     | 'allowNetwork'
+    | 'provider'
   >
 >
 
@@ -1379,6 +1621,23 @@ export interface UpdateWorkerAgentResult {
    * PRE-edit worker) at the moment this call landed.
    */
   tickInFlight: boolean
+}
+
+/** T545 D6: the worker `set` leaves of `w`, and what it changes as the client rule reads it. */
+function workerEdit(w: Worker, set: UpdateWorkerPatch): { next: Worker; change: WorkerChange } {
+  const next: Worker = { ...w, ...set }
+  // Back on the default client: no field, as for every other default-client worker.
+  if (next.provider === undefined || next.provider === workerProvider({})) delete next.provider
+  return {
+    next,
+    change: {
+      isCreate: false,
+      modelSet: set.model !== undefined,
+      providerSet: set.provider !== undefined && set.provider !== workerProvider(w),
+      modeSet: set.mode !== undefined && set.mode !== w.mode,
+      systemPromptSet: set.systemPrompt !== undefined
+    }
+  }
 }
 
 /**
@@ -1409,15 +1668,25 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
-  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }))
+  // T545 D6: judged on the worker the edit leaves, inside the write, so a concurrent edit cannot
+  // slip between the check and the write (see writeJudged).
+  const updated = await writeJudged(workerProvider(workerEdit(target, safeSet).next), (judge) =>
+    changeWorker(input.id, (w) => {
+      const { next, change } = workerEdit(w, safeSet)
+      judge(next, change)
+      return next
+    })
+  )
   if (!updated) throw new WorkerNotFoundError(input.id)
   emitChanged()
 
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
-  if (input.set.prompt !== undefined) {
+  if (input.set.prompt !== undefined || input.set.provider !== undefined) {
     const mentions = parseSkillMentions(updated.prompt)
-    if (mentions.length > 0) {
+    if (mentions.length > 0 && !(await takesHarnuSkills(updated))) {
+      missingSkills = mentions
+    } else if (mentions.length > 0) {
       const out = await stageSkillsForTick(
         updated.folder,
         mentions,
@@ -1526,16 +1795,22 @@ export interface AutomationAgentFields {
   notifyOn: Automation['notifyOn']
   systemPrompt: string
   allowNetwork: boolean
+  /** T545 D6: the client it runs on. The default client is stored as no field. */
+  provider: string
 }
 
 /** Skill mentions of `prompt` that will not stage in `folder` (T305 / BUG-169 parity). */
 async function skillReport(
   prompt: string,
   folder: string,
-  mode: 'observe' | 'act'
+  mode: 'observe' | 'act',
+  provider?: string
 ): Promise<{ missingSkills: string[]; rejectedSkills: string[] }> {
   const mentions = parseSkillMentions(prompt)
   if (mentions.length === 0 || !folder) return { missingSkills: [], rejectedSkills: [] }
+  // T545 D6: a client that takes no Harnu skills stages none, so every mention is unresolved.
+  if (!(await takesHarnuSkills({ provider })))
+    return { missingSkills: mentions, rejectedSkills: [] }
   const out = await stageSkillsForTick(folder, mentions, stageModeOf(mode)).catch(() => null)
   const resolved = new Set(out?.staged?.mentioned ?? [])
   const rejectedSkills = (out?.rejected ?? []).map((r) => r.mention)
@@ -1548,12 +1823,27 @@ function withAgentFields(
   a: StoredAutomation,
   set: Partial<AutomationAgentFields>
 ): StoredAutomation {
-  const { prompt, systemPrompt, ...rest } = set
+  const { prompt, systemPrompt, provider, ...rest } = set
   const next: StoredAutomation = { ...a, ...rest }
   if (prompt !== undefined && a.do.kind === 'prompt') next.do = { kind: 'prompt', prompt }
   if (systemPrompt !== undefined) next.systemPrompt = systemPrompt
+  // T545 D6: back on the default client is no field, as for every other default-client automation.
+  if (provider !== undefined) {
+    if (provider === workerProvider({})) delete next.provider
+    else next.provider = provider
+  }
   return next
 }
+
+/** What the client rule reads off an automation: the fields a {@link Worker} shares with it. */
+const clientView = (
+  a: StoredAutomation
+): Pick<Worker, 'provider' | 'mode' | 'model' | 'systemPrompt'> => ({
+  ...(a.provider !== undefined ? { provider: a.provider } : {}),
+  mode: a.mode,
+  model: a.model,
+  ...(a.systemPrompt ? { systemPrompt: a.systemPrompt } : {})
+})
 
 /** Result of {@link createAutomationForAgent} and {@link updateAutomationForAgent}. */
 export interface AutomationAgentResult {
@@ -1600,12 +1890,17 @@ export async function createAutomationForAgent(
     },
     input
   )
+  // T545 D6: refused before anything is written, like create_worker.
+  await assertClientTakes(clientView(automation), {
+    isCreate: true,
+    modelSet: input.model !== undefined
+  })
   await writeAutomations((s) => ({ ...s, automations: [...s.automations, automation] }))
   emitChanged()
   const stored = findAutomation(automation.id) ?? automation
   return {
     automation: stored,
-    ...(await skillReport(input.prompt, input.folders[0] ?? '', stored.mode))
+    ...(await skillReport(input.prompt, input.folders[0] ?? '', stored.mode, stored.provider))
   }
 }
 
@@ -1619,24 +1914,140 @@ export async function updateAutomationForAgent(input: {
 }): Promise<AutomationAgentResult & { tickInFlight: boolean }> {
   await ready
   writableStore()
-  if (!findAutomation(input.id)) throw new WorkerNotFoundError(input.id)
+  const target = findAutomation(input.id)
+  if (!target) throw new WorkerNotFoundError(input.id)
   const tickInFlight = liveTicksOf(input.id).length > 0
   let found = false
-  await writeAutomations((s) =>
-    replaceAutomation(s, input.id, (a) => {
-      found = true
-      return withAgentFields(a, input.set)
-    })
-  )
+  // T545 D6: judged on the automation the edit leaves, inside the write, so a concurrent edit (the
+  // dialog's save) cannot slip between the check and the write (see writeJudged).
+  await writeJudged(workerProvider(withAgentFields(target, input.set)), (judge) => {
+    // Each attempt reads the store afresh: an automation deleted between attempts is not found.
+    found = false
+    return writeAutomations((s) =>
+      replaceAutomation(s, input.id, (a) => {
+        found = true
+        const next = withAgentFields(a, input.set)
+        judge(clientView(next), automationChange(a, input.set))
+        return next
+      })
+    )
+  })
   if (!found) throw new WorkerNotFoundError(input.id)
   emitChanged()
   const automation = findAutomation(input.id) as StoredAutomation
   const prompt = automation.do.kind === 'prompt' ? automation.do.prompt : ''
   const skills =
     input.set.prompt !== undefined
-      ? await skillReport(prompt, automation.folders[0] ?? '', automation.mode)
+      ? await skillReport(prompt, automation.folders[0] ?? '', automation.mode, automation.provider)
       : { missingSkills: [], rejectedSkills: [] }
   return { automation, tickInFlight, ...skills }
+}
+
+/** A client refusal, as the pre-confirm checks below return it. */
+export type ClientRefusal = { code: WorkerClientRefusalCode; message: string }
+
+/**
+ * T545 D6: the client refusal a create_worker / create_automation call meets, or null. The MCP server
+ * asks it before raising a confirm, so the operator is never asked about a call that cannot succeed.
+ * The same worker the create builds, with the same defaults.
+ */
+export async function clientRefusalForCreate(input: {
+  provider?: string
+  mode?: WorkerMode
+  model?: string
+  systemPrompt?: string
+}): Promise<ClientRefusal | null> {
+  const base = newWorker('preflight')
+  const systemPrompt = input.systemPrompt ?? base.systemPrompt
+  return clientRefusalOf(
+    {
+      ...(input.provider !== undefined ? { provider: input.provider } : {}),
+      mode: input.mode ?? 'observe',
+      model: input.model ?? base.model,
+      ...(systemPrompt ? { systemPrompt } : {})
+    },
+    { isCreate: true, modelSet: input.model !== undefined }
+  )
+}
+
+/** T545 D6: {@link clientRefusalForCreate} for update_worker. null for an unknown id (the call says why). */
+export async function clientRefusalForWorkerUpdate(
+  id: string,
+  set: UpdateWorkerPatch
+): Promise<ClientRefusal | null> {
+  await ready
+  const target = workersCache.find((w) => w.id === id)
+  if (!target) return null
+  const { next, change } = workerEdit(target, set)
+  return clientRefusalOf(next, change)
+}
+
+/** T545 D6: {@link clientRefusalForCreate} for update_automation. null for an unknown id. */
+export async function clientRefusalForAutomationUpdate(
+  id: string,
+  set: Partial<AutomationAgentFields>
+): Promise<ClientRefusal | null> {
+  await ready
+  const target = findAutomation(id)
+  if (!target) return null
+  return clientRefusalOf(clientView(withAgentFields(target, set)), automationChange(target, set))
+}
+
+/**
+ * T545 D6: the Automations dialog's save: replace or append the automation `build` makes of the
+ * stored one, judged by the same client rule as update_automation on the state the write commits
+ * (see writeJudged). The dialog has no client choice (plan D-10), so `build` keeps the stored
+ * automation's client; a new automation is judged whole. A store from a newer Harnu refuses first.
+ */
+export async function saveAutomationJudged(
+  id: string,
+  build: (prev: StoredAutomation | undefined) => StoredAutomation
+): Promise<void> {
+  await ready
+  writableStore()
+  await writeJudged(workerProvider(build(findAutomation(id))), (judge) =>
+    writeAutomations((s) => {
+      const prev = s.automations.find((a) => a.id === id)
+      const next = build(prev)
+      judge(clientView(next), dialogChange(prev, next))
+      return prev
+        ? replaceAutomation(s, id, () => next)
+        : { ...s, automations: [...s.automations, next] }
+    })
+  )
+  emitChanged()
+}
+
+/** What a dialog save changes: it sends every field, so only a value that differs counts. */
+function dialogChange(prev: StoredAutomation | undefined, next: StoredAutomation): WorkerChange {
+  return prev
+    ? automationChange(
+        prev,
+        { model: next.model, mode: next.mode, systemPrompt: next.systemPrompt ?? '' },
+        true
+      )
+    : { isCreate: true, modelSet: true }
+}
+
+/**
+ * T545 D6: what an edit of `prev` changes, as the client rule reads it. Shared by update_automation and
+ * the Automations dialog's save, so the two refuse the same edits. An agent's `set` names only what
+ * it changes, so a field it names counts (as update_worker); the dialog sends every field, so only a
+ * value that differs counts (`whole`).
+ */
+export function automationChange(
+  prev: StoredAutomation,
+  set: { provider?: string; model?: string; mode?: string; systemPrompt?: string },
+  whole = false
+): WorkerChange {
+  const named = (v: unknown, was: unknown): boolean => v !== undefined && (!whole || v !== was)
+  return {
+    isCreate: false,
+    modelSet: named(set.model, prev.model),
+    providerSet: set.provider !== undefined && set.provider !== workerProvider(prev),
+    modeSet: set.mode !== undefined && set.mode !== prev.mode,
+    systemPromptSet: named(set.systemPrompt, prev.systemPrompt ?? '')
+  }
 }
 
 /** Delete an automation on behalf of an agent (`delete_automation`), saying whether a run was going. */
