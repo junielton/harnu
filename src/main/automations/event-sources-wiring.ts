@@ -24,7 +24,7 @@ import {
   type EventSourceDeps
 } from './event-sources'
 import { fileTriggerMatches } from './events-core'
-import { tickSessions } from './tick-sessions'
+import { heldByMessagedTurn, tickSessions } from './tick-sessions'
 
 /** A card rewrite (temp + rename) settles inside this. */
 const CARD_DEBOUNCE_MS = 300
@@ -152,6 +152,7 @@ export const realEventSourceDeps: EventSourceDeps = {
   tickSessions,
   // The companion's task-state events carry no cwd; its binding knows the session's folder.
   sessionFolder: (sid) => companionHost.bindingForSid(sid)?.cwd || undefined,
+  heldTurn: (ev) => heldByMessagedTurn(ev, Date.now()),
   missionRoot,
   observeTasks: addTaskEventObserver,
   observeSteps: addStepStatesObserver,

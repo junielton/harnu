@@ -44,6 +44,7 @@ import {
   type CardSubstrate
 } from '../roadmap-core'
 import { registerCardSpawn, type Scope } from '../mcp/scope'
+import { noteRunSpawn } from '../automations/tick-sessions'
 import { awaitSessionBoot, spawnedSessionId, type BootedSession } from '../mcp/session-boot'
 import { findStepCard, planStepCard, type CardFile } from './cards'
 import type { StepV4 } from './model'
@@ -677,17 +678,36 @@ async function noteSpawnOfCard(at: CardSpawn, boardArg?: BoardIo): Promise<(() =
     const file = await board.read(at.slug)
     if (!file) return null
     const card = parseCard(file.content, file.slug)
-    if (card.malformed || !card.mission || !card.step) return null
-    const found = await findStep(at.home, card.mission, card.step)
-    if (!found.ok) return null
-    return registerCardSpawn({
-      spawn: { role: 'worker', missionId: found.missionId, stepId: found.step.id },
-      ...(at.spawnFolder !== undefined ? { folder: at.spawnFolder } : {}),
-      ...(at.prompt !== undefined ? { prompt: at.prompt } : {})
-    })
+    if (card.malformed) return null
+    // Automations P5 S-12 (R-7): a card a run's manifest stamped spawns with no `harnu.mcp.json`, and its
+    // session joins the run set. Keyed by the boot prompt, like a step's note.
+    const undoRun =
+      card.dispatchedBy && at.prompt
+        ? noteRunSpawn({ run: card.dispatchedBy, prompt: at.prompt })
+        : null
+    const undoStep = await noteStepOfCard(at, card)
+    if (!undoRun && !undoStep) return null
+    return () => {
+      undoRun?.()
+      undoStep?.()
+    }
   } catch {
     return null
   }
+}
+
+async function noteStepOfCard(
+  at: CardSpawn,
+  card: { mission?: string; step?: string }
+): Promise<(() => void) | null> {
+  if (!card.mission || !card.step) return null
+  const found = await findStep(at.home, card.mission, card.step)
+  if (!found.ok) return null
+  return registerCardSpawn({
+    spawn: { role: 'worker', missionId: found.missionId, stepId: found.step.id },
+    ...(at.spawnFolder !== undefined ? { folder: at.spawnFolder } : {}),
+    ...(at.prompt !== undefined ? { prompt: at.prompt } : {})
+  })
 }
 
 /** Note the credential of card `slug`, whose session spawns in `spawnFolder`. `false`: nothing noted. */

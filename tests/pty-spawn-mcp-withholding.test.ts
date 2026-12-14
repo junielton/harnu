@@ -24,6 +24,7 @@ import { realTmpdir } from './helpers/tmp'
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   spawns: [] as Array<{ command: string; args: string[] }>,
+  onSpawn: null as ((args: string[]) => void) | null,
   userDataDir: ''
 }))
 
@@ -47,6 +48,7 @@ vi.mock('electron', () => ({
 vi.mock('node-pty', () => ({
   spawn: (command: string, args: string[]): unknown => {
     h.spawns.push({ command, args: [...args] })
+    h.onSpawn?.(args)
     return {
       pid: 4242,
       onData: (): void => {},
@@ -386,5 +388,126 @@ describe('pty:create — a step session that is resumed keeps its scoped verbs (
     const sid = await startWorker({ agentControlled: true, spawnedBy: 'agent' })
     const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid, readOnly: true })
     expect(argv).not.toContain('--mcp-config')
+  })
+})
+
+// ---- Automations P5 S-12 (R-7, AC-4): sessions a Make changes run starts ------------------------------
+
+describe('pty:create — a session a run starts gets no harnu.mcp.json and is in the run set before it spawns (S-12)', () => {
+  const RUN = '55555555-5555-4555-8555-555555555555'
+  const SCOPED_CONFIG = '/tmp/harnu-test/scoped-mcp/run-card.json'
+  const STEP = { role: 'worker', missionId: 'mnt-dddddddd', stepId: 'stp-3' } as const
+  /** Whether the session id on the argv was in the run set when node-pty spawned it. */
+  let notedAtSpawn: boolean | null = null
+
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    const { scopedAllowedTools } = await import('../src/main/mcp/scope')
+    pty.setScopedMcpArgsProvider(async (scope) => [
+      '--mcp-config',
+      SCOPED_CONFIG,
+      '--allowedTools',
+      scopedAllowedTools(scope).join(',')
+    ])
+    const { isTickSession } = await import('../src/main/automations/tick-sessions')
+    h.onSpawn = (args) => {
+      const at = args.indexOf('--session-id')
+      notedAtSpawn = at >= 0 ? isTickSession(args[at + 1]) : null
+    }
+  })
+
+  const ticks = async (): Promise<typeof import('../src/main/automations/tick-sessions')> =>
+    import('../src/main/automations/tick-sessions')
+
+  it("a run's create_session child: no config, and its id noted before the spawn", async () => {
+    const t = await ticks()
+    t.noteRunSpawn({ run: RUN, folder: cwd, agentOnly: true })
+    notedAtSpawn = null
+    const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+    expect(argv).not.toContain('--mcp-config')
+    const sid = argv[argv.indexOf('--session-id') + 1]
+    expect(notedAtSpawn).toBe(true)
+    expect(t.isWithheldSession(sid)).toBe(true)
+  })
+
+  it("a card a run's manifest stamped: the drain's spawn withholds harnu.mcp.json and notes its id first", async () => {
+    const t = await ticks()
+    const prompt = 'Work on card run-card-a'
+    t.noteRunSpawn({ run: RUN, prompt })
+    notedAtSpawn = null
+    const argv = await spawnArgv({ spawnedBy: 'agent', bootOverride: { prePrompt: prompt } })
+    expect(argv).not.toContain(MCP_CONFIG)
+    expect(argv).not.toContain('--mcp-config')
+    const sid = argv[argv.indexOf('--session-id') + 1]
+    expect(notedAtSpawn).toBe(true)
+    expect(t.isWithheldSession(sid)).toBe(true)
+    // AC-4: the drained card's session that stops, fails or needs input fires no session trigger.
+    const { sessionEvent } = await import('../src/main/automations/events-core')
+    for (const e of [
+      { next: 'idle', event: 'Stop' },
+      { next: 'failed', event: 'StopFailure' },
+      { next: 'needs-input', event: 'Notification' }
+    ]) {
+      const base = { folder: cwd, prev: 'working', ts: 1, ...e }
+      expect(sessionEvent({ sessionId: sid, ...base } as never, t.tickSessions())).toBeNull()
+      expect(
+        sessionEvent({ sessionId: 'op-sid', ...base } as never, t.tickSessions())
+      ).not.toBeNull()
+    }
+  })
+
+  it("a step card a run's manifest stamped keeps its step credential, and never the full server", async () => {
+    const t = await ticks()
+    const { registerCardSpawn } = await import('../src/main/mcp/scope')
+    const prompt = 'Work on card run-step-card'
+    registerCardSpawn({ spawn: STEP, folder: cwd, prompt })
+    t.noteRunSpawn({ run: RUN, prompt })
+    const argv = await spawnArgv({ spawnedBy: 'agent', bootOverride: { prePrompt: prompt } })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(SCOPED_CONFIG)
+    expect(argv).not.toContain(MCP_CONFIG)
+    expect(t.isWithheldSession(argv[argv.indexOf('--session-id') + 1])).toBe(true)
+  })
+
+  it('a card the run did not stamp drains with the shared config, as before', async () => {
+    const t = await ticks()
+    t.noteRunSpawn({ run: RUN, prompt: 'Work on card stamped-by-a-run' })
+    const argv = await spawnArgv({
+      spawnedBy: 'agent',
+      bootOverride: { prePrompt: 'Work on card stamped-by-the-operator' }
+    })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
+    expect(t.isWithheldSession(argv[argv.indexOf('--session-id') + 1])).toBe(false)
+  })
+
+  it('a resume of a session a run started withholds harnu.mcp.json too', async () => {
+    const t = await ticks()
+    t.noteRunSpawn({ run: RUN, folder: cwd, agentOnly: true })
+    const first = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+    const sid = first[first.indexOf('--session-id') + 1]
+    // Parked, paused or after a restart, it comes back as a plain resume from the renderer.
+    const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+    expect(argv).not.toContain('--mcp-config')
+    expect(t.isTickSession(sid)).toBe(true)
+  })
+
+  it('a resumed step card a run stamped keeps its step credential', async () => {
+    const t = await ticks()
+    const { registerCardSpawn } = await import('../src/main/mcp/scope')
+    const prompt = 'Work on card run-step-resume'
+    registerCardSpawn({ spawn: STEP, folder: cwd, prompt })
+    t.noteRunSpawn({ run: RUN, prompt })
+    const first = await spawnArgv({ spawnedBy: 'agent', bootOverride: { prePrompt: prompt } })
+    const sid = first[first.indexOf('--session-id') + 1]
+    const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(SCOPED_CONFIG)
+    expect(argv).not.toContain(MCP_CONFIG)
+  })
+
+  it("an operator's own new session never takes a run's note", async () => {
+    const t = await ticks()
+    t.noteRunSpawn({ run: RUN, folder: cwd, agentOnly: true })
+    const argv = await spawnArgv({ spawnedBy: 'operator' })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
+    expect(t.takeRunSpawn(cwd, Date.now(), { agentControlled: true })).toBe(RUN)
   })
 })

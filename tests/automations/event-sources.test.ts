@@ -122,6 +122,34 @@ describe('createEventSources', () => {
     expect(f.emitted.map((e) => [e.key, e.folder])).toEqual([[`session:${SID}:stopped:5`, FOLDER]])
   })
 
+  it("drops every event of the turn a run's message causes, and nothing of an operator's turn (AC-4, S-12)", () => {
+    const f = fakes()
+    const held: string[] = []
+    f.deps.heldTurn = (ev) => {
+      held.push(`${ev.event}:${ev.prev ?? '-'}>${ev.next}`)
+      return ev.ts >= 10 && ev.ts < 20
+    }
+    createEventSources(f.deps).reconcile([
+      auto([
+        { kind: 'session', on: 'stopped' },
+        { kind: 'session', on: 'needs-input' },
+        { kind: 'session', on: 'failed' }
+      ])
+    ])
+    f.task({ taskState: 'working', event: 'UserPromptSubmit', ts: 10 })
+    f.task({ taskState: 'needs-input', event: 'Notification', ts: 11 })
+    f.task({ taskState: 'working', event: 'PreToolUse', ts: 12 })
+    f.task({ taskState: 'failed', event: 'StopFailure', ts: 13 })
+    f.task({ taskState: 'working', event: 'UserPromptSubmit', ts: 20 })
+    f.task({ taskState: 'needs-input', event: 'Notification', ts: 21 })
+    f.task({ taskState: 'idle', event: 'Stop', ts: 22 })
+    expect(f.emitted.map((e) => e.on)).toEqual(['needs-input', 'stopped'])
+    // Every event reached the mark, in order and with the state it moved from.
+    expect(held[0]).toBe('UserPromptSubmit:->working')
+    expect(held[1]).toBe('Notification:working>needs-input')
+    expect(held).toHaveLength(7)
+  })
+
   it('fires needs-input once per move into it, remembering the folder', () => {
     const f = fakes()
     createEventSources(f.deps).reconcile([auto([{ kind: 'session', on: 'needs-input' }])])
