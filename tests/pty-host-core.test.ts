@@ -135,6 +135,7 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       pty.onData((data) => log.push(`data:${data}`))
       pty.onResized((cols, rows) => log.push(`resized:${cols}x${rows}`))
       pty.onExit((evt) => log.push(`exit:${evt.exitCode}`))
+      pty.start()
       await settle()
       return { pty, log, fake: proc(h.spawned.length - 1) }
     }
@@ -219,6 +220,7 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
         lived = evt.livedMs
         log.push(`exit:${evt.exitCode}:${evt.signal}`)
       })
+      pty.start()
       await settle()
       vi.setSystemTime(Date.now() + 1234)
       proc(0).emitData('bye')
@@ -238,6 +240,8 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       const log: string[] = []
       pty.onData((data) => log.push(`data:${data}`))
       pty.onExit((evt) => log.push(`exit:${evt.exitCode}`))
+      expect(log).toEqual([])
+      pty.start()
       expect(log).toEqual(['data:early', 'exit:0'])
     })
 
