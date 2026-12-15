@@ -273,16 +273,19 @@ describe('createPty over the PTY host process (S-3b-1)', () => {
     a.stop()
   })
 
-  it('what a new pty said before it was wired follows the create answer too', async () => {
+  it('sends what a new pty said before it was wired at once, before the create answers', async () => {
+    // F-293: the create answer and the window events use different pipes, so main orders nothing
+    // by waiting; the preload keeps what arrives early.
     const a = await hosted((deliver) => deliver())
     h.printAtOnce = true
     const { send, deps } = fakeDeps()
     a.handlers.registerPtyHandlers(deps.getWindow)
     await a.createPty(shell(), deps)
-    const channels = (): string[] => send.mock.calls.map((c) => c[0] as string)
     const late = (c: string): boolean => c === 'pty:data' || c === 'pty:exit'
-    expect(channels().filter(late)).toEqual([])
-    await vi.waitFor(() => expect(channels().filter(late)).toEqual(['pty:data', 'pty:exit']))
+    expect(send.mock.calls.map((c) => c[0] as string).filter(late)).toEqual([
+      'pty:data',
+      'pty:exit'
+    ])
     a.handlers.stopHibernationSweep()
     a.stop()
   })
