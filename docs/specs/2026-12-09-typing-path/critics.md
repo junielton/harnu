@@ -382,6 +382,6 @@ Round 5, on S-3a alone, returned 2 P1, each answered with one row (F-283, F-284)
 
 `codex-s3b-design` (the D-8 pass, on S-3b against the S-3a code): round 1 returned 8 P1 and 2 P2, round 2
 7 P1 and 3 P2, round 3 2 P1 and 4 P2. Rounds 1 and 2 and the P2s of round 3 are answered by rows; the two
-round 3 P1s (F-311, F-312) are open. The operator then answered F-311 and F-312.
+round 3 P1s (F-311, F-312) were left to the operator, who answered both.
 Round 4, on S-3b-2 only, returned 6 P1: five answered by rows, one (F-318) stated as a limit the operator has
 yet to accept. No review read the round 4 answers.
