@@ -449,7 +449,7 @@ async function createLiveTerminal(
       ...(wakeGesture ? { wakeGesture } : {})
     })
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
+    const message = spawnFailureText(e)
     useUiStore().pushToast({
       kind: 'danger',
       title: i18n.global.t('terminalPane.spawnFailed'),
@@ -462,6 +462,15 @@ async function createLiveTerminal(
   const live = wireLiveTerminal(sessionId, t, ptyId, into)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
   return live
+}
+
+/**
+ * What a rejected `pty:create` is shown as. A host that is down refuses with a key, worded here:
+ * main has no localized text.
+ */
+export function spawnFailureText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.includes('pty.hostDown') ? i18n.global.t('pty.hostDown') : message
 }
 
 /**

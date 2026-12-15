@@ -101,7 +101,7 @@ import { createKeyProvenance } from '../lib/key-provenance'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import TerminalPane from './TerminalPane.vue'
-import { focusHost } from '../lib/session-host'
+import { focusHost, spawnFailureText } from '../lib/session-host'
 import { resizeWhenShown, trackShown } from '../lib/terminal-shown'
 
 /**
@@ -505,11 +505,10 @@ async function createLiveHelper(
           ...(props.pane.type === 'shell' ? { terminal: { terminalId: props.pane.id } } : {})
         })
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
     ui.pushToast({
       kind: 'danger',
       title: i18n('helperPane.spawnFailed'),
-      description: message
+      description: spawnFailureText(e)
     })
     term.dispose()
     return undefined
