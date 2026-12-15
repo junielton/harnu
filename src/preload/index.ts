@@ -53,7 +53,7 @@ import type {
 } from '../main/worktree-core'
 import type { IdentityBoundWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
-import type { NotifyPayload } from '../main/notifications'
+import type { NotifyPayload, PtyHostEvent, PtyHostNotice } from '../main/notifications'
 import type { SpeechSayRequest, SpeechSayResult } from '../main/speech'
 import type { KokoroInstallPlan, KokoroProgress, KokoroStatus } from '../main/speech-kokoro-plan'
 import type { AgentSpeechPrefs } from '../main/speech-gate-core'
@@ -1509,6 +1509,12 @@ const api = {
   /** T474: this terminal's renderer xterm was disposed (the PTY stays alive). */
   terminalXtermGone: (terminalId: string): void =>
     ipcRenderer.send('terminal:xtermGone', terminalId),
+  /** The PTY host's notices, live; `ptyHostState` answers for the ones raised before this. */
+  onPtyHostEvent: (cb: (event: PtyHostEvent) => void): (() => void) =>
+    subscribe('pty:hostEvent', cb),
+  ptyHostState: (): Promise<{ notices: PtyHostNotice[]; recovered: number }> =>
+    ipcRenderer.invoke('pty:hostState'),
+  ptyHostNoticeShown: (seq: number): void => ipcRenderer.send('pty:hostNoticeShown', seq),
   onPtyData: (id: string, cb: (data: string, seq: number) => void): (() => void) => {
     let set = ptyDataListeners.get(id)
     if (!set) {

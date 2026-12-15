@@ -6878,6 +6878,53 @@ export const useSessionsStore = defineStore('sessions', () => {
    * subscription. Safe to call repeatedly: previous subscriptions are torn
    * down first so HMR doesn't leak listeners.
    */
+  /**
+   * The PTY host's notices (spec 2026-12-09 typing path, S-3b): main holds them as state, this
+   * words each one once. A `down` or `silent` toast is taken back when the host recovers.
+   */
+  function watchPtyHostNotices(): () => void {
+    if (typeof window.api.onPtyHostEvent !== 'function') return () => {}
+    const seen = new Set<number>()
+    /** The toasts that a recovery takes back, by notice number. */
+    const standing = new Map<number, string>()
+    let recovered = 0
+
+    function apply(event: Parameters<Parameters<typeof window.api.onPtyHostEvent>[0]>[0]): void {
+      const ui = useUiStore()
+      if (event.type === 'recovered') {
+        recovered = Math.max(recovered, event.seq)
+        for (const [seq, id] of standing) {
+          if (seq > recovered) continue
+          ui.dismissToast(id)
+          standing.delete(seq)
+        }
+        return
+      }
+      if (seen.has(event.seq)) return
+      seen.add(event.seq)
+      window.api.ptyHostNoticeShown(event.seq)
+      const restarted = event.type === 'restarted'
+      // An answer that came late: the host had already recovered from this one.
+      if (!restarted && event.seq <= recovered) return
+      const title = i18n.global.t(
+        `notifications.ptyHost.${event.type}`,
+        { count: event.count },
+        event.count
+      )
+      const id = ui.pushToast({ kind: restarted ? 'warning' : 'danger', title, timeoutMs: 0 })
+      if (!restarted) standing.set(event.seq, id)
+      window.api.notify({ title })
+    }
+
+    const off = window.api.onPtyHostEvent(apply)
+    void window.api.ptyHostState().then((state) => {
+      if (!state) return
+      apply({ type: 'recovered', seq: state.recovered })
+      for (const notice of state.notices) apply(notice)
+    })
+    return off
+  }
+
   async function init(): Promise<void> {
     // Retire the legacy "Hide inactive" toggle key on first post-migration load.
     try {
@@ -7147,6 +7194,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       // Clicking the OS notification of a parked confirm opens the dock's Needs you section.
       cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().openNeedsYou()))
     }
+
+    cleanupFns.push(watchPtyHostNotices())
+
     // Click-to-focus: a clicked OS notification asks us to select its session.
     cleanupFns.push(
       window.api.onNotifyActivate(({ sessionId }) => whenLoaded(() => activateSession(sessionId)))
@@ -7429,6 +7479,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     windowFocused,
     quietIds,
     init,
+    watchPtyHostNotices,
     reloadModel,
     rescan,
     select,

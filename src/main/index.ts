@@ -70,7 +70,7 @@ import {
   livePtyDescriptors,
   waitForSessionReady
 } from './pty'
-import { startPtyHost } from './pty-host/client'
+import { startPtyHost, stopPtyHost } from './pty-host/client'
 import { utilityHost } from './pty-host/supervisor'
 import { MAIN_PID_ARG } from './pty-host/protocol'
 import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
@@ -219,7 +219,7 @@ import { registerUsageBiHandlers } from './usage-bi'
 import { registerHaikuHandlers, closeHaiku } from './haiku'
 import { registerBadge } from './badge'
 import { registerWindowAttention } from './window-attention'
-import { registerNotifications } from './notifications'
+import { ptyHostNotices, registerNotifications } from './notifications'
 import { registerSpeechHandlers, killAllSpeech } from './speech'
 import {
   cancelKokoroInstall,
@@ -654,6 +654,9 @@ app.whenReady().then(async () => {
   // S-3b: with `HARNU_PTY_HOST=1` every PTY runs in a utility process of its own, started here,
   // before anything can ask for one. A no-op otherwise: the core then runs in this process.
   startPtyHost({
+    notice: ptyHostNotices.notice,
+    resolved: ptyHostNotices.resolved,
+    stall: (ms) => getStallMonitor()?.ptyHostStall(ms),
     fork: () =>
       utilityHost(
         utilityProcess.fork(join(__dirname, 'pty-host.js'), [`${MAIN_PID_ARG}${process.pid}`], {
@@ -1479,6 +1482,8 @@ app.on('before-quit', async (event) => {
   // Below the guard: a cancelled quit keeps every service alive, and the observer is never restarted.
   stopMissionObserver?.()
   closeYourMove()
+  // A host that ends from here on is not replaced.
+  stopPtyHost()
   killAllPtys()
   killAllSpeech()
   cancelKokoroInstall()
