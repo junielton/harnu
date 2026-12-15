@@ -245,6 +245,19 @@ describe('the cutover from the IPC route to the port', () => {
     expect(next.sent.filter((m) => m.type !== 'hello')).toEqual([])
   })
 
+  it('a new link replacing one still cutting over releases what that one held', () => {
+    const t = setup()
+    t.cutOver()
+    t.link.write('a', 'one', true)
+    t.link.resize('a', 90, 20)
+    const before = t.ipc.length
+    t.link.onPort({ v: V, link: 2 }, handPort())
+    expect(t.ipc.slice(before)).toEqual([
+      ['pty:write', 'a', 'one', true],
+      ['pty:resize', 'a', 90, 20]
+    ])
+  })
+
   it('a host lost during a cutover keeps the buffered output', () => {
     const t = setup()
     t.cutOver()
