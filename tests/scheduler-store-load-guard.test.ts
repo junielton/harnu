@@ -11,6 +11,8 @@
  *     `workersCache = [...workersCache, worker]` — on an empty cache;
  *  3. `persistWorkers()` → `saveWorkers()` is a WHOLE-FILE overwrite.
  *
+ * Automations P3 moved the store to `automations.json`; the hazard and the guard
+ * are the same, and `schedulers.json` is now only read.
  * An `await` that does not wait → an empty cache → a total rewrite. Every
  * worker the operator owned, gone, with no error and nothing to restore from.
  * It was unreachable in production only because `index.ts` happens to call
@@ -27,7 +29,9 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { resolve } from 'node:path'
 import type { Worker } from '../src/main/scheduler-core'
+import { readStoredWorkers } from './helpers/stored-workers'
 import { realTmpdir } from './helpers/tmp'
+import { workerCalls } from './helpers/worker-calls'
 
 const REPO_ROOT = resolve(__dirname, '..')
 
@@ -74,20 +78,23 @@ function workerFixture(id: string, name: string): Worker {
   }
 }
 
-function workersPath(): string {
+function storePath(): string {
+  return path.join(h.userDataDir, 'automations.json')
+}
+
+function legacyPath(): string {
   return path.join(h.userDataDir, 'schedulers.json')
 }
 
-/** Write `schedulers.json` the way a previous run of the app left it. */
+/** Write `automations.json` the way a previous run of the app left it. */
 async function seedOnDisk(workers: Worker[]): Promise<void> {
+  const { fromWorker } = await import('../src/main/automations/migrate')
   await fs.mkdir(h.userDataDir, { recursive: true })
-  await fs.writeFile(workersPath(), JSON.stringify({ version: 1, workers }, null, 2), 'utf8')
+  const automations = workers.map((w) => fromWorker(w))
+  await fs.writeFile(storePath(), JSON.stringify({ version: 1, automations }, null, 2), 'utf8')
 }
 
-async function readOnDisk(): Promise<Array<{ id: string; name: string }>> {
-  const raw = await fs.readFile(workersPath(), 'utf8')
-  return (JSON.parse(raw) as { workers: Array<{ id: string; name: string }> }).workers
-}
+const readOnDisk = (): Promise<Worker[]> => readStoredWorkers(h.userDataDir)
 
 /** Fresh module registry — `scheduler-shell.ts` keeps module-level state. */
 async function freshShell(): Promise<typeof import('../src/main/scheduler-shell')> {
@@ -134,12 +141,12 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
   // The point of this card. A guard nobody proved would fire is the same defect
   // one layer up, so the destruction is demonstrated here permanently rather
   // than asserted away — and it is demonstrated by driving the REAL
-  // `createWorkerForAgent`, end to end, through `persistWorkers` →
-  // `saveWorkers` → `atomicWriteFile`, onto a real file.
+  // `createWorkerForAgent`, end to end, through the store's write →
+  // `atomicWriteFile`, onto a real file.
   //
   // How the pre-fix state is staged, since the sentinel cannot be switched off
   // from outside the module: the hazard is not "the flag is false", it is
-  // **`workersCache` not reflecting what is on disk while `persistWorkers`
+  // **the loaded store not reflecting what is on disk while a write
   // whole-file overwrites**. Before the fix that divergence was reached by
   // writing before the load had run. Here it is reached by booting against an
   // empty userData dir — a real load, `storeLoaded` genuinely true, cache
@@ -148,7 +155,7 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
   // seam bored through the guard.
   //
   // This test can go red for the thing it names: if `createWorkerForAgent` ever
-  // stopped reaching `persistWorkers`, the seeded file would survive and the
+  // stopped reaching the store's write, the seeded file would survive and the
   // final assertions would fail.
   it('AC-2 (reproduction): the real createWorkerForAgent erases every worker on disk when its cache does not reflect the file', async () => {
     // A real boot against an empty store: cache `[]`, loaded flag true.
@@ -180,7 +187,7 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
   // ── AC-1 + AC-2 (the guard closing it) ────────────────────────────────────
   it('AC-1/AC-2: the same call through createWorkerForAgent now refuses, visibly, and leaves the file untouched', async () => {
     await seedOnDisk([workerFixture('w-1', 'nightly PR sweep'), workerFixture('w-2', 'CI watcher')])
-    const before = await fs.readFile(workersPath(), 'utf8')
+    const before = await fs.readFile(storePath(), 'utf8')
 
     // No registerScheduler: the store has not loaded. This is exactly the state
     // a reordered `index.ts` would put the verb in.
@@ -192,7 +199,7 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
     )
 
     // Byte-identical: not merely "still two workers", but not rewritten at all.
-    expect(await fs.readFile(workersPath(), 'utf8')).toBe(before)
+    expect(await fs.readFile(storePath(), 'utf8')).toBe(before)
   })
 
   // The refusal has to survive crossing a module boundary, which is exactly
@@ -266,7 +273,8 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
     // states the scenario's starting point — there is no schedulers.json yet.
     // Kept as the readable statement of "first-boot install"; the guard is
     // exercised by the create below and verified on disk after it.
-    await expect(fs.readFile(workersPath(), 'utf8')).rejects.toThrow()
+    await expect(fs.readFile(legacyPath(), 'utf8')).rejects.toThrow()
+    await expect(fs.readFile(storePath(), 'utf8')).rejects.toThrow()
     const shell = await bootedShell()
 
     // `worker.enabled` is deliberately not asserted here: `createWorkerForAgent`
@@ -282,7 +290,8 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
   })
 
   it('AC-4: an existing but EMPTY schedulers.json is treated as loaded-and-empty, not as not-loaded', async () => {
-    await seedOnDisk([])
+    const empty = JSON.stringify({ version: 1, workers: [] })
+    await fs.writeFile(legacyPath(), empty)
     const shell = await bootedShell()
 
     // That this call RESOLVES is the assertion — an over-broad guard keyed on
@@ -292,24 +301,24 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
     // actually written is verified on disk on the next line.
     await shell.createWorkerForAgent(CREATE_INPUT)
     expect((await readOnDisk()).map((w) => w.name)).toEqual(['newcomer'])
+    expect(await fs.readFile(legacyPath(), 'utf8')).toBe(empty)
   })
 
   // ── AC-5: deletion still shrinks the store ────────────────────────────────
   //
   // The other over-broad-fix trap, and why the guard is a load sentinel and NOT
   // a "refuse a write that shrinks the store" size check: `scheduler:delete`
-  // legitimately shrinks it.
-  it('AC-5: scheduler:delete still removes a worker and persists the smaller list', async () => {
+  // legitimately shrinks it. (P4 S-8: the channel went with the old screen; the delete it called,
+  // the one `automations:delete` calls, is what is pinned now.)
+  it('AC-5: deleting an automation still removes a worker and persists the smaller list', async () => {
     await seedOnDisk([
       workerFixture('w-1', 'nightly PR sweep'),
       workerFixture('w-2', 'CI watcher'),
       workerFixture('w-3', 'inbox triage')
     ])
-    await bootedShell()
+    const calls = await workerCalls(await bootedShell())
 
-    const del = h.ipc.get('scheduler:delete')
-    expect(del, 'registerScheduler must register scheduler:delete').toBeTruthy()
-    const remaining = (await del!(null, 'w-2' as never)) as Worker[]
+    const remaining: Worker[] = await calls.remove('w-2')
 
     expect(remaining.map((w) => w.name)).toEqual(['nightly PR sweep', 'inbox triage'])
     expect((await readOnDisk()).map((w) => w.name)).toEqual(['nightly PR sweep', 'inbox triage'])
@@ -317,22 +326,20 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
 
   it('AC-5: deleting every worker in turn is allowed, and empties the store', async () => {
     await seedOnDisk([workerFixture('w-1', 'a'), workerFixture('w-2', 'b')])
-    await bootedShell()
-    const del = h.ipc.get('scheduler:delete')!
+    const calls = await workerCalls(await bootedShell())
 
-    await del(null, 'w-1' as never)
-    await del(null, 'w-2' as never)
+    await calls.remove('w-1')
+    await calls.remove('w-2')
 
     expect(await readOnDisk()).toEqual([])
   })
 
-  it('AC-5: scheduler:save still adds and updates through the same guarded persist path', async () => {
+  it('AC-5: a save still adds and updates through the same guarded persist path', async () => {
     await seedOnDisk([workerFixture('w-1', 'nightly PR sweep')])
-    await bootedShell()
-    const save = h.ipc.get('scheduler:save')!
+    const calls = await workerCalls(await bootedShell())
 
-    await save(null, { id: 'w-1', name: 'renamed' } as never)
-    await save(null, { name: 'brand new', folder: '/tmp/some-repo' } as never)
+    await calls.save({ id: 'w-1', name: 'renamed' })
+    await calls.save({ name: 'brand new', folder: '/tmp/some-repo' })
 
     expect((await readOnDisk()).map((w) => w.name)).toEqual(['renamed', 'brand new'])
   })

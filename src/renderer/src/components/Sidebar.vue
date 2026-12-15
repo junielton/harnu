@@ -23,11 +23,13 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Target,
   TriangleAlert,
   X
 } from '@lucide/vue'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
 import { useFolderDrop } from '../composables/useFolderDrop'
+import { useRowReorder } from '../composables/useRowReorder'
 import { useSidebarActions } from '../composables/useSidebarActions'
 import { isMac, macWindowControlsInset } from '../lib/platform'
 
@@ -167,19 +169,50 @@ watch(
 )
 
 // The header buttons and their keyboard bindings (App.vue) run the same functions.
-const { rescanning, rescan, toggleCollapseAll, toggleJump, toggleHiddenFolders } =
-  useSidebarActions()
+const {
+  rescanning,
+  rescan,
+  nextCollapseLevel,
+  toggleCollapseAll,
+  toggleJump,
+  toggleHiddenFolders
+} = useSidebarActions()
 
 const collapseLabel = computed(() => {
-  if (sessions.collapseLevel === 2) return t('sidebar.menu.collapseSessions')
-  if (sessions.collapseLevel === 1) return t('sidebar.menu.collapseFolders')
+  if (nextCollapseLevel.value === 1) return t('sidebar.menu.collapseSessions')
+  if (nextCollapseLevel.value === 0) return t('sidebar.menu.collapseFolders')
   return t('sidebar.menu.expandAll')
 })
 
-const willCollapse = computed(() => sessions.collapseLevel > 0)
+const willCollapse = computed(() => nextCollapseLevel.value < 2)
+const focusModeLabel = computed(() =>
+  t(sessions.sidebarFocusMode ? 'sidebar.menu.focusModeOn' : 'sidebar.menu.focusModeOff')
+)
 
 /** A newly focused folder starts at the top of the list, under its back row. */
 const treeRef = ref<HTMLElement | null>(null)
+const reorderKeys = computed(() => sessions.drawnTree.map((row) => row.key))
+const reorderAnnouncement = ref('')
+const reorder = useRowReorder({
+  keys: () => reorderKeys.value,
+  list: () => treeRef.value,
+  bounds: () => asideRef.value,
+  prepareCopy(copy) {
+    copy.removeAttribute('data-sidebar-row')
+    copy.removeAttribute('data-folder-path')
+    copy.removeAttribute('data-folder-head')
+  },
+  onReorder(order, moved, position) {
+    const rows = new Map(sessions.drawnTree.map((row) => [row.key, row]))
+    sessions.reorderFolders(order.map((key) => rows.get(key)!))
+    reorderAnnouncement.value = t('sidebar.reorder.position', {
+      name: rows.get(moved)!.label,
+      position: position + 1,
+      total: order.length
+    })
+  }
+})
+
 watch(
   () => sessions.sidebarFocus,
   (path) => {
@@ -233,7 +266,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
     ref="asideRef"
     data-sidebar
     data-column="sidebar"
-    class="sidebar-contain scrollable relative flex shrink-0 select-none flex-col bg-sidebar"
+    class="sidebar-contain scrollable relative flex shrink-0 select-none flex-col"
     :style="{ width: layout.sidebarWidth + 'px' }"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -241,17 +274,14 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
   >
     <!-- Header (42px) — ONE row (T288): the old separate toolbar row merged into
          it, so the tree starts directly under the header. Order, right-aligned:
-         rescan · collapse cycle · hidden(n) · divider · search, with
+         Focus mode · rescan · collapse cycle · hidden(n) · divider · search, with
          search LAST. It still morphs to the inline filter input, which is now
          reached only via the jump palette's `⇥` fallback. On macOS the left
          padding also clears the window controls (traffic lights), which the
          `hiddenInset` title bar paints over this corner (design.md §4 — "macOS
          window-controls inset"). On macOS the whole header drags the window (that
          corner included); its buttons and the filter input never do (BUG-4). -->
-    <!-- The list island (design.md §6 "Floating panels layout"): the toolbar is the HEAD of the
-         folder list, so with Floating panels on they read as ONE island (the toolbar's own bottom
-         border is the inner rule). Off, this wrapper is an invisible flex column. The Jump palette
-         is absolute against the aside, so it stays a sibling of the island. -->
+    <!-- The toolbar and folder list share an island; the Jump palette is positioned against the aside. -->
     <SidebarJumpPalette />
     <div
       class="flex min-h-0 flex-1 flex-col"
@@ -266,7 +296,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         :aria-label="$t('sidebar.menu.label')"
         class="flex shrink-0 items-center border-b border-border"
         :class="isMac ? 'app-drag' : ''"
-        style="height: 42px; padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
+        style="padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
         :style="
           macWindowControlsInset ? { paddingLeft: `${12 + macWindowControlsInset}px` } : undefined
         "
@@ -285,6 +315,24 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         </button>
         <template v-if="!sessions.filterActive">
           <template v-if="sessions.folders.length > 0">
+            <button
+              type="button"
+              data-sidebar-focus-toggle
+              class="flex size-[26px] items-center justify-center rounded transition"
+              :class="
+                sessions.sidebarFocusMode
+                  ? 'bg-accent-soft text-accent'
+                  : 'text-text-4 hover:bg-surface hover:text-text'
+              "
+              :title="keybindings.withChord(focusModeLabel, 'sidebar.toggleFocusMode')"
+              :aria-label="focusModeLabel"
+              :aria-pressed="sessions.sidebarFocusMode"
+              @click="sessions.toggleSidebarFocusMode()"
+              @keydown.enter.stop
+              @keydown.space.stop
+            >
+              <Target :size="14" :stroke-width="1.7" />
+            </button>
             <button
               data-sidebar-rescan
               class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
@@ -404,6 +452,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
       <div data-sidebar-status role="status" class="sr-only">
         {{ partial ? $t('sidebar.loading') : '' }}
       </div>
+      <div data-reorder-status role="status" class="sr-only">{{ reorderAnnouncement }}</div>
       <div
         v-if="sessions.foldersScanFailed"
         data-sidebar-scan-failed
@@ -439,12 +488,12 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
       >
         <!-- Spacer elements, not padding, so the sticky rows stick flush. A status message
              fills what is left of the list on its own. -->
+        <SidebarFocusBack v-if="sessions.sidebarFocus !== null" />
         <div
           v-if="!listStatus || sessions.sidebarFocus !== null"
           class="h-2 shrink-0"
           aria-hidden="true"
         />
-        <SidebarFocusBack v-if="sessions.sidebarFocus !== null" />
         <div
           v-if="listStatus === 'loading'"
           data-sidebar-loading
@@ -462,7 +511,12 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
           {{ listStatus === 'empty' ? $t('sidebar.emptyShort') : $t('sidebar.filter.empty') }}
         </div>
 
-        <SidebarTreeFolder v-for="tree in sessions.drawnTree" :key="tree.key" :tree="tree" />
+        <SidebarTreeFolder
+          v-for="tree in sessions.drawnTree"
+          :key="tree.key"
+          :tree="tree"
+          :reorder="reorderKeys.length > 1 ? reorder : undefined"
+        />
         <div v-if="!listStatus" class="h-2" aria-hidden="true" />
       </div>
     </div>
@@ -475,8 +529,8 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
 
     <!-- Dock (design.md §6 "Sidebar dock (slot)"): the lower island is a slot that stacks N
          sections. Each `data-dock-section` child owns its padding; a new section is a drop-in
-         sibling of this one. Off, it is the same one-row footer it always was. -->
-    <footer class="shrink-0 border-t border-border" data-island="sidebar-dock">
+         sibling of this one. -->
+    <footer class="shrink-0" data-island="sidebar-dock">
       <div data-dock-section class="flex items-center gap-1" style="padding: 6px 8px">
         <button
           class="group flex flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"

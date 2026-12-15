@@ -397,7 +397,6 @@ describe('AC-37 — the menus and the bindings share one function', () => {
       'ui.openClaudeBoot(',
       'ui.openNewWorktree(',
       'ui.openRemoveWorktree(',
-      'sessions.setFolderInterceptActive(',
       'sessions.dismissFolder('
     ])
       expect(menu, call).not.toContain(call)
@@ -415,7 +414,7 @@ describe('AC-37 — the menus and the bindings share one function', () => {
       'folder.openGithubPulls'
     ])
     const mine = ids.filter((id) => !t1.has(id))
-    expect(mine).toHaveLength(21)
+    expect(mine).toHaveLength(20)
     for (const id of mine) {
       const start = src.indexOf(`id: '${id}'`)
       const reg = src.slice(start, src.indexOf("id: '", start + 5))

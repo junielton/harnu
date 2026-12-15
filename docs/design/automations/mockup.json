@@ -18,7 +18,7 @@
       "approvedAt": null,
       "states": [
         "default",
-        "by-project",
+        "by-subject",
         "finished",
         "quiet",
         "empty",
@@ -28,10 +28,15 @@
         "new-worker",
         "new-bot",
         "after-update",
-        "after-update-review"
+        "after-update-review",
+        "p4",
+        "p4-empty",
+        "p4-quiet",
+        "p4-search",
+        "p4-new-automation"
       ],
       "targets": ["src/renderer/src/components/SchedulerView.vue"],
-      "notes": "Top to bottom: what needs you, the bots, the workers (they end), the automations (they do not) and the ideas. The states show the create dialogs, search, first use and a day with nothing pending."
+      "notes": "Top to bottom: what needs you, the bots, the workers (they end), the automations (they do not) and the ideas. The default groups automations By project (D-7); by-subject draws the other grouping. The p4 states draw the screen as phase 4 ships it: Needs you and Automations only, every automation on the clock, New opening the dialog and one first-use card. after-update and after-update-review are drawn as phase 4 ships too; the other states draw the full product."
     },
     {
       "id": "automation",
@@ -46,10 +51,14 @@
         "edit",
         "edit-trigger",
         "edit-more",
-        "delete"
+        "delete",
+        "p4-edit-trigger",
+        "p4-edit-more",
+        "p4-edit-interval",
+        "p4-edit-times"
       ],
       "targets": ["src/renderer/src/components/SchedulerWorkerDetail.vue"],
-      "notes": "On the left, only the runs that came to something; the empty checks become one line a day. On the right, the rule in sentences: when, only if, do, where and what it may do. “Edit” opens the form."
+      "notes": "On the left, only the runs that came to something; the empty checks become one line a day. On the right, the rule in sentences: when, only if, do, where and what it may do. “Edit” opens the form. Drawn as phase 4 ships (on the clock, the one phase 3 condition); edit-trigger and edit-more keep the full trigger list, and p4-edit-trigger and p4-edit-more draw phase 4's, with the Time group only. p4-edit-interval and p4-edit-times draw the two When modes open: every few minutes or hours takes the day buttons too (every day by default), and days and times lists the days and the times."
     },
     {
       "id": "worker",
@@ -85,7 +94,7 @@
       "approvedAt": null,
       "states": ["default", "working", "needs-you"],
       "targets": ["src/renderer/src/components/StatusFooter.vue"],
-      "notes": "Replaces the Scheduler button. When something needs you, that wins over “working”."
+      "notes": "Replaces the Scheduler button. When something needs you, that wins over “running”. Drawn as phase 4 ships."
     }
   ],
   "parts": [],
@@ -211,12 +220,12 @@
       "steps": [
         {
           "screen": "overview",
-          "state": "default",
+          "state": "by-subject",
           "via": "By project"
         },
         {
           "screen": "overview",
-          "state": "by-project",
+          "state": "default",
           "via": "a project's header"
         },
         {
@@ -247,6 +256,51 @@
         {
           "screen": "overview",
           "state": "default"
+        }
+      ]
+    },
+    {
+      "id": "phase-4",
+      "title": "Phase 4: create an automation and change when it runs",
+      "steps": [
+        {
+          "screen": "overview",
+          "state": "p4",
+          "via": "New"
+        },
+        {
+          "screen": "overview",
+          "state": "p4-new-automation",
+          "via": "Create automation"
+        },
+        {
+          "screen": "overview",
+          "state": "p4",
+          "via": "an automation row"
+        },
+        {
+          "screen": "automation",
+          "state": "default",
+          "via": "Edit"
+        },
+        {
+          "screen": "automation",
+          "state": "edit",
+          "via": "Add another"
+        },
+        {
+          "screen": "automation",
+          "state": "p4-edit-trigger",
+          "via": "a time from the list"
+        },
+        {
+          "screen": "automation",
+          "state": "edit",
+          "via": "More"
+        },
+        {
+          "screen": "automation",
+          "state": "p4-edit-more"
         }
       ]
     }

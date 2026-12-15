@@ -4,26 +4,18 @@ import { i18n } from '../i18n'
 import { playNotificationSound, type SoundFamily } from '../lib/notification-sound'
 
 /**
- * Parked MCP-confirm queue (T44 S4c) — the async sibling of the Approval Inbox
- * hook queue (`session-approvals.ts`). Owns the reactive `Map` of PARKED agent
- * confirms — the ones that arrived while the window was NOT focused, so the
- * `McpConfirmOverlay` focused-modal fast path was skipped (the modal ones stay
- * with the overlay). The parked rows surface in the Approval Inbox "Needs you"
- * tab (expand-to-review), and the queue folds its count into the fleet
- * `attentionCount` + the inbox badge.
+ * Parked MCP-confirm queue (T44 S4c). Requests that arrive while the window is
+ * unfocused appear in the sidebar's Needs you section. The queue supplies its
+ * count to the fleet attention and inbox badges.
  *
- * Mirrors `useApprovalQueue`: a factory holding a `Map`, reassigned on every
- * mutation for reactivity (`docs/lessons/reactivity/002` — the project
- * convention), wired via DI in `sessions.ts` and torn down through the store's
- * `cleanupFns`. Cross-cutting leaves it imports directly (like the approval
- * queue): `i18n`, `playNotificationSound`, `window.api` — never a store back.
+ * Reassigns the map on each change for reactivity. The sessions store owns
+ * the IPC subscriptions and tears them down with its other feeds.
  *
  * BUG-25: a renderer reload used to drop every parked row silently — `main`
  * fires `mcp:confirm:pending` exactly once, at park time, so a listener that
  * wasn't attached yet (a reload, a fresh window) never saw the confirm again
  * until the 30-minute operator-away TTL denied it unseen. `sessions.ts` now
- * calls `window.api.mcpConfirmsList()` once at boot (mirrors `approvalsList()`
- * for the sibling hook queue) and feeds every still-live wire through
+ * calls `window.api.mcpConfirmsList()` once at boot and feeds each live wire through
  * {@link addParkedConfirm} — see the call site for why it forces `mode: 'parked'`.
  *
  * BUG-32: `confirm-core.ts` now PROMOTES a still-pending parked confirm to
@@ -162,9 +154,8 @@ export function useMcpConfirmQueue(opts: McpConfirmQueueOptions = {}): McpConfir
     }
   }
 
-  /** Parked confirms oldest-first (longest wait = most urgent — mirrors the hook
-   *  queue; all parked confirms share the same PARK_TTL so `deadline` order ==
-   *  arrival order). */
+  /** Parked confirms oldest-first. All parked confirms share the same TTL, so sorting by
+   *  deadline sorts by arrival time. */
   const parkedConfirmList = computed(() =>
     [...parkedConfirms.value.values()].sort((a, b) => a.deadline - b.deadline)
   )

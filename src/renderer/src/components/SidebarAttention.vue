@@ -4,6 +4,7 @@
  * list, one 28px row per session that needs input or has failed, from every folder. It renders only
  * when there is one. The list and its order come from `sessions.attentionSessions`.
  */
+import FleetRing from './FleetRing.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight } from '@lucide/vue'
@@ -16,15 +17,14 @@ const sessions = useSessionsStore()
 const layout = useLayoutStore()
 const { t } = useI18n()
 
-/** Why the row is there: the pending command, the question context or the failure. */
+/** Why the row is there: the question context or the failure. */
 function reasonFor(entry: AttentionEntry): string {
   const s = sessions.findSessionById(entry.sessionId)
   if (entry.state === 'failed') {
     const badge = s && failureBadge(s.failureReason, s.resetsAt, Date.now())
     return badge ? t(badge.labelKey) : t('session.statusFailed')
   }
-  const pending = sessions.pendingApprovalList.find((a) => a.sessionId === entry.sessionId)
-  return pending?.summary || s?.whatsHappening || t('session.statusNeedsInput')
+  return s?.whatsHappening || t('session.statusNeedsInput')
 }
 
 const rows = computed(() =>
@@ -97,14 +97,7 @@ const rows = computed(() =>
         :aria-label="row.label"
         @click="sessions.activateSession(row.sessionId)"
       >
-        <span
-          class="fleet-ring shrink-0"
-          :class="row.state === 'failed' ? 'fleet-ring--errored' : 'fleet-ring--needs-input'"
-          aria-hidden="true"
-        >
-          <span class="fleet-ring-track" />
-          <span class="fleet-ring-dot" />
-        </span>
+        <FleetRing :state="row.state === 'failed' ? 'errored' : 'needs-input'" />
         <span class="flex min-w-0 flex-1 items-baseline" style="gap: 8px">
           <span data-attention-title class="min-w-0 flex-1 truncate text-text">{{
             row.title

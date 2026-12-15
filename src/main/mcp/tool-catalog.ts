@@ -247,6 +247,14 @@ export const MCP_OPS = [
   // silently allowed, NOT grantable, NOT always-allowable. There is no undo;
   // `update_worker({ set: { enabled: false } })` is the reversible sibling.
   'delete_worker',
+  // Automations P3 S-6: the automation verbs. An automation is the worker's successor: 1 to 20
+  // projects, days-and-times or interval triggers, an `hours` condition. Same gates as the
+  // worker verbs (act, network and any prompt edit confirm; delete always confirms), and the
+  // folder gate judges EVERY project, not only the first (`server.ts`).
+  'create_automation',
+  'list_automations',
+  'update_automation',
+  'delete_automation',
   // T309: arm/disarm the orchestrator drift-brake hook (`orchestrator-guard.ts`)
   // for one session, live. See ADR-0013 for the addressing decision: the target
   // is an explicit `sessionId`, gated the SAME way `message_session` gates its
@@ -482,7 +490,7 @@ export interface McpToolDef {
    * is gone, so it simply means "runs free". The operator can put the confirm back
    * in front of ALL of these at once with the `ask` pref, and can block a folder
    * outright with `agentDenied` — neither of which this flag can override. Still
-   * audited + shadow-logged like any other mutation (`handleToolCall` in
+   * audited like any other mutation (`handleToolCall` in
    * `server.ts`). Omitted ⇒ always confirms.
    */
   silentAllowInAgentFolder?: boolean
@@ -2178,7 +2186,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_workers',
     description:
-      'List Scheduler workers, optionally scoped to one folder. Returns id, name, folder (redacted to an alias, like other fleet reads), mode, cadence (everyMinutes), enabled state, and the last recorded run outcome. `agentControllable` is false for a worker whose folder the operator blocked.',
+      'List Scheduler workers, optionally scoped to one folder. Returns id, name, folder (redacted to an alias, like other fleet reads), mode, cadence (everyMinutes), enabled state, and the last recorded run outcome. `agentControllable` is false for a worker whose folder the operator blocked. A worker is an automation, and this lists only the interval automations, each under its first folder (a `folder` scope matches that first folder only); use list_automations for days-and-times automations and every project of an automation.',
     inputSchema: z.object({
       folder: z.string().min(1).optional().describe('Absolute path to scope the listing.')
     }),
@@ -2252,7 +2260,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'archive_session',
     description:
-      "Archive sessions (or restore them with `unarchive: true`) exactly like the sidebar's Archive / Unarchive menu action: an archived session leaves the normal list and its live terminal is closed, but its transcript and worktree stay untouched, so it is reversible and deletes nothing. Takes 1..100 session ids (`sessionIds`, the ids `get_fleet` lists). Runs free, works with the Harnu window closed (the archive state lives in the main process), and the sidebar updates live. Idempotent. ACK: `{ ok, op, unarchive, results: [{ sessionId, outcome, reason? }], counts }`, one row per id, `outcome` one of `archived`, `alreadyArchived`, `restored`, `alreadyActive`, `notFound` (no such session) or `refused` with a `reason`: `FOLDER_NOT_ALLOWED` (the session's folder is blocked by the operator), `SESSION_WORKING` (it is working right now; archiving only) or `PENDING_APPROVAL` (an approval is parked for it; archiving only) or `OPEN_CARDS` (the operator still has a Your move card open for it in their queue, and only the operator may close a card; archiving only; an Observe-mode card does not count).  `ok` is true only when no row is `refused` or `notFound`; read each row rather than retrying the batch. Refuses ARCHIVE_NOT_READY right after Harnu starts: retry shortly.",
+      "Archive sessions (or restore them with `unarchive: true`) exactly like the sidebar's Archive / Unarchive menu action: an archived session leaves the normal list and its live terminal is closed, but its transcript and worktree stay untouched, so it is reversible and deletes nothing. Takes 1..100 session ids (`sessionIds`, the ids `get_fleet` lists). Runs free, works with the Harnu window closed (the archive state lives in the main process), and the sidebar updates live. Idempotent. ACK: `{ ok, op, unarchive, results: [{ sessionId, outcome, reason? }], counts }`, one row per id, `outcome` one of `archived`, `alreadyArchived`, `restored`, `alreadyActive`, `notFound` (no such session) or `refused` with a `reason`: `FOLDER_NOT_ALLOWED` (the session's folder is blocked by the operator), `SESSION_WORKING` (it is working right now; archiving only) or `OPEN_CARDS` (the operator still has a Your move card open for it in their queue, and only the operator may close a card; archiving only; an Observe-mode card does not count).  `ok` is true only when no row is `refused` or `notFound`; read each row rather than retrying the batch. Refuses ARCHIVE_NOT_READY right after Harnu starts: retry shortly.",
     inputSchema: z.object({
       sessionIds: z
         .array(z.string().min(1))
@@ -2273,7 +2281,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'hide_folder',
     description:
-      "Hide folders and worktrees from the sidebar (or show them again with `unhide: true`) exactly like the folder menu's Hide / Unhide action: it flips the same `hiddenPaths` flag and nothing else, so it deletes and moves nothing on disk (no directory, worktree, transcript or branch), keeps the folder pinned and keeps its sessions, and is fully reversible. Takes 1..100 absolute folder paths. Runs free, the sidebar updates live, and it is idempotent. Differs from `remove_folder`, which cleans up a folder whose directory is already gone. ACK: `{ ok, op, unhide, results: [{ path, outcome, reason? }], counts }`, one row per path (`path` is the normalized path, symlinks resolved), `outcome` one of `hidden`, `alreadyHidden`, `shown`, `alreadyVisible`, `notFound` (Harnu does not know the path: not pinned, not hidden, not in the session history) or `refused` with a `reason`: `FOLDER_NOT_ALLOWED` (the operator blocked that folder), `SESSION_WORKING` (a session in that exact folder is working right now; hiding only) or `PENDING_APPROVAL` (an approval is parked for a session there; hiding only). `ok` is true only when no row is `refused` or `notFound`; read each row rather than retrying the batch. Refuses HIDE_WRITE_FAILED (nothing changed) if the file cannot be read or written.",
+      "Hide folders and worktrees from the sidebar (or show them again with `unhide: true`) exactly like the folder menu's Hide / Unhide action: it flips the same `hiddenPaths` flag and nothing else, so it deletes and moves nothing on disk (no directory, worktree, transcript or branch), keeps the folder pinned and keeps its sessions, and is fully reversible. Takes 1..100 absolute folder paths. Runs free, the sidebar updates live, and it is idempotent. Differs from `remove_folder`, which cleans up a folder whose directory is already gone. ACK: `{ ok, op, unhide, results: [{ path, outcome, reason? }], counts }`, one row per path (`path` is the normalized path, symlinks resolved), `outcome` one of `hidden`, `alreadyHidden`, `shown`, `alreadyVisible`, `notFound` (Harnu does not know the path: not pinned, not hidden, not in the session history) or `refused` with a `reason`: `FOLDER_NOT_ALLOWED` (the operator blocked that folder), `SESSION_WORKING` (a session in that exact folder is working right now; hiding only). `ok` is true only when no row is `refused` or `notFound`; read each row rather than retrying the batch. Refuses HIDE_WRITE_FAILED (nothing changed) if the file cannot be read or written.",
     inputSchema: z.object({
       folders: z
         .array(z.string().min(1))
@@ -2453,6 +2461,147 @@ export const MCP_TOOLS: McpToolDef[] = [
     op: 'delete_worker'
     // Deliberately NOT grantable/alwaysAllowable/silentAllowInAgentFolder — see
     // the module doc on `delete_card`'s identical posture.
+  },
+  {
+    name: 'create_automation',
+    description:
+      "Create an automation: one prompt that runs on its own in 1 to 20 projects, with one history, until disabled. `triggers` (1 to 5, any one starts it) are `{ kind: 'interval', everyMinutes, days? }` (days 0 = Sunday to 6; left out, or all seven, is every day, and an every-day interval comes back with no days; a run belongs to the day it starts) or `{ kind: 'times', days, at }` (1 to 12 `HH:MM` times a day; days and times are read in the computer's time zone); any other kind is refused TRIGGER_NOT_AVAILABLE. `conditions` (0 to 8, all must hold) take only `{ kind: 'hours', from, to }` (may cross midnight); any other kind is refused CONDITION_NOT_AVAILABLE. `ifMissed` is `run-once` (default with a `times` trigger: a time the computer slept through runs once when Harnu opens) or `skip` (default for an interval). Born ENABLED. The gates are create_worker's: `mode: 'observe'` (default) runs free; `mode: 'act'`, `allowNetwork: true` and a `systemPrompt` ALWAYS confirm. A blocked folder anywhere in `folders` refuses the whole call FOLDER_NOT_ALLOWED, naming it.",
+    inputSchema: z.object({
+      name: z.string().min(1).max(200).describe('Label shown in the Scheduler.'),
+      prompt: z
+        .string()
+        .min(1)
+        .max(8_000)
+        .describe('What each run does. Name a skill inline with /skill-name.'),
+      folders: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(20)
+        .describe('Absolute paths of the 1 to 20 projects it runs in, each once.'),
+      triggers: z
+        .array(z.object({ kind: z.string().min(1) }).passthrough())
+        .min(1)
+        .max(5)
+        .describe(
+          "1 to 5 of `{ kind: 'interval', everyMinutes, days?: [0..6] }` (no days is every day) or `{ kind: 'times', days: [0..6], at: ['HH:MM', ...] }`."
+        ),
+      conditions: z
+        .array(z.object({ kind: z.string().min(1) }).passthrough())
+        .max(8)
+        .optional()
+        .describe("0 to 8 of `{ kind: 'hours', from: 'HH:MM', to: 'HH:MM' }`."),
+      mode: z
+        .enum(['observe', 'act'])
+        .optional()
+        .describe('observe (default) is read-only and runs free; act ALWAYS confirms.'),
+      ifMissed: z
+        .enum(['run-once', 'skip'])
+        .optional()
+        .describe('run-once (default with a times trigger) or skip (default for an interval).'),
+      model: z.string().min(1).max(64).optional().describe('Defaults to haiku.'),
+      effort: z
+        .enum(['low', 'medium', 'high', 'xhigh', 'max'])
+        .optional()
+        .describe('Defaults to low.'),
+      timeoutSeconds: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe('Seconds before a run is killed. Defaults to 300.'),
+      enabled: z.boolean().optional().describe('Defaults to true.'),
+      runOnBoot: z.boolean().optional(),
+      carryLastResult: z.boolean().optional(),
+      notifyOn: z.enum(['silent', 'failure', 'found', 'every']).optional(),
+      systemPrompt: z.string().optional(),
+      allowNetwork: z
+        .boolean()
+        .optional()
+        .describe('Default false. true gives each run WebFetch and ALWAYS confirms.')
+    }),
+    mutates: true,
+    op: 'create_automation',
+    silentAllowInAgentFolder: true,
+    forceConfirmFor: (input) =>
+      input.mode === 'act' || input.allowNetwork === true || input.systemPrompt !== undefined
+  },
+  {
+    name: 'list_automations',
+    description:
+      "List automations, optionally only those running in one folder. Each row: id, name, `kind: 'automation'`, mode, enabled, `triggers`, `conditions`, `ifMissed`, the last run, and `projects`: one entry per folder with `folderAlias` (redacted like other fleet reads), `agentControllable`, `nextRunAt` (epoch ms; 0 = the next beat; absent = nothing scheduled), `running`, and when set `paused` (`why` can be `folder-gone`) and `pending` (a run waiting for a free slot). `agentControllable` on the row is false when any of its folders is blocked. Answers `readOnly` when automations.json is from a newer Harnu and every save is refused.",
+    inputSchema: z.object({
+      folder: z.string().min(1).optional().describe('Absolute path: only automations running here.')
+    }),
+    mutates: false,
+    op: 'list_automations'
+  },
+  {
+    name: 'update_automation',
+    description:
+      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. `set.triggers` replaces the whole list, so an interval's `{ kind: 'interval', everyMinutes, days? }` is sent with the days it should keep. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` / `set.folders` is present at all, which confirm (the verb cannot see the current mode, so new projects always ask). The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
+    inputSchema: z.object({
+      id: z
+        .string()
+        .min(1)
+        .describe("The automation's id, from create_automation or list_automations."),
+      set: z
+        .object({
+          name: z.string().min(1).max(200).optional(),
+          prompt: z.string().min(1).max(8_000).optional(),
+          folders: z.array(z.string().min(1)).min(1).max(20).optional(),
+          triggers: z
+            .array(z.object({ kind: z.string().min(1) }).passthrough())
+            .min(1)
+            .max(5)
+            .optional(),
+          conditions: z
+            .array(z.object({ kind: z.string().min(1) }).passthrough())
+            .max(8)
+            .optional(),
+          mode: z.enum(['observe', 'act']).optional(),
+          ifMissed: z.enum(['run-once', 'skip']).optional(),
+          model: z.string().min(1).max(64).optional(),
+          effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+          timeoutSeconds: z.number().int().positive().optional(),
+          enabled: z.boolean().optional(),
+          runOnBoot: z.boolean().optional(),
+          carryLastResult: z.boolean().optional(),
+          notifyOn: z.enum(['silent', 'failure', 'found', 'every']).optional(),
+          systemPrompt: z.string().optional(),
+          allowNetwork: z.boolean().optional()
+        })
+        .refine((v) => Object.keys(v).length > 0, {
+          message: 'set must include at least one field'
+        })
+        .describe('Fields to change.')
+    }),
+    mutates: true,
+    op: 'update_automation',
+    silentAllowInAgentFolder: true,
+    forceConfirmFor: (input) => {
+      const set = (input as { set?: Record<string, unknown> }).set ?? {}
+      return (
+        set.mode === 'act' ||
+        set.prompt !== undefined ||
+        set.systemPrompt !== undefined ||
+        set.folders !== undefined ||
+        set.allowNetwork === true
+      )
+    }
+  },
+  {
+    name: 'delete_automation',
+    description:
+      'Permanently delete an automation, its run history in every project, and any run going. ALWAYS asks the operator (never silent, never covered by a mission grant): there is no undo. The folder gate judges every one of its folders. Prefer update_automation({ id, set: { enabled: false } }) if you might want it back.',
+    inputSchema: z.object({
+      id: z
+        .string()
+        .min(1)
+        .describe("The automation's id, from create_automation or list_automations.")
+    }),
+    mutates: true,
+    op: 'delete_automation'
+    // Deliberately NOT grantable/alwaysAllowable/silentAllowInAgentFolder, like delete_worker.
   },
   {
     name: 'orchestrator_arm',

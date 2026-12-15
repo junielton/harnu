@@ -517,6 +517,11 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     test.setTimeout(120_000)
     for (const s of EXAMPLE) await openSession(s)
     await openBrowser('example-web', '/interrupt-page')
+    // The page's <title> reaches the saved layout a moment after the load; snapshot only once it has,
+    // or a late title write reads as a change the drag made.
+    await expect
+      .poll(async () => JSON.stringify(await layoutOf('example-web')), { timeout: 20_000 })
+      .toContain('"title":"Page /interrupt-page"')
     const before = JSON.stringify(await layoutOf('example-web'))
     const g = groups().first()
     const ends: Array<[string, () => Promise<void>]> = [
@@ -1060,7 +1065,7 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
   })
 
   // S-11 delta 4, item 1: a tooltip draws under the page that holds the keyboard, so it must not open over it. Each
-  // icon-only toolbar button and a long tab, with Floating panels off and on, in a group at the top of the window and
+  // icon-only toolbar button and a long tab, in a group at the top of the window and
   // in one below another: the tooltip's box never meets the page's, and its text is whole or ends in an ellipsis.
   test('a tooltip never opens over the page that holds the keyboard', async () => {
     test.setTimeout(240_000)
@@ -1107,73 +1112,69 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       ).toBe(true)
     }
     const longPath = `/keys/tiplong/${'a-long-path-segment/'.repeat(6)}end`
-    for (const floating of [false, true]) {
-      await call('settings', 'setFloatingPanels', floating)
-      for (const where of ['top', 'below'] as const) {
-        const label = `floating ${floating ? 'on' : 'off'}, group ${where}`
-        let keys: string
-        let long: string
-        if (where === 'top') {
-          long = await openBrowser('web-tips', longPath)
-          keys = await openBrowser('web-tips', '/keys/tipbar')
-        } else {
-          keys = await openBrowser('web-tips', '/keys/tipbar')
-          // Shift+split: a group below takes the page.
-          await layout
-            .locator('[data-group-id]')
-            .first()
-            .locator('[data-tab-split]')
-            .click({ modifiers: ['Shift'] })
-          await expect(layout.locator('[data-group-id]')).toHaveCount(2)
-          long = await openBrowser('web-tips', longPath)
-          await page.locator(`[data-tab][data-tab-id="${keys}"]`).click()
-        }
-        const group = layout.locator('[data-group-id]', {
-          has: page.locator(`[data-tab][data-tab-id="${keys}"]`)
-        })
-        await expect(group.locator(`[data-tab][data-tab-id="${long}"]`), label).toHaveCount(1)
-        // The page takes the keyboard by a real click.
-        const host = group.getByTestId('browser-host').filter({ visible: true })
-        await expect(async () => {
-          const c = await centre(host)
-          const [x, y] = await screenPoint(c.x, c.y)
-          xdo('mousemove', String(x), String(y), 'click', '1')
-          const focused = await app.evaluate(({ webContents }) =>
-            webContents
-              .getAllWebContents()
-              .some((w) => w.getURL().endsWith('/keys/tipbar') && w.isFocused())
-          )
-          expect(focused).toBe(true)
-        }).toPass({ timeout: 15_000 })
-        for (const name of buttons)
-          await hoverAndRead(
-            // The reset button's name is its visible percent; its tooltip is the title.
-            name === 'Reset zoom to 100%'
-              ? group.getByTestId('browser-zoom-percent').filter({ visible: true })
-              : group.getByRole('button', { name, exact: true }),
-            group,
-            `${label}: ${name}`
-          )
-        await hoverAndRead(
-          group.locator(`[data-tab][data-tab-id="${long}"]`),
-          group,
-          `${label}: long tab`
-        )
-        // Still the page's keyboard: hovering takes nothing.
-        expect(
-          await app.evaluate(({ webContents }) =>
-            webContents
-              .getAllWebContents()
-              .some((w) => w.getURL().endsWith('/keys/tipbar') && w.isFocused())
-          ),
-          label
-        ).toBe(true)
-        await call('helpers', 'removeHelper', folder('web-tips'), long)
-        await call('helpers', 'removeHelper', folder('web-tips'), keys)
-        await expect(layout.locator('[data-group-id]')).toHaveCount(1)
+    for (const where of ['top', 'below'] as const) {
+      const label = `group ${where}`
+      let keys: string
+      let long: string
+      if (where === 'top') {
+        long = await openBrowser('web-tips', longPath)
+        keys = await openBrowser('web-tips', '/keys/tipbar')
+      } else {
+        keys = await openBrowser('web-tips', '/keys/tipbar')
+        // Shift+split: a group below takes the page.
+        await layout
+          .locator('[data-group-id]')
+          .first()
+          .locator('[data-tab-split]')
+          .click({ modifiers: ['Shift'] })
+        await expect(layout.locator('[data-group-id]')).toHaveCount(2)
+        long = await openBrowser('web-tips', longPath)
+        await page.locator(`[data-tab][data-tab-id="${keys}"]`).click()
       }
+      const group = layout.locator('[data-group-id]', {
+        has: page.locator(`[data-tab][data-tab-id="${keys}"]`)
+      })
+      await expect(group.locator(`[data-tab][data-tab-id="${long}"]`), label).toHaveCount(1)
+      // The page takes the keyboard by a real click.
+      const host = group.getByTestId('browser-host').filter({ visible: true })
+      await expect(async () => {
+        const c = await centre(host)
+        const [x, y] = await screenPoint(c.x, c.y)
+        xdo('mousemove', String(x), String(y), 'click', '1')
+        const focused = await app.evaluate(({ webContents }) =>
+          webContents
+            .getAllWebContents()
+            .some((w) => w.getURL().endsWith('/keys/tipbar') && w.isFocused())
+        )
+        expect(focused).toBe(true)
+      }).toPass({ timeout: 15_000 })
+      for (const name of buttons)
+        await hoverAndRead(
+          // The reset button's name is its visible percent; its tooltip is the title.
+          name === 'Reset zoom to 100%'
+            ? group.getByTestId('browser-zoom-percent').filter({ visible: true })
+            : group.getByRole('button', { name, exact: true }),
+          group,
+          `${label}: ${name}`
+        )
+      await hoverAndRead(
+        group.locator(`[data-tab][data-tab-id="${long}"]`),
+        group,
+        `${label}: long tab`
+      )
+      // Still the page's keyboard: hovering takes nothing.
+      expect(
+        await app.evaluate(({ webContents }) =>
+          webContents
+            .getAllWebContents()
+            .some((w) => w.getURL().endsWith('/keys/tipbar') && w.isFocused())
+        ),
+        label
+      ).toBe(true)
+      await call('helpers', 'removeHelper', folder('web-tips'), long)
+      await call('helpers', 'removeHelper', folder('web-tips'), keys)
+      await expect(layout.locator('[data-group-id]')).toHaveCount(1)
     }
-    await call('settings', 'setFloatingPanels', false)
   })
 
   // S-11 delta 5: a page that held the keyboard closes, and the letters typed at once went to a terminal in ANOTHER

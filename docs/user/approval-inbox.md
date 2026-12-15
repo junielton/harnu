@@ -2,11 +2,9 @@
 
 When a Claude session (or any agent acting through Harnu's [control server](agent-control.md)) wants to do something that changes state — start a session, create a worktree, write to project memory, move a roadmap card into dispatch — and that action needs your approval, it waits for you in **Needs you**, at the bottom of the sidebar: one place for every pending decision, instead of prompts scattered across whichever terminal happens to be open.
 
-Harnu's optional **hook interceptor** parks its decisions in the same place — see [Intercepting Claude Code's own prompts](#intercepting-claude-codes-own-prompts) below if you've turned that on in Settings.
-
 ## Needs you
 
-**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. Each request shows what it is asking about, never shortened, with Allow and Deny under it ([what each kind of tool shows](#reviewing-a-pending-item)). A session that asks you a question (rather than a tool call Harnu holds) is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then tool calls, then questions. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
+**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, followed by sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
 
 Three things open it, and each one also expands the sidebar if you had collapsed it:
 
@@ -21,13 +19,6 @@ With the sidebar collapsed there is nothing new on the screen besides the Activi
 There is no separate status column. The sidebar tree says it: a ring on each folder, a dot on each session and a coloured bar beside a working checkout (see [Folders and worktrees](folders-and-worktrees.md)). Sessions that need your input or have failed are also gathered in **Needs attention**, pinned above the folder list (see [Sessions](sessions.md#needs-attention)). The **Fleet** icon in the footer opens a panel with every running session. A session that waits on you is listed there as a card too, but you answer it in Needs you: the card's **Open in Needs you** link opens this section on that session's row (see [Sessions](sessions.md#the-fleet)).
 
 ## Reviewing a pending item
-
-Most tool calls show as a simple row: a technical summary of the call, what folder/session it's from, and **Allow** / **Deny**. The summary is never shortened, but it is not every argument of the call:
-
-- `Bash` shows the whole command.
-- File and search tools (`Read`, `Edit`, `Write`, `Glob`, `Grep` and the like) show the path or the pattern, not the content being written.
-- An MCP tool shows its first argument only.
-- Any other tool shows its name only.
 
 A confirm that's been parked from a live session (because you weren't looking at its window when it needed you) expands into more detail: the exact prompt, any shell command it wants to run, its permission mode, and any non-default flags — reviewed before you decide, not after. This kind of row can also carry:
 
@@ -50,25 +41,9 @@ Clicking a row jumps to the session it's about — revealing and scrolling to it
 
 Rather than approving a fan-out one call at a time (say, a session creating five worktrees in a row), a session can ask for a **mission grant**: a single approval that covers a specific goal, a set of folders, a specific list of verbs, a budget (how many actions it covers), and a time limit. Approve it once, and every matching action within that scope runs without a further prompt until the budget or the timer runs out — anything outside that scope still asks normally. Live grants are listed in **Settings → MCP**, each with its goal, how much of the budget is left, the minutes remaining and a **Revoke** button if you want to cut it short early.
 
-## Intercepting Claude Code's own prompts
+## Claude Code permission prompts
 
-Separately from Harnu's own control-server verbs, Harnu can optionally act as a responder for Claude Code's _native_ permission hooks — the same prompts you'd otherwise see asking whether a tool call is allowed. This is configured in **Settings → Interceptor** and has three modes:
-
-- **Off** — Harnu doesn't touch Claude Code's own prompts at all (the default).
-- **Shadow** — Harnu computes what it _would_ decide, but never actually acts on it — every decision is written to a shadow log instead. This is the safe way to try it out. The screen that showed that log was part of the removed status column; Harnu keeps recording it, and a view for it will come back in Settings.
-- **Active** — Harnu actually starts allowing/denying, but only for folders you've explicitly put "on the ramp" (or for every folder, if you flip the "Trust all folders" switch). A folder that's active but not on the ramp still only gets previewed, never acted on — Harnu never blocks a call it can't confidently attribute to a trusted folder.
-
-In other words: the interceptor is a separate, opt-in layer on top of Claude Code's own permission system, with its own confidence ramp (shadow first, then active per-folder, then trust-all) — it's not required for, and doesn't change, how the [MCP control-server](agent-control.md) approvals above work.
-
-## Sessions you start in your own terminal
-
-A session you started outside Harnu is **not** held in the Inbox. With **Harnu mod outside
-Harnu** on ([Mods](mods.md#harnu-mod-outside-harnu)), the native permission dialog in that
-terminal and any Claude Code hook behave exactly as they did before; the Inbox is not a gate
-for them. The one exception is a folder you have already put **on the ramp** (Settings →
-Interceptor): there Harnu's interceptor parks the call whoever started the session, the
-dialog in the terminal stays usable, the first answer wins, and the Inbox row says **outside
-Harnu**. If Harnu is not running, the session is unaffected.
+Claude Code handles its own permission prompts in the session's terminal. To have Claude Code review tool calls automatically, use its auto mode. This applies to sessions started inside or outside Harnu.
 
 ## Where this fits together
 

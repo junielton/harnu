@@ -84,9 +84,15 @@ async function setWidthAndLocale(width: number, locale: string): Promise<void> {
 
 /** A failed test restarts the worker and its app, so no test leans on the one before it. */
 async function ensureFocused(): Promise<void> {
-  if ((await page.locator('[data-focus-back]').count()) > 0) return
-  await head('api-gateway').hover()
-  await head('api-gateway').locator('[data-focus-button]').click()
+  const back = page.locator('[data-focus-back]')
+  const toggle = page.locator('[data-sidebar-focus-toggle]')
+  if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click()
+  if (await back.count()) {
+    if (await head('api-gateway').count()) return
+    await back.click()
+  }
+  await head('api-gateway').locator('[data-folder-select]').click()
+  await expect(back).toBeVisible()
 }
 
 /** The first `needs` other folders wait on the operator, the next `failed` have failed. */
@@ -207,20 +213,17 @@ test.afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-test('Enter into Focus and back keeps the keyboard on its place', async () => {
+test('Enter on the back row returns the keyboard to the folder name', async () => {
   await setWidthAndLocale(268, 'en')
-  const focusButton = head('api-gateway').locator('[data-focus-button]')
-  await head('api-gateway').locator('> button').first().focus()
-  await page.keyboard.press('Tab')
-  await expect(focusButton).toBeFocused()
+  await ensureFocused()
 
+  const back = page.locator('[data-focus-back]')
+  await back.focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('[data-focus-back]')).toBeFocused()
 
-  await page.keyboard.press('Enter')
-  await expect(page.locator('[data-focus-back]')).toHaveCount(0)
-  await expect(focusButton).toBeFocused()
-  await expect(focusButton).toHaveCSS('opacity', '1')
+  await expect(back).toHaveCount(0)
+  await expect(head('api-gateway').locator('[data-folder-select]')).toBeFocused()
+  await expect(page.locator('[data-sidebar-focus-toggle]')).toHaveAttribute('aria-pressed', 'true')
 })
 
 const CASES = [

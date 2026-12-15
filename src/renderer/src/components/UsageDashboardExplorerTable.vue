@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ChevronDown, ChevronRight } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import { formatCostUsd } from './usage-format'
 import {
@@ -8,6 +9,8 @@ import {
   buildDayTableRows,
   buildModelTableRows,
   buildProjectTableRows,
+  buildOthersFolderRows,
+  sortProjectRows,
   modelColor,
   fmtInt,
   fmtTok,
@@ -151,9 +154,17 @@ const projectRows = computed(() => {
     if (sortKey.value === 'avg') return r.avgPerSession
     return 0
   }
-  return sortRows(enriched, keyFn, sortDir.value)
+  return sortProjectRows(enriched, keyFn, sortDir.value)
 })
 const maxProjectCost = computed(() => Math.max(1, ...props.snapshot.projects.map((p) => p.costUsd)))
+// The Others accordion (BUG-8): collapsed by default, sub-rows by cost.
+const othersOpen = ref(false)
+const othersFolderRows = computed(() => buildOthersFolderRows(props.snapshot.projects))
+function othersFolderCountLabel(n: number): string {
+  return n === 1
+    ? t('usageDashboard.table.othersFolderCountOne')
+    : t('usageDashboard.table.othersFolderCount', { n })
+}
 
 const rowCountLabel = computed(() => {
   const n =
@@ -606,35 +617,121 @@ const rowCountLabel = computed(() => {
                 {{ t('usageDashboard.table.emptyProjects') }}
               </td>
             </tr>
-            <tr
-              v-for="r in projectRows"
-              :key="r.project.projectPath"
-              class="border-b border-border last:border-b-0"
-            >
-              <td class="px-3 py-2 font-bold text-text">{{ r.project.projectPath }}</td>
-              <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
-                {{ fmtInt(r.project.sessionCount) }}
-              </td>
-              <td class="px-3 py-2">
-                <div class="flex items-center justify-end gap-2">
-                  <span class="h-[6px] w-[62px] shrink-0 overflow-hidden rounded-full bg-surface-2">
-                    <span
-                      class="block h-full rounded-full bg-accent"
-                      :style="{ width: (r.project.costUsd / maxProjectCost) * 100 + '%' }"
-                    />
+            <template v-for="r in projectRows" :key="r.project.projectPath">
+              <tr
+                v-if="r.project.others"
+                role="button"
+                tabindex="0"
+                class="cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-2"
+                :aria-expanded="othersOpen"
+                :aria-label="t('usageDashboard.table.othersRow')"
+                :title="
+                  othersOpen
+                    ? t('usageDashboard.table.othersCollapse')
+                    : t('usageDashboard.table.othersExpand')
+                "
+                data-testid="usage-projects-others"
+                @click="othersOpen = !othersOpen"
+                @keydown.enter.prevent="othersOpen = !othersOpen"
+                @keydown.space.prevent="othersOpen = !othersOpen"
+              >
+                <td class="px-3 py-2 text-text-2">
+                  <span class="flex items-center gap-1.5">
+                    <ChevronDown v-if="othersOpen" :size="12" class="shrink-0 text-text-3" />
+                    <ChevronRight v-else :size="12" class="shrink-0 text-text-3" />
+                    {{ t('usageDashboard.table.othersRow') }}
+                    <span class="text-[11px] text-text-4">{{
+                      othersFolderCountLabel(othersFolderRows.length)
+                    }}</span>
                   </span>
-                  <span class="min-w-14 tabular-nums text-right text-text">{{
-                    formatCostUsd(r.project.costUsd)
-                  }}</span>
-                </div>
-              </td>
-              <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
-                {{ r.shareOfCostPct.toFixed(1) }}%
-              </td>
-              <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
-                {{ formatCostUsd(r.avgPerSession) }}
-              </td>
-            </tr>
+                </td>
+                <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
+                  {{ fmtInt(r.project.sessionCount) }}
+                </td>
+                <td class="px-3 py-2">
+                  <div class="flex items-center justify-end gap-2">
+                    <span
+                      class="h-[6px] w-[62px] shrink-0 overflow-hidden rounded-full bg-surface-2"
+                    >
+                      <span
+                        class="block h-full rounded-full bg-accent"
+                        :style="{ width: (r.project.costUsd / maxProjectCost) * 100 + '%' }"
+                      />
+                    </span>
+                    <span class="min-w-14 tabular-nums text-right text-text">{{
+                      formatCostUsd(r.project.costUsd)
+                    }}</span>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
+                  {{ r.shareOfCostPct.toFixed(1) }}%
+                </td>
+                <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
+                  {{ formatCostUsd(r.avgPerSession) }}
+                </td>
+              </tr>
+              <tr v-else class="border-b border-border last:border-b-0">
+                <td class="px-3 py-2 font-bold text-text">{{ r.project.projectPath }}</td>
+                <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
+                  {{ fmtInt(r.project.sessionCount) }}
+                </td>
+                <td class="px-3 py-2">
+                  <div class="flex items-center justify-end gap-2">
+                    <span
+                      class="h-[6px] w-[62px] shrink-0 overflow-hidden rounded-full bg-surface-2"
+                    >
+                      <span
+                        class="block h-full rounded-full bg-accent"
+                        :style="{ width: (r.project.costUsd / maxProjectCost) * 100 + '%' }"
+                      />
+                    </span>
+                    <span class="min-w-14 tabular-nums text-right text-text">{{
+                      formatCostUsd(r.project.costUsd)
+                    }}</span>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
+                  {{ r.shareOfCostPct.toFixed(1) }}%
+                </td>
+                <td class="whitespace-nowrap px-3 py-2 tabular-nums text-right text-text-2">
+                  {{ formatCostUsd(r.avgPerSession) }}
+                </td>
+              </tr>
+              <template v-if="r.project.others && othersOpen">
+                <tr
+                  v-for="f in othersFolderRows"
+                  :key="'others:' + f.project.projectPath"
+                  class="border-b border-border bg-surface-2 last:border-b-0"
+                  data-testid="usage-projects-others-folder"
+                >
+                  <td class="py-1.5 pl-6 pr-3 text-[11.5px] text-text-3">
+                    {{ f.project.projectPath }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-1.5 tabular-nums text-right text-text-3">
+                    {{ fmtInt(f.project.sessionCount) }}
+                  </td>
+                  <td class="px-3 py-1.5">
+                    <div class="flex items-center justify-end gap-2">
+                      <span class="h-[6px] w-[62px] shrink-0 overflow-hidden rounded-full bg-bg">
+                        <span
+                          class="block h-full rounded-full bg-accent"
+                          :style="{ width: (f.project.costUsd / maxProjectCost) * 100 + '%' }"
+                        />
+                      </span>
+                      <span class="min-w-14 tabular-nums text-right text-text-2">{{
+                        formatCostUsd(f.project.costUsd)
+                      }}</span>
+                    </div>
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-1.5 tabular-nums text-right text-text-3">
+                    {{ f.shareOfCostPct.toFixed(1) }}%
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-1.5 tabular-nums text-right text-text-3">
+                    {{ formatCostUsd(f.avgPerSession) }}
+                  </td>
+                </tr>
+              </template>
+            </template>
           </tbody>
         </template>
       </table>

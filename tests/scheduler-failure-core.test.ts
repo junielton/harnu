@@ -11,7 +11,6 @@ import {
   transientDelayMs,
   type FailureInput
 } from '../src/main/scheduler-failure-core'
-import { dueWorkers, newWorker, type Worker } from '../src/main/scheduler-core'
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0)
 const MIN = 60_000
@@ -288,36 +287,8 @@ describe('nextFailureStep', () => {
   })
 })
 
-describe('pauseGate and dueWorkers', () => {
-  function armed(over: Partial<Worker> = {}): Worker {
-    return {
-      ...newWorker('w'),
-      enabled: true,
-      prompt: 'x',
-      folder: '/r',
-      everyMinutes: 30,
-      ...over
-    }
-  }
-
-  it('a sign-in or failures pause blocks the worker even when its cadence is due', () => {
-    expect(dueWorkers([armed({ paused: { why: 'sign-in', since: 0 } })], {}, [], NOW)).toEqual([])
-    expect(dueWorkers([armed({ paused: { why: 'failures', since: 0 } })], {}, [], NOW)).toEqual([])
-  })
-
-  it('a transient retry runs at retryAt, before its cadence (AC-1: within its next back-off)', () => {
-    const w = armed({ paused: { why: 'transient', since: NOW, retryAt: NOW + MIN, attempts: 1 } })
-    const lastRunAt = { w: NOW }
-    expect(dueWorkers([w], lastRunAt, [], NOW + MIN - 1)).toEqual([])
-    expect(dueWorkers([w], lastRunAt, [], NOW + MIN)).toEqual([w])
-  })
-
-  it('a paused worker the operator turned off stays off', () => {
-    const w = armed({ enabled: false, paused: { why: 'transient', since: NOW, retryAt: NOW } })
-    expect(dueWorkers([w], {}, [], NOW)).toEqual([])
-  })
-
-  it('pauseGate', () => {
+describe('pauseGate', () => {
+  it('blocks a pause until it lifts, and marks a transient retry whose time has come', () => {
     expect(pauseGate(undefined, NOW)).toEqual({ blocked: false, due: false })
     expect(pauseGate({ why: 'transient', since: 0, retryAt: NOW + 1 }, NOW)).toEqual({
       blocked: true,
@@ -332,6 +303,7 @@ describe('schedulerNoticeKey and normalizePause', () => {
     expect(schedulerNoticeKey('w1', 'paused-failures')).toBe('scheduler:w1:paused:failures')
     expect(schedulerNoticeKey('w1', 'paused-sign-in')).toBe('scheduler:w1:paused:sign-in')
     expect(schedulerNoticeKey('w1', 'transient-long')).toBe('scheduler:w1:paused:transient')
+    expect(schedulerNoticeKey('w1', 'paused-folder-gone')).toBe('scheduler:w1:paused:folder-gone')
   })
 
   it('keeps a well-formed pause and drops anything else', () => {

@@ -46,10 +46,7 @@ const UNCOVERED: Record<string, [number, string]> = {
   'companion/host-core.ts': [1, 'lease sweep over the live sessions only (15)'],
   'companion/external-host.ts': [1, 'lease sweep over the live sessions only (15)'],
   'companion/command-channel.ts': [1, 'sweep over the live sessions only (15)'],
-  'companion/host.ts': [
-    2,
-    'ledger tick and a 30 s intercept refresh over the live sessions only (15)'
-  ],
+  'companion/host.ts': [1, 'ledger tick over the live sessions only (15)'],
   'companion/review-selection-tracker.ts': [1, 'one refresh per open review pane'],
   'pty-host/entry.ts': [
     2,

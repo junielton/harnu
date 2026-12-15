@@ -25,7 +25,11 @@ let room = 478
 
 function stubApi(): void {
   const none = (): (() => void) => () => {}
-  const api: Record<string, unknown> = { imageCacheList: vi.fn(async () => []) }
+  const api: Record<string, unknown> = {
+    imageCacheList: vi.fn(async () => []),
+    // The footer boots the scheduler store, which reads this.
+    automationsList: vi.fn(async () => ({ items: [] }))
+  }
   ;(window as unknown as { api: unknown }).api = new Proxy(api, {
     get: (target, key: string) => {
       if (key in target) return target[key]

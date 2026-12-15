@@ -54,7 +54,7 @@ The stall monitor costs well under 1% of a thread. If you want it gone anyway, s
 
 Use the **Cards / Table** switch above the sessions. Harnu remembers your choice.
 
-Every session wears the colour of its folder, the same colour the [Scheduler](scheduler.md) gives that folder, so one repo looks the same everywhere.
+Every session wears the colour of its folder, the same colour [Automations](automations.md) gives that project, so one repo looks the same everywhere.
 
 - **Cards** (the default) — a card per session: the folder and branch, its RAM and CPU in big numbers, a **60-second sparkline** of its memory, and a bar showing where that memory goes (the session's own process and its biggest children). The footer shows whether it is live or parked, why (for a session that is close to being hibernated: `lru` or `hard-idle` and how long it has been idle), the "next to be swept" note and the [Harnu mod](settings.md#harnu-mod) state.
 - **Table** — the same information in rows: name, RAM with a bar against the biggest session, CPU, the 60-second sparkline, and the state. When the window is narrow the sparkline column drops out and the state wraps onto a second line rather than being cut off.

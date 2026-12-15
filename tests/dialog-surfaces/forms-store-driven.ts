@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import RenameFolderDialog from '../../src/renderer/src/components/RenameFolderDialog.vue'
 import AddFolderDialog from '../../src/renderer/src/components/AddFolderDialog.vue'
+import AutomationDialog from '../../src/renderer/src/components/AutomationDialog.vue'
 import ClaudeBootDialog from '../../src/renderer/src/components/ClaudeBootDialog.vue'
 import MemoryLocationDialog from '../../src/renderer/src/components/MemoryLocationDialog.vue'
 import NewFolderDialog from '../../src/renderer/src/components/NewFolderDialog.vue'
@@ -18,6 +19,7 @@ import RenameRepoDialog from '../../src/renderer/src/components/RenameRepoDialog
 import SettingsDialog from '../../src/renderer/src/components/SettingsDialog.vue'
 import TrustedHostsDialog from '../../src/renderer/src/components/TrustedHostsDialog.vue'
 import { useUiStore } from '../../src/renderer/src/stores/ui'
+import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
 import type { SurfaceSpec, OpenedSurface } from './harness'
 
 let wrapper: VueWrapper | null = null
@@ -286,8 +288,41 @@ export const trustedHosts = storeDriven({
   })
 })
 
+// ---- AutomationDialog (Automations P4 S-7): driven by the automations store's `dialog` ----------
+
+const automationDialog: SurfaceSpec = {
+  file: 'AutomationDialog.vue',
+  async open(): Promise<OpenedSurface> {
+    setActivePinia(createPinia())
+    installApi({ skillsAvailable: () => Promise.resolve([]) })
+    const automations = useAutomationsStore()
+    wrapper = mount(AutomationDialog, { attachTo: document.body, global: { plugins: [i18n] } })
+    automations.openNew('/work/portal')
+    await flushPromises()
+    return {
+      card: cardOf,
+      scrim: () => q('[role="presentation"]'),
+      isClosed: () => automations.dialog === null,
+      closeSignal: () => `automations.dialog=${String(automations.dialog)}`,
+      teardown: () => {
+        wrapper?.unmount()
+        wrapper = null
+      },
+      named: {
+        input: () => q('#automation-name'),
+        close: headerButton
+      },
+      capEvidence: () => {
+        const c = cardOf()
+        return `${c?.className ?? ''} ${c?.getAttribute('style') ?? ''}`
+      }
+    }
+  }
+}
+
 export const SURFACES_A: SurfaceSpec[] = [
   addFolder,
+  automationDialog,
   claudeBoot,
   memoryLocation,
   newFolder,

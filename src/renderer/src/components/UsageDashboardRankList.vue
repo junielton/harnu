@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { TokenMixSlice } from './usage-dashboard-format'
 
 /** One ranked-list row — generic across models/projects/sessions. */
 export interface RankRow {
@@ -15,6 +16,12 @@ export interface RankRow {
   dimmed?: boolean
   /** Highlights the row (e.g. the currently-selected session). */
   active?: boolean
+  /** A full-width line under the bars (Top models: requests, tokens, cached). */
+  detailLabel?: string
+  /** A thin token-mix bar under the proportion bar (Top models). */
+  mix?: TokenMixSlice[]
+  /** Tooltip of the token-mix bar. */
+  mixTitle?: string
 }
 
 /**
@@ -53,6 +60,21 @@ const maxValue = computed(() => Math.max(1, ...props.rows.map((r) => r.value)))
             class="h-full rounded-full"
             :style="{ width: (row.value / maxValue) * 100 + '%', background: row.color }"
           />
+        </div>
+        <div
+          v-if="row.mix && row.mix.length"
+          class="mt-0.5 flex h-[3px] overflow-hidden rounded-full bg-surface-2"
+          :title="row.mixTitle"
+        >
+          <div
+            v-for="slice in row.mix"
+            :key="slice.type"
+            class="h-full"
+            :style="{ width: slice.pct + '%', background: slice.color }"
+          />
+        </div>
+        <div v-if="row.detailLabel" class="mt-0.5 truncate tabular-nums text-[10.5px] text-text-3">
+          {{ row.detailLabel }}
         </div>
       </div>
       <div class="whitespace-nowrap text-right">

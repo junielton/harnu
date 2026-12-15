@@ -38,6 +38,7 @@ export const ALLOWED_PATHS = [
   /^tests\/worktree-tracker\.test\.ts$/,
   /^tests\/roadmap-core\.test\.ts$/, // accent-folding slugify fixture
   /^tests\/mcp-memory-core\.test\.ts$/,
+  /^tests\/automations\/copy-gaps\.test\.ts$/, // pt-BR plural forms of the 14-day bars label
   // pt-BR report fixtures: the report card parses by shape, so it must be tested on translated labels.
   /^resources\/companion\/tests\/report-card\.test\.tsx$/,
   // Asserts that a bundled skill contains NO Portuguese, so it must name the words.

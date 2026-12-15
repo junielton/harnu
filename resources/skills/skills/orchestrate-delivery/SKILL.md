@@ -381,7 +381,7 @@ notify_when_idle: true }` with no message. One `[Cross-session idle notice]` arr
 2. **The loop**, a backstop with slow ticks, since arrival is pushed to you.
 
 Harnu itself watches the mission from outside this session: a step whose sessions went quiet shows as `stalled` and a
-step with commits but no PR as `parked`, both on the `waiting` list, so you create no Scheduler worker for it. The
+step with commits but no PR as `parked`, both on the `waiting` list, so you create no automation for it. The
 `delivery-watchdog` skill stays bundled for a sweep the operator asks for by hand.
 
 ### Every tick runs in a fresh subagent

@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { X } from '@lucide/vue'
+import { KanbanSquare, PanelRight, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { Toast } from '../stores/ui'
 import { resolveActionLabel } from '../lib/toast-action-label'
 import CardMoveArt from './CardMoveArt.vue'
+import Button from './ui/Button.vue'
 
 /**
  * A single toast card — pure presentational component. Anatomy per
  * `design.md §6` reuse: `bg-surface` body, `border-border-2` 1px ring, 7px
  * radius, `var(--shadow-pop)`, with a 2px left border in the kind color
- * (`info`/`success`/`warning`/`danger`). Animates in via the global
- * `.anim-fade-in` helper from `main.css` — no per-component keyframes.
+ * (`info`/`success`/`warning`/`danger`). Its motion belongs to the parent `<ToastStack>`.
  *
  * Lifecycle is owned by `useUiStore.pushToast`, NOT this component:
  *  - the auto-dismiss timer lives in the store;
@@ -27,28 +27,30 @@ const props = defineProps<{ toast: Toast }>()
 
 const emit = defineEmits<{
   (e: 'dismiss', id: string): void
-  (e: 'action', id: string): void
+  /** `artAction` is the index in `toast.artActions`; absent for the toast's own `action`. */
+  (e: 'action', id: string, artAction?: number): void
 }>()
 
 const { t, te } = useI18n()
 
 /**
- * Kind → 2px left-border accent. Falls back to `border-accent` for unknown
+ * Kind → 2px left-border accent. Falls back to `border-l-accent` for unknown
  * values so a future enum addition fails closed (visible, just neutral)
  * rather than producing an invisible toast. All borders are token-backed
  * — no raw hex.
+ * Left-side utilities only: `border-border-2` colours all four sides and would win over `border-*`.
  */
 const kindBorderClass = computed<string>(() => {
   switch (props.toast.kind) {
     case 'success':
-      return 'border-l-2 border-green'
+      return 'border-l-2 border-l-green'
     case 'warning':
-      return 'border-l-2 border-warning'
+      return 'border-l-2 border-l-warning'
     case 'danger':
-      return 'border-l-2 border-red'
+      return 'border-l-2 border-l-red'
     case 'info':
     default:
-      return 'border-l-2 border-accent'
+      return 'border-l-2 border-l-accent'
   }
 })
 
@@ -81,7 +83,15 @@ const cardAriaLabel = computed<string>(() => actionLabel.value || props.toast.ti
  * so a batch growing its title in place never resizes the art or shifts the stack, and the art
  * spans the card between the paddings (centred), under the title row.
  */
-const hasArt = computed<boolean>(() => props.toast.art === 'card-move')
+const hasArt = computed<boolean>(() => Boolean(props.toast.art))
+const ART_ICONS = { card: PanelRight, board: KanbanSquare }
+const artButtons = computed(() =>
+  (props.toast.artActions ?? []).map((a) => ({
+    label: resolveActionLabel(t, te, a.label),
+    variant: a.variant ?? 'ghost',
+    icon: a.icon ? ART_ICONS[a.icon] : null
+  }))
+)
 
 function onDismissClick(): void {
   emit('dismiss', props.toast.id)
@@ -115,7 +125,7 @@ function onCardKeydown(event: KeyboardEvent): void {
 
 <template>
   <div
-    class="anim-fade-in flex items-start bg-surface border border-border-2"
+    class="flex items-start bg-surface border border-border-2"
     :class="[kindBorderClass, isActionable ? 'cursor-pointer' : '']"
     :style="hasArt ? { width: '340px' } : undefined"
     style="
@@ -133,7 +143,7 @@ function onCardKeydown(event: KeyboardEvent): void {
     @keydown="onCardKeydown"
   >
     <!-- Body: title + optional description. Takes remaining width. -->
-    <div v-if="hasArt" class="flex min-w-0 flex-1 flex-col" style="gap: 6px">
+    <div v-if="hasArt" class="flex min-w-0 flex-1 flex-col" style="gap: 8px">
       <div class="flex items-start" style="gap: 10px">
         <div
           class="min-w-0 flex-1 text-text"
@@ -152,13 +162,38 @@ function onCardKeydown(event: KeyboardEvent): void {
           <X :size="12" :stroke-width="1.6" />
         </button>
       </div>
-      <CardMoveArt :backward="Boolean(toast.artBackward)" />
-      <div
-        v-if="toast.description"
-        class="truncate text-text-3"
-        style="font-size: 12px; line-height: 1.5"
-      >
-        {{ toast.description }}
+      <div class="border-t border-border" />
+      <CardMoveArt :backward="Boolean(toast.artBackward)" :create="toast.art === 'card-create'" />
+      <!-- Two one-line rows, so a batch growing in place never changes the card's height. -->
+      <div v-if="toast.description" class="flex min-w-0 flex-col" style="gap: 2px">
+        <div class="truncate text-text-2" style="font-size: 12px; line-height: 1.5">
+          {{ toast.description }}
+        </div>
+        <div
+          v-if="toast.artMeta"
+          class="truncate text-text-3"
+          style="font-size: 12px; line-height: 1.5"
+        >
+          {{ toast.artMeta }}
+        </div>
+      </div>
+      <div v-if="artButtons.length" class="flex justify-end" style="gap: 8px">
+        <Button
+          v-for="(button, i) in artButtons"
+          :key="button.label"
+          :variant="button.variant"
+          size="xs"
+          @click.stop="emit('action', toast.id, i)"
+        >
+          <component
+            :is="button.icon"
+            v-if="button.icon"
+            :size="12"
+            :stroke-width="1.6"
+            aria-hidden="true"
+          />
+          {{ button.label }}
+        </Button>
       </div>
     </div>
     <div v-else class="flex min-w-0 flex-1 flex-col" style="gap: 4px">

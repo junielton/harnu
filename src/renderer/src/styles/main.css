@@ -279,6 +279,37 @@ textarea,
 .anim-fade-in {
   animation: fade-in var(--dur) var(--ease) both;
 }
+/* Toast motion (design.md §6 Toast, "Animation"): the stack's <TransitionGroup name="toast">.
+   Entry rises from below, leave is quick, the others glide into the gap. Transitions, not a keyframe
+   animation: Vue drops the move step when a child's animation outlasts its transition. */
+.toast-move {
+  transition: transform var(--dur) var(--ease);
+}
+.toast-enter-active {
+  transition:
+    opacity var(--dur-enter) ease-out,
+    transform var(--dur-enter) ease-out;
+}
+.toast-enter-from {
+  opacity: 0;
+  transform: translateY(16px);
+}
+.toast-leave-active {
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease-in,
+    transform var(--dur-fast) ease-in;
+}
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none;
+  }
+}
 .anim-fade-in-scale {
   animation: fade-in-scale var(--dur) var(--ease) both;
 }
@@ -288,8 +319,8 @@ textarea,
 /* Folder hue (design.md §2 "Folder hue", T590). One class per pool member sets the
    single custom property `--fh` from the terminal ANSI palette, which every theme
    defines; everything inside a folder group reads `var(--fh)` — no raw colour. The
-   pool and the stable path-hash live in `components/scheduler-list.ts` (FOLDER_HUES). */
-/* Live run tick (design.md "Scheduler (takeover)" — run ticks): a 3px bar has no room
+   pool and the stable path-hash live in `lib/folder-hue.ts` (FOLDER_HUES). */
+/* Live tick (a 3px bar for work in flight, `lib/mission-view.ts`): a 3px bar has no room
    for the `.anim-pulse-dot` halo, so a run in flight just breathes. */
 @keyframes tick-pulse {
   50% {
@@ -333,11 +364,13 @@ textarea,
    `--pulse-from` = dot ÷ (dot + 8): 0.43 for the 6px default; sites with
    another size set it, non-square sites set `--pulse-from-x`/`-y`. */
 @layer components {
+  :where(.anim-pulse-halo),
   :where(.anim-pulse-dot) {
     position: relative;
     isolation: isolate;
   }
 }
+.anim-pulse-halo::after,
 .anim-pulse-dot::after {
   content: '';
   position: absolute;
@@ -349,6 +382,7 @@ textarea,
   z-index: -2;
   animation: pulse-ring 1.8s ease-in-out infinite;
 }
+.anim-pulse-halo::before,
 .anim-pulse-dot::before {
   content: '';
   position: absolute;
@@ -359,10 +393,10 @@ textarea,
 }
 /* Accent halo variant (design.md §7 — Agent activity pulse): ONLY the halo colour changes —
    same keyframe, geometry and reduced-motion behaviour. Used by the agent connection chip. */
-.anim-pulse-dot--accent::after {
+.anim-pulse-halo--accent::after {
   background: var(--color-accent-soft);
 }
-.anim-pulse-dot--red::after {
+.anim-pulse-halo--red::after {
   background: var(--color-red-soft);
 }
 .anim-shimmer-dot {
@@ -398,6 +432,7 @@ textarea,
     opacity: 0.45;
   }
 }
+.anim-attention-blink,
 .anim-attention-dot {
   animation: attention-blink 1.2s ease-in-out infinite;
 }
@@ -640,8 +675,8 @@ textarea,
   }
 }
 
-/* Fleet state ring (design.md §7). The 16px badge that carries session state on
-   every folder header and Needs attention row. It REPLACED the old card border-ring (T151/T160/T161/BUG-51): a
+/* Fleet state ring (design.md §7). The 12px badge in a 16px slot carries session
+   state on every folder header and Needs attention row. It REPLACED the old card border-ring (T151/T160/T161/BUG-51): a
    masked `.anim-ring::before` plus an `<svg><rect>` travelling
    `stroke-dashoffset`. Consumed as `fleet-ring` + `fleet-ring--<state>`;
    never rebuilt ad-hoc per component.
@@ -664,16 +699,14 @@ textarea,
    card's rest, hover and selected fills, and in every theme.
 
    GEOMETRY INVARIANT: `(--ring-size - --ring-dot) / 2` and the border width
-   must both be INTEGERS. 16/6 gives a 5px inset. A 5px dot would centre at
-   5.5px, straddle a pixel boundary, antialias asymmetrically and READ as
-   off-centre while being exactly centred. Any future size must preserve
-   this. 6px is also the reference proportion: the inner diameter is
-   16 - 2*2 = 12, so the dot is exactly half of it. */
+   must both be INTEGERS. 12/4 gives a 4px inset. An odd dot diameter would
+   straddle a pixel boundary and antialias asymmetrically. The inner diameter
+   is 12 - 2*2 = 8, so the 4px dot is exactly half of it. */
 .fleet-ring {
   position: relative;
   flex: none;
-  width: var(--ring-size, 16px);
-  height: var(--ring-size, 16px);
+  width: var(--ring-size, 12px);
+  height: var(--ring-size, 12px);
   display: grid;
   place-items: center;
 }
@@ -687,8 +720,8 @@ textarea,
 }
 .fleet-ring-dot {
   position: relative;
-  width: var(--ring-dot, 6px);
-  height: var(--ring-dot, 6px);
+  width: var(--ring-dot, 4px);
+  height: var(--ring-dot, 4px);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -736,7 +769,7 @@ textarea,
    opposite quarter-arcs (left + right borders) leave visible gaps at top and
    bottom, which is the contrast against errored's unbroken ring (BUG-51).
    This is why the border technique beats a dash pattern at this size: at
-   r≈7 the perimeter is ~45px, so a `stroke-dasharray` fine enough to read as
+   r≈5 the perimeter is ~31px, so a `stroke-dasharray` fine enough to read as
    dashed renders at ~1px per dash and collapses into a solid circle. */
 .fleet-ring--stuck .fleet-ring-track {
   border-color: var(--color-red);
@@ -963,138 +996,85 @@ textarea,
 /* layout-motion:end */
 
 /* floating-panels:start */
-/* T626 — the opt-in "Floating panels" layout (design.md §6 "Floating panels layout").
-   EVERY selector below starts with `:root[data-floating='on']`, the attribute the settings store
-   puts on <html>; with it absent none of this applies and the default layout is untouched.
-   These rules are UNLAYERED on purpose: they must beat the layered Tailwind utilities
-   (`border-b`, `bg-sidebar`, `border-l`…) the same elements carry in the default layout.
-   Islands are addressed by `data-island`, never by DOM shape. */
+/* Floating panels layout (design.md §6). Islands are addressed by data-island. */
 
 /* canvas, and the --float-gap frame around the columns */
-:root[data-floating='on'] [data-app-shell] {
+[data-app-shell] {
   background: var(--color-canvas);
 }
-:root[data-floating='on'] [data-columns] {
+[data-columns] {
   padding: var(--float-gap);
 }
 
 /* every island: its own border and corners, never sharing an edge with another. The corners come
    from --float-radius, not --radius, so buttons, inputs and popovers keep the global radius. */
-:root[data-floating='on'] [data-island] {
+[data-island] {
   border: 1px solid var(--color-border);
   border-radius: var(--float-radius);
   box-sizing: border-box;
 }
-:root[data-floating='on'] [data-island='sidebar-needs-you'],
-:root[data-floating='on'] [data-island='sidebar-return'],
-:root[data-floating='on'] [data-island='sidebar-list'],
-:root[data-floating='on'] [data-island='sidebar-dock'] {
+[data-island='sidebar-needs-you'],
+[data-island='sidebar-return'],
+[data-island='sidebar-list'],
+[data-island='sidebar-dock'] {
   background: var(--color-sidebar);
 }
-:root[data-floating='on'] [data-island='session'],
-:root[data-floating='on'] [data-island='tab-group'],
-:root[data-floating='on'] [data-island='helper-pane'] {
+[data-island='session'],
+[data-island='tab-group'] {
   background: var(--color-bg);
 }
 /* islands whose content must not poke past the rounded corners (scrollers already clip). A tab group clips too, so its
    strip's fill and the active tab's accent bar follow the corners (tabs shell S-12). */
-:root[data-floating='on'] [data-island='session'],
-:root[data-floating='on'] [data-island='tab-group'],
-:root[data-floating='on'] [data-island='sidebar-needs-you'],
-:root[data-floating='on'] [data-island='sidebar-return'] {
+[data-island='session'],
+[data-island='tab-group'],
+[data-island='sidebar-needs-you'],
+[data-island='sidebar-return'] {
   overflow: hidden;
 }
 
-/* the top band: the sidebar toolbar's height */
-:root[data-floating='on'] [data-island-band] {
-  box-sizing: border-box;
-  height: var(--float-band);
+/* The toolbar sits inside the island's top border, with its inner rule at the bottom of the band. */
+[data-island-head][data-island-band] {
+  height: calc(var(--float-band) - 1px);
 }
 
-/* a joined head (the sidebar toolbar) is the TOP of its list island, not an
-   island of its own: it sits inside the island's 1px top border, so it is one px shorter than the
-   band and its bottom rule (its own `border-b`, the inner divider) stays where the band ends.
-   `!important` because the head carries its 42px as an inline style, which only that beats. */
-:root[data-floating='on'] [data-island-head][data-island-band] {
-  box-sizing: border-box;
-  height: calc(var(--float-band) - 1px) !important;
-}
-
-/* the sidebar column is a transparent stack of islands */
-:root[data-floating='on'] aside[data-column] {
-  background: transparent;
+aside[data-column] {
   gap: var(--float-gap);
 }
 /* dock sections are drop-in slots: each extra section is divided from the one above */
-:root[data-floating='on'] [data-dock-section] + [data-dock-section] {
+[data-dock-section] + [data-dock-section] {
   border-top: 1px solid var(--color-border);
 }
 
-/* helper panes: a gap between stacked panes */
-:root[data-floating='on'] #helper-stack-host {
-  gap: var(--float-gap);
-}
-/* the header-as-handle hover line between panes is not drawn between islands */
-:root[data-floating='on'] [data-island='helper-pane'] header.cursor-row-resize {
-  border-top-width: 0;
-}
-
-/* dividers: the gap is the handle; no line at rest, a short grip on hover. The column dividers
-   (`data-float-divider`) take their thickness from --float-gap, so the token alone moves every gap;
-   their `w-1.5` utility (the 6px hit area) still applies with the layout off. The dividers between
-   tab groups (`data-split-divider`) have rules of their own below. */
-:root[data-floating='on'] [data-float-divider][aria-orientation='vertical'] {
+/* The sidebar gap doubles as its resize handle. The grip appears on hover. */
+[data-float-divider] {
   width: var(--float-gap);
 }
-:root[data-floating='on'] [role='separator']:not([data-split-divider]) {
-  align-items: center;
-  justify-content: center;
-}
-:root[data-floating='on']
-  [role='separator']:not([data-split-divider])[aria-orientation='vertical']
-  > div {
-  background: transparent;
+[data-float-divider] > div {
   height: 36px;
   width: 2px;
   border-radius: 999px;
   transition: background var(--dur-fast) var(--ease);
 }
-:root[data-floating='on']
-  [role='separator']:not([data-split-divider])[aria-orientation='horizontal']
-  > div {
-  background: transparent;
-  height: 2px;
-  width: 36px;
-  border-radius: 999px;
-  transition: background var(--dur-fast) var(--ease);
-}
-:root[data-floating='on'] [role='separator']:not([data-split-divider]):hover > div {
+[data-float-divider]:hover > div {
   background: var(--color-accent-line);
 }
 
-/* tab groups (tabs shell S-12): each group is an island, and the divider between two of them is the gap. The divider
-   is --float-gap thick and paints nothing; its hit area is the gap plus one border pixel of each island (so it is
-   as easy to grab as the 6px of the flat layout, and never reaches a scrollbar, a tab or a terminal cell) and still
-   stops 3px short of each end; its grip shows on hover, as the column dividers' does. */
-:root[data-floating='on'] [data-split-divider] {
-  background: transparent;
-}
-:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] {
+/* Tab group handles cover the gap and the two neighbouring borders. */
+[data-split-divider][aria-orientation='vertical'] {
   width: var(--float-gap);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] {
+[data-split-divider][aria-orientation='horizontal'] {
   height: var(--float-gap);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-hit] {
+[data-split-divider][aria-orientation='vertical'] > [data-split-hit] {
   left: -1px;
   width: calc(var(--float-gap) + 2px);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-hit] {
+[data-split-divider][aria-orientation='horizontal'] > [data-split-hit] {
   top: -1px;
   height: calc(var(--float-gap) + 2px);
 }
-:root[data-floating='on'] [data-split-divider] > [data-split-grip] {
-  display: block;
+[data-split-divider] > [data-split-grip] {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1104,25 +1084,31 @@ textarea,
   pointer-events: none;
   transition: background var(--dur-fast) var(--ease);
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-grip] {
+[data-split-divider][aria-orientation='vertical'] > [data-split-grip] {
   width: 2px;
   height: 36px;
 }
-:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-grip] {
+[data-split-divider][aria-orientation='horizontal'] > [data-split-grip] {
   width: 36px;
   height: 2px;
 }
-:root[data-floating='on'] [data-split-divider]:hover > [data-split-grip] {
+[data-split-divider]:hover > [data-split-grip] {
   background: var(--color-accent-line);
 }
 
 /* a browser page is a native view with square corners: inside a group island its host stops one inner corner radius
    above the island's bottom edge, so neither the live page nor its still picture covers the rounded corners. */
-:root[data-floating='on'] [data-island='tab-group'] [data-browser-fill-host] {
+[data-island='tab-group'] [data-browser-fill-host] {
   bottom: calc(var(--float-radius) - 1px);
 }
 
 /* floating-panels:end */
+
+/* The lifted row exists only during the gesture. Keep the cursor across drop targets. */
+body:has(> [data-reorder-ghost]),
+body:has(> [data-reorder-ghost]) * {
+  cursor: grabbing !important;
+}
 
 .sidebar-tree-scroll {
   scrollbar-gutter: stable;
@@ -1410,4 +1396,32 @@ textarea,
     [contenteditable]
   ) {
   -webkit-app-region: no-drag;
+}
+
+/* Sidebar colour picker (design.md §6). */
+.colour-picker-field {
+  background:
+    linear-gradient(to top, var(--picker-black), transparent),
+    linear-gradient(to right, var(--picker-white), transparent), var(--picker-hue);
+}
+
+.colour-picker-hue {
+  height: 8px;
+  background: linear-gradient(to right, var(--picker-hues));
+}
+
+.colour-picker-hue::-webkit-slider-thumb,
+.colour-picker-handle {
+  appearance: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--picker-white);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--picker-black);
+}
+
+@media (max-height: 560px) {
+  [data-sidebar-tag-menu] {
+    --folder-menu-item-y: 4px;
+  }
 }

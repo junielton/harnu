@@ -47,6 +47,21 @@ function dossier(over: Partial<OpinionDossier> = {}): OpinionDossier {
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `id-${i + 1}`)
 const answer = (...rows: unknown[]): string => JSON.stringify({ opinions: rows })
 
+// Automations P4 S-2 (AC-4): the `result:` instruction is for automation runs only. The advisor's
+// prompt keeps the CLI's default system prompt, with nothing replaced and nothing appended.
+describe('opinionArgv: argv carries no system prompt flag (P4 AC-4)', () => {
+  it('has neither --system-prompt nor --append-system-prompt', () => {
+    for (const argv of [
+      opinionArgv({ model: 'opus', effort: 'high' }),
+      opinionArgv({ model: 'haiku', effort: 'low', dataDirs: ['/srv/cfg/claude'] })
+    ]) {
+      expect(argv).not.toContain('--system-prompt')
+      expect(argv).not.toContain('--system-prompt-file')
+      expect(argv).not.toContain('--append-system-prompt')
+    }
+  })
+})
+
 describe('opinionArgv: the read-only session (AC-2)', () => {
   const argv = opinionArgv({ model: 'opus', effort: 'high' })
   const after = (flag: string): string | undefined => argv[argv.indexOf(flag) + 1]

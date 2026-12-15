@@ -20,35 +20,130 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Typing echoes sooner while terminals are busy.** For a tenth of a second after you press a key in a terminal, its output is shown as soon as it arrives instead of waiting for the next 16 ms batch, so what you type no longer lags a frame behind. A paste does not start it, and what may skip the batch is capped (32 KiB and 16 sends each time), so a program flooding the screen or a held key stays within fixed limits
 
+### Fixed
+
+- **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
+- **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
+
+## 2026-12-13
+
+### Added
+
+- **New session is back on the folder menu.** Right-click a folder, a checkout or a repository header and choose **New session**, the first row: it opens the usual New session dialog for that folder, whatever you are looking at (a repository header starts it in the main checkout). The tab strip's `+` still offers it too. Known issue: when that folder is not the one on screen, the new session is listed but may not open; select any other session, then click the **New session** row.
+- **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
+- **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
+- **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual**. Each move offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
+
+### Changed
+
+- **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals.
+
+### Fixed
+
+- **Hiding a recently unhidden folder moves Focus to the first listed folder.**
+
+## 2026-12-12
+
+### Added
+
+- **A notice when a card is added to your board.** When an agent creates a card on the open Roadmap board, a notice in the corner names it, shows a small picture of it landing in Backlog, and offers **Open card** and **Open board**. Cards you create yourself show no notice.
+- **The Usage Dashboard now shows tokens, not only cost.** A new **Tokens today** card sits next to Cost today; it counts input, output and cache-write tokens, with today's cache reads on its foot line. The main chart has a **Tokens** metric that stacks each day by token type (input, output, cache write) or, one click away, by model; the model chips filter it like Cost. Cache reads stay out of the bars and the range total until you tick **Include cache reads**, because they are about nine tokens in ten and would hide everything else; hovering a bar still shows the day's cache reads. The activity calendar gains a **Tokens** metric and its day summary includes the day's tokens, and **Top models** shows each model's tokens and cached tokens under its bars, with a thin bar of its token mix. Each theme has four new colors for the token types.
+
+### Changed
+
+- **Folder headers, Needs attention and Fleet use a smaller state ring.** The ring stays centred in the same space.
+- **Card notices have a new layout and buttons.** The "card moved" notice now shows the picture above the card's title, id and column, with **Open card** and **Open board** at the bottom.
+- **Notices slide in from below and fade out.** When one leaves, the others glide into its place instead of jumping, and each keeps its own width. With reduced motion on, they appear and disappear without moving.
+- **The activity calendar's cost follows the model chips.** With a model chip turned off, the calendar's Cost cells and the day summary now count only the visible models, the same as its tokens, and the summary names the top model among those, so the whole line covers the same models.
+
+### Fixed
+
+- **Sidebar teammate rows now show the moon for hibernated sessions and the outlined dot for archived sessions.**
+- **The coloured stripe on the left edge of a notice shows again.** It was drawn grey; it now has its kind's colour (information, success, warning or error).
+
+### Removed
+
+- **Harnu no longer answers Claude Code’s permission prompts.** The Interceptor settings, per-folder trust switches, Sentinel command blocking, and preview log are gone. Use Claude Code’s auto mode for automatic tool-call review. Harnu still shows control-server confirmations and sessions waiting for your input in **Needs you**.
+- **Floating panels is now the only layout.** If you had Floating panels turned off, your sidebar and tab groups now appear as rounded islands with gaps between them. **Expand to window** always hides the sidebar. Opening Needs you also brings the sidebar back.
+
+## 2026-12-10
+
+### Added
+
+- **Needs you now shows an automation stuck on network or service errors for 24 hours.** Harnu keeps retrying such a run by itself, so for the first 24 hours nothing asks for you; after that the automation gets one row, however many projects it fails in, with **Try again**. It leaves when a run gets through.
+- **Needs you now shows a usage limit that resets more than 5 hours from now.** Automations still wait for the reset; one row lists every automation the limit holds and when it resets ("Usage limit reached, so PR review waits until 17:00"). A reset 5 hours away or less shows nothing, and the row leaves once the reset comes that close. Both new rows are also Your move cards.
+- **Needs you now shows the old entries Harnu could not move to Automations.** Scheduler entries the update could not read, and automation entries Harnu cannot read, were kept aside where you could not see them. They are now one red row, "{n} old entries could not be moved to Automations": **Show file** opens the folder of the old `schedulers.json`, and **Remove** deletes them from Harnu's list after you confirm, which clears the row. It is also a Your move card. Retired delivery stewards are not listed; Harnu already cleans them up when it starts.
+- **An automation whose prompt names a skill that is not found now says so on its row.** The run still starts, as before, but the row reads _Skill not found: /name_ in amber instead of when and where it runs, in each project where the skill was missing at the last run. It clears once the skill is found or the name leaves the prompt.
+
+- **Each automation run now says whether it found something.** Every run is asked to end with `result: nothing` or `result: <one sentence>`; a run that found or did something is a useful run. Harnu removes that line from the result it stores and shows you, so the history reads as before. Runs from before this version are counted as unknown, not as useful.
+- **_When it finds something_ now notifies you.** An automation set to it tells you about each useful run and each failure. It used to be accepted and then stay silent.
+- **Harnu keeps 14 days of counts for each automation**, per project: useful, found nothing, failed and skipped runs. They are kept in `automation-days.json`, survive a restart and outlive the 200 runs a history keeps; they feed the Automations screen's 14-day bars.
+- **An automation that runs every few minutes can now run only on the days you choose.** The Scheduler form shows the same day buttons for it as for days and times, all on by default; turn some off and it runs only on those days, in your computer's time zone (a run belongs to the day it starts). Sessions can set the days too. Automations you already have keep running every day.
+- **A paused automation is now one Your move card per problem.** A sign-in that expired, three failures in a row, or a project folder that is gone each give one card, however many automations and projects they stop. The card closes by itself when the problem is gone, and one you close is not filed again for the same problem.
+
+### Changed
+
+- **Automations replaces the Scheduler.** The footer's Automations pill and the _Toggle Automations_ shortcut now open the new Automations screen. The old Scheduler screen is gone.
+  - _Needs you_ comes first. Each row shows the automation it stops, who and where, and its buttons, the one that fixes it last: _Open_, _Copy command_, _Try again_, _Choose folder_, _Remove it here_, and _Keep them_ or _Review_ for the old delivery watchdogs. A row has no dismiss and leaves when its cause is gone; past four rows the rest wait behind _Show {n} more_, and a screen reader hears each new row once.
+  - Then your automations, grouped by project (the default) or by subject, each with its 14-day bars and the time since it last found something, or _Running_, _Paused_ or _Off_. A search filters as you type, a first-use card shows when there is nothing yet, and a notice says so when the settings file cannot be saved or the list cannot be read (with _Try again_).
+  - An automation's page shows a strip when it is off or paused, with the one button that fixes it; what it did, a row per run that found something and one "found nothing new" line a day, with a run in progress first and a _Stop_ button; its rule; and its projects. A project's page lists its automations and what happened there in the last 7 days, and _New here_ starts an automation in that project. Going back returns you to where you were.
+  - One dialog creates or edits an automation: name, when it runs (every few minutes or on days and times, with day buttons for both), the hours it may run, the prompt, its projects and whether it may make changes, which shows in red with a note. Nothing is saved until you press Save, and Save says under each field what is missing or does not read as a time. Its footer estimates the runs a week. Deleting asks first, stops a run in progress and keeps the projects and their files.
+  - The screen is in English and Brazilian Portuguese.
+  - Everything Harnu says now uses the new name: notices read _Automations: {name}_, and the confirmations a session asks for say _automation_. Nothing to redo: your automations, their history and their settings carry over. The user guide moved to [Automations](docs/user/automations.md); old links to the Scheduler page still land on the right section.
+- **A session cleaning up a gone folder also takes it out of the automations that were paused waiting for it**, and a paused automation's card no longer stops that clean-up.
+- **The footer's Scheduler clock is now the Automations pill, and it says what is going on.** It reads _Automations_ when all is quiet, _2 running_ with a green dot while runs are in progress, and _1 needs you_ with an amber dot when something waits on you, which wins over running. A click still opens and closes the screen.
+- **Your move cards for a paused automation now fix it in one click.** The card shows the one button that solves the problem (_Copy command_ for an expired sign-in, _Try again_ after three failures, _Choose folder_ for a project folder that is gone) instead of an _Open session_ button with no session behind it.
+
+### Fixed
+
+- **The Usage Dashboard counts a worktree under the project it comes from.** The Projects table, **Top projects** and the project filter used to list every git worktree (and every subfolder a session ran in) as a project of its own, so one repository could take up dozens of rows. Each folder now counts under its repository's main checkout, whether the worktree sits inside the repository or elsewhere, and even after a `.claude/worktrees/` folder was cleaned up. Folders that are gone and whose repository cannot be told from the path are grouped in one **Others** row, always last, which opens to list each folder with its sessions and cost. The Sessions table and the session inspector still show the full folder each session ran in.
+- **A change Harnu refuses on the Automations screen now says so.** Flipping an automation's switch, _Run now_, _Stop_, deleting one or a _Needs you_ button used to fail without a word when Harnu could not save it; a red _Not saved._ strip now gives the reason, until you press _Dismiss_.
+- **The Automations screen's small sentences read right.** A _Needs you_ row says how long ago it started ("21m ago", not "21m"), and the 14-day bars' description says "1 failure" and "1 useful run" instead of "1 failures" and "1 useful runs".
+- **A visible scrollbar no longer squeezes the Automations screen.** On Linux, Windows, or a Mac with a mouse, the scrollbar now sits in the page's right margin, so the columns keep the same width as with the Mac's hidden scrollbars.
+- **The Automations screen matches its design.** A paused automation's warning reads on one line, the large 14-day bars on an automation's page leave when the screen is narrow, an open run's result sits in its own tinted box with its details line, and the prompt box of the automation dialog has the design's height and background.
+- **The Automations screen works with the keyboard alone.** `/` jumps to the search, ↑ and ↓ move between the automations of the list (and between the runs on an automation's page), and the focus ring is the screen's own: a 2 px accent ring that stands clear of the control.
+
 ## 2026-12-09
 
 ### Added
 
 - **Other agent CLIs can show as Unmanaged (Settings → General, off by default).** Turn on **Show other agent CLIs as Unmanaged** and a folder terminal running Codex, Aider or another CLI Harnu recognizes says so plainly: its sidebar row reads "Codex · 2" with an **Unmanaged** badge, and the row and its tab show a dashed "state unknown" ring instead of a guessed state. Harnu tracks no state, sends no notifications and handles no approvals for those CLIs, and agents reading the fleet see which CLI runs there, without a state. Harnu sends no telemetry about it. With the setting off, nothing changes
-
 - **A new Settings → Sidebar tab with opt-in switches for the sidebar tree, all off by default.** The first one, **Deeper indent**, sits checkouts and the sessions under them 4 px further in, and the tree guide and the selected-session bar move with them, so the tree reads less flat. With it off the sidebar looks exactly as before.
 - **Group worktrees under main (Settings → Sidebar, off by default).** `main` stays on top and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row, folded until you open it (remembered per repository, folded by the collapse button, opened when a session inside it is revealed). The chevron lines up with the checkout icons and what is inside is not indented further. A second switch, **Show state on the Worktrees row**, gives that row the bar of the worst session inside it (failed, then needs input, then working), so a folded group still tells you when something needs you. With both off the sidebar is unchanged.
 
 ### Changed
 
 - **The sidebar badge for new panes from an agent is now a button that takes you there.** Click it to jump to the newest tab an agent opened in that repo, in the right checkout and with the tab shown; click again for the next one, and the badge goes with the last. Right-click it (or press the context-menu key or Shift+Enter) for a list of all of them, with title, checkout and age. The number on the badge is now exactly the number of tabs wearing the "new" dot, so the two always agree.
+- **Harnu now runs on Electron 45, and needs macOS 13 (Ventura) or later on a Mac.** Electron 39, which Harnu used until now, stopped receiving Chromium security fixes in May, so this brings those fixes back. Electron 45 no longer supports macOS 12 (Monterey), so a Mac on Monterey cannot run this version. If a desktop notification fails to show, Harnu now writes the reason to its log instead of failing silently. The folder picker (Add folder, and the folder fields in Settings) now opens in your Downloads folder.
 
 ### Fixed
 
+- **Browser panes driven by a session no longer pull Harnu in front of the app you are typing in.** On macOS and Linux, a session opening, switching, hiding or closing tabs in a browser pane (several panes running tests at once made it worse) could bring Harnu's window to the front and take your keyboard from another app. While Harnu is in the background it now moves no keyboard at all. When you come back to it, the keyboard goes where it would have gone had Harnu been in front: to the tab the session brought forward, or to the app if the page that had it is gone. A click you make on the way back still wins
+- **The card-move toast now tells you only about moves you did not make, and never stacks.** Dragging a card on the board, Close, the one-click fix on a stale card and the card window's Move no longer pop a "moved" toast over your own action. When an agent or a dispatch moves cards, there is one toast on screen: a second move while it is still showing grows its title ("2 cards moved to Review") instead of adding another toast, however far apart the moves are
 - **Sort folders by Name now reads A to Z by the name you see.** A group of worktrees (or folders sharing a parent directory) was placed where one of its members sorted, not where its own name sorts, so a group could sit out of order. Groups now sort by their shown name, like every other row. Most recent first is unchanged
 - On macOS you can move the window from the top of the sidebar again, including the corner next to the window buttons and the space between the sidebar's buttons. Before, with the sidebar shown, only the empty part of the tab strip could drag the window
 - On macOS a click on the dimmed backdrop of a dialog always closes it, even over the top of the sidebar or the tab strip, instead of moving the window
+- A session Harnu starts for one step of a mission, from this version on, keeps its mission verbs when it is resumed: after a usage-limit pause, after you select it once it was parked, or after Harnu restarts. Before, a resumed worker either had no Harnu verbs at all or was asked for a `sessionId` it was told never to pass, so it could not read its mission or record what it checked. A step session started by an earlier version still resumes as before
+- **A days-and-times automation can no longer be saved with more than 12 times, a time that is not `HH:MM`, or days that are missing, repeated or outside Sunday to Saturday**, whichever way it is written. Harnu itself now checks this, not only the form and a session's commands.
+- **An automation you delete from a session now disappears from the Scheduler right away**, also when the Scheduler was opened before anything had changed. It used to stay on screen until the next 30-second refresh.
+- **A session can no longer add projects to an automation without asking you.** Changing an automation's list of projects from a session now always stops to ask, like changing its prompt, so an automation allowed to act or reach the network can't spread to folders you never approved. The question lists the projects it has now and the ones it would run in after the change.
+- **The session's worker list now says what it lists.** `list_workers` shows only the automations that run every N minutes, each under its first folder; its description now points to `list_automations` for days-and-times automations and every project.
 
 ## 2026-12-08
 
 ### Added
 
 - Sessions now say when Harnu cannot see their state instead of guessing. A session Harnu started that has sent nothing within its deadline (30 seconds for Claude Code) shows a crossed-out wifi icon, "no signal", on its sidebar row and its tab, rather than a gray idle dot; it keeps running and the icon goes away with its first event. A session that fails to start never shows it. A session whose agent reports that it cannot tell its state shows a dashed gray ring, "state unknown". Hover either for the explanation
+- **A Scheduler worker can run on days and times.** Under **When**, choose _On days and times_, turn on the days and list up to 12 times. **Only if** limits runs to the hours you set, and **If missed** (under **More**) says whether a time that passed while Harnu was closed or your computer slept runs once or is skipped.
+- **One worker, up to 20 projects.** Add projects as chips under **In**. The worker shows a row under each of its folders, with that project's own next run, pause and history, and a paused project says why on its chip.
+- **Sessions can create automations on days and times, in several projects.** A session can now create, list, edit and delete automations with their days and times, projects, hours and _If missed_ setting. Every project is checked against the folders you blocked for agents, and `act` mode, network access, prompt edits and deletions still ask you first. Creating a worker the old way still works and points the session to the new command.
 
 ### Changed
 
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
 - **Agents can name a session as `claude:<id>`.** The session list an agent reads through Harnu now says which agent program each session belongs to (`provider`), gives its id in that longer form (`qualifiedId`), and says whether Harnu runs it (`owner`). Every command that takes a session id accepts the id with or without the `claude:` prefix, including session links inside a new mission's steps. A mission's session id or session link with a prefix Harnu does not support, a typo such as `claud:` included, is refused rather than saved as a session that never matches. Ids already stored in missions and orchestrator arms keep working unchanged. Nothing in the app looks different; this prepares Harnu for agent programs other than Claude Code.
+- Scheduler workers now live in `automations.json`. An older Harnu still reads `schedulers.json`, which keeps your workers as they were before this update.
+- A Scheduler run that comes due while two are already going now waits and starts when one ends, instead of being skipped. After the computer sleeps, a missed run happens once: workers you already had still run it, and workers created since this update wait for their next time. A worker whose folder is gone is paused, not switched off, and resumes by itself when the folder is back.
 
 ### Fixed
 

@@ -316,3 +316,75 @@ describe('pty:create — a card the drain or the board dispatches for a step hol
     dropPendingSpawn(cwd)
   })
 })
+
+// ---- BUG-6: a step's session that is resumed keeps the credential of its step ------------------------
+
+describe('pty:create — a step session that is resumed keeps its scoped verbs (BUG-6)', () => {
+  const SCOPED_CONFIG = '/tmp/harnu-test/scoped-mcp/resumed.json'
+  const STEP = { role: 'worker', missionId: 'mnt-cccccccc', stepId: 'stp-7' } as const
+  const seen: Array<Record<string, unknown>> = []
+
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    const { scopedAllowedTools } = await import('../src/main/mcp/scope')
+    pty.setScopedMcpArgsProvider(async (scope) => {
+      seen.push({ ...scope })
+      return ['--mcp-config', SCOPED_CONFIG, '--allowedTools', scopedAllowedTools(scope).join(',')]
+    })
+  })
+
+  /** Start a worker for STEP the way create_session does, and return the session id Harnu minted. */
+  const startWorker = async (opts: Record<string, unknown>): Promise<string> => {
+    const { registerPendingSpawn } = await import('../src/main/mcp/scope')
+    registerPendingSpawn(cwd, STEP)
+    const argv = await spawnArgv(opts)
+    return argv[argv.indexOf('--session-id') + 1]
+  }
+
+  it('a worker resumed after a pause, as the operator resumes it, gets its scoped config and not the full server', async () => {
+    const sid = await startWorker({ agentControlled: true, spawnedBy: 'agent' })
+    seen.length = 0
+    // The usage-limit reset (or the operator selecting the parked row) brings it back as a plain resume.
+    const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(SCOPED_CONFIG)
+    expect(argv).not.toContain(MCP_CONFIG)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ ...STEP, sessionId: sid, folder: cwd })
+    expect(argv[argv.indexOf('--allowedTools') + 1]).toContain('mcp__harnu__mission_settle_ac')
+  })
+
+  it('a worker resumed as an agent-controlled spawn also gets its scoped config back', async () => {
+    const sid = await startWorker({ spawnedBy: 'agent' })
+    const argv = await spawnArgv({
+      kind: 'claude-resume',
+      claudeSessionId: sid,
+      agentControlled: true,
+      spawnedBy: 'agent'
+    })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(SCOPED_CONFIG)
+    // It is told again what it is bound to, so it knows not to pass a sessionId. (This suite's boot
+    // mock drops the preamble on the operator's branch; the agent branch builds the real argv.)
+    expect(argv.join('\n')).toContain('mnt-cccccccc')
+  })
+
+  it('a resume of a session never started for a step is unchanged: the full server', async () => {
+    const argv = await spawnArgv({
+      kind: 'claude-resume',
+      claudeSessionId: '0e4c2a9e-1111-4222-8333-444455556666'
+    })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
+  })
+
+  it('a fork of a worker is a new session: it does not inherit the credential', async () => {
+    const sid = await startWorker({ agentControlled: true, spawnedBy: 'agent' })
+    const argv = await spawnArgv({ kind: 'claude-fork', claudeSessionId: sid })
+    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
+  })
+
+  it('a read-only companion resuming a worker transcript never takes its credential', async () => {
+    const sid = await startWorker({ agentControlled: true, spawnedBy: 'agent' })
+    const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid, readOnly: true })
+    expect(argv).not.toContain('--mcp-config')
+  })
+})

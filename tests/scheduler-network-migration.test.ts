@@ -1,6 +1,7 @@
 /**
  * BUG-166 — boot migration: workers saved before `allowNetwork` existed load with the network
- * OFF, the file is healed (every worker carries an explicit `allowNetwork`), and ONE notice lists
+ * OFF, the migrated copy is healed (every automation carries an explicit `allowNetwork`;
+ * `schedulers.json` itself is never rewritten, Automations P3), and ONE notice lists
  * the observe workers whose prompt names a URL or WebFetch. A second boot says nothing.
  *
  * e2e-shaped like tests/scheduler-store-load-guard.test.ts: the boot load and the file write are
@@ -10,6 +11,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
+import { workerCalls } from './helpers/worker-calls'
+import en from '../src/renderer/src/i18n/en.json'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
 
@@ -48,6 +51,7 @@ const base = {
 }
 
 let stop: (() => void) | null = null
+let list: () => Promise<Array<{ id: string; allowNetwork?: boolean }>> = async () => []
 
 type Dispatched = Array<{ cmd: string; args: Record<string, unknown> }>
 
@@ -74,16 +78,20 @@ async function boot(
     }
   } as unknown as Parameters<typeof shell.registerScheduler>[1])
   stop = shell.stopSchedulerTicker
-  await h.ipc.get('scheduler:list')!({} as never)
+  // P4 S-8: `scheduler:list` is gone; reading the store waits for the same load it did.
+  list = (await workerCalls(shell)).list
+  await list()
   return { dispatched, attempts: () => attempts }
 }
 
 const notices = (d: Dispatched): Dispatched => d.filter((x) => x.cmd === 'notify.push')
 const settleMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const readFile = async (): Promise<{
-  workers: Array<{ allowNetwork: boolean }>
+  automations: Array<{ allowNetwork: boolean }>
   pendingNetworkNotice?: Array<{ id: string }>
-}> => JSON.parse(await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8'))
+}> => JSON.parse(await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8'))
+const readLegacy = (): Promise<string> =>
+  fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
 
 describe('BUG-166 — boot migration to allowNetwork: false', () => {
   beforeEach(async () => {
@@ -121,11 +129,8 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
 
   it('loads every legacy worker with network off', async () => {
     await boot()
-    const list = (await h.ipc.get('scheduler:list')!({} as never)) as Array<{
-      id: string
-      allowNetwork: boolean
-    }>
-    expect(list.map((w) => [w.id, w.allowNetwork])).toEqual([
+    const workers = await list()
+    expect(workers.map((w) => [w.id, w.allowNetwork])).toEqual([
       ['a', false],
       ['b', false],
       ['c', false],
@@ -145,12 +150,13 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
     expect(notices[0].args.folderPath).toBe('/repo')
   })
 
-  it('heals the file, so the next boot has nothing to say', async () => {
+  it('heals the migrated copy, so the next boot has nothing to say', async () => {
+    const before = await readLegacy()
     await boot()
-    const healed = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ allowNetwork: boolean }> }
-    expect(healed.workers.every((w) => w.allowNetwork === false)).toBe(true)
+    const healed = await readFile()
+    expect(healed.automations).toHaveLength(4)
+    expect(healed.automations.every((w) => w.allowNetwork === false)).toBe(true)
+    expect(await readLegacy()).toBe(before)
     // The delivered notice is cleared from disk in the background; the next boot
     // must start after that write, as in the hand-off test below.
     await vi.waitFor(async () => {
@@ -172,10 +178,7 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
     )
     const { dispatched } = await boot()
     expect(dispatched.filter((d) => d.cmd === 'notify.push')).toEqual([])
-    const healed = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ allowNetwork: boolean }> }
-    expect(healed.workers[0].allowNetwork).toBe(false)
+    expect((await readFile()).automations[0].allowNetwork).toBe(false)
   })
 
   it('a first-boot install with no file writes nothing and notifies nothing', async () => {
@@ -183,6 +186,7 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
     const { dispatched } = await boot()
     expect(dispatched).toEqual([])
     await expect(fs.access(path.join(h.userDataDir, 'schedulers.json'))).rejects.toThrow()
+    await expect(fs.access(path.join(h.userDataDir, 'automations.json'))).rejects.toThrow()
   })
 })
 
@@ -215,7 +219,7 @@ describe('BUG-166 delta 1 — the notice survives a bridge that is not ready yet
     // Never ready within this test: the notice cannot be delivered, but it must not be lost.
     await boot(() => true)
     const file = await readFile()
-    expect(file.workers[0].allowNetwork).toBe(false)
+    expect(file.automations[0].allowNetwork).toBe(false)
     expect(file.pendingNetworkNotice?.map((w) => w.id)).toEqual(['a'])
   })
 
@@ -263,7 +267,12 @@ describe('BUG-166 delta 1 — the notice survives a bridge that is not ready yet
     await vi.waitFor(() => {
       if (notices(dispatched).length === 0) throw new Error('not delivered yet')
     })
-    expect(String(notices(dispatched)[0].args.description)).toContain('"Network access"')
+    // The switch is the Automations dialog's (the Scheduler form's "Network access" is gone with
+    // it), so the label is read from the copy the dialog shows.
+    expect(String(notices(dispatched)[0].args.description)).toContain(
+      `"${en.automations.form.network}"`
+    )
+    expect(String(notices(dispatched)[0].args.description)).not.toContain('"Network access"')
     expect(String(notices(dispatched)[0].args.description)).not.toContain('Allow network access')
   })
 })

@@ -446,6 +446,15 @@ const translateDeleteWorker: Translator = (args, gateFolder) => {
   return input
 }
 
+// Automations P3 S-6: every field passes through so `parseCreateAutomation` does the full check;
+// `folder` is the gate anchor `server.ts` chose among the projects (a blocked one first).
+const translateCreateAutomation: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = { ...args }
+  delete input.folder
+  if (gateFolder) input.folder = gateFolder
+  return input
+}
+
 // T309: same shape as `translateMessageSession` minus `message` — the gate
 // folder is the TARGET's owning folder, resolved upstream in `server.ts` from
 // `sessionId` (ADR-0013), never a caller-supplied one.
@@ -564,6 +573,11 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   remove_containers: translateRemoveContainers,
   update_worker: translateUpdateWorker,
   delete_worker: translateDeleteWorker,
+  create_automation: translateCreateAutomation,
+  list_automations: translateListWorkers,
+  // Addressed by `id`, like the worker verbs; the anchor is resolved from the automation.
+  update_automation: translateUpdateWorker,
+  delete_automation: translateDeleteWorker,
   // T309: both take the same `{ sessionId }` shape — one translator serves both ops.
   orchestrator_arm: translateOrchestratorArm,
   orchestrator_disarm: translateOrchestratorArm,

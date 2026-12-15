@@ -47,6 +47,7 @@ import { resolveKeybindings, type ResolvedKeybindings } from '../src/main/keybin
 
 let resolved: ResolvedKeybindings
 const nextTab = vi.fn()
+const toggleFocusMode = vi.fn()
 let nextTabCan = true
 const back = vi.fn()
 const forward = vi.fn()
@@ -65,6 +66,12 @@ beforeAll(() => {
     [
       { id: 'nav.back', scope: 'global', keys: 'Alt+ArrowLeft', handler: back },
       { id: 'nav.forward', scope: 'global', keys: 'Alt+ArrowRight', handler: forward },
+      {
+        id: 'sidebar.toggleFocusMode',
+        scope: 'global',
+        keys: 'Cmd+Alt+F',
+        handler: toggleFocusMode
+      },
       {
         id: 'tab.next',
         scope: 'global',
@@ -90,6 +97,7 @@ beforeEach(() => {
   window.dispatchEvent(new Event('blur'))
   back.mockClear()
   forward.mockClear()
+  toggleFocusMode.mockClear()
   terminalSaw.mockClear()
   platform.mac = false
   resolved = resolveKeybindings(null, { mac: false })
@@ -177,6 +185,20 @@ describe('shield — preventDefault branch (macOS, and every renderer-only shiel
     // The native accelerator's twin of the same press is coalesced.
     menuFire?.('nav.back')
     expect(back).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles Focus mode before the terminal can consume Ctrl+Alt+F', () => {
+    installShield()
+    terminal.tabIndex = 0
+    terminal.focus()
+    expect(document.activeElement).toBe(terminal)
+    terminal.addEventListener('keydown', (event) => event.stopPropagation())
+
+    const event = press({ key: 'f', code: 'KeyF', ctrlKey: true, altKey: true })
+
+    expect(toggleFocusMode).toHaveBeenCalledTimes(1)
+    expect(event.defaultPrevented).toBe(true)
+    expect(terminalSaw).not.toHaveBeenCalled()
   })
 
   it('dispatchShortcut honors enabled() and ignores keysGuard', () => {

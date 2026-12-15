@@ -96,10 +96,10 @@ Harnu ships no product analytics, so success is verifiable by construction:
   the i18n labels for 82 new ids are the bulk; the Esc gating, the shield and the
   pane-focus model are the subtle parts.
 - **Risk — stealing terminal keys.** Any capture-phase shield takes a chord from xterm
-  for good. Mitigated: only five actions are shielded (`pane.focusNext`,
-  `pane.focusPrev`, `terminal.toggle`, `nav.back`, `nav.forward`); F6 has no common TUI use; `terminal.toggle`
-  is unbound; the pane hint names the hazard when a user binds a shielded action to a
-  Ctrl+letter.
+  for good. This pass originally shielded five actions (`pane.focusNext`, `pane.focusPrev`,
+  `terminal.toggle`, `nav.back`, `nav.forward`). F6 has no common TUI use, `terminal.toggle`
+  ships unbound, and the pane hint names the chord taken from the terminal. The current
+  shielded rows are listed in the Shield hint section of [design.md](../../design.md).
 - **Risk — Esc fights a takeover's own Esc.** One Esc must close one layer. Mitigated:
   the binding is disabled while any popover is open (popover state moves into the `ui`
   store), yields to text fields and to the `'modal'` scope, and every takeover-internal

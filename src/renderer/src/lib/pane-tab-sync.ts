@@ -259,7 +259,7 @@ function roomOf(folder: string, groupId: string): { width: number; height: numbe
   const group = tabBodyOf(folder, groupId)?.closest<HTMLElement>('[data-group-id]')
   if (!group) return undefined
   const box = group.getBoundingClientRect()
-  // Tabs shell S-12: with Floating panels on the two halves share the group's width less the gap between them.
+  // The two halves share the group's width less the gap between them.
   return box.width > 0 ? { width: box.width - floatGapPx(), height: box.height } : undefined
 }
 
@@ -406,7 +406,7 @@ const listener: PaneListener = {
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
-      useSessionsStore().selectShown(sessionId)
+      useSessionsStore().selectShown(sessionId, { followFocus: true })
     })
   },
   ensure: async (folder) => {

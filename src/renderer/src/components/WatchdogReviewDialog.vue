@@ -97,6 +97,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
     :describedby="introId"
     initial-focus="[data-test='watchdog-row-check']"
     data-test="watchdog-review-dialog"
+    data-dsqa-part="dialog"
     @close="emit('close')"
   >
     <p :id="introId" class="text-text-2" style="font-size: 12.5px; line-height: 19px">
@@ -118,6 +119,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
         class="flex cursor-pointer items-start rounded-sm border border-border bg-surface-2"
         style="padding: 7px 10px; gap: 8px"
         data-test="watchdog-row"
+        data-dsqa-part="tick-row"
       >
         <input
           type="checkbox"

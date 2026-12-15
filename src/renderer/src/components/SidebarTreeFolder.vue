@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createReusableTemplate } from '@vueuse/core'
 import { ChevronRight, Columns2, EyeOff, GitBranch, Home } from '@lucide/vue'
+import type { RowReorder } from '../composables/useRowReorder'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, railState, type RailState, type TreeFolder } from '../lib/sidebar-tree'
 import { splitWorktreeGroup, worktreeGroupCursorId } from '../lib/worktree-group'
@@ -15,6 +16,9 @@ import RepoGroupHeader from './RepoGroupHeader.vue'
 import SidebarFolder from './SidebarFolder.vue'
 import SidebarShelvedSection from './SidebarShelvedSection.vue'
 import SidebarValueSlot from './SidebarValueSlot.vue'
+import SidebarTrayCell from './SidebarTrayCell.vue'
+import TagChip from './TagChip.vue'
+import { useColourTagsStore } from '../stores/colour-tags'
 
 /**
  * One folder of the sidebar tree (design.md §6 "Sidebar tree"): its header, the
@@ -23,13 +27,14 @@ import SidebarValueSlot from './SidebarValueSlot.vue'
  * on, everything after `main` folds under one Worktrees row (design.md §6
  * "Worktrees group").
  */
-const props = defineProps<{ tree: TreeFolder }>()
+const props = defineProps<{ tree: TreeFolder; reorder?: RowReorder }>()
 
 const { t } = useI18n()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const tabs = useTabsStore()
+const tags = useColourTagsStore()
 const hoverPreview = useHoverPreview()
 
 // Tabs shell S-9 (R-8): each checkout row shows how many tabs its folder has open, also before the folder is opened,
@@ -131,7 +136,12 @@ function focused(kind: 'group' | 'folder', id: string): 'true' | undefined {
 }
 
 function openMenu(event: MouseEvent, path: string): void {
-  ui.openFolderMenu({ projectPath: path, x: event.clientX, y: event.clientY })
+  ui.openFolderMenu({
+    projectPath: path,
+    tagKind: 'checkout',
+    x: event.clientX,
+    y: event.clientY
+  })
 }
 
 function preview(event: MouseEvent, path: string): void {
@@ -197,6 +207,10 @@ function preview(event: MouseEvent, path: string): void {
             item.tabCount
           }}</span
         >
+        <!-- The row gap is 8px. Keep the value slot in place and leave 4px after the tag. -->
+        <SidebarTrayCell v-if="tags.get('checkout', item.folder.path)" data-row-tag class="-me-1">
+          <TagChip :colour="tags.get('checkout', item.folder.path)!" />
+        </SidebarTrayCell>
         <SidebarValueSlot
           :count="item.folded && item.count ? item.count : undefined"
           :open="item.hasRows ? !item.folded : undefined"
@@ -283,6 +297,9 @@ function preview(event: MouseEvent, path: string): void {
                 tabs.tabCountOf(folder.path)
               }}</span
             >
+            <SidebarTrayCell v-if="tags.get('checkout', folder.path)" data-row-tag class="-me-1">
+              <TagChip :colour="tags.get('checkout', folder.path)!" />
+            </SidebarTrayCell>
             <SidebarValueSlot />
           </button>
         </div>
@@ -291,8 +308,13 @@ function preview(event: MouseEvent, path: string): void {
     <SidebarShelvedSection v-if="tree.group?.shelved?.length" :group="tree.group" />
   </DefineTail>
 
-  <section :data-tree-folder="tree.key" :data-tree-paths="tree.paths.join('|')">
-    <RepoGroupHeader :tree="tree" />
+  <section
+    :data-tree-folder="tree.key"
+    :data-tree-paths="tree.paths.join('|')"
+    :data-reorder-key="reorder ? tree.key : undefined"
+    :class="reorder?.draggingKey.value === tree.key && 'opacity-35'"
+  >
+    <RepoGroupHeader :tree="tree" :reorder="reorder" />
 
     <div data-folder-content :data-open="tree.open" class="sidebar-disclosure" :inert="!tree.open">
       <div class="sidebar-disclosure-content">

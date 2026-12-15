@@ -66,11 +66,6 @@ vi.mock('../src/main/hibernation', async (importOriginal) => ({
   hibernatedKeys: () => new Set<string>()
 }))
 
-vi.mock('../src/main/approval-resolver', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/main/approval-resolver')>()),
-  listPendingApprovals: () => []
-}))
-
 function prEntry(number: number, state: 'OPEN' | 'MERGED', ci: string): unknown {
   return {
     number,

@@ -16,7 +16,7 @@
 export type HideOutcome =
   'hidden' | 'alreadyHidden' | 'shown' | 'alreadyVisible' | 'notFound' | 'refused'
 
-export type HideRefusal = 'FOLDER_NOT_ALLOWED' | 'SESSION_WORKING' | 'PENDING_APPROVAL'
+export type HideRefusal = 'FOLDER_NOT_ALLOWED' | 'SESSION_WORKING'
 
 export interface HideRow {
   path: string
@@ -35,7 +35,6 @@ export interface HidePlanDeps {
   /** Whether a session whose folder is exactly this path is working right now. */
   hasWorkingSession: (path: string) => boolean
   /** Whether an approval is parked for a session whose folder is exactly this path. */
-  hasPendingApproval: (path: string) => boolean
 }
 
 export interface HidePlan {
@@ -86,10 +85,6 @@ export function planHideFolder(
     }
     if (deps.hasWorkingSession(path)) {
       rows.push({ path, outcome: 'refused', reason: 'SESSION_WORKING' })
-      continue
-    }
-    if (deps.hasPendingApproval(path)) {
-      rows.push({ path, outcome: 'refused', reason: 'PENDING_APPROVAL' })
       continue
     }
     rows.push({ path, outcome: 'hidden' })

@@ -96,7 +96,6 @@ describe('BUG-269 invariant: layout containment is safe only while nothing in th
       'SidebarDockSection.vue',
       'SidebarNeedsYou.vue',
       'SidebarReturnZone.vue',
-      'ApprovalRow.vue',
       'McpConfirmRow.vue',
       'YourMoveCard.vue'
     ].map((name) => [name, component(name)] as const)

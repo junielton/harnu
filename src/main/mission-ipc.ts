@@ -886,20 +886,18 @@ function watchNotice(root: string, said: readonly SaidFinding[]): WatchNotice {
 
 /**
  * The live fleet rows of `ids`, built the way `get_session` builds them (the fleet model, the hook FSM
- * of the sessions with a live process, the parked and in-flight registries) plus the Approval Inbox's
- * parked requests. Never throws: a source that cannot be read leaves its rows out (an unknown session is
+ * of the sessions with a live process, the parked and in-flight registries). Never throws: a source that cannot be read leaves its rows out (an unknown session is
  * no evidence of a stall).
  */
 async function liveMissionSessions(ids: readonly string[]): Promise<MissionChildState[]> {
   if (ids.length === 0) return []
   try {
-    const [reader, hub, pty, hibernation, inflight, approvals, fleet] = await Promise.all([
+    const [reader, hub, pty, hibernation, inflight, fleet] = await Promise.all([
       import('./claude-reader'),
       import('./detect/task-state-hub'),
       import('./pty'),
       import('./hibernation'),
       import('./mcp/inflight-session-registry'),
-      import('./approval-resolver'),
       import('./mcp/fleet-snapshot')
     ])
     const wanted = new Set(ids)
@@ -935,8 +933,7 @@ async function liveMissionSessions(ids: readonly string[]): Promise<MissionChild
         folders: [],
         sessions,
         taskStates,
-        inflightAgentSessions,
-        pendingApprovals: approvals.listPendingApprovals()
+        inflightAgentSessions
       },
       { redactPaths: true }
     ).sessions

@@ -712,31 +712,112 @@ export function buildModelCostRollup(buckets: readonly CostBucket[]): ModelCostR
 }
 
 export interface ProjectCostRollup {
+  /**
+   * The project key: the repo's main checkout for a git folder (every worktree
+   * and subfolder folds into it), the folder itself for a non-git folder, or
+   * {@link OTHERS_PROJECT_KEY} for the Others row.
+   */
   projectPath: string
   costUsd: number
   requestCount: number
   sessionCount: number
   estimated: boolean
+  /** True only on the Others row (gone folders whose project is unknown). */
+  others?: boolean
+  /** Others only: one row per unresolved folder, most expensive first. */
+  folders?: ProjectCostRollup[]
 }
 
-/** Fold merged buckets into per-project totals. */
-export function buildProjectCostRollup(buckets: readonly CostBucket[]): ProjectCostRollup[] {
-  const byProject = new Map<
-    string,
-    { costUsd: number; requestCount: number; sessions: Set<string>; estimated: boolean }
-  >()
-  for (const b of buckets) {
-    let p = byProject.get(b.projectPath)
-    if (!p) {
-      p = { costUsd: 0, requestCount: 0, sessions: new Set(), estimated: false }
-      byProject.set(b.projectPath, p)
+/** The project key of the Others row. Not an absolute path, so it never collides with a folder. */
+export const OTHERS_PROJECT_KEY = '@others'
+
+/** What the shell learned about one session folder (`cwd`). */
+export interface FolderFacts {
+  /** The folder is still on disk. */
+  exists: boolean
+  /** The repo's main checkout, from `git rev-parse --git-common-dir`, when known. */
+  repoRoot?: string
+}
+
+const WORKTREE_MARKER_RE = /[/\\]\.claude[/\\]worktrees[/\\]/
+const ORCA_WORKSPACE_RE = /[/\\]orca[/\\]workspaces[/\\]([^/\\]+)(?:[/\\]|$)/
+
+function lastSegment(p: string): string {
+  const parts = p.split(/[/\\]/).filter(Boolean)
+  return parts[parts.length - 1] ?? p
+}
+
+function isUnder(folder: string, root: string): boolean {
+  return folder === root || folder.startsWith(root + '/') || folder.startsWith(root + '\\')
+}
+
+/**
+ * Map every session folder to its project key (BUG-8), so a repo's main
+ * checkout, its worktrees and its subfolders count as one project.
+ *
+ * 1. A git root the shell resolved (`repoRoot`) wins.
+ * 2. `<repo>/.claude/worktrees/<x>` is cut at the marker, existing or gone.
+ * 3. A folder under a known root (from 1 or 2) takes the longest such root.
+ * 4. `…/orca/workspaces/<repo>/…` takes the one known root named `<repo>`.
+ * 5. A folder still on disk with no git is its own project.
+ * 6. Anything else (a gone folder we cannot place) is {@link OTHERS_PROJECT_KEY}.
+ */
+export function resolveProjectKeys(facts: ReadonlyMap<string, FolderFacts>): Map<string, string> {
+  const out = new Map<string, string>()
+  const roots = new Set<string>()
+  for (const [folder, f] of facts) {
+    let root = f.repoRoot
+    if (!root) {
+      const m = WORKTREE_MARKER_RE.exec(folder)
+      if (m) root = folder.slice(0, m.index)
     }
-    p.costUsd += b.costUsd
-    p.requestCount += b.requestCount
-    p.sessions.add(b.sessionId)
-    if (b.estimated) p.estimated = true
+    if (root) {
+      out.set(folder, root)
+      roots.add(root)
+    }
   }
-  return [...byProject.entries()]
+  const rootsByLength = [...roots].sort((a, b) => b.length - a.length)
+  for (const [folder, f] of facts) {
+    if (out.has(folder)) continue
+    const under = rootsByLength.find((r) => isUnder(folder, r))
+    if (under) {
+      out.set(folder, under)
+      continue
+    }
+    const orca = ORCA_WORKSPACE_RE.exec(folder)
+    if (orca) {
+      const named = rootsByLength.filter((r) => lastSegment(r) === orca[1])
+      if (named.length === 1) {
+        out.set(folder, named[0])
+        continue
+      }
+    }
+    out.set(folder, f.exists ? folder : OTHERS_PROJECT_KEY)
+  }
+  return out
+}
+
+interface ProjectAcc {
+  costUsd: number
+  requestCount: number
+  sessions: Set<string>
+  estimated: boolean
+}
+
+function addToAcc(map: Map<string, ProjectAcc>, key: string, b: CostBucket): void {
+  let p = map.get(key)
+  if (!p) {
+    p = { costUsd: 0, requestCount: 0, sessions: new Set(), estimated: false }
+    map.set(key, p)
+  }
+  p.costUsd += b.costUsd
+  p.requestCount += b.requestCount
+  p.sessions.add(b.sessionId)
+  if (b.estimated) p.estimated = true
+}
+
+function accRows(map: Map<string, ProjectAcc>): ProjectCostRollup[] {
+  return [...map.entries()]
     .map(([projectPath, p]) => ({
       projectPath,
       costUsd: p.costUsd,
@@ -745,6 +826,32 @@ export function buildProjectCostRollup(buckets: readonly CostBucket[]): ProjectC
       estimated: p.estimated
     }))
     .sort((a, b) => b.costUsd - a.costUsd)
+}
+
+/**
+ * Fold merged buckets into per-project totals. `projectKeyOf` maps a bucket's
+ * folder to its project key (see {@link resolveProjectKeys}); by default every
+ * folder is its own project. Folders keyed to {@link OTHERS_PROJECT_KEY} fold
+ * into one Others row, always last, carrying one sub-row per folder.
+ */
+export function buildProjectCostRollup(
+  buckets: readonly CostBucket[],
+  projectKeyOf: (folder: string) => string = (folder) => folder
+): ProjectCostRollup[] {
+  const byProject = new Map<string, ProjectAcc>()
+  const othersByFolder = new Map<string, ProjectAcc>()
+  for (const b of buckets) {
+    const key = projectKeyOf(b.projectPath)
+    addToAcc(byProject, key, b)
+    if (key === OTHERS_PROJECT_KEY) addToAcc(othersByFolder, b.projectPath, b)
+  }
+  const rows = accRows(byProject)
+  const othersAt = rows.findIndex((r) => r.projectPath === OTHERS_PROJECT_KEY)
+  if (othersAt >= 0) {
+    const [others] = rows.splice(othersAt, 1)
+    rows.push({ ...others, others: true, folders: accRows(othersByFolder) })
+  }
+  return rows
 }
 
 export interface SessionCostRollup {

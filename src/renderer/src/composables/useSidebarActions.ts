@@ -1,4 +1,4 @@
-import { nextTick, ref, type Ref } from 'vue'
+import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
@@ -16,6 +16,7 @@ const rescanning = ref(false)
 export interface SidebarActions {
   rescanning: Ref<boolean>
   rescan: () => Promise<void>
+  nextCollapseLevel: ComputedRef<0 | 1 | 2>
   toggleCollapseAll: () => void
   toggleJump: () => void
   toggleHiddenFolders: () => Promise<void>
@@ -47,9 +48,16 @@ export function useSidebarActions(): SidebarActions {
     }
   }
 
+  const nextCollapseLevel = computed(() => {
+    if (sessions.collapseLevel === 2) return 1
+    if (sessions.collapseLevel === 1 && !(sessions.sidebarFocusMode && sessions.sidebarFocus)) {
+      return 0
+    }
+    return 2
+  })
+
   function toggleCollapseAll(): void {
-    const level = sessions.collapseLevel
-    sessions.setCollapseLevel(level === 0 ? 2 : level === 2 ? 1 : 0)
+    sessions.setCollapseLevel(nextCollapseLevel.value)
   }
 
   /**
@@ -102,6 +110,7 @@ export function useSidebarActions(): SidebarActions {
   return {
     rescanning,
     rescan,
+    nextCollapseLevel,
     toggleCollapseAll,
     toggleJump,
     toggleHiddenFolders,

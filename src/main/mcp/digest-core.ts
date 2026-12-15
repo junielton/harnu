@@ -19,7 +19,7 @@
  *  - The gate is a commit, or enough user turns ({@link DIGEST_GATE}), a single
  *    pinned config rather than a magic number.
  *  - The `hot` snapshot is written straight to `hot.md` by the shell, with a
- *    provenance stamp and a shadow-log entry (BUG-26 removed the review gate). It is
+ *    provenance stamp and a main-process log entry (BUG-26 removed the review gate). It is
  *    merged into the snapshot on disk, never laid over another branch's.
  *
  * Content is written in English by default (T85 rule — project-memory language

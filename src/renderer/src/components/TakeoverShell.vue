@@ -35,12 +35,16 @@ const closeKey = computed(() => props.titleKey.replace(/\.title$/, '.close'))
 <template>
   <div class="flex h-full w-full min-h-0 flex-col bg-bg" :aria-label="$t(titleKey)">
     <header
+      data-dsqa-part="header"
       class="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 text-text-2"
     >
       <span id="takeover-shell-icon" class="contents" />
-      <span class="text-[13px] font-medium text-text">{{ $t(titleKey) }}</span>
+      <span data-dsqa-part="header-title" class="text-[13px] font-medium text-text">{{
+        $t(titleKey)
+      }}</span>
       <span id="takeover-shell-actions" class="contents" />
       <button
+        data-dsqa-part="close-button"
         class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
         style="width: 22px; height: 22px"
         :title="keybindings.withChord($t(closeKey), 'view.closeTakeover')"

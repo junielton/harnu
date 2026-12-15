@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { tickArgv, OBSERVE_MCP_DENY, type Worker } from '../src/main/scheduler-core'
+import {
+  tickArgv,
+  OBSERVE_MCP_DENY,
+  RESULT_INSTRUCTION,
+  type Worker
+} from '../src/main/scheduler-core'
 
 function worker(over: Partial<Worker> = {}): Worker {
   return {
@@ -280,5 +285,35 @@ describe('tickArgv — companion mod', () => {
     const removed = [...withCompanion]
     removed.splice(withCompanion.indexOf('--plugin-dir'), 2)
     expect(removed).toEqual(plain)
+  })
+})
+
+// ── Automations P4 S-2 (AC-4) — the `result:` line a run ends with ───────────
+
+describe('tickArgv — result line', () => {
+  it('asks an automation run for the result line with --append-system-prompt', () => {
+    const argv = tickArgv(worker(), { askResult: true })
+    expect(valueOf(argv, '--append-system-prompt')).toBe(RESULT_INSTRUCTION)
+    expect(RESULT_INSTRUCTION).toContain('result: nothing')
+    expect(RESULT_INSTRUCTION).toContain('result: <one sentence>')
+    // The default prompt stays: nothing replaces it.
+    expect(argv).not.toContain('--system-prompt')
+    expect(argv.indexOf('--append-system-prompt')).toBeLessThan(argv.indexOf('--'))
+    expect(argv[argv.length - 1]).toBe('do the thing')
+  })
+
+  it("keeps the automation's own system prompt and appends the instruction after it", () => {
+    const argv = tickArgv(worker({ systemPrompt: 'be terse' }), { askResult: true })
+    expect(valueOf(argv, '--system-prompt')).toBe('be terse')
+    expect(valueOf(argv, '--append-system-prompt')).toBe(RESULT_INSTRUCTION)
+    expect(argv.indexOf('--system-prompt')).toBeLessThan(argv.indexOf('--append-system-prompt'))
+  })
+
+  it('asks for nothing when the caller does not: the argv is the one of before', () => {
+    expect(tickArgv(worker(), {})).not.toContain('--append-system-prompt')
+    expect(tickArgv(worker({ mode: 'act' }), {})).not.toContain('--append-system-prompt')
+    const asked = tickArgv(worker(), { askResult: true })
+    const i = asked.indexOf('--append-system-prompt')
+    expect([...asked.slice(0, i), ...asked.slice(i + 2)]).toEqual(tickArgv(worker(), {}))
   })
 })

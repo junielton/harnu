@@ -48,6 +48,7 @@ import {
 } from './agent-inflight-registry'
 import { getStashedApproval } from './approval-stash'
 import { appendAudit } from './audit-log'
+import { removeGoneFolder } from '../automations/ipc'
 import { YOUR_MOVE_LIMIT_PER_HOUR, fileFromVerb, type YourMoveCard } from '../your-move/core'
 import { effectiveMode, isFolderDisabled, readYourMovePrefs } from '../your-move/prefs'
 import { getYourMoveStore, type YourMoveStore } from '../your-move/store'
@@ -67,7 +68,6 @@ import type { Actor } from '../missions/guard'
 import type { MissionV4 } from '../missions/model'
 import type { StepInput } from '../missions/state'
 import { runV4, type V4Deps, type V4Op } from '../missions/verbs'
-import { listPendingApprovals } from '../approval-resolver'
 import { githubBudget } from '../github-budget-tracker'
 import { githubBudgetPayload } from './github-budget-view'
 import { getScreenStates, getShellSessions } from '../detect/screen-detect'
@@ -264,7 +264,6 @@ import {
   evictInflightSessionById
 } from './inflight-session-registry'
 import { clearInjectionEscalation, getInjectionEscalations } from './injection-escalation-registry'
-import { pushShadowEntry } from '../responder-registry'
 import {
   appendCardAssetEmbeds,
   buildCardAssetFilename,
@@ -312,14 +311,32 @@ import {
   type RoadmapWriteCode
 } from '../roadmap-ipc'
 import {
+  automationProjectState,
+  createAutomationForAgent,
   createWorkerForAgent,
+  deleteAutomationForAgent,
   deleteWorkerForAgent,
+  isAutomationsReadOnly,
+  isNotAnInterval,
   isSchedulerNotReady,
   isWorkerNotFound,
   listWorkersForAgent,
+  readAutomations,
+  updateAutomationForAgent,
   updateWorkerForAgent,
+  type AutomationAgentFields,
   type UpdateWorkerPatch
 } from '../scheduler-shell'
+import type { StoredAutomation } from '../automations/store'
+import { loadRuns } from '../scheduler-store'
+import type { Condition, Trigger } from '../automations/types'
+import { storedInterval } from '../automations/times-core'
+import {
+  automationKindRefusal,
+  parseCreateAutomation,
+  parseUpdateAutomation,
+  type AutomationTriggerArg
+} from './validate'
 import { rebaseStackV4 } from '../missions/rebase'
 import type { Effort, NotifyOn, WorkerMode } from '../scheduler-core'
 import { getContainersService } from '../containers/containers-ipc'
@@ -1902,6 +1919,11 @@ const removeFolderHandler: Handler = async (_args, ctx) => {
   }
   const result = await removeGhostFolderFromSidebar(ctx.folder)
   if (!result.ok) return errorResult(result.error)
+  // Automations P4 S-3: a missing folder a Needs you row names leaves the automations too, as the
+  // row's Remove it here does (an automation whose only project it is keeps it).
+  await removeGoneFolder([ctx.folder, await normalizeStoredPath(ctx.folder)]).catch((e) =>
+    console.warn(`[remove_folder] automations kept the folder: ${(e as Error).message}`)
+  )
   return textResult({ ok: true, op: 'remove_folder', ...result.removed })
 }
 
@@ -2575,7 +2597,7 @@ function manifestBuildErrorMessage(err: ManifestBuildError): string {
  * The shared "stamp checked cards → build the ACK" body (T104 §2.2, extracted
  * T187 so the silently-allowed path reaches the EXACT same stamping code as
  * the operator-Allow path): stamps `approved` + the disclosed body fingerprint
- * on every selected slug, computes the untouched `skipped` list, shadow-logs
+ * on every selected slug, computes the untouched `skipped` list, logs
  * the outcome, and returns the `submit_manifest` ACK. `resolved` must always
  * be rows a server-side disk read produced (never the agent's own text) —
  * both callers uphold that, just at different times (Allow reuses the rows
@@ -2587,7 +2609,7 @@ async function stampManifestAndAck(
   resolved: readonly ManifestCardResolved[],
   selectedSlugs: readonly string[],
   substrateOverrides: Readonly<Record<string, string>>,
-  shadow: { event: string; by: string; verb: string },
+  approvalSource: string,
   /** Fields the ACK gains, decided once the stamped cards are known (the proactive hint, S-34). */
   extra?: (stamped: readonly string[]) => Promise<Record<string, unknown>>
 ): Promise<CallToolResult> {
@@ -2607,13 +2629,9 @@ async function stampManifestAndAck(
       { kind: 'dispatched', ref: slug, detail: 'manifest' }
     )
   }
-  pushShadowEntry({
-    sessionId: '',
-    event: shadow.event,
-    by: shadow.by,
-    summary: `${shadow.verb} in ${folder}: ${stampResult.stamped.length}/${resolved.length} card(s) stamped (${stampResult.stamped.join(', ') || 'none'})`,
-    ts: Date.now()
-  })
+  console.info(
+    `[roadmap] ${approvalSource} in ${folder}: ${stampResult.stamped.length}/${resolved.length} card(s) stamped (${stampResult.stamped.join(', ') || 'none'})`
+  )
   return textResult({
     ok: true,
     op: 'submit_manifest',
@@ -2722,11 +2740,7 @@ const submitManifestHandler: Handler = async (args, ctx) => {
     if (refusedStep) return errorResult(refusedStep)
     // Partial-go (§2.2): unchecked cards are UNTOUCHED, not denied — including
     // the all-unchecked case, which is a legal no-op Allow, never an error.
-    return stampManifestAndAck(folder, resolved, selectedSlugs, substrateOverrides, {
-      event: 'mcp:submit_manifest',
-      by: 'operator-go',
-      verb: 'manifest go'
-    })
+    return stampManifestAndAck(folder, resolved, selectedSlugs, substrateOverrides, 'manifest go')
   }
 
   // T187: the silently-allowed path — reached with "Ask before agent actions"
@@ -2761,11 +2775,7 @@ const submitManifestHandler: Handler = async (args, ctx) => {
     built.resolved,
     selectedSlugs,
     substrateOverrides,
-    {
-      event: 'roadmap:manifest-stamp',
-      by: 'agent-silent-allow',
-      verb: 'manifest self-approved (agent, ask off)'
-    },
+    'manifest self-approved (agent, ask off)',
     (stamped) =>
       // Missions v4 S-34 (AC-82): each stamped card drains into one session. The operator's own Allow
       // (above) is never hinted: the operator is not a session that should lead a mission.
@@ -3090,6 +3100,7 @@ const createWorkerHandler: Handler = async (args, ctx) => {
     // the refusal from a second, separately-resolved instance of
     // scheduler-shell and goes red if this line becomes `instanceof`.
     if (isSchedulerNotReady(err)) return errorResult((err as Error).message)
+    if (isAutomationsReadOnly(err)) return readOnlyError(err)
     throw err
   }
   const { worker, missingSkills, rejectedSkills } = created
@@ -3106,7 +3117,9 @@ const createWorkerHandler: Handler = async (args, ctx) => {
     // BUG-166: what actually took effect, so the agent reads it instead of assuming.
     allowNetwork: worker.allowNetwork === true,
     // AC-6: reported, never silently dropped — the worker IS created either way.
-    ...skillWarning(missingSkills, rejectedSkills)
+    ...skillWarning(missingSkills, rejectedSkills),
+    // Automations P3 S-6: a worker is an automation now; the richer verb is the way forward.
+    deprecated: 'use create_automation'
   })
 }
 
@@ -3119,6 +3132,7 @@ const listWorkersHandler: Handler = async (args, ctx) => {
   const workers = rows.map((w) => ({
     id: w.id,
     name: w.name,
+    kind: 'automation' as const,
     folderAlias: path.basename(w.folder) || w.folder,
     mode: w.mode,
     everyMinutes: w.everyMinutes,
@@ -3199,6 +3213,8 @@ const updateWorkerHandler: Handler = async (args) => {
     // matched on `code`, never `instanceof`.
     if (isSchedulerNotReady(err)) return errorResult((err as Error).message)
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
+    if (isNotAnInterval(err)) return errorResult((err as Error).message)
+    if (isAutomationsReadOnly(err)) return readOnlyError(err)
     throw err
   }
   const { worker, missingSkills, rejectedSkills, tickInFlight } = result
@@ -3229,9 +3245,177 @@ const deleteWorkerHandler: Handler = async (args) => {
   } catch (err) {
     if (isSchedulerNotReady(err)) return errorResult((err as Error).message)
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
+    if (isAutomationsReadOnly(err)) return readOnlyError(err)
     throw err
   }
   return textResult({ ok: true, op: 'delete_worker', id, wasRunning: result.wasRunning })
+}
+
+// ---- Automations P3 S-6: the automation verbs -------------------------------
+
+/** A store from a newer Harnu refuses every save; say so by its own code, never a generic error. */
+function readOnlyError(err: unknown): CallToolResult {
+  return errorResult(`AUTOMATIONS_READ_ONLY: ${(err as Error).message}`)
+}
+
+/** The refusals every automation write shares, or `undefined` for an error to rethrow. */
+function automationRefusal(err: unknown): CallToolResult | undefined {
+  if (isSchedulerNotReady(err) || isWorkerNotFound(err)) {
+    return errorResult((err as Error).message)
+  }
+  if (isAutomationsReadOnly(err)) return readOnlyError(err)
+  return undefined
+}
+
+/** A validated trigger, reduced to the fields its kind stores. Other kinds never get this far. */
+function cleanTrigger(t: AutomationTriggerArg): Trigger {
+  if (t.kind === 'interval') {
+    const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
+    return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+  }
+  const days = [...(t.days as number[])].sort((x, y) => x - y)
+  return { kind: 'times', days, at: [...(t.at as string[])] }
+}
+
+/** A validated `hours` condition, reduced to its fields. */
+const cleanCondition = (c: AutomationTriggerArg): Condition => ({
+  kind: 'hours',
+  from: String(c.from),
+  to: String(c.to)
+})
+
+/** The verb's validated fields as the shell takes them. */
+function agentFields(v: Record<string, unknown>): Partial<AutomationAgentFields> {
+  const out: Record<string, unknown> = { ...v }
+  delete out.folder
+  if (Array.isArray(v.triggers))
+    out.triggers = (v.triggers as AutomationTriggerArg[]).map(cleanTrigger)
+  if (Array.isArray(v.conditions)) {
+    out.conditions = (v.conditions as AutomationTriggerArg[]).map(cleanCondition)
+  }
+  return out as Partial<AutomationAgentFields>
+}
+
+/** What a create or update answers: the automation as it was saved, paths kept out. */
+function automationAck(a: StoredAutomation): Record<string, unknown> {
+  return {
+    id: a.id,
+    name: a.name,
+    kind: 'automation',
+    mode: a.mode,
+    enabled: a.enabled,
+    triggers: a.triggers,
+    conditions: a.conditions,
+    ifMissed: a.ifMissed,
+    allowNetwork: a.allowNetwork === true,
+    projects: a.folders.map((f) => ({
+      folderAlias: path.basename(f) || f,
+      ...automationProjectState(a, f)
+    }))
+  }
+}
+
+const createAutomationHandler: Handler = async (args) => {
+  // The plan validated this call already; parsed again here so nothing unchecked reaches the store.
+  const parsed = parseCreateAutomation(args)
+  if (!parsed.ok) return errorResult(`BAD_ARGS: ${parsed.detail}`)
+  const refusal = automationKindRefusal(parsed.value)
+  if (refusal) return errorResult(refusal)
+  const fields = agentFields(parsed.value as unknown as Record<string, unknown>)
+  let created: Awaited<ReturnType<typeof createAutomationForAgent>>
+  try {
+    created = await createAutomationForAgent(
+      fields as Parameters<typeof createAutomationForAgent>[0]
+    )
+  } catch (err) {
+    const out = automationRefusal(err)
+    if (out) return out
+    throw err
+  }
+  return textResult({
+    ok: true,
+    op: 'create_automation',
+    ...automationAck(created.automation),
+    ...skillWarning(created.missingSkills, created.rejectedSkills)
+  })
+}
+
+const listAutomationsHandler: Handler = async (args, ctx) => {
+  const scope = strField(args, 'folder')
+  const { automations, readOnly } = await readAutomations()
+  const rows = await Promise.all(
+    automations
+      .filter((a) => scope === undefined || a.folders.includes(scope))
+      .map(async (a) => {
+        const last = (await loadRuns(a.id)).at(-1)
+        const projects = a.folders.map((f) => {
+          const state = a.perFolder[f]
+          return {
+            folderAlias: path.basename(f) || f,
+            agentControllable: !isFolderDenied(f, ctx.denyFolders),
+            ...automationProjectState(a, f),
+            ...(state?.lastRunAt !== undefined ? { lastRunAt: state.lastRunAt } : {}),
+            ...(state?.paused ? { paused: state.paused } : {}),
+            ...(state?.pending ? { pending: { at: state.pending.at } } : {})
+          }
+        })
+        const interval = a.triggers.find((t) => t.kind === 'interval')
+        return {
+          id: a.id,
+          name: a.name,
+          kind: 'automation' as const,
+          mode: a.mode,
+          enabled: a.enabled,
+          ...(interval?.kind === 'interval' ? { everyMinutes: interval.everyMinutes } : {}),
+          triggers: a.triggers,
+          conditions: a.conditions,
+          ifMissed: a.ifMissed,
+          agentControllable: projects.every((p) => p.agentControllable),
+          projects,
+          ...(last ? { lastRun: { status: last.status, startedAt: last.startedAt } } : {})
+        }
+      })
+  )
+  return textResult({ automations: rows, ...(readOnly ? { readOnly } : {}) })
+}
+
+const updateAutomationHandler: Handler = async (args) => {
+  const parsed = parseUpdateAutomation(args)
+  if (!parsed.ok) return errorResult(`BAD_ARGS: ${parsed.detail}`)
+  const refusal = automationKindRefusal(parsed.value)
+  if (refusal) return errorResult(refusal)
+  let result: Awaited<ReturnType<typeof updateAutomationForAgent>>
+  try {
+    result = await updateAutomationForAgent({
+      id: parsed.value.id,
+      set: agentFields(parsed.value.set as Record<string, unknown>)
+    })
+  } catch (err) {
+    const out = automationRefusal(err)
+    if (out) return out
+    throw err
+  }
+  return textResult({
+    ok: true,
+    op: 'update_automation',
+    ...automationAck(result.automation),
+    tickInFlight: result.tickInFlight,
+    ...skillWarning(result.missingSkills, result.rejectedSkills)
+  })
+}
+
+const deleteAutomationHandler: Handler = async (args) => {
+  const id = strField(args, 'id')
+  if (!id) return errorResult('BAD_ARGS: id is required')
+  let result: Awaited<ReturnType<typeof deleteAutomationForAgent>>
+  try {
+    result = await deleteAutomationForAgent(id)
+  } catch (err) {
+    const out = automationRefusal(err)
+    if (out) return out
+    throw err
+  }
+  return textResult({ ok: true, op: 'delete_automation', id, wasRunning: result.wasRunning })
 }
 
 // ---- T309 `orchestrator_arm` / `orchestrator_disarm` -----------------------
@@ -3556,7 +3740,6 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
     plan = await store.transact((archived) => {
       if (ctx.deadlineFlag?.fired) return { result: null }
       const states = taskStateRecord()
-      const withApproval = new Set(listPendingApprovals().map((a) => a.sessionId))
       const withCard = new Set(
         guard
           ? guard
@@ -3570,7 +3753,6 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
         folderOf: (id) => folderBySession.get(id),
         isDenied: (folder) => isFolderDenied(folder, ctx.denyFolders, home),
         taskStateOf: (id) => states[id],
-        hasPendingApproval: (id) => withApproval.has(id),
         hasOpenCard: (id) => withCard.has(id)
       })
       return { archive: p.toArchive, unarchive: p.toRestore, result: p }
@@ -3624,7 +3806,6 @@ const hideFolderHandler: Handler = (args, ctx) => {
   const unhide = args.unhide === true
   const home = os.homedir()
   const states = taskStateRecord()
-  const withApproval = new Set(listPendingApprovals().map((a) => a.sessionId))
 
   // Group the scanned sessions by the folder they run in, keyed by the normalized path the
   // store persists (a session counts for its own folder only, never for a parent or child).
@@ -3658,8 +3839,7 @@ const hideFolderHandler: Handler = (args, ctx) => {
       isKnown: (p) => known.has(p),
       isDenied: (p) => isFolderDenied(p, ctx.denyFolders, home),
       hasWorkingSession: (p) =>
-        (sessionsByFolder.get(p) ?? []).some((id) => states[id] === 'working'),
-      hasPendingApproval: (p) => (sessionsByFolder.get(p) ?? []).some((id) => withApproval.has(id))
+        (sessionsByFolder.get(p) ?? []).some((id) => states[id] === 'working')
     })
     return { toHide: plan.toHide, toShow: plan.toShow, result: plan }
   }).then(
@@ -3718,10 +3898,11 @@ const isQueueVisibleCard = (c: YourMoveCard): boolean =>
 
 /**
  * A visible card that holds its folder and session against `remove_folder` and `archive_session`.
- * The watchdog offer holds nothing: its folder is only a label (the first watchdog's) and it has
- * no session, so it must not pin them.
+ * The watchdog offer and the automations cards (Needs you rows) hold nothing: their folder is only
+ * a label and they have no session, so they must not pin them.
  */
-const holdsTarget = (c: YourMoveCard): boolean => isQueueVisibleCard(c) && c.source !== 'watchdogs'
+const holdsTarget = (c: YourMoveCard): boolean =>
+  isQueueVisibleCard(c) && c.source !== 'watchdogs' && c.source !== 'automations'
 
 /**
  * The store to guard against agent actions that would close a card, or null when there is
@@ -4625,6 +4806,10 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   remove_containers: removeContainersHandler,
   update_worker: updateWorkerHandler,
   delete_worker: deleteWorkerHandler,
+  create_automation: createAutomationHandler,
+  list_automations: listAutomationsHandler,
+  update_automation: updateAutomationHandler,
+  delete_automation: deleteAutomationHandler,
   orchestrator_arm: orchestratorArmHandler,
   orchestrator_disarm: orchestratorDisarmHandler,
   mission_create: missionVerb('mission_create'),

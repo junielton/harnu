@@ -74,7 +74,6 @@ import { formatWindowTitle } from './stores/attention'
 import { useUiStore, SETTINGS_TAB_IDS } from './stores/ui'
 import { useHelpersStore, isAgentTerminalPane } from './stores/helpers'
 import { useLayoutStore } from './stores/layout'
-import { useSettingsStore } from './stores/settings'
 import { useClaudeChangelogStore } from './stores/claudeChangelog'
 import { useCompanionStore } from './stores/companion'
 import {
@@ -139,7 +138,6 @@ const tabs = useTabsStore()
 // Guided walks S-7: the Mission dropdown's "Test it" asks this store whether a walk can start and starts it.
 useWalkStore().installEntry()
 const layout = useLayoutStore()
-const settings = useSettingsStore()
 const claudeChangelog = useClaudeChangelogStore()
 const companion = useCompanionStore()
 // T1 P2: resolved keybindings (defaults ← keybindings.json). Seeded with
@@ -253,7 +251,7 @@ installViewTabs()
 // The Mission dropdown hangs from the focused session's tab (tabs shell S-10): mounted once below.
 installMissionAnchor()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
-// Expand to window is per visit (design.md §6 "Expanding a pane to the window → State"): leaving the folder ends it.
+// Expand to window is per visit (design.md §6 "Expanding a group to the window → State"): leaving the folder ends it.
 watch(tabsFolder, (_now, before) => {
   if (before) tabs.exitExpand(before)
 })
@@ -348,18 +346,11 @@ watch(tabsForeground, (foreground) => {
   const active = document.activeElement as HTMLElement | null
   if (active?.closest('.xterm')) active.blur()
 })
-/**
- * T628 / tabs shell S-6 — expand to window: the active group of the folder on screen is drawn over the whole layout
- * (`tabs.expandedGroupOf`), and the "Expand hides" setting says whether the sidebar goes too. `null` when nothing is
- * expanded or the layout is not on screen.
- */
-const expandMode = computed<'everything' | 'session-only' | null>(() =>
-  tabsFolder.value && tabsForeground.value && tabs.expandedGroupOf(tabsFolder.value)
-    ? settings.expandHides
-    : null
+/** The expanded group hides the sidebar while its layout is in the foreground. */
+const expandedToWindow = computed(
+  () => tabsForeground.value && !!tabsFolder.value && !!tabs.expandedGroupOf(tabsFolder.value)
 )
-/** The sidebar is out of the way: collapsed by the operator, or hidden by the expanded view. */
-const sidebarHidden = computed(() => layout.sidebarCollapsed || expandMode.value === 'everything')
+const sidebarHidden = computed(() => layout.sidebarCollapsed || expandedToWindow.value)
 
 // A gesture that opens the dock (design.md §6 "Bottom dock") has to show the sidebar: an
 // expand-to-window hides it without collapsing it, so leave that view too.
@@ -367,14 +358,14 @@ watch(
   () => layout.sidebarRevealRequest,
   () => {
     const folder = tabsFolder.value
-    if (folder && expandMode.value === 'everything') tabs.exitExpand(folder)
+    if (folder && expandedToWindow.value) tabs.exitExpand(folder)
   }
 )
 
 // Layout motion (design.md §7): an expand, a maximize or a sidebar collapse is a layout state change.
 watch(
   [
-    expandMode,
+    expandedToWindow,
     () => (tabsFolder.value ? tabs.maximizedGroupOf(tabsFolder.value) : null),
     () => layout.sidebarCollapsed
   ],
@@ -736,8 +727,7 @@ useShortcuts(
       id: 'inbox.toggle',
       scope: 'global',
       keys: kb('inbox.toggle'),
-      handler: () =>
-        expandMode.value === 'everything' ? layout.openNeedsYou() : layout.toggleNeedsYou()
+      handler: () => (expandedToWindow.value ? layout.openNeedsYou() : layout.toggleNeedsYou())
     },
     // --- T486 §3.5: the footer popovers and the Mission dropdown. Unbound. Each runs its button's own
     // call; a popover is enabled only while its anchor is on screen (the Mission dropdown's is the focused
@@ -1118,6 +1108,7 @@ useShortcuts(
         ui.openFolderMenu({
           projectPath: tree.primary.path,
           groupKey: tree.group?.key,
+          tagKind: 'folder',
           x: rect?.left ?? 8,
           y: rect?.bottom ?? 42
         })
@@ -1214,6 +1205,14 @@ useShortcuts(
       scope: 'global',
       keys: kb('sidebar.jump'),
       handler: () => sidebarActions.toggleJump()
+    },
+    {
+      id: 'sidebar.toggleFocusMode',
+      scope: 'global',
+      keys: kb('sidebar.toggleFocusMode'),
+      keysGuard: notInTextEntry,
+      enabled: () => sessions.folders.length > 0,
+      handler: () => sessions.toggleSidebarFocusMode()
     },
     {
       id: 'sidebar.rescan',
@@ -1485,13 +1484,6 @@ useShortcuts(
       keys: kb('folder.askAgentWorktreeMd'),
       keysGuard: notInTextEntry,
       ...onActiveFolder('askAgentWorktreeMd')
-    },
-    {
-      id: 'folder.toggleIntercept',
-      scope: 'global',
-      keys: kb('folder.toggleIntercept'),
-      keysGuard: notInTextEntry,
-      ...onActiveFolder('toggleIntercept')
     },
     {
       id: 'folder.toggleAutoOrganize',
@@ -1775,17 +1767,15 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="flex flex-col h-screen w-screen bg-bg text-text"
+    class="flex flex-col h-screen w-screen text-text"
     data-app-shell
-    :data-expand="expandMode ?? undefined"
+    :data-expand="expandedToWindow ? '' : undefined"
     :data-layout-motion="layout.layoutMotion ? 'on' : undefined"
   >
     <div class="flex min-h-0 flex-1" data-columns>
       <!--
-        Left sidebar collapse (design.md §6 — Colapsar sidebars). `v-show` (not
-        `v-if`) keeps the sidebar mounted so its scroll position / filter / zone
-        expand-state survive a collapse round-trip. The resize divider is
-        `v-if`'d out while collapsed (no width to drag). Reopen affordance: the
+        The sidebar stays mounted so its scroll, filter and folder state survive a collapse.
+        The resize divider is removed on collapse and follows the sidebar during expand motion. Reopen affordance: the
         show-sidebar button at the start of the top-left tab strip (or the window strip when no strip is
         on screen) + ⌘B / Ctrl+B. The sidebar toolbar hides it.
       -->
@@ -1793,7 +1783,7 @@ onUnmounted(() => {
       <div
         v-if="!layout.sidebarCollapsed"
         data-lm
-        class="group flex w-1.5 shrink-0 cursor-col-resize justify-start"
+        class="flex shrink-0 cursor-col-resize items-center justify-center"
         :class="{ 'lm-collapse-w': sidebarHidden }"
         data-float-divider
         role="separator"
@@ -1802,7 +1792,7 @@ onUnmounted(() => {
         @mousedown="onSidebarDividerMouseDown"
         @dblclick="layout.resetSidebarWidth()"
       >
-        <div class="h-full w-px bg-border-2 transition-colors group-hover:bg-accent-line" />
+        <div aria-hidden="true" />
       </div>
       <main class="flex min-w-0 flex-1 flex-col" data-main>
         <div class="relative flex min-h-0 flex-1">
@@ -1813,9 +1803,8 @@ onUnmounted(() => {
             (T80) share the row with the helper stack instead of the two
             being mutually exclusive takeovers.
           -->
-          <!-- Tabs shell S-12: not an island itself. With Floating panels on each tab group is one, and the cover
-               layer below is one when it is drawn; this box keeps its size in every state, so no terminal under a
-               cover is ever resized by one. -->
+          <!-- Each tab group and cover has its own island. This box keeps its size when a cover
+               comes or goes, so the terminals underneath keep their size. -->
           <div class="relative flex min-w-0 min-h-0 flex-1 flex-col" data-lm>
             <!--
               BUG-103: a session host renders UNCONDITIONALLY here (never `v-if`). Every takeover below used

@@ -60,6 +60,7 @@ import { type McpOp, type McpToolDef } from './tool-catalog'
 import { WIRED_TOOLS, type HandlerCaller, type ToolHandlerCtx } from './tool-handlers'
 import { getContainersService } from '../containers/containers-ipc'
 import { containersConfirmPrompt } from './containers-listing'
+import { updateAutomationConfirmPrompt } from './automation-confirm'
 import { planToolCall } from './plan-tool-call'
 import { isCardSubstrate, MANIFEST_BOOT_LABELS } from '../roadmap-core'
 import { buildManifestDisclosure, type ManifestCardRequest } from '../roadmap-ipc'
@@ -121,7 +122,7 @@ import {
 import { parsePlanMission } from './validate'
 import { parseAgentBootOverride } from './agent-boot'
 import { listInflightSessions } from './inflight-session-registry'
-import { folderForWorkerId, setObserverMcpConfigWriter } from '../scheduler-shell'
+import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler-shell'
 import {
   mintScopedBearer,
   SCOPED_VERBS,
@@ -134,7 +135,6 @@ import {
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
 import { inFlightFolderFor } from './agent-inflight-registry'
 import { snapshotInheritOnce, addInheritOnce, closeInheritOnce } from './inherit-once-registry'
-import { pushShadowEntry } from '../responder-registry'
 import type { CommandBridge } from '../command-bridge'
 import type { FolderEntry } from '../folder-model'
 import { scanFolders } from '../claude-reader'
@@ -144,6 +144,7 @@ import {
   setUserProjectInheritAgentControl
 } from '../user-projects'
 import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
+import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
 import {
@@ -780,13 +781,13 @@ async function buildConfirmDisclosure(
           : '(no cadence given)'
       const lead =
         mode === 'act'
-          ? `Create an ACT Scheduler worker "${name}" in:\n  ${folder}\n\nThis worker runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox — it is a second, unsupervised body that acts on cadence (${cadence}) until you disable it.`
-          : `Create an observe Scheduler worker "${name}" in:\n  ${folder}\n\nCadence: ${cadence}. Read-only by allowlist.`
+          ? `Create an ACT automation "${name}" in:\n  ${folder}\n\nThis automation runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox — it is a second, unsupervised body that acts on cadence (${cadence}) until you disable it.`
+          : `Create an observe automation "${name}" in:\n  ${folder}\n\nCadence: ${cadence}. Read-only by allowlist.`
       // BUG-166: the other input that forces this confirm. Named in plain words, because the
       // operator is the only thing between a successful prompt injection and their local files.
       const networkNote =
         args.allowNetwork === true
-          ? `\n\nNETWORK ACCESS ON: this worker gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
+          ? `\n\nNETWORK ACCESS ON: this automation gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
           : ''
       return {
         prompt: `${lead}${networkNote}\n\nPrompt:\n\n${prompt}`,
@@ -809,8 +810,8 @@ async function buildConfirmDisclosure(
       const systemPrompt = strField(set, 'systemPrompt')
       const lead =
         mode === 'act'
-          ? `Flip Scheduler worker ${id} to ACT in:\n  ${folder}\n\nFrom its next tick on, this worker runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox.`
-          : `Edit Scheduler worker ${id} in:\n  ${folder}\n\nFields changing: ${changing.length > 0 ? changing.join(', ') : '(none)'}.`
+          ? `Flip automation ${id} to ACT in:\n  ${folder}\n\nFrom its next run on, this automation runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox.`
+          : `Edit automation ${id} in:\n  ${folder}\n\nFields changing: ${changing.length > 0 ? changing.join(', ') : '(none)'}.`
       const promptNote = prompt !== undefined ? `\n\nNew prompt:\n\n${prompt}` : ''
       // The system prompt is a second unattended body (`--system-prompt`), so it
       // gets the same verbatim disclosure the prompt does.
@@ -818,7 +819,7 @@ async function buildConfirmDisclosure(
         systemPrompt !== undefined ? `\n\nNew system prompt:\n\n${systemPrompt}` : ''
       const networkNote =
         set.allowNetwork === true
-          ? `\n\nNETWORK ACCESS ON: from its next tick on, this worker gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
+          ? `\n\nNETWORK ACCESS ON: from its next run on, this automation gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
           : ''
       return {
         prompt: `${lead}${networkNote}${promptNote}${systemPromptNote}`,
@@ -837,13 +838,55 @@ async function buildConfirmDisclosure(
       const prompt = containersConfirmPrompt(op, args, snap)
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    // Automations P3 S-6: the automation verbs confirm on the same inputs as the worker verbs, and
+    // the copy names every project, since one automation runs in each of them.
+    case 'create_automation': {
+      const name = strField(args, 'name') ?? '(unnamed)'
+      const act = strField(args, 'mode') === 'act'
+      const projects = (Array.isArray(args.folders) ? args.folders : []).map(String)
+      const when = JSON.stringify(args.triggers ?? [])
+      const lead = act
+        ? `Create an ACT automation "${name}". It runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox, in every project below, until you disable it.`
+        : `Create an observe automation "${name}". Read-only by allowlist.`
+      const networkNote =
+        args.allowNetwork === true
+          ? `\n\nNETWORK ACCESS ON: each run gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet.`
+          : ''
+      const systemPrompt = strField(args, 'systemPrompt')
+      const systemNote = systemPrompt !== undefined ? `\n\nSystem prompt:\n\n${systemPrompt}` : ''
+      return {
+        prompt: `${lead}\n\nProjects:\n${projects.map((f) => `  ${f}`).join('\n')}\n\nWhen: ${when}${networkNote}\n\nPrompt:\n\n${strField(args, 'prompt') ?? '(no prompt)'}${systemNote}`,
+        permissionMode: 'default',
+        nonDefaultFlags: [],
+        commands: []
+      }
+    }
+    case 'update_automation': {
+      const id = strField(args, 'id') ?? '(unknown)'
+      const set = asRecord(args.set)
+      const projects = foldersForAutomationId(id) ?? []
+      return {
+        prompt: updateAutomationConfirmPrompt(id, set, projects),
+        permissionMode: 'default',
+        nonDefaultFlags: [],
+        commands: []
+      }
+    }
+    case 'delete_automation': {
+      const id = strField(args, 'id') ?? '(unknown)'
+      const projects = foldersForAutomationId(id) ?? []
+      const prompt =
+        `Permanently delete automation ${id}, which runs in:\n${projects.map((f) => `  ${f}`).join('\n')}\n\n` +
+        `This removes its definition and its run history in every project for good, and stops any run going — there is no undo. Disable it instead (update_automation) if you might want it back.`
+      return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
+    }
     case 'delete_worker': {
       // T316: unlike update_worker (silent-allowed), this verb ALWAYS reaches
       // this confirm — the only safety net before an irreversible delete that
       // also drops the worker's run history and kills a live tick.
       const id = strField(args, 'id') ?? '(unknown)'
       const prompt =
-        `Permanently delete Scheduler worker ${id} in:\n  ${folder}\n\n` +
+        `Permanently delete automation ${id} in:\n  ${folder}\n\n` +
         `This removes its definition and run history for good, and stops a live tick if one is running — there is no undo. Disable it instead (update_worker) if you might want it back.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
@@ -938,7 +981,7 @@ async function folderSettingsAllowsVerb(folder: string, op: McpOp): Promise<bool
  *    verb whose shape allows it can check "did the response already go out?"
  *    before its own final commit step (AC5 — see tool-handlers.ts /
  *    create-session-core.ts).
- *  - A timed-out mutation writes a distinct `:timeout` shadow entry instead
+ *  - A timed-out mutation writes a distinct timeout audit entry instead
  *    of the success entry it would otherwise never reach (AC4).
  */
 export async function actuate(
@@ -1011,7 +1054,6 @@ export async function actuate(
     // Captures only the tool name/folder — never args/ctx (no scope retention).
     const tool = def.name
     const folder = ctx.folder
-    const op = def.op
     // `callId` is the idempotency handle, NOT the "this is a mutation" signal: a verb that opts
     // out of replay (`replayable: false`) has no callId but still owes its late-completion trail.
     const mutates = def.mutates
@@ -1030,13 +1072,6 @@ export async function actuate(
           callId
         })
         auditPersister.schedule()
-        pushShadowEntry({
-          sessionId: '',
-          event: `mcp:${op}:${ok ? 'late-success' : 'late-failure'}`,
-          by: 'system',
-          summary: `${op} ${folder} completed after its TOOL_TIMEOUT already returned`,
-          ts: Date.now()
-        })
       })
       .catch((e) => {
         console.debug(`[mcp] ${tool} rejected after TOOL_TIMEOUT:`, e)
@@ -1064,18 +1099,6 @@ export async function actuate(
       callId
     })
     auditPersister.schedule()
-    // AC4: a distinct timeout shadow entry so the operator sees the ambiguity
-    // rather than a false success — the outer grant/silent-allow branches'
-    // success-only pushShadowEntry never runs for this non-success ACK.
-    if (def.mutates) {
-      pushShadowEntry({
-        sessionId: strField(args, 'sessionId') ?? '',
-        event: `mcp:${def.op}:timeout`,
-        by: 'system',
-        summary: `${def.op} ${ctx.folder} timed out — may still be applying`,
-        ts: Date.now()
-      })
-    }
     return errorResult('TOOL_TIMEOUT')
   }
   if (callId) completeCall(callId, ackIsSuccess(raced.value) ? 'applied' : 'failed', raced.value)
@@ -1093,6 +1116,43 @@ const QUEUED_BROWSER_OPS: ReadonlySet<string> = new Set([
   'browser_upload',
   'browser_download'
 ])
+
+/** The verbs whose gate judges every project of an automation (Automations P3 S-6). */
+const AUTOMATION_GATED_OPS: ReadonlySet<McpOp> = new Set<McpOp>([
+  'update_worker',
+  'delete_worker',
+  'create_automation',
+  'update_automation',
+  'delete_automation'
+])
+
+/**
+ * Every folder an automation verb reaches: the call's own `folders` on create; by id, the folders
+ * the automation already has plus any `set.folders` adds. `undefined` for an unknown id, so the
+ * gate fails closed.
+ */
+function automationGateFolders(op: McpOp, args: Record<string, unknown>): string[] | undefined {
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
+  if (op === 'create_automation') {
+    const folders = strings(args.folders)
+    return folders.length > 0 ? folders : undefined
+  }
+  const existing = foldersForAutomationId(strField(args, 'id') ?? '')
+  if (!existing) return undefined
+  const added = op === 'update_automation' ? strings(asRecord(args.set).folders) : []
+  return [...new Set([...existing, ...added])]
+}
+
+/** The first of `folders` the operator blocked (judged on its real path), else the first one. */
+async function blockedOrFirst(
+  folders: readonly string[],
+  denyFolders: readonly string[]
+): Promise<string | undefined> {
+  const home = os.homedir()
+  const real = await realPathLookup(folders, home)
+  return folders.find((f) => isFolderDenied(real(f), denyFolders, home)) ?? folders[0]
+}
 
 /**
  * The whole per-call pipeline: policy snapshot → gate folder → plan → audit → actuate/confirm.
@@ -1224,13 +1284,19 @@ async function runToolCall(
     )
     if (def.op !== 'browser_open' && def.op !== 'browser_list') gateFolder = resolved.folder
     browser = resolved.input
-  } else if (def.op === 'update_worker' || def.op === 'delete_worker') {
+  } else if (AUTOMATION_GATED_OPS.has(def.op)) {
     // T316: same reasoning as the block above, applied to a worker instead of
     // a session — the verb carries only `id`, so the gate anchor is the
-    // worker's OWN folder, resolved from the Scheduler's in-memory cache. An
-    // unknown id resolves to `undefined` and fails CLOSED (FOLDER_NOT_ALLOWED),
-    // the same as an unknown sessionId does for get_session/message_session.
-    gateFolder = folderForWorkerId(strField(args, 'id') ?? '')
+    // worker's OWN folder, resolved from the Scheduler's store. An unknown id
+    // resolves to `undefined` and fails CLOSED (FOLDER_NOT_ALLOWED), the same
+    // as an unknown sessionId does for get_session/message_session.
+    //
+    // Automations P3 S-6: an automation runs in up to 20 projects, and the gate judges every one
+    // (PRD §5.10 rule 7): on create each of `folders`, by id every folder it already has plus any
+    // `set.folders` adds. The anchor is the first BLOCKED one, so the plan refuses the whole call
+    // naming it, or the first project when none is.
+    const projects = automationGateFolders(def.op, args)
+    gateFolder = projects && (await blockedOrFirst(projects, policy.denyFolders ?? []))
   }
 
   // The gate judges a folder on its real path (a symlinked spelling of a known folder is inside
@@ -1277,7 +1343,7 @@ async function runToolCall(
   }
 
   // T44 S5: a grant-allowed mutation. Reserve one unit of budget ATOMICALLY;
-  // actuate + shadow-log on success (spend committed only then). A lost race
+  // actuate (spend committed only on success). A lost race
   // (exhausted/expired) or a failed actuation escalates to the human park.
   if (plan.shouldDispatch && plan.grantAllow) {
     const { grantId } = plan.grantAllow
@@ -1299,21 +1365,11 @@ async function runToolCall(
         // spawn never materialized) previously spent the budget unit regardless —
         // a phantom session burned a real approval. `ackIsSuccess` is the same
         // predicate a handler uses to shape its own ACK, so "the action happened"
-        // can never drift between the two. The shadow log is gated the same way
-        // (invariant 4): it must never claim an action that did not happen.
+        // can never drift between the two.
         if (!ackIsSuccess(res)) {
           release(grantId)
           return res
         }
-        // Invariant 4 (audited): the base audit was written above; add a live
-        // shadow-log entry so the operator sees what the mission did under the grant.
-        pushShadowEntry({
-          sessionId: strField(args, 'sessionId') ?? '',
-          event: `mcp:${def.op}`,
-          by: 'mission-grant',
-          summary: `${def.op} ${folder} (grant ${grantId})`,
-          ts: Date.now()
-        })
         // D3: a worktree the mission just created joins its scope.
         if (def.op === 'create_worktree') {
           const p = resultPayload(res) as { path?: unknown } | undefined
@@ -1338,7 +1394,7 @@ async function runToolCall(
   // the silent-allow branch below carries a leased send and the audit row says `LEASE` too).
   // Actuate directly: no budget (this is not a grant) and no confirm (the earlier Allow created
   // the lease). It must be its own branch — an `allow` carrying none of the other markers would
-  // fall through to `steerError`. Shadow-logged so the operator sees what ran under the lease.
+  // fall through to `steerError`.
   if (plan.shouldDispatch && plan.leaseAllow) {
     const folder = gateFolder ?? ''
     const res = await actuate(def, args, {
@@ -1349,20 +1405,6 @@ async function runToolCall(
       // The handler re-checks the lease right before it writes, whatever the terminal's origin.
       opts: { viaLease: true }
     })
-    // Only a send that actually happened is logged as running under the lease.
-    if (ackIsSuccess(res)) {
-      pushShadowEntry({
-        // `ownerSessionId` is optional on the verb: fall back to who the terminal is connected to.
-        sessionId:
-          strField(args, 'ownerSessionId') ??
-          terminalRegistry.get(plan.leaseAllow.terminalId)?.ownerSessionId ??
-          '',
-        event: `mcp:${def.op}`,
-        by: 'lease',
-        summary: `${def.op} ${auditField(plan.leaseAllow.terminalId)} (write lease)`,
-        ts: Date.now()
-      })
-    }
     return res
   }
 
@@ -1377,27 +1419,13 @@ async function runToolCall(
       denyFolders: policy.denyFolders ?? [],
       bridge: deps?.bridge
     })
-    if (ackIsSuccess(res)) {
-      pushShadowEntry({
-        sessionId:
-          strField(args, 'ownerSessionId') ??
-          browserRegistry.get(plan.browserLeaseAllow.paneId)?.ownerSessionId ??
-          '',
-        event: `mcp:${def.op}`,
-        by: 'lease',
-        summary: `${def.op} ${auditField(plan.browserLeaseAllow.paneId)} (browser lease)`,
-        ts: Date.now()
-      })
-    }
     return res
   }
 
   // T84/T96: a `silentAllowInAgentFolder` verb (open_file's read-only viewer, a
   // board verb's `.md` write) in an agent-allowed folder — silent allow (no
   // per-call confirm; the folder allowlist already permits strictly stronger
-  // mutations). Still a mutation for the audit trail; add a shadow-log entry
-  // (NO budget — this is not a mission grant) so the operator still sees the
-  // action under the folder's standing consent.
+  // mutations). The MCP audit records the action under the folder's standing consent.
   if (plan.shouldDispatch && plan.silentAllowInAgentFolder) {
     const folder = gateFolder ?? ''
     const res = await actuate(def, args, {
@@ -1405,21 +1433,6 @@ async function runToolCall(
       folders,
       denyFolders: policy.denyFolders ?? [],
       bridge: deps?.bridge
-    })
-    // A send to a leased operator terminal rides this path in free mode; its audit row says
-    // LEASE, so the shadow entry must too.
-    const underLease = plan.auditRecord.result.startsWith('LEASE:')
-    pushShadowEntry({
-      sessionId:
-        strField(args, 'sessionId') ??
-        (underLease ? strField(args, 'ownerSessionId') : undefined) ??
-        '',
-      event: `mcp:${def.op}`,
-      by: underLease ? 'lease' : 'agent-allowed',
-      summary: underLease
-        ? `${def.op} ${auditField(strField(args, 'terminalId') ?? strField(args, 'paneId') ?? '')} (write lease)`
-        : `${def.op} ${folder} (agent-allowed folder)`,
-      ts: Date.now()
     })
     return res
   }
@@ -1456,13 +1469,6 @@ async function runToolCall(
       folders,
       denyFolders: policy.denyFolders ?? [],
       bridge: deps?.bridge
-    })
-    pushShadowEntry({
-      sessionId: strField(args, 'sessionId') ?? '',
-      event: `mcp:${def.op}`,
-      by: 'settings-local',
-      summary: `${def.op} ${gateFolder} (always-allowed in settings.local.json)`,
-      ts: Date.now()
     })
     return res
   }
@@ -1700,13 +1706,6 @@ async function grantTerminalLease(
     result: `LEASE_GRANTED: ${auditField(terminalId)}`
   })
   auditPersister.schedule()
-  pushShadowEntry({
-    sessionId: strField(args, 'ownerSessionId') ?? '',
-    event: 'mcp:send_terminal',
-    by: 'operator-allow',
-    summary: `send_terminal ${auditField(terminalId)} (write lease granted; nothing typed)`,
-    ts: Date.now()
-  })
   const denial = shapeDenial('TERMINAL_APPROVED_RESEND', { folder })
   return {
     content: [{ type: 'text', text: JSON.stringify({ ok: false, ...denial }) }],
@@ -1821,13 +1820,6 @@ async function grantBrowserLease(
     result: `LEASE_GRANTED: ${auditField(paneId)}`
   })
   auditPersister.schedule()
-  pushShadowEntry({
-    sessionId: strField(args, 'ownerSessionId') ?? rec.ownerSessionId ?? '',
-    event: `mcp:${op}`,
-    by: 'operator-allow',
-    summary: `${op} ${auditField(paneId)} (browser lease granted; nothing done)`,
-    ts: Date.now()
-  })
   const denial = shapeDenial('BROWSER_APPROVED_RESEND', { folder })
   return {
     content: [{ type: 'text', text: JSON.stringify({ ok: false, ...denial }) }],
@@ -2046,6 +2038,8 @@ async function start(): Promise<void> {
   if (httpServer) return
   const userDataDir = app.getPath('userData')
   token = await readOrCreateToken(userDataDir)
+  // BUG-6: which sessions were started for a step, so a resume of one keeps its credential.
+  await configureScopedSessionStore(userDataDir)
   const storedPort = await readStoredPort(userDataDir)
   const server = createServer((req, res) => {
     void handleHttp(req, res)

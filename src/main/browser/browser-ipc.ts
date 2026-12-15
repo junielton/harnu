@@ -225,10 +225,8 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     return true
   })
   // The renderer needs the keyboard (a forwarded chord focused the address bar while the guest had the focus).
-  handleApp('browser:focusApp', () => {
-    host().focusApp()
-    return true
-  })
+  // `false` while Harnu is in the background: the app takes the keyboard when the operator returns (BUG-3).
+  handleApp('browser:focusApp', () => host().focusApp())
   // A strip menu opened with the mouse asks which page had the keyboard, and gives it back on Esc (tabs shell S-10).
   handleApp('browser:keyboardAtClick', () => host().keyboardAtLastClick())
   // A page takes the keyboard: F6 walked into its group (S-11, AC-42), or a closing menu gives it back (S-10). Without

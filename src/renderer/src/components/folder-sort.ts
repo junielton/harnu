@@ -12,7 +12,7 @@
  * tiebreak) and return a NEW array — the input is never mutated. Pure so it
  * stays unit-testable.
  */
-export type FolderSortMode = 'recent' | 'name'
+export type FolderSortMode = 'recent' | 'name' | 'manual'
 
 type SortableSession = {
   modified: string
@@ -40,7 +40,10 @@ export function folderActivity(f: SortableFolder): number {
   return max
 }
 
-export function sortFolders<T extends SortableFolder>(folders: T[], mode: FolderSortMode): T[] {
+export function sortFolders<T extends SortableFolder>(
+  folders: T[],
+  mode: Exclude<FolderSortMode, 'manual'>
+): T[] {
   const decorated = folders.map((f, i) => ({ f, i }))
 
   const cmp =

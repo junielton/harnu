@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TagMenuRow from './TagMenuRow.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 import {
   Bot,
@@ -29,7 +30,8 @@ import {
   Trash2,
   Unlink,
   Code2,
-  FolderOpen
+  FolderOpen,
+  Plus
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
@@ -140,6 +142,7 @@ async function onSetParentFolder(folderPath: string, bornFrom: string | null): P
 const menuState = computed(() => ui.folderMenu)
 
 const rootRef = ref<HTMLElement | null>(null)
+const tagRow = ref<InstanceType<typeof TagMenuRow> | null>(null)
 const focusedIndex = ref(0)
 const measuredSize = ref<{ width: number; height: number } | null>(null)
 
@@ -160,7 +163,7 @@ interface MenuItem {
    */
   badge?: { icon: typeof EyeOff; title: string }
   /** Absent when the row only opens a flyout (`children`). */
-  onSelect?: (projectPath: string) => void | Promise<void>
+  onSelect?: (projectPath: string, keyboard: boolean) => void | Promise<void>
   /** A row that is always drawn but cannot run yet (or here): dimmed, no hover, `aria-disabled`. */
   disabled?: boolean
   /** The row's tooltip, e.g. why it is disabled. */
@@ -176,6 +179,7 @@ const SHORTCUT_OF: Record<string, ShortcutActionId> = {
   'rename-repo': 'repoGroup.rename',
   'reset-repo-name': 'repoGroup.resetName',
   'cleanup-repo': 'repoGroup.cleanup',
+  'new-session': 'session.newInFolder',
   rename: 'folder.rename',
   'alias-from-branch': 'folder.toggleBranchAlias',
   boot: 'folder.bootOptions',
@@ -189,7 +193,6 @@ const SHORTCUT_OF: Record<string, ShortcutActionId> = {
   'new-worktree': 'folder.newWorktree',
   'worktree-md': 'folder.worktreeMd',
   'worktree-md-agent': 'folder.askAgentWorktreeMd',
-  intercept: 'folder.toggleIntercept',
   'auto-organize': 'folder.toggleAutoOrganize',
   'orchestrator-default': 'folder.toggleOrchestratorDefault',
   hide: 'folder.toggleHidden',
@@ -277,15 +280,6 @@ async function onToggleAgent(folderPath: string): Promise<void> {
     /* Swallow: the denylist mirror simply won't flip — no destructive state to undo. */
   }
 }
-
-/**
- * Whether the menu's target folder is on the Approval Inbox trust ramp (T30).
- * Mirrors `interceptFolders`, the same source as the Settings → responder ramp.
- */
-const isInterceptActive = computed<boolean>(() => {
-  const path = menuState.value.projectPath
-  return path ? sessions.interceptFolders.has(path) : false
-})
 
 /**
  * Whether the menu's target folder currently has "auto-organize conversation
@@ -495,12 +489,6 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
     icon: Bot,
     onSelect: onToggleAgent
   },
-  {
-    id: 'intercept',
-    label: isInterceptActive.value ? t('folderMenu.stopIntercept') : t('folderMenu.interceptHere'),
-    icon: ShieldCheck,
-    onSelect: folderActions.run.toggleIntercept
-  },
   // T106 (D6): per-repo only — a linked worktree inherits its main worktree's
   // value server-side and never gets this entry (no re-asking per worktree).
   ...(shows('toggleAutoOrganize')
@@ -551,12 +539,22 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
 ])
 
 /**
- * The folder menu (T4, design.md §6 "Four menus, one job each"): the open actions on top, then the folder's views and
- * makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree last. New session,
- * New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots; Focus is
- * the folder header's hover button.
+ * The folder menu (T4, design.md §6 "Four menus, one job each"): New session and the open actions on top, then the
+ * folder's views and makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree
+ * last. New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots.
  */
 const entries = computed<MenuItem[]>(() => [
+  // The same dialog as the strip's `+`, on this menu's folder (a repo group header passes its main checkout).
+  // Unfolding first puts the rows the new session lands in on screen.
+  {
+    id: 'new-session',
+    label: t('sidebar.newSession'),
+    icon: Plus,
+    onSelect: (projectPath: string): void => {
+      sessions.revealCheckout(projectPath)
+      ui.openNewSession(projectPath)
+    }
+  },
   // Tabs shell S-10: the ways out of Harnu, on this menu's folder.
   {
     id: 'open-in-editor',
@@ -700,6 +698,9 @@ const entries = computed<MenuItem[]>(() => [
         separatorBefore: repoEntries.value.length === 0,
         onSelect: folderActions.run.toggleHidden
       },
+  ...(menuState.value.tagKind
+    ? [{ id: 'tag', label: t('colourTags.label'), icon: EyeOff, separatorBefore: true }]
+    : []),
   // Destructive: only for a LINKED worktree (never the main worktree). Its own
   // block, separated above, styled in `--red`, never in a flyout (design.md §6).
   ...(shows('removeWorktree')
@@ -734,16 +735,18 @@ const clamped = computed<{ left: number; top: number }>(() => {
     left = Math.max(margin, x - measuredSize.value.width)
   }
   if (top + measuredSize.value.height > vh - margin) {
-    top = Math.max(margin, y - measuredSize.value.height)
+    top = y - measuredSize.value.height
   }
-  return { left, top }
+  return {
+    left: Math.max(margin, Math.min(left, vw - margin - measuredSize.value.width)),
+    top: Math.max(margin, Math.min(top, vh - margin - measuredSize.value.height))
+  }
 })
 
 async function measureAndClamp(): Promise<void> {
   await nextTick()
   if (!rootRef.value) return
-  const rect = rootRef.value.getBoundingClientRect()
-  measuredSize.value = { width: rect.width, height: rect.height }
+  measuredSize.value = { width: rootRef.value.offsetWidth, height: rootRef.value.offsetHeight }
 }
 
 /**
@@ -809,7 +812,7 @@ async function measureFlyout(id: string): Promise<void> {
 function onWindowMousedown(e: MouseEvent): void {
   if (!menuState.value.open) return
   if (!rootRef.value) return
-  if (rootRef.value.contains(e.target as Node)) return
+  if (rootRef.value.contains(e.target as Node) || tagRow.value?.pickerContains(e.target)) return
   ui.closeFolderMenu()
 }
 
@@ -818,9 +821,12 @@ function onWindowKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation()
     e.preventDefault()
-    ui.closeFolderMenu()
+    if (!tagRow.value?.closePicker()) ui.closeFolderMenu()
     return
   }
+
+  if (tagRow.value?.pickerContains(e.target)) return
+  if (e.key === 'Enter' && tagRow.value?.contains(e.target)) return
 
   // T123 fix: while a flyout is open, Down/Up/Enter/Left drive ITS children
   // instead of the parent menu's roving focus — the top-level `entries` nav
@@ -839,7 +845,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
       e.preventDefault()
       const child = children[subFocusedIndex.value]
       const projectPath = menuState.value.projectPath
-      if (child && projectPath) activate(child, projectPath)
+      if (child && projectPath) activate(child, projectPath, true)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       closeSubFlyout()
@@ -867,7 +873,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
       const child = children[flyoutFocusedIndex.value]
       const projectPath = menuState.value.projectPath
       if (child?.children) openSubFlyoutForKeyboard(child.id)
-      else if (child && projectPath) activate(child, projectPath)
+      else if (child && projectPath) activate(child, projectPath, true)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       closeFlyout()
@@ -904,12 +910,12 @@ function onWindowKeydown(e: KeyboardEvent): void {
       return
     }
     const projectPath = menuState.value.projectPath
-    if (projectPath) activate(item, projectPath)
+    if (projectPath) activate(item, projectPath, true)
   }
 }
 
-function onWindowWheel(): void {
-  if (menuState.value.open) ui.closeFolderMenu()
+function onWindowWheel(e: WheelEvent): void {
+  if (menuState.value.open && !tagRow.value?.pickerContains(e.target)) ui.closeFolderMenu()
 }
 
 function focusItem(): void {
@@ -964,9 +970,9 @@ function closeFlyout(): void {
   focusItem()
 }
 
-function activate(item: MenuItem, projectPath: string): void {
+function activate(item: MenuItem, projectPath: string, keyboard: boolean): void {
   if (!item.onSelect || item.disabled) return
-  void item.onSelect(projectPath)
+  void item.onSelect(projectPath, keyboard)
   ui.closeFolderMenu()
 }
 
@@ -1021,12 +1027,14 @@ watch(
       // T191: candidate mothers for "Set parent folder" — git-only, same gate.
       if (isGitFolder.value && gitPath) void probeBornFromCandidates(gitPath)
       else bornFromCandidates.value = []
+      window.addEventListener('resize', measureAndClamp)
       window.addEventListener('mousedown', onWindowMousedown, true)
       window.addEventListener('keydown', onWindowKeydown, true)
       window.addEventListener('wheel', onWindowWheel, { passive: true })
       await measureAndClamp()
       focusItem()
     } else {
+      window.removeEventListener('resize', measureAndClamp)
       window.removeEventListener('mousedown', onWindowMousedown, true)
       window.removeEventListener('keydown', onWindowKeydown, true)
       window.removeEventListener('wheel', onWindowWheel)
@@ -1035,6 +1043,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', measureAndClamp)
   window.removeEventListener('mousedown', onWindowMousedown, true)
   window.removeEventListener('keydown', onWindowKeydown, true)
   window.removeEventListener('wheel', onWindowWheel)
@@ -1046,7 +1055,8 @@ onBeforeUnmount(() => {
     <div
       v-if="menuState.open && menuState.projectPath"
       ref="rootRef"
-      class="anim-fade-in-scale fixed border border-border-2 bg-surface"
+      :data-sidebar-tag-menu="menuState.tagKind ? '' : undefined"
+      class="anim-fade-in-scale fixed border border-border-2 bg-surface transition-none"
       style="
         min-width: 180px;
         padding: 4px;
@@ -1066,8 +1076,19 @@ onBeforeUnmount(() => {
           style="margin: 4px 0"
           role="separator"
         />
+        <TagMenuRow
+          v-if="entry.id === 'tag' && menuState.tagKind"
+          :key="`${menuState.tagKind}:${menuState.projectPath}`"
+          :ref="(component) => (tagRow = component as InstanceType<typeof TagMenuRow> | null)"
+          :kind="menuState.tagKind"
+          :id="menuState.projectPath"
+          :menu="rootRef"
+          :menu-index="idx"
+          @choose="ui.closeFolderMenu()"
+          @focus="focusedIndex = idx"
+        />
         <div
-          v-if="entry.children"
+          v-else-if="entry.children"
           class="relative"
           :data-menu-item="entry.id"
           @mouseenter="openFlyout = entry.id"
@@ -1080,7 +1101,13 @@ onBeforeUnmount(() => {
             tabindex="-1"
             :data-menu-index="idx"
             class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
-            style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
+            style="
+              gap: 9px;
+              padding: var(--folder-menu-item-y, 6px) 8px;
+              font-size: 12px;
+              border-radius: 4px;
+              outline: none;
+            "
           >
             <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
             <span class="flex-1 truncate">{{ entry.label }}</span>
@@ -1157,7 +1184,10 @@ onBeforeUnmount(() => {
                     :data-menu-item="leaf.id"
                     class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
                     style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
-                    @click="menuState.projectPath && activate(leaf, menuState.projectPath)"
+                    @click="
+                      menuState.projectPath &&
+                      activate(leaf, menuState.projectPath, $event.detail === 0)
+                    "
                   >
                     <component :is="leaf.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
                     <span class="flex-1 truncate">{{ leaf.label }}</span>
@@ -1172,7 +1202,10 @@ onBeforeUnmount(() => {
                 :data-menu-item="child.id"
                 class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
                 style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
-                @click="menuState.projectPath && activate(child, menuState.projectPath)"
+                @click="
+                  menuState.projectPath &&
+                  activate(child, menuState.projectPath, $event.detail === 0)
+                "
               >
                 <component :is="child.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
                 <span class="flex-1 truncate">{{ child.label }}</span>
@@ -1217,8 +1250,16 @@ onBeforeUnmount(() => {
                 ? 'text-red hover:bg-red-soft hover:text-red focus:bg-red-soft focus:text-red'
                 : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
           "
-          style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
-          @click="menuState.projectPath && activate(entry, menuState.projectPath)"
+          style="
+            gap: 9px;
+            padding: var(--folder-menu-item-y, 6px) 8px;
+            font-size: 12px;
+            border-radius: 4px;
+            outline: none;
+          "
+          @click="
+            menuState.projectPath && activate(entry, menuState.projectPath, $event.detail === 0)
+          "
         >
           <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
           <span class="flex-1 truncate">{{ entry.label }}</span>

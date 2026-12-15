@@ -48,6 +48,7 @@ import {
 } from './prefs'
 import { openYourMoveStore, setYourMoveStore, type YourMoveStore } from './store'
 import { buildSegment } from './segment'
+import { latestNeedsRows, subscribeNeedsRows, syncAutomationCards } from './source-automations'
 import { createGateWatch, watchArchive, watchFolderRemoval } from './source-gate'
 import {
   readRecordViews,
@@ -139,6 +140,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 let runner: JudgeRunner | null = null
 let unsubscribe: (() => void) | null = null
 let stopTriggers: (() => void) | null = null
+/** File the automations cards again on the last Needs you rows (a mode or folder switch changed). */
+let resyncNeeds: (() => void) | null = null
 
 export function registerYourMove(getWindow: () => BrowserWindow | null): void {
   const userData = app.getPath('userData')
@@ -427,6 +430,27 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
         }
       }
       attachArchive(0)
+      // Automations P4 S-3: each Needs you row is a card. The rows are the same in every mode.
+      const syncNeeds = (rows: Parameters<typeof syncAutomationCards>[1]): void => {
+        store
+          .transact((s) => ({
+            next: syncAutomationCards(s, rows, {
+              lane: mode() === 'off' ? null : laneFor(mode(), 'stop', false),
+              folderOff: (folder) => (prefs ? isFolderDisabled(prefs, folder) : false),
+              mintId: () => randomUUID(),
+              now: Date.now()
+            }),
+            result: null
+          }))
+          .catch((e) =>
+            console.error(`[your-move] automations source failed: ${(e as Error).message}`)
+          )
+      }
+      const stopNeeds = subscribeNeedsRows(syncNeeds)
+      resyncNeeds = () => {
+        const rows = latestNeedsRows()
+        if (rows) syncNeeds(rows)
+      }
       setPtyExitObserver(system.onPtyExit)
       setMissionListObserver((result, roots) => {
         if (mode() === 'off') return
@@ -453,6 +477,8 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
       })
       stopTriggers = () => {
         unobserve()
+        stopNeeds()
+        resyncNeeds = null
         setPtyExitObserver(null)
         setMissionListObserver(null)
         setMissionLeaderCheck(undefined)
@@ -494,6 +520,7 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
     }
     // The queue reads the mode too: tell it, or Live shows nothing until a card changes.
     notifyChanged()
+    resyncNeeds?.()
     return view(next)
   })
 

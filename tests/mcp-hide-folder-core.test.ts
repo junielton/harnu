@@ -6,7 +6,7 @@ import { planHideFolder, summarizeHide, type HidePlanDeps } from '../src/main/mc
  * lookups so every branch is testable without electron or fs.
  */
 
-const KNOWN = new Set(['/r/a', '/r/b', '/r/blocked', '/r/working', '/r/approval', '/r/hidden'])
+const KNOWN = new Set(['/r/a', '/r/b', '/r/blocked', '/r/working', '/r/hidden'])
 
 function deps(over: Partial<HidePlanDeps> = {}): HidePlanDeps {
   return {
@@ -14,7 +14,6 @@ function deps(over: Partial<HidePlanDeps> = {}): HidePlanDeps {
     isKnown: (p) => KNOWN.has(p),
     isDenied: (p) => p === '/r/blocked',
     hasWorkingSession: (p) => p === '/r/working',
-    hasPendingApproval: (p) => p === '/r/approval',
     ...over
   }
 }
@@ -44,11 +43,10 @@ describe('planHideFolder', () => {
     expect(plan.toShow).toEqual(['/r/hidden'])
   })
 
-  it('refusals: a working session and a parked approval refuse a hide, never an unhide', () => {
-    const hide = planHideFolder(['/r/working', '/r/approval'], false, deps())
+  it('refusals: a working session refuses a hide, never an unhide', () => {
+    const hide = planHideFolder(['/r/working'], false, deps())
     expect(hide.rows).toEqual([
-      { path: '/r/working', outcome: 'refused', reason: 'SESSION_WORKING' },
-      { path: '/r/approval', outcome: 'refused', reason: 'PENDING_APPROVAL' }
+      { path: '/r/working', outcome: 'refused', reason: 'SESSION_WORKING' }
     ])
     expect(hide.toHide).toEqual([])
 
@@ -68,8 +66,7 @@ describe('planHideFolder', () => {
       deps({
         isKnown: (p) => p === '/r/blocked',
         isDenied: (p) => p.startsWith('/r/blocked'),
-        hasWorkingSession: () => true,
-        hasPendingApproval: () => true
+        hasWorkingSession: () => true
       })
     )
     expect(plan.rows).toEqual([

@@ -260,6 +260,10 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Layout shell                                        | `src/renderer/src/App.vue`                                                       |
 | Sidebar (§6 — session rows)                         | `src/renderer/src/components/Sidebar.vue`                                        |
 | Sidebar folder row                                  | `src/renderer/src/components/SidebarFolder.vue`                                  |
+| Sidebar row tray (§6)                               | `SidebarRowTray.vue` + `SidebarTrayCell.vue`                                     |
+| Fleet ring (§6)                                     | `src/renderer/src/components/FleetRing.vue`                                      |
+| Session status dot (§6)                             | `src/renderer/src/components/SessionStatusDot.vue`                               |
+| Sidebar row reorder (§6 — Manual folder order)      | `SidebarDragHandle.vue` + `composables/useRowReorder.ts`                         |
 | Needs attention strip (§6)                          | `src/renderer/src/components/SidebarAttention.vue`                               |
 | Bottom dock sections — Needs you, Return here (§6)  | `SidebarDockSection.vue`, `SidebarNeedsYou.vue`, `SidebarReturnZone.vue`         |
 | Sidebar jump palette (§6 — T288)                    | `src/renderer/src/components/SidebarJumpPalette.vue`                             |
@@ -279,6 +283,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Rename folder dialog (§6 — Rename folder)           | `src/renderer/src/components/RenameFolderDialog.vue`                             |
 | Notes picker dialog (§6 — Notes picker)             | `src/renderer/src/components/NotesPickerDialog.vue` + `lib/notes.ts`             |
 | Context menu (§6 — Context menu)                    | `src/renderer/src/components/SessionMenu.vue`                                    |
+| Sidebar colour tags (§6 — Sidebar colour tags)      | `src/renderer/src/components/TagChip.vue` + `TagMenuRow.vue` + `ColorPicker.vue` |
 | Hover preview (session)                             | `src/renderer/src/components/SessionPreview.vue`                                 |
 | Hover preview (folder) (§6 — Folder preview)        | `src/renderer/src/components/FolderPreview.vue`                                  |
 | Brand mark (§1)                                     | `src/renderer/src/components/BrandMark.vue`                                      |
@@ -294,7 +299,6 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Markdown renderer (string→prose, reusable)          | `src/renderer/src/components/MarkdownRenderer.vue` + `lib/markdown.ts` seam      |
 | Unsaved changes dialog (markdown pane close, §6)    | `src/renderer/src/components/UnsavedChangesDialog.vue`                           |
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
-| Approval Inbox row (§6)                             | `src/renderer/src/components/ApprovalRow.vue`                                    |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |
@@ -378,10 +382,13 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | GitHub budget footer pill + popover (§6 — T611)     | `src/renderer/src/components/GithubBudgetPill.vue` + `GithubBudgetPopover.vue`   |
 | GitHub API settings pane (§6 — T611)                | `src/renderer/src/components/GithubBudgetPane.vue` + `lib/github-budget-view.ts` |
 | GitHub budget store + notices (§6 — T611)           | `stores/github-budget.ts` + `lib/github-budget-notice.ts`                        |
-| Scheduler (takeover, T291)                          | `src/renderer/src/components/SchedulerView.vue`                                  |
-| Scheduler worker row                                | `src/renderer/src/components/SchedulerWorkerRow.vue`                             |
-| Scheduler prompt field (skill mentions, T305)       | `src/renderer/src/components/SchedulerPromptField.vue` + `scheduler-mentions.ts` |
-| Scheduler worker detail                             | `src/renderer/src/components/SchedulerWorkerDetail.vue`                          |
+| Automations (takeover, view id `scheduler`, P4)     | `src/renderer/src/components/AutomationsView.vue` + `stores/automations.ts`      |
+| Automations group card + row (P4 S-4)               | `AutomationGroup.vue` + `AutomationRow.vue` + `lib/automations-view.ts`          |
+| 14-day bars (P4 S-4)                                | `src/renderer/src/components/ui/DayBars.vue`                                     |
+| Automations Needs you card (P4 S-5)                 | `src/renderer/src/components/AutomationsNeedsYou.vue`                            |
+| Automation and project details (P4 S-6)             | `AutomationDetail.vue` + `AutomationsProject.vue`                                |
+| Automation dialog + trigger list (P4 S-7)           | `AutomationDialog.vue` + `TriggerPicker.vue` + `lib/automation-form.ts`          |
+| Automation prompt field (skill mentions, T305)      | `src/renderer/src/components/SchedulerPromptField.vue` + `scheduler-mentions.ts` |
 | Roadmap WIP chip + limit stepper (§6 — BUG-197)     | `src/renderer/src/components/RoadmapWipChip.vue`                                 |
 | Mission pill (in the session tab, §6 — T370, S-10)  | `src/renderer/src/components/MissionPill.vue` + `lib/mission-anchor.ts`          |
 | Mission dropdown — close dialog (§6 — S-22)         | `components/MissionCloseConfirmDialog.vue` + `stores/missions.ts`                |

@@ -598,7 +598,7 @@ async function copyHint(hint: string): Promise<void> {
           >
           <span
             v-if="stack.verdict === 'active'"
-            class="anim-pulse-dot h-[7px] w-[7px] shrink-0 rounded-full bg-accent [--pulse-from:0.47]"
+            class="anim-pulse-halo h-[7px] w-[7px] shrink-0 rounded-full bg-accent [--pulse-from:0.47]"
           />
           <span v-if="stackNavs.length" class="ml-auto flex gap-1">
             <button

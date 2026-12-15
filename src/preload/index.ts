@@ -45,15 +45,12 @@ import type {
 } from '../shared/browser-tabs'
 import type { SpawnKind } from '../shared/spawn-kind'
 import type { ReviewCorrective } from '../main/review-corrective'
-import type { ResponderMode } from '../main/responder-dispatch'
-import type { ShadowEntry } from '../main/responder-registry'
 import type {
   BranchRef,
   WorktreePlanResult,
   WorktreeProgress,
   ExistingWorkMatch
 } from '../main/worktree-core'
-import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
 import type { IdentityBoundWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
 import type { NotifyPayload, PtyHostEvent, PtyHostNotice } from '../main/notifications'
@@ -63,8 +60,14 @@ import type { AgentSpeechPrefs } from '../main/speech-gate-core'
 import type { ClaudeChangelogState } from '../main/claude-changelog-state'
 import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
-import type { Worker, Run } from '../main/scheduler-core'
-import type { SchedulerState } from '../main/scheduler-shell'
+import type {
+  AutomationList,
+  AutomationsChange,
+  AutomationView,
+  NeedsActResult
+} from '../main/automations/ipc'
+import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
 import type { CompanionStatus } from '../main/companion/companion-status'
@@ -505,13 +508,14 @@ export type {
   DailyBudgetBaseline
 } from '../main/usage-history'
 export type { UsageCostSummary } from '../main/usage-cost'
-export type { ModelCostRollup, ProjectCostRollup } from '../main/usage-cost-core'
+export type { ModelCostRollup, ProjectCostRollup, TokenBreakdown } from '../main/usage-cost-core'
 export type {
   UsageBiSnapshot,
   UsageBiRange,
   UsageBiNow,
   UsageBiRateWindowNow,
-  UsageBiDay
+  UsageBiDay,
+  UsageBiSession
 } from '../main/usage-bi'
 
 // System Monitor wire types (T127 S1). `monitor/types.ts` is a pure module (no
@@ -548,12 +552,6 @@ export type { TranscriptState } from '../main/claude-reader'
 // merged into `stuck` alongside the silence-only rule (`fleet-state.ts`).
 export type { StagnationVerdict } from '../main/claude-reader'
 
-// Hook responder dispatch (hook-responder-dispatch spec). Pure module shapes —
-// the renderer imports the mode + shadow-entry shapes directly.
-export type { ResponderMode } from '../main/responder-dispatch'
-export type { ShadowEntry } from '../main/responder-registry'
-// Approval Inbox (approval-inbox spec). Pure module shapes.
-export type { PendingApprovalWire, ApprovalKind, ApprovalResolvedBy } from '../main/approval-parse'
 export type { IdentityBoundWire } from '../main/adapter-router-ipc'
 export type { SessionSignalWire } from '../main/session-signal'
 
@@ -588,7 +586,16 @@ export type {
   WorkerPause,
   PauseReason
 } from '../main/scheduler-core'
-export type { SchedulerState } from '../main/scheduler-shell'
+export type {
+  AutomationList,
+  AutomationProject,
+  AutomationsChange,
+  AutomationView,
+  NeedsActResult
+} from '../main/automations/ipc'
+export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+/** Automations P4: one run as a run file holds it, with its project and what it counted as. */
+export type { Run as AutomationRun } from '../main/automations/types'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
 // Remote push notifications (remote-push spec): channel registry + send/test.
@@ -1203,10 +1210,6 @@ export interface SettingsData {
   uiZoom: number
   /** T581: which editor the folder menu's "Open in {editor}" launches. Absent = VS Code. */
   editor?: EditorSetting
-  /** T626: the opt-in "Floating panels" layout. Absent means off. */
-  floatingPanels?: boolean
-  /** T628: what expanding a helper pane to the window hides — `everything` (default) or `session-only`. */
-  expandHides?: 'everything' | 'session-only'
   /** T807: the guided walk pane's text size step (0.9 / 1 / 1.15 / 1.3). Absent means 1. */
   walkTextScale?: number
 }
@@ -2203,8 +2206,9 @@ const api = {
     ipcRenderer.invoke('routingPolicy:setFolder', folderPath, table),
   routingPolicyResolve: (args: { folder: string; kind?: string }): Promise<ResolvedRouting> =>
     ipcRenderer.invoke('routingPolicy:resolve', args),
-  onRoadmapCardAdded: (cb: (payload: RoadmapCardEvent) => void): (() => void) =>
-    subscribe('roadmap:card:added', cb),
+  onRoadmapCardAdded: (
+    cb: (payload: RoadmapCardEvent & { seed?: boolean }) => void
+  ): (() => void) => subscribe('roadmap:card:added', cb),
   onRoadmapCardChanged: (cb: (payload: RoadmapCardEvent) => void): (() => void) =>
     subscribe('roadmap:card:changed', cb),
   onRoadmapCardRemoved: (cb: (payload: RoadmapCardRemovedEvent) => void): (() => void) =>
@@ -2537,34 +2541,6 @@ const api = {
   // and on every `onModesChanged`, mirroring the themes pair above).
   modesList: (): Promise<SessionModeWire[]> => ipcRenderer.invoke('modes:list'),
   onModesChanged: (cb: () => void): (() => void) => subscribe('modes:changed', cb),
-
-  // ---- Hook responder dispatch (hook-responder-dispatch spec §4.6) ----------
-  // The interceptor mode (off/shadow/active). Default 'shadow'. Inert when the
-  // hooks themselves are off (nothing is installed to hold requests).
-  responderStatus: (): Promise<{ mode: ResponderMode; trustAll: boolean; hooksEnabled: boolean }> =>
-    ipcRenderer.invoke('responder:status'),
-  responderSetMode: (mode: ResponderMode): Promise<{ mode: ResponderMode }> =>
-    ipcRenderer.invoke('responder:setMode', mode),
-  // T30: the "Trust all folders" fleet-active escape hatch for the trust ramp.
-  responderSetTrustAll: (enabled: boolean): Promise<{ trustAll: boolean }> =>
-    ipcRenderer.invoke('responder:setTrustAll', enabled),
-  // Shadow-decision ring (consumed by the Approval Inbox shadow-log view, T30).
-  responderGetShadowLog: (): Promise<ShadowEntry[]> => ipcRenderer.invoke('responder:getShadowLog'),
-
-  // ---- Approval Inbox (approval-inbox spec §4.3) ----------------------------
-  // Stream: a new approval was parked by the resolver (active mode only).
-  onApprovalPending: (cb: (a: PendingApprovalWire) => void): (() => void) =>
-    subscribe('hook:approval:pending', cb),
-  // Stream: a parked approval left the queue: answered in Harnu, timed out, superseded, or its
-  // session ended under it (ADR-0028 §3 `by`).
-  onApprovalResolved: (
-    cb: (p: { requestId: string; by: ApprovalResolvedBy }) => void
-  ): (() => void) => subscribe('hook:approval:resolved', cb),
-  // Resolve a parked approval with a decision. { ok: false } = already settled.
-  hookRespond: (requestId: string, decision: 'allow' | 'deny'): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('hook:respond', { requestId, decision }),
-  // Snapshot of live parked approvals (re-hydrates the queue on renderer reload).
-  approvalsList: (): Promise<PendingApprovalWire[]> => ipcRenderer.invoke('hook:approvals:list'),
 
   // ---- Adapter router (T545 C4) ----------------------------------------------
   // Stream: a launched row was bound to its session (`identity.bound`).
@@ -3060,20 +3036,11 @@ const api = {
   /** The operator focused this pane's header or address bar: main stamps its `lastFocusedAt` (browser-tabs S-4). */
   browserPaneFocused: (paneId: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('browser:pane:focused', paneId),
-  // T31: the Sentinel auto-denied a catastrophic command — surface it prominently.
-  onSentinelBlocked: (cb: (p: { reason: string; sessionId: string }) => void): (() => void) =>
-    subscribe('sentinel:blocked', cb),
 
   // Per-folder agent-control OPT-OUT: block agents in this folder + its subtree
   // (folder context menu toggle / Settings → Control server).
   userProjectsSetAgentDenied: (targetPath: string, denied: boolean): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:setAgentDenied', { targetPath, denied }),
-  // T30: per-folder Approval Inbox intercept ramp opt-in (folder menu + Settings).
-  userProjectsSetInterceptActive: (
-    targetPath: string,
-    allowed: boolean
-  ): Promise<UserProjectsPayload> =>
-    ipcRenderer.invoke('userProjects:setInterceptActive', { targetPath, allowed }),
   // T52: rename a folder's sidebar label (blank resets to the basename).
   userProjectsSetAlias: (targetPath: string, alias: string): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:setAlias', { targetPath, alias }),
@@ -3691,24 +3658,10 @@ const api = {
     label: 'not-for-me' | 'already-handled'
   }): Promise<YourMoveExitResult> => ipcRenderer.invoke('yourMove:exit', args),
 
-  // ---- Scheduler workers (T294 / T291 U4) -----------------------------------
-  // A worker runs one prompt in one folder on a cadence, headless (`claude -p`),
-  // never in the fleet. `schedulerSave` upserts by id (main mints one for a new
-  // worker) and returns the full updated list, matching the endpoint registry's
-  // write-through shape above.
-  schedulerList: (): Promise<Worker[]> => ipcRenderer.invoke('scheduler:list'),
-  schedulerSave: (worker: Partial<Worker>): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:save', worker),
-  // T483: pin/unpin is its own call — `schedulerSave` never moves a pin.
-  schedulerSetPinned: (id: string, pinned: boolean): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:setPinned', id, pinned),
-  schedulerDelete: (id: string): Promise<Worker[]> => ipcRenderer.invoke('scheduler:delete', id),
-  schedulerRunNow: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:runNow', id),
-  // Automations P1: lift a pause (sign-in, failures, transient), reset the streak and run now.
-  schedulerTryAgain: (id: string): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:tryAgain', id),
-  schedulerStop: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:stop', id),
-  schedulerRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('scheduler:runs', id),
+  // ---- Automations (the screen's view id stays `scheduler`) ---------------------------------
+  // P4 S-8: the old screen's `scheduler:list`, `:save`, `:setPinned`, `:delete`, `:runNow`,
+  // `:tryAgain`, `:stop`, `:runs` and the `scheduler:changed` push went with it; the window reads
+  // and writes through `automations*` below.
   // Automations phase 2, S-5: the old delivery watchdogs' review dialog. Remove deletes only the
   // ids passed that are old watchdogs; Keep removes nothing. Either answers the one Your move offer.
   schedulerWatchdogRows: (): Promise<WatchdogRow[]> =>
@@ -3716,9 +3669,39 @@ const api = {
   schedulerWatchdogsKeep: (): Promise<void> => ipcRenderer.invoke('scheduler:watchdogs:keep'),
   schedulerWatchdogsRemove: (ids: string[]): Promise<{ removed: string[] }> =>
     ipcRenderer.invoke('scheduler:watchdogs:remove', ids),
-  /** Fires whenever the definitions or the running set change. */
-  onSchedulerChanged: (cb: (state: SchedulerState) => void): (() => void) =>
-    subscribe('scheduler:changed', cb),
+  // Automations P3: the store behind the Automations screen. `runNow` and `stopRun` take one project, or
+  // every project without it.
+  automationsList: (): Promise<AutomationList> => ipcRenderer.invoke('automations:list'),
+  automationsGet: (id: string): Promise<AutomationView | null> =>
+    ipcRenderer.invoke('automations:get', id),
+  automationsSave: (draft: Partial<AutomationView>): Promise<AutomationView> =>
+    ipcRenderer.invoke('automations:save', draft),
+  automationsDelete: (id: string): Promise<void> => ipcRenderer.invoke('automations:delete', id),
+  automationsSetEnabled: (id: string, enabled: boolean): Promise<AutomationView> =>
+    ipcRenderer.invoke('automations:setEnabled', id, enabled),
+  automationsRunNow: (id: string, folder?: string): Promise<string[]> =>
+    ipcRenderer.invoke('automations:runNow', id, folder),
+  automationsStopRun: (id: string, folder?: string): Promise<void> =>
+    ipcRenderer.invoke('automations:stopRun', id, folder),
+  automationsRuns: (id: string): Promise<AutomationRun[]> =>
+    ipcRenderer.invoke('automations:runs', id),
+  /**
+   * Automations P4: the runs of every automation in one project, started in the last `sinceDays`
+   * local days (today included, 1 to 14), newest first. The project detail reads it once per open.
+   */
+  automationsProjectRuns: (folder: string, sinceDays: number): Promise<AutomationRun[]> =>
+    ipcRenderer.invoke('automations:projectRuns', folder, sinceDays),
+  /** At most one every 250 ms, with only the automations that changed, and once at local midnight. */
+  onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
+    subscribe('automations:changed', cb),
+  /** Automations P4 S-3: the Needs you rows, red first, then oldest. */
+  automationsNeeds: (): Promise<NeedsRow[]> => ipcRenderer.invoke('automations:needs'),
+  /** One Needs you button; `folder` is Choose folder's pick. */
+  automationsNeedsAct: (req: NeedsActRequest): Promise<NeedsActResult> =>
+    ipcRenderer.invoke('automations:needsAct', req),
+  /** At most one every 250 ms, with every row, when they changed. */
+  onAutomationsNeedsChanged: (cb: (rows: NeedsRow[]) => void): (() => void) =>
+    subscribe('automations:needsChanged', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),

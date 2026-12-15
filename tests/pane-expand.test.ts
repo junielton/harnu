@@ -12,11 +12,11 @@ import { nextTick } from 'vue'
  *
  * Tabs shell S-6: the helper stack is gone and every side pane is a tab of its folder's layout. Expand to window is
  * now a GROUP action: `pane.expandToWindow` expands the active group, which is drawn over the others as the maximized
- * one (`tabs.expandedGroupOf`), and the sidebar hides per the `expandHides` setting.
+ * one (`tabs.expandedGroupOf`), and the sidebar hides.
  *
  *  - AC-26 enter and exit: the `pane.expandToWindow` binding, Esc and ⌘⇧M (the existing maximize chord) exit; the
  *    `pane.expandToWindow` action exists and shares no chord with another action.
- *  - AC-27 variants: the `expandHides` setting (`everything` default | `session-only`).
+ *  - AC-27: expanding covers the other groups and hides the sidebar.
  *  - AC-28 no remount: the panes of the expanded group are never moved; their xterm and PTY are the same objects.
  *  - AC-29 ephemeral and focus ring: per folder, never persisted, reset on a folder switch, and the F6 ring holds
  *    only the expanded group.
@@ -26,15 +26,6 @@ import { nextTick } from 'vue'
  * jsdom has no layout engine, so the motion itself (AC-30, AC-32) is proven by captures in the real
  * app; here the controller, the CSS contract and the DOM hooks it is built from are asserted.
  */
-
-// `src/main/settings.ts` imports `electron` at module top; stub it so its pure
-// `sanitizePatch` is importable without an Electron runtime.
-vi.mock('electron', () => ({
-  app: { getPath: (): string => realTmpdir() },
-  dialog: {},
-  shell: {},
-  ipcMain: { handle: (): void => {} }
-}))
 
 // ── Leaf mocks for the REAL HelperPane (xterm + pty at the leaves) ─────────────
 const hoisted = vi.hoisted(() => {
@@ -199,12 +190,8 @@ import {
 } from '../src/renderer/src/lib/tab-layout'
 import { focusRegion, focusedRegionId } from '../src/renderer/src/composables/useTerminalFocus'
 import { KEYBINDINGS } from '../src/main/keybindings-core'
-import { sanitizePatch } from '../src/main/settings'
-import { realTmpdir } from './helpers/tmp'
 
 const none = (): (() => void) => () => {}
-type SavedPatch = Record<string, unknown>
-let saved: SavedPatch[] = []
 let helpersSets: unknown[] = []
 let layoutSets: Array<[string, TabLayout]> = []
 let storedLayouts: Record<string, TabLayout> = {}
@@ -223,9 +210,6 @@ function stubApi(persisted: Record<string, unknown> = {}): void {
         path,
         data: { terminalFontSize: 13, uiZoom: 1, ...persisted }
       })),
-      settingsSave: vi.fn(async (_path: string, data: SavedPatch) => {
-        saved.push(data)
-      }),
       uiZoomApply: vi.fn(),
       claudeChangelogGet: vi.fn(async () => ({
         releases: [],
@@ -317,7 +301,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   i18n.global.locale.value = 'en'
   localStorage.clear()
-  saved = []
   helpersSets = []
   layoutSets = []
   storedLayouts = {}
@@ -353,7 +336,6 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   document.body.innerHTML = ''
-  document.documentElement.removeAttribute('data-floating')
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -524,7 +506,7 @@ describe('enter and exit', () => {
 
     await expandActiveGroup()
     expect(tabs.expandedGroupOf(FOLDER)).toBe(group)
-    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('')
     expect(groupEl(group).hasAttribute('data-maximized'), 'drawn over the others').toBe(true)
     expect(paneEl(ids[1]).closest('[data-group-id]')).toBe(groupEl(group))
     await expandActiveGroup()
@@ -641,95 +623,33 @@ describe('enter and exit', () => {
 
 /* ---------------------------------------------------------------------------------------------- */
 
-describe('variants', () => {
-  it('variant setting: defaults to everything, adopts a saved value, falls back on junk', async () => {
-    const settings = useSettingsStore()
-    expect(settings.expandHides).toBe('everything')
-    await settings.init()
-    expect(settings.expandHides).toBe('everything')
-    settings.dispose()
-
-    setActivePinia(createPinia())
-    stubApi({ expandHides: 'session-only' })
-    const second = useSettingsStore()
-    await second.init()
-    expect(second.expandHides).toBe('session-only')
-    second.dispose()
-
-    setActivePinia(createPinia())
-    stubApi({ expandHides: 'nothing' })
-    const third = useSettingsStore()
-    await third.init()
-    expect(third.expandHides).toBe('everything')
-    third.dispose()
-  })
-
-  it('writes the choice to settings.json after the debounce; the main allowlist keeps valid values only', async () => {
-    const settings = useSettingsStore()
-    await settings.init()
-    expect(typeof settings.setExpandHides).toBe('function')
-    settings.setExpandHides('session-only')
-    await vi.advanceTimersByTimeAsync(400)
-    expect(saved).toEqual([{ expandHides: 'session-only' }])
-    settings.dispose()
-
-    expect(sanitizePatch({ expandHides: 'everything' })).toEqual({ expandHides: 'everything' })
-    expect(sanitizePatch({ expandHides: 'session-only' })).toEqual({ expandHides: 'session-only' })
-    expect(sanitizePatch({ expandHides: 'sidebar' })).toEqual({})
-    expect(sanitizePatch({ expandHides: 1 })).toEqual({})
-  })
-
-  it('Settings → Appearance has an Expand hides control that sets and persists the choice', async () => {
-    const settings = useSettingsStore()
-    await settings.init()
+describe('expanded layout', () => {
+  it('keeps only the theme picker in Appearance', async () => {
     wrapper = mount(SettingsDialog, { global: { plugins: [i18n], stubs: { teleport: true } } })
     useUiStore().openSettings('appearance')
     await flushPromises()
-    const row = wrapper.get('#set-expandHides')
-    expect(row.text()).toContain('Expand hides')
-    const group = row.get('[aria-label="Expand hides"]')
-    const options = group.findAll('button')
-    expect(options.map((b) => b.text())).toEqual(['Everything', 'Session only'])
-    // The default is Everything.
-    expect(options[0].attributes('aria-checked') ?? options[0].attributes('aria-pressed')).toBe(
-      'true'
-    )
-    await options[1].trigger('click')
-    expect(settings.expandHides).toBe('session-only')
-    await vi.advanceTimersByTimeAsync(400)
-    expect(saved).toContainEqual({ expandHides: 'session-only' })
-    await wrapper
-      .get('#set-expandHides [aria-label="Expand hides"]')
-      .findAll('button')[0]
-      .trigger('click')
-    await flushPromises()
-    expect(settings.expandHides).toBe('everything')
-    settings.dispose()
+    expect(wrapper.get('#set-theme').findAll('[role="radio"]').length).toBeGreaterThan(1)
+    expect(wrapper.findAll('[role="dialog"] section')).toHaveLength(1)
   })
 
-  it('the Expand hides strings exist in both locales', async () => {
-    const en = JSON.parse(read('src/renderer/src/i18n/en.json'))
-    const pt = JSON.parse(read('src/renderer/src/i18n/pt-BR.json'))
-    for (const [name, msgs] of [
-      ['en', en],
-      ['pt-BR', pt]
-    ] as const) {
-      const block = msgs.settings.appearance.expandHides
-      for (const key of ['label', 'hint', 'everything', 'sessionOnly']) {
-        expect(block?.[key], `${name} settings.appearance.expandHides.${key}`).toBeTruthy()
-      }
+  it('keeps the expand action labels in both locales', () => {
+    for (const name of ['en', 'pt-BR']) {
+      const msgs = JSON.parse(read(`src/renderer/src/i18n/${name}.json`))
       expect(msgs.keybindings.actions.pane_expandToWindow, `${name} action label`).toBeTruthy()
       expect(msgs.helperPane.expand, `${name} helperPane.expand`).toBeTruthy()
       expect(msgs.helperPane.exitExpand, `${name} helperPane.exitExpand`).toBeTruthy()
     }
   })
 
-  it('everything: the sidebar collapses and the expanded group covers the others', async () => {
+  it('hides the sidebar and covers the other groups even with retired preferences on disk', async () => {
+    stubApi({ floatingPanels: false, expandHides: 'session-only' })
+    const settings = useSettingsStore()
+    await settings.init()
     const { w, ids } = await mountApp()
     const [a, b] = ids
     expect(groupEl(groupOf(b)).hasAttribute('data-maximized')).toBe(false)
     await expandActiveGroup()
-    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('')
     // Tabs shell S-6: the session area is the tab layout; the expanded group covers the other groups instead of the
     // area collapsing, and the panes under it are concealed (still mounted, still running).
     expect(groupEl(groupOf(b)).hasAttribute('data-maximized')).toBe(true)
@@ -755,29 +675,17 @@ describe('variants', () => {
     expect(document.querySelector(`[data-probe-id="${a}"]`)?.getAttribute('data-concealed')).toBe(
       'false'
     )
+    settings.dispose()
   })
 
   it('opening Needs you leaves an expand that hides the sidebar', async () => {
     const { w } = await mountApp()
     await expandActiveGroup()
-    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('')
 
     useLayoutStore().openNeedsYou()
     await flushPromises()
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
-  })
-
-  it('session-only: the expanded group covers the others; the sidebar stays', async () => {
-    const { w, ids } = await mountApp()
-    expect(typeof useSettingsStore().setExpandHides).toBe('function')
-    useSettingsStore().setExpandHides('session-only')
-    await expandActiveGroup()
-    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('session-only')
-    // Tabs shell S-6: the session area's collapse is now the expanded group covering the others.
-    expect(groupEl(groupOf(ids[1])).hasAttribute('data-maximized')).toBe(true)
-    expect(groupEl(groupOf(ids[0])).hasAttribute('data-maximized')).toBe(false)
-    expect(w.get('sidebar-stub').classes()).not.toContain('lm-collapse-w')
-    expect(w.get('[data-float-divider]').classes()).not.toContain('lm-collapse-w')
   })
 
   it('the expanded group takes the whole layout and the others stay under it at their size', async () => {
@@ -887,7 +795,7 @@ describe('ephemeral and focus ring', () => {
     // Expanding in the other folder does not touch the first one…
     await expandActiveGroup()
     expect(tabs.expandedGroupOf(OTHER)).not.toBeNull()
-    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('')
     // …and coming back finds the first folder back in its normal layout.
     sessions.select('s1')
     await settle()

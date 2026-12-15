@@ -30,8 +30,9 @@ console.log(
 
 /**
  * Dev-mode detection. `app.isPackaged` returned `true` in our electron-vite
- * dev runs (Electron 39 heuristic surprise), and `is.dev` mirrored that, so
- * neither was reliable. We use process.argv instead — the dev script appends
+ * dev runs on Electron 39, and `is.dev` mirrored that, so neither was trusted
+ * (Electron 45 reads `false` for `electron out/main/index.js`, but the argv
+ * check is kept as the one signal). We use process.argv — the dev script appends
  * `--remote-debugging-port=9222`, which only ever runs in dev. Safe because
  * production cmdlines never include that flag.
  */
@@ -129,7 +130,6 @@ import {
   unhideUserProject,
   onHiddenPathsChanged,
   setUserProjectAgentDenied,
-  setUserProjectInterceptActive,
   setUserProjectAlias,
   setUserProjectAliasFromBranch,
   getUserProjectAutoOrganize,
@@ -141,13 +141,11 @@ import {
   setUserProjectTerminalRead,
   setUserProjectBrowserRead,
   setUserProjectBrowserTrustedHosts,
-  interceptActivePaths,
   setUserProjectBornFrom,
   listBornFromCandidates,
   type UserProject
 } from './user-projects'
 import { registerFolderGitStatusHandlers } from './folder-git-status'
-import { setInterceptFolders } from './responder-registry'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
 import { registerMarkdownWriteHandlers } from './markdown-write'
@@ -167,6 +165,7 @@ import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store
 import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
+import { registerAutomationsIpc } from './automations/ipc'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
 import { registerPushHandlers } from './push'
@@ -428,7 +427,9 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  // `once`, never `on` (BUG-3): `ready-to-show` is emitted again after boot while browser panes load
+  // pages, and on macOS `show()` activates the app, taking the keyboard from the app the operator is in.
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
 
   // T579: the X button. `before-quit` carries the same guard for Ctrl+Q / the app menu; once
   // the operator picks "Quit anyway" both pass, so a quit attempt asks once.
@@ -859,8 +860,7 @@ app.whenReady().then(async () => {
   // (via `hook-bridge.addTaskEventObserver`, wired just above) so a session that
   // ENDS or goes long-idle after committing real work gets an evidence-linked
   // `sessions/<date>-<id8>.md` digest + an immediately-APPLIED hot.md snapshot
-  // (BUG-26: no more Approval Inbox gate), with the outcome recorded in the
-  // shadow log for after-the-fact audit via the Inbox's "Would-have" tab.
+  // with the outcome recorded in the main-process log.
   // Fully main-side → survives renderer reloads.
   registerDigestEngine()
   // T109: Harnu-managed orchestrator guard — install/refresh the hook script into
@@ -926,6 +926,7 @@ app.whenReady().then(async () => {
   // so a worker's own self-disable notice (streak or vanished folder) goes
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
+  registerAutomationsIpc(() => mainWindow)
   // Automations phase 2, S-5: offer once to review the old delivery watchdogs; removes nothing alone.
   registerWatchdogReview()
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
@@ -1224,17 +1225,6 @@ app.whenReady().then(async () => {
     }
   )
 
-  // T30: the per-folder Approval Inbox intercept ramp. Persists like agentDenied,
-  // then re-hydrates the responder registry's synchronous ramp scope so the gate
-  // sees the change immediately.
-  ipcMain.handle(
-    'userProjects:setInterceptActive',
-    async (_e, { targetPath, allowed }: { targetPath: string; allowed: boolean }) => {
-      const file = await setUserProjectInterceptActive(targetPath, allowed)
-      setInterceptFolders(await interceptActivePaths())
-      return toUserProjectsPayload(file)
-    }
-  )
   // T52: rename a folder's sidebar label (creates a pinned record for an
   // auto-discovered folder so the alias survives a restart; blank resets to the
   // basename). Companion toggle persists the "use branch name" auto-alias opt-in.

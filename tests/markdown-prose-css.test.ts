@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
  * their prose look from (`MarkdownPane`, `FolderView`, `CardDetailModal`,
  * `MemoryPane`, `ReviewPane`, `FolderPreview`, `lesson-blocks`). jsdom applies
  * no scoped CSS, so the unit suite cannot see any of it — the same blind spot
- * `tests/e2e/ci/scheduler-result-css.spec.ts` was written for, one layer down.
+ * `tests/e2e/ci/automations-result-css.spec.ts` was written for, one layer down.
  * Asserting on the stylesheet text is the cheap guard that a deletion or a
  * "harmless" rewrite reddens something.
  *
@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs'
  * a browser, not here.
  *
  * The rendered proof for every AC lives in
- * `tests/e2e/ci/scheduler-result-css.spec.ts` (`npm run e2e:ci`), which reads
+ * `tests/e2e/ci/automations-result-css.spec.ts` (`npm run e2e:ci`), which reads
  * computed styles out of Chromium:
  *   AC-1 → "markdown lists render their list markers"
  *   AC-2 → "each nested list level renders a distinguishable marker"
@@ -37,7 +37,8 @@ import { readFileSync } from 'node:fs'
  * same way and for the same reason.
  */
 const renderer = readFileSync('src/renderer/src/components/MarkdownRenderer.vue', 'utf8')
-const scheduler = readFileSync('src/renderer/src/components/SchedulerWorkerDetail.vue', 'utf8')
+// Automations P4 S-8: the run result now shows in the automation detail's open run row.
+const detail = readFileSync('src/renderer/src/components/AutomationDetail.vue', 'utf8')
 
 /**
  * The SFC's `<style scoped>` block, comments stripped. Comments explain the
@@ -53,7 +54,7 @@ function styleBlock(sfc: string): string {
     .replace(/\/\*[\s\S]*?\*\//g, '')
 }
 const rendererCss = styleBlock(renderer)
-const schedulerCss = styleBlock(scheduler)
+const detailCss = styleBlock(detail)
 
 /**
  * The EFFECTIVE declarations for `selector` — every rule whose selector list
@@ -80,7 +81,7 @@ const schedulerCss = styleBlock(scheduler)
  * selector (higher specificity, `:not()`, a later `!important`) is still
  * invisible here — a text test cannot do real cascade resolution. That gap is
  * why AC-1, AC-2 and AC-7 each also have a computed-style assertion in
- * `tests/e2e/ci/scheduler-result-css.spec.ts`; this file is the cheap layer,
+ * `tests/e2e/ci/automations-result-css.spec.ts`; this file is the cheap layer,
  * not the proof.
  */
 function block(css: string, selector: string): string {
@@ -123,18 +124,14 @@ describe('markdown prose — list markers live in the shared seam (AC-1, AC-5)',
     expect(rendererCss).not.toMatch(/@tailwindcss\/typography|\bprose-\w/)
   })
 
-  it('the local overrides in SchedulerWorkerDetail are deleted, not duplicated (AC-5)', () => {
-    // The seam owns BOTH of these now — the markers, and the table's natural
-    // width. A copy in the Scheduler would be a second place to keep in sync,
-    // and the reason this card exists is that both copies were written BECAUSE
-    // the seam was out of the previous change's scope.
-    expect(schedulerCss).not.toMatch(/\.result-prose\s+:deep\((ul|ol)\)/)
-    expect(schedulerCss).not.toMatch(/\.result-prose\s+:deep\(table\)/)
-    // The scheduler still owns the two rules that are genuinely its own — the
-    // `pre-wrap` on a result's paragraphs and the disclosure cell's sizing. This
-    // test must not be read as "the scheduler has no layout styles left".
-    expect(schedulerCss).toMatch(/\.result-prose\s+:deep\(p\)/)
-    expect(schedulerCss).toMatch(/\.run-detail-body/)
+  it('the automation detail does not copy the list or table overrides (AC-5)', () => {
+    // The shared prose rules live in MarkdownRenderer only. A copy in the automation detail
+    // would be a second place to keep in sync, and the one that drifts first.
+    expect(detailCss).not.toMatch(/\.result-prose\s+:deep\((ul|ol)\)/)
+    expect(detailCss).not.toMatch(/\.result-prose\s+:deep\(table\)/)
+    // The detail still owns the one rule that is genuinely its own: a run's plain text keeps
+    // its line breaks. This test must not be read as "the detail has no styles left".
+    expect(detailCss).toMatch(/\.result-prose\s+:deep\(p\)/)
   })
 })
 

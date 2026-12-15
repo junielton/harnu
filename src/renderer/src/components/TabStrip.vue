@@ -11,15 +11,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Check,
   ChevronRight,
-  Cloud,
   FileText,
   FolderTree,
   Globe,
   Library,
   ListChecks,
-  Moon,
   KanbanSquare,
   GitPullRequest,
   CheckSquare,
@@ -27,7 +24,6 @@ import {
   Shapes,
   SquareSplitHorizontal,
   Terminal,
-  WifiOff,
   X,
   Plus,
   Ellipsis,
@@ -36,6 +32,7 @@ import {
 } from '@lucide/vue'
 import AgentConnectionChip from './AgentConnectionChip.vue'
 import MissionPill from './MissionPill.vue'
+import SessionStatusDot from './SessionStatusDot.vue'
 import TabStripMenu from './TabStripMenu.vue'
 import { useStripMenus } from '../composables/useStripMenus'
 import { startTabPress, tabDrag } from '../composables/useTabDrag'
@@ -261,15 +258,22 @@ const isShort = (title: string): boolean => title.length < 10
 
 const listEl = ref<HTMLElement | null>(null)
 
+/** The element of the active tab, or null while there is none (or the list is not drawn). */
+function activeTabEl(): HTMLElement | null {
+  const list = listEl.value
+  const id = props.group.activeTabId
+  if (!list || !id) return null
+  return (
+    [...list.querySelectorAll<HTMLElement>('[data-tab-id]')].find((e) => e.dataset.tabId === id) ??
+    null
+  )
+}
+
 /** Keep the active tab inside the visible part of the list (spec "Too many tabs"). */
 function revealActive(): void {
   const list = listEl.value
-  const id = props.group.activeTabId
-  if (!list || !id) return
-  const el = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')].find(
-    (e) => e.dataset.tabId === id
-  )
-  if (!el) return
+  const el = activeTabEl()
+  if (!list || !el) return
   const left = el.offsetLeft - list.offsetLeft
   const right = left + el.offsetWidth
   if (left < list.scrollLeft) list.scrollLeft = left
@@ -277,22 +281,50 @@ function revealActive(): void {
 }
 
 /*
- * When the active tab is brought into view (tabs shell S-10): when it becomes active, when the group gets narrower and
- * after a reload (the list's first real width). Nothing else moves the list, so a scroll the operator did by hand stays:
- * a tab opened behind the active one, or a group that gets wider, leaves it where it is.
+ * When the active tab is brought into view (tabs shell S-10): when it becomes active, when the group gets narrower, after
+ * a reload (the list's first real width) and when the active tab grows while it is still partly in view. Nothing else
+ * moves the list, so a scroll the operator did by hand stays: a tab opened behind the active one, a group that gets
+ * wider, or an active tab scrolled wholly out of view that resizes, leaves it where it is.
  */
 watch(
   () => props.group.activeTabId,
-  () => void nextTick(revealActive),
+  () =>
+    void nextTick(() => {
+      revealActive()
+      watchActiveTab()
+    }),
   { immediate: true }
 )
 
 /** The list's width the last time it had one; 0 until it is first laid out. */
 let listWidth = 0
 let listObserver: ResizeObserver | null = null
+/**
+ * The active tab keeps its full title width (`shrink-0`) while the others shrink, and that width is only applied a frame
+ * after it becomes active. Revealing it once, at its old width, left its end clipped; so its own size changes bring it
+ * into view again. A tab wholly out of view was scrolled away by hand and is left alone, so a new title or the agent chip
+ * never pulls the strip back.
+ */
+let activeObserver: ResizeObserver | null = null
+function watchActiveTab(): void {
+  if (!activeObserver) return
+  activeObserver.disconnect()
+  const el = activeTabEl()
+  if (el) activeObserver.observe(el)
+}
 onMounted(() => {
   const list = listEl.value
   if (!list || typeof ResizeObserver === 'undefined') return
+  activeObserver = new ResizeObserver(() => {
+    const el = activeTabEl()
+    if (!el) return
+    const left = el.offsetLeft - list.offsetLeft
+    const right = left + el.offsetWidth
+    // A tab wholly out of view was scrolled away by hand: leave it there.
+    if (right <= list.scrollLeft || left >= list.scrollLeft + list.clientWidth) return
+    revealActive()
+  })
+  watchActiveTab()
   listWidth = list.clientWidth
   listObserver = new ResizeObserver(() => {
     const now = list.clientWidth
@@ -307,6 +339,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   listObserver?.disconnect()
   listObserver = null
+  activeObserver?.disconnect()
+  activeObserver = null
 })
 
 /** Set by an arrow key: the tab it shows takes the keyboard focus once the strip draws it active. */
@@ -641,43 +675,7 @@ const showSidebarTitle = computed(() =>
           >
             <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
             <Terminal v-else-if="tab.terminal && !tab.dot" :size="12" :stroke-width="1.75" />
-            <Cloud
-              v-else-if="tab.dot === 'cloud'"
-              :size="11"
-              :stroke-width="1.6"
-              class="text-text-4"
-            />
-            <Moon
-              v-else-if="tab.dot === 'parked'"
-              :size="11"
-              :stroke-width="1.6"
-              class="text-text-4"
-            />
-            <Check
-              v-else-if="tab.dot === 'completed'"
-              :size="11"
-              :stroke-width="1.8"
-              class="text-text-4"
-            />
-            <WifiOff
-              v-else-if="tab.dot === 'no-signal'"
-              :size="11"
-              :stroke-width="1.6"
-              class="text-text-3"
-            />
-            <span
-              v-else-if="tab.dot"
-              class="size-1.5 rounded-full"
-              :class="{
-                'anim-pulse-dot bg-green': tab.dot === 'working',
-                'anim-attention-dot bg-warning': tab.dot === 'needs-input',
-                'bg-red': tab.dot === 'failed',
-                'border border-red': tab.dot === 'stuck',
-                'border border-dashed border-text-3': tab.dot === 'unknown',
-                'border border-text-4 opacity-55': tab.dot === 'archived',
-                'bg-text-4': tab.dot === 'idle'
-              }"
-            />
+            <SessionStatusDot v-else-if="tab.dot" :glyph="tab.dot" :show-hint="false" />
           </span>
           <span
             v-if="editingId === tab.id"

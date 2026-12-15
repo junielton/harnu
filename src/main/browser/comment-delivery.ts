@@ -27,8 +27,11 @@ export interface CommentDeliveryDeps {
   /** The pane's facts, or `undefined` for an unknown pane. */
   pane(paneId: string): CommentPaneFacts | undefined
   delivery: DeliveryDeps
-  /** Put text on the system clipboard (the "no session at all" fallback). */
-  copyToClipboard(text: string): void
+  /**
+   * Put text on the system clipboard (the "no session at all" fallback). Async since Electron 44, whose
+   * `clipboard` follows the W3C Clipboard API; a rejection means the text did not land.
+   */
+  copyToClipboard(text: string): Promise<void>
   /** One audit line: never the comment text. */
   audit(entry: { paneId: string; folder: string; verdict: 'allow' | 'deny'; result: string }): void
 }
@@ -112,7 +115,7 @@ export function createCommentDelivery(deps: CommentDeliveryDeps): CommentDeliver
           // clipboard rather than being lost. The pins leave the composer as sent.
           let copied = true
           try {
-            deps.copyToClipboard(text)
+            await deps.copyToClipboard(text)
           } catch {
             copied = false
           }

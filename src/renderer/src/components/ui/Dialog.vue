@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, customRef, ref, toRef, useId, useSlots, watch } from 'vue'
+import { computed, customRef, ref, toRef, useAttrs, useId, useSlots, watch } from 'vue'
 import { X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useFocusTrap } from '../../composables/useFocusTrap'
@@ -83,6 +83,16 @@ const LAYER = { dialog: 'z-(--z-dialog)', raised: 'z-(--z-dialog-raised)' } as c
 
 const hasHeaderSlot = computed(() => !!slots.header)
 const hasFooter = computed(() => !!slots.footer || !!slots.meta)
+/**
+ * A caller that names its card with `data-dsqa-part` (bound through `$attrs`, the design checker's
+ * hook) gets `<part>-header` and `<part>-footer` on the header and footer too. A dialog that
+ * passes no part renders exactly as before.
+ */
+const attrs = useAttrs()
+const part = computed(() => {
+  const value = attrs['data-dsqa-part']
+  return typeof value === 'string' && value ? value : undefined
+})
 
 function request(reason: 'esc' | 'scrim' | 'button'): void {
   if (props.dismissible) emit('close', reason)
@@ -197,6 +207,7 @@ if (import.meta.env.DEV) {
       >
         <!-- Header -->
         <header
+          :data-dsqa-part="part ? `${part}-header` : undefined"
           class="flex shrink-0 items-center justify-between border-b border-border px-4.5 pt-3.5 pb-2.5"
         >
           <slot v-if="hasHeaderSlot" name="header" />
@@ -232,6 +243,7 @@ if (import.meta.env.DEV) {
         <!-- Footer -->
         <footer
           v-if="hasFooter"
+          :data-dsqa-part="part ? `${part}-footer` : undefined"
           class="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4.5 py-3"
         >
           <div v-if="$slots.meta" class="mr-auto flex items-center">

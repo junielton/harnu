@@ -101,13 +101,6 @@ export interface FleetSignals {
    * `session.agents` filtered to `status === 'running'`.
    */
   liveAgentCount: number
-  /**
-   * A parked hook approval (S4) is owned by this session — a needs-you source
-   * per the PRD. In practice redundant with `taskState === 'needs-input'` (a
-   * `PermissionRequest` hook drives the FSM there), kept explicit so the engine
-   * matches the taxonomy and a future approval path that skips the FSM still counts.
-   */
-  hasParkedApproval: boolean
   /** T37 closure — epoch ms you last looked at this session (`lastViewedAt`). */
   lastViewedMs: number
   /** True when this is the session you're viewing right now (never nag/de-escalate). */
@@ -231,7 +224,7 @@ export function resolveActivity(
 
 /**
  * Whether a session is blocked on YOU (T91). `needs-input` from the live hook FSM
- * or a parked approval, OR — when there is no live hook truth — the transcript's
+ * wins. In the absence of live hook or registry truth, use the transcript's
  * own `needs-input` (an unresolved `AskUserQuestion`/`ExitPlanMode`), gated on
  * {@link FleetSignals.isLive} (BUG-53): a dead session cannot be blocked on you,
  * its tail just describes where it died. `isLive` is OPTIONAL here (unlike
@@ -244,10 +237,9 @@ export function isNeedsInput(sig: {
   taskState?: TaskState
   transcriptState?: TranscriptState
   registryState?: TaskState
-  hasParkedApproval?: boolean
   isLive?: boolean
 }): boolean {
-  if (sig.taskState === 'needs-input' || sig.hasParkedApproval) return true
+  if (sig.taskState === 'needs-input') return true
   // A defined hook state that moved past the block is never overridden.
   if (sig.taskState !== undefined) return false
   if (sig.registryState === 'needs-input') return true
@@ -261,7 +253,7 @@ export function isNeedsInput(sig: {
  * The full canonical classification (PRD §2). Layers the two attention states on
  * top of {@link resolveActivity}:
  *
- *  - `needs-you` — blocked on you (`needs-input` ∪ a parked approval), the moment
+ *  - `needs-you` — blocked on you (`needs-input`), the moment
  *    it fires. Maximum urgency.
  *  - `return-here` — the SAME block after you've ignored it past the forgotten
  *    threshold (and aren't looking at it): it de-escalates from the urgent

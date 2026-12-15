@@ -12,7 +12,6 @@ function deps(over: Partial<ArchivePlanDeps> = {}): ArchivePlanDeps {
     folderOf: (id) => (id.startsWith('ghost') ? undefined : '/repos/alpha'),
     isDenied: () => false,
     taskStateOf: () => 'idle',
-    hasPendingApproval: () => false,
     ...over
   }
 }
@@ -68,25 +67,16 @@ describe('planArchiveSession', () => {
     ])
   })
 
-  it('refusals: a session with a pending approval is refused PENDING_APPROVAL when archiving', () => {
-    const d = deps({ hasPendingApproval: (id) => id === 's-1' })
-    expect(planArchiveSession(['s-1', 's-2'], false, d).rows).toEqual([
-      { sessionId: 's-1', outcome: 'refused', reason: 'PENDING_APPROVAL' },
-      { sessionId: 's-2', outcome: 'archived' }
-    ])
-  })
-
-  it('refusals: precedence is notFound, then blocked folder, then working, then approval', () => {
+  it('refusals: precedence is notFound, then blocked folder, then working', () => {
     const d = deps({
       isDenied: () => true,
-      taskStateOf: () => 'working',
-      hasPendingApproval: () => true
+      taskStateOf: () => 'working'
     })
     expect(planArchiveSession(['ghost-1', 's-1'], false, d).rows).toEqual([
       { sessionId: 'ghost-1', outcome: 'notFound' },
       { sessionId: 's-1', outcome: 'refused', reason: 'FOLDER_NOT_ALLOWED' }
     ])
-    const busy = deps({ taskStateOf: () => 'working', hasPendingApproval: () => true })
+    const busy = deps({ taskStateOf: () => 'working' })
     expect(planArchiveSession(['s-1'], false, busy).rows[0]?.reason).toBe('SESSION_WORKING')
   })
 

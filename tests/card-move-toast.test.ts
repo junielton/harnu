@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import {
-  CARD_MOVE_BATCH_WINDOW_MS,
   CARD_MOVE_DELAY_MS,
   CARD_MOVE_DWELL_MS,
   CARD_MOVE_MS,
@@ -17,39 +16,33 @@ const move = (id: string, from: CardMove['from'], to: CardMove['to']): CardMove 
   to
 })
 
-/** T874 AC-5: several cards moving within ~1 s make one toast, not one each. */
+/** BUG-328: a batch lives as long as its toast; there is no time window. */
 describe('card move batching', () => {
-  it('folds three moves inside one second into one batch', () => {
+  it('folds moves into one batch however far apart they land', () => {
     const b = createCardMoveBatcher()
-    const first = b.add(move('T702', 'ready', 'in-progress'), 1000)
-    const second = b.add(move('T705', 'ready', 'in-progress'), 1300)
-    const third = b.add(move('T711', 'ready', 'in-progress'), 1900)
+    const first = b.add(move('T702', 'ready', 'in-progress'))
+    const second = b.add(move('T705', 'ready', 'in-progress'))
+    const third = b.add(move('T711', 'ready', 'in-progress'))
     expect(first.isNew).toBe(true)
     expect(second.isNew).toBe(false)
     expect(third.isNew).toBe(false)
     expect(third.moves.map((m) => m.id)).toEqual(['T702', 'T705', 'T711'])
   })
 
-  it('starts a new batch once the window has passed', () => {
+  it('counts one card moved twice once, from its first column to its last', () => {
     const b = createCardMoveBatcher()
-    b.add(move('T702', 'ready', 'review'), 0)
-    const late = b.add(move('T705', 'ready', 'review'), CARD_MOVE_BATCH_WINDOW_MS + 1)
-    expect(late.isNew).toBe(true)
-    expect(late.moves).toHaveLength(1)
-  })
-
-  it('counts one card moved twice in the window once, from its first column to its last', () => {
-    const b = createCardMoveBatcher()
-    b.add(move('T702', 'ready', 'in-progress'), 0)
-    const again = b.add(move('T702', 'in-progress', 'review'), 200)
+    b.add(move('T702', 'ready', 'in-progress'))
+    const again = b.add(move('T702', 'in-progress', 'review'))
     expect(again.moves).toEqual([move('T702', 'ready', 'review')])
   })
 
-  it('a reset batcher starts fresh', () => {
+  it('a reset batcher starts a new batch with only the new move', () => {
     const b = createCardMoveBatcher()
-    b.add(move('T702', 'ready', 'review'), 0)
+    b.add(move('T702', 'ready', 'review'))
     b.reset()
-    expect(b.add(move('T705', 'ready', 'review'), 10).isNew).toBe(true)
+    const next = b.add(move('T705', 'ready', 'review'))
+    expect(next.isNew).toBe(true)
+    expect(next.moves.map((m) => m.id)).toEqual(['T705'])
   })
 })
 

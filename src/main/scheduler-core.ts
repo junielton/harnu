@@ -1,26 +1,20 @@
 /**
  * T291 — Scheduler Workers: the pure core.
  *
- * A worker is a definition; this module answers the only two questions the
- * engine has, and both are pure: WHO is due right now, and WHAT argv does a
- * tick get (see `tickArgv`). Framework-free and side-effect-free (no electron,
+ * A worker is a definition; this module answers WHAT argv a tick gets (see
+ * `tickArgv`) and what a finished run says. WHO is due is `automations/engine-core.ts`.
+ * Framework-free and side-effect-free (no electron,
  * no node:fs) so it is exhaustively unit-tested per ADR-0001; the env-bound
  * driver lives in `scheduler-shell.ts`. The imports are
  * `hook-settings-blob.ts` and `mcp/config-file.ts` (the server-name constants),
  * both pure for the same reason.
- *
- * The three rules encoded in `dueWorkers` exist to stop a 5-minute worker
- * becoming a fire: never overlap a worker with itself (skip, never queue — a
- * queueing sensor avalanches after one bad night), never exceed the global
- * concurrency ceiling (each tick is a `claude` process worth hundreds of MB),
- * and never consider a disabled worker.
  */
 
 import { injectHookSettings } from './hook-settings-blob'
 import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
-import { pauseGate, type WorkerPause } from './scheduler-failure-core'
+import type { WorkerPause } from './scheduler-failure-core'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
 export type { WorkerPause, PauseReason } from './scheduler-failure-core'
@@ -50,7 +44,7 @@ export type RunStatus = 'ok' | 'error' | 'timeout' | 'skipped' | 'stopped'
  * you hear the machinery; leaving it `silent` is how you avoid hearing the same
  * finding twice.
  */
-export type NotifyOn = 'silent' | 'failure' | 'every'
+export type NotifyOn = 'silent' | 'failure' | 'found' | 'every'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
@@ -112,15 +106,15 @@ export interface Worker {
 }
 
 /** T483: pin `w` at `now`. Already pinned keeps its original time, so the order never jumps. */
-export function pinWorker(w: Worker, now: number): Worker {
+export function pinWorker<W extends { pinnedAt?: number }>(w: W, now: number): W {
   return typeof w.pinnedAt === 'number' ? w : { ...w, pinnedAt: now }
 }
 
 /** T483: unpin `w` — the key is removed, not set to `undefined`, so it never reaches the file. */
-export function unpinWorker(w: Worker): Worker {
+export function unpinWorker<W extends { pinnedAt?: number }>(w: W): W {
   if (!('pinnedAt' in w)) return w
-  const { pinnedAt: _pinnedAt, ...rest } = w
-  void _pinnedAt
+  const rest = { ...w }
+  delete rest.pinnedAt
   return rest
 }
 
@@ -169,53 +163,6 @@ export function newWorker(id: string): Worker {
 /** Each tick is a full `claude` process; two at once is the machine's budget. */
 export const MAX_CONCURRENT_TICKS = 2
 
-/**
- * Epoch-ms at which `worker` next becomes due. A worker with no recorded run is
- * due immediately (`0`), so a worker that is armed for the first time fires on
- * the very next beat instead of waiting out a whole cadence.
- *
- * This function answers only "when", never "whether": a brand-new worker is
- * also due immediately, which is why `dueWorkers` — not this function — is
- * where the blank-prompt and `enabled` gates live.
- */
-export function nextRunAt(worker: Worker, lastRunAt: number | undefined): number {
-  if (lastRunAt === undefined) return 0
-  return lastRunAt + worker.everyMinutes * 60_000
-}
-
-/**
- * The workers that should start on this beat, in list order, capped by the
- * global ceiling. `running` is the ids of ticks alive right now — a worker in
- * it is skipped entirely rather than queued.
- */
-export function dueWorkers(
-  workers: readonly Worker[],
-  lastRunAt: Readonly<Record<string, number>>,
-  running: readonly string[],
-  now: number
-): Worker[] {
-  const slots = MAX_CONCURRENT_TICKS - running.length
-  if (slots <= 0) return []
-  const out: Worker[] = []
-  for (const w of workers) {
-    if (out.length >= slots) break
-    if (!w.enabled) continue
-    // A worker with nothing to say has nothing to run. Without this, a worker
-    // created seconds ago — still carrying the empty prompt the form starts
-    // with — is already due (`nextRunAt` returns 0) and spawns `claude -p ''`,
-    // which fails, and three of those disable it before anyone finished typing.
-    if (w.prompt.trim().length === 0) continue
-    if (running.includes(w.id)) continue
-    // Automations P1: a paused worker waits for its pause to lift; a transient retry whose
-    // time has come runs even when the cadence is not due yet.
-    const gate = pauseGate(w.paused, now)
-    if (gate.blocked) continue
-    if (!gate.due && nextRunAt(w, lastRunAt[w.id]) > now) continue
-    out.push(w)
-  }
-  return out
-}
-
 // ── run notifications (T304) ────────────────────────────────────────────────
 
 /**
@@ -223,7 +170,7 @@ export function dueWorkers(
  * T304 additive: every worker persisted before it — and every one whose
  * `schedulers.json` still predates the field — keeps behaving exactly as it did.
  */
-export const NOTIFY_ON_VALUES: readonly NotifyOn[] = ['silent', 'failure', 'every']
+export const NOTIFY_ON_VALUES: readonly NotifyOn[] = ['silent', 'failure', 'found', 'every']
 
 export function resolveNotifyOn(worker: Pick<Worker, 'notifyOn'>): NotifyOn {
   // A value read off disk is whatever the file said, not necessarily one of the
@@ -241,19 +188,70 @@ export function resolveNotifyOn(worker: Pick<Worker, 'notifyOn'>): NotifyOn {
  *
  * - `stopped` — the operator pressed Stop. Notifying someone about the thing
  *   they just did themselves is noise, and it is not a failure.
- * - `skipped` — the tick never ran (its predecessor was still alive, or the
- *   concurrency ceiling was full). There is no run to report on.
+ * - `skipped` — the tick never ran (a condition did not hold, or one was
+ *   already waiting for a slot). There is no run to report on.
  *
  * `every` is a superset of `failure`, not an alternative to it: the operator
  * who asked to hear about every run did not ask to stop hearing about the
- * failed ones.
+ * failed ones. Automations P4: so is `found` (PRD §5.1 ladder), which adds the
+ * runs that did or found something (`useful`, read off the run's `result:` line).
  */
-export function shouldNotifyRun(worker: Pick<Worker, 'notifyOn'>, status: RunStatus): boolean {
+export function shouldNotifyRun(
+  worker: Pick<Worker, 'notifyOn'>,
+  status: RunStatus,
+  useful?: boolean
+): boolean {
   const mode = resolveNotifyOn(worker)
   if (mode === 'silent') return false
   if (status === 'stopped' || status === 'skipped') return false
-  if (mode === 'failure') return status === 'error' || status === 'timeout'
+  const failed = status === 'error' || status === 'timeout'
+  if (mode === 'failure') return failed
+  if (mode === 'found') return failed || (status === 'ok' && useful === true)
   return true
+}
+
+// ── useful runs (Automations P4, PRD §5.1) ──────────────────────────────────
+
+/** What one run counts as, in the day counts and on the screen. */
+export type RunKind = 'useful' | 'nothing' | 'failed' | 'skipped' | 'unknown'
+
+/**
+ * What a run counts as. A run that was not asked for the `result:` line (one from before the
+ * update) is `unknown`: neither useful nor nothing, so old history never inflates the bars. A
+ * skipped or stopped run never reported anything, so it is never useful.
+ */
+export function runKind(run: { status: RunStatus; asked?: boolean; useful?: boolean }): RunKind {
+  if (run.status === 'skipped' || run.status === 'stopped') return 'skipped'
+  if (run.status !== 'ok') return 'failed'
+  if (run.asked !== true) return 'unknown'
+  return run.useful === true ? 'useful' : 'nothing'
+}
+
+const RESULT_LINE = /^[ \t]*result:[ \t]*(.*?)[ \t]*$/i
+
+/**
+ * Split a run's raw result into the text it stores and the last `result:` line, if any. The line
+ * is removed wherever it is, and the text around it trimmed; `summary` is what follows `result:`.
+ */
+export function splitResultLine(text: string): { text: string; summary?: string } {
+  const lines = text.split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = RESULT_LINE.exec(lines[i])
+    if (!m) continue
+    const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n').trim()
+    return { text: rest, summary: m[1] }
+  }
+  return { text }
+}
+
+/**
+ * Whether an asked run was useful. `result: nothing` is not; `result: <sentence>` is. With no
+ * line, D-3 (a): useful when it ended `ok` with a non-empty result, so nothing is hidden.
+ */
+export function usefulOf(status: RunStatus, text: string, summary: string | undefined): boolean {
+  if (status !== 'ok') return false
+  if (summary === undefined) return text.trim().length > 0
+  return summary.length > 0 && summary.toLowerCase() !== 'nothing'
 }
 
 /**
@@ -467,7 +465,21 @@ export interface TickContext {
    * the PTY path does.
    */
   hookSettingsJson?: string
+  /**
+   * Automations P4: ask the run to end with a `result:` line ({@link RESULT_INSTRUCTION}), appended
+   * to the system prompt. Only the automation engine passes it; Cleanup's advisor does not.
+   */
+  askResult?: boolean
 }
+
+/**
+ * Automations P4 (PRD §5.1): the line every automation run is asked to end with. Appended with
+ * `--append-system-prompt`, so Claude Code's default prompt stays, and an automation's own
+ * `systemPrompt` still applies before it. `runFromResult` reads the line and removes it.
+ */
+export const RESULT_INSTRUCTION =
+  'When you are done, end your reply with one last line on its own: `result: nothing` when you ' +
+  'found nothing new and did nothing, or `result: <one sentence>` saying what you found or did.'
 
 // ── extraReadCommands — retired (BUG-164) ───────────────────────────────────
 //
@@ -548,6 +560,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
 
   if (worker.systemPrompt)
     flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
+  if (ctx.askResult) flags.push(...headlessFlag.appendSystemPrompt(RESULT_INSTRUCTION))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no

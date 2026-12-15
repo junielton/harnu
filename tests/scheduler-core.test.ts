@@ -1,9 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   capResult,
-  dueWorkers,
   newWorker,
-  nextRunAt,
   resolveNotifyOn,
   runNotificationText,
   shouldNotifyRun,
@@ -11,30 +9,8 @@ import {
   OBSERVE_MCP_ALLOW,
   OBSERVE_MCP_DENY,
   type Run,
-  type RunStatus,
-  type Worker
+  type RunStatus
 } from '../src/main/scheduler-core'
-
-const T0 = Date.parse('2026-09-07T14:00:00.000Z')
-
-function worker(over: Partial<Worker> = {}): Worker {
-  return {
-    id: 'w1',
-    name: 'PR watcher',
-    enabled: true,
-    prompt: 'check for new PRs',
-    folder: '/repo',
-    everyMinutes: 5,
-    runOnBoot: false,
-    model: 'haiku',
-    effort: 'low',
-    mode: 'observe',
-    timeoutSeconds: 300,
-    carryLastResult: false,
-    failureStreak: 0,
-    ...over
-  }
-}
 
 // The security lists must hold under BOTH tool-name prefixes: `mcp__harnu__` is
 // what a tick registers now, `mcp__capy__` is the pre-rename form that a stale
@@ -202,85 +178,6 @@ describe('observe-mode MCP allowlist', () => {
   it('has no duplicate entries', () => {
     expect(new Set(OBSERVE_MCP_ALLOW).size).toBe(OBSERVE_MCP_ALLOW.length)
     expect(new Set(OBSERVE_MCP_DENY).size).toBe(OBSERVE_MCP_DENY.length)
-  })
-})
-
-describe('nextRunAt', () => {
-  it('adds the cadence to the last run', () => {
-    expect(nextRunAt(worker(), T0)).toBe(T0 + 5 * 60_000)
-  })
-
-  it('a worker that never ran is due immediately', () => {
-    expect(nextRunAt(worker(), undefined)).toBe(0)
-  })
-})
-
-describe('dueWorkers', () => {
-  it('returns a worker whose cadence has elapsed', () => {
-    const w = worker()
-    expect(dueWorkers([w], { w1: T0 }, [], T0 + 5 * 60_000)).toEqual([w])
-  })
-
-  it('does not return one whose cadence has not elapsed', () => {
-    expect(dueWorkers([worker()], { w1: T0 }, [], T0 + 60_000)).toEqual([])
-  })
-
-  it('never returns a disabled worker', () => {
-    expect(dueWorkers([worker({ enabled: false })], {}, [], T0)).toEqual([])
-  })
-
-  it('skips a worker that is already running — no queueing', () => {
-    expect(dueWorkers([worker()], { w1: T0 }, ['w1'], T0 + 10 * 60_000)).toEqual([])
-  })
-
-  it('honours the global ceiling of 2 concurrent ticks', () => {
-    const ws = [worker({ id: 'a' }), worker({ id: 'b' }), worker({ id: 'c' })]
-    expect(dueWorkers(ws, {}, ['x'], T0).map((w) => w.id)).toEqual(['a'])
-  })
-
-  it('returns nothing when the ceiling is already full', () => {
-    expect(dueWorkers([worker()], {}, ['x', 'y'], T0)).toEqual([])
-  })
-})
-
-/**
- * Regression: a worker began ticking before it was ever configured.
- *
- * `scheduler:save` used to arm a new worker (`enabled: true`) and `nextRunAt`
- * reports a never-run worker as due at `0`, so the very next 30s beat spawned
- * `claude -p ''` against the empty prompt the form opens with. That errors, and
- * three errors disable a worker — so it switched itself off inside 90 seconds,
- * while the operator was still typing its name.
- *
- * Two independent gates close it, and both are asserted here: a worker with no
- * prompt is never due, and a new worker is not armed in the first place.
- */
-describe('dueWorkers — a worker nobody has finished configuring', () => {
-  it('never returns a worker whose prompt is empty', () => {
-    expect(dueWorkers([worker({ prompt: '' })], {}, [], T0)).toEqual([])
-  })
-
-  it('never returns a worker whose prompt is only whitespace', () => {
-    expect(dueWorkers([worker({ prompt: '   \n\t ' })], {}, [], T0)).toEqual([])
-  })
-
-  it('does not return a brand-new worker — armed, never run, nothing typed', () => {
-    const fresh = { ...newWorker('w1'), enabled: true }
-    expect(dueWorkers([fresh], {}, [], T0)).toEqual([])
-  })
-
-  it('does not let a blank worker consume a concurrency slot', () => {
-    const blank = worker({ id: 'a', prompt: '' })
-    const real = worker({ id: 'b' })
-    expect(dueWorkers([blank, real], {}, [], T0).map((w) => w.id)).toEqual(['b'])
-  })
-
-  // Control: the gate must not cost the feature it sits next to. A configured
-  // worker with no recorded run is still due immediately — that is the whole
-  // point of `nextRunAt` returning 0, and it must survive the fix.
-  it('still returns an armed worker the moment it HAS a prompt', () => {
-    const ready = { ...newWorker('w1'), enabled: true, prompt: 'check for new PRs' }
-    expect(dueWorkers([ready], {}, [], T0)).toEqual([ready])
   })
 })
 

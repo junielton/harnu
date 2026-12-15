@@ -1,53 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
-import { useSettingsStore } from '../src/renderer/src/stores/settings'
-
-/**
- * T626 (floating layout S-6) — the opt-in "Floating panels" layout.
- *
- *  - AC-17: the setting is off by default, persisted, applied as an attribute on `<html>`, and every
- *    floating rule is scoped to that attribute so that off renders today's layout untouched.
- *  - AC-19: the top band is three 42px islands on one line; the first island under each column
- *    starts at the same y. jsdom has no layout engine, so this asserts the two halves the layout is
- *    built from (the DOM that marks the band islands, and the CSS that sizes and spaces them); the
- *    measured pixels come from the capture run in the real app.
- */
-
-// `src/main/settings.ts` imports `electron` at module top; stub it so its pure
-// `sanitizePatch` is importable without an Electron runtime.
-vi.mock('electron', () => ({
-  app: { getPath: (): string => realTmpdir() },
-  dialog: {},
-  shell: {},
-  ipcMain: { handle: (): void => {} }
-}))
-
-import { sanitizePatch } from '../src/main/settings'
-import { realTmpdir } from './helpers/tmp'
-
 const none = (): (() => void) => () => {}
 
-type SavedPatch = Record<string, unknown>
-let saved: SavedPatch[] = []
-
-function stubApi(persisted: Record<string, unknown> = {}): void {
+function stubApi(): void {
   ;(window as unknown as { api: unknown }).api = new Proxy(
     {
-      settingsDefaultPath: vi.fn(async () => '/default/settings.json'),
-      settingsLoad: vi.fn(async (path: string) => ({
-        path,
-        data: { terminalFontSize: 13, uiZoom: 1, ...persisted }
-      })),
-      settingsSave: vi.fn(async (_path: string, data: SavedPatch) => {
-        saved.push(data)
-      }),
-      uiZoomApply: vi.fn(),
       claudeChangelogGet: vi.fn(async () => ({
         releases: [],
         lastReadVersion: '',
@@ -100,11 +63,11 @@ function parseRules(css: string): Rule[] {
   return rules
 }
 
-/** Declarations of every rule that has a selector containing `fragment`, merged in source order. */
-function declsFor(rules: Rule[], fragment: string): Record<string, string> {
+/** Declarations of every rule that matches `selector`, merged in source order. */
+function declsFor(rules: Rule[], selector: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const r of rules) {
-    if (r.selectors.some((s) => s.includes(fragment))) Object.assign(out, r.decls)
+    if (r.selectors.includes(selector)) Object.assign(out, r.decls)
   }
   return out
 }
@@ -112,11 +75,8 @@ function declsFor(rules: Rule[], fragment: string): Record<string, string> {
 let wrapper: VueWrapper | null = null
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   i18n.global.locale.value = 'en'
   localStorage.clear()
-  document.documentElement.removeAttribute('data-floating')
-  saved = []
   setActivePinia(createPinia())
   stubApi()
 })
@@ -125,77 +85,6 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   document.body.innerHTML = ''
-  document.documentElement.removeAttribute('data-floating')
-  vi.useRealTimers()
-})
-
-describe('off by default and attribute', () => {
-  it('is off by default and leaves <html> without the attribute', async () => {
-    const settings = useSettingsStore()
-    expect(settings.floatingPanels).toBe(false)
-    await settings.init()
-    expect(settings.floatingPanels).toBe(false)
-    expect(document.documentElement.hasAttribute('data-floating')).toBe(false)
-    settings.dispose()
-  })
-
-  it('turning it on sets data-floating="on" on <html>, turning it off removes it', async () => {
-    const settings = useSettingsStore()
-    await settings.init()
-    expect(typeof settings.setFloatingPanels).toBe('function')
-    settings.setFloatingPanels(true)
-    expect(document.documentElement.getAttribute('data-floating')).toBe('on')
-    settings.setFloatingPanels(false)
-    expect(document.documentElement.hasAttribute('data-floating')).toBe(false)
-    settings.dispose()
-  })
-
-  it('writes the choice to settings.json after the debounce and adopts a saved value on boot', async () => {
-    const settings = useSettingsStore()
-    await settings.init()
-    expect(typeof settings.setFloatingPanels).toBe('function')
-    settings.setFloatingPanels(true)
-    await vi.advanceTimersByTimeAsync(400)
-    expect(saved).toEqual([{ floatingPanels: true }])
-    settings.dispose()
-
-    setActivePinia(createPinia())
-    stubApi({ floatingPanels: true })
-    const second = useSettingsStore()
-    await second.init()
-    expect(second.floatingPanels).toBe(true)
-    expect(document.documentElement.getAttribute('data-floating')).toBe('on')
-    second.dispose()
-  })
-
-  it('reads anything but a boolean true as off, on the main side too', () => {
-    expect(sanitizePatch({ floatingPanels: true })).toEqual({ floatingPanels: true })
-    expect(sanitizePatch({ floatingPanels: false })).toEqual({ floatingPanels: false })
-    expect(sanitizePatch({ floatingPanels: 'yes' })).toEqual({})
-    expect(sanitizePatch({ floatingPanels: 1 })).toEqual({})
-  })
-
-  it('scopes every floating rule to the attribute, so off changes no pixel', () => {
-    const rules = parseRules(floatingCss())
-    expect(rules.length).toBeGreaterThan(10)
-    for (const r of rules) {
-      for (const s of r.selectors) {
-        expect(s.startsWith(":root[data-floating='on']"), `unscoped selector: ${s}`).toBe(true)
-      }
-    }
-  })
-
-  it('has a Settings → Appearance switch with copy in both locales', () => {
-    const dialog = read('src/renderer/src/components/SettingsDialog.vue')
-    expect(dialog).toContain('settings.floatingPanels')
-    for (const file of ['en', 'pt-BR']) {
-      const msgs = JSON.parse(read(`src/renderer/src/i18n/${file}.json`)) as {
-        settings: { appearance: { floatingPanels?: { label?: string; hint?: string } } }
-      }
-      expect(msgs.settings.appearance.floatingPanels?.label, `${file} label`).toBeTruthy()
-      expect(msgs.settings.appearance.floatingPanels?.hint, `${file} hint`).toBeTruthy()
-    }
-  })
 })
 
 describe('grid alignment', () => {
@@ -214,15 +103,9 @@ describe('grid alignment', () => {
     }
   })
 
-  it('sizes every band island to the band token and spaces what follows by the gap', () => {
+  it('uses the same gap for the sidebar stack and window frame', () => {
     const rules = parseRules(floatingCss())
-    const band = declsFor(rules, "[data-floating='on'] [data-island-band]")
-    expect(band.height).toBe('var(--float-band)')
-    expect(band['box-sizing']).toBe('border-box')
-    // The two side columns stack their islands with the gap. The Topbar island is gone (tabs shell S-10).
     expect(declsFor(rules, 'aside[data-column]').gap).toBe('var(--float-gap)')
-    expect(declsFor(rules, "[data-island='topbar']")['margin-bottom']).toBeUndefined()
-    // The row of columns carries the same gap to the window edge on every side.
     expect(declsFor(rules, '[data-columns]').padding).toBe('var(--float-gap)')
   })
 
@@ -252,26 +135,21 @@ describe('T658 gap, radius and joined heads', () => {
     expect(themes).toMatch(/--radius:\s*7px/)
   })
 
-  it('drives the column dividers from --float-gap, and keeps the 6px hit area with the layout off', () => {
+  it('uses the gap token for the sidebar and both tab group divider orientations', () => {
     const rules = parseRules(floatingCss())
-    expect(declsFor(rules, "[data-float-divider][aria-orientation='vertical']").width).toBe(
+    expect(declsFor(rules, '[data-float-divider]').width).toBe('var(--float-gap)')
+    expect(declsFor(rules, "[data-split-divider][aria-orientation='vertical']").width).toBe(
       'var(--float-gap)'
     )
-    // Tabs shell S-5: the stacked split orientation is gone, and with it the horizontal column divider (App.vue)
-    // and the helper stack's width splitter. S-6: the helper stack and its divider went too (side panes are tabs).
-    // The sidebar divider remains.
-    const app = read('src/renderer/src/App.vue')
-    expect(app.match(/data-float-divider/g)).toHaveLength(1)
-    expect(existsSync(resolve(ROOT, 'src/renderer/src/components/HelperStack.vue'))).toBe(false)
-    // Off, the divider keeps its Tailwind hit area (the floating rules do not apply).
-    expect(app.match(/shrink-0 cursor-(col|row)-resize[^"]*"/g)?.length).toBeGreaterThanOrEqual(1)
-    expect(app).not.toMatch(/class="group flex w-1 shrink-0/)
+    expect(declsFor(rules, "[data-split-divider][aria-orientation='horizontal']").height).toBe(
+      'var(--float-gap)'
+    )
   })
 
-  it('sizes a joined head one px under the band, so its inner rule lands on the Topbar edge', () => {
+  it('sizes a joined head one px under the band, to account for the island border', () => {
     const rules = parseRules(floatingCss())
-    const head = declsFor(rules, '[data-island-head]')
-    expect(head.height).toBe('calc(var(--float-band) - 1px) !important')
+    const head = declsFor(rules, '[data-island-head][data-island-band]')
+    expect(head.height).toBe('calc(var(--float-band) - 1px)')
     // The head paints no background or border of its own island.
     const bg = rules.find((r) =>
       r.selectors.some((s) => s.includes("[data-island='sidebar-list']"))

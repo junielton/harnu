@@ -50,7 +50,7 @@ import {
 } from './permission-core'
 import { homedir } from 'node:os'
 import { toolByName } from './tool-catalog'
-import { parseToolInput } from './validate'
+import { automationKindRefusal, parseToolInput } from './validate'
 import { grantDecision, type MissionGrant } from './grant-core'
 import { canonicalWorktreeParentRepo } from '../worktree-core'
 import type { AuditRecord } from './audit-log'
@@ -142,7 +142,7 @@ export interface ToolCallPlan {
   /** How the disclosed payload must be scrubbed; a property of the tool. */
   redact: RedactDirective
   /** Set (T44 S5) when this dispatch was auto-allowed by a mission grant — the
-   *  shell reserves + shadow-logs against `grantId` and refunds on failure. */
+   *  shell reserves against `grantId` and refunds on failure. */
   grantAllow?: { grantId: string }
   /**
    * Set (T72) when a mutation's dead-end `FOLDER_NOT_ALLOWED` was promoted to a
@@ -164,8 +164,8 @@ export interface ToolCallPlan {
    * Set (T474 B6, spec §6.2 step 4) when a `send_terminal` that would have confirmed was let
    * through because the operator's lease on that terminal is active. This is the ask-mode lease
    * path: it needs a dispatch branch of its own in the shell, or the allow would fall through to
-   * `steerError`. The shell actuates it directly — no budget, no confirm — and writes a shadow-log
-   * entry; the audit result is `LEASE`. Mutually exclusive with `grantAllow` (a grant wins; and
+   * `steerError`. The shell actuates it directly without a budget or confirm. The audit result is
+   * `LEASE`. Mutually exclusive with `grantAllow` (a grant wins; and
    * `send_terminal` is not grantable, so in practice only this can arm).
    */
   leaseAllow?: { terminalId: string }
@@ -189,8 +189,7 @@ export interface ToolCallPlan {
    *
    * Armed only on a base `allow` — so it can never fire under the kill switch, an
    * explicit folder block, or the `ask` friction mode (all of which yield `deny`
-   * or `confirm`). The shell dispatches it as a mutation (still audited +
-   * shadow-logged) with NO budget — it is not a mission grant. Mutually exclusive
+   * or `confirm`). The shell dispatches and audits it without spending a mission budget. Mutually exclusive
    * with `grantAllow`/`inheritOnceAllow`.
    */
   silentAllowInAgentFolder?: boolean
@@ -284,6 +283,15 @@ export function planToolCall({
     const badWait = checkWaitFor((parsed.value as SendTerminalArgs).waitFor)
     if (badWait)
       return denyPlan(tool, folder ?? '', now, `WAIT_PATTERN_INVALID: ${badWait.detail}`, redact)
+  }
+
+  // Automations P3 S-6: a trigger or condition kind this version does not run is refused by name,
+  // before any confirm.
+  if (def.op === 'create_automation' || def.op === 'update_automation') {
+    const refusal = automationKindRefusal(
+      parsed.value as Parameters<typeof automationKindRefusal>[0]
+    )
+    if (refusal) return denyPlan(tool, folder ?? '', now, refusal, redact)
   }
 
   // Classify via the catalog `mutates` flag (T5) and assemble the gate call.

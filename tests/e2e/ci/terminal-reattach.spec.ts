@@ -238,9 +238,13 @@ test.describe('a terminal shown again after its group changed size (S-12 delta 3
       env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
     })
     page = await app.firstWindow()
+    // `firstWindow()` resolves as soon as the window exists, while the renderer is still loading its page. Any
+    // `page.evaluate` before that load ends (`size()` polls one) dies with "Execution context was destroyed, most
+    // likely because of a navigation". Wait for the app to be on screen first.
+    await page.waitForLoadState('load')
+    await expect(page.locator('[data-folder-head]').first()).toBeVisible({ timeout: 20_000 })
     await size(1280, 800)
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect(page.locator('[data-folder-head]').first()).toBeVisible({ timeout: 20_000 })
     const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
     while ((await dismiss.count()) > 0) await dismiss.first().click()
     // Every PTY resize main receives, in order: [pty id, cols, rows].

@@ -24,8 +24,7 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   taskStates: new Map<string, TaskState>(),
   live: new Set<string>(),
-  parked: new Set<string>(),
-  approvals: [] as Array<{ sessionId: string }>
+  parked: new Set<string>()
 }))
 
 vi.mock('electron', () => ({
@@ -58,11 +57,6 @@ vi.mock('../src/main/pty', async (importOriginal) => ({
 vi.mock('../src/main/hibernation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/main/hibernation')>()),
   hibernatedKeys: () => h.parked
-}))
-
-vi.mock('../src/main/approval-resolver', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/main/approval-resolver')>()),
-  listPendingApprovals: () => h.approvals
 }))
 
 type ToolResult = { isError?: boolean; content: Array<{ type: string; text?: string }> }
@@ -141,7 +135,6 @@ beforeEach(async () => {
   h.taskStates = new Map()
   h.live = new Set()
   h.parked = new Set()
-  h.approvals = []
   vi.resetModules()
   const { WIRED_TOOLS } = await import('../src/main/mcp/tool-handlers')
   handlers = Object.fromEntries(WIRED_TOOLS.map((t) => [t.op, t.handler as unknown as Handler]))

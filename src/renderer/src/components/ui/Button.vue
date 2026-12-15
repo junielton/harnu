@@ -4,7 +4,8 @@ import { computed } from 'vue'
 /**
  * Canonical action-trigger button — the ONE clickable command box for the
  * whole app (design.md §6 "Buttons" + "Form controls — canonical components").
- * Implements the 5 documented variants and the icon-only size exactly.
+ * Implements the 5 documented variants, the takeover sizes (`sm` 28px, `xs` 24px)
+ * and the icon-only size exactly.
  *
  * Content is a default slot (call sites keep their own loading-spinner-swap
  * and disabled logic); this component only owns the box: padding, radius,
@@ -13,7 +14,7 @@ import { computed } from 'vue'
 const props = withDefaults(
   defineProps<{
     variant?: 'primary' | 'soft' | 'ghost' | 'danger' | 'success'
-    size?: 'md' | 'icon'
+    size?: 'md' | 'sm' | 'xs' | 'icon'
     disabled?: boolean
     type?: 'button' | 'submit'
   }>(),
@@ -51,7 +52,7 @@ const fillClass = computed(() => VARIANT[props.variant].fill)
     :type="type"
     :disabled="disabled"
     class="btn-base inline-flex shrink-0 items-center justify-center border transition disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98]"
-    :class="[borderClass, fillClass, size === 'icon' ? 'btn-icon' : 'btn-md']"
+    :class="[borderClass, fillClass, `btn-${size}`]"
   >
     <slot />
   </button>
@@ -68,6 +69,17 @@ const fillClass = computed(() => VARIANT[props.variant].fill)
 .btn-md {
   padding: 7px 14px;
   gap: 7px;
+}
+.btn-sm {
+  height: 28px;
+  padding: 0 12px;
+  gap: 7px;
+}
+.btn-xs {
+  height: 24px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 11.5px;
 }
 .btn-icon {
   width: 22px;

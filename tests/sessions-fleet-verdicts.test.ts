@@ -114,8 +114,6 @@ describe('supervisionLoad / attentionSessions are the loop they replaced (BUG-26
 
     const referenceLoad = (): number => {
       const now = store.nowTick
-      const parked = new Set<string>()
-      for (const w of store.pendingApprovals.values()) parked.add(w.sessionId)
       let n = 0
       for (const s of store.allSessions) {
         if (s.isSidechain || s.isShellTerminal) continue
@@ -130,7 +128,6 @@ describe('supervisionLoad / attentionSessions are the loop they replaced (BUG-26
             modifiedMs: Date.parse(s.modified),
             liveAgentCount: (s.agents ?? []).filter((a) => a.status === 'running').length,
             lastEventMs: lastEvent.get(s.sessionId),
-            hasParkedApproval: parked.has(s.sessionId),
             lastViewedMs: viewedAt.get(s.sessionId) ?? bootMs,
             isViewing: s.sessionId === store.selectedId,
             isLive:
@@ -178,7 +175,6 @@ describe('supervisionLoad / attentionSessions are the loop they replaced (BUG-26
     const rnd = mulberry32(20261113)
     const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]
     let elapsed = 0
-    let seq = 0
     let extra = 0
     const states = ['working', 'idle', 'needs-input', 'completed', 'failed'] as const
     const log: string[] = []
@@ -230,25 +226,7 @@ describe('supervisionLoad / attentionSessions are the loop they replaced (BUG-26
           check(`append ${id} ${transcriptState}`)
           break
         }
-        case 6: {
-          const requestId = `r${seq++}`
-          store.addPendingApproval({
-            requestId,
-            sessionId: id,
-            kind: 'permission',
-            toolName: 'Bash',
-            toolInput: {},
-            summary: 'Bash(ls)',
-            createdAtMs: T0,
-            deadlineMs: T0 + 1
-          } as never)
-          check(`approval+ ${id}`)
-          if (rnd() < 0.5) {
-            store.removePendingApproval(requestId)
-            check(`approval- ${id}`)
-          }
-          break
-        }
+        case 6:
         case 7: {
           if (store.archivedIds.has(id)) store.unarchiveSession(id)
           else store.archiveSession(id)

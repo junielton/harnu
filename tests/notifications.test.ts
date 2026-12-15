@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest'
-import { shouldShowNotification, buildNotificationOptions } from '../src/main/notifications'
+import { describe, it, expect, vi } from 'vitest'
+import {
+  shouldShowNotification,
+  buildNotificationOptions,
+  logNotificationFailures
+} from '../src/main/notifications'
 
 /**
  * Pure guards for the main-process notifier (os-notifications spec §5). The IPC
@@ -46,5 +50,26 @@ describe('buildNotificationOptions', () => {
       body: '',
       icon: '/i.png'
     })
+  })
+})
+
+describe('logNotificationFailures', () => {
+  it('logs the error of a `failed` event with the caller tag (Electron 42+ unsigned macOS app)', () => {
+    const handlers: Record<string, (...args: unknown[]) => void> = {}
+    const fake = {
+      on: (event: string, fn: (...args: unknown[]) => void) => {
+        handlers[event] = fn
+        return fake
+      }
+    }
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    logNotificationFailures(fake as never, 'notify')
+    expect(Object.keys(handlers)).toEqual(['failed'])
+    handlers.failed!({}, 'UNErrorDomain code=1')
+    expect(err).toHaveBeenCalledWith(
+      '[notify] notification failed to show:',
+      'UNErrorDomain code=1'
+    )
+    err.mockRestore()
   })
 })

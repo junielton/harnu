@@ -19,8 +19,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { migrateSchedulers } from '../src/main/automations/migrate'
 import { i18n } from '@renderer/i18n'
-import SchedulerView from '../src/renderer/src/components/SchedulerView.vue'
+import AutomationsView from '../src/renderer/src/components/AutomationsView.vue'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 import type { Worker } from '../src/preload'
 import { execFileSync } from 'node:child_process'
@@ -462,10 +463,10 @@ describe('a v3 mission paused with a steward: the pause is not owed any more', (
 })
 
 // ==========================================================================================================
-// The Scheduler: no steward block, and a steward an older build left behind is not one of the operator's workers
+// Automations: no steward block, and a steward an older build left behind is not one of the operator's rows
 // ==========================================================================================================
 
-describe('the Scheduler after the steward block is gone', () => {
+describe('the Automations screen after the steward block is gone', () => {
   const worker = (id: string, over: Partial<Worker> = {}): Worker =>
     ({
       id,
@@ -491,8 +492,17 @@ describe('the Scheduler after the steward block is gone', () => {
       worker('s2', { category: 'steward', mode: 'steward', missionId: 'mnt-00000002' } as never)
     ]
     const api = {
-      schedulerList: vi.fn(async () => state),
-      schedulerRuns: vi.fn(async () => []),
+      // What main lists after the migration, which sets a steward worker aside.
+      automationsList: vi.fn(async () => ({
+        items: migrateSchedulers(JSON.stringify({ workers: state })).automations.map((a) => ({
+          ...a,
+          projects: a.folders.map((folder) => ({ folder, running: false, usefulThisWeek: 0 })),
+          days: [],
+          usefulThisWeek: 0
+        }))
+      })),
+      automationsNeeds: vi.fn(async () => []),
+      automationsRuns: vi.fn(async () => []),
       bundledSkillsGet: vi.fn(async () => ({})),
       bundledSkillsGetFolder: vi.fn(async () => ({})),
       claudeConfigGetGlobal: vi.fn(async () => ({})),
@@ -504,9 +514,10 @@ describe('the Scheduler after the steward block is gone', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     stubTakeoverShellTargets()
-    const w = mount(SchedulerView, { global: { plugins: [i18n] }, attachTo: document.body })
+    // Automations P4 S-8: the takeover the view id opens is AutomationsView now.
+    const w = mount(AutomationsView, { global: { plugins: [i18n] }, attachTo: document.body })
     for (let i = 0; i < 4; i++) await flushPromises()
-    const names = w.findAll('[data-worker-name]').map((n) => n.text())
+    const names = w.findAll('[data-dsqa-part=automation-name]').map((n) => n.text())
     expect(names).toEqual(['worker-u1'])
     expect(w.find('[data-test="scheduler-stewards-toggle"]').exists()).toBe(false)
     expect(w.find('[data-test="scheduler-steward-row"]').exists()).toBe(false)

@@ -50,13 +50,34 @@ A repository with many worktrees can bury `main` under a long list. **Settings �
 - A repository with only `main`, or a folder that isn't a git repository, has no such row.
 - With **Show state on the Worktrees row** on, the row carries the coloured bar of the worst session inside the group (not counting `main`): failed first, then needs input, then working, and no bar when everything is idle. Each checkout inside keeps its own bar. Note the order differs from the folder header's ring, which puts needs input before failed.
 
-**The header.** Click it (or press Enter) to open the folder's view; it opens the folder too and never collapses it. The chevron that replaces the count on hover is what collapses, and the target button beside it is [Focus](#focus-on-one-folder). The header stays on screen while its checkouts scroll. Its ring takes the hottest session inside: waiting on you, then failed, then working; an idle folder shows an empty ring. Markers from any checkout stay visible on it: new agent panes you haven't seen (see below), **agents blocked** and **new sessions start as Orchestrator** (the tooltip names the checkout). If two headers resolve to the same name, a small `· parent` hint tells them apart.
+**The header.** Click it (or press Enter) to open the folder's view; it opens the folder too and never collapses it. Use the chevron that replaces the count on hover to collapse the folder. The header stays on screen while its checkouts scroll. Its ring takes the hottest session inside: waiting on you, then failed, then working; an idle folder shows an empty ring. The header shows unseen agent panes, blocked agent access and which folders start new sessions as Orchestrator. Standalone folders can also show their open tab count. On a narrow sidebar, choose **+N** to see the folded signals, such as the crown or tab count. Enter or Space opens the list and Esc closes it. If two headers resolve to the same name, a small `· parent` hint tells them apart.
 
 **New panes from an agent.** When an agent opens a pane (a file, a browser, a terminal) in one of a repo's checkouts while you look elsewhere, the header shows an accent badge with a count. The count is the number of tabs wearing the "new" dot, so the badge and the dots always agree. **Click the badge** to go to the newest one: Harnu selects the right checkout, shows the tab and clears its dot; click again for the next, and the badge disappears with the last. **Right-click it** (or press the context-menu key, or Shift+Enter with the badge focused) to see all of them in a list, newest first, with each tab's title, checkout and age; pick one to go there, and press Esc to close the list. Hover the badge for what a click will open ("Show newest new pane (1 of 3)").
 
-**Checkout rows.** Click (or press Enter) to fold or unfold that checkout's sessions. A folded row shows its session count; on hover the count turns into a chevron, in the same place. The row has no buttons of its own: right-click it for the folder menu, which opens with **Open in your editor**, **Open folder**, **Rename…**, the branch-name toggle and **Show hidden sessions (n)** (the older and the archived sessions together; it reads **Hide them again** once they show, and if a shortcut showed just one group, it offers to show the other). New sessions and terminals come from a tab strip's `+`. When that checkout has tabs open, a small tab icon and their number sit just before the right edge (hover it: "3 tabs open here"); a checkout with no tab shows nothing there. The count is read from the saved layout, so it is right even for a checkout you haven't opened since Harnu started. An idle worktree, listed under **n idle worktrees**, shows its count the same way once you open that list. A folder with no git has no checkout rows, so its own row shows the count, right after its name.
+**Checkout rows.** Click (or press Enter) to fold or unfold that checkout's sessions. A folded row shows its session count; on hover the count turns into a chevron, in the same place. The row has no buttons of its own: right-click it for the folder menu, which opens with **New session**, **Open in your editor**, **Open folder**, **Rename…**, the branch-name toggle and **Show hidden sessions (n)** (the older and the archived sessions together; it reads **Hide them again** once they show, and if a shortcut showed just one group, it offers to show the other). **New session** opens the usual New session dialog for that checkout, whatever folder or tab you are looking at; on a repository header it starts in the main checkout. You can also start one from a tab strip's `+`, which is where new terminals come from. Known issue: when you choose **New session** for a folder that is not the one on screen, the session is listed but may not open; select any other session, then click the **New session** row. When that checkout has tabs open, a small tab icon and their number sit just before the right edge (hover it: "3 tabs open here"); a checkout with no tab shows nothing there. The count is read from the saved layout, so it is right even for a checkout you haven't opened since Harnu started. An idle worktree, listed under **n idle worktrees**, shows its count the same way once you open that list. A folder with no git has no checkout rows, so its own row shows the count, right after its name.
 
 **Renaming a repository.** Right-click the header of a repository with two or more checkouts for **Rename repo** (a custom label), **Reset name** (only once you've set one) and **Clean up** (opens Cleanup on that repository). A repository with a single checkout uses the folder's own **Rename…**.
+
+### Arrange folders manually
+
+Move the pointer to the left edge of a folder header, then drag the grip to the gap where you want
+the folder. Press **Esc** to cancel while dragging. With the folder name focused, press **Alt+Up**
+or **Alt+Down** to move it one place. **Undo** applies to the latest move, even after another folder
+appears. If that move switched the sort to **Manual**, Undo also restores the previous sort.
+
+Choose **Manual** in **Settings → Sidebar → Sort folders by** to return to your saved order after
+sorting by **Recent activity** or **Name**. All windows share the order. Activity leaves it in
+place, and newly listed folders go at the end.
+
+### Colour tags
+
+Right-click a folder header, checkout, or session in the sidebar and choose a swatch from **Tag**.
+Each row keeps its own colour across restarts. On a narrow sidebar, open the folder header's
+**+N** menu to see the tag if it has folded into the tray.
+
+Choose **Custom colour** to drag in the colour field or hue slider, enter a hex value, or reuse
+one of your last six custom colours. The tag updates as you edit. **Done**, Enter in the hex
+field, or Esc closes the picker and keeps the live changes. To clear the tag, choose **No tag**.
 
 ## Shelved worktrees
 
@@ -76,22 +97,21 @@ The record is still kept, and you can set or fix it by hand: right-click a workt
 
 ## Focus on one folder
 
-When one repository has all your attention, **Focus** narrows the list to it. Hover a folder header and click the target button that appears beside the chevron (or reach it with Tab). The folder's right-click menu no longer has a Focus row.
+Turn on **Focus mode** with the target button in the sidebar toolbar. The sidebar shows the selected session's folder, or starts with the first listed folder. The folder stays open with its checkouts and sessions. Use the target again to switch back to the full list. The default shortcut is **Ctrl+Alt+F** (**Cmd+Option+F** on Mac) and can be changed in Settings → Keybindings. It also works while the terminal has keyboard focus.
 
-- The list now holds that folder alone, with all its checkouts and sessions. It stays open: there is nothing to collapse on its header.
-- **All folders**, the row pinned at the top, brings the full list back; the whole row is the button. On its right it counts what is waiting elsewhere, for example **7 others · 1 needs you · 1 failed**. Each other folder counts once, at its most urgent state. The row stays on one line: as the sidebar narrows it first drops the **others** count, then the **All folders** words (the arrow stays, and hovering the row spells everything out). **needs you** and **failed** are never cut.
-- With the keyboard, entering Focus puts you on **All folders**, and leaving it puts you back on that folder's target button.
-- **Needs attention** and the bottom dock still cover every folder. Selecting a session of another folder, from anywhere (a Needs attention row, the jump palette, a notification, the command palette), leaves Focus so you can see where you landed. Sessions that agents start in the background do not move you. `Esc` does not leave it.
-- The collapse button still works; its last step (**folders folded**) leaves Focus.
-- Focus is remembered across restarts. It is dropped if the folder no longer exists or you hide it.
+- Choose **All folders** in the sticky back row to browse the full list with Focus mode still on. Pick a folder or session and the sidebar narrows to that folder again.
+- The back row counts what is waiting elsewhere, for example **7 others · 1 needs you · 1 failed**. Each folder counts once at its most urgent state. As space runs out, the row hides the **others** count, then the **All folders** text. The full label is in the tooltip.
+- **Needs attention** and the bottom dock still cover every folder. When you select a session from another folder, Focus follows it. Agent spawns and other background changes leave your Focus where it is.
+- Harnu remembers the mode and its focused folder across restarts. If you upgrade with a folder already focused, Focus mode starts on. If the current folder is removed or newly hidden, Focus mode uses the first available folder.
+- Revealing a folder from the command line or PR Stack moves Focus without changing the selected session. Opening a session to the side focuses its folder. If you select a session in a folder you hid, the folder appears in Focus and stays hidden in **All folders**.
 
 ## Sidebar toolbar
 
-Everything lives on one line at the top of the sidebar, right-aligned: Rescan folders, the collapse button, Hidden folders (with a count badge), then — after a thin divider — Search. The folder list starts directly underneath.
+Everything lives on one line at the top of the sidebar, right-aligned: Focus mode, Rescan folders, the collapse button, Hidden folders (with a count badge), then — after a thin divider — Search. The folder list starts directly underneath.
 
 **Rescan folders** forces a fresh scan of disk and reconciles the sidebar with what's actually there. You shouldn't normally need it — a background watcher keeps the list current — but it's the escape hatch for the rare case where the watcher misses something, and it saves you a full app restart. New sessions and folders created outside Harnu (a `claude` you start in a terminal, a new project folder) show up on their own within about a second. Rescan runs one fresh scan.
 
-The **collapse button** steps through three levels, one per click, then starts over: **everything open**, **sessions folded** (checkouts listed) and **folders folded** (headers only). The icon and tooltip say what the next click does (**Collapse sessions**, **Collapse folders**, **Expand all**), and the dots under the icon show the current level: three, two, one.
+The **collapse button** steps through three levels, one per click, then starts over: **everything open**, **sessions folded** (checkouts listed) and **folders folded** (headers only). The icon and tooltip say what the next click does (**Collapse sessions**, **Collapse folders**, **Expand all**), and the dots under the icon show the current level: three, two, one. While Focus mode shows one folder, the cycle skips folding the folder itself.
 
 With the keyboard, ↑ and ↓ move through the list. Enter on a header opens the folder's view, on a checkout folds or unfolds it, on the idle-worktrees row lists them, and on a session selects it; → and ← open and close.
 
@@ -101,7 +121,7 @@ The Search button opens a small palette under the toolbar. It is a way to **go s
 
 Type, and results come back grouped as **Folders**, **Hidden** and **Sessions**, with the part you typed shown in bold and a dim hint saying where each one lives. It looks at more than the name: a folder matches on its label, its git branch and its full path, and a session matches on its summary and on your first prompt to it — so pasting a PR number or a ticket key lands on the session that worked on it.
 
-Press ↵ (or click) and Harnu expands whatever the target is buried under (folder, checkout or idle-worktrees row), scrolls to it, selects it if it's a session, leaves [Focus](#focus-on-one-folder) if the target is in another folder, and flashes the row once so you can see where you ended up.
+Press ↵ (or click) and Harnu expands whatever the target is buried under (folder, checkout or idle-worktrees row), scrolls to it, selects it if it's a session, moves [Focus mode](#focus-on-one-folder) to the target folder, and flashes the row once so you can see where you ended up.
 
 **Folders you've hidden are searchable here too.** A hidden hit shows an eye-off icon and an **Unhide & go** chip — one keystroke, instead of opening the Hidden list and scanning it for a name you half-remember.
 

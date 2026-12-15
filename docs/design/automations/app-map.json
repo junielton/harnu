@@ -1,0 +1,233 @@
+{
+  "$comment": [
+    "Carries PRD Appendix A from this mockup to the built app (phase 4 spec, slice S-0). Read by",
+    "scripts/design/verify-automations.mjs --app, which measures every phase 4 row in the app.",
+    "selectors: each mockup selector a phase 4 row measures -> the app selector that names the same",
+    "part. The data-dsqa-part names are a contract for the components slices S-4 to S-8 build.",
+    "states: each screen:state a phase 4 row names -> the fixture userData that reaches it (a directory,",
+    "copied into a throwaway --user-data-dir; S-8 writes them) and the steps that navigate there after",
+    "the app opens: click, press, fill [selector, text], wait, each with an optional settleMs.",
+    "frame: the element whose edges x, y and right are measured from and whose width is W."
+  ],
+  "frame": "[data-dsqa=automations-takeover]",
+  "themeStorageKey": "om2tab.theme",
+  "selectors": {
+    ".top": "[data-dsqa-part=header]",
+    ".top .tt": "[data-dsqa-part=header-title]",
+    ".top .sum": "[data-dsqa-part=header-summary]",
+    ".find": "[data-dsqa-part=find]",
+    "[data-dsqa-part=new-button]": "[data-dsqa-part=new-button]",
+    ".top > .ib": "[data-dsqa-part=close-button]",
+    ".body": "[data-dsqa-part=body]",
+    ".sec": "[data-dsqa-part=section]",
+    ".sh": "[data-dsqa-part=section-header]",
+    ".sh h2": "[data-dsqa-part=section-name]",
+    ".sh .cnt": "[data-dsqa-part=section-count]",
+    ".sh .def": "[data-dsqa-part=section-definition]",
+    "[data-dsqa-part=needs-row]": "[data-dsqa-part=needs-row]",
+    ".nyr": "[data-dsqa-part=needs-row]",
+    ".nyr .dot": "[data-dsqa-part=needs-row] [data-dsqa-part=state-dot]",
+    ".nyr .av": "[data-dsqa-part=needs-row] [data-dsqa-part=avatar]",
+    ".nyr .q": "[data-dsqa-part=needs-question]",
+    ".nyr .act": "[data-dsqa-part=needs-actions]",
+    ".nyr .act .btn": "[data-dsqa-part=needs-actions] button",
+    ".card": "[data-dsqa-part=card]",
+    ".seg": "[data-dsqa-part=group-toggle]",
+    ".seg button": "[data-dsqa-part=group-toggle] button",
+    ".gh": "[data-dsqa-part=group-header]",
+    "[data-dsqa-part=project-header]": "[data-dsqa-part=project-header]",
+    "[data-dsqa-part=automation-row]": "[data-dsqa-part=automation-row]",
+    ".ar .av": "[data-dsqa-part=automation-row] [data-dsqa-part=avatar]",
+    ".ar .n": "[data-dsqa-part=automation-name]",
+    ".ar .st": "[data-dsqa-part=right-slot]",
+    ".ar .st.red": "[data-dsqa-part=right-slot][data-tone=red]",
+    ".ar.off > .bars": "[data-dsqa-part=automation-row][data-off] [data-dsqa-part=day-bars]",
+    ".bars": "[data-dsqa-part=day-bars]",
+    ".bars i": "[data-dsqa-part=day-bars] [data-dsqa-part=day-bar]",
+    ".bars.lg": "[data-dsqa-part=day-bars][data-size=lg]",
+    ".capfoot": "[data-dsqa-part=caption]",
+    ".first": "[data-dsqa-part=first-use]",
+    ".first .card": "[data-dsqa-part=first-use-card]",
+    ".dlg": "[data-dsqa-part=dialog]",
+    ".dlg > header": "[data-dsqa-part=dialog-header]",
+    ".dlg > header .ib": "[data-dsqa-part=dialog-header] button",
+    ".dbi": "[data-dsqa-part=dialog-fields]",
+    ".dlg .fl": "[data-dsqa-part=field]",
+    ".dlg .in": "[data-dsqa-part=input]",
+    ".dlg textarea": "[data-dsqa-part=dialog] textarea",
+    ".dlg .ck": "[data-dsqa-part=tick-row]",
+    ".dlg > footer .btn": "[data-dsqa-part=dialog-footer] button",
+    ".trig": "[data-dsqa-part=trigger-row]",
+    ".pills [role=radio]": "[data-dsqa-part=choices] [role=radio]",
+    ".pills .act": "[data-dsqa-part=choices] [role=radio][data-tone=red][aria-checked=true]",
+    ".callout": "[data-dsqa-part=red-note]",
+    "[data-dsqa-part=trigger-picker]": "[data-dsqa-part=trigger-picker]",
+    "[data-dsqa-part=trigger-picker] button": "[data-dsqa-part=trigger-picker] button",
+    "[data-dsqa-part=when-editor] .seg button": "[data-dsqa-part=when-editor] [data-dsqa-part=when-kind] button",
+    "[data-dsqa-part=minutes-field] .in": "[data-dsqa-part=minutes-field] input",
+    "[data-dsqa-part=day-buttons] button": "[data-dsqa-part=day-buttons] button",
+    "[data-dsqa-part=day-buttons] [aria-pressed=true]": "[data-dsqa-part=day-buttons] [aria-pressed=true]",
+    "[data-dsqa-part=time-field]": "[data-dsqa-part=time-field]",
+    "[data-dsqa-part=time-field] .in": "[data-dsqa-part=time-field] input",
+    ".strip": "[data-dsqa-part=strip]",
+    ".dh .av": "[data-dsqa-part=title-block] [data-dsqa-part=avatar]",
+    ".ttl20": "[data-dsqa-part=title]",
+    ".fig": "[data-dsqa-part=figure]",
+    ".two": "[data-dsqa-part=columns]",
+    "aside": "[data-dsqa-part=side-column]",
+    "[data-dsqa-part=runs] .tl": "[data-dsqa-part=runs] [data-dsqa-part=run-row]",
+    "[data-dsqa-part=runs] .tl .tm": "[data-dsqa-part=runs] [data-dsqa-part=run-time]",
+    "[data-dsqa-part=runs] .tl .wide": "[data-dsqa-part=runs] [data-dsqa-part=run-project]",
+    "[data-dsqa-part=rule] .kv": "[data-dsqa-part=rule] [data-dsqa-part=rule-pair]",
+    ".res": "[data-dsqa-part=run-result]",
+    ".sw": "[data-dsqa-part=switch]",
+    ".fbar": "[data-dsqa=status-footer]",
+    ".fp": "[data-dsqa=automations-footer-pill]"
+  },
+  "states": {
+    "overview:p4": {
+      "fixture": "tests/e2e/ci/fixtures/automations/p4",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "wait": "[data-dsqa-part=needs-row]" }
+      ]
+    },
+    "overview:by-subject": {
+      "fixture": "tests/e2e/ci/fixtures/automations/by-subject",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=group-toggle] [data-group=subject]" },
+        { "wait": "[data-dsqa-part=group-header]" }
+      ]
+    },
+    "overview:p4-quiet": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "wait": "[data-dsqa-part=automation-row]" }
+      ]
+    },
+    "overview:p4-empty": {
+      "fixture": "tests/e2e/ci/fixtures/automations/empty",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "wait": "[data-dsqa-part=first-use]" }
+      ]
+    },
+    "overview:p4-search": {
+      "fixture": "tests/e2e/ci/fixtures/automations/p4",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "fill": ["[data-dsqa-part=find] input", "dependency"], "settleMs": 200 },
+        { "wait": "[data-dsqa-part=automation-row]" }
+      ]
+    },
+    "overview:p4-new-automation": {
+      "fixture": "tests/e2e/ci/fixtures/automations/p4",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=new-button]" },
+        { "wait": "[role=dialog]", "settleMs": 300 },
+        { "click": "[data-dsqa-part=choices] [role=radio][data-tone=red]" },
+        { "wait": "[data-dsqa-part=red-note]", "settleMs": 200 }
+      ]
+    },
+    "overview:after-update-review": {
+      "fixture": "tests/e2e/ci/fixtures/automations/after-update",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=needs-row][data-row-id=watchdogs] [data-action=review]" },
+        { "wait": "[role=dialog]", "settleMs": 300 }
+      ]
+    },
+    "automation:default": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "wait": "[data-dsqa-part=runs]" }
+      ]
+    },
+    "automation:run-open": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-dsqa-part=runs] [data-dsqa-part=run-row]:nth-of-type(2)" },
+        { "wait": "[data-dsqa-part=run-result]" }
+      ]
+    },
+    "automation:failing": {
+      "fixture": "tests/e2e/ci/fixtures/automations/p4",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "wait": "[data-dsqa-part=strip]" }
+      ]
+    },
+    "automation:off": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-dsqa-part=switch]" },
+        { "wait": "[data-dsqa-part=strip]" }
+      ]
+    },
+    "automation:p4-edit-trigger": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=edit]" },
+        { "click": "[role=dialog] [data-test=add-trigger]" },
+        { "wait": "[data-dsqa-part=trigger-picker]", "settleMs": 200 }
+      ]
+    },
+    "automation:p4-edit-interval": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=edit]" },
+        { "click": "[role=dialog] [data-test=trigger-edit]" },
+        { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=minutes-field]", "settleMs": 200 }
+      ]
+    },
+    "automation:p4-edit-times": {
+      "fixture": "tests/e2e/ci/fixtures/automations/edit-times",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=edit]" },
+        { "click": "[role=dialog] [data-test=trigger-edit]" },
+        { "click": "[data-dsqa-part=when-editor] .seg button:nth-of-type(2)" },
+        { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=time-list]", "settleMs": 200 }
+      ]
+    },
+    "automation:p4-edit-more": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=edit]" },
+        { "click": "[role=dialog] [data-test=more]" },
+        { "wait": "[role=dialog]", "settleMs": 300 }
+      ]
+    },
+    "automation:delete": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=delete]" },
+        { "wait": "[role=dialog]", "settleMs": 300 }
+      ]
+    },
+    "footer-pill:needs-you": {
+      "fixture": "tests/e2e/ci/fixtures/automations/p4",
+      "frame": "body",
+      "steps": [{ "wait": "[data-dsqa=automations-footer-pill]" }]
+    }
+  }
+}

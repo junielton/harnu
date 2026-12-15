@@ -315,8 +315,7 @@ export interface ConfirmCore {
    * about a confirm that parked before it was listening (a reload, a fresh
    * window, or a race at boot): the `send` in {@link park} fires exactly once,
    * so a surface that missed it would otherwise never see the confirm again
-   * until it fails closed on the {@link PARK_TTL_MS} backstop. Mirrors
-   * `listPendingApprovals` in `approval-resolver.ts` for the sibling hook queue.
+   * until it fails closed on the {@link PARK_TTL_MS} backstop.
    */
   list(): ConfirmWire[]
   /**

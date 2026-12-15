@@ -71,10 +71,6 @@ export interface ExternalBindingDeps {
   now(): number
   epochNow?(): number
   appendAudit?(rec: AuditRecord): void
-  /** §7.7: the folder is on the interceptor ramp. */
-  onRamp?(cwd: string): boolean
-  /** §7.7: the `approval` family is `active` for the folder. */
-  approvalActive?(cwd: string): boolean
   log?(line: string): void
 }
 
@@ -87,8 +83,6 @@ export interface ExternalBinding {
   sweep(): Promise<void>
   /** The switch changed. Off revokes every live outside binding at once (contract §21 item 8). */
   setSwitch(on: boolean): void
-  /** §7.7: `gate.approval` may be enabled for this binding. */
-  approvalEligible(b: BindingView): boolean
   /** Epoch ms of the last corroborated outside session activity, or null. */
   lastSeenAt(): number | null
   /** What the pane and the diagnostics read. */
@@ -256,18 +250,13 @@ export function createExternalBinding(deps: ExternalBindingDeps): ExternalBindin
 
   // ---- policy, switch, approvals ----------------------------------------------------------
 
-  function approvalEligible(b: BindingView): boolean {
-    if (b.profile !== 'external' || b.corroborated !== true || !b.cwd) return false
-    return deps.onRamp?.(b.cwd) === true && deps.approvalActive?.(b.cwd) === true
-  }
-
   function wrapPolicy(inner: EnablePolicy): EnablePolicy {
     return (b) => {
       if (b.profile !== 'external') return inner(b)
       // A revoked binding's resume hello lands here with the switch off: answered `enable: []`.
       if (!deps.isOn()) return []
       const set = inner(b)
-      return set.filter((f: FeatureId) => f !== 'gate.approval' || approvalEligible(b))
+      return set.filter((f: FeatureId) => f !== 'gate.approval')
     }
   }
 
@@ -282,7 +271,6 @@ export function createExternalBinding(deps: ExternalBindingDeps): ExternalBindin
     wrapPolicy,
     sweep,
     setSwitch,
-    approvalEligible,
     lastSeenAt: () => lastSeen,
     counts: () => {
       const live = host.externalBindings()

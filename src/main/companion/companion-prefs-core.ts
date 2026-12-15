@@ -3,7 +3,7 @@
  * the prefs (the rollout view, the global mode, `listenerWanted`, the injection decision). No I/O,
  * no clock, no Electron; `companion-prefs.ts` is the stateful store around it.
  *
- * The file mirrors `responder-prefs.json`: no file, invalid JSON or a wrong type degrades field
+ * A missing file, invalid JSON or a wrong type degrades field
  * by field to the defaults and never throws, and an invalid mode reads `shadow` (ARB-6a). Only
  * overrides are persisted, so a later release that changes a default reaches users who never
  * touched the file.
@@ -25,7 +25,7 @@ export interface CompanionPrefs {
   /** P1W1's developer key: the default for every family with no entry in `families`. */
   mode?: CompanionMode
   families: Partial<Record<FactFamily, CompanionMode>>
-  /** Ramp escape hatch, like `trustAll`. Default false. */
+  /** Enable rollout for all folders. Default false. */
   allFolders: boolean
   /** Epoch ms; absent until the notice was rendered. */
   disclosureShownAt?: number

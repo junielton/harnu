@@ -264,7 +264,6 @@ describe('consumers ignore head-only derived fields (AC-8)', () => {
           status: s.status,
           modifiedMs: Date.parse(s.modified),
           liveAgentCount: 0,
-          hasParkedApproval: false,
           lastViewedMs: 0,
           isViewing: false,
           isLive: false

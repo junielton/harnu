@@ -3,13 +3,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 
 /**
  * T109 — the Capy-managed orchestrator guard shell: install/refresh, arm/disarm,
  * boot sweep, hook (de)registration into a folder's `.claude/settings.local.json`,
  * and personal-hook coexistence detection (spec §1-§4). `electron` is mocked so
  * `app.getPath('userData')` points at a fresh tmpdir per test, mirroring the
- * responder-registry / usage-poller approach; `isPackaged: false` +
+ * usage-poller approach; `isPackaged: false` +
  * `getAppPath: () => process.cwd()` route the resource read at the real
  * `resources/orchestrator-guard/guard.mjs` checked into this repo.
  */
@@ -62,6 +63,33 @@ let folder = ''
 beforeEach(() => {
   userDataDir = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-userdata-'))
   folder = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-folder-'))
+})
+
+it('the installed guard denies an armed Edit outside project memory', async () => {
+  await installOrchestratorGuard()
+  await arm('armed-session', folder)
+  const payload = (filePath: string) =>
+    JSON.stringify({
+      session_id: 'armed-session',
+      cwd: folder,
+      tool_name: 'Edit',
+      tool_input: { file_path: filePath }
+    })
+  const run = (filePath: string) =>
+    spawnSync(process.execPath, [guardScriptPath()], {
+      input: payload(filePath),
+      encoding: 'utf8'
+    })
+  const blocked = run(join(folder, 'src', 'example.ts'))
+  expect(blocked.status).toBe(0)
+  expect(JSON.parse(blocked.stdout)).toMatchObject({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' }
+  })
+  const allowed = run(join(folder, '.harnu', 'memory', 'hot.md'))
+  expect(allowed.status).toBe(0)
+  expect(JSON.parse(allowed.stdout)).toMatchObject({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' }
+  })
 })
 
 describe('installOrchestratorGuard', () => {

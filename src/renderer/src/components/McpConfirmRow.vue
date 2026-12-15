@@ -1,10 +1,8 @@
 <script setup lang="ts">
 /**
- * One parked agent-confirm row in the Approval Inbox "Needs you" tab (design §6
- * → "Variante agent-action" → parked row; T44 S4c, Decision 3). The async
- * sibling of `ApprovalRow`: a confirm from the MCP control server that arrived
- * while the window was unfocused, so instead of the focused-modal
- * `McpConfirmOverlay` it parks here to be answered whenever the operator returns.
+ * One parked control-server confirmation in the sidebar's Needs you section.
+ * When a request arrives while the window is unfocused, it parks here for the
+ * operator to review. A focused window shows `McpConfirmOverlay` instead.
  *
  * **Expand-to-review** (the T08 disclosure contract, never weakened): the row is
  * MUTED and compact by default — a warning dot, the confirm's `prompt` (the

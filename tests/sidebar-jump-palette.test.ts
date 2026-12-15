@@ -129,13 +129,12 @@ describe('Sidebar header — one row (AC-1)', () => {
     delete (window as unknown as { api?: unknown }).api
   })
 
-  it('renders rescan, collapse-all, hidden and search in ONE 42px header, search last', async () => {
+  it('renders rescan, collapse-all, hidden and search in one toolbar, search last', async () => {
     await bootStore()
     const w = mount(Sidebar, { global: { plugins: [i18n] } })
     await flushPromises()
 
-    const header = w.get('header')
-    expect(header.element.style.height).toBe('42px')
+    const header = w.get('[role="toolbar"]')
 
     // Every toolbar control now lives inside the header — the separate toolbar
     // row is gone.

@@ -7,7 +7,7 @@ Harnu is a desktop app that turns the sprawl of running and idle Claude Code ses
 - [Getting started](getting-started.md) — install, first launch, adopting a folder, starting your first session.
 - [Sessions](sessions.md) — new / resume / fork, the terminal pane, splits, the command palette, shortcuts.
 - [Folders and worktrees](folders-and-worktrees.md) — the checkout tree, pin vs. hide, git worktrees, the `WORKTREE.md` manifest.
-- [Approvals](approval-inbox.md) — Needs you in the sidebar, confirms, "always allow this verb here", mission grants (budget + TTL), the hook interceptor, and the Activity bell in the footer's corner.
+- [Approvals](approval-inbox.md) — Needs you in the sidebar, confirms, "always allow this verb here", mission grants (budget + TTL), and the Activity bell in the footer's corner.
 - [Agent control](agent-control.md) — what a session can do from inside Harnu via its MCP server (the human-readable counterpart to `docs/harnu-features.md`, which is written for the agent, not for you).
 - [Bundled skills](bundled-skills.md) — the skills Harnu ships, the per-skill on/off panel, per-project overrides, and the opt-in install outside Harnu.
 - [Mods](mods.md) — Settings → Mods: the mods your sessions can load and what each one can do, read from its source. Read-only; it points at where each mod is switched on or off.
@@ -25,7 +25,7 @@ Harnu is a desktop app that turns the sprawl of running and idle Claude Code ses
 - [Claude Boot](claude-boot.md) — per-folder launch options, model/effort, custom endpoints.
 - [Usage](usage.md) — the plan usage popover, usage history, the usage dashboard.
 - [System Monitor](system-monitor.md) — the live process/session task-manager view, and why a parked session shows a dash.
-- [Scheduler](scheduler.md) — recurring workers that run a prompt on a timer without opening a session: `observe` vs. `act`, what a cadence costs, and the limits worth knowing before you turn one on.
+- [Automations](automations.md) — prompts that run themselves on the clock in your projects, without opening a session: the screen, read-only vs. making changes, what a schedule costs, and the limits worth knowing before you turn one on.
 - [Cleanup](cleanup.md) — the guarded worktree/branch deletion view, the checkpoint timeline, the sweep confirm dialog, and the safety model (trash, reflog, journal).
 - [Containers](containers.md) — every docker stack on your machine, sorted into zombies, orphans and the ones to leave alone: what they cost, stop / start / remove, and the undo for each.
 - [Voice](voice.md) — having Harnu read things to you: your own TTS command, and the opt-in ~119 MB offline neural voice (English only, and why the download includes the code).

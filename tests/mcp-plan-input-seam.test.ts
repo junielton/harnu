@@ -182,6 +182,18 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
   // the worker's own `id`.
   update_worker: { id: 'worker-1', set: { everyMinutes: 45 } },
   delete_worker: { id: 'worker-1' },
+  // Automations P3 S-6: create carries its projects; the rest address the automation by id.
+  create_automation: {
+    name: 'Morning plan',
+    prompt: 'Plan my morning.',
+    folders: [ALLOWED],
+    triggers: [{ kind: 'times', days: [1, 2, 3, 4, 5], at: ['08:30'] }],
+    conditions: [{ kind: 'hours', from: '07:00', to: '10:00' }],
+    mode: 'observe'
+  },
+  list_automations: { folder: ALLOWED },
+  update_automation: { id: 'automation-1', set: { ifMissed: 'skip' } },
+  delete_automation: { id: 'automation-1' },
   // T309: same shape as message_session's fixture above — no caller-supplied
   // `folder`, since the gate anchor is resolved server-side from the TARGET
   // session (ADR-0013).

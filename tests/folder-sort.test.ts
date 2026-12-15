@@ -31,7 +31,7 @@ function s(modified: string, fileMtime = 0): { modified: string; fileMtime: numb
   return { modified, fileMtime }
 }
 
-function aliases(folders: TestFolder[], mode: FolderSortMode): string[] {
+function aliases(folders: TestFolder[], mode: Exclude<FolderSortMode, 'manual'>): string[] {
   return sortFolders(folders, mode).map((f) => f.alias)
 }
 

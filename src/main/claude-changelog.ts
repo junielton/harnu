@@ -8,7 +8,7 @@ import {
   applyFetched,
   markRead as markReadState
 } from './claude-changelog-state'
-import { buildNotificationOptions } from './notifications'
+import { buildNotificationOptions, logNotificationFailures } from './notifications'
 
 /**
  * Claude Code changelog watcher (spec 2026-06-18). Polls the Claude Code CLI's
@@ -84,6 +84,7 @@ function notifyNewVersion(
         iconPath
       )
     )
+    logNotificationFailures(n, 'claude-changelog')
     n.on('click', () => {
       const win = getWindow()
       if (!win || win.isDestroyed()) return
