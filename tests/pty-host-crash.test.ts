@@ -719,7 +719,15 @@ describe('output across a respawn under one id', () => {
 function loopbackHost(
   /** Deliver each message in a later turn, as a utility process's channel does. */
   asynchronous = false
-): HostProcess & { die(): void; deaf: boolean; lost: number } {
+): HostProcess & {
+  die(): void
+  deaf: boolean
+  lost: number
+  /** Everything main posted to this host. */
+  posted: Record<string, unknown>[]
+  /** The host says `message` to main, as its core would. */
+  say(message: Record<string, unknown>): void
+} {
   const pair = createPortPair(asynchronous ? (deliver) => void setImmediate(deliver) : undefined)
   let alive = true
   let exited: (code: number) => void = () => {}
@@ -727,9 +735,12 @@ function loopbackHost(
     /** While on, what main posts is lost on the way, so it stays unanswered. */
     deaf: false,
     lost: 0,
-    postMessage: (message: Parameters<HostProcess['postMessage']>[0]) => {
+    posted: [] as Record<string, unknown>[],
+    say: (message: Record<string, unknown>) => pair.host.postMessage(message as never),
+    postMessage: (message: Parameters<HostProcess['postMessage']>[0], transfer?: unknown[]) => {
+      host.posted.push(message as unknown as Record<string, unknown>)
       if (host.deaf) host.lost++
-      else if (alive) pair.main.postMessage(message)
+      else if (alive) pair.main.postMessage(message, transfer as never)
     },
     onMessage(listener: Parameters<HostProcess['onMessage']>[0]) {
       pair.main.onMessage((message) => {
@@ -873,6 +884,142 @@ describe('the app when its host is lost', () => {
     expect(a.hosts).toHaveLength(2)
     await create(a, { kind: 'shell', cmd: '/bin/sh' })
     expect(h.spawned).toHaveLength(4)
+    a.stop()
+  })
+
+  it('a note of the host reaches the registry and the pty record through pty.ts', async () => {
+    const a = await app()
+    const agent = await a.pty.createTerminalPty({
+      terminalId: 'h-note',
+      folder: a.cwd,
+      ownerSessionId: null
+    })
+    const { terminalRegistry } = await import('../src/main/terminal-registry')
+    const spawn = a.hosts[0].posted.find((m) => m.type === 'spawn' && m.id === agent)
+    const incarnation = spawn?.incarnation as number
+    expect(incarnation).toBeGreaterThan(0)
+
+    // The window typed on the data port: the host says when it accepted the write. Main keeps THAT time,
+    // not the time it heard about it.
+    const at = Date.now() - 60_000
+    a.hosts[0].say({
+      v: 3,
+      type: 'wrote',
+      id: agent,
+      incarnation,
+      data: 'ls\r',
+      operator: true,
+      at
+    })
+    await settled()
+    expect(terminalRegistry.get('h-note')).toMatchObject({ lastOperatorWriteAt: at })
+
+    // A resize asked on the port is recorded at once, clamped to one cell at least.
+    a.hosts[0].say({ v: 3, type: 'resizeRequested', id: agent, incarnation, cols: 0, rows: 31 })
+    await settled()
+    expect(terminalRegistry.get('h-note')).toMatchObject({ size: { cols: 1, rows: 31 } })
+
+    // A note of a process that is no longer the id's current one is of no use.
+    a.hosts[0].say({
+      v: 3,
+      type: 'resizeRequested',
+      id: agent,
+      incarnation: incarnation + 100,
+      cols: 90,
+      rows: 20
+    })
+    await settled()
+    expect(terminalRegistry.get('h-note')).toMatchObject({ size: { cols: 1, rows: 31 } })
+    a.stop()
+  })
+
+  it('main relays pty:data over ipc until the link is active and not after', async () => {
+    vi.stubEnv('HARNU_PTY_PORT', '1')
+    const a = await app()
+    const { registerPtyLink } = await import('../src/main/pty-link')
+    const { onLink, hostLink, isPtyHostReady } = await import('../src/main/pty-host/client')
+    const { createPortPair, PTY_HOST_PROTOCOL_VERSION } =
+      await import('../src/main/pty-host/protocol')
+    const windowEnds: ReturnType<typeof createPortPair>['main'][] = []
+    const handlers = new Map<string, (event: unknown, payload: unknown) => void>()
+    const toPage: { channel: string; payload: unknown }[] = []
+    const link = registerPtyLink({
+      ipcMain: { on: (channel, listener) => void handlers.set(channel, listener) },
+      MessageChannelMain: class {
+        port1: unknown
+        port2: unknown
+        constructor() {
+          const pair = createPortPair()
+          windowEnds.push(pair.main)
+          this.port1 = pair.host
+          this.port2 = {}
+        }
+      } as never,
+      getWindow: () =>
+        ({
+          isDestroyed: () => false,
+          webContents: {
+            send: (channel: string, payload: unknown) => void toPage.push({ channel, payload }),
+            postMessage: (channel: string, payload: unknown) =>
+              void toPage.push({ channel, payload })
+          }
+        }) as never,
+      host: { ...hostLink, onLink },
+      isHostReady: isPtyHostReady,
+      clearRendererPauses: () => {}
+    })
+    const id = await a.pty.createTerminalPty({
+      terminalId: 'h-relay',
+      folder: a.cwd,
+      ownerSessionId: null
+    })
+    const proc = h.spawned[0]
+    const dataOf = (): string[] =>
+      a.sent.filter((s) => s.channel === 'pty:data').map((s) => s.payload.data as string)
+
+    // No link yet: everything goes through main.
+    proc.print('before ')
+    await settled()
+    expect(dataOf()).toEqual(['before '])
+
+    // The page cuts over and the host activates the link: from now on the host sends output itself.
+    link.documentLoaded()
+    await settled()
+    // The page says hello on its end of the port, the host welcomes it, and the page cuts over.
+    windowEnds[0]!.postMessage({
+      v: PTY_HOST_PROTOCOL_VERSION,
+      type: 'hello',
+      link: link.currentLink()
+    } as never)
+    await settled()
+    handlers.get('pty:cutover')!({}, { link: link.currentLink(), paused: [] })
+    await settled()
+    expect(toPage.some((m) => m.channel === 'pty:linkActive')).toBe(true)
+    expect(link.relaysData()).toBe(false)
+    proc.print('after')
+    await settled()
+    expect(dataOf()).toEqual(['before '])
+    expect(id).toBeTruthy()
+
+    // Back on IPC when the host is lost: main relays again.
+    link.hostLost()
+    expect(link.relaysData()).toBe(true)
+    a.stop()
+  })
+
+  it('the host is lost to the link before any exit is shown', async () => {
+    const a = await app()
+    const { onLink } = await import('../src/main/pty-host/client')
+    onLink((event) => {
+      if (event.type === 'hostLost') a.sent.push({ channel: 'link:hostLost', payload: {} })
+    })
+    await create(a, { kind: 'shell', cmd: '/bin/sh' })
+    a.hosts[0].die()
+    const order = a.sent
+      .map((s) => s.channel)
+      .filter((c) => c === 'link:hostLost' || c === 'pty:exit')
+    expect(order[0]).toBe('link:hostLost')
+    expect(order).toContain('pty:exit')
     a.stop()
   })
 

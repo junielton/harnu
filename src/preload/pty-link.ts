@@ -198,7 +198,12 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
 
   /** Back on IPC: the pauses first, then the held writes and resizes in held order. */
   function releaseHeldOnIpc(): void {
+    // Main's own pause flag is whatever the IPC route last told it, which predates the cutover. A pause
+    // the page lifted while the link was cutting over is held, so main must hear that resume now.
+    const lastFlow = new Map<string, boolean>()
+    for (const item of held) if (item.kind === 'flow') lastFlow.set(item.id, item.paused)
     for (const id of paused) deps.send('pty:flow:pause', id)
+    for (const [id, isPaused] of lastFlow) if (!isPaused) deps.send('pty:flow:resume', id)
     for (const item of held.splice(0)) {
       if (item.kind === 'write') deps.send('pty:write', item.id, item.data, item.operator)
       else if (item.kind === 'resize') deps.send('pty:resize', item.id, item.cols, item.rows)
@@ -230,7 +235,13 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
         mode = 'dropped'
         deps.send('pty:linkAbort', { link })
       } else {
-        dropToIpc('hostLost')
+        // Only this port is refused: the host is alive and the IPC route works. Show what the port
+        // buffered where it continues the page, release held input in order, and tell main to relay again.
+        flushBuffered(true)
+        mode = 'dropped'
+        releaseHeldOnIpc()
+        releaseExits()
+        deps.send('pty:linkAbort', { link })
       }
       return
     }
@@ -280,7 +291,9 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       engaged = true
       mode = 'handshake'
       link = info.link
-      buffered.length = 0
+      // A new link closes the old port: what the old one buffered is shown first (where it continues the
+      // page; the rest comes over IPC), so nothing it held is dropped.
+      flushBuffered(true)
       held.length = 0
       named.clear()
       old?.close()
