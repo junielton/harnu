@@ -1,17 +1,29 @@
 /**
  * Main's hold on the PTY host process (spec 2026-12-09 typing path, S-3b): it starts the process,
- * queues what main says until the process is ready, and hands the client one port whatever
- * happens behind it. No electron here: the fork is injected ({@link utilityHost} adapts an
- * Electron utility process).
+ * queues what main says until the process is ready, replaces one that ends or never comes up,
+ * watches for silence, and hands the client one port whatever happens behind it. No electron
+ * here: the fork is injected ({@link utilityHost} adapts an Electron utility process).
  */
 import {
+  versionError,
   versioned,
+  PTY_HOST_DOWN,
   type HostToMain,
   type MainPort,
   type MainToHost,
   type PortHandover,
   type Versioned
 } from './protocol'
+
+/** A host with no `ready` this long after its fork is given up on. */
+export const READY_TIMEOUT_MS = 10_000
+/** How often main looks at the host. */
+export const CHECK_MS = 1_000
+/** A check this much later than it was due means main itself was stalled. */
+const LATE_MS = 1_000
+/** A host that keeps failing is restarted at most this often inside the window. */
+export const MAX_RESTARTS = 3
+export const RESTART_WINDOW_MS = 60_000
 
 /** One running host process, as the supervisor sees it. */
 export interface HostProcess {
@@ -31,26 +43,100 @@ export interface SupervisorHooks {
   hostGone(): number
 }
 
+export interface HostEvents {
+  /** `restarted`: `count` PTYs ended with the lost host. */
+  notice?(type: 'restarted' | 'down' | 'silent', count: number): void
+  /** The condition of an earlier `down` or `silent` notice is over. */
+  resolved?(type: 'down' | 'silent'): void
+  /** Main's clock, for tests. */
+  now?(): number
+}
+
 export interface PtyHostSupervisor {
   /** The client's end. It outlives every host process behind it. */
   port: MainPort
-  start(fork: HostFork): void
+  start(fork: HostFork, events?: HostEvents): void
+  /** The app is quitting: nothing is restarted or reported from here on. */
   stop(): void
+  /** Down and not to be tried yet: an open is refused at once. */
+  isDown(): boolean
 }
 
-export function createPtyHostSupervisor(_hooks: SupervisorHooks): PtyHostSupervisor {
+export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervisor {
   let toClient: (message: Versioned<HostToMain>) => void = () => {}
+  let fork: HostFork | undefined
+  let events: HostEvents = {}
+  /** `starting`: no host that is ready yet; what main says waits. `down`: none is being started. */
+  let state: 'starting' | 'ready' | 'down' = 'starting'
   let host: HostProcess | undefined
-  let ready = false
   const queue: Versioned<MainToHost>[] = []
+  let failures: number[] = []
+  let downUntil = 0
+  /** When the one restart tried from `down` began; `undefined` outside it. */
+  let recovery: number | undefined
+  let startedAt = 0
+  let checkedAt = 0
+  let timer: ReturnType<typeof setInterval> | undefined
+  let stopped = false
+
+  const now = (): number => (events.now ? events.now() : performance.now())
+
+  function launch(): void {
+    state = 'starting'
+    startedAt = now()
+    let next: HostProcess
+    try {
+      next = fork!()
+    } catch (err) {
+      console.error('[pty-host] the host process could not be started', err)
+      fail(undefined)
+      return
+    }
+    host = next
+    next.onMessage((message) => receive(next, message))
+    next.onExit((code) => {
+      if (next !== host) return
+      if (!stopped) console.error(`[pty-host] the host process ended with code ${code}`)
+      fail(next, true)
+    })
+  }
+
+  /** The host is of no more use: end what it held, then start another or stay down. */
+  function fail(failed: HostProcess | undefined, exited = false): void {
+    if (failed !== host) return
+    host = undefined
+    queue.length = 0
+    if (!exited) failed?.kill()
+    if (stopped) return
+    const at = now()
+    failures = [...failures.filter((f) => at - f < RESTART_WINDOW_MS), at]
+    const wasRecovery = recovery
+    recovery = undefined
+    const stayDown = wasRecovery !== undefined || failures.length > MAX_RESTARTS
+    state = stayDown ? 'down' : 'starting'
+    if (stayDown) downUntil = (wasRecovery ?? failures[0]!) + RESTART_WINDOW_MS
+    const ended = hooks.hostGone()
+    if (ended > 0) events.notice?.('restarted', ended)
+    if (stayDown) events.notice?.('down', 0)
+    else launch()
+  }
 
   function receive(from: HostProcess, message: Versioned<HostToMain>): void {
     if (from !== host) return
+    const mismatch = versionError(message)
+    if (mismatch || message.type === 'refused') {
+      console.error(`[pty-host] ${mismatch ?? (message as { error: string }).error}`)
+      fail(from)
+      return
+    }
     switch (message.type) {
-      case 'ready':
-        ready = true
+      case 'ready': {
+        state = 'ready'
+        if (recovery !== undefined) events.resolved?.('down')
+        recovery = undefined
         for (const queued of queue.splice(0)) from.postMessage(queued)
         return
+      }
       case 'heartbeat':
       case 'pong':
         return
@@ -59,22 +145,66 @@ export function createPtyHostSupervisor(_hooks: SupervisorHooks): PtyHostSupervi
     }
   }
 
+  /** What a host that is down would have answered. */
+  function answerDown(message: MainToHost): void {
+    if (message.type === 'spawn') {
+      const { id, incarnation } = message
+      toClient(versioned({ type: 'spawned', id, incarnation, error: PTY_HOST_DOWN }))
+    } else if (message.type === 'flush') {
+      toClient(versioned({ type: 'flushed', id: message.id, request: message.request }))
+    }
+  }
+
+  function check(): void {
+    const at = now()
+    const late = at - checkedAt > CHECK_MS + LATE_MS
+    checkedAt = at
+    // Main was stalled: the host had no way to be heard, so its time starts again.
+    if (late) {
+      startedAt = at
+      return
+    }
+    if (state === 'starting' && host && at - startedAt >= READY_TIMEOUT_MS) fail(host)
+  }
+
   return {
     port: {
       postMessage(message) {
-        if (ready) host?.postMessage(message)
-        else queue.push(message)
+        if (state === 'ready') {
+          host?.postMessage(message)
+          return
+        }
+        if (state === 'down') {
+          if (message.type !== 'spawn' || now() < downUntil) {
+            answerDown(message)
+            return
+          }
+          // The one restart an open buys: what comes while it starts waits with this spawn.
+          recovery = now()
+          queue.push(message)
+          const held = queue.splice(0)
+          launch()
+          if (host) queue.push(...held)
+          return
+        }
+        queue.push(message)
       },
       onMessage: (listener) => {
         toClient = listener
       }
     },
-    start(fork) {
-      const next = fork()
-      host = next
-      next.onMessage((message) => receive(next, message))
+    start(next, given = {}) {
+      fork = next
+      events = given
+      checkedAt = now()
+      timer = setInterval(check, CHECK_MS)
+      launch()
     },
-    stop() {}
+    stop() {
+      stopped = true
+      clearInterval(timer)
+    },
+    isDown: () => state === 'down' && now() < downUntil
   }
 }
 

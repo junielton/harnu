@@ -27,6 +27,8 @@ import {
 export const COPY_PAUSE_BYTES = 8 * 1024 * 1024
 /** Unacknowledged output copy a keystroke window may not resume past. */
 export const COPY_HARD_BYTES = 9 * 1024 * 1024
+/** How long an escalating kill waits between the hang-up and SIGKILL. */
+export const KILL_ESCALATE_MS = 500
 
 interface Incarnation {
   id: string
@@ -195,6 +197,17 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     post({ type: 'resized', id: inc.id, incarnation: inc.incarnation, cols, rows })
   }
 
+  function escalate(inc: Incarnation): void {
+    setTimeout(() => {
+      if (inc.exited) return
+      try {
+        inc.proc.kill('SIGKILL')
+      } catch {
+        // the PTY is already gone
+      }
+    }, KILL_ESCALATE_MS)
+  }
+
   /** The process a request names, while it runs. */
   function running(message: { incarnation: number }): Incarnation | undefined {
     const inc = incarnations.get(message.incarnation)
@@ -263,10 +276,15 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         mark(inc, message.cols, message.rows)
         return
       }
-      case 'kill':
+      case 'kill': {
+        const inc = running(message)
+        if (!inc) return
         // A throw reaches the caller of an inline host, which is how a park learns it failed.
-        running(message)?.proc.kill()
+        inc.proc.kill()
+        // Windows node-pty takes no signal and ends the process with its own kill.
+        if (message.escalate && platform !== 'win32') escalate(inc)
         return
+      }
       case 'pause':
       case 'resume': {
         const inc = running(message)

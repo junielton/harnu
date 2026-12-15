@@ -61,6 +61,8 @@ export interface TerminalExit {
   code: number | null
   at: number
   reason: TerminalExitReason
+  /** The terminal process was lost, and this shell with it. */
+  hostRestart?: true
 }
 
 export interface TerminalRecord {
@@ -370,7 +372,12 @@ export class TerminalRegistry {
   }
 
   /** The PTY ended. Keeps the record as a tombstone, with `snapshot` as its last output. */
-  markExited(ptyId: string, code: number | null, snapshot?: string): TerminalRecord | undefined {
+  markExited(
+    ptyId: string,
+    code: number | null,
+    snapshot?: string,
+    hostRestart?: true
+  ): TerminalRecord | undefined {
     const rec = this.getByPtyId(ptyId)
     if (!rec || rec.state === 'exited') return rec
     rec.state = 'exited'
@@ -378,7 +385,8 @@ export class TerminalRegistry {
     rec.exit = {
       code,
       at: this.now(),
-      reason: this.closing.has(ptyId) ? 'closed' : 'natural'
+      reason: this.closing.has(ptyId) ? 'closed' : 'natural',
+      ...(hostRestart ? { hostRestart } : {})
     }
     this.closing.delete(ptyId)
     this.oscCarry.delete(ptyId)

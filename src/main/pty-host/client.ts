@@ -3,16 +3,24 @@
  * node-pty's `spawn` takes and returns a PTY with the same verbs, so `../pty.ts` keeps its shape
  * while the process itself lives in the host core.
  *
- * The one difference from node-pty: the spawn is a request. `pid` is set when the host answers,
- * and `whenSpawned` settles then, with the pid or the spawn error. An inline host (S-3a) answers
- * before `spawn` returns. Output and exit are held until their handlers are attached.
+ * The differences from node-pty. The spawn is a request: `pid` is set when the host answers, and
+ * `whenSpawned` settles then, with the pid or the spawn error. Nothing of the new process (output
+ * for any reader, resize mark or exit) is delivered before {@link IPty.start}. And the host may be
+ * a process of its own (`HARNU_PTY_HOST=1`, `supervisor.ts`), which can be lost: every PTY it
+ * held then ends with `hostRestart`, and what was still unanswered is rejected.
  */
 import { createPtyHostCore } from './core'
-import { createPtyHostSupervisor, type HostFork } from './supervisor'
+import {
+  createPtyHostSupervisor,
+  type HostFork,
+  type HostEvents,
+  type PtyHostSupervisor
+} from './supervisor'
 import {
   createPortPair,
   versionError,
   versioned,
+  PTY_HOST_DOWN,
   type HostToMain,
   type MainPort,
   type MainToHost,
@@ -22,12 +30,32 @@ import {
 /** Applied output that is acknowledged at once, and how long a smaller amount may wait. */
 const ACK_BYTES = 256 * 1024
 const ACK_DELAY_MS = 100
+/** A spawn or a flush the host has not answered by then is given up on. */
+export const SPAWN_TIMEOUT_MS = 10_000
+export const FLUSH_TIMEOUT_MS = 2_000
+
+/** A terminal cannot be had from the host now. */
+export class PtyHostDownError extends Error {
+  /**
+   * Set on a spawn that was only unanswered: settles once the process is known not to run. Until
+   * then the folder it was for is not free.
+   */
+  confirmed?: Promise<void>
+  constructor() {
+    super(PTY_HOST_DOWN)
+  }
+}
+
+/** The host that was asked is gone, so whatever it was asked for does not run. */
+export class PtyHostGoneError extends PtyHostDownError {}
 
 export interface PtyExit {
   exitCode: number
   signal?: number
   /** Spawn to exit, as the host measured it. */
   livedMs: number
+  /** The host was lost, and this process with it: it did not end on its own. */
+  hostRestart?: true
 }
 
 export interface IPty {
@@ -37,6 +65,8 @@ export interface IPty {
   /** A resize, at its place in the output. */
   onResized(listener: (cols: number, rows: number) => void): void
   onExit(listener: (evt: PtyExit) => void): void
+  /** Delivers what has arrived, in order, and from now on as it arrives. */
+  start(): void
   /** `operator`: a key the operator typed, which opens the echo fast path. */
   write(data: string, operator?: boolean): void
   resize(cols: number, rows: number): void
@@ -56,39 +86,37 @@ export interface PtyHostClient {
   onOutput(listener: OutputListener): void
   /**
    * `done` runs while the host's answer is being handled, after every byte the host had received
-   * was delivered. Nothing else is delivered between that answer and `done`.
+   * was delivered. Nothing else is delivered between that answer and `done`. A host that does not
+   * answer in {@link FLUSH_TIMEOUT_MS} settles it with what main has.
    */
   flush(id: string, done: () => void): void
   inject(id: string, data: string): void
   release(id: string): void
   killAll(): void
-}
-
-/** A listener that keeps what arrives before it is attached. */
-function heldEvent<A extends unknown[]>(): {
-  attach(listener: (...args: A) => void): void
-  emit(...args: A): void
-} {
-  let listener: ((...args: A) => void) | undefined
-  const held: A[] = []
-  return {
-    attach(next) {
-      listener = next
-      for (const args of held.splice(0)) next(...args)
-    },
-    emit(...args) {
-      if (listener) listener(...args)
-      else held.push(args)
-    }
-  }
+  /** PTYs running or being spawned: what a silent host may not be killed with. */
+  livePtys(): number
+  /** The host is gone: ends every PTY it held. Returns how many were running. */
+  hostGone(): number
+  /** Which host what is spawned now goes to: it moves on each time one is lost. */
+  hostGeneration(): number
 }
 
 interface Process {
-  data: ReturnType<typeof heldEvent<[string]>>
-  resized: ReturnType<typeof heldEvent<[number, number]>>
-  exit: ReturnType<typeof heldEvent<[PtyExit]>>
+  id: string
+  /** Set by the host's answer. */
+  pid: number
+  /** Events waiting for `start()`, in order; `null` once it has been called. */
+  waiting: (() => void)[] | null
+  data: ((data: string) => void) | undefined
+  resized: ((cols: number, rows: number) => void) | undefined
+  exit: ((evt: PtyExit) => void) | undefined
+  spawnTimer: ReturnType<typeof setTimeout> | null
   spawned(pid: number): void
   failed(error: Error): void
+  /** Set once the spawn was given up on: called when the process is known not to run. */
+  gone: (() => void) | null
+  /** Spawned under an id that already had a process: a session being started again. */
+  respawn: boolean
 }
 
 interface Applied {
@@ -97,18 +125,26 @@ interface Applied {
   timer: ReturnType<typeof setTimeout> | null
 }
 
+interface Flush {
+  id: string
+  /** The process the flush was posted to, whose exit settles it. */
+  incarnation: number | undefined
+  done: () => void
+  timer: ReturnType<typeof setTimeout>
+}
+
 export function createPtyHostClient(port: MainPort): PtyHostClient {
   let lastIncarnation = 0
   let lastRequest = 0
-  /** Processes that have not exited, by incarnation: their handlers outlive a kill or a park. */
+  /** Processes not known to have ended, by incarnation: their handlers outlive a kill or a park. */
   const processes = new Map<number, Process>()
   /** The incarnation whose output each id's is: data of an earlier one is ignored. */
   const latest = new Map<string, number>()
   const released = new Set<string>()
-  /** `incarnation`: the process the flush was posted to, whose exit settles it. */
-  const flushes = new Map<number, { id: string; incarnation?: number; done: () => void }>()
+  const flushes = new Map<number, Flush>()
   const applied = new Map<string, Applied>()
   let output: OutputListener = () => {}
+  let generation = 0
 
   const post = (message: MainToHost): void => port.postMessage(versioned(message))
 
@@ -138,8 +174,46 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
 
   function settleFlush(request: number): void {
     const pending = flushes.get(request)
+    if (!pending) return
     flushes.delete(request)
-    pending?.done()
+    clearTimeout(pending.timer)
+    pending.done()
+  }
+
+  /** Now if `start()` has been called, else in its turn after it is. */
+  function deliver(proc: Process, event: () => void): void {
+    if (proc.waiting) proc.waiting.push(event)
+    else event()
+  }
+
+  function answered(proc: Process): void {
+    if (proc.spawnTimer !== null) clearTimeout(proc.spawnTimer)
+    proc.spawnTimer = null
+  }
+
+  /** A process with no handlers left to call: forget it and say it is gone. */
+  function drop(incarnation: number): void {
+    const proc = processes.get(incarnation)
+    if (!proc) return
+    processes.delete(incarnation)
+    answered(proc)
+    proc.gone?.()
+  }
+
+  function ended(incarnation: number, id: string, evt: PtyExit): void {
+    const proc = processes.get(incarnation)
+    drop(incarnation)
+    if (released.has(id) && latest.get(id) === incarnation) {
+      released.delete(id)
+      latest.delete(id)
+      forgetApplied(id)
+    }
+    // A spawn given up on was never wired: nobody waits for its exit.
+    if (proc && !proc.gone) deliver(proc, () => proc.exit?.(evt))
+    // Nothing more can come from it, so a flush still waiting has all it will get.
+    for (const [request, pending] of flushes) {
+      if (pending.id === id && pending.incarnation === incarnation) settleFlush(request)
+    }
   }
 
   function receive(message: HostToMain): void {
@@ -147,47 +221,48 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       case 'spawned': {
         const proc = processes.get(message.incarnation)
         if (!proc) return
-        if (message.error === undefined) {
-          proc.spawned(message.pid)
+        if (message.error !== undefined) {
+          drop(message.incarnation)
+          if (proc.gone) return
+          // The host's own refusal while it is down, else node-pty's spawn error.
+          const down = message.error === PTY_HOST_DOWN
+          proc.failed(down ? new PtyHostDownError() : new Error(message.error))
           return
         }
-        processes.delete(message.incarnation)
-        proc.failed(new Error(message.error))
+        // Given up on: its kill is already on the way.
+        if (proc.gone) return
+        answered(proc)
+        proc.pid = message.pid
+        proc.spawned(message.pid)
         return
       }
       case 'data': {
         const current = latest.get(message.id)
         if (current !== undefined && message.incarnation < current) return
-        // The process's own copy first: the screen model reads a chunk no later than the ring.
-        if (!message.injected) processes.get(message.incarnation)?.data.emit(message.data)
-        output(message.id, message.data, message.seq, message.fast)
-        noteApplied(message.id, message.seq)
+        const proc = processes.get(message.incarnation)
+        if (proc?.gone) return
+        const apply = (): void => {
+          // The process's own copy first: the screen model reads a chunk no later than the ring.
+          if (!message.injected) proc?.data?.(message.data)
+          output(message.id, message.data, message.seq, message.fast)
+          noteApplied(message.id, message.seq)
+        }
+        if (proc) deliver(proc, apply)
+        else apply()
         return
       }
-      case 'resized':
-        processes.get(message.incarnation)?.resized.emit(message.cols, message.rows)
-        return
-      case 'exited': {
+      case 'resized': {
         const proc = processes.get(message.incarnation)
-        processes.delete(message.incarnation)
-        if (released.has(message.id) && latest.get(message.id) === message.incarnation) {
-          released.delete(message.id)
-          latest.delete(message.id)
-          forgetApplied(message.id)
-        }
-        proc?.exit.emit({
+        if (proc) deliver(proc, () => proc.resized?.(message.cols, message.rows))
+        return
+      }
+      case 'exited':
+        ended(message.incarnation, message.id, {
           exitCode: message.exitCode,
           signal: message.signal,
           livedMs: message.livedMs
         })
-        // Nothing more can come from it, so a flush still waiting has all it will get.
-        for (const [request, pending] of flushes) {
-          if (pending.id === message.id && pending.incarnation === message.incarnation) {
-            settleFlush(request)
-          }
-        }
         return
-      }
       case 'flushed':
         settleFlush(message.request)
     }
@@ -197,8 +272,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   function refuse(error: string): void {
     console.error(`[pty-host] ${error}`)
     for (const [incarnation, proc] of processes) {
-      processes.delete(incarnation)
-      proc.failed(new Error(error))
+      drop(incarnation)
+      if (!proc.gone) proc.failed(new Error(error))
     }
     for (const request of [...flushes.keys()]) settleFlush(request)
   }
@@ -210,11 +285,34 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     else receive(message)
   })
 
+  function hostGone(): number {
+    generation++
+    let running = 0
+    const lost = [...processes]
+    latest.clear()
+    released.clear()
+    for (const id of [...applied.keys()]) forgetApplied(id)
+    for (const [incarnation, proc] of lost) {
+      drop(incarnation)
+      if (proc.gone) continue
+      if (!proc.pid) {
+        // A session waiting to be started again ends with the host too.
+        if (proc.respawn) running++
+        proc.failed(new PtyHostGoneError())
+        continue
+      }
+      running++
+      deliver(proc, () => proc.exit?.({ exitCode: -1, livedMs: 0, hostRestart: true }))
+    }
+    for (const request of [...flushes.keys()]) settleFlush(request)
+    return running
+  }
+
   function spawn(file: string, args: string[], options: RemoteSpawnOptions): IPty {
     const { ptyId, ...spawnOptions } = options
     const id = ptyId ?? `pty-${lastIncarnation + 1}`
     const incarnation = ++lastIncarnation
-    let pid = 0
+    const to = { id, incarnation }
     let spawned: (pid: number) => void
     let failed: (error: Error) => void
     const whenSpawned = new Promise<number>((resolve, reject) => {
@@ -224,30 +322,54 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     // A caller that never awaits must not turn a failed spawn into an unhandled rejection.
     whenSpawned.catch(() => {})
     const proc: Process = {
-      data: heldEvent(),
-      resized: heldEvent(),
-      exit: heldEvent(),
-      spawned: (value) => {
-        pid = value
-        spawned(value)
-      },
-      failed: (error) => failed(error)
+      id,
+      pid: 0,
+      waiting: [],
+      data: undefined,
+      resized: undefined,
+      exit: undefined,
+      spawnTimer: null,
+      spawned: (value) => spawned(value),
+      failed: (error) => failed(error),
+      gone: null,
+      respawn: latest.has(id)
     }
+    proc.spawnTimer = setTimeout(() => {
+      proc.spawnTimer = null
+      const error = new PtyHostDownError()
+      error.confirmed = new Promise<void>((resolve) => {
+        proc.gone = resolve
+      })
+      proc.failed(error)
+      post({ type: 'kill', ...to, escalate: true })
+    }, SPAWN_TIMEOUT_MS)
     // Recorded before the request is posted: an inline host answers inside `postMessage`.
     processes.set(incarnation, proc)
     latest.set(id, incarnation)
     released.delete(id)
-    post({ type: 'spawn', id, incarnation, file, args, options: spawnOptions })
+    post({ type: 'spawn', ...to, file, args, options: spawnOptions })
 
-    const to = { id, incarnation }
     return {
       get pid() {
-        return pid
+        return proc.pid
       },
       whenSpawned,
-      onData: (listener) => proc.data.attach(listener),
-      onResized: (listener) => proc.resized.attach(listener),
-      onExit: (listener) => proc.exit.attach(listener),
+      onData: (listener) => {
+        proc.data = listener
+      },
+      onResized: (listener) => {
+        proc.resized = listener
+      },
+      onExit: (listener) => {
+        proc.exit = listener
+      },
+      start() {
+        const waiting = proc.waiting
+        if (!waiting) return
+        // An event that arrives while these run takes its turn behind them.
+        for (let i = 0; i < waiting.length; i++) waiting[i]!()
+        proc.waiting = null
+      },
       write: (data, operator) => post({ type: 'write', ...to, data, operator: operator === true }),
       resize: (cols, rows) => post({ type: 'resize', ...to, cols, rows }),
       kill: () => post({ type: 'kill', ...to }),
@@ -263,7 +385,9 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     },
     flush(id, done) {
       const request = ++lastRequest
-      flushes.set(request, { id, incarnation: latest.get(id), done })
+      const timer = setTimeout(() => settleFlush(request), FLUSH_TIMEOUT_MS)
+      // Recorded before the request is posted: an inline host answers inside `postMessage`.
+      flushes.set(request, { id, incarnation: latest.get(id), done, timer })
       post({ type: 'flush', id, request })
     },
     inject: (id, data) => post({ type: 'inject', id, data }),
@@ -274,7 +398,10 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       else latest.delete(id)
       post({ type: 'release', id })
     },
-    killAll: () => post({ type: 'killAll' })
+    killAll: () => post({ type: 'killAll' }),
+    livePtys: () => [...processes.values()].filter((proc) => !proc.gone).length,
+    hostGone,
+    hostGeneration: () => generation
   }
 }
 
@@ -282,28 +409,24 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
 export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
   env.HARNU_PTY_HOST === '1'
 
-export interface PtyHostStart {
+export interface PtyHostStart extends HostEvents {
   /** Starts one host process. Never called while the core runs in main. */
   fork: HostFork
 }
 
 /** The app's one host: the core inline in main over a port that delivers at once, or a process. */
-function createAppHost(): {
-  client: PtyHostClient
-  start(options: PtyHostStart): void
-  stop(): void
-} {
+function createAppHost(): { client: PtyHostClient; supervisor: PtyHostSupervisor | null } {
   if (!ptyHostEnabled()) {
     const { main, host } = createPortPair()
     createPtyHostCore(host)
-    return { client: createPtyHostClient(main), start: () => {}, stop: () => {} }
+    return { client: createPtyHostClient(main), supervisor: null }
   }
-  const supervisor = createPtyHostSupervisor({ livePtys: () => 0, hostGone: () => 0 })
-  return {
-    client: createPtyHostClient(supervisor.port),
-    start: (options) => supervisor.start(options.fork),
-    stop: () => supervisor.stop()
-  }
+  const supervisor = createPtyHostSupervisor({
+    livePtys: () => client.livePtys(),
+    hostGone: () => client.hostGone()
+  })
+  const client = createPtyHostClient(supervisor.port)
+  return { client, supervisor }
 }
 
 const app = createAppHost()
@@ -314,5 +437,12 @@ export const flush = app.client.flush
 export const inject = app.client.inject
 export const release = app.client.release
 export const killAll = app.client.killAll
-export const startPtyHost = app.start
-export const stopPtyHost = app.stop
+export const hostGeneration = app.client.hostGeneration
+
+export function startPtyHost({ fork, ...events }: PtyHostStart): void {
+  app.supervisor?.start(fork, events)
+}
+/** The app is quitting: a host that ends from here on is not replaced. */
+export const stopPtyHost = (): void => app.supervisor?.stop()
+/** Whether an open must be refused at once: the host is down and will not be tried yet. */
+export const isPtyHostDown = (): boolean => app.supervisor?.isDown() ?? false
