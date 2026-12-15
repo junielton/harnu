@@ -11,7 +11,7 @@
  * so a write or a kill meant for a process that has exited never reaches its replacement.
  */
 
-export const PTY_HOST_PROTOCOL_VERSION = 3
+export const PTY_HOST_PROTOCOL_VERSION = 4
 
 export interface PtySpawnOptions {
   name?: string
@@ -51,6 +51,15 @@ interface Target {
   incarnation: number
 }
 
+/**
+ * How a window draws a terminal, which the host's screen models report to programs: the theme's
+ * colours by their xterm names, and the size of a cell in CSS pixels.
+ */
+export interface TerminalLooks {
+  colors: Record<string, string | undefined>
+  cell?: { width: number; height: number }
+}
+
 /** One PTY the host holds when a link activates, and the offset of what it has sent. */
 export interface LiveEntry extends Target {
   seq: number
@@ -85,7 +94,18 @@ export type MainToHost =
   | ({ type: 'resize'; cols: number; rows: number } & Target)
   /** `escalate`: SIGKILL too, for a process that does not end on the hang-up. */
   | ({ type: 'kill'; escalate?: boolean } & Target)
-  | ({ type: 'pause' | 'resume'; source: 'main' } & Target)
+  /**
+   * Hold the process or free it. `renderer`: a window that stopped keeping up; a keystroke window
+   * lifts it. `mainModel`: main's own model of an agent terminal is behind; nothing lifts it.
+   */
+  | ({ type: 'pause' | 'resume'; source: 'renderer' | 'mainModel' } & Target)
+  /** The newest window's theme and cell size: every screen model reports them from here on. */
+  | { type: 'theme'; looks: TerminalLooks }
+  /**
+   * What a terminal needs that has applied the stream of `id` up to `fromSeq` (`none`: a new one).
+   * Answered by `revealed`, with the same `request`.
+   */
+  | { type: 'reveal'; id: string; request: number; fromSeq: number | 'none' }
   /** Answered by `flushed` after every byte received before it was sent. */
   | { type: 'flush'; id: string; request: number }
   /** Main has applied the output copy up to `seq`. */
@@ -141,6 +161,21 @@ export type HostToMain =
   /** Sent after the incarnation's last `data`. `livedMs`: spawn to exit, as the host saw it. */
   | ({ type: 'exited'; exitCode: number; signal?: number; livedMs: number } & Target)
   | { type: 'flushed'; id: string; request: number }
+  /**
+   * The answer of a `reveal`. `suffix`: the bytes after `fromSeq`. `snapshot`: reset the terminal,
+   * then write `data`. Both bring it to `endSeq` at `cols` x `rows`; chunks at or below `endSeq` are
+   * in it. `gone`: the host holds no screen for this PTY.
+   */
+  | {
+      type: 'revealed'
+      id: string
+      request: number
+      kind: 'suffix' | 'snapshot' | 'gone'
+      data: string
+      endSeq: number
+      cols: number
+      rows: number
+    }
   /** The cleanup of `killAll` is over: the hang-up and the kill pass both ran. */
   | { type: 'killedAll' }
   /** The host got a message it may not act on. */

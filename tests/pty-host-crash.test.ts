@@ -135,7 +135,12 @@ import {
   type HostProcess,
   type PtyHostSupervisor
 } from '../src/main/pty-host/supervisor'
-import { versioned, type HostToMain, type MainToHost } from '../src/main/pty-host/protocol'
+import {
+  PTY_HOST_PROTOCOL_VERSION,
+  versioned,
+  type HostToMain,
+  type MainToHost
+} from '../src/main/pty-host/protocol'
 
 /** One forked host, as the supervisor sees it. */
 interface FakeHost extends HostProcess {
@@ -903,7 +908,7 @@ describe('the app when its host is lost', () => {
     // not the time it heard about it.
     const at = Date.now() - 60_000
     a.hosts[0].say({
-      v: 3,
+      v: PTY_HOST_PROTOCOL_VERSION,
       type: 'wrote',
       id: agent,
       incarnation,
@@ -915,7 +920,14 @@ describe('the app when its host is lost', () => {
     expect(terminalRegistry.get('h-note')).toMatchObject({ lastOperatorWriteAt: at })
 
     // A resize asked on the port is recorded at once, clamped to one cell at least.
-    a.hosts[0].say({ v: 3, type: 'resizeRequested', id: agent, incarnation, cols: 0, rows: 31 })
+    a.hosts[0].say({
+      v: PTY_HOST_PROTOCOL_VERSION,
+      type: 'resizeRequested',
+      id: agent,
+      incarnation,
+      cols: 0,
+      rows: 31
+    })
     await settled()
     expect(terminalRegistry.get('h-note')).toMatchObject({ size: { cols: 1, rows: 31 } })
 

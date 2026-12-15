@@ -1491,6 +1491,11 @@ const api = {
   ptyPark: (sessionKey: string): Promise<void> => ipcRenderer.invoke('pty:park', sessionKey),
   ptyPauseFlow: (id: string): void => ptyLink.pause(id),
   ptyResumeFlow: (id: string): void => ptyLink.resume(id),
+  /** The theme's colours and the cell size, which the PTY host's screen models report. */
+  ptyTheme: (looks: {
+    colors: Record<string, string | undefined>
+    cell?: { width: number; height: number }
+  }): void => ipcRenderer.send('pty:theme', looks),
   /**
    * Tell the main process to move a session's pty-index binding from one
    * logical key to another — used when a synthetic session migrates to its

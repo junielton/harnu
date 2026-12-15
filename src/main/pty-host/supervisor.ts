@@ -52,6 +52,11 @@ export interface SupervisorHooks {
   livePtys(): number
   /** The host is gone: end every PTY it held. Returns how many ran. */
   hostGone(): number
+  /**
+   * What a new host hears first, before the spawns queued for it: a screen model made for one of
+   * them must already hold the theme.
+   */
+  greeting?(): Versioned<MainToHost>[]
 }
 
 export interface HostEvents {
@@ -180,6 +185,7 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
         state = 'ready'
         if (recovery !== undefined) events.resolved?.('down')
         recovery = undefined
+        for (const message of hooks.greeting?.() ?? []) from.postMessage(message)
         for (const queued of queue.splice(0)) from.postMessage(queued.message, queued.transfer)
         events.ready?.()
         return

@@ -1,3 +1,4 @@
+/* eslint-disable no-control-regex -- terminal sequences are control characters */
 /**
  * No xterm in a window answers a terminal query (spec 2026-12-09 typing path, S-5a): the PTY
  * host's screen model is the only answerer, so a hidden PTY is answered and a shown one is not
@@ -31,7 +32,9 @@ interface CoreService {
 /** Stop `term` answering. What the user types, pastes, focuses or clicks still leaves it. */
 export function silenceTerminalQueries(term: object): void {
   // The same private path the image addon sends its own replies through.
-  const core = (term as { _core: { coreService: CoreService } })._core.coreService
+  const core = (term as { _core?: { coreService?: CoreService } })._core?.coreService
+  // A test's stand-in terminal has no internals, and answers nothing to begin with.
+  if (!core) return
   const send = core.triggerDataEvent.bind(core)
   core.triggerDataEvent = (data, wasUserInput) => {
     // A key can look like a report (Ctrl+F3 is one cursor position): only what the user did not

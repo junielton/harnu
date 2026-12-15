@@ -44,3 +44,36 @@ export function themeFromCss(): NonNullable<Terminal['options']['theme']> {
     brightWhite: v('--term-ansi-bright-white')
   }
 }
+
+/** The last cell measured and the last looks sent: a hidden terminal measures nothing. */
+let cell: { width: number; height: number } | undefined
+let sent: string | undefined
+
+/** What xterm's renderer draws a cell at, which is what a window report would say. */
+function cellOf(term: Terminal): { width: number; height: number } | undefined {
+  const drawn = (
+    term as unknown as {
+      _core?: {
+        _renderService?: { dimensions?: { css?: { cell?: { width: number; height: number } } } }
+      }
+    }
+  )._core?._renderService?.dimensions?.css?.cell
+  if (!drawn || !(drawn.width > 0) || !(drawn.height > 0)) return undefined
+  return { width: drawn.width, height: drawn.height }
+}
+
+/**
+ * Tell the PTY host how a terminal looks here: its screen models are the only answerer of a
+ * program's colour and size queries (spec 2026-12-09 typing path, S-5a). Called on a theme change
+ * and, with the terminal once it is measured, before a PTY is created for it.
+ */
+export function publishTerminalLooks(term?: Terminal): void {
+  if (typeof getComputedStyle !== 'function') return
+  if (term) cell = cellOf(term) ?? cell
+  const colors = themeFromCss() as Record<string, string | undefined>
+  const looks = { colors, ...(cell ? { cell } : {}) }
+  const text = JSON.stringify(looks)
+  if (text === sent) return
+  sent = text
+  window.api?.ptyTheme?.(looks)
+}

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { persistedRef } from './persisted'
 import { buildExtensionThemesCss, toExtensionThemeMeta } from '../lib/extension-themes'
 import type { ExtensionThemeWire } from '../../../preload'
+import { publishTerminalLooks } from '../lib/terminalTheme'
 
 const STORAGE_KEY = 'om2tab.theme'
 /** `<style>` tag id the runtime-injected extension theme CSS lives under (T137). */
@@ -200,6 +201,8 @@ export const useThemeStore = defineStore('theme', () => {
       extensionThemes.value = []
     }
     injectExtensionCss()
+    // An installed theme that is the current one has its colours only from here.
+    publishTerminalLooks()
     // Persistence guard (T137 scope): an uninstalled extension's theme id
     // falls back to `default-dark` rather than leaving `data-theme` pointed at
     // a stylesheet block that no longer exists.
@@ -210,6 +213,7 @@ export const useThemeStore = defineStore('theme', () => {
 
   function applyDom(t: string): void {
     document.documentElement.dataset.theme = t
+    publishTerminalLooks()
   }
   applyDom(current.value)
 
