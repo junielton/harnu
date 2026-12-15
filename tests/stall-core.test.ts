@@ -190,6 +190,40 @@ describe('aggregator', () => {
   })
 })
 
+describe('the pty host, a third thread', () => {
+  const at = (over: Partial<StallRecord>): StallRecord => ({
+    atMs: 1_000_000,
+    thread: 'pty-host',
+    durationMs: 80,
+    owner: 'pty-host',
+    ownerKind: 'job',
+    ...over
+  })
+
+  it('leaves the main and renderer summaries and their stalled time as they were', () => {
+    const a = createStallAggregator()
+    a.add(at({ durationMs: 400 }))
+    const s = a.summary(1_000_100)
+    expect(Object.keys(s)).toEqual(['main', 'renderer'])
+    expect([s.main.over50, s.renderer.over50]).toEqual([0, 0])
+    expect(a.stalledMs('main', 1_000_100, 60_000)).toBe(0)
+    expect(a.records('pty-host')).toHaveLength(1)
+  })
+
+  it('is capped apart: a flood of its records pushes none of the others out', () => {
+    const a = createStallAggregator({ max: 3 })
+    a.add(at({ thread: 'main', owner: 'ipc:a', ownerKind: 'ipc' }))
+    for (let i = 0; i < 10; i++) a.add(at({ atMs: 1_000_001 + i }))
+    expect(a.records('main')).toHaveLength(1)
+    expect(a.records('pty-host')).toHaveLength(3)
+    expect(a.records()).toHaveLength(4)
+  })
+
+  it('is read back from a log line', () => {
+    expect(sanitizeRecord(at({}), 1_000_000)).toEqual(at({}))
+  })
+})
+
 describe('log', () => {
   const now = 10 * 24 * 3600 * 1000
   it('sanitizes untrusted records', () => {
