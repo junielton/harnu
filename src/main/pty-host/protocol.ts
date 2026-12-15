@@ -11,7 +11,7 @@
  * so a write or a kill meant for a process that has exited never reaches its replacement.
  */
 
-export const PTY_HOST_PROTOCOL_VERSION = 2
+export const PTY_HOST_PROTOCOL_VERSION = 3
 
 export interface PtySpawnOptions {
   name?: string
@@ -21,6 +21,28 @@ export interface PtySpawnOptions {
   env?: Record<string, string | undefined>
 }
 
+/**
+ * A data port as the host holds it: one end of the channel to a window document (spec S-4a). It
+ * is a link's only way to the renderer. `onClose` fires when the other end goes away.
+ */
+export interface HostDataPort {
+  postMessage(message: unknown): void
+  onMessage(listener: (message: unknown) => void): void
+  onClose?(listener: () => void): void
+  close(): void
+}
+
+/**
+ * The host core runs in its own process unless `HARNU_PTY_HOST=0` keeps it in main (the fallback
+ * of one release). A test run keeps it in main on its own, so the suites that mock node-pty run
+ * against the same core; `HARNU_PTY_HOST=1` asks for the process there too.
+ */
+export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  if (env.HARNU_PTY_HOST === '1') return true
+  if (env.HARNU_PTY_HOST === '0') return false
+  return !env.VITEST
+}
+
 /** What an open is refused with while no terminal can be had from the host. */
 export const PTY_HOST_DOWN = 'pty.hostDown'
 
@@ -28,6 +50,27 @@ interface Target {
   id: string
   incarnation: number
 }
+
+/** One PTY the host holds when a link activates, and the offset of what it has sent. */
+export interface LiveEntry extends Target {
+  seq: number
+}
+
+/**
+ * What travels on a data port (S-4a). The preload speaks first with `hello`; each side checks the
+ * other's `v` before it acts on anything.
+ */
+export type WindowToHost =
+  | { type: 'hello'; link: number }
+  | { type: 'write'; id: string; data: string; operator: boolean }
+  | { type: 'resize'; id: string; cols: number; rows: number }
+  | { type: 'flow'; id: string; paused: boolean }
+
+export type HostToWindow =
+  | { type: 'welcome'; link: number }
+  | { type: 'data'; id: string; data: string; seq: number; fast: boolean }
+  /** A PTY spawned after the activation: input for it may go on the port now. */
+  | ({ type: 'open' } & Target)
 
 /** A shell the quit cleanup sweeps the session of. `start` guards against a reused pid. */
 export interface QuitEntry {
@@ -59,6 +102,18 @@ export type MainToHost =
   | { type: 'killAll'; entries?: QuitEntry[] }
   /** Answered by `pong`: main asks a host that has been quiet whether it is still there. */
   | { type: 'ping' }
+  /**
+   * A new data port to the window, in the transfer list (S-4a). `link` is main's counter, never
+   * reused in a run; the host keeps one link, so a new one ends the old.
+   */
+  | { type: 'connectWindow'; link: number }
+  /** The window's document is gone, or the link is given up on: close the port, free its holds. */
+  | { type: 'disconnectWindow'; link: number }
+  /**
+   * The preload has sent its last write on the IPC route and holds the rest. `paused`: the PTYs
+   * its renderer holds paused, whose link holds the host installs before it answers `linkActive`.
+   */
+  | { type: 'cutover'; link: number; paused: string[] }
 
 /** How main tells the host process its pid, on the command line. */
 export const MAIN_PID_ARG = '--harnu-main-pid='
@@ -90,6 +145,15 @@ export type HostToMain =
   | { type: 'killedAll' }
   /** The host got a message it may not act on. */
   | { type: 'refused'; error: string }
+  /**
+   * The link's one activation (S-4a): every chunk before this message is on the output copy only,
+   * every chunk after it is on the port too. `live`: each PTY the host holds and the offset sent.
+   */
+  | { type: 'linkActive'; link: number; live: LiveEntry[] }
+  /** A write a window sent on its port, posted before the PTY gets it. `at` is the host's clock. */
+  | ({ type: 'wrote'; data: string; operator: boolean; at: number } & Target)
+  /** A resize a window sent on its port, posted before it is applied. */
+  | ({ type: 'resizeRequested'; cols: number; rows: number } & Target)
 
 export type Versioned<T> = T & { v: number }
 
@@ -108,9 +172,10 @@ export function versionError(message: unknown): string | null {
 }
 
 export interface PtyPort<Out, In> {
-  postMessage(message: Versioned<Out>): void
-  /** `message` is unchecked: the receiver reads its version first. */
-  onMessage(listener: (message: Versioned<In>) => void): void
+  /** `transfer`: ports that go with the message (`connectWindow`'s data port). */
+  postMessage(message: Versioned<Out>, transfer?: unknown[]): void
+  /** `message` is unchecked: the receiver reads its version first. `ports`: what came with it. */
+  onMessage(listener: (message: Versioned<In>, ports?: HostDataPort[]) => void): void
 }
 
 export type MainPort = PtyPort<MainToHost, HostToMain>
@@ -125,10 +190,11 @@ export function createPortPair(schedule: (deliver: () => void) => void = (delive
   host: HostPort
 } {
   let toMain: (message: Versioned<HostToMain>) => void = () => {}
-  let toHost: (message: Versioned<MainToHost>) => void = () => {}
+  let toHost: (message: Versioned<MainToHost>, ports?: HostDataPort[]) => void = () => {}
   return {
     main: {
-      postMessage: (message) => schedule(() => toHost(message)),
+      postMessage: (message, transfer) =>
+        schedule(() => toHost(message, transfer as HostDataPort[] | undefined)),
       onMessage: (listener) => {
         toMain = listener
       }

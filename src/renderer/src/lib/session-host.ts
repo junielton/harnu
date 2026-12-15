@@ -45,6 +45,7 @@ import {
 } from './terminalMetrics'
 import { themeFromCss } from './terminalTheme'
 import { dedupeAfterSeq } from './adoptDedupe'
+import { shouldDisposeOnPark } from './adopt-pty'
 import { installTerminalKeymap } from './terminalKeymap'
 import { registerWriter, unregisterWriter } from './terminal-bus'
 import { pasteAndSubmit } from '../components/prompt-inject'
@@ -87,6 +88,8 @@ interface LiveTerminal {
   focusCleanup: (() => void) | null
   /** While non-null (adoption, I4) live chunks queue here so the replayed scrollback lands first. */
   adoptQueue: { data: string; seq: number }[] | null
+  /** The end offset of the replay this terminal adopted (-1: none): a chunk at or below it is painted. */
+  replayFloor: number
   /** Screen detection (A2): only a folder terminal snapshots its screen. */
   screenMode: boolean
   /** Latest OSC title seen — the classifier's title signal. */
@@ -562,6 +565,7 @@ function wireLiveTerminal(
     paused: false,
     focusCleanup: null,
     adoptQueue: null,
+    replayFloor: -1,
     screenMode,
     lastTitle: null,
     snapshotTimer: null,
@@ -587,6 +591,9 @@ function wireLiveTerminal(
         live.adoptQueue.push({ data, seq })
         return
       }
+      // The replay's offset is a floor: a chunk that ends at or below it is inside the replay,
+      // however late it comes (the data port is not ordered with the replay's reply, S-4a).
+      if (seq <= live.replayFloor) return
       const n = byteLength(data)
       live.pendingBytes += n
       if (!live.paused && live.pendingBytes >= HIGH_WATERMARK) {
@@ -610,8 +617,8 @@ function wireLiveTerminal(
       if (shouldMarkExited(evt.reason)) {
         const words = evt.hostRestart ? i18n.global.t('terminal.hostRestarted') : '[session ended]'
         const line = `\r\n\x1b[2m${words}\x1b[0m\r\n`
-        // A PTY host lost during an adoption: the replayed scrollback still goes first (I4).
-        if (evt.hostRestart && live.adoptQueue) {
+        // An exit during an adoption: the replayed scrollback and the queued output still go first (I4).
+        if (live.adoptQueue) {
           live.adoptQueue.push({ data: line, seq: Number.MAX_SAFE_INTEGER })
         } else {
           t.write(line)
@@ -697,6 +704,7 @@ async function adoptLiveTerminal(
   }
   if (replay.data) t.write(replay.data)
   const queued = live.adoptQueue ?? []
+  live.replayFloor = replay.seq
   live.adoptQueue = null
   for (const chunk of dedupeAfterSeq(queued, replay.seq)) {
     t.write(chunk.data)
@@ -1309,9 +1317,12 @@ export function installSessionHost(): void {
   })
 
   // Main parked this session (T119): drop its terminal; the next show resumes it.
-  window.api.onPtyHibernated(({ sessionKey }) => {
+  window.api.onPtyHibernated((notice) => {
+    const { sessionKey } = notice
     const live = liveTerminals.get(sessionKey)
     if (!live) return
+    // A park of an older terminal arriving after the session woke a new one leaves the new one.
+    if (!shouldDisposeOnPark(live.ptyId, notice)) return
     disposeLiveTerminal(live)
     liveTerminals.delete(sessionKey)
     sessions.markHibernated(sessionKey)
