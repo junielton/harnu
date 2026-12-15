@@ -476,6 +476,69 @@ describe('the panes after a host restart', () => {
   })
 })
 
+describe('the notices of the host', () => {
+  async function watching(state: object = { notices: [], recovered: 0 }) {
+    const a = await app({ 'pty:hostState': () => state })
+    bridge.send.mockClear()
+    const off = a.sessions.watchPtyHostNotices()
+    await settle()
+    const sends = (channel: string): unknown[] =>
+      bridge.send.mock.calls.filter(([c]) => c === channel).map(([, payload]) => payload)
+    return {
+      ...a,
+      off,
+      titles: (): string[] => a.ui.toasts.map((t) => t.title),
+      shown: (): unknown[] => sends('pty:hostNoticeShown'),
+      notified: (): unknown[] => sends('notify:show'),
+      event: (payload: object): void => bridge.emit('pty:hostEvent', payload)
+    }
+  }
+
+  const DOWN =
+    'The terminal process keeps crashing. Try opening a terminal again in a minute, or restart Harnu.'
+  const SILENT =
+    'The terminal process stopped answering. Your terminals keep running; restart Harnu if they stay frozen.'
+
+  it('words each one once, however it arrives, and says it was shown', async () => {
+    const restarted = { seq: 1, type: 'restarted', count: 3 }
+    const a = await watching({ notices: [restarted], recovered: 0 })
+    a.event(restarted)
+    const title = 'The terminal process restarted. 3 sessions ended.'
+    expect(a.titles()).toEqual([title])
+    expect(a.shown()).toEqual([1])
+    expect(a.notified()).toEqual([{ title }])
+    a.event({ seq: 2, type: 'restarted', count: 1 })
+    expect(a.titles().at(-1)).toBe('The terminal process restarted. 1 session ended.')
+  })
+
+  it('takes down and silent notices back when the host recovers', async () => {
+    const a = await watching()
+    a.event({ seq: 1, type: 'restarted', count: 2 })
+    a.event({ seq: 2, type: 'silent', count: 0 })
+    a.event({ seq: 3, type: 'down', count: 0 })
+    expect(a.titles()).toEqual([expect.stringContaining('restarted'), SILENT, DOWN])
+    a.event({ type: 'recovered', seq: 3 })
+    expect(a.titles()).toEqual([expect.stringContaining('restarted')])
+  })
+
+  it('paints no down or silent notice that a recovery already overtook', async () => {
+    let answer!: (state: object) => void
+    const late = new Promise<object>((resolve) => (answer = resolve))
+    const a = await app({ 'pty:hostState': () => late })
+    a.sessions.watchPtyHostNotices()
+    bridge.emit('pty:hostEvent', { type: 'recovered', seq: 4 })
+    answer({
+      notices: [
+        { seq: 3, type: 'down', count: 0 },
+        { seq: 2, type: 'restarted', count: 1 }
+      ],
+      recovered: 0
+    })
+    await settle()
+    expect(a.ui.toasts.map((t) => t.title)).toEqual([expect.stringContaining('restarted')])
+  })
+})
+
 afterEach(() => vi.useRealTimers())
 beforeEach(() => {
   delete (window as unknown as { api?: unknown }).api

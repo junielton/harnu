@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   listeners: new Map<string, (...args: unknown[]) => void>(),
   /** One fake per process node-pty was asked for, in order, whichever host asked. */
+  /** Native notifications shown, each with its click handler. */
+  shown: [] as Array<{ title: string; click(): void }>,
   spawned: [] as Array<{
     kill: ReturnType<typeof import('vitest').vi.fn>
     print(data: string): void
@@ -29,6 +31,20 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {},
   BrowserWindow: class {},
+  Notification: class {
+    static isSupported = (): boolean => true
+    title: string
+    click: () => void = () => {}
+    constructor(options: { title: string }) {
+      this.title = options.title
+    }
+    on(_event: string, fn: () => void): void {
+      this.click = fn
+    }
+    show(): void {
+      h.shown.push(this)
+    }
+  },
   ipcMain: {
     handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
       h.handlers.set(channel, fn)
@@ -99,6 +115,12 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
 }))
 
 import { isMainGone, runPtyHost } from '../src/main/pty-host/entry'
+import {
+  createPtyHostNotices,
+  ptyHostNotices,
+  registerNotifications,
+  type PtyHostEvent
+} from '../src/main/notifications'
 import { createPortPair } from '../src/main/pty-host/protocol'
 import type { RoutedEvent } from '../src/main/adapter-router'
 
@@ -872,5 +894,81 @@ describe('the app when its host is lost', () => {
     expect(h.spawned).toHaveLength(1)
     expect(exits(a)).toEqual([restartExit(session)])
     a.stop()
+  })
+})
+
+describe('the notices main holds until a window has shown them', () => {
+  function notices(): { sent: PtyHostEvent[]; held: ReturnType<typeof createPtyHostNotices> } {
+    const sent: PtyHostEvent[] = []
+    return { sent, held: createPtyHostNotices((event) => sent.push(event)) }
+  }
+
+  it('sends each with a number, and keeps it until it is said to be shown', () => {
+    const { sent, held } = notices()
+    held.notice('restarted', 3)
+    held.notice('down', 0)
+    const both = [
+      { seq: 1, type: 'restarted', count: 3 },
+      { seq: 2, type: 'down', count: 0 }
+    ]
+    expect(sent).toEqual(both)
+    expect(held.state()).toEqual({ notices: both, recovered: 0 })
+    held.shown(1)
+    expect(held.state().notices).toEqual([both[1]])
+  })
+
+  it('keeps the latest of each kind', () => {
+    const { held } = notices()
+    held.notice('restarted', 3)
+    held.notice('restarted', 1)
+    expect(held.state().notices).toEqual([{ seq: 2, type: 'restarted', count: 1 }])
+  })
+
+  it('drops a down or silent notice whose condition ended, shown or not, and says up to which', () => {
+    const { sent, held } = notices()
+    held.notice('restarted', 1)
+    held.notice('silent', 0)
+    held.resolved('silent')
+    expect(sent.at(-1)).toEqual({ type: 'recovered', seq: 2 })
+    // The restart still waits to be shown: nothing about it is over.
+    expect(held.state()).toEqual({
+      notices: [{ seq: 1, type: 'restarted', count: 1 }],
+      recovered: 2
+    })
+
+    held.notice('down', 0)
+    held.shown(3)
+    held.resolved('down')
+    expect(sent.at(-1)).toEqual({ type: 'recovered', seq: 3 })
+    // Nothing of the kind was raised since, so there is nothing to say again.
+    const count = sent.length
+    held.resolved('down')
+    held.resolved('silent')
+    expect(sent).toHaveLength(count)
+  })
+
+  it('answers the window, sends it each event, and a click with no session only focuses it', () => {
+    const sent: [string, unknown][] = []
+    const win = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: (channel: string, payload: unknown) => sent.push([channel, payload]) }
+    }
+    registerNotifications(() => win as never, 'icon.png')
+    ptyHostNotices.notice('restarted', 2)
+    const event = sent.at(-1)!
+    expect(event[0]).toBe('pty:hostEvent')
+    expect(h.handlers.get('pty:hostState')!({})).toMatchObject({ notices: [event[1]] })
+    h.listeners.get('pty:hostNoticeShown')!({}, (event[1] as { seq: number }).seq)
+    expect(h.handlers.get('pty:hostState')!({})).toMatchObject({ notices: [] })
+
+    h.listeners.get('notify:show')!({}, { title: 'The terminal process restarted.' })
+    sent.length = 0
+    h.shown.at(-1)!.click()
+    expect(win.focus).toHaveBeenCalled()
+    expect(sent).toEqual([])
   })
 })
