@@ -145,6 +145,77 @@ The CI case `tests/perf/echo-latency.perf.ts` drives the PTY flusher alone on a 
 30 other PTYs streaming, none of 200 echoes waits for the coalesce timer, because the operator's key opens
 the fast path.
 
+## Keystroke-to-echo after the data port
+
+The same script as the baseline, after S-4 made the data port the default (`HARNU_PTY_PORT` unset, spec
+`docs/specs/2026-12-09-typing-path/spec.md`, S-4b, AC-22). One run of the script is three runs of 200 keys each,
+at intervals drawn between 20 and 150 ms, with the same ten streaming shells running throughout:
+
+1. **ac2**: the baseline run, keys sent with `Input.dispatchKeyEvent` from main (AC-2's own rule).
+2. **quiet**: keys dispatched by the page, from a renderer timer, with main idle.
+3. **busy**: the same page-driven keys while main loops 500 ms every second. Main only runs the loop and
+   writes down each stall (`Date.now()` at its start and end); it types nothing.
+
+```bash
+VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
+nice -n 19 node scripts/dev/echo-latency-live.mjs        # waits for a load average under 10 before each run
+```
+
+The script fails unless the link is active. Before each run an unmeasured key must leave a key mark, its echo
+and a host note with the operator flag in main, with main relaying no `pty:data` for that PTY meanwhile (a probe
+build keeps the notes and the relay count in main). The run then pairs exactly the 200 keys after it. After each
+run it checks that main's notes hold all 200 keys with the operator flag and that main relayed no `pty:data` of
+the echo PTY during it. Keys are put in stalls on one clock: main's `Date.now()` against the page's
+`performance.timeOrigin + startTime` (`scripts/dev/echo-latency-stalls.mjs`, pinned by
+`tests/echo-latency-stalls.test.ts`); a gap stays a difference on the page's clock. The rule: at least 60 keys sent
+inside a stall, and the p95 of those keys minus the quiet run's p95 at most 20 ms.
+
+Measured on 2026-12-15, three script runs one after the other. Build: Harnu 0.3.49 at `4873bc93b` (S-4b on the
+merged S-4a head `9f3a4fda5`), packaged, `is.dev=false`, one live WebGL context. Machine: 20 x i5-14600KF, 63 GiB,
+Linux 7.0.0-48, in use by other work. Script and app ran under `nice -n 19`. **The load average never fell under
+10** while the runs waited for it (up to 25 minutes before the first): each started at about 11 to 13 (1 minute),
+and the table gives the value at the start of each. Each streaming shell wrote 799 to 809 KiB/s of the nominal 800, so the
+app kept up and never paused them.
+
+| trial | load at start (1 min) | ac2 p50 / p95 (ms) | quiet p50 / p95 (ms) | stalls of main | keys sent in a stall | in-stall p50 / p95 (ms) | in-stall p95 minus quiet p95 (ms) |
+| ----- | --------------------- | ------------------ | -------------------- | -------------- | -------------------- | ----------------------- | --------------------------------- |
+| 1     | 11.2                  | 12.4 / 54.3        | 4.1 / 71.3           | 19 x 500 ms    | 114                  | 0.5 / 27.1              | -44.2                             |
+| 2     | 11.3                  | 13.7 / 74.3        | 3.1 / 59.7           | 20 x 500 ms    | 103                  | 0.9 / 18.6              | -41.1                             |
+| 3     | 11.3                  | 12.2 / 51.3        | 3.0 / 57.6           | 19 x 500 ms    | 106                  | 0.6 / 12.1              | -45.5                             |
+
+Every run: 200 of 200 keys reached main's notes with the operator flag, 200 echoed, and the echo PTY had no
+`pty:data` relayed by main. Whole-run gaps of the busy run, and the keys outside a stall:
+
+| trial | busy run p50 / p95 / max (ms) | keys outside a stall | outside p50 / p95 (ms) | quiet max (ms) |
+| ----- | ----------------------------- | -------------------- | ---------------------- | -------------- |
+| 1     | 1.1 / 58.7 / 99.9             | 86                   | 10.8 / 79.1            | 93.0           |
+| 2     | 1.7 / 67.6 / 108.8            | 97                   | 5.7 / 78.4             | 89.3           |
+| 3     | 1.0 / 66.2 / 87.6             | 94                   | 4.5 / 81.6             | 91.0           |
+
+**Result: the busy run's p95 minus the quiet run's, over the keys sent inside a stall, was -44.2, -41.1 and
+-45.5 ms: within the 20 ms rule in all three runs, with 103 to 114 keys inside a stall (60 needed).** Keys sent
+while main was held were not slower than keys sent while it was idle (in-stall p50 0.5 to 0.9 ms against the quiet
+run's 3.0 to 4.1 ms), so main's stalls are out of the echo path.
+
+What the numbers do not say:
+
+- The quiet run's p95 (58 to 71 ms) is not main's: main is idle in that run, and its p50 is 3 to 4 ms. It is
+  the same size as the baseline's (72.4 ms with ten streams, 19.8 ms with none), so it most likely comes from the
+  renderer parsing the ten streams (about 8 MB/s) on a loaded machine. This slice did not separate the cause;
+  hidden terminals (S-5) are where that work is meant to go. The p95 of the new ac2 run (51 to
+  74 ms) is in the baseline's range for the same reason, and its p50 (12.2 to 13.7 ms) is below the baseline's
+  20.4 ms. The ac2 run's p50 is 3 to 4 times the page-driven quiet run's, though both measure from
+  the key reaching xterm to its echo being parsed. The two differ in how the key gets to xterm
+  (`Input.dispatchKeyEvent` through the browser's input pipeline against a dispatched `keydown`). The cause was
+  not looked into.
+- The in-stall keys beat the quiet run's p95 by a wide margin, so the comparison the rule asks for passes with room
+  to spare, but it would also pass if the quiet tail were only noise from the machine's load. A run on a calm
+  machine (load under 10) has not been taken.
+- Keys sent **outside** a stall in the busy run are slower than the quiet run's (p95 78 to 82 ms, p50 4.5 to
+  10.8 ms against 3.0 to 4.1 ms), in all three runs. Those keys fall in the half second after each stall, while
+  main works off what queued up (the output copy of ten streams, about 4 MB per stall by the streams' rate). The rule does not look at
+  them; whatever main sends the page meanwhile reaches the typing path some other way. Not investigated here.
+
 ## Terminal path measurements
 
 The measurements quoted in the typing-path spec's Problem section, kept so they can be rerun. Taken on
