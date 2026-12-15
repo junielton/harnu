@@ -93,6 +93,9 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
 - The models parse one at a time: a terminal gets its next chunks only when the one before it has parsed, so
   a key and its echo wait for one parse, not for one per printing PTY. A query's reply can wait behind the
   models in line. A turn is capped at 64 KiB per model.
+- The models still share the host's thread and heap with the output path. Under heavy output some echoes take
+  3 to 5 ms instead of about 1 ms, so a key typed just before a fast window closes can miss it and wait for
+  the 16 ms coalesce.
 - One new dependency, `@xterm/addon-serialize` (MIT), for snapshots.
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
