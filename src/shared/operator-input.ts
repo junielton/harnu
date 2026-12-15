@@ -33,8 +33,11 @@ export function isOperatorKeystroke(data: string): boolean {
 
 /** A timestamp of the operator's last keystroke, across every terminal the process owns. */
 export interface TypingSignal {
-  /** Stamp the time when `data` is a keystroke; terminal replies, focus and mouse reports stamp nothing. */
-  note(data: string): void
+  /**
+   * Stamp the time when `data` is a keystroke; terminal replies, focus and mouse reports stamp nothing.
+   * `at`: the time the write was accepted, when that was not here and now (a write on the data port).
+   */
+  note(data: string, at?: number): void
   /** Epoch ms of the last keystroke, or `null` when none has been seen. */
   lastAt(): number | null
   /** True when no keystroke arrived within `windowMs`. */
@@ -49,8 +52,8 @@ export function createTypingSignal(now: () => number): TypingSignal {
   const remaining = (windowMs: number): number =>
     last === null ? 0 : Math.max(0, windowMs - (now() - last))
   return {
-    note(data) {
-      if (isOperatorKeystroke(data)) last = now()
+    note(data, at) {
+      if (isOperatorKeystroke(data)) last = at ?? now()
     },
     lastAt: () => last,
     isQuiet: (windowMs = OPERATOR_TYPING_WINDOW_MS) => remaining(windowMs) === 0,

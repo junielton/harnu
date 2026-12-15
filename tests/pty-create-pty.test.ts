@@ -137,7 +137,9 @@ describe('createPty — callable without an IPC event', () => {
       id,
       exitCode: 0,
       signal: undefined,
-      reason: 'natural'
+      reason: 'natural',
+      // The offset main applied: the page shows the exit after the output through it (S-4a).
+      seq: 'last words'.length
     })
   })
 

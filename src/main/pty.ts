@@ -63,6 +63,7 @@ import {
   inject,
   killAll,
   cleanupPtys,
+  onNote,
   onOutput,
   PtyHostGoneError,
   release,
@@ -72,6 +73,7 @@ import {
   isPtyHostDown,
   PtyHostDownError
 } from './pty-host/client'
+import { applyResizeNote, applyWriteNote, relaysPtyData } from './pty-link'
 import { PTY_HOST_DOWN } from './pty-host/protocol'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
@@ -570,6 +572,18 @@ interface PtyRec {
   applied: { cols: number; rows: number }
 }
 
+/**
+ * A data link took over the renderer's flow control (or its document ended): the renderer's pause
+ * is no longer main's to hold. The host holds the paused ids itself from the cutover on.
+ */
+export function clearRendererPauses(): void {
+  for (const rec of ptys.values()) {
+    if (rec.rendererPaused !== true) continue
+    rec.rendererPaused = false
+    applyFlow(rec)
+  }
+}
+
 /** Pause or resume the PTY to match its two backpressure reasons (T480). */
 function applyFlow(rec: PtyRec): void {
   const want = rec.rendererPaused === true || rec.modelPaused === true
@@ -631,6 +645,8 @@ onOutput((id, data, seqEnd, fast) => {
   // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
   // genuinely means "this session is doing something".
   rec.lastActivityAt = Date.now()
+  // With a data link active the host sends the chunk to the window itself; main keeps the copy.
+  if (!relaysPtyData()) return
   outputWindow()?.webContents.send('pty:data', {
     id,
     data,
@@ -888,7 +904,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     lastFocusedAt.delete(sessionKey)
     markHibernated(sessionKey, rec.stageFolder)
     recordPark(sessionKey, Date.now())
-    getWindow()?.webContents.send('pty:hibernated', { sessionKey })
+    // `ptyId`: the terminal this park ended, so a pane already showing a woken one is left alone.
+    getWindow()?.webContents.send('pty:hibernated', { sessionKey, ptyId })
   }
 
   parkSessionImpl = hibernateSession
@@ -954,25 +971,44 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.on('pty:write', (_e, id: string, data: string, operator?: boolean) => {
     const rec = ptys.get(id)
     if (!rec) return
-    // T474: a registered terminal remembers when the operator last typed. Every other PTY
-    // pays one Map lookup and nothing else.
-    if (terminalRegistry.hasPty(id)) terminalRegistry.noteOperatorWrite(id, data)
-    // Spec 2026-12-01-fast-cold-boot D-2: the background completion of head-only sessions runs only while the
-    // operator is not typing in ANY PTY, so every PTY stamps the one main-side signal.
-    operatorTyping.note(data)
-    if (data.includes('\x03')) rec.lastCtrlCAt = Date.now()
+    // The bookkeeping a write leaves in main (registry stamp, typing signal, Ctrl+C time): the same
+    // one the host's note runs for a write that went on the data port.
+    applyWriteNote(
+      { registry: terminalRegistry, typing: operatorTyping, rec },
+      id,
+      data,
+      Date.now()
+    )
     // The echo of an operator key skips the coalesce: the host opens its window before the write.
     rec.pty.write(data, operator === true)
+  })
+
+  // What the window wrote or resized on the data port, as the host accepted it (S-4a): the same
+  // bookkeeping as the two IPC handlers, with the host's time for a write.
+  onNote((note) => {
+    const rec = ptys.get(note.id)
+    if (!rec) return
+    if (note.kind === 'write') {
+      applyWriteNote(
+        { registry: terminalRegistry, typing: operatorTyping, rec },
+        note.id,
+        note.data,
+        note.at
+      )
+    } else {
+      applyResizeNote({ registry: terminalRegistry, rec }, note.id, note.cols, note.rows)
+    }
   })
 
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {
     const rec = ptys.get(id)
     if (!rec) return
-    const safeCols = Math.max(1, cols)
-    const safeRows = Math.max(1, rows)
-    rec.cols = safeCols
-    rec.rows = safeRows
-    if (terminalRegistry.hasPty(id)) terminalRegistry.noteResize(id, safeCols, safeRows)
+    const { cols: safeCols, rows: safeRows } = applyResizeNote(
+      { registry: terminalRegistry, rec },
+      id,
+      cols,
+      rows
+    )
     // The screen model resizes when the host's `resized` mark reaches its place in the output.
     rec.pty.resize(safeCols, safeRows)
   })
@@ -2237,6 +2273,8 @@ async function createPtyUnguarded(
       exitCode: evt.exitCode,
       signal: evt.signal,
       reason,
+      // Main's last applied output offset: the page shows the exit after the output through it (S-4a).
+      seq: ptys.get(id)?.seq ?? 0,
       ...(evt.hostRestart ? { hostRestart: true } : {})
     })
     const r = ptys.get(id)

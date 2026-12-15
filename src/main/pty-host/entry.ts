@@ -9,6 +9,7 @@ import { createPtyHostCore } from './core'
 import {
   MAIN_PID_ARG,
   versioned,
+  type HostDataPort,
   type HostPort,
   type HostToMain,
   type MainToHost
@@ -64,7 +65,10 @@ export interface PtyHost {
 
 /** The core on `port`, then `ready`, then a heartbeat a second. */
 export function runPtyHost(port: HostPort, runtime: HostRuntime = {}): PtyHost {
-  let receive: (message: ReturnType<typeof versioned<MainToHost>>) => void = () => {}
+  let receive: (
+    message: ReturnType<typeof versioned<MainToHost>>,
+    ports?: HostDataPort[]
+  ) => void = () => {}
   createPtyHostCore({
     postMessage: (message) => port.postMessage(message),
     onMessage: (listener) => {
@@ -86,8 +90,23 @@ interface ParentPort {
 
 interface ChannelPort {
   postMessage(message: unknown): void
-  on(event: 'message', listener: (event: { data: unknown }) => void): void
+  on(event: 'message', listener: (event: { data: unknown; ports?: ChannelPort[] }) => void): void
+  on(event: 'close', listener: () => void): void
   start(): void
+  close(): void
+}
+
+/** A data port to a window, as the core holds it: `port` is a utility process's message port. */
+export function dataPortOf(port: ChannelPort): HostDataPort {
+  return {
+    postMessage: (message) => port.postMessage(message),
+    onMessage(listener) {
+      port.on('message', (event) => listener(event.data))
+      port.start()
+    },
+    onClose: (listener) => port.on('close', listener),
+    close: () => port.close()
+  }
 }
 
 export interface MainWatch {
@@ -141,7 +160,9 @@ function boot(parent: ParentPort, argv: readonly string[]): void {
     host = runPtyHost({
       postMessage: (message) => port.postMessage(message),
       onMessage: (listener) => {
-        port.on('message', (e) => listener(e.data as Parameters<typeof listener>[0]))
+        port.on('message', (e) =>
+          listener(e.data as Parameters<typeof listener>[0], e.ports?.map(dataPortOf))
+        )
         port.start()
       }
     })

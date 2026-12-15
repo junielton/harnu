@@ -842,6 +842,8 @@ describe('the app when its host is lost', () => {
     exitCode: -1,
     signal: undefined,
     reason: 'natural',
+    // Nothing of a lost host's PTY was applied, or the offset that was.
+    seq: 0,
     hostRestart: true
   })
 

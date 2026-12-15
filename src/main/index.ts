@@ -69,9 +69,17 @@ import {
   dropOperatorScreenModels,
   livePtyDescriptors,
   waitForSessionReady,
-  onSpawnFailures
+  onSpawnFailures,
+  clearRendererPauses
 } from './pty'
-import { closeSpawnAdmission, startAppPtyHost } from './pty-host/client'
+import {
+  closeSpawnAdmission,
+  hostLink,
+  isPtyHostReady,
+  onLink,
+  startAppPtyHost
+} from './pty-host/client'
+import { registerPtyLink, watchLinkWindow, type PtyLink } from './pty-link'
 import { createQuitFlow, createShutdown } from './pty-host/quit'
 import { utilityHost } from './pty-host/supervisor'
 import { MAIN_PID_ARG } from './pty-host/protocol'
@@ -372,6 +380,8 @@ function isAllowedExternalProtocol(url: string): boolean {
 }
 
 let mainWindow: BrowserWindow | null = null
+/** The PTY data port to the window's document (S-4a); `undefined` until `registerPtyLink` ran. */
+let ptyLink: PtyLink | undefined
 /** Stops the mission observer's cadence (Missions v4 S-3); `null` until it starts. */
 let stopMissionObserver: (() => void) | null = null
 
@@ -458,6 +468,8 @@ function createWindow(): void {
   })
   // A reloaded / crashed renderer lost its unsaved-drafts registry; drop main's stale copy.
   watchRendererReset(mainWindow.webContents)
+  // The PTY data link lives and dies with the window's document (S-4a); a no-op unless it is on.
+  if (ptyLink) watchLinkWindow(mainWindow.webContents, mainWindow, ptyLink, isRendererUrl)
   // F5 / Ctrl+R inside this window's DevTools would reload the whole window and every session in it.
   guardDevToolsReload(mainWindow.webContents)
   // Windows logoff / shutdown: never hold the session hostage.
@@ -675,10 +687,23 @@ app.whenReady().then(async () => {
         }),
         new MessageChannelMain()
       ),
-    ptyHostNotices
+    {
+      notice: (type, count) => ptyHostNotices.notice(type, count),
+      resolved: (type) => ptyHostNotices.resolved(type),
+      // A host is up: a document that is already loaded gets its data link to it (S-4a).
+      ready: () => ptyLink?.hostReady()
+    }
   )
 
   registerPtyHandlers(() => mainWindow)
+  ptyLink = registerPtyLink({
+    ipcMain,
+    MessageChannelMain,
+    getWindow: () => mainWindow,
+    host: { ...hostLink, onLink },
+    isHostReady: isPtyHostReady,
+    clearRendererPauses
+  })
   // T564 U1: the browser pane's view host + IPC (bounds, freeze, navigate, Disconnect/Pause).
   registerBrowserIpc(() => mainWindow)
   // T127: System Monitor main core. `monitor:heap` heartbeat starts immediately

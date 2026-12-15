@@ -507,10 +507,11 @@ export class TerminalRegistry {
    * payload is wholly a terminal reply (the pane's xterm answering a query is not the
    * operator typing). Returns whether it stamped. A no-op for an unregistered PTY.
    */
-  noteOperatorWrite(ptyId: string, data: string): boolean {
+  noteOperatorWrite(ptyId: string, data: string, at?: number): boolean {
     const rec = this.getByPtyId(ptyId)
     if (!rec || isTerminalReply(data)) return false
-    rec.lastOperatorWriteAt = this.now()
+    // `at`: when the PTY host accepted a write that went on the data port.
+    rec.lastOperatorWriteAt = at ?? this.now()
     return true
   }
 

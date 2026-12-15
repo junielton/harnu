@@ -294,12 +294,13 @@ describe('the exits of a lost PTY host', () => {
     expect(after.seen).toEqual([])
   })
 
-  it('leaves an ordinary exit to the listeners that were there', async () => {
+  it('gives an ordinary exit to a subscriber that comes later, as it does a restart', async () => {
+    // S-4a (AC-36): a pane that mounts after any exit still hears it, once per subscription.
     const api = await preload()
     exit('p1')
     const late = observe(api, 'p1')
     await microtasks()
-    expect(late.seen).toEqual([])
+    expect(late.seen).toEqual(['exit:0'])
   })
 })
 
