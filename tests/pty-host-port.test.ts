@@ -1148,7 +1148,6 @@ describe('the utility process channel', () => {
       port1: {
         // Electron's `MessagePortMain.postMessage` throws on a second argument that is not an array.
         postMessage(this: unknown, message: unknown, transfer?: unknown[]) {
-          // eslint-disable-next-line prefer-rest-params
           const args = arguments.length
           if (args > 1 && !Array.isArray(transfer)) {
             throw new TypeError('transferables must be an array of MessagePorts')

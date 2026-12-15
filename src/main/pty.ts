@@ -163,14 +163,12 @@ function resolveCwd(requested: string | undefined): string {
   let prev = ''
   while (p && p !== prev) {
     if (existsSync(p)) {
-      // eslint-disable-next-line no-console
       console.warn(`[pty] cwd "${requested}" missing; falling back to nearest ancestor "${p}"`)
       return p
     }
     prev = p
     p = dirname(p)
   }
-  // eslint-disable-next-line no-console
   console.warn(`[pty] cwd "${requested}" has no existing ancestor; falling back to home "${home}"`)
   return home
 }
