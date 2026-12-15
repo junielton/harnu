@@ -26,7 +26,7 @@ Codex and `agy` query the terminal at startup and none blocks on silence.
 
 Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the operator resolved on 2026-12-09
 (D-7 sizes the buffers cited in Consequences). The ADR was accepted when S-3b-2 made the process the default;
-items 1, 2, 4, 6 and 7 are the layout that shipped; items 3 and 5 are decided but arrive later (S-4 and S-5) and are marked so.
+items 1 to 4, 6 and 7 are the layout that shipped (item 3 with S-4b); item 5 is decided but arrives later (S-5) and is marked so.
 
 1. **Stay on Electron.** No Rust, Tauri or other UI runtime. Revisit only if, once the PTYs and their data
    path are off main, a profile shows the PTY process or the terminal renderer saturated by terminal work
@@ -36,15 +36,21 @@ items 1, 2, 4, 6 and 7 are the layout that shipped; items 3 and 5 are decided bu
    and a copy of every flushed chunk, which it feeds to the replay ring, the agent-terminal screen models and
    the terminal registry as today. Hibernation, the sideload retry, the exit observers and the MCP terminal
    verbs stay in main, unchanged, and their checks stay synchronous. The process is the default; for one
-   release `HARNU_PTY_HOST=0` runs the same core inside main. **Main still relays every echo until S-4**: the
-   renderer reads a PTY's output from main's `pty:data` channel, and the host's `data` messages are the
-   copy-and-relay path, not yet the renderer's own port. The protocol is version 2; the client acknowledges
-   the output copy it has taken, and a mismatch refuses the connection. The host answers `ready` once, sends a
+   release `HARNU_PTY_HOST=0` runs the same core inside main. Main keeps a copy of every flushed chunk and,
+   until a window has a data link (item 3), relays it to the renderer's `pty:data` channel. The protocol is
+   version 3; the client acknowledges the output copy it has taken, and a mismatch refuses the connection. The host answers `ready` once, sends a
    heartbeat a second, and exits within 2 s of main going away (a parent check every 500 ms).
-3. **Keystrokes and output will bypass main (arrives with S-4; not shipped)** (D-1). The renderer and the PTY
-   host will talk over a `MessagePort` that main hands to each window, again after a host restart or a
-   renderer reload, with an explicit `ready` cutover. Main will stay on the control path only. Until S-4 the
-   renderer still reads output from main's `pty:data` channel.
+3. **Keystrokes and output bypass main (shipped with S-4a and S-4b, on by default)** (D-1). The renderer
+   and the PTY host talk over a `MessagePort`, one _link_ per window document: main makes the channel and
+   hands one end to the host and the other to the window when the document has loaded, again after a
+   renderer reload or a host restart, and the preload and the host switch to it with a cutover that loses,
+   duplicates and reorders no byte. Main stays on the control path and keeps the output copy: the host posts
+   it a note for every write and resize (with the host's clock) so its bookkeeping is unchanged. The link
+   ends with its document or a lost host; a cutover that stalls drops the link and never the host, and the
+   PTYs stay on the IPC route until the next reload. `HARNU_PTY_PORT=0` keeps the IPC route for the whole
+   run. The last output can be lost at a host crash or a link switch; that limit is accepted and stated in
+   `docs/dev/pty-host.md`. A key's echo waits neither for main nor for the output coalesce within its fast
+   window (performance contract P14).
 4. **The protocol is versioned from its first message.** A mismatch refuses the connection. This keeps a
    later PTY daemon that survives an app quit possible without a new protocol.
 5. **Hidden terminals will get no output, and a screen model in the PTY host will stand in for them (arrives
@@ -69,7 +75,8 @@ items 1, 2, 4, 6 and 7 are the layout that shipped; items 3 and 5 are decided bu
 
 ## Consequences
 
-- Main-thread stalls no longer delay echo. They can still delay control actions (opening a session,
+- Main-thread stalls no longer delay echo (measured: `docs/dev/perf-suite.md`, "Keystroke-to-echo after the data
+  port"). They can still delay control actions (opening a session,
   hibernation) and every other UI fed by main, which a services host would address (spec D-5).
 - The 20 main modules that import `pty.ts` do not change. Main still parses every PTY's output for its
   bookkeeping, now off the keystroke path; moving that is a later decision (spec NG-7).
@@ -79,4 +86,4 @@ items 1, 2, 4, 6 and 7 are the layout that shipped; items 3 and 5 are decided bu
 - One new dependency, `@xterm/addon-serialize` (MIT), for snapshots (arrives with S-5).
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
-- S-4 (the renderer's own port) and S-5 update this record; until S-4 main still relays the echo.
+- S-5 updates this record (hidden terminals and the host's screen models).

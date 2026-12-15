@@ -26,12 +26,12 @@ and made quit leave nothing behind). ADR: `docs/adr/0029-pty-host-process.md`.
 - `protocol.ts` is the messages, version 3. Main calls the utility process's own `postMessage` once, to
   hand over a `MessagePort`; everything else goes over that port.
 
-## The data port (`HARNU_PTY_PORT=1`, off by default)
+## The data port (on by default, `HARNU_PTY_PORT=0` turns it off)
 
-Spec rows S-4a. With the utility host and `HARNU_PTY_PORT=1`, the window's document gets a direct
-`MessageChannel` to the host, so keystrokes and output skip main's event loop. With the switch unset or
-`0`, with `HARNU_PTY_HOST=0`, or in inline mode (tests), no port is made and everything is the IPC route
-of S-3b-2. `window.api` does not change.
+Spec rows S-4a and S-4b. With the utility host, the window's document gets a direct `MessageChannel` to the
+host, so keystrokes and output skip main's event loop. The link is made unless `HARNU_PTY_PORT=0`; with that
+value, with `HARNU_PTY_HOST=0`, or in inline mode (tests), no port is made and everything is the IPC route of
+S-3b-2. The variable is read once, when main starts. `window.api` does not change.
 
 - **Who.** `src/main/pty-link.ts` (main: when a link is made, when it carries traffic, when it ends),
   `src/preload/pty-link.ts` (the page: holds input during the switch, orders exits after output) and the
@@ -234,8 +234,8 @@ VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
 nice -n 19 node scripts/dev/pty-host-smoke.mjs --port-run
 ```
 
-It starts the build as an isolated second instance with `HARNU_PTY_PORT=1` and opens a Claude session (the
-stub `claude`). Three times, it writes through the page (`window.api.ptyWrite`, as the xterm does) and checks
+It starts the build as an isolated second instance with `HARNU_PTY_PORT` unset (the default, S-4b) and opens
+a Claude session (the stub `claude`). Three times, it writes through the page (`window.api.ptyWrite`, as the xterm does) and checks
 three things: main holds a host `wrote` note for that write, the page received its echo, and main relayed no
 `pty:data` for that PTY meanwhile. The three times: right after the attach, after a window reload, and after
 the PTY host process was killed (`kill -9`) and a new PTY opened. A write that goes out before the link is
@@ -255,8 +255,9 @@ The screenshots the run saves under `.harnu/out/` show the echo in the terminal 
 the "terminal process restarted" notice beside it. The default runs (`quit` and `sigkill`, switch off) passed on
 the same build: quit left nothing after 957 ms, SIGKILL on main after 102 ms.
 
-`--with-port` runs the `quit` and `sigkill` runs above with `HARNU_PTY_PORT=1`, so the link is live while they end.
-Linux, same machine, same probe build: quit left nothing after 769 ms, SIGKILL on main after 101 ms.
+Since S-4b the link is the default, so `quit` and `sigkill` end with it live; `--no-port` runs them with
+`HARNU_PTY_PORT=0` on the IPC route. Before S-4b a `--with-port` flag did the first (Linux, same machine, same
+probe build: quit left nothing after 769 ms, SIGKILL on main after 101 ms).
 
 The first live run of this build failed and found a bug no unit test had: main posted `cutover` to the host
 with an explicit `undefined` transfer list, which Electron's port refuses, so no link ever finished. The fix
