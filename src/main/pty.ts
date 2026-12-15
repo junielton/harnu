@@ -58,9 +58,11 @@ import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
 import {
   flush,
+  hostGeneration,
   inject,
   killAll,
   onOutput,
+  PtyHostGoneError,
   release,
   spawn,
   type IPty,
@@ -2025,6 +2027,7 @@ async function createPtyUnguarded(
   }
 
   // `id` names the output stream in the host; a spawn that fails throws here as node-pty's would.
+  const firstHost = hostGeneration()
   const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id })
   await pty.whenSpawned
 
@@ -2118,17 +2121,21 @@ async function createPtyUnguarded(
     const endedTerminal = terminalRegistry.getByPtyId(id)?.terminalId
     if (endedTerminal) terminalLeases.revoke(endedTerminal)
     // T474: keep the record as a tombstone; `closed` iff `pty:destroy` ran first.
+    // A process lost with its host did not end with a code of its own.
+    const exitCode = evt.hostRestart ? undefined : evt.exitCode
     terminalRegistry.markExited(
       id,
-      evt.exitCode ?? null,
-      terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined
+      exitCode ?? null,
+      terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined,
+      evt.hostRestart
     )
     if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
     getWindow()?.webContents.send('pty:exit', {
       id,
       exitCode: evt.exitCode,
       signal: evt.signal,
-      reason
+      reason,
+      ...(evt.hostRestart ? { hostRestart: true } : {})
     })
     const r = ptys.get(id)
     release(id)
@@ -2172,7 +2179,7 @@ async function createPtyUnguarded(
         at: Date.now(),
         type: 'session.ended',
         reason,
-        ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+        ...(exitCode !== undefined ? { exitCode } : {}),
         ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
       })
     }
@@ -2184,7 +2191,15 @@ async function createPtyUnguarded(
   // `pty:exit` is not forwarded for the first process.
   const respawnWithoutSideload = async (first: PtyExit): Promise<void> => {
     let second: IPty | undefined
+    // How this PTY ends if the retry is lost with the host that ran its first process.
+    const lost: PtyExit = { exitCode: -1, livedMs: first.livedMs, hostRestart: true }
+    let ending = first
     try {
+      // The retry belongs to that host: its replacement is not asked to run it.
+      if (hostGeneration() !== firstHost) {
+        finalizeExit(lost)
+        return
+      }
       reportCompanionSideloadExit(companionOwner, firstTail)
       releaseCompanionSpawn(companionOwner, 'spawn-aborted')
       inject(id, '\x1b[2mHarnu: restarted without bundled plugins.\x1b[0m\r\n')
@@ -2204,6 +2219,7 @@ async function createPtyUnguarded(
         rec.paused = false
         applyFlow(rec)
         wire(replacement, true)
+        replacement.start()
         // Living past the window means the CLI ran without the flags: this machine blocks
         // sideloaded plugins. In memory for the app run; later spawns skip both flags.
         blockedTimer = setTimeout(() => {
@@ -2211,10 +2227,11 @@ async function createPtyUnguarded(
         }, RETRY_WINDOW_MS)
         return
       }
-    } catch {
-      // could not respawn: forward the first process's exit as today
+    } catch (err) {
+      // could not respawn: forward the first process's exit, or say its host was lost
+      if (err instanceof PtyHostGoneError) ending = lost
     }
-    finalizeExit(first)
+    finalizeExit(ending)
     // Its exit runs nothing: it was never wired.
     second?.kill()
     release(id)
@@ -2243,8 +2260,9 @@ async function createPtyUnguarded(
 
     proc.onExit((evt) => {
       if (blockedTimer) clearTimeout(blockedTimer)
-      // Never for a spawn that was not injected, a park or a destroy.
+      // Never for a spawn that was not injected, a park, a destroy or a lost host.
       if (
+        !evt.hostRestart &&
         !isRetry &&
         companionInjected &&
         ptys.get(id) === rec &&
@@ -2264,6 +2282,8 @@ async function createPtyUnguarded(
     })
   }
   wire(pty, false)
+  // Everything it has said so far arrives now, its exit included if it already ended.
+  pty.start()
   // From here `onExit` routes the session's end.
   launch.announcedKey = undefined
 

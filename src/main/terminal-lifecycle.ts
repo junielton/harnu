@@ -14,7 +14,8 @@ export type TerminalStatus =
       state: 'running' | 'exited'
       /** Epoch ms the PTY was spawned (the 2 s stale window is measured from here). */
       spawnedAt: number
-      exit?: { code: number | null; at: number; reason: 'natural' | 'closed' }
+      /** `hostRestart`: the terminal process was lost, and this shell with it. */
+      exit?: { code: number | null; at: number; reason: 'natural' | 'closed'; hostRestart?: true }
       /** Last raw output of an exited terminal, for the pane to paint on mount. */
       snapshot?: string
     }
