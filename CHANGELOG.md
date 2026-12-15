@@ -93,6 +93,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
 - A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
   **I'll check**. You see where to go and what you are looking for before you start the steps.
+- **Terminals now run in their own process, and quitting Harnu leaves no shell behind.** Quitting stops every terminal's processes, including background jobs a shell started, within three seconds, and no helper process is left running. If Harnu itself is killed, the shells still get the hangup; a job that ignores it can survive. Set `HARNU_PTY_HOST=0` to keep terminals inside the main process for one more release.
 
 ## 2026-12-14
 
