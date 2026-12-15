@@ -1,5 +1,7 @@
 /**
  * The local stall log (T697): one jsonl line per stall over 50 ms, in `<userData>/stalls.jsonl`.
+ * The PTY host's stalls have a file pair of their own (`stalls.pty-host.jsonl`), so a struggling
+ * host never rotates a main or renderer record away.
  *
  * Bounded twice: the live file rotates at 1 MiB (the previous generation is kept once, as
  * `stalls.1.jsonl`), and records older than 24 h are dropped when the file is read at boot. Every
@@ -13,6 +15,8 @@ import { encodeRecord, parseLog, shouldRotate, type StallRecord } from './stall-
 
 export const LOG_FILE = 'stalls.jsonl'
 export const LOG_FILE_PREVIOUS = 'stalls.1.jsonl'
+export const PTY_HOST_LOG_FILE = 'stalls.pty-host.jsonl'
+export const PTY_HOST_LOG_FILE_PREVIOUS = 'stalls.pty-host.1.jsonl'
 const FLUSH_MS = 2_000
 
 export interface StallLog {
@@ -25,8 +29,29 @@ export interface StallLog {
 }
 
 export function createStallLog(dir: string): StallLog {
-  const file = path.join(dir, LOG_FILE)
-  const previous = path.join(dir, LOG_FILE_PREVIOUS)
+  const threads = createLogPair(dir, LOG_FILE, LOG_FILE_PREVIOUS)
+  const host = createLogPair(dir, PTY_HOST_LOG_FILE, PTY_HOST_LOG_FILE_PREVIOUS, true)
+  const flush = async (): Promise<void> => {
+    await Promise.all([threads.flush(), host.flush()])
+  }
+  return {
+    append: (record) => (record.thread === 'pty-host' ? host : threads).append(record),
+    flush,
+    load: async (nowMs) =>
+      [...(await threads.load(nowMs)), ...(await host.load(nowMs))].sort((a, b) => a.atMs - b.atMs),
+    dispose: flush
+  }
+}
+
+/** One live file and its previous generation. `optional`: no file is made while there is none. */
+function createLogPair(
+  dir: string,
+  name: string,
+  previousName: string,
+  optional = false
+): Omit<StallLog, 'dispose'> {
+  const file = path.join(dir, name)
+  const previous = path.join(dir, previousName)
   let buffer: string[] = []
   let size = 0
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -82,11 +107,12 @@ export function createStallLog(dir: string): StallLog {
       // Same chain as the writes: a flush can never land between the read and the truncating
       // rewrite below, so a record appended during boot is not lost.
       const run = async (): Promise<StallRecord[]> => {
-        const read = async (f: string): Promise<string> => fs.readFile(f, 'utf8').catch(() => '')
-        const records = [
-          ...parseLog(await read(previous), nowMs),
-          ...parseLog(await read(file), nowMs)
-        ]
+        const read = async (f: string): Promise<string | null> =>
+          fs.readFile(f, 'utf8').catch(() => null)
+        const older = await read(previous)
+        const live = await read(file)
+        if (optional && older === null && live === null) return []
+        const records = [...parseLog(older ?? '', nowMs), ...parseLog(live ?? '', nowMs)]
         try {
           const kept = records.map(encodeRecord).join('')
           if (kept !== '' || size > 0) await fs.mkdir(dir, { recursive: true })
@@ -100,9 +126,6 @@ export function createStallLog(dir: string): StallLog {
       const result = chain.then(run)
       chain = result.catch(() => undefined)
       return result
-    },
-    async dispose() {
-      await this.flush()
     }
   }
 }

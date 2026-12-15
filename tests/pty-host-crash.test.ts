@@ -630,7 +630,11 @@ describe('a spawn given up on', () => {
     const pty = r.client.spawn('sh', [], { ptyId: 'a' })
     let error: PtyHostDownError | undefined
     pty.whenSpawned.catch((err: PtyHostDownError) => (error = err))
-    await vi.advanceTimersByTimeAsync(10_000)
+    // The host is heard meanwhile: a mute one with no pty left would be replaced as silent.
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      r.hosts[0].say({ type: 'heartbeat', delayMs: 0 })
+    }
     expect(await outcome(error!.confirmed!)).toBe('waiting')
     // A late answer with a pid says it runs: the kill is what ends it.
     r.hosts[0].say({ type: 'spawned', id: 'a', incarnation: 1, pid: 5 })
