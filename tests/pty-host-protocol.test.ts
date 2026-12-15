@@ -104,6 +104,18 @@ describe.each(ports)('over a %s port', (_name, schedule) => {
     expect(console.error).toHaveBeenCalledWith(expect.stringMatching(BOTH))
   })
 
+  it('a message with no protocol version is refused', async () => {
+    const pair = createPortPair(schedule)
+    createPtyHostCore(pair.host)
+    const answers: Message[] = []
+    pair.main.onMessage((msg) => answers.push(msg as Message))
+    pair.main.postMessage(SPAWN as never)
+    await settle()
+    expect(h.spawned).toHaveLength(0)
+    expect(answers).toHaveLength(1)
+    expect(answers[0].error).toMatch(new RegExp(`version ${OURS}\\b.*version none`))
+  })
+
   it('every message in both directions carries the version', async () => {
     const pair = createPortPair(schedule)
     const seen: Message[] = []
