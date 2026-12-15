@@ -213,7 +213,17 @@ async function makeWorld(options: WorldOptions = {}) {
     yieldOnce: (fn) => fn(),
     log: (message) => void logs.push(message)
   })
-  connectLinkToHost(client, link, options.dropLinkActive ? () => false : () => true)
+  connectLinkToHost(
+    {
+      // A `linkActive` that never reaches main: it is stalled, or the host is.
+      onLink: (listener) =>
+        client.onLink((event) => {
+          if (options.dropLinkActive && event.type === 'active') return
+          listener(event)
+        })
+    },
+    link
+  )
 
   function mainIpc(channel: string, ...args: unknown[]): void {
     switch (channel) {
@@ -544,7 +554,9 @@ describe('the cutover', () => {
     await sleep(60)
     proc(0).emitData('two\n')
     await sleep(60)
-    expect(w.delivered['a'] ?? []).toEqual([])
+    // Main relays over IPC until the host's activation, so the page already has both once; the
+    // copies on the port wait in its buffer.
+    expect((w.delivered['a'] ?? []).join('')).toBe('one\ntwo\n')
 
     w.fire(CUTOVER_DEADLINE_MS)
     await sleep(120)
@@ -815,6 +827,7 @@ describe('what main keeps hearing', () => {
     expect(proc(0).paused).toBe(true)
     w.modelPaused.delete('a')
     w.mainFlow('a')
+    await sleep(40)
     expect(proc(0).paused).toBe(false)
     // A pause the renderer holds ends with its document, on both routes.
     w.preload.pause('a')
