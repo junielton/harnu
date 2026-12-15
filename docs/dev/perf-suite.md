@@ -208,13 +208,22 @@ What the numbers do not say:
   the key reaching xterm to its echo being parsed. The two differ in how the key gets to xterm
   (`Input.dispatchKeyEvent` through the browser's input pipeline against a dispatched `keydown`). The cause was
   not looked into.
-- The in-stall keys beat the quiet run's p95 by a wide margin, so the comparison the rule asks for passes with room
-  to spare, but it would also pass if the quiet tail were only noise from the machine's load. A run on a calm
-  machine (load under 10) has not been taken.
-- Keys sent **outside** a stall in the busy run are slower than the quiet run's (p95 78 to 82 ms, p50 4.5 to
-  10.8 ms against 3.0 to 4.1 ms), in all three runs. Those keys fall in the half second after each stall, while
-  main works off what queued up (the output copy of ten streams, about 4 MB per stall by the streams' rate). The rule does not look at
-  them; whatever main sends the page meanwhile reaches the typing path some other way. Not investigated here.
+- **The delta alone is a lenient test.** The renderer is lighter while main is stalled. A second session re-ran
+  the script three times on the same code (`91910f7ce`, load 13 to 16; "the re-run" below), and in one more,
+  instrumented run the renderer saw 0 long tasks (50 ms or more) inside stalls against 24 outside. So a small
+  dependence of the echo on main would be hidden behind the in-stall keys' advantage.
+- **The direct proof that the echo does not wait for main** is the largest in-stall gap and a control. No key sent
+  inside a stall waited anywhere near the 500 ms of main's loop: the largest in-stall gap was 99.9, 57.6 and 75.9 ms
+  in the three runs above, and 4.0, 4.9 and 82.3 ms in the re-run. The same script on the IPC route (the script's
+  link checks switched off) read an in-stall p50 of 413 ms, p95 604 ms, max 720 ms, and +533 ms over its quiet
+  run: the rule fails when the echo does go through main.
+- Keys sent **outside** a stall in the busy run were slower than the quiet run's in the three runs above (p95 78 to
+  82 ms against 58 to 71 ms; p50 4.5 to 10.8 ms against 3.0 to 4.1 ms). In the re-run they were about equal to the
+  quiet run in two runs of three (p95 3.6 against 4.5 ms and 3.9 against 4.3 ms) and slower in one (66.6 against
+  59.4 ms). It is not a stable effect of the build. The rule does not look at those keys. They include the ones
+  sent just after a stall, when main works off what queued up (the output copy of the ten streams). Why that
+  would reach the typing path was not investigated.
+- A run on a calm machine (load under 10) has not been taken, in either set.
 
 ## Terminal path measurements
 
