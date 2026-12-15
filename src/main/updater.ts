@@ -3,6 +3,7 @@ import { ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { shouldSurfaceUpdaterError, usesManualUpdateFlow, releaseUrlFor } from './updater-policy'
 import { bypassQuitConfirm } from './quit-confirm'
+import type { QuitFlow } from './pty-host/quit'
 
 /**
  * Module-level guard preventing `ipcMain.handle('updater:install', ...)`
@@ -42,7 +43,10 @@ let installHandlerRegistered = false
  * Documented in README + CLAUDE.md so the asymmetric Linux experience isn't
  * a surprise.
  */
-export function registerUpdater(getWindow: () => BrowserWindow | null): void {
+export function registerUpdater(
+  getWindow: () => BrowserWindow | null,
+  quitFlow: Pick<QuitFlow, 'installUpdate'>
+): void {
   // The install IPC is wired even in dev so the renderer's action handler
   // can be invoked without a runtime check on `app.isPackaged`. In dev the
   // call will simply quit-and-restart the unpackaged binary; the toast
@@ -52,7 +56,8 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
     ipcMain.handle('updater:install', () => {
       // T579: the operator just clicked "Restart now" — never ask "quit anyway?" on top of it.
       bypassQuitConfirm('update-install')
-      autoUpdater.quitAndInstall()
+      // The shutdown runs first with every PTY live; then the install, then a quit even if it failed to start one.
+      return quitFlow.installUpdate(() => autoUpdater.quitAndInstall())
     })
     installHandlerRegistered = true
   }
