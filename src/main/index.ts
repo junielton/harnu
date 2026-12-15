@@ -690,8 +690,8 @@ app.whenReady().then(async () => {
   void configureTickSessionStore(app.getPath('userData'), {
     transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
   })
-  // S-3b: with `HARNU_PTY_HOST=1` every PTY runs in a utility process of its own, started here,
-  // before anything can ask for one. A no-op otherwise: the core then runs in this process.
+  // S-3b: every PTY runs in a utility process of its own, started here, before anything can ask for
+  // one. With `HARNU_PTY_HOST` unset the process runs; `0` is a no-op here and the core stays in this process.
   startAppPtyHost(
     () =>
       utilityHost(
