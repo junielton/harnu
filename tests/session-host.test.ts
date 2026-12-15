@@ -918,6 +918,26 @@ describe('an exit while a re-adopted terminal waits for its replay', () => {
     expect(written.filter((chunk) => chunk.includes('[session ended]'))).toHaveLength(1)
   })
 
+  it('a late chunk below the replay offset is dropped, one above it is written', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyListLive.mockResolvedValueOnce([
+      { sessionKey: 's1', ptyId: 'pty-live', cols: 80, rows: 24 }
+    ])
+    env.api.ptyReplay.mockResolvedValueOnce({ data: 'scrollback\r\n', seq: 10 })
+    await host.ensureReadopted()
+
+    // The data port is not ordered with the replay's reply: a chunk the replay already holds can still
+    // arrive after the queue drained, and must not be painted twice.
+    env.emit('pty-live', 'inside the replay\r\n', 10)
+    env.emit('pty-live', 'older still\r\n', 4)
+    env.emit('pty-live', 'after the replay\r\n', 30)
+    const written = fakes.FakeTerminal.all[0]!.written
+    expect(written).toContain('after the replay\r\n')
+    expect(written).not.toContain('inside the replay\r\n')
+    expect(written).not.toContain('older still\r\n')
+  })
+
   it('a late park of an older terminal leaves the one woken since', async () => {
     const { host } = await load()
     host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
