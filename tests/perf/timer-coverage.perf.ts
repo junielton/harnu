@@ -51,6 +51,14 @@ const UNCOVERED: Record<string, [number, string]> = {
     'ledger tick and a 30 s intercept refresh over the live sessions only (15)'
   ],
   'companion/review-selection-tracker.ts': [1, 'one refresh per open review pane'],
+  'pty-host/entry.ts': [
+    2,
+    'the host process heartbeat and parent check, constant work in a process of their own: tests/perf/pty-host-load.perf.ts keeps the heartbeat on time under load'
+  ],
+  'pty-host/supervisor.ts': [
+    1,
+    'the 1 s silence check of the one host process: a few comparisons, whatever the fleet'
+  ],
   'browser/view-host.ts': [1, 'sweep over the open browser panes (at most 4 per folder)'],
   'fleet-model.ts': [1, `degraded-watcher poll of the whole fleet scan; ${FOLLOW_UP}`],
   'memory-digest.ts': [1, `digest catch-up over every repo's memory; ${FOLLOW_UP}`],
