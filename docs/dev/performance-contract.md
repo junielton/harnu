@@ -237,7 +237,9 @@ echo's path.
 **Why.** Before the host and the port, an echo waited for the 16 ms coalesce and for whatever main was doing:
 on 2026-12-14, with ten streaming shells, the key-to-echo gap had a p95 of 72.4 ms and a floor of 16 ms
 (`perf-suite.md`, "Keystroke-to-echo baseline"), and main was stalled 7 % of 5.6 h of real use (9,522 stalls of
-50 ms or more).
+50 ms or more). After the port, with main looping 500 ms every second, the p95 of the keys sent inside a stall
+was 12 to 27 ms, and never above the quiet run's p95 of 58 to 71 ms (`perf-suite.md`, "Keystroke-to-echo after
+the data port").
 
 **Threshold.** Two limits, both part of the rule.
 
