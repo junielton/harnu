@@ -119,6 +119,10 @@ If the terminal ends, you disconnect it or you block its folder while a send is 
 
 Blocking a folder from its right-click menu also stops a session typing there, along with everything else.
 
+### When terminals are unavailable
+
+This only happens if you run Harnu with terminals in their own process ([see Sessions](sessions.md#running-terminals-in-their-own-process-opt-in)) and that process keeps crashing. An agent's `create_session` and `spawn_terminal` are then refused at once with `pty.hostDown`, and nothing is started or reserved. A call made a minute later tries one restart. A session whose start is known to have failed also frees its folder at once, so the agent can try again without waiting an hour.
+
 ## Browser panes a session opens
 
 A session can open a **browser pane** as a tab of a folder — a real page, so it can show you the dev server it just started, or look something up — and then move it around. The verbs are `browser_open`, `browser_navigate`, `browser_list` and `browser_close`, plus five that read the page (`browser_snapshot`, `browser_screenshot`, `browser_console`, `browser_wait_for`, `browser_network`) five that act on it (`browser_eval`, `browser_click`, `browser_type`, `browser_fill`, `browser_press`) and three that change how the page is shown or move files (`browser_emulate`, `browser_upload`, `browser_download`). What you see yourself is described in [Browser pane](browser-pane.md); this section is what a session can and can't do.
