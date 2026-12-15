@@ -21,13 +21,16 @@
 
 import { ipcMain, type BrowserWindow } from 'electron'
 import { CommandBridge, type CommandMessage } from './command-bridge'
-import { evictInflightSessionById } from './mcp/inflight-session-registry'
+import type { SpawnFailureListener } from './pty'
+import { evictInflightSessionById, holdInflightSession } from './mcp/inflight-session-registry'
 import { releaseResolvedInflightReservations } from './mcp/tool-handlers'
 
 /** What {@link registerCommandBridge} hands back to the integrator. */
 export interface CommandBridgeRegistration {
   /** The live bridge the MCP server dispatches through. */
   bridge: CommandBridge
+  /** What `pty.ts` tells about spawns that did not work (`onSpawnFailures`). */
+  spawnFailures: SpawnFailureListener
   /** Open the dispatch gate explicitly (e.g. when the window is known up). */
   markReady(): void
 }
@@ -109,8 +112,22 @@ export function registerCommandBridge(
     ready = true
   })
 
+  // S-3b: a spawn known to have failed is not a slow boot, so it frees its folder.
+  const spawnFailures: SpawnFailureListener = {
+    unconfirmed: holdInflightSession,
+    failed(syntheticId, message): void {
+      const hadWaiter = bridge.failMaterialization(syntheticId, message)
+      // A parked `create_session` releases the folder itself. With none, it either timed out
+      // already (release here) or has not registered yet (there is nothing to evict).
+      if (hadWaiter) return
+      const evicted = evictInflightSessionById(syntheticId)
+      if (evicted) releaseResolvedInflightReservations([evicted])
+    }
+  }
+
   return {
     bridge,
+    spawnFailures,
     markReady(): void {
       ready = true
     }

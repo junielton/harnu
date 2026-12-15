@@ -693,15 +693,17 @@ describe('a new process and its listeners', () => {
 })
 
 /** A host process made of the real core, in this thread, that the test can kill. */
-function loopbackHost(): HostProcess & { die(): void; deaf: boolean } {
+function loopbackHost(): HostProcess & { die(): void; deaf: boolean; lost: number } {
   const pair = createPortPair()
   let alive = true
   let exited: (code: number) => void = () => {}
   const host = {
     /** While on, what main posts is lost on the way, so it stays unanswered. */
     deaf: false,
+    lost: 0,
     postMessage: (message: Parameters<HostProcess['postMessage']>[0]) => {
-      if (alive && !host.deaf) pair.main.postMessage(message)
+      if (host.deaf) host.lost++
+      else if (alive) pair.main.postMessage(message)
     },
     onMessage(listener: Parameters<HostProcess['onMessage']>[0]) {
       pair.main.onMessage((message) => {
@@ -911,12 +913,13 @@ describe('the app when its host is lost', () => {
     const said = outcomes(a)
     a.hosts[0].deaf = true
     vi.useFakeTimers()
-    const answer = outcome(claude(a))
+    const answer = expect(claude(a)).rejects.toThrow('pty.hostDown')
+    await vi.waitFor(() => expect(a.hosts[0].lost).toBeGreaterThan(0))
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(await answer).toBe('pty.hostDown')
+    await answer
     expect(said).toEqual([`unconfirmed ${CLAUDE}`])
     // Until it is confirmed, the same key is refused: its late failure could race a second try.
-    expect(await outcome(claude(a))).toBe('pty.hostDown')
+    await expect(claude(a)).rejects.toThrow('pty.hostDown')
     expect(said).toEqual([`unconfirmed ${CLAUDE}`])
 
     a.hosts[0].die()
@@ -950,8 +953,8 @@ describe('the app when its host is lost', () => {
     const before = terminalRegistry.get('h-operator')
     expect(before).toMatchObject({ state: 'exited' })
 
-    expect(await outcome(open())).toBe('pty.hostDown')
-    expect(await outcome(claude(a))).toBe('pty.hostDown')
+    await expect(open()).rejects.toThrow('pty.hostDown')
+    await expect(claude(a)).rejects.toThrow('pty.hostDown')
 
     expect(terminalRegistry.get('h-operator')).toBe(before)
     expect(h.spawned).toHaveLength(1)

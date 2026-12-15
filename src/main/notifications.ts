@@ -69,7 +69,14 @@ export type PtyHostEvent = PtyHostNotice | { type: 'recovered'; seq: number }
  * says it showed it; `down` and `silent` are also dropped when their condition ends. Main words
  * nothing: it has no localized text.
  */
-export function createPtyHostNotices(send: (event: PtyHostEvent) => void) {
+export interface PtyHostNotices {
+  notice(type: PtyHostNoticeType, count: number): void
+  resolved(type: 'down' | 'silent'): void
+  state(): { notices: PtyHostNotice[]; recovered: number }
+  shown(seq: number): void
+}
+
+export function createPtyHostNotices(send: (event: PtyHostEvent) => void): PtyHostNotices {
   let seq = 0
   let recovered = 0
   const unshown = new Map<PtyHostNoticeType, PtyHostNotice>()

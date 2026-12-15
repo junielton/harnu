@@ -19,6 +19,7 @@
  * only reachable in the opt-in guarded (`ask`) mode now (`permission-core.ts`).
  */
 
+import { PTY_HOST_DOWN } from '../pty-host/protocol'
 import {
   BROWSER_DETAIL_CODES,
   isBrowserDenialCode,
@@ -381,6 +382,21 @@ export function shapeDenial(
     // folder is refused with SESSION_ALREADY_IN_FLIGHT until the reservation
     // resolves (materializes or is reaped) — see agent-inflight-registry.ts /
     // inflight-session-registry.ts.
+    case PTY_HOST_DOWN:
+      return {
+        error: result,
+        message: `The terminal process is down${at}, so nothing was started. Harnu tries one restart at the first open made a minute after the failure.`,
+        nextActions: [
+          {
+            do: 'Wait a minute, then call again, once.',
+            why: 'That call starts the one restart; calls made sooner fail the same way.'
+          },
+          {
+            do: 'If it still fails, tell the operator, who can restart Harnu.',
+            why: 'The terminal process keeps crashing and no session or terminal can open.'
+          }
+        ]
+      }
     case 'SPAWN_NOT_MATERIALIZED':
       return {
         error: result,

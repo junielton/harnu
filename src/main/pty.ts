@@ -66,8 +66,11 @@ import {
   release,
   spawn,
   type IPty,
-  type PtyExit
+  type PtyExit,
+  isPtyHostDown,
+  PtyHostDownError
 } from './pty-host/client'
+import { PTY_HOST_DOWN } from './pty-host/protocol'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
 import { arm, isArmed, shouldArmAtSpawn } from './orchestrator-guard'
@@ -900,6 +903,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const named = opts.terminal
     let terminal: CreateOpts['terminal'] | undefined
     if (
+      // Refused below, so the record of the shell this id had is not touched.
+      !isPtyHostDown() &&
       (opts.kind ?? 'shell') === 'shell' &&
       named &&
       typeof named.terminalId === 'string' &&
@@ -1604,6 +1609,14 @@ export interface CreatePtyDeps {
  */
 export function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
   const key = opts.sessionKey
+  // Its first try may still be alive: a second one could race that one's late failure.
+  if (key && unconfirmedKeys.has(key)) return Promise.reject(new PtyHostDownError())
+  // With the host down nothing starts, and nothing is restored or announced on the way.
+  if (isPtyHostDown()) {
+    const error = new PtyHostDownError()
+    if (key) spawnFailures?.failed(key, error.message)
+    return Promise.reject(error)
+  }
   if (!key) return launchPty(opts, deps)
   // A second create for a key whose first is still on its way awaits that one's result: the
   // session index only learns the key once the host has answered the spawn.
@@ -1614,8 +1627,44 @@ export function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string
   const settled = (): void => {
     if (pendingCreates.get(key) === created) pendingCreates.delete(key)
   }
-  created.then(settled, settled)
+  created.then(settled, (err: unknown) => {
+    settled()
+    reportSpawnFailure(key, err)
+  })
   return created
+}
+
+/** What a spawn that did not work means to whoever waits on its session key. */
+export interface SpawnFailureListener {
+  /** The spawn timed out and may still be alive, so nothing of it is freed yet. */
+  unconfirmed(sessionKey: string): void
+  /** Confirmed: nothing of it runs, or what did was lost with its host. */
+  failed(sessionKey: string, message: string): void
+}
+
+let spawnFailures: SpawnFailureListener | undefined
+/** Keys whose last spawn timed out and has not been heard of since. */
+const unconfirmedKeys = new Set<string>()
+
+export function onSpawnFailures(listener: SpawnFailureListener): void {
+  spawnFailures = listener
+}
+
+export { isPtyHostDown, PtyHostDownError }
+
+function reportSpawnFailure(key: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err)
+  const confirmed = err instanceof PtyHostDownError ? err.confirmed : undefined
+  if (!confirmed) {
+    spawnFailures?.failed(key, message)
+    return
+  }
+  unconfirmedKeys.add(key)
+  spawnFailures?.unconfirmed(key)
+  void confirmed.then(() => {
+    unconfirmedKeys.delete(key)
+    spawnFailures?.failed(key, message)
+  })
 }
 
 /** Creates that have not settled, by session key. They are not in the live index. */
@@ -2130,6 +2179,8 @@ async function createPtyUnguarded(
       evt.hostRestart
     )
     if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
+    // Lost with its host: a `create_session` still waiting on this key will never see a transcript.
+    if (evt.hostRestart && opts.sessionKey) spawnFailures?.failed(opts.sessionKey, PTY_HOST_DOWN)
     getWindow()?.webContents.send('pty:exit', {
       id,
       exitCode: evt.exitCode,
