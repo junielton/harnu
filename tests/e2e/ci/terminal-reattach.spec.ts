@@ -233,9 +233,11 @@ async function closeTerminal(name: Name): Promise<void> {
 test.describe('a terminal shown again after its group changed size (S-12 delta 3)', () => {
   test.beforeAll(async () => {
     const bin = seed()
+    // `HARNU_PTY_PORT=0` keeps resizes on the IPC route: with the data port (the default since S-4b) they leave the
+    // page on the port and never reach `ipcMain`, which is where this spec counts them.
     app = await launchApp({
       userData: home,
-      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
+      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV, HARNU_PTY_PORT: '0' }
     })
     page = await app.firstWindow()
     // `firstWindow()` resolves as soon as the window exists, while the renderer is still loading its page. Any
