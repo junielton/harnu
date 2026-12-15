@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   open: '',
   spawnThrows: false,
   procs: [] as Array<{ exit(evt: { exitCode: number }): void }>,
+  /** What the folder scan finds: a pane is only routed to a folder it knows. */
+  scanned: [] as Array<{ path: string; sessions: unknown[] }>,
   handlers: new Map<string, (...args: unknown[]) => unknown>()
 }))
 
@@ -79,7 +81,7 @@ vi.mock('../src/main/claude-config', async (importOriginal) => ({
 }))
 vi.mock('../src/main/claude-reader', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  scanFolders: async (): Promise<unknown[]> => []
+  scanFolders: async (): Promise<unknown[]> => h.scanned
 }))
 vi.mock('../src/main/user-projects', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -542,5 +544,160 @@ describe('create_session over a spawn that did not work', () => {
     bridge.spawnFailures.failed(keys[0], 'pty.hostDown')
     expect(reserved()).toBe(false)
     expect(listInflightSessions()).toEqual([])
+  })
+})
+
+describe('both verbs while the terminal process is down (AC-11)', () => {
+  // The real verbs over the real supervisor. The switch is read at import, so each case has a
+  // module graph of its own.
+  let forks = 0
+  let hostStarts = false
+  let skew = 0
+  let asked: string[] = []
+  let stop: () => void = () => {}
+  let call: (op: string) => Promise<string>
+  let reservedFolder: () => boolean
+
+  beforeAll(async () => {
+    h.userDataDir ||= await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-ud-'))
+    h.open ||= await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-open-'))
+  })
+
+  beforeEach(async () => {
+    forks = 0
+    hostStarts = false
+    skew = 0
+    asked = []
+    h.scanned = [{ path: h.open, sessions: [] }]
+    h.spawnThrows = false
+    h.procs.length = 0
+    const real = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + skew)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubEnv('HARNU_PTY_HOST', '1')
+    vi.resetModules()
+    const [ptyModule, client, protocol, entry, server, handlers, bridgeIpc, prefs, confirm, held] =
+      await Promise.all([
+        import('../src/main/pty'),
+        import('../src/main/pty-host/client'),
+        import('../src/main/pty-host/protocol'),
+        import('../src/main/pty-host/entry'),
+        import('../src/main/mcp/server'),
+        import('../src/main/mcp/tool-handlers'),
+        import('../src/main/command-bridge-ipc'),
+        import('../src/main/mcp/prefs'),
+        import('../src/main/mcp/confirm-core'),
+        import('../src/main/mcp/agent-inflight-registry')
+      ])
+    // Four forks that throw: the host is down before the first call.
+    client.startPtyHost({
+      fork: () => {
+        forks++
+        if (!hostStarts) throw new Error('no host')
+        // Answers on a later turn, as a process of its own always does.
+        const pair = protocol.createPortPair((deliver) => void setImmediate(deliver))
+        return {
+          postMessage: (message): void => pair.main.postMessage(message),
+          onMessage: (listener): void => {
+            pair.main.onMessage(listener)
+            entry.runPtyHost(pair.host, { loopDelayMs: () => 0 })
+          },
+          onExit: (): void => {},
+          kill: (): void => {}
+        }
+      }
+    })
+    stop = client.stopPtyHost
+
+    const send = (channel: string, message: { requestId: string; command: string }): void => {
+      if (channel !== 'renderer:command') return
+      asked.push(message.command)
+      void (async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+        if (message.command === 'session.create') {
+          await (
+            h.handlers.get('pty:create')!(
+              {},
+              { kind: 'claude-new', sessionKey: 'synthetic-down', cwd: h.open, cols: 80, rows: 24 }
+            ) as Promise<string>
+          ).catch(() => {})
+        }
+        h.handlers.get('renderer:command:ack')!(
+          {},
+          { requestId: message.requestId, result: { syntheticId: 'synthetic-down' } }
+        )
+      })()
+    }
+    const window = { isDestroyed: (): boolean => false, webContents: { send } }
+    ptyModule.registerPtyHandlers(() => window as never)
+    const bridge = bridgeIpc.registerCommandBridge(() => window as never)
+    bridge.markReady()
+    ptyModule.onSpawnFailures(bridge.spawnFailures)
+    await server.registerMcpServer(() => null, {
+      bridge: bridge.bridge,
+      confirm: confirm.createConfirmCore({
+        send: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        now: () => Date.now()
+      })
+    })
+    await prefs.writeMcpAsk(false)
+    call = async (op) => {
+      const tool = handlers.WIRED_TOOLS.find((t) => t.op === op)!
+      const res: CallToolResult = await server.handleToolCall(tool, { folder: h.open })
+      return (res.content[0] as { text: string }).text
+    }
+    reservedFolder = () => held.isInFlight(h.open)
+  })
+
+  afterEach(() => {
+    h.scanned = []
+    stop()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  const RETRY_HINT = 'Wait a minute, then call again, once.'
+
+  it.each(['create_session', 'spawn_terminal'])(
+    '%s is refused at once with what to do, and starts nothing',
+    async (op) => {
+      expect(forks).toBe(4)
+
+      const answer = await call(op)
+
+      expect(answer).toContain('pty.hostDown')
+      expect(answer).toContain(RETRY_HINT)
+      // The window was never asked, no shell started and no other host was tried.
+      expect(asked).toEqual([])
+      expect(h.procs).toHaveLength(0)
+      expect(forks).toBe(4)
+      expect(reservedFolder()).toBe(false)
+    }
+  )
+
+  it('spawn_terminal a minute later restarts the host and opens the terminal', async () => {
+    skew = 61_000
+    hostStarts = true
+
+    const answer = JSON.parse(await call('spawn_terminal'))
+
+    expect(answer).toMatchObject({ ok: true, op: 'spawn_terminal', state: 'running' })
+    expect(forks).toBe(5)
+    expect(h.procs).toHaveLength(1)
+  })
+
+  it('create_session a minute later tries one restart, and a failed one refuses the next at once', async () => {
+    skew = 61_000
+
+    expect(await call('create_session')).toContain('pty.hostDown')
+    expect(forks).toBe(5)
+    expect(asked).toEqual(['session.create'])
+    expect(reservedFolder()).toBe(false)
+
+    expect(await call('create_session')).toContain(RETRY_HINT)
+    expect(forks).toBe(5)
+    expect(asked).toEqual(['session.create'])
   })
 })
