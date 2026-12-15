@@ -40,6 +40,10 @@ interface Incarnation {
   heldByMain: boolean
   heldByCopy: boolean
   paused: boolean
+  /** Whether the process has printed anything yet. */
+  printed: boolean
+  /** Windows: resize marks waiting for the first output. */
+  deferredMarks: { cols: number; rows: number }[]
 }
 
 interface Stream {
@@ -48,7 +52,13 @@ interface Stream {
   acked: number
 }
 
-export function createPtyHostCore(port: HostPort): void {
+export interface PtyHostCoreOptions {
+  /** `win32` changes when a resize takes effect (see the `resize` request). */
+  platform?: NodeJS.Platform
+}
+
+export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = {}): void {
+  const platform = options.platform ?? process.platform
   const incarnations = new Map<number, Incarnation>()
   /** The incarnation each id's output belongs to: the last one spawned under it. */
   const current = new Map<string, Incarnation>()
@@ -137,7 +147,9 @@ export function createPtyHostCore(port: HostPort): void {
       released: false,
       heldByMain: false,
       heldByCopy: false,
-      paused: false
+      paused: false,
+      printed: false,
+      deferredMarks: []
     }
     incarnations.set(incarnation, inc)
     current.set(id, inc)
@@ -148,6 +160,12 @@ export function createPtyHostCore(port: HostPort): void {
       if (inc.exited || current.get(id) !== inc) return
       flusher.push(id, data, drain)
       weigh(id)
+      if (inc.printed) return
+      inc.printed = true
+      if (inc.deferredMarks.length === 0) return
+      // The held resizes take effect now: their marks follow the output that released them.
+      drain(id)
+      for (const size of inc.deferredMarks.splice(0)) mark(inc, size.cols, size.rows)
     })
     proc.onExit((evt) => {
       // The final drain: `exited` is the last thing said about this incarnation.
@@ -170,6 +188,11 @@ export function createPtyHostCore(port: HostPort): void {
         forget(inc)
       }
     })
+  }
+
+  /** A resize at its place in the output. */
+  function mark(inc: Incarnation, cols: number, rows: number): void {
+    post({ type: 'resized', id: inc.id, incarnation: inc.incarnation, cols, rows })
   }
 
   /** The process a request names, while it runs. */
@@ -229,15 +252,15 @@ export function createPtyHostCore(port: HostPort): void {
         try {
           inc.proc.resize(message.cols, message.rows)
         } catch {
-          // ignore: resize may fail if the process has already exited
+          // The process has exited: it never had this size, so there is nothing to mark.
+          return
         }
-        post({
-          type: 'resized',
-          id: inc.id,
-          incarnation: inc.incarnation,
-          cols: message.cols,
-          rows: message.rows
-        })
+        // Windows node-pty holds a resize until the process has printed, so the mark waits too.
+        if (platform === 'win32' && !inc.printed) {
+          inc.deferredMarks.push({ cols: message.cols, rows: message.rows })
+          return
+        }
+        mark(inc, message.cols, message.rows)
         return
       }
       case 'kill':
