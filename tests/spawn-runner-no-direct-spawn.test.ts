@@ -11,7 +11,9 @@ import * as path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '..')
 const SRC = path.join(ROOT, 'src/main')
-const ALLOWED = new Set(['spawn-runner.ts', 'spawn-helper.ts'])
+// `pty-host/core.ts` runs in the PTY host's own process, which the runner does not reach, and its
+// two calls (macOS `ps` and Windows `taskkill`) happen only inside the quit cleanup, never on a hot path.
+const ALLOWED = new Set(['spawn-runner.ts', 'spawn-helper.ts', 'pty-host/core.ts'])
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
