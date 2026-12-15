@@ -138,6 +138,17 @@ describe('a pty:create in flight', () => {
     ])
   })
 
+  it('keeps an id that had a listener before its first event, for the pane after it', async () => {
+    const api = await preload()
+    const create = creating(api)
+    const observer = observe(api, 'p1')
+    data('p1', 'a')
+    await create.answer('p1')
+    const pane = observe(api, 'p1')
+    await microtasks()
+    expect([observer.seen, pane.seen]).toEqual([['a'], ['a']])
+  })
+
   it('keeps nothing for a later subscriber once the create has answered and a task passed', async () => {
     const api = await preload()
     const create = creating(api)
