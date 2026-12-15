@@ -14,9 +14,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { build } from 'esbuild'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createPtyHostClient } from '../../src/main/pty-host/client'
 import { realTmpdir } from '../helpers/tmp'
+
+// The client's module also imports the host core, and so node-pty. The perf job installs without
+// the native build (`npm ci --ignore-scripts`); only the worker below spawns, on its own fake.
+vi.mock('node-pty', () => ({ spawn: vi.fn() }))
 
 const PTYS = 30
 const STREAMING = 10
