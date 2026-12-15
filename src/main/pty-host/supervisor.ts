@@ -14,7 +14,12 @@ import {
   type PortHandover,
   type Versioned
 } from './protocol'
+import { STALL_THRESHOLD_MS } from '../../shared/stall-core'
 
+/** Without a message of any kind this long, the host is asked for one. */
+export const PING_AFTER_MS = 5_000
+/** And this long, it is silent. */
+export const SILENT_AFTER_MS = 10_000
 /** A host with no `ready` this long after its fork is given up on. */
 export const READY_TIMEOUT_MS = 10_000
 /** How often main looks at the host. */
@@ -48,6 +53,8 @@ export interface HostEvents {
   notice?(type: 'restarted' | 'down' | 'silent', count: number): void
   /** The condition of an earlier `down` or `silent` notice is over. */
   resolved?(type: 'down' | 'silent'): void
+  /** The host's event loop was held for `ms`, or it has been silent that long. */
+  stall?(ms: number): void
   /** Main's clock, for tests. */
   now?(): number
 }
@@ -76,6 +83,10 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
   let recovery: number | undefined
   let startedAt = 0
   let checkedAt = 0
+  /** When the ready host last said anything, or main last lost track of it. */
+  let heardAt = 0
+  let pinged = false
+  let silent = false
   let timer: ReturnType<typeof setInterval> | undefined
   let stopped = false
 
@@ -113,12 +124,22 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
     const wasRecovery = recovery
     recovery = undefined
     const stayDown = wasRecovery !== undefined || failures.length > MAX_RESTARTS
+    heard()
     state = stayDown ? 'down' : 'starting'
     if (stayDown) downUntil = (wasRecovery ?? failures[0]!) + RESTART_WINDOW_MS
     const ended = hooks.hostGone()
     if (ended > 0) events.notice?.('restarted', ended)
     if (stayDown) events.notice?.('down', 0)
     else launch()
+  }
+
+  /** The silence, if there was one, is over. */
+  function heard(): void {
+    heardAt = now()
+    pinged = false
+    if (!silent) return
+    silent = false
+    events.resolved?.('silent')
   }
 
   function receive(from: HostProcess, message: Versioned<HostToMain>): void {
@@ -129,6 +150,7 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
       fail(from)
       return
     }
+    heard()
     switch (message.type) {
       case 'ready': {
         state = 'ready'
@@ -138,6 +160,8 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
         return
       }
       case 'heartbeat':
+        if (message.delayMs >= STALL_THRESHOLD_MS) events.stall?.(message.delayMs)
+        return
       case 'pong':
         return
       default:
@@ -162,9 +186,27 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
     // Main was stalled: the host had no way to be heard, so its time starts again.
     if (late) {
       startedAt = at
+      heardAt = at
+      pinged = false
       return
     }
     if (state === 'starting' && host && at - startedAt >= READY_TIMEOUT_MS) fail(host)
+    else if (state === 'ready' && host) listen(host, at - heardAt)
+  }
+
+  /** The silence rule: a host that owns a PTY is never killed for saying nothing. */
+  function listen(ready: HostProcess, quiet: number): void {
+    if (quiet >= SILENT_AFTER_MS) {
+      if (hooks.livePtys() === 0) fail(ready)
+      else if (!silent) {
+        silent = true
+        events.stall?.(quiet)
+        events.notice?.('silent', 0)
+      }
+    } else if (quiet >= PING_AFTER_MS && !pinged) {
+      pinged = true
+      ready.postMessage(versioned({ type: 'ping' }))
+    }
   }
 
   return {
