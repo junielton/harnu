@@ -43,7 +43,8 @@ import {
   measureXtermCells,
   type CellDims
 } from './terminalMetrics'
-import { themeFromCss } from './terminalTheme'
+import { publishTerminalLooks, themeFromCss } from './terminalTheme'
+import { silenceTerminalQueries } from './terminal-query-silencer'
 import { dedupeAfterSeq } from './adoptDedupe'
 import { shouldDisposeOnPark } from './adopt-pty'
 import { installTerminalKeymap } from './terminalKeymap'
@@ -311,6 +312,8 @@ function newTerminal(): Terminal {
   })
   t.loadAddon(new WebLinksAddon(openTerminalLink))
   t.loadAddon(new ImageAddon())
+  // After the addons: the PTY host answers every query, this terminal none.
+  silenceTerminalQueries(t)
   return t
 }
 
@@ -429,6 +432,9 @@ async function createLiveTerminal(
 
   // BUG-59: start the agent correlation window at the moment the PTY spawns, not at enqueue.
   sessions.armAgentCorrelationForBoot(sessionId)
+
+  // Before the PTY exists, so its host model can answer the program's first query.
+  publishTerminalLooks(t)
 
   let ptyId: string
   try {
@@ -1343,6 +1349,8 @@ export function installSessionHost(): void {
           const host = live.hostId ? hosts.get(live.hostId) : undefined
           if (!host) continue
           refitToRenderer(live, host.el)
+          // A new font size is a new cell size.
+          publishTerminalLooks(live.term)
         }
       }
     )

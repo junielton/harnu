@@ -165,7 +165,9 @@ describe('the model is born with an agent terminal', () => {
 })
 
 describe('AC-B3-7: exactly one answerer across the replay handover', () => {
-  it('with no renderer xterm attached, the model answers a DSR/DA query the shell printed', async () => {
+  // The answerer is the PTY host's model, before and after a pane adopts: main's model and the
+  // pane's xterm answer nothing, so nothing is handed over.
+  it('with no renderer xterm attached, a DSR/DA query the shell printed is answered once', async () => {
     const { proc } = await spawnTerminal()
     expect(registry.get('h-a')!.rendererAttached).toBe(false)
     proc.emitData('\x1b[6n\x1b[c')
@@ -174,15 +176,15 @@ describe('AC-B3-7: exactly one answerer across the replay handover', () => {
     expect(replies(proc).filter((r) => /^\x1b\[\?[\d;]+c$/.test(r))).toHaveLength(1)
   })
 
-  it("the replay marks the renderer attached; queries after it are the renderer's alone", async () => {
+  it('a query before the replay handover and one after it are answered once each', async () => {
     const { ptyId, proc } = await spawnTerminal()
-    proc.emitData('before\x1b[6n') // inside the replayed bytes: the model answers it once
+    proc.emitData('before\x1b[6n') // inside the replayed bytes
     const replay = (await h.handlers.get('pty:replay')!({}, ptyId)) as { data: string }
     expect(registry.get('h-a')!.rendererAttached).toBe(true)
     expect(replay.data).toContain('before')
-    proc.emitData('after\x1b[6n') // live bytes the adopting xterm answers
+    proc.emitData('after\x1b[6n') // live bytes the adopting xterm no longer answers
     await settle()
-    expect(replies(proc).filter((r) => CPR.test(r))).toHaveLength(1)
+    expect(replies(proc).filter((r) => CPR.test(r))).toHaveLength(2)
   })
 
   it('a query fed just before the handover is still answered once, even if the parse lags it', async () => {
@@ -193,17 +195,17 @@ describe('AC-B3-7: exactly one answerer across the replay handover', () => {
     expect(replies(proc).filter((r) => CPR.test(r))).toHaveLength(1)
   })
 
-  it('terminal:xtermGone hands answering back to the model', async () => {
+  it('terminal:xtermGone changes nothing about who answers', async () => {
     const { ptyId, proc } = await spawnTerminal()
     await h.handlers.get('pty:replay')!({}, ptyId)
     proc.emitData('\x1b[6n')
     await settle()
-    expect(replies(proc)).toEqual([])
+    expect(replies(proc).filter((r) => CPR.test(r))).toHaveLength(1)
     h.listeners.get('terminal:xtermGone')!({}, 'h-a')
     expect(registry.get('h-a')!.rendererAttached).toBe(false)
     proc.emitData('\x1b[6n')
     await settle()
-    expect(replies(proc).filter((r) => CPR.test(r))).toHaveLength(1)
+    expect(replies(proc).filter((r) => CPR.test(r))).toHaveLength(2)
   })
 
   it('replaying an ordinary shell touches no registry state', async () => {
@@ -269,20 +271,20 @@ describe('AC-B3-11: rendererAttached is reset on reload and crash', () => {
       url: 'file:///home/u/dropped.html'
     })
     expect(registry.get('h-a')!.rendererAttached).toBe(true)
-    a.proc.emitData('\x1b[6n') // still only the renderer's xterm answers
+    a.proc.emitData('\x1b[6n')
     await settle('h-a')
-    expect(replies(a.proc)).toEqual([])
+    expect(replies(a.proc).filter((r) => CPR.test(r))).toHaveLength(1)
   })
 
   it('once the new pane adopts there is exactly one answerer again', async () => {
     const a = await spawnTerminal('h-a')
     const win = fakeWindow()
     win.emit('render-process-gone', {}, {})
-    a.proc.emitData('\x1b[6n') // no pane yet: the model answers
+    a.proc.emitData('\x1b[6n') // no pane yet
     await h.handlers.get('pty:replay')!({}, a.ptyId) // the reloaded pane adopts
-    a.proc.emitData('\x1b[6n') // now only the renderer answers
+    a.proc.emitData('\x1b[6n')
     await settle('h-a')
-    expect(replies(a.proc).filter((r) => CPR.test(r))).toHaveLength(1)
+    expect(replies(a.proc).filter((r) => CPR.test(r))).toHaveLength(2)
   })
 
   it('ignores a webContents that is not a window', () => {
@@ -299,7 +301,8 @@ describe('AC-B3-9: backpressure pauses and resumes the PTY', () => {
     while (!proc.pause.mock.calls.length) proc.emitData(chunk)
     expect(proc.resume).not.toHaveBeenCalled()
     await settle()
-    expect(proc.resume).toHaveBeenCalledTimes(1)
+    // The host's own model holds it too, and may still be parsing when main's is done.
+    await vi.waitFor(() => expect(proc.resume).toHaveBeenCalledTimes(1), { timeout: 10_000 })
   })
 
   it('a PTY the renderer paused stays paused when the model catches up (and vice versa)', async () => {

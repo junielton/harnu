@@ -496,12 +496,17 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
     }
 
     function floodUntilPaused(fake: FakeProc): void {
-      for (let i = 0; i < 400 && !fake.paused; i++) fake.emitData(CHUNK)
+      for (let i = 0; i < 400 && !fake.paused; i++) {
+        fake.emitData(CHUNK)
+        // The host's screen model parses on a timer: let it keep up, or its own backlog holds
+        // the process before the copy cap does.
+        vi.advanceTimersByTime(0)
+      }
       expect(fake.paused).toBe(true)
     }
 
     const key = { type: 'write', id: 'p', incarnation: 1, data: 'k', operator: true } as const
-    const main = { type: 'pause', id: 'p', incarnation: 1, source: 'main' } as const
+    const main = { type: 'pause', id: 'p', incarnation: 1, source: 'mainModel' } as const
 
     it('pauses the process past 8 MiB and resumes it on the acknowledgement', () => {
       const { post, fake, copied } = host()
@@ -541,20 +546,20 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       post(main)
       post(key)
       expect(fake.paused).toBe(true)
-      post({ type: 'resume', id: 'p', incarnation: 1, source: 'main' })
+      post({ type: 'resume', id: 'p', incarnation: 1, source: 'mainModel' })
       // The window is still open, so only main's pause was holding it.
       expect(fake.paused).toBe(false)
       post(main)
       post({ type: 'copyAck', id: 'p', seq: copied() })
       expect(fake.paused).toBe(true)
-      post({ type: 'resume', id: 'p', incarnation: 1, source: 'main' })
+      post({ type: 'resume', id: 'p', incarnation: 1, source: 'mainModel' })
       expect(fake.paused).toBe(false)
     })
 
     it('a resume from main keeps the copy pause', () => {
       const { post, fake } = host()
       floodUntilPaused(fake)
-      post({ type: 'resume', id: 'p', incarnation: 1, source: 'main' })
+      post({ type: 'resume', id: 'p', incarnation: 1, source: 'mainModel' })
       expect(fake.paused).toBe(true)
     })
 
