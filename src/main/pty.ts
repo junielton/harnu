@@ -1008,7 +1008,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const rec = ptys.get(note.id)
     if (!rec) return
     if (note.kind === 'write') {
-      probeWrote(note.id, note.data, note.at)
+      probeWrote(note.id, note.data, note.operator, note.at)
       applyWriteNote(
         { registry: terminalRegistry, typing: operatorTyping, rec },
         note.id,
