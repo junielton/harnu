@@ -530,3 +530,53 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
     })
   })
 })
+
+describe('the switch HARNU_PTY_HOST', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  /** The app's own client, loaded again with the switch set to `value`. */
+  async function app(
+    value: string | undefined
+  ): Promise<typeof import('../src/main/pty-host/client')> {
+    vi.stubEnv('HARNU_PTY_HOST', value)
+    vi.resetModules()
+    return await import('../src/main/pty-host/client')
+  }
+
+  const neverForked = (): never => {
+    throw new Error('no host process may be started')
+  }
+
+  it.each(['0', undefined])(
+    'the core runs in main when the host is switched off (HARNU_PTY_HOST=%s)',
+    async (value) => {
+      const client = await app(value)
+      const fork = vi.fn(neverForked)
+      client.startPtyHost({ fork })
+      const pty = client.spawn('sh', [], { ptyId: 'p' })
+      // The synchronous port: the process exists, in this process, before `spawn` returns.
+      expect(h.spawned).toHaveLength(1)
+      expect(pty.pid).toBe(100)
+      expect(fork).not.toHaveBeenCalled()
+      client.stopPtyHost()
+    }
+  )
+
+  it('starts no process in main when the host is switched on', async () => {
+    const client = await app('1')
+    const fork = vi.fn(() => ({
+      postMessage: vi.fn(),
+      onMessage: vi.fn(),
+      onExit: vi.fn(),
+      kill: vi.fn()
+    }))
+    client.startPtyHost({ fork })
+    const pty = client.spawn('sh', [], { ptyId: 'p' })
+    expect(fork).toHaveBeenCalledTimes(1)
+    expect(h.spawned).toHaveLength(0)
+    expect(pty.pid).toBe(0)
+    client.stopPtyHost()
+  })
+})
