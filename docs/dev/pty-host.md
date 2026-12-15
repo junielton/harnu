@@ -23,7 +23,7 @@ and made quit leave nothing behind). ADR: `docs/adr/0029-pty-host-process.md`.
   500 ms (`watchMain`) that hangs up its PTYs and exits when main is gone.
 - `quit.ts` is the quit transaction, with no Electron in it: `createHostCleanup`, `createShutdown` and
   `createQuitFlow`. `core.ts` holds the session sweep (`createSessionSweeper`) that does the killing.
-- `protocol.ts` is the messages, version 3. Main calls the utility process's own `postMessage` once, to
+- `protocol.ts` is the messages, version 4. Main calls the utility process's own `postMessage` once, to
   hand over a `MessagePort`; everything else goes over that port.
 
 ## The data port (on by default, `HARNU_PTY_PORT=0` turns it off)
