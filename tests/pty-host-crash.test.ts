@@ -719,7 +719,15 @@ describe('output across a respawn under one id', () => {
 function loopbackHost(
   /** Deliver each message in a later turn, as a utility process's channel does. */
   asynchronous = false
-): HostProcess & { die(): void; deaf: boolean; lost: number } {
+): HostProcess & {
+  die(): void
+  deaf: boolean
+  lost: number
+  /** Everything main posted to this host. */
+  posted: Record<string, unknown>[]
+  /** The host says `message` to main, as its core would. */
+  say(message: Record<string, unknown>): void
+} {
   const pair = createPortPair(asynchronous ? (deliver) => void setImmediate(deliver) : undefined)
   let alive = true
   let exited: (code: number) => void = () => {}
@@ -727,7 +735,10 @@ function loopbackHost(
     /** While on, what main posts is lost on the way, so it stays unanswered. */
     deaf: false,
     lost: 0,
+    posted: [] as Record<string, unknown>[],
+    say: (message: Record<string, unknown>) => pair.host.postMessage(message as never),
     postMessage: (message: Parameters<HostProcess['postMessage']>[0]) => {
+      host.posted.push(message as unknown as Record<string, unknown>)
       if (host.deaf) host.lost++
       else if (alive) pair.main.postMessage(message)
     },
@@ -873,6 +884,52 @@ describe('the app when its host is lost', () => {
     expect(a.hosts).toHaveLength(2)
     await create(a, { kind: 'shell', cmd: '/bin/sh' })
     expect(h.spawned).toHaveLength(4)
+    a.stop()
+  })
+
+  it('a note of the host reaches the registry and the pty record through pty.ts', async () => {
+    const a = await app()
+    const agent = await a.pty.createTerminalPty({
+      terminalId: 'h-note',
+      folder: a.cwd,
+      ownerSessionId: null
+    })
+    const { terminalRegistry } = await import('../src/main/terminal-registry')
+    const spawn = a.hosts[0].posted.find((m) => m.type === 'spawn' && m.id === agent)
+    const incarnation = spawn?.incarnation as number
+    expect(incarnation).toBeGreaterThan(0)
+
+    // The window typed on the data port: the host says when it accepted the write. Main keeps THAT time,
+    // not the time it heard about it.
+    const at = Date.now() - 60_000
+    a.hosts[0].say({
+      v: 3,
+      type: 'wrote',
+      id: agent,
+      incarnation,
+      data: 'ls\r',
+      operator: true,
+      at
+    })
+    await settled()
+    expect(terminalRegistry.get('h-note')).toMatchObject({ lastOperatorWriteAt: at })
+
+    // A resize asked on the port is recorded at once, clamped to one cell at least.
+    a.hosts[0].say({ v: 3, type: 'resizeRequested', id: agent, incarnation, cols: 0, rows: 31 })
+    await settled()
+    expect(terminalRegistry.get('h-note')).toMatchObject({ size: { cols: 1, rows: 31 } })
+
+    // A note of a process that is no longer the id's current one is of no use.
+    a.hosts[0].say({
+      v: 3,
+      type: 'resizeRequested',
+      id: agent,
+      incarnation: incarnation + 100,
+      cols: 90,
+      rows: 20
+    })
+    await settled()
+    expect(terminalRegistry.get('h-note')).toMatchObject({ size: { cols: 1, rows: 31 } })
     a.stop()
   })
 
