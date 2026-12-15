@@ -294,7 +294,10 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       // A new link closes the old port: what the old one buffered is shown first (where it continues the
       // page; the rest comes over IPC), so nothing it held is dropped.
       flushBuffered(true)
-      held.length = 0
+      // Input still held for the old link has no port to go to: it goes on IPC in order (a lost host
+      // cleared it already, rightly). Input typed from now on follows on IPC until this link cuts over,
+      // so the order holds.
+      if (held.length > 0) releaseHeldOnIpc()
       named.clear()
       old?.close()
       stopWelcome()
