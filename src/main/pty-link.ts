@@ -357,8 +357,8 @@ export function registerPtyLink(shell: PtyLinkShell): PtyLink {
   }
   shell.ipcMain.on('pty:cutover', (_e, payload) => {
     const id = linkOf(payload)
-    const paused = (payload as { paused?: unknown }).paused
     if (id === undefined) return
+    const paused = (payload as { paused?: unknown }).paused
     link.onCutover(
       id,
       Array.isArray(paused) ? paused.filter((v): v is string => typeof v === 'string') : []
