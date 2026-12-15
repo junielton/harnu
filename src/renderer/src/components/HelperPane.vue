@@ -541,12 +541,18 @@ async function createLiveHelper(
     })
   )
 
+  const hostRestartedLine = (): string => `\r\n\x1b[2m${i18n('terminal.hostRestarted')}\x1b[0m\r\n`
+
   if (agentTerminal?.exited) {
     // The PTY ended before the operator ever looked (T474 §8 case 5): there is nothing to adopt.
     // Paint what it last printed and say it ended, then leave the pane for the operator to read
     // and close. The stale toast was already raised when the exit happened.
     if (agentTerminal.exited.snapshot) term.write(agentTerminal.exited.snapshot)
-    term.write(`\r\n\x1b[2m[${i18n('helperPane.processExited')}]\x1b[0m\r\n`)
+    term.write(
+      agentTerminal.exited.hostRestart
+        ? hostRestartedLine()
+        : `\r\n\x1b[2m[${i18n('helperPane.processExited')}]\x1b[0m\r\n`
+    )
     liveHelpers.set(paneId, live)
     attachResizeObserver(live, host)
     live.focusCleanup = installFocusListeners(live, paneId)
@@ -582,6 +588,14 @@ async function createLiveHelper(
     // `ioDisposers` so an explicit close (X button) tears the watch down too.
     live.ioDisposers.push(helpers.watchPaneForExit(props.worktreePath, paneId, ptyId))
   }
+
+  // A lost terminal process: the pane stays (see `watchPaneForExit`) and says why. Subscribed
+  // after the adoption above, so the line follows the replayed scrollback.
+  live.ioDisposers.push(
+    window.api.onPtyExit(ptyId, (evt) => {
+      if (evt.hostRestart) term.write(hostRestartedLine())
+    })
+  )
 
   // Match TerminalPane's call style: positional args, not an object payload.
   if (!agentTerminal) {

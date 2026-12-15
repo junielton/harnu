@@ -213,7 +213,7 @@ export type HelperPaneAgentTerminal = HelperPane & {
    * Set when the PTY ended before the operator ever looked (an early exit keeps the pane): the
    * pane adopts nothing on mount and paints `snapshot` plus a "process exited" line instead.
    */
-  exited?: { code: number | null; snapshot?: string }
+  exited?: { code: number | null; snapshot?: string; hostRestart?: boolean }
 }
 
 /**
@@ -1425,8 +1425,15 @@ export const useHelpersStore = defineStore('helpers', () => {
     stalePaneTimers.set(paneId, timer)
 
     const t = i18n.global.t
-    const off = window.api.onPtyExit(ptyId, () => {
+    const off = window.api.onPtyExit(ptyId, (evt) => {
       const armed = stalePaneTimers.get(paneId)
+      // The terminal process was lost: the pane stays and says so (`HelperPane` writes the line).
+      if (evt?.hostRestart) {
+        clearTimeout(armed)
+        stalePaneTimers.delete(paneId)
+        off()
+        return
+      }
       if (!armed) {
         // Outside the 2 s window — a deliberate close. Drop the pane.
         removeHelper(worktreePath, paneId)
@@ -1494,11 +1501,24 @@ export const useHelpersStore = defineStore('helpers', () => {
       removeHelper(worktreePath, paneId)
     }
 
-    const onExited = (exitedAt: number, code: number | null, snapshot?: string): void => {
+    const onExited = (
+      exitedAt: number,
+      code: number | null,
+      snapshot?: string,
+      hostRestart?: boolean
+    ): void => {
       if (settled) return
       settled = true
       terminalExitWatches.get(paneId)?.()
       terminalExitWatches.delete(paneId)
+      // Lost with the terminal process, however long it ran: the pane stays and says so.
+      if (hostRestart) {
+        patchPane(worktreePath, paneId, (p) => ({
+          ...p,
+          exited: { code: null, hostRestart, ...(snapshot !== undefined ? { snapshot } : {}) }
+        }))
+        return
+      }
       if (exitedAt - spawnedAt >= STALE_EXIT_WINDOW_MS) {
         removeHelper(worktreePath, paneId)
         return
@@ -1530,13 +1550,14 @@ export const useHelpersStore = defineStore('helpers', () => {
             onExited(
               status.exit?.at ?? Date.now(),
               status.exit?.code ?? evt.exitCode,
-              status.snapshot
+              status.snapshot,
+              evt.hostRestart
             )
           } else {
-            onExited(Date.now(), evt.exitCode)
+            onExited(Date.now(), evt.exitCode, undefined, evt.hostRestart)
           }
         })
-        .catch(() => onExited(Date.now(), evt.exitCode))
+        .catch(() => onExited(Date.now(), evt.exitCode, undefined, evt.hostRestart))
     })
     terminalExitWatches.set(paneId, off)
 
@@ -1549,7 +1570,12 @@ export const useHelpersStore = defineStore('helpers', () => {
           return
         }
         if (status.state === 'exited') {
-          onExited(status.exit?.at ?? Date.now(), status.exit?.code ?? null, status.snapshot)
+          onExited(
+            status.exit?.at ?? Date.now(),
+            status.exit?.code ?? null,
+            status.snapshot,
+            status.exit?.hostRestart
+          )
         }
       })
       .catch(() => {
