@@ -383,7 +383,7 @@ export interface LibraryEntry {
   walkId: string
   title: string
   source: WalkSource
-  purpose: 'check' | 'learn'
+  purpose: WalkScript['purpose']
   createdAt: number
   status: 'live' | 'walked' | 'not-walked'
   lastRun: LastRun | null
