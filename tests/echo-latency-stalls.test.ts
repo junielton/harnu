@@ -4,11 +4,7 @@
  * stall with `Date.now()`. A key is inside a stall only when both are put on the epoch first.
  */
 import { describe, expect, it } from 'vitest'
-import {
-  busyRunDelta,
-  percentile,
-  placeKeys
-} from '../scripts/dev/echo-latency-stalls.mjs'
+import { busyRunDelta, percentile, placeKeys } from '../scripts/dev/echo-latency-stalls.mjs'
 
 describe('placing keys in main stalls', () => {
   // The page started 5 s before main read the clock for its first stall: the two origins differ.
