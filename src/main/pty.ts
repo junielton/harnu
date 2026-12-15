@@ -73,7 +73,13 @@ import {
   isPtyHostDown,
   PtyHostDownError
 } from './pty-host/client'
-import { applyResizeNote, applyWriteNote, relaysPtyData } from './pty-link'
+import {
+  applyResizeNote,
+  applyWriteNote,
+  probeRelayed,
+  probeWrote,
+  relaysPtyData
+} from './pty-link'
 import { PTY_HOST_DOWN } from './pty-host/protocol'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
@@ -647,6 +653,7 @@ onOutput((id, data, seqEnd, fast) => {
   rec.lastActivityAt = Date.now()
   // With a data link active the host sends the chunk to the window itself; main keeps the copy.
   if (!relaysPtyData()) return
+  probeRelayed(id)
   outputWindow()?.webContents.send('pty:data', {
     id,
     data,
@@ -989,6 +996,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const rec = ptys.get(note.id)
     if (!rec) return
     if (note.kind === 'write') {
+      probeWrote(note.id, note.data, note.at)
       applyWriteNote(
         { registry: terminalRegistry, typing: operatorTyping, rec },
         note.id,

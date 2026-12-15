@@ -629,7 +629,11 @@ describe('the cutover', () => {
     const win = new EventEmitter()
     watchLinkWindow(wc, win, w.link, () => true)
     // `close` can be cancelled by the quit guard: it ends nothing.
-    win.emit('close', { preventDefault() {} })
+    win.emit('close', {
+      preventDefault() {
+        // the quit guard may cancel the close; this stands in for that
+      }
+    })
     expect(w.link.currentLink()).toBe(1)
     // `closed` and the destruction of the page do.
     win.emit('closed')
@@ -928,7 +932,11 @@ describe('queries across the replay fence', () => {
       },
       onData(cb) {
         onData = cb
-        return { dispose() {} }
+        return {
+          dispose() {
+            // nothing to release in a fake
+          }
+        }
       }
     }
     const subscribers = new Set<(data: string, seq: number) => void>()
