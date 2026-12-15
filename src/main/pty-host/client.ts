@@ -408,9 +408,16 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   }
 }
 
-/** `HARNU_PTY_HOST=1` runs the host core in its own process; anything else runs it in main. */
-export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env.HARNU_PTY_HOST === '1'
+/**
+ * The host core runs in its own process unless `HARNU_PTY_HOST=0` keeps it in main (the fallback
+ * of one release). A test run keeps it in main on its own, so the suites that mock node-pty run
+ * against the same core; `HARNU_PTY_HOST=1` asks for the process there too.
+ */
+export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  if (env.HARNU_PTY_HOST === '1') return true
+  if (env.HARNU_PTY_HOST === '0') return false
+  return !env.VITEST
+}
 
 export interface PtyHostStart extends HostEvents {
   /** Starts one host process. Never called while the core runs in main. */
