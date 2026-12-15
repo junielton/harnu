@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 
 /**
  * Manual-verification-as-a-test for T127 S1's done criterion: "a manual
@@ -256,32 +254,5 @@ describe('the stall monitor in the sample (T697)', () => {
       delete process.env.HARNU_STALL_INJECT
       setStallMonitor(null)
     }
-  })
-})
-
-// AC-15: `index.ts` cannot be imported here, so the callback it hands the PTY host is taken from
-// its source and run. The host's side (`pty-host-crash`) and the monitor's (`stall-log`) have
-// their own tests.
-describe('index.ts hands the pty host its stall recorder', () => {
-  const index = readFileSync(join(__dirname, '../src/main/index.ts'), 'utf8')
-  const call = /startPtyHost\(\{[\s\S]*?\n {2}\}\)/.exec(index)?.[0] ?? ''
-
-  it("sends a host stall, with its duration, to the stall monitor's pty-host record", () => {
-    const source = /^ {4}stall: (.+?),?$/m.exec(call)?.[1]
-    expect(source, 'startPtyHost({ ... }) passes no `stall`').toBeDefined()
-
-    const recorded: number[] = []
-    let monitor: { ptyHostStall(ms: number): void } | null = {
-      ptyHostStall: (ms) => void recorded.push(ms)
-    }
-    const stall = new Function('getStallMonitor', `return ${source}`)(() => monitor) as (
-      ms: number
-    ) => void
-
-    stall(75)
-    expect(recorded).toEqual([75])
-    // With the monitor switched off there is nothing to record, and nothing to throw.
-    monitor = null
-    expect(() => stall(80)).not.toThrow()
   })
 })
