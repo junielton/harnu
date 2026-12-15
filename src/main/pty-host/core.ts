@@ -30,7 +30,7 @@ import {
   type Versioned,
   type WindowToHost
 } from './protocol'
-import { createHostScreen, type HostScreen } from './screen-model'
+import { createHostScreen, createParseTurns, type HostScreen } from './screen-model'
 
 /** Unacknowledged output copy that pauses a process. */
 export const COPY_PAUSE_BYTES = 8 * 1024 * 1024
@@ -333,6 +333,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   const streams = new Map<string, Stream>()
   /** The screen of each PTY: it lasts with the stream, across a respawn under the same id. */
   const screens = new Map<string, HostScreen>()
+  const parseTurns = createParseTurns()
   /** Per id, the timer that puts its holds back when its keystroke window closes. */
   const reholds = new Map<string, ReturnType<typeof setTimeout>>()
   let looks: TerminalLooks | undefined
@@ -477,6 +478,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       screens.set(
         id,
         createHostScreen({
+          turns: parseTurns,
           // node-pty's own grid when none is asked for.
           cols: message.options.cols ?? 80,
           rows: message.options.rows ?? 24,
