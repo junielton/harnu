@@ -83,6 +83,21 @@ type Held =
 /** `ipc`: no link. `handshake`: a port is here, not welcomed. `cutting`: input held. `dropped`: back on IPC. */
 type Mode = 'ipc' | 'handshake' | 'cutting' | 'active' | 'dropped'
 
+/** The UTF-8 length of `text`, which is what an output offset counts. */
+function utf8Length(text: string): number {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4
+      i++
+    } else bytes += 3
+  }
+  return bytes
+}
+
 export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
   let mode: Mode = 'ipc'
   /** A port arrived in this document: from here output is deduplicated by offset. */
@@ -140,8 +155,21 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     for (const pending of [...waiting.values()]) giveExit(pending.payload)
   }
 
-  function flushBuffered(): void {
+  function flushBuffered(contiguousOnly = false): void {
+    // Ids whose buffered output starts beyond what was delivered: main's copy still owes the bytes in
+    // between, so the rest of that id waits for the IPC route (it carries every byte, in order).
+    const gapped = new Set<string>()
     for (const chunk of buffered.splice(0)) {
+      if (contiguousOnly) {
+        if (gapped.has(chunk.id)) continue
+        const start = chunk.seq - utf8Length(chunk.data)
+        const have = delivered.get(chunk.id) ?? 0
+        if (chunk.seq <= have) continue
+        if (start > have) {
+          gapped.add(chunk.id)
+          continue
+        }
+      }
       giveData({ id: chunk.id, data: chunk.data, seq: chunk.seq, fast: chunk.fast })
     }
   }
@@ -227,7 +255,9 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
   /** The link ended while a page is looking at it. */
   function dropToIpc(reason: 'deadline' | 'hostLost'): void {
     stopWelcome()
-    flushBuffered()
+    // A deadline leaves main alive and relaying: what the port buffered is shown only where it continues
+    // what the page has. A lost host relays nothing more, so everything it buffered is shown.
+    flushBuffered(reason === 'deadline')
     mode = 'dropped'
     if (reason === 'deadline') {
       releaseHeldOnIpc()
