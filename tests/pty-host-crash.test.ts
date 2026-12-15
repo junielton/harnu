@@ -1038,3 +1038,66 @@ describe('the notices main holds until a window has shown them', () => {
     expect(sent).toEqual([])
   })
 })
+
+// AC-15: what `index.ts` calls. It hands over the process to fork and the operator's notices; the
+// stall recorder is wired in here, where a test can run it.
+describe("the app's own start of the pty host", () => {
+  let stop: () => void = () => {}
+  afterEach(() => {
+    stop()
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
+
+  async function start(fork: () => HostProcess) {
+    vi.stubEnv('HARNU_PTY_HOST', '1')
+    vi.resetModules()
+    const client = await import('../src/main/pty-host/client')
+    const registry = await import('../src/main/monitor/stall-registry')
+    const recorded: number[] = []
+    const notices: string[] = []
+    const monitor = { ptyHostStall: (ms: number): void => void recorded.push(ms) }
+    registry.setStallMonitor(monitor as never)
+    vi.useFakeTimers()
+    client.startAppPtyHost(fork, {
+      notice: (type) => void notices.push(type),
+      resolved: () => {}
+    })
+    stop = client.stopPtyHost
+    return { recorded, notices, switchMonitorOff: () => registry.setStallMonitor(null) }
+  }
+
+  it('records a slow heartbeat in the stall monitor', async () => {
+    const delays = [75, 0, 80]
+    const app = await start(() => {
+      const pair = createPortPair()
+      return {
+        postMessage: (message): void => pair.main.postMessage(message),
+        onMessage: (listener): void => {
+          pair.main.onMessage(listener)
+          runPtyHost(pair.host, { loopDelayMs: () => delays.shift() ?? 0 })
+        },
+        onExit: (): void => {},
+        kill: (): void => {}
+      }
+    })
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(app.recorded).toEqual([75])
+
+    // Switched off, there is nothing to record and nothing to throw.
+    app.switchMonitorOff()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(delays).toEqual([])
+    expect(app.recorded).toEqual([75])
+  })
+
+  it("tells the operator's notices when no host can be started", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const app = await start(() => {
+      throw new Error('no host')
+    })
+
+    expect(app.notices).toEqual(['down'])
+  })
+})
