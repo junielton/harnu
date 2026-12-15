@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Keystroke-to-echo latency in the real app (spec 2026-12-09 typing path, S-1, AC-2). Linux only.
+ * Keystroke-to-echo latency in the real app (spec 2026-12-09 typing path, S-1 AC-2, S-4b AC-22). Linux
+ * only.
  *
  *   VITE_HARNU_ECHO_PROBE=1 npm run build:unpack
  *   node scripts/dev/echo-latency-live.mjs [--keys 200] [--streams 10] [--port 9447] [--binary <path>]
+ *                                          [--max-load 10]
  *
  * It starts that build as a second instance with its own HOME and user data dir, and with
  * `--inspect` only: `--remote-debugging-port` would force dev mode and turn the GPU off, which is
@@ -11,13 +13,27 @@
  * the page through `webContents.debugger`.
  *
  * It opens `--streams` shells printing 4 KiB every 5 ms, plus one running
- * `tests/fixtures/echo-token.mjs`, and types into that one with `Input.dispatchKeyEvent`, at
- * intervals drawn between 20 and 150 ms. The gap is between the probe's two marks: the n-th key
- * handed to the PTY and the n-th echo token parsed by xterm. It does not include the time a key
- * waits in the page before xterm handles it, nor the paint after the echo.
+ * `tests/fixtures/echo-token.mjs`, and types into that one in three runs of `--keys` keys each, at
+ * intervals drawn between 20 and 150 ms:
  *
- * It also listens to `pty:write` in main and fails unless every typed key arrived there with the
- * `operator` flag, which is what sends its echo without the output coalesce (S-2).
+ *   ac2     the baseline run: keys sent with `Input.dispatchKeyEvent` from main.
+ *   quiet   keys dispatched by the page itself, from a renderer timer, with main idle.
+ *   busy    the same, while main runs a 500 ms busy loop every second. Main only runs the loop and
+ *           records each stall (`Date.now()` at its start and its end): a loop that also typed would
+ *           delay the keys out of the stall it is meant to measure.
+ *
+ * The gap is between the probe's two marks: the n-th key handed to the PTY and the n-th echo token
+ * parsed by xterm. It does not include the time a key waits in the page before xterm handles it, nor
+ * the paint after the echo. Stalls and keys are put on the epoch before they are compared (main's
+ * `Date.now()` against the page's `performance.timeOrigin + startTime`); a latency stays a difference
+ * on the page's clock. The classification is `echo-latency-stalls.mjs`.
+ *
+ * With the data port on, a key never passes through main's `pty:write`, so the operator flag is read
+ * from the host's notes, which a probe build keeps in main (`__harnuPtyLinkProbe`). The script fails
+ * unless the link is active: before each run an unmeasured key must leave its key mark, a note with
+ * the operator flag and its echo, with main relaying no `pty:data` for that PTY meanwhile. The run
+ * then pairs exactly the `--keys` keys after it. The busy run needs at least 60 keys sent inside a
+ * stall, and fails if the p95 of those keys is more than 20 ms over the quiet run's.
  *
  * The window appears on screen for the run; nothing is typed on the real keyboard.
  */
@@ -37,6 +53,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connect, nodeTarget, sleep } from './liveness-bench/cdp.mjs'
+import {
+  MAX_DELTA_MS,
+  MIN_STALLED_KEYS,
+  busyRunDelta,
+  percentile,
+  placeKeys
+} from './echo-latency-stalls.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const STREAM = path.join(ROOT, 'tests/fixtures/stream-output.mjs')
@@ -52,6 +75,8 @@ const KEYS = Number(option('--keys', 200))
 const STREAMS = Number(option('--streams', 10))
 const PORT = Number(option('--port', 9447))
 const BINARY = path.resolve(option('--binary', path.join(ROOT, 'dist/linux-unpacked/harnu')))
+/** A measured run waits until the one-minute load average is under this. */
+const MAX_LOAD = Number(option('--max-load', 10))
 
 /** The same 20-150 ms intervals on every run. */
 function intervals(count) {
@@ -111,9 +136,6 @@ function processesIn(folder, script) {
 
 const bytesWritten = (pid) =>
   Number(/^wchar: (\d+)/m.exec(readFileSync(`/proc/${pid}/io`, 'utf8'))[1])
-
-/** Nearest-rank percentile. */
-const percentile = (sorted, p) => sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)]
 
 const loadAverage = () =>
   os
@@ -217,73 +239,237 @@ async function main() {
       `(() => { const { app } = require('electron'); return { version: app.getVersion(), packaged: app.isPackaged, debugPort: process.argv.some((a) => a.includes('--remote-debugging-port')) } })()`
     )
 
-    // A second listener beside the app's own: what main received for each write to the echo PTY.
-    await inMain(
-      `const writes = (globalThis.__harnuEchoWrites = []); require('electron').ipcMain.on('pty:write', (_e, id, data, operator) => { if (id === ${JSON.stringify(echoPty)}) writes.push({ data, operator: operator === true }) }); return true`
-    )
-    const loadBefore = loadAverage()
-    const written = streamers.pids.map(bytesWritten)
-    const started = Date.now()
-    await inMain(
-      `for (const ms of ${JSON.stringify(intervals(KEYS))}) { await new Promise((r) => setTimeout(r, ms)); const key = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 }; await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', text: 'a', unmodifiedText: 'a', ...key }); await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...key }) } return true`
-    )
-    const seconds = (Date.now() - started) / 1000
-    const rates = streamers.pids.map((pid, i) => (bytesWritten(pid) - written[i]) / 1024 / seconds)
-    await until('the last echo', () =>
-      page(`performance.getEntriesByName('harnu-echo:${echoPty}:${KEYS}').length > 0`)
-    )
-    const after = await state()
-    const typed = (await inMain('return globalThis.__harnuEchoWrites')).filter(
-      (w) => w.data === 'a'
-    )
-    const flagged = typed.filter((w) => w.operator).length
-    if (typed.length !== KEYS || flagged !== KEYS) {
-      throw new Error(
-        `main received ${typed.length} of ${KEYS} keys, ${flagged} with the operator flag`
+    const echoMark = (n) => `harnu-echo:${echoPty}:${n}`
+    const keyMark = (n) => `harnu-key:${echoPty}:${n}`
+    const probe = async () =>
+      JSON.parse(
+        (await mainEval(`JSON.stringify(globalThis.__harnuPtyLinkProbe ?? null)`)) ?? 'null'
       )
-    }
-    const marks = new Map(
-      await page(
-        `performance.getEntriesByType('mark').filter((m) => m.name.startsWith('harnu-')).map((m) => [m.name, m.startTime])`
-      )
-    )
-    const gaps = []
-    for (let n = 1; n <= KEYS; n++) {
-      const key = marks.get(`harnu-key:${echoPty}:${n}`)
-      const echo = marks.get(`harnu-echo:${echoPty}:${n}`)
-      if (key === undefined || echo === undefined) {
-        throw new Error(`key ${n} has no ${key === undefined ? 'key' : 'echo'} mark`)
+    if (!(await probe())) throw new Error('no probe in main: build with VITE_HARNU_ECHO_PROBE=1')
+    /** The host's notes of the keys typed into the echo program: what main heard of the port. */
+    const keyNotes = async () => {
+      const state = await probe()
+      return {
+        notes: state.wrote.filter((w) => w.id === echoPty && w.data === 'a'),
+        relayed: state.relayed[echoPty] ?? 0
       }
-      gaps.push(echo - key)
     }
-    if (marks.has(`harnu-key:${echoPty}:${KEYS + 1}`)) throw new Error('more key marks than keys')
+    const keyMarkCount = () =>
+      page(
+        `performance.getEntriesByType('mark').filter((m) => m.name.startsWith('harnu-key:${echoPty}:')).length`
+      )
+
+    /** The page's own typing: a `keydown`, the `keypress` xterm reads a letter from, and a `keyup`. */
+    const startPageTyping = (delays) =>
+      page(`(() => {
+        const box = document.activeElement
+        if (!box || !box.classList.contains('xterm-helper-textarea')) throw new Error('no terminal focused')
+        const fire = (type, code) => {
+          const ev = new KeyboardEvent(type, { key: 'a', code: 'KeyA', bubbles: true, cancelable: true })
+          for (const name of ['keyCode', 'which']) Object.defineProperty(ev, name, { value: code })
+          if (type === 'keypress') Object.defineProperty(ev, 'charCode', { value: code })
+          box.dispatchEvent(ev)
+        }
+        const send = () => { fire('keydown', 65); fire('keypress', 97); fire('keyup', 65) }
+        window.__harnuTyping = { done: false, sent: 0 }
+        ;(async () => {
+          for (const ms of ${JSON.stringify(delays)}) {
+            await new Promise((r) => setTimeout(r, ms))
+            send()
+            window.__harnuTyping.sent++
+          }
+          window.__harnuTyping.done = true
+        })()
+        return true
+      })()`)
+    const typeOneFromPage = () => startPageTyping([0])
+    const typeFromMain = (delays) =>
+      inMain(
+        `for (const ms of ${JSON.stringify(delays)}) { await new Promise((r) => setTimeout(r, ms)); const key = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 }; await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', text: 'a', unmodifiedText: 'a', ...key }); await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...key }) } return true`
+      )
+    const typeOneFromMain = () => typeFromMain([0])
+
+    /** Main loops 500 ms every second and writes down each stall; `stop()` returns them. */
+    const startStalls = () =>
+      mainEval(
+        `(() => { const stalls = (globalThis.__harnuStalls = []); let stopped = false; const tick = () => { if (stopped) return; const start = Date.now(); while (Date.now() - start < 500); stalls.push({ start, end: Date.now() }); setTimeout(tick, 500) }; globalThis.__harnuStallStop = () => { stopped = true; return stalls }; setTimeout(tick, 100); return true })()`
+      )
+    const stopStalls = () => mainEval(`globalThis.__harnuStallStop()`)
+
+    const waitForLoad = async () => {
+      const end = Date.now() + 10 * 60_000
+      while (os.loadavg()[0] >= MAX_LOAD) {
+        if (Date.now() > end) throw new Error(`load average stayed at or above ${MAX_LOAD}`)
+        await sleep(5000)
+      }
+    }
+
+    /**
+     * One run. An unmeasured key first: it must leave its key mark, its echo and a note with the operator
+     * flag, with no `pty:data` relayed by main, or the link is not carrying the typing. Then exactly
+     * `KEYS` keys, paired by number from the marks the first key left.
+     */
+    const measure = async (name, { drive, driveOne, busy, delays }) => {
+      await waitForLoad()
+      const noteBefore = await keyNotes()
+      const first = (await keyMarkCount()) + 1
+      await driveOne()
+      await until(`the key mark and echo of an unmeasured key (${name})`, () =>
+        page(
+          `performance.getEntriesByName('${keyMark(first)}').length > 0 && performance.getEntriesByName('${echoMark(first)}').length > 0`
+        )
+      )
+      const probed = await until(
+        `the host's note of the unmeasured key (${name})`,
+        async () => {
+          const now = await keyNotes()
+          return now.notes.length > noteBefore.notes.length && now
+        },
+        5000
+      ).catch(() => {
+        throw new Error(
+          `${name}: no host note for the first key: the data link is not active, so the typing is on the IPC route`
+        )
+      })
+      if (!probed.notes.at(-1).operator)
+        throw new Error(`${name}: the first key had no operator flag`)
+      if (probed.relayed !== noteBefore.relayed) {
+        throw new Error(
+          `${name}: main relayed pty:data while the first key echoed: the echo did not come over the port`
+        )
+      }
+      await sleep(300)
+
+      const base = await keyMarkCount()
+      const notesAtStart = (await keyNotes()).notes.length
+      const relayedAtStart = (await keyNotes()).relayed
+      const loadBefore = loadAverage()
+      if (busy) await startStalls()
+      const started = Date.now()
+      let stalls = []
+      try {
+        await drive(delays)
+        await until(
+          `the last echo (${name})`,
+          () => page(`performance.getEntriesByName('${echoMark(base + KEYS)}').length > 0`),
+          60_000
+        )
+      } finally {
+        if (busy) stalls = await stopStalls()
+      }
+      const seconds = (Date.now() - started) / 1000
+      const loadAfter = loadAverage()
+      const end = await keyNotes()
+      const notes = end.notes.slice(notesAtStart)
+      const flagged = notes.filter((w) => w.operator).length
+      if (notes.length !== KEYS || flagged !== KEYS) {
+        throw new Error(
+          `${name}: main's notes hold ${notes.length} of ${KEYS} keys, ${flagged} with the operator flag`
+        )
+      }
+      if (end.relayed !== relayedAtStart) {
+        throw new Error(
+          `${name}: main relayed ${end.relayed - relayedAtStart} pty:data of the echo PTY during the run`
+        )
+      }
+      const { origin, marks } = await page(
+        `({ origin: performance.timeOrigin, marks: performance.getEntriesByType('mark').filter((m) => m.name.startsWith('harnu-')).map((m) => [m.name, m.startTime]) })`
+      )
+      const byName = new Map(marks)
+      const gaps = []
+      const keyTimes = []
+      for (let n = base + 1; n <= base + KEYS; n++) {
+        const key = byName.get(keyMark(n))
+        const echo = byName.get(echoMark(n))
+        if (key === undefined || echo === undefined) {
+          throw new Error(`${name}: key ${n} has no ${key === undefined ? 'key' : 'echo'} mark`)
+        }
+        gaps.push(echo - key)
+        keyTimes.push(key)
+      }
+      if (byName.has(keyMark(base + KEYS + 1))) throw new Error(`${name}: more key marks than keys`)
+      const inStall = placeKeys({ timeOrigin: origin, marks: keyTimes, stalls }).map(
+        (k) => k.inStall
+      )
+      return { name, gaps, inStall, stalls, seconds, loadBefore, loadAfter, flagged }
+    }
+
+    const written = streamers.pids.map(bytesWritten)
+    const ac2 = await measure('ac2', {
+      drive: typeFromMain,
+      driveOne: typeOneFromMain,
+      delays: intervals(KEYS)
+    })
+    const pageRun = (busy) => ({
+      drive: async (delays) => {
+        await startPageTyping(delays)
+        await until('the page to finish typing', () => page(`window.__harnuTyping.done`), 120_000)
+      },
+      driveOne: typeOneFromPage,
+      busy,
+      delays: intervals(KEYS)
+    })
+    const quiet = await measure('quiet', pageRun(false))
+    const busy = await measure('busy', pageRun(true))
+    const after = await state()
     if (build.debugPort || !build.packaged) throw new Error('the instance runs in dev mode')
     if (!before.webgl || !after.webgl) throw new Error('no live WebGL context')
     if (before.visibility !== 'visible' || after.visibility !== 'visible') {
       throw new Error('the window was hidden, so its timers were throttled')
     }
-    gaps.sort((a, b) => a - b)
+    const seconds = ac2.seconds + quiet.seconds + busy.seconds
+    const rates = streamers.pids.map((pid, i) => (bytesWritten(pid) - written[i]) / 1024 / seconds)
     rates.sort((a, b) => a - b)
     const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
       cwd: ROOT,
       encoding: 'utf8'
     }).trim()
+    const stats = (list) => {
+      const sorted = [...list].sort((a, b) => a - b)
+      return `p50 ${percentile(sorted, 50).toFixed(1)}, p95 ${percentile(sorted, 95).toFixed(1)}, min ${sorted[0].toFixed(1)}, max ${sorted[sorted.length - 1].toFixed(1)}`
+    }
     console.log(`build: Harnu ${build.version} at ${sha}, packaged, is.dev=false`)
     console.log(
       `machine: ${os.cpus().length} x ${os.cpus()[0].model}, ${Math.round(os.totalmem() / 2 ** 30)} GiB, Linux ${os.release()}`
     )
-    console.log(`load average: ${loadBefore} before, ${loadAverage()} after`)
     console.log(`live WebGL contexts: ${after.webgl}`)
     console.log(
       STREAMS
         ? `streaming shells: ${STREAMS}, each wrote ${rates[0].toFixed(0)} to ${rates[rates.length - 1].toFixed(0)} KiB/s while typing`
         : 'streaming shells: 0'
     )
-    console.log(`keys: ${KEYS} typed, ${gaps.length} echoed, over ${seconds.toFixed(1)} s`)
-    console.log(`keys that reached main with the operator flag: ${flagged}/${KEYS}`)
     console.log(
-      `gap (ms): p50 ${percentile(gaps, 50).toFixed(1)}, p95 ${percentile(gaps, 95).toFixed(1)}, min ${gaps[0].toFixed(1)}, max ${gaps[gaps.length - 1].toFixed(1)}`
+      'data link: active (every run: a host note with the operator flag per key, no pty:data relayed by main)'
     )
+    for (const run of [ac2, quiet, busy]) {
+      console.log(
+        `${run.name}: load average ${run.loadBefore} before, ${run.loadAfter} after, ${run.seconds.toFixed(1)} s`
+      )
+      console.log(
+        `${run.name}: keys ${KEYS} typed, ${run.gaps.length} echoed, ${run.flagged}/${KEYS} reached main's notes with the operator flag`
+      )
+      console.log(`${run.name}: gap (ms): ${stats(run.gaps)}`)
+    }
+    const delta = busyRunDelta({ gaps: busy.gaps, inStall: busy.inStall, quiet: quiet.gaps })
+    const stallMs = busy.stalls.map((s) => s.end - s.start)
+    console.log(
+      `busy: ${busy.stalls.length} stalls of main (${Math.min(...stallMs)} to ${Math.max(...stallMs)} ms), ${delta.stalled} of ${KEYS} keys sent inside one`
+    )
+    const outside = busy.gaps.filter((_, i) => !busy.inStall[i])
+    if (outside.length)
+      console.log(`busy: keys outside a stall (${outside.length}): ${stats(outside)}`)
+    const inside = busy.gaps.filter((_, i) => busy.inStall[i])
+    console.log(`busy: keys inside a stall (${inside.length}): ${stats(inside)}`)
+    console.log(
+      `rule: p95 of keys inside a stall ${delta.stalledP95.toFixed(1)} - quiet p95 ${delta.quietP95.toFixed(1)} = ${delta.delta.toFixed(1)} ms (at most ${MAX_DELTA_MS})`
+    )
+    if (!delta.enough) {
+      throw new Error(
+        `only ${delta.stalled} keys were sent inside a stall (at least ${MIN_STALLED_KEYS})`
+      )
+    }
+    console.log(delta.delta <= MAX_DELTA_MS ? 'verdict: within the rule' : 'verdict: OVER the rule')
+    if (delta.delta > MAX_DELTA_MS) process.exitCode = 1
   } catch (error) {
     const tail = readFileSync(path.join(scratch, 'app.log'), 'utf8').split('\n').slice(-15)
     console.error(tail.join('\n'))
@@ -311,4 +497,4 @@ async function main() {
 }
 
 await main()
-process.exit(0)
+process.exit(process.exitCode ?? 0)
