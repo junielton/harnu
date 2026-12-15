@@ -20,7 +20,8 @@ import {
 export interface NotifyPayload {
   title: string
   body?: string
-  sessionId: string
+  /** Absent for a notice about the app itself: a click only focuses the window. */
+  sessionId?: string
   /**
    * Where a click should take the operator (T44 S4). Default (absent) selects
    * `sessionId`; `'inbox'` opens the Approval Inbox instead — for a parked MCP
@@ -50,6 +51,63 @@ export function buildNotificationOptions(
   return { title: payload.title, body: payload.body ?? '', icon: iconPath }
 }
 
+export type PtyHostNoticeType = 'restarted' | 'down' | 'silent'
+
+/** Something the operator has to be told about the PTY host. `count`: sessions that ended. */
+export interface PtyHostNotice {
+  seq: number
+  type: PtyHostNoticeType
+  count: number
+}
+
+/** What `pty:hostEvent` carries. `recovered`: no `down`/`silent` notice up to `seq` still holds. */
+export type PtyHostEvent = PtyHostNotice | { type: 'recovered'; seq: number }
+
+/**
+ * The host notices are state, not events: one raised before the window listens, or across a
+ * reload, is still there when the renderer asks. The latest of each kind is held until a window
+ * says it showed it; `down` and `silent` are also dropped when their condition ends. Main words
+ * nothing: it has no localized text.
+ */
+export function createPtyHostNotices(send: (event: PtyHostEvent) => void) {
+  let seq = 0
+  let recovered = 0
+  const unshown = new Map<PtyHostNoticeType, PtyHostNotice>()
+  /** The last one raised of a condition that has not ended. */
+  const open = new Map<PtyHostNoticeType, number>()
+  return {
+    notice(type: PtyHostNoticeType, count: number): void {
+      const notice: PtyHostNotice = { seq: ++seq, type, count }
+      unshown.set(type, notice)
+      if (type !== 'restarted') open.set(type, notice.seq)
+      send(notice)
+    },
+    resolved(type: 'down' | 'silent'): void {
+      const ended = open.get(type)
+      if (ended === undefined) return
+      open.delete(type)
+      unshown.delete(type)
+      recovered = Math.max(recovered, ended)
+      send({ type: 'recovered', seq: ended })
+    },
+    state: (): { notices: PtyHostNotice[]; recovered: number } => ({
+      notices: [...unshown.values()].sort((a, b) => a.seq - b.seq),
+      recovered
+    }),
+    shown(shownSeq: number): void {
+      for (const [type, notice] of unshown) if (notice.seq === shownSeq) unshown.delete(type)
+    }
+  }
+}
+
+let noticeWindow: () => BrowserWindow | null = () => null
+
+/** The app's host notices, sent to the window `registerNotifications` was given. */
+export const ptyHostNotices = createPtyHostNotices((event) => {
+  const win = noticeWindow()
+  if (win && !win.isDestroyed()) win.webContents.send('pty:hostEvent', event)
+})
+
 /**
  * Wire the `notify:show` channel. Fire-and-forget from the renderer; on click we
  * restore + focus the window and emit `notify:activate` so the store can select
@@ -59,6 +117,9 @@ export function registerNotifications(
   getWindow: () => BrowserWindow | null,
   iconPath: string
 ): void {
+  noticeWindow = getWindow
+  ipcMain.handle('pty:hostState', () => ptyHostNotices.state())
+  ipcMain.on('pty:hostNoticeShown', (_e, seq: number) => ptyHostNotices.shown(seq))
   ipcMain.on('notify:show', (_e, payload: NotifyPayload) => {
     try {
       if (!shouldShowNotification(payload, Notification.isSupported())) return
@@ -74,7 +135,7 @@ export function registerNotifications(
         // Approval Inbox instead. Physically distinct channel from session-select.
         if (payload.activate === 'inbox') {
           win.webContents.send('notify:activate-inbox')
-        } else {
+        } else if (payload.sessionId) {
           win.webContents.send('notify:activate', { sessionId: payload.sessionId })
         }
       })
