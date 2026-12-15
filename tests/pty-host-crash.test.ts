@@ -692,9 +692,35 @@ describe('a new process and its listeners', () => {
   })
 })
 
+describe('output across a respawn under one id', () => {
+  it('drops late output of the old process and keeps what main injected for the new one', () => {
+    const r = rig()
+    r.hosts[0].say({ type: 'ready' })
+    const stream: string[] = []
+    r.client.onOutput((_id, data) => stream.push(data))
+    r.client.spawn('sh', [], { ptyId: 'a' }).start()
+    r.client.spawn('sh', [], { ptyId: 'a' }).start()
+    r.hosts[0].say({ type: 'data', id: 'a', incarnation: 1, data: 'late', seq: 4, fast: false })
+    r.hosts[0].say({
+      type: 'data',
+      id: 'a',
+      incarnation: 1,
+      data: 'notice',
+      seq: 10,
+      fast: false,
+      injected: true
+    })
+    r.hosts[0].say({ type: 'data', id: 'a', incarnation: 2, data: 'new', seq: 13, fast: false })
+    expect(stream).toEqual(['notice', 'new'])
+  })
+})
+
 /** A host process made of the real core, in this thread, that the test can kill. */
-function loopbackHost(): HostProcess & { die(): void; deaf: boolean; lost: number } {
-  const pair = createPortPair()
+function loopbackHost(
+  /** Deliver each message in a later turn, as a utility process's channel does. */
+  asynchronous = false
+): HostProcess & { die(): void; deaf: boolean; lost: number } {
+  const pair = createPortPair(asynchronous ? (deliver) => void setImmediate(deliver) : undefined)
   let alive = true
   let exited: (code: number) => void = () => {}
   const host = {
@@ -727,7 +753,7 @@ function loopbackHost(): HostProcess & { die(): void; deaf: boolean; lost: numbe
 
 describe('the app when its host is lost', () => {
   /** `pty.ts` with the switch on, over loopback hosts. */
-  async function app(): Promise<{
+  async function app(asynchronous = false): Promise<{
     pty: typeof import('../src/main/pty')
     hosts: ReturnType<typeof loopbackHost>[]
     sent: { channel: string; payload: Record<string, unknown> }[]
@@ -750,7 +776,7 @@ describe('the app when its host is lost', () => {
     const notices: [string, number][] = []
     client.startPtyHost({
       fork: () => {
-        const host = loopbackHost()
+        const host = loopbackHost(asynchronous)
         hosts.push(host)
         return host
       },
@@ -857,6 +883,26 @@ describe('the app when its host is lost', () => {
   }
 
   const settled = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 20))
+
+  it('a sideload retry shows its notice through the process port', async () => {
+    const a = await app(true)
+    sideloaded(a)
+    await claude(a)
+    await vi.waitFor(() => expect(h.spawned).toHaveLength(1))
+    // The first process dies at once without the mod saying hello: it is retried without the plugin.
+    h.spawned[0].exit({ exitCode: 1 })
+    await vi.waitFor(() => expect(h.spawned).toHaveLength(2))
+    // Late output of the first process must still not reach the screen.
+    h.spawned[0].print('late output of the first process')
+    await settled()
+    const shown = a.sent
+      .filter((s) => s.channel === 'pty:data')
+      .map((s) => String(s.payload.data))
+      .join('')
+    expect(shown).toContain('restarted without bundled plugins')
+    expect(shown).not.toContain('late output of the first process')
+    a.stop()
+  })
 
   it('a restart during a sideload retry ends the pty once with the restart mark', async () => {
     const a = await app()

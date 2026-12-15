@@ -239,7 +239,9 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       }
       case 'data': {
         const current = latest.get(message.id)
-        if (current !== undefined && message.incarnation < current) return
+        // Output of an earlier process is dropped. Injected bytes are main's own, sent just before
+        // the respawn that advanced `latest`: no process printed them, so they are never stale.
+        if (!message.injected && current !== undefined && message.incarnation < current) return
         const proc = processes.get(message.incarnation)
         if (proc?.gone) return
         const apply = (): void => {
