@@ -20,10 +20,14 @@ import { createPtyFlusher } from '../pty-flush'
 import {
   versionError,
   versioned,
+  type HostDataPort,
   type HostPort,
   type HostToMain,
+  type HostToWindow,
   type MainToHost,
-  type QuitEntry
+  type QuitEntry,
+  type Versioned,
+  type WindowToHost
 } from './protocol'
 
 /** Unacknowledged output copy that pauses a process. */
@@ -49,6 +53,18 @@ interface Incarnation {
   printed: boolean
   /** Windows: resize marks waiting for the first output. */
   deferredMarks: { cols: number; rows: number }[]
+}
+
+/** The one data port the host holds, to the window's current document (S-4a). */
+interface Link {
+  link: number
+  port: HostDataPort
+  /** The port's `hello` was answered. */
+  welcomed: boolean
+  /** The cutover was read: output goes to the port from here, as well as to main's copy. */
+  routing: boolean
+  /** The renderer's pause, per PTY id. It lives and dies with the link. */
+  paused: Set<string>
 }
 
 interface Stream {
@@ -310,8 +326,16 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   const streams = new Map<string, Stream>()
   /** Set while an `inject` sends its own bytes, which no process printed. */
   let injecting = false
+  let link: Link | undefined
 
   const post = (message: HostToMain): void => port.postMessage(versioned(message))
+  const postWindow = (l: Link, message: HostToWindow): void => {
+    try {
+      l.port.postMessage(versioned(message))
+    } catch {
+      // The document went away between the check and the post: its close is on the way.
+    }
+  }
 
   const flusher = createPtyFlusher({
     // Monotonic: a wall clock stepped backwards would hold a keystroke window open.
@@ -331,6 +355,8 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         fast,
         ...(injecting ? { injected: true as const } : {})
       })
+      // The same chunk, with the same offset, to the window: main's copy above is what main keeps.
+      if (link?.routing) postWindow(link, { type: 'data', id, data, seq, fast })
       weigh(id)
     }
   })
@@ -339,7 +365,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   const drain = (id: string): void => flusher.flush(id)
 
   function applyHolds(inc: Incarnation): void {
-    const want = inc.heldByMain || inc.heldByCopy
+    const want = inc.heldByMain || inc.heldByCopy || link?.paused.has(inc.id) === true
     if (want === inc.paused) return
     inc.paused = want
     try {
@@ -400,6 +426,8 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     current.set(id, inc)
     // Answered before the handlers attach, so no output or exit can precede the pid.
     post({ type: 'spawned', id, incarnation, pid: proc.pid })
+    // A PTY born after the activation: the preload may send its input once it knows the name.
+    if (link?.routing) postWindow(link, { type: 'open', id, incarnation })
 
     proc.onData((data) => {
       if (inc.exited || current.get(id) !== inc) return
@@ -458,6 +486,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   }
 
   function release(id: string): void {
+    link?.paused.delete(id)
     flusher.drop(id)
     streams.delete(id)
     const inc = current.get(id)
@@ -473,6 +502,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
 
   /** The quit: end every PTY and the session of each, then say so. */
   function killAll(entries: readonly QuitEntry[]): void {
+    if (link) endLink(link)
     const live: Incarnation[] = []
     for (const inc of incarnations.values()) {
       flusher.drop(inc.id)
@@ -505,7 +535,120 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     })
   }
 
-  function handle(message: MainToHost): void {
+  /** The link is over: its port is closed and its pauses are released. Never touches a PTY otherwise. */
+  function endLink(l: Link): void {
+    if (link === l) link = undefined
+    try {
+      l.port.close()
+    } catch {
+      // already closed
+    }
+    for (const id of l.paused) {
+      const inc = current.get(id)
+      if (inc && !inc.exited) applyHolds(inc)
+    }
+    l.paused.clear()
+  }
+
+  function connectWindow(message: { link: number }, ports: HostDataPort[] | undefined): void {
+    const dataPort = ports?.[0]
+    if (!dataPort) {
+      console.error(`[pty-host] link ${message.link} came without a port`)
+      return
+    }
+    if (link) endLink(link)
+    const l: Link = {
+      link: message.link,
+      port: dataPort,
+      welcomed: false,
+      routing: false,
+      paused: new Set()
+    }
+    link = l
+    dataPort.onMessage((raw) => fromWindow(l, raw as Versioned<WindowToHost>))
+    dataPort.onClose?.(() => {
+      // The document went away: its pauses go with it.
+      if (link === l) endLink(l)
+    })
+  }
+
+  /** A message on the data port: checked for its version before anything else. */
+  function fromWindow(l: Link, message: Versioned<WindowToHost>): void {
+    if (link !== l) return
+    const mismatch = versionError(message)
+    if (mismatch) {
+      // Only this port ends: the host, its PTYs and the control route are not touched.
+      console.error(`[pty-host] ${mismatch}`)
+      endLink(l)
+      return
+    }
+    if (message.type === 'hello') {
+      l.welcomed = true
+      postWindow(l, { type: 'welcome', link: l.link })
+      return
+    }
+    if (!l.welcomed) return
+    switch (message.type) {
+      case 'write': {
+        // A PTY already released gets nothing and no note.
+        const inc = current.get(message.id)
+        if (!inc || inc.exited || inc.released) return
+        post({
+          type: 'wrote',
+          id: inc.id,
+          incarnation: inc.incarnation,
+          data: message.data,
+          operator: message.operator === true,
+          at: Date.now()
+        })
+        handle({
+          type: 'write',
+          id: inc.id,
+          incarnation: inc.incarnation,
+          data: message.data,
+          operator: message.operator === true
+        })
+        return
+      }
+      case 'resize': {
+        const inc = current.get(message.id)
+        if (!inc || inc.exited || inc.released) return
+        const cols = Math.max(1, message.cols)
+        const rows = Math.max(1, message.rows)
+        post({ type: 'resizeRequested', id: inc.id, incarnation: inc.incarnation, cols, rows })
+        handle({ type: 'resize', id: inc.id, incarnation: inc.incarnation, cols, rows })
+        return
+      }
+      case 'flow': {
+        if (message.paused) l.paused.add(message.id)
+        else l.paused.delete(message.id)
+        const inc = current.get(message.id)
+        if (inc && !inc.exited) applyHolds(inc)
+      }
+    }
+  }
+
+  function cutover(message: { link: number; paused: string[] }): void {
+    const l = link
+    if (!l || l.link !== message.link || !l.welcomed || l.routing) return
+    l.routing = true
+    // The renderer's pauses are the link's before main drops its own flag at the activation.
+    for (const id of message.paused) {
+      l.paused.add(id)
+      const inc = current.get(id)
+      if (inc && !inc.exited) applyHolds(inc)
+    }
+    const live = [...current.values()]
+      .filter((inc) => !inc.exited)
+      .map((inc) => ({
+        id: inc.id,
+        incarnation: inc.incarnation,
+        seq: streams.get(inc.id)?.sent ?? 0
+      }))
+    post({ type: 'linkActive', link: l.link, live })
+  }
+
+  function handle(message: MainToHost, ports?: HostDataPort[]): void {
     switch (message.type) {
       case 'spawn':
         start(message)
@@ -584,15 +727,24 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         return
       case 'ping':
         post({ type: 'pong' })
+        return
+      case 'connectWindow':
+        connectWindow(message, ports)
+        return
+      case 'disconnectWindow':
+        if (link && link.link === message.link) endLink(link)
+        return
+      case 'cutover':
+        cutover(message)
     }
   }
 
-  port.onMessage((message) => {
+  port.onMessage((message, ports) => {
     const mismatch = versionError(message)
     if (mismatch) {
       post({ type: 'refused', error: mismatch })
       return
     }
-    handle(message)
+    handle(message, ports)
   })
 }

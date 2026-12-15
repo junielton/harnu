@@ -19,10 +19,12 @@ import {
 } from './supervisor'
 import {
   createPortPair,
+  ptyHostEnabled,
   versionError,
   versioned,
   PTY_HOST_DOWN,
   type HostToMain,
+  type LiveEntry,
   type MainPort,
   type MainToHost,
   type PtySpawnOptions,
@@ -83,6 +85,20 @@ export type RemoteSpawnOptions = PtySpawnOptions & { ptyId?: string }
 
 export type OutputListener = (id: string, data: string, seq: number, fast: boolean) => void
 
+/**
+ * What a window said on its data port that main must still know (S-4a): the host posts a note for
+ * each write and resize before it applies it, ordered with the output copy.
+ */
+export type PtyNote =
+  | { kind: 'write'; id: string; data: string; operator: boolean; at: number }
+  | { kind: 'resize'; id: string; cols: number; rows: number }
+
+/** The life of the data link, as the host tells it. */
+export type LinkEvent =
+  | { type: 'active'; link: number; live: LiveEntry[] }
+  /** The host is gone, said before the exits of the PTYs it held. */
+  | { type: 'hostLost' }
+
 export interface PtyHostClient {
   spawn(file: string, args: string[], options: RemoteSpawnOptions): IPty
   /** Every PTY's stream: what the ring keeps and the renderer draws. */
@@ -94,6 +110,14 @@ export interface PtyHostClient {
    */
   flush(id: string, done: () => void): void
   inject(id: string, data: string): void
+  /** The window's writes and resizes, as the host accepted them. */
+  onNote(listener: (note: PtyNote) => void): void
+  onLink(listener: (event: LinkEvent) => void): void
+  /** Hands the host the host end of a new data port (spec S-4a). */
+  connectWindow(link: number, port: unknown): void
+  /** The renderer's last IPC write is behind it; `paused`: the PTYs it holds paused. */
+  cutover(link: number, paused: string[]): void
+  disconnectWindow(link: number): void
   release(id: string): void
   killAll(): void
   /** PTYs running or being spawned: what a silent host may not be killed with. */
@@ -157,6 +181,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   const flushes = new Map<number, Flush>()
   const applied = new Map<string, Applied>()
   let output: OutputListener = () => {}
+  let noteListener: (note: PtyNote) => void = () => {}
+  let linkListener: (event: LinkEvent) => void = () => {}
   let generation = 0
   let admitting = true
   /** Set by `beginQuit`: the list the fallback sweeps and what is still to answer. */
@@ -170,6 +196,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     | undefined
 
   const post = (message: MainToHost): void => port.postMessage(versioned(message))
+  const postWith = (message: MainToHost, transfer: unknown[]): void =>
+    port.postMessage(versioned(message), transfer)
 
   function acknowledge(id: string): void {
     const a = applied.get(id)
@@ -269,14 +297,22 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       }
       case 'data': {
         const current = latest.get(message.id)
-        // Output of an earlier process is dropped. Injected bytes are main's own, sent just before
-        // the respawn that advanced `latest`: no process printed them, so they are never stale.
-        if (!message.injected && current !== undefined && message.incarnation < current) return
+        // Injected bytes are main's own, sent just before the respawn that advanced `latest`: no
+        // process printed them, so they belong to the id and the incarnation filter never sees
+        // them. One whose offset is already applied is a repeat and is dropped (S-4a).
+        if (message.injected) {
+          if (message.seq <= (applied.get(message.id)?.seq ?? 0)) return
+          output(message.id, message.data, message.seq, message.fast)
+          noteApplied(message.id, message.seq)
+          return
+        }
+        // Output of an earlier process is dropped.
+        if (current !== undefined && message.incarnation < current) return
         const proc = processes.get(message.incarnation)
         if (proc?.gone) return
         const apply = (): void => {
           // The process's own copy first: the screen model reads a chunk no later than the ring.
-          if (!message.injected) proc?.data?.(message.data)
+          proc?.data?.(message.data)
           output(message.id, message.data, message.seq, message.fast)
           noteApplied(message.id, message.seq)
         }
@@ -301,6 +337,28 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
         return
       case 'killedAll':
         quit?.done()
+        return
+      case 'linkActive':
+        linkListener({ type: 'active', link: message.link, live: message.live })
+        return
+      case 'wrote':
+      case 'resizeRequested': {
+        // A note of a process that is not the current one of its id is of no use to main.
+        if (latest.get(message.id) !== message.incarnation) return
+        const note: PtyNote =
+          message.type === 'wrote'
+            ? {
+                kind: 'write',
+                id: message.id,
+                data: message.data,
+                operator: message.operator,
+                at: message.at
+              }
+            : { kind: 'resize', id: message.id, cols: message.cols, rows: message.rows }
+        const proc = processes.get(message.incarnation)
+        if (proc) deliver(proc, () => noteListener(note))
+        else noteListener(note)
+      }
     }
   }
 
@@ -323,6 +381,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
 
   function hostGone(): number {
     generation++
+    // Before any exit it causes: the window must be on IPC when it hears of them (S-4a).
+    linkListener({ type: 'hostLost' })
     let running = 0
     const lost = [...processes]
     latest.clear()
@@ -448,6 +508,15 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       post({ type: 'flush', id, request })
     },
     inject: (id, data) => post({ type: 'inject', id, data }),
+    onNote: (listener) => {
+      noteListener = listener
+    },
+    onLink: (listener) => {
+      linkListener = listener
+    },
+    connectWindow: (link, port) => postWith({ type: 'connectWindow', link }, [port]),
+    cutover: (link, paused) => post({ type: 'cutover', link, paused }),
+    disconnectWindow: (link) => post({ type: 'disconnectWindow', link }),
     release(id) {
       forgetApplied(id)
       const incarnation = latest.get(id)
@@ -484,16 +553,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   }
 }
 
-/**
- * The host core runs in its own process unless `HARNU_PTY_HOST=0` keeps it in main (the fallback
- * of one release). A test run keeps it in main on its own, so the suites that mock node-pty run
- * against the same core; `HARNU_PTY_HOST=1` asks for the process there too.
- */
-export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => {
-  if (env.HARNU_PTY_HOST === '1') return true
-  if (env.HARNU_PTY_HOST === '0') return false
-  return !env.VITEST
-}
+export { ptyHostEnabled }
 
 export interface PtyHostStart extends HostEvents {
   /** Starts one host process. Never called while the core runs in main. */
@@ -521,6 +581,13 @@ export const spawn = app.client.spawn
 export const onOutput = app.client.onOutput
 export const flush = app.client.flush
 export const inject = app.client.inject
+export const onNote = app.client.onNote
+export const onLink = app.client.onLink
+export const hostLink = {
+  connectWindow: app.client.connectWindow,
+  cutover: app.client.cutover,
+  disconnectWindow: app.client.disconnectWindow
+}
 export const release = app.client.release
 export const killAll = app.client.killAll
 export const hostGeneration = app.client.hostGeneration
@@ -551,12 +618,20 @@ export function startPtyHost({ fork, ...events }: PtyHostStart): void {
  */
 export function startAppPtyHost(
   fork: HostFork,
-  { notice, resolved }: Pick<HostEvents, 'notice' | 'resolved'>
+  { notice, resolved, ready }: Pick<HostEvents, 'notice' | 'resolved' | 'ready'>
 ): void {
-  startPtyHost({ fork, notice, resolved, stall: (ms) => getStallMonitor()?.ptyHostStall(ms) })
+  startPtyHost({
+    fork,
+    notice,
+    resolved,
+    ready,
+    stall: (ms) => getStallMonitor()?.ptyHostStall(ms)
+  })
 }
 /** The app is quitting: a host that ends from here on is not replaced. */
 export const stopPtyHost = (): void => app.supervisor?.stop()
+/** A utility host is up and answering (always false while the core runs in main). */
+export const isPtyHostReady = (): boolean => app.supervisor?.isReady() ?? false
 /** Whether an open must be refused at once: the host is down and will not be tried yet. */
 export const isPtyHostDown = (): boolean =>
   (app.supervisor?.isDown() ?? false) || app.client.admissionClosed()
