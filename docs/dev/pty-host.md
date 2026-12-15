@@ -55,8 +55,11 @@ S-3b-2. The variable is read once, when main starts. `window.api` does not chang
   link and keeps relaying over IPC. It never kills or restarts the host. The preload shows the port output it
   buffered only where that output continues what the page already has (main's copy, relayed over IPC,
   carries every byte in order and fills any gap, and a chunk at or below the last offset shown is dropped),
-  repeats its pauses on IPC, sends held input on IPC in order and stays on IPC until the next reload or host
-  restart. A lost host sends `pty:linkDown` first, and the preload delivers everything it buffered before
+  repeats its pauses on IPC (and a resume the page asked for while the link was cutting over, so main's own
+  pause flag matches what the page wants), sends held input on IPC in order and stays on IPC until the next
+  reload or host restart. A new link closing an old port shows what that port buffered the same way. A
+  version mismatch after the handshake ends only that port: held input goes on IPC in order and the preload
+  tells main (`pty:linkAbort`), so main relays output again. A lost host sends `pty:linkDown` first, and the preload delivers everything it buffered before
   the exits, since a lost host relays nothing more.
 - **How long a link lives.** With its document: a main-frame, not same-document navigation to the
   renderer, a gone render process, a closed or destroyed window. A cancelled close, a blocked navigation or
