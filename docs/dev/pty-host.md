@@ -53,3 +53,13 @@ child of that instance that is the parent of its shells.
 1. **A shell goes through the process.** Open a terminal, type, resize, `exit 3`.
 2. **Kill the host under a flood.** Run `yes` in a terminal, then `kill -9` the host. Main must stay
    up, the terminal must show "The terminal process restarted", and a new terminal must work.
+
+### Last run
+
+2026-12-14, Linux, unpacked build (`npm run build:unpack`), virtual display:
+
+- A shell spawned, echoed, resized (24x80 to 30x100) and exited with code 3 through the process.
+- `kill -9` on the host while one of two shells ran `yes`: main stayed up, both panes stayed open with
+  "The terminal process restarted", the notice said 2 sessions ended, no process of the old host was
+  left, and a new shell ran under a new host. In the flooded pane the line appeared after the output
+  already queued had been drawn.
