@@ -55,7 +55,8 @@ export async function adoptPtyStream(
   if (replay.data) write(replay.data, onReplayParsed)
   else onReplayParsed?.()
   const queued: SeqChunk[] = queue
-  floor = replay.seq
+  // An empty replay covers no bytes, so it floors nothing (a real chunk's offset is above 0).
+  floor = replay.seq > 0 ? replay.seq : -1
   queue = null
   for (const chunk of dedupeAfterSeq(queued, replay.seq)) write(chunk.data)
   return off
