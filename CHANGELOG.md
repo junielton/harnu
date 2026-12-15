@@ -96,6 +96,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   **I'll check**. You see where to go and what you are looking for before you start the steps.
 - **Terminals now run in their own process, and quitting Harnu leaves no shell behind.** Quitting stops every terminal's processes, including background jobs a shell started, within three seconds, and no helper process is left running. If Harnu itself is killed, the shells still get the hangup; a job that ignores it can survive. Set `HARNU_PTY_HOST=0` to keep terminals inside the main process for one more release.
 - **A key's echo no longer waits for the main process.** The direct channel between the window and the terminal process is now on by default, so a keystroke's echo no longer waits behind work Harnu is doing elsewhere. `HARNU_PTY_PORT=0` turns it off.
+- **The terminal process now answers what a program asks its terminal.** When a CLI asks for the terminal's size, colours or features, the reply comes from the process that runs it, so it no longer waits for the window to be free. Nothing should look different. Each open terminal uses about 20 MB more memory when its history is full.
 
 ## 2026-12-14
 
