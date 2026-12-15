@@ -37,6 +37,8 @@ export interface StallMonitor {
   rendererStalledMs(spanMs: number, nowMs?: number): number
   /** Records reported by the renderer (untrusted: clamped, rate limited). */
   reportRenderer(batch: unknown): number
+  /** A stall of the PTY host: a late heartbeat of its loop, or its silence. */
+  ptyHostStall(durationMs: number): void
   /**
    * Blocks the main thread for `ms` as owner `diagnostic:injected-stall` (tests and demos).
    * `cpu: true` spins until the thread has consumed `ms` of CPU time instead of `ms` of wall time:
@@ -147,6 +149,15 @@ export function startStallMonitor(opts: StallMonitorOptions): StallMonitor {
         accepted++
       }
       return accepted
+    },
+    ptyHostStall(durationMs) {
+      record({
+        atMs: Date.now(),
+        thread: 'pty-host',
+        durationMs: Math.round(durationMs),
+        owner: 'pty-host',
+        ownerKind: 'job'
+      })
     },
     injectMainStall(ms, opts) {
       withOwner('diagnostic:injected-stall', 'job', () => {
