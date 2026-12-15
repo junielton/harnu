@@ -90,8 +90,9 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
   parsed three times (main's model, the host's model and the renderer's xterm).
 - Serializing a full model blocks the host for about 200 ms, and a key typed meanwhile echoes that late.
   Nothing serializes in the app until S-5b sends the reveal request.
-- Parsing in the host adds a few milliseconds to some echoes under heavy output, so a key typed just before a
-  fast window closes can now miss it and wait for the 16 ms coalesce.
+- The models parse one at a time: a terminal gets its next chunks only when the one before it has parsed, so
+  a key and its echo wait for one parse, not for one per printing PTY. A query's reply can wait behind the
+  models in line. A turn is capped at 64 KiB per model.
 - One new dependency, `@xterm/addon-serialize` (MIT), for snapshots.
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
