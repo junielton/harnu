@@ -95,11 +95,12 @@ terminal's own, or `pty.hostDown`), the folder is free again and the budget unit
 you may retry once.
 
 **`pty.hostDown`: no terminal can be opened right now.** Only where the operator runs terminals in
-their own process (`HARNU_PTY_HOST=1`, opt-in): it crashed repeatedly. `create_session` and
-`spawn_terminal` refuse at once and start nothing. Wait a minute and call again once; that call
-tries one restart. If it still fails, tell the operator that restarting Harnu fixes it. When that
-process restarts, every terminal it held ends (`exit.hostRestart: true`, no exit code); a Claude
-session can be resumed, a shell has to be opened again.
+their own process (`HARNU_PTY_HOST=1`, opt-in): it is restarting, did not answer the start in
+time, or is down after repeated crashes. `create_session` and `spawn_terminal` start nothing. Wait
+a minute and call again once; if the process is down, that call tries one restart. If it still
+fails, tell the operator that restarting Harnu fixes it. When that process restarts, every terminal
+it held ends (`exit.hostRestart: true`, no exit code); a Claude session can be resumed, a shell has
+to be opened again.
 
 **Other reads see a dispatch immediately.** From the moment Harnu accepts it,
 `get_session`/`get_fleet` from any session show the new session with **`inflight: true`**
