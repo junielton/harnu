@@ -414,6 +414,8 @@ describe('create_session over a spawn that did not work', () => {
       const key = `synthetic-${keys.length + 1}-${Math.random().toString(36).slice(2, 8)}`
       keys.push(key)
       void (async () => {
+        // An answer over IPC never arrives inside the send.
+        await new Promise((resolve) => setImmediate(resolve))
         if (opensPty === 'before the ack') {
           await (
             h.handlers.get('pty:create')!(

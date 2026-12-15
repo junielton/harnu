@@ -68,7 +68,8 @@ import {
   setCompanionSpawnProvider,
   dropOperatorScreenModels,
   livePtyDescriptors,
-  waitForSessionReady
+  waitForSessionReady,
+  onSpawnFailures
 } from './pty'
 import { startPtyHost, stopPtyHost } from './pty-host/client'
 import { utilityHost } from './pty-host/supervisor'
@@ -936,6 +937,7 @@ app.whenReady().then(async () => {
   // it overrides pty's `--mcp-config` provider, so it must run AFTER
   // `registerPtyHandlers` set the default (order satisfied above).
   const cmdBridge = registerCommandBridge(() => mainWindow)
+  onSpawnFailures(cmdBridge.spawnFailures)
   // Missions v4 S-16b: the hand-off door starts its session the way the operator's own dispatch does
   // (`session.dispatchCard` over this bridge, never the agent-controlled `session.create`).
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
