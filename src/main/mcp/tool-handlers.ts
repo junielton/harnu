@@ -83,8 +83,11 @@ import {
   sessionOwnedByHarnu,
   spawnOriginForSession,
   waitForSessionReady,
-  writeTerminalPty
+  writeTerminalPty,
+  isPtyHostDown,
+  PtyHostDownError
 } from '../pty'
+import { PTY_HOST_DOWN } from '../pty-host/protocol'
 import { ensureShelvedRestored } from '../gc/shelve-restore-shell'
 import {
   AGENT_TERMINAL_SIZE,
@@ -258,7 +261,8 @@ import {
   evictObservedSessions,
   listInflightSessions,
   registerInflightSession,
-  type InflightEntry
+  type InflightEntry,
+  evictInflightSessionById
 } from './inflight-session-registry'
 import { clearInjectionEscalation, getInjectionEscalations } from './injection-escalation-registry'
 import {
@@ -1138,6 +1142,8 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   const caller = declaredCaller(args)
   if (!caller.ok) return errorResult(caller.error)
+  // S-3b: with the PTY host down nothing can start, so nothing is restored or reserved either.
+  if (isPtyHostDown()) return steerError(PTY_HOST_DOWN, ctx.folder)
   // U2.3a (design C3): a session opened in a shelved worktree brings it back first, here as well as
   // in `createPty`, so a failure is this call's error and not an `ok:true` with a session that never
   // materializes.
@@ -1208,6 +1214,11 @@ const createSessionHandler: Handler = async (args, ctx) => {
     },
     awaitMaterialization: (syntheticId, timeoutMs) =>
       bridge.awaitMaterialization(syntheticId, timeoutMs),
+    materializationFailure: (syntheticId) => bridge.materializationFailure?.(syntheticId),
+    onSpawnFailed: (syntheticId) => {
+      evictInflightSessionById(syntheticId)
+      if (stepSpawn) dropPendingSpawn(folder)
+    },
     tryReserve: (f) => tryReserveInFlight(f),
     attachSyntheticId: (f, syntheticId) => attachSyntheticId(f, syntheticId),
     release: (f) => releaseInFlight(f),
@@ -1316,6 +1327,7 @@ const spawnTerminalHandler: Handler = async (args, ctx) => {
     if (err instanceof ShelvedRestoreError) {
       return steerError(`SHELVED_RESTORE_FAILED: ${err.reason}: ${err.message}`, ctx.folder)
     }
+    if (err instanceof PtyHostDownError) return steerError(PTY_HOST_DOWN, ctx.folder)
     throw err
   } finally {
     // Registered by now (or the spawn failed): the record, not the reservation, holds the slot.

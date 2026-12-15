@@ -18,6 +18,9 @@
  * is the only fail-safe that evicts an orphaned request.
  */
 
+/** How long a failed spawn is remembered for a wait that has not been asked for yet. */
+const FAILURE_KEPT_MS = 60 * 60_000
+
 /** An opaque timer handle: whatever {@link CommandBridgeDeps.setTimer} returns. */
 export type TimerHandle = ReturnType<typeof setTimeout>
 
@@ -103,6 +106,8 @@ export class CommandBridge {
   private readonly pending = new Map<string, Pending>()
   private readonly materializationWaiters = new Map<string, MaterializationWaiter>()
   private seq = 0
+  /** Spawns known to have failed, by synthetic id, for a wait asked for after the news. */
+  private readonly materializationFailures = new Map<string, { message: string; at: number }>()
 
   constructor(deps: CommandBridgeDeps) {
     this.deps = deps
@@ -196,6 +201,7 @@ export class CommandBridge {
    * exception.
    */
   awaitMaterialization(syntheticId: string, timeoutMs: number): Promise<Materialization | null> {
+    if (this.materializationFailure(syntheticId) !== undefined) return Promise.resolve(null)
     return new Promise((resolve) => {
       const timer = this.deps.setTimer(() => {
         this.materializationWaiters.delete(syntheticId)
@@ -220,5 +226,31 @@ export class CommandBridge {
     this.deps.clearTimer(waiter.timer)
     waiter.resolve(info)
     return true
+  }
+
+  /**
+   * The spawn behind `syntheticId` is known to have failed, so it will never materialize. Settles
+   * the parked wait at once, and keeps the reason for {@link materializationFailure}. Returns
+   * whether a wait was parked.
+   */
+  failMaterialization(syntheticId: string, message: string): boolean {
+    const now = this.deps.now()
+    for (const [id, failure] of this.materializationFailures) {
+      if (now - failure.at >= FAILURE_KEPT_MS) this.materializationFailures.delete(id)
+    }
+    this.materializationFailures.set(syntheticId, { message, at: now })
+    const waiter = this.materializationWaiters.get(syntheticId)
+    if (!waiter) return false
+    this.materializationWaiters.delete(syntheticId)
+    this.deps.clearTimer(waiter.timer)
+    waiter.resolve(null)
+    return true
+  }
+
+  /** Why the spawn behind `syntheticId` failed, if it is known to have. */
+  materializationFailure(syntheticId: string): string | undefined {
+    const failure = this.materializationFailures.get(syntheticId)
+    if (!failure || this.deps.now() - failure.at >= FAILURE_KEPT_MS) return undefined
+    return failure.message
   }
 }
