@@ -1,4 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { realTmpdir } from './helpers/tmp'
 import {
   runCreateSession,
   MATERIALIZE_DEADLINE_MS,
@@ -12,6 +16,106 @@ import {
   releaseIfCurrentHolder,
   _resetInFlightRegistry
 } from '../src/main/mcp/agent-inflight-registry'
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  open: '',
+  spawnThrows: false,
+  procs: [] as Array<{ exit(evt: { exitCode: number }): void }>,
+  handlers: new Map<string, (...args: unknown[]) => unknown>()
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  Notification: class {},
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    }
+  }
+}))
+vi.mock('node-pty', () => ({
+  spawn: (): unknown => {
+    if (h.spawnThrows) throw new Error('spawn claude ENOENT')
+    const proc = {
+      pid: 4000 + h.procs.length,
+      exit: (_evt: { exitCode: number }): void => {},
+      onData: (): void => {},
+      onExit: (cb: (evt: { exitCode: number }) => void): void => {
+        proc.exit = cb
+      },
+      write: (): void => {},
+      resize: (): void => {},
+      kill: (): void => {},
+      pause: (): void => {},
+      resume: (): void => {}
+    }
+    h.procs.push(proc)
+    return proc
+  }
+}))
+// The environment probes around a Claude spawn, as in `pty-session-ended-routing.test.ts`.
+vi.mock('../src/main/claude-cli', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+}))
+vi.mock('../src/main/claude-config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudeBootArgs: async (
+    _cwd: string | undefined,
+    base: string[]
+  ): Promise<{ args: string[]; env: Record<string, string> }> => ({ args: [...base], env: {} }),
+  getResolvedConfig: async (): Promise<Record<string, unknown>> => ({})
+}))
+vi.mock('../src/main/claude-reader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scanFolders: async (): Promise<unknown[]> => []
+}))
+vi.mock('../src/main/user-projects', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readUserProjects: async (): Promise<unknown> => ({ projects: [{ path: h.open }] }),
+  getUserProjectAutoOrganize: async (): Promise<boolean> => false,
+  getUserProjectOrchestratorDefault: async (): Promise<boolean> => false
+}))
+vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isArmed: async (): Promise<boolean> => false,
+  arm: async (): Promise<void> => {},
+  shouldArmAtSpawn: (): boolean => false
+}))
+vi.mock('../src/main/extensions/extensions-loader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveModeContract: async (): Promise<string> => ''
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<null> => null
+}))
+
+import { registerCommandBridge } from '../src/main/command-bridge-ipc'
+import { handleToolCall, registerMcpServer } from '../src/main/mcp/server'
+import { releaseResolvedInflightReservations, WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { writeMcpAsk } from '../src/main/mcp/prefs'
+import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
+import {
+  _resetInflightRegistry,
+  evictObservedSessions,
+  listInflightSessions,
+  INFLIGHT_TTL_MS
+} from '../src/main/mcp/inflight-session-registry'
+import { isInFlight } from '../src/main/mcp/agent-inflight-registry'
+import * as pty from '../src/main/pty'
 
 /**
  * ADR-0003 / this card: `create_session`'s `ok:true` must mean the session
@@ -289,5 +393,152 @@ describe('runCreateSession — the proactive hint (Missions v4 S-34)', () => {
     const { deps } = harness({ hint })
     await runCreateSession('/home/u/repo', { folder: '/home/u/repo' }, {}, deps)
     expect(hint).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * The whole path in main (spec 2026-12-09 typing path, S-3b-1; AC-11): the real verb, the real
+ * command bridge and the real `pty:create`, with a fake window that opens the PTY as the renderer
+ * does. A spawn that is known to have failed frees the folder; one that only timed out does not.
+ */
+describe('create_session over a spawn that did not work', () => {
+  const create = WIRED_TOOLS.find((t) => t.op === 'create_session')!
+  let bridge: ReturnType<typeof registerCommandBridge>
+  /** What the fake window does when it is asked for a session. */
+  let opensPty: 'before the ack' | 'never'
+  const keys: string[] = []
+
+  function fakeWindow(): unknown {
+    const send = (channel: string, message: { requestId: string; command: string }): void => {
+      if (channel !== 'renderer:command' || message.command !== 'session.create') return
+      const key = `synthetic-${keys.length + 1}-${Math.random().toString(36).slice(2, 8)}`
+      keys.push(key)
+      void (async () => {
+        if (opensPty === 'before the ack') {
+          await (
+            h.handlers.get('pty:create')!(
+              {},
+              { kind: 'claude-new', sessionKey: key, cwd: h.open, cols: 80, rows: 24 }
+            ) as Promise<string>
+          ).catch(() => {})
+        }
+        h.handlers.get('renderer:command:ack')!(
+          {},
+          { requestId: message.requestId, result: { syntheticId: key } }
+        )
+      })()
+    }
+    return { isDestroyed: (): boolean => false, webContents: { send } }
+  }
+
+  const call = async (): Promise<Record<string, unknown>> => {
+    const res: CallToolResult = await handleToolCall(create, { folder: h.open })
+    const text = (res.content[0] as { text: string }).text
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { error: text }
+    }
+  }
+
+  const reserved = (): boolean => isInFlight(h.open)
+
+  beforeAll(async () => {
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-ud-'))
+    h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-open-'))
+    pty.registerPtyHandlers(() => null)
+  })
+
+  beforeEach(async () => {
+    h.spawnThrows = false
+    h.procs.length = 0
+    keys.length = 0
+    opensPty = 'before the ack'
+    _resetInFlightRegistry()
+    _resetInflightRegistry()
+    _resetIdempotencyRegistry()
+    const window = fakeWindow()
+    bridge = registerCommandBridge(() => window as never)
+    bridge.markReady()
+    pty.onSpawnFailures(bridge.spawnFailures)
+    await registerMcpServer(() => null, {
+      bridge: bridge.bridge,
+      confirm: createConfirmCore({
+        send: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        now: () => Date.now()
+      })
+    })
+    await writeMcpAsk(false)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a failed spawn releases the folder at once', async () => {
+    h.spawnThrows = true
+    const answer = await call()
+    expect(JSON.stringify(answer)).toContain('spawn claude ENOENT')
+    expect(JSON.stringify(answer)).not.toContain('SPAWN_NOT_MATERIALIZED')
+    expect(reserved()).toBe(false)
+    expect(listInflightSessions()).toEqual([])
+  })
+
+  /** Runs the verb to its 60 s answer, with the window never reporting a transcript. */
+  async function timesOut(): Promise<Record<string, unknown>> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const answer = call()
+    await vi.waitFor(() => expect(listInflightSessions()).toHaveLength(1))
+    // Past the sideload retry window too, if one is running.
+    await vi.advanceTimersByTimeAsync(MATERIALIZE_DEADLINE_MS)
+    return answer
+  }
+
+  it('a failed spawn releases the folder at once, when the verb had already timed out', async () => {
+    opensPty = 'never'
+    expect(JSON.stringify(await timesOut())).toContain('SPAWN_NOT_MATERIALIZED')
+    expect(reserved()).toBe(true)
+
+    bridge.spawnFailures.failed(keys[0], 'pty.hostDown')
+
+    expect(reserved()).toBe(false)
+    expect(listInflightSessions()).toEqual([])
+  })
+
+  it('a sideload retry that is still booting keeps the folder reserved', async () => {
+    pty.setCompanionSpawnProvider(async () => ({
+      pluginDir: path.join(h.open, 'companion'),
+      mintToken: () => 'token'
+    }))
+    try {
+      const failed = vi.spyOn(bridge.spawnFailures, 'failed')
+      const answered = timesOut()
+      await vi.waitFor(() => expect(h.procs).toHaveLength(1))
+      // Dies at once without the mod saying hello: the retry takes its place.
+      h.procs[0].exit({ exitCode: 1 })
+      await vi.waitFor(() => expect(h.procs).toHaveLength(2))
+      expect(JSON.stringify(await answered)).toContain('SPAWN_NOT_MATERIALIZED')
+      expect(failed).not.toHaveBeenCalled()
+      expect(reserved()).toBe(true)
+    } finally {
+      pty.setCompanionSpawnProvider(async () => null)
+    }
+  })
+
+  it('an unconfirmed spawn keeps its folder past the reservation ttl', async () => {
+    opensPty = 'never'
+    await timesOut()
+    bridge.spawnFailures.unconfirmed(keys[0])
+
+    const later = Date.now() + INFLIGHT_TTL_MS + 60_000
+    releaseResolvedInflightReservations(evictObservedSessions([], later))
+    expect(reserved()).toBe(true)
+    expect(listInflightSessions({ now: later }).map((e) => e.syntheticId)).toEqual([keys[0]])
+
+    bridge.spawnFailures.failed(keys[0], 'pty.hostDown')
+    expect(reserved()).toBe(false)
+    expect(listInflightSessions()).toEqual([])
   })
 })

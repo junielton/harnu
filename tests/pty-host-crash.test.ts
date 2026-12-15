@@ -895,6 +895,69 @@ describe('the app when its host is lost', () => {
     expect(exits(a)).toEqual([restartExit(session)])
     a.stop()
   })
+
+  /** What `pty.ts` says about spawns that did not work. */
+  function outcomes(a: App): string[] {
+    const said: string[] = []
+    a.pty.onSpawnFailures({
+      unconfirmed: (key) => void said.push(`unconfirmed ${key}`),
+      failed: (key, message) => void said.push(`failed ${key} ${message}`)
+    })
+    return said
+  }
+
+  it('says a timed out spawn is unconfirmed, and failed once its host is gone', async () => {
+    const a = await app()
+    const said = outcomes(a)
+    a.hosts[0].deaf = true
+    vi.useFakeTimers()
+    const answer = outcome(claude(a))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await answer).toBe('pty.hostDown')
+    expect(said).toEqual([`unconfirmed ${CLAUDE}`])
+    // Until it is confirmed, the same key is refused: its late failure could race a second try.
+    expect(await outcome(claude(a))).toBe('pty.hostDown')
+    expect(said).toEqual([`unconfirmed ${CLAUDE}`])
+
+    a.hosts[0].die()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(said).toEqual([`unconfirmed ${CLAUDE}`, `failed ${CLAUDE} pty.hostDown`])
+    a.stop()
+  })
+
+  it('says a session lost with its host failed, and nothing of one that exits', async () => {
+    const a = await app()
+    const said = outcomes(a)
+    await claude(a)
+    h.spawned[0].exit({ exitCode: 1 })
+    await settled()
+    expect(said).toEqual([])
+
+    await claude(a)
+    a.hosts[0].die()
+    expect(said).toEqual([`failed ${CLAUDE} pty.hostDown`])
+    a.stop()
+  })
+
+  it('an open while the host is down fails at once and changes nothing', async () => {
+    const a = await app()
+    const said = outcomes(a)
+    const { terminalRegistry } = await import('../src/main/terminal-registry')
+    const open = (): Promise<string> =>
+      create(a, { kind: 'shell', cmd: '/bin/sh', terminal: { terminalId: 'h-operator' } })
+    await open()
+    for (let i = 0; i < 4; i++) a.hosts.at(-1)!.die()
+    const before = terminalRegistry.get('h-operator')
+    expect(before).toMatchObject({ state: 'exited' })
+
+    expect(await outcome(open())).toBe('pty.hostDown')
+    expect(await outcome(claude(a))).toBe('pty.hostDown')
+
+    expect(terminalRegistry.get('h-operator')).toBe(before)
+    expect(h.spawned).toHaveLength(1)
+    expect(said).toEqual([`failed ${CLAUDE} pty.hostDown`])
+    a.stop()
+  })
 })
 
 describe('the notices main holds until a window has shown them', () => {

@@ -230,3 +230,30 @@ describe('CommandBridge.awaitMaterialization / notifyMaterialized (this card / A
     await expect(p1).resolves.toBeNull()
   })
 })
+
+describe('a spawn known to have failed (S-3b-1)', () => {
+  it('settles the wait that is parked, and keeps the failure for the reader', async () => {
+    const { bridge } = harness()
+    const waiting = bridge.awaitMaterialization('synthetic-1', 60_000)
+    expect(bridge.materializationFailure('synthetic-1')).toBeUndefined()
+
+    expect(bridge.failMaterialization('synthetic-1', 'pty.hostDown')).toBe(true)
+
+    await expect(waiting).resolves.toBeNull()
+    expect(bridge.materializationFailure('synthetic-1')).toBe('pty.hostDown')
+  })
+
+  it('answers a wait asked for afterwards at once, for 60 minutes', async () => {
+    let now = 1_000
+    const { bridge, setTimer } = harness()
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    ;(bridge as unknown as { deps: CommandBridgeDeps }).deps.now = () => now
+
+    expect(bridge.failMaterialization('synthetic-2', 'spawn ENOENT')).toBe(false)
+
+    await expect(bridge.awaitMaterialization('synthetic-2', 60_000)).resolves.toBeNull()
+    expect(setTimer).not.toHaveBeenCalled()
+    now += 60 * 60_000
+    expect(bridge.materializationFailure('synthetic-2')).toBeUndefined()
+  })
+})
