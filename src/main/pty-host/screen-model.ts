@@ -19,6 +19,8 @@ export const REVEAL_BUFFER_BYTES = 1024 * 1024
 /** Unparsed bytes that pause the process, and the level that frees it. */
 export const BACKLOG_HIGH = 4 * 1024 * 1024
 export const BACKLOG_LOW = 1024 * 1024
+/** What one turn feeds a model at most, so a flooding one does not hold the others up. */
+const TURN_BYTES = 64 * 1024
 
 /** The sixel palette the image addon starts with, and the largest it takes. */
 const PALETTE_DEFAULT = 256
@@ -53,7 +55,55 @@ export interface HostScreen {
   dispose(): void
 }
 
+/** A model's turn to parse: it feeds its terminal and calls `done` once that is parsed. */
+type Turn = (done: () => void) => void
+
+export interface ParseTurns {
+  /** `turn` has something to parse. */
+  wait(turn: Turn): void
+  /** `turn` has nothing left to do, ever. */
+  leave(turn: Turn): void
+}
+
+/**
+ * One model has bytes in its terminal at a time, the rest wait in line. Every xterm parses on a
+ * timer of its own, so PTYs that print on the same tick put as many parses ahead of the next read:
+ * a key and its echo would wait for all of them. Handing over when a parse ends is enough: the next
+ * terminal's timer is a new one, which the loop runs only after it has read what waits on it.
+ */
+export function createParseTurns(): ParseTurns {
+  const waiting = new Set<Turn>()
+  let running: Turn | undefined
+
+  const next = (): void => {
+    if (running) return
+    const [turn] = waiting
+    if (!turn) return
+    waiting.delete(turn)
+    running = turn
+    turn(() => release(turn))
+  }
+  const release = (turn: Turn): void => {
+    if (running !== turn) return
+    running = undefined
+    next()
+  }
+
+  return {
+    wait(turn) {
+      waiting.add(turn)
+      next()
+    },
+    leave(turn) {
+      waiting.delete(turn)
+      release(turn)
+    }
+  }
+}
+
 export interface HostScreenOptions {
+  /** Shared by the models of one host. */
+  turns: ParseTurns
   cols: number
   rows: number
   looks?: TerminalLooks
@@ -215,6 +265,32 @@ export function createHostScreen(options: HostScreenOptions): HostScreen {
     return false
   })
 
+  /* ---- The queue --------------------------------------------------------------------------------- */
+
+  /** What the terminal has not been given yet, in order. */
+  const jobs: { data: string; bytes: number; parsed: () => void }[] = []
+  const parse: Turn = (done) => {
+    let fed = 0
+    let last = false
+    while (!last) {
+      const job = jobs.shift()!
+      fed += job.bytes
+      const ends = jobs.length === 0 || fed >= TURN_BYTES
+      last = ends
+      term.write(job.data, () => {
+        job.parsed()
+        if (!ends) return
+        done()
+        if (jobs.length > 0) options.turns.wait(parse)
+      })
+    }
+  }
+  /** Run `parsed` once the terminal has parsed `data`, after everything queued before it. */
+  const later = (data: string, parsed: () => void): void => {
+    jobs.push({ data, bytes: Buffer.byteLength(data, 'utf8'), parsed })
+    options.turns.wait(parse)
+  }
+
   /* ---- The stream -------------------------------------------------------------------------------- */
 
   const tracker = createSequenceTracker()
@@ -354,7 +430,7 @@ export function createHostScreen(options: HostScreenOptions): HostScreen {
       tracker.read(data, start)
       answerTo.push(reply)
       pending += bytes
-      term.write(data, () => {
+      later(data, () => {
         answerTo.shift()
         pending -= bytes
         weigh()
@@ -365,12 +441,12 @@ export function createHostScreen(options: HostScreenOptions): HostScreen {
       if (cols === size.cols && rows === size.rows) return
       size = { cols, rows }
       resizedAt = endSeq
-      term.write('', () => term.resize(cols, rows))
+      later('', () => term.resize(cols, rows))
     },
     looks(next) {
       cell = next.cell
       // After what was written: a chunk already sent keeps the colours it was printed with.
-      term.write('', () => colors.theme(next))
+      later('', () => colors.theme(next))
     },
     reveal(fromSeq, answer) {
       const at = endSeq
@@ -390,7 +466,7 @@ export function createHostScreen(options: HostScreenOptions): HostScreen {
         : open.start >= held
           ? replayable(open.kind, since(open.start))
           : INERT_OPENER[open.kind]
-      term.write('', () =>
+      later('', () =>
         answer({
           kind: 'snapshot',
           data: snapshot() + tail,
@@ -401,6 +477,8 @@ export function createHostScreen(options: HostScreenOptions): HostScreen {
       )
     },
     dispose() {
+      options.turns.leave(parse)
+      jobs.length = 0
       answerTo.length = 0
       term.dispose()
     }

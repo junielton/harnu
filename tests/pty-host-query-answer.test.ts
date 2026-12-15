@@ -318,7 +318,8 @@ describe('the models take turns', () => {
 
     const perTurn: number[] = []
     let seen = 0
-    for (let turn = 0; turn < 2_000 && seen < count; turn++) {
+    const deadline = performance.now() + 2_000
+    while (seen < count && performance.now() < deadline) {
       await new Promise((done) => setImmediate(done))
       perTurn.push(answered() - seen)
       seen = answered()
