@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { launchApp } from './fixtures/launch-app'
@@ -17,6 +17,10 @@ import { realTmpdir } from '../../helpers/tmp'
  * draws with WebGL, a Terminal tab with the DOM). Built app, throwaway `HOME`, neutral folders, one per test, each
  * with three sessions whose stand-in `claude` prints 300 lines and the bar, then waits; a Terminal tab runs
  * `/bin/sh`. Requires `npm run build` first. Set `HARNU_EVIDENCE_DIR` to keep captures.
+ *
+ * Every test runs on the default route (the data port, S-4b). The one that counts resizes runs again on the IPC
+ * route (`HARNU_PTY_PORT=0`). The count is taken at the PTY, by a program in the terminal that logs each size it
+ * is given, so it holds on either route; `pty:resize` on `ipcMain` only says which route carried it.
  */
 
 const FOLDERS = [
@@ -45,6 +49,16 @@ const SHELL_END = 'SHELL-END'
 /** More than a screen of shell output, ending with a line of text and the cyan bar. */
 const SHELL_OUTPUT = `seq -f 'shell line %g' 1 300; echo ${SHELL_END}; ${bar(CYAN)}`
 const EVIDENCE = process.env.HARNU_EVIDENCE_DIR ?? ''
+/**
+ * Run in a terminal: appends `cols rows` to the file in its first argument, once when it starts and then each time
+ * the PTY's size changes. It prints nothing.
+ */
+const WINCH_LOGGER = `const { appendFileSync } = require('node:fs')
+const log = () => appendFileSync(process.argv[2], process.stdout.columns + ' ' + process.stdout.rows + '\\n')
+process.stdout.on('resize', log)
+log()
+setInterval(() => {}, 1000)
+`
 
 interface PiniaHost {
   __vue_app__: {
@@ -111,6 +125,7 @@ function seed(): string {
   chmodSync(join(bin, 'claude'), 0o755)
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 1\n')
   chmodSync(join(bin, 'docker'), 0o755)
+  writeFileSync(join(home, 'winch.js'), WINCH_LOGGER)
   writeFileSync(
     join(home, 'long.txt'),
     Array.from({ length: 400 }, (_, i) => `file line ${i + 1}`).join('\n') + '\n'
@@ -230,39 +245,138 @@ async function closeTerminal(name: Name): Promise<void> {
   await expect(terminalTab()).toHaveCount(0)
 }
 
-test.describe('a terminal shown again after its group changed size (S-12 delta 3)', () => {
-  test.beforeAll(async () => {
-    const bin = seed()
-    // `HARNU_PTY_PORT=0` keeps resizes on the IPC route: with the data port (the default since S-4b) they leave the
-    // page on the port and never reach `ipcMain`, which is where this spec counts them.
-    app = await launchApp({
-      userData: home,
-      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV, HARNU_PTY_PORT: '0' }
-    })
-    page = await app.firstWindow()
-    // `firstWindow()` resolves as soon as the window exists, while the renderer is still loading its page. Any
-    // `page.evaluate` before that load ends (`size()` polls one) dies with "Execution context was destroyed, most
-    // likely because of a navigation". Wait for the app to be on screen first.
-    await page.waitForLoadState('load')
-    await expect(page.locator('[data-folder-head]').first()).toBeVisible({ timeout: 20_000 })
-    await size(1280, 800)
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
-    while ((await dismiss.count()) > 0) await dismiss.first().click()
-    // Every PTY resize main receives, in order: [pty id, cols, rows].
-    await app.evaluate(({ ipcMain }) => {
-      const g = globalThis as unknown as { reattachResizes: Array<[string, number, number]> }
-      g.reattachResizes = []
-      ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) =>
-        g.reattachResizes.push([id, cols, rows])
-      )
-    })
+/** A fresh home, the built app on it, and main keeping every `pty:resize` it is sent. */
+async function startApp(env: Record<string, string> = {}): Promise<void> {
+  const bin = seed()
+  app = await launchApp({
+    userData: home,
+    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV, ...env }
   })
+  page = await app.firstWindow()
+  // `firstWindow()` resolves as soon as the window exists, while the renderer is still loading its page. Any
+  // `page.evaluate` before that load ends (`size()` polls one) dies with "Execution context was destroyed, most
+  // likely because of a navigation". Wait for the app to be on screen first.
+  await page.waitForLoadState('load')
+  await expect(page.locator('[data-folder-head]').first()).toBeVisible({ timeout: 20_000 })
+  await size(1280, 800)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
+  while ((await dismiss.count()) > 0) await dismiss.first().click()
+  // Every PTY resize main receives, in order: [pty id, cols, rows].
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { reattachResizes: Array<[string, number, number]> }
+    g.reattachResizes = []
+    ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) =>
+      g.reattachResizes.push([id, cols, rows])
+    )
+  })
+}
 
-  test.afterAll(async () => {
-    await quitApp(app)
-    removeHome(home)
+async function stopApp(): Promise<void> {
+  await quitApp(app)
+  removeHome(home)
+}
+
+/** The `pty:resize` messages main got since the last {@link forgetIpcResizes}: [pty id, cols, rows]. */
+function ipcResizes(): Promise<Array<[string, number, number]>> {
+  return app.evaluate(
+    () =>
+      (globalThis as unknown as { reattachResizes: Array<[string, number, number]> })
+        .reattachResizes
+  )
+}
+
+async function forgetIpcResizes(): Promise<void> {
+  await app.evaluate(() => {
+    ;(globalThis as unknown as { reattachResizes: unknown[] }).reattachResizes.length = 0
   })
+}
+
+async function getsItsNewSizeOnce(route: 'port' | 'ipc'): Promise<void> {
+  const [s1] = await openFolder('web-admin')
+  const log = join(home, 'winch.log')
+  const logger = `'${process.execPath}' '${join(home, 'winch.js')}' '${log}'`
+  const terminal = await openTerminal('web-admin', `${SHELL_OUTPUT}; ${logger}`)
+  const group = groupOf(terminal)
+  const given = (): string[] =>
+    readFileSync(log, { encoding: 'utf8', flag: 'a+' }).split('\n').filter(Boolean)
+  await expect.poll(() => given().length, { message: 'the size logger is running' }).toBe(1)
+  await expectEndInView(group, CYAN, 'the shell printed')
+  await open(s1!)
+  await size(1280, 560)
+  await forgetIpcResizes()
+  const before = given().length
+  // Every frame from the click on, as painted: where the SHELL-END line of the Terminal tab sits. Sampled in a
+  // ResizeObserver callback, which runs after xterm has drawn the frame and before it is painted.
+  await page.evaluate(() => {
+    const w = window as unknown as { reattachFrames: Frame[] }
+    w.reattachFrames = []
+    const sample = (): void => {
+      // The terminal's host, which clips it, is what a person sees of it.
+      const xterm = [...document.querySelectorAll<HTMLElement>('.xterm')].find(
+        (el) =>
+          el.offsetParent !== null &&
+          (el.querySelector('.xterm-rows')?.textContent ?? '').includes('shell line')
+      )
+      if (!xterm) return
+      const rows = [...xterm.querySelectorAll<HTMLElement>('.xterm-rows > div')]
+      const end = rows.find((row) => (row.textContent ?? '').includes('SHELL-END'))
+      const box = end?.getBoundingClientRect()
+      w.reattachFrames.push({
+        rows: rows.length,
+        top: box ? Math.round(box.top) : null,
+        bottom: box ? Math.round(box.bottom) : null,
+        clip: Math.round((xterm.parentElement ?? xterm).getBoundingClientRect().bottom)
+      })
+    }
+    const probe = document.createElement('div')
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none'
+    document.body.appendChild(probe)
+    const observer = new ResizeObserver(sample)
+    observer.observe(probe)
+    let n = 0
+    const tick = (): void => {
+      probe.style.width = `${(n % 2) + 1}px`
+      if (++n < 90) requestAnimationFrame(tick)
+      else {
+        observer.disconnect()
+        probe.remove()
+      }
+    }
+    requestAnimationFrame(tick)
+  })
+  await terminal.click()
+  await expectEndInView(group, CYAN, 'the Terminal tab')
+  const final = (await rowsOf(group)).length
+  const frames = await page.evaluate(
+    () => (window as unknown as { reattachFrames: Frame[] }).reattachFrames
+  )
+  await expect
+    .poll(() => given().length, { message: 'the PTY has its new size' })
+    .toBeGreaterThan(before)
+  const sizes = given().slice(before)
+  expect(sizes.length, 'the terminal gets its new size once').toBe(1)
+  expect(Number(sizes[0]!.split(' ')[1]), 'at the rows it shows').toBe(final)
+  const sentOverIpc = await ipcResizes()
+  if (route === 'port') expect(sentOverIpc, 'the resize left on the data port').toEqual([])
+  else expect(sentOverIpc.length, 'the resize went over IPC').toBeGreaterThan(0)
+  expect(frames.length).toBeGreaterThan(0)
+  const last = frames[frames.length - 1]!
+  expect(last.rows, 'the last frame has the new size').toBe(final)
+  expect(
+    frames.filter(
+      (f) =>
+        f.top === null || Math.abs(f.top - last.top!) > 1 || f.bottom === null || f.bottom > f.clip
+    ),
+    'from its first frame on screen, the last line is in view and does not move'
+  ).toEqual([])
+  await closeTerminal('web-admin')
+  await size(1280, 800)
+}
+
+test.describe('a terminal shown again after its group changed size (S-12 delta 3)', () => {
+  test.beforeAll(() => startApp())
+  test.afterAll(stopApp)
 
   test('by a split', async () => {
     const [s1, s2] = await openFolder('api-gateway')
@@ -399,85 +513,14 @@ test.describe('a terminal shown again after its group changed size (S-12 delta 3
     await size(1280, 800)
   })
 
-  test('a terminal shown again gets its new size once, with no jump', async () => {
-    const [s1] = await openFolder('web-admin')
-    const terminal = await openTerminal('web-admin')
-    const group = groupOf(terminal)
-    await open(s1!)
-    await size(1280, 560)
-    await app.evaluate(() => {
-      ;(globalThis as unknown as { reattachResizes: unknown[] }).reattachResizes.length = 0
-    })
-    // Every frame from the click on, as painted: where the SHELL-END line of the Terminal tab sits. Sampled in a
-    // ResizeObserver callback, which runs after xterm has drawn the frame and before it is painted.
-    await page.evaluate(() => {
-      const w = window as unknown as { reattachFrames: Frame[] }
-      w.reattachFrames = []
-      const sample = (): void => {
-        // The terminal's host, which clips it, is what a person sees of it.
-        const xterm = [...document.querySelectorAll<HTMLElement>('.xterm')].find(
-          (el) =>
-            el.offsetParent !== null &&
-            (el.querySelector('.xterm-rows')?.textContent ?? '').includes('shell line')
-        )
-        if (!xterm) return
-        const rows = [...xterm.querySelectorAll<HTMLElement>('.xterm-rows > div')]
-        const end = rows.find((row) => (row.textContent ?? '').includes('SHELL-END'))
-        const box = end?.getBoundingClientRect()
-        w.reattachFrames.push({
-          rows: rows.length,
-          top: box ? Math.round(box.top) : null,
-          bottom: box ? Math.round(box.bottom) : null,
-          clip: Math.round((xterm.parentElement ?? xterm).getBoundingClientRect().bottom)
-        })
-      }
-      const probe = document.createElement('div')
-      probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none'
-      document.body.appendChild(probe)
-      const observer = new ResizeObserver(sample)
-      observer.observe(probe)
-      let n = 0
-      const tick = (): void => {
-        probe.style.width = `${(n % 2) + 1}px`
-        if (++n < 90) requestAnimationFrame(tick)
-        else {
-          observer.disconnect()
-          probe.remove()
-        }
-      }
-      requestAnimationFrame(tick)
-    })
-    await terminal.click()
-    await expectEndInView(group, CYAN, 'the Terminal tab')
-    const final = (await rowsOf(group)).length
-    const frames = await page.evaluate(
-      () => (window as unknown as { reattachFrames: Frame[] }).reattachFrames
-    )
-    const resizes = await app.evaluate(
-      () =>
-        (globalThis as unknown as { reattachResizes: Array<[string, number, number]> })
-          .reattachResizes
-    )
-    // Every resize is sent twice with the same size (known, left as is): count the sizes, not the sends.
-    const sizes = resizes.filter(
-      (r, i) => i === 0 || r[1] !== resizes[i - 1]![1] || r[2] !== resizes[i - 1]![2]
-    )
-    expect(sizes.length, 'the terminal gets its new size once').toBe(1)
-    expect(sizes[0]![2], 'at the rows it shows').toBe(final)
-    expect(frames.length).toBeGreaterThan(0)
-    const last = frames[frames.length - 1]!
-    expect(last.rows, 'the last frame has the new size').toBe(final)
-    expect(
-      frames.filter(
-        (f) =>
-          f.top === null ||
-          Math.abs(f.top - last.top!) > 1 ||
-          f.bottom === null ||
-          f.bottom > f.clip
-      ),
-      'from its first frame on screen, the last line is in view and does not move'
-    ).toEqual([])
-    await closeTerminal('web-admin')
-    await size(1280, 800)
-  })
+  test('a terminal shown again gets its new size once, with no jump', () =>
+    getsItsNewSizeOnce('port'))
+})
+
+test.describe('the same on the IPC route (HARNU_PTY_PORT=0)', () => {
+  test.beforeAll(() => startApp({ HARNU_PTY_PORT: '0' }))
+  test.afterAll(stopApp)
+
+  test('a terminal shown again gets its new size once, with no jump', () =>
+    getsItsNewSizeOnce('ipc'))
 })
