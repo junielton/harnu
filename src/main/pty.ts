@@ -2411,12 +2411,11 @@ async function createPtyUnguarded(
     })
   }
   wire(pty, false)
-  // Everything it has said so far arrives, its exit included if it already ended: after the
-  // create is answered, or the window would hear of a PTY it cannot name yet.
-  if (pty.holding()) setImmediate(() => pty.start())
-  else pty.start()
   // From here `onExit` routes the session's end.
   launch.announcedKey = undefined
+  // What it has said so far arrives now, its exit included. The window may hear it before the
+  // create is answered; the preload keeps it for the pane (F-293).
+  pty.start()
 
   return id
 }
