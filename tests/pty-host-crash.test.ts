@@ -4,10 +4,103 @@
  * notices that main is gone. The process itself is a fake: a fork the test answers by hand.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
-vi.mock('node-pty', () => ({ spawn: vi.fn() }))
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+  /** One fake per process node-pty was asked for, in order, whichever host asked. */
+  spawned: [] as Array<{
+    kill: ReturnType<typeof import('vitest').vi.fn>
+    print(data: string): void
+    exit(evt: { exitCode: number; signal?: number }): void
+  }>
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (channel: string, fn: (...args: unknown[]) => void): void => {
+      h.listeners.set(channel, fn)
+    }
+  }
+}))
+
+vi.mock('node-pty', async () => {
+  const { vi: v } = await import('vitest')
+  return {
+    spawn: (): unknown => {
+      const fake = {
+        pid: 4000 + h.spawned.length,
+        print: (_data: string): void => {},
+        exit: (_evt: { exitCode: number; signal?: number }): void => {},
+        onData: (fn: (data: string) => void): void => {
+          fake.print = fn
+        },
+        onExit: (fn: (evt: { exitCode: number; signal?: number }) => void): void => {
+          fake.exit = fn
+        },
+        write: (): void => {},
+        resize: (): void => {},
+        kill: v.fn(),
+        pause: (): void => {},
+        resume: (): void => {}
+      }
+      h.spawned.push(fake)
+      return fake
+    }
+  }
+})
+
+// The environment probes around a spawn, as in `pty-session-ended-routing.test.ts`.
+vi.mock('../src/main/claude-cli', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+}))
+vi.mock('../src/main/claude-config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudeBootArgs: async (
+    _cwd: string | undefined,
+    base: string[]
+  ): Promise<{ args: string[]; env: Record<string, string> }> => ({ args: [...base], env: {} }),
+  getResolvedConfig: async (): Promise<Record<string, unknown>> => ({})
+}))
+vi.mock('../src/main/user-projects', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getUserProjectAutoOrganize: async (): Promise<boolean> => false,
+  getUserProjectOrchestratorDefault: async (): Promise<boolean> => false
+}))
+vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isArmed: async (): Promise<boolean> => false,
+  arm: async (): Promise<void> => {},
+  shouldArmAtSpawn: (): boolean => false
+}))
+vi.mock('../src/main/extensions/extensions-loader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveModeContract: async (): Promise<string> => ''
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<null> => null
+}))
 
 import { isMainGone, runPtyHost } from '../src/main/pty-host/entry'
+import { createPortPair } from '../src/main/pty-host/protocol'
+import type { RoutedEvent } from '../src/main/adapter-router'
 
 import {
   createPtyHostClient,
@@ -489,5 +582,210 @@ describe('a new process and its listeners', () => {
     expect([log, stream]).toEqual([[], []])
     pty.start()
     expect([log, stream]).toEqual([['x', 'exit:2'], ['x']])
+  })
+})
+
+/** A host process made of the real core, in this thread, that the test can kill. */
+function loopbackHost(): HostProcess & { die(): void; deaf: boolean } {
+  const pair = createPortPair()
+  let alive = true
+  let exited: (code: number) => void = () => {}
+  const host = {
+    /** While on, what main posts is lost on the way, so it stays unanswered. */
+    deaf: false,
+    postMessage: (message: Parameters<HostProcess['postMessage']>[0]) => {
+      if (alive && !host.deaf) pair.main.postMessage(message)
+    },
+    onMessage(listener: Parameters<HostProcess['onMessage']>[0]) {
+      pair.main.onMessage((message) => {
+        if (alive) listener(message)
+      })
+      runPtyHost(pair.host, { loopDelayMs: () => 0 })
+    },
+    onExit: (listener: (code: number) => void) => {
+      exited = listener
+    },
+    kill: () => {
+      alive = false
+    },
+    die() {
+      alive = false
+      exited(139)
+    }
+  }
+  return host
+}
+
+describe('the app when its host is lost', () => {
+  /** `pty.ts` with the switch on, over loopback hosts. */
+  async function app(): Promise<{
+    pty: typeof import('../src/main/pty')
+    hosts: ReturnType<typeof loopbackHost>[]
+    sent: { channel: string; payload: Record<string, unknown> }[]
+    routed: RoutedEvent[]
+    notices: [string, number][]
+    cwd: string
+    stop(): void
+  }> {
+    vi.useRealTimers()
+    vi.stubEnv('HARNU_PTY_HOST', '1')
+    vi.resetModules()
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-host-lost-ud-'))
+    const cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-host-lost-cwd-'))
+    const pty = await import('../src/main/pty')
+    const client = await import('../src/main/pty-host/client')
+    const router = await import('../src/main/adapter-router')
+    const routed: RoutedEvent[] = []
+    router.addRouterSink((event) => routed.push(event))
+    const hosts: ReturnType<typeof loopbackHost>[] = []
+    const notices: [string, number][] = []
+    client.startPtyHost({
+      fork: () => {
+        const host = loopbackHost()
+        hosts.push(host)
+        return host
+      },
+      notice: (type, count) => void notices.push([type, count])
+    })
+    const sent: { channel: string; payload: Record<string, unknown> }[] = []
+    pty.registerPtyHandlers(
+      () =>
+        ({
+          webContents: {
+            send: (channel: string, payload: Record<string, unknown>): void => {
+              sent.push({ channel, payload })
+            }
+          }
+        }) as never
+    )
+    return {
+      pty,
+      hosts,
+      sent,
+      routed,
+      notices,
+      cwd,
+      stop: () => {
+        client.stopPtyHost()
+        pty.stopHibernationSweep()
+      }
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    h.spawned.length = 0
+    h.handlers.clear()
+    h.listeners.clear()
+  })
+
+  const CLAUDE = '33333333-3333-4333-8333-333333333333'
+
+  type App = Awaited<ReturnType<typeof app>>
+
+  const create = (a: App, opts: Record<string, unknown>): Promise<string> =>
+    h.handlers.get('pty:create')!(
+      {},
+      { cwd: a.cwd, cols: 80, rows: 24, ...opts }
+    ) as Promise<string>
+
+  const claude = (a: App): Promise<string> =>
+    create(a, { kind: 'claude-resume', claudeSessionId: CLAUDE, sessionKey: CLAUDE })
+
+  const exits = (a: App): Record<string, unknown>[] =>
+    a.sent.filter((s) => s.channel === 'pty:exit').map((s) => s.payload)
+
+  const endings = (a: App): string[] =>
+    a.routed.flatMap((r) =>
+      r.event.type === 'session.ended' && r.event.ref.harnuSessionId === CLAUDE
+        ? [(r.event as unknown as { reason: string }).reason]
+        : []
+    )
+
+  const restartExit = (id: string): Record<string, unknown> => ({
+    id,
+    exitCode: -1,
+    signal: undefined,
+    reason: 'natural',
+    hostRestart: true
+  })
+
+  it('a restart ends every pty through the exit path', async () => {
+    const a = await app()
+    const session = await claude(a)
+    const shell = await create(a, { kind: 'shell', cmd: '/bin/sh' })
+    const agent = await a.pty.createTerminalPty({
+      terminalId: 'h-agent',
+      folder: a.cwd,
+      ownerSessionId: null
+    })
+    const { terminalRegistry } = await import('../src/main/terminal-registry')
+
+    a.hosts[0].die()
+
+    expect(exits(a)).toEqual([restartExit(session), restartExit(shell), restartExit(agent)])
+    expect(endings(a)).toEqual(['natural'])
+    expect(a.notices).toEqual([['restarted', 3]])
+    // The tombstone keeps the mark for a pane mounted later, with no exit code of its own.
+    expect(terminalRegistry.get('h-agent')).toMatchObject({
+      state: 'exited',
+      exit: { code: null, reason: 'natural', hostRestart: true }
+    })
+    // Nothing was spawned again for them, and the new host takes the next open.
+    expect(h.spawned).toHaveLength(3)
+    expect(a.hosts).toHaveLength(2)
+    await create(a, { kind: 'shell', cmd: '/bin/sh' })
+    expect(h.spawned).toHaveLength(4)
+    a.stop()
+  })
+
+  /** Spawns carry the companion's plugin, so a process that dies at once is retried without it. */
+  function sideloaded(a: App): void {
+    a.pty.setCompanionSpawnProvider(async () => ({
+      pluginDir: path.join(a.cwd, 'companion'),
+      mintToken: () => 'token'
+    }))
+  }
+
+  const settled = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 20))
+
+  it('a restart during a sideload retry ends the pty once with the restart mark', async () => {
+    const a = await app()
+    sideloaded(a)
+    const session = await claude(a)
+    // The process dies at once without the mod saying hello: the retry is asked for, and the host
+    // is lost before it answers.
+    a.hosts[0].deaf = true
+    h.spawned[0].exit({ exitCode: 1 })
+    expect(exits(a)).toEqual([])
+    a.hosts[0].die()
+    await vi.waitFor(() => expect(exits(a)).not.toHaveLength(0))
+    await settled()
+    expect(exits(a)).toEqual([restartExit(session)])
+    expect(endings(a)).toEqual(['natural'])
+    expect(a.notices).toEqual([['restarted', 1]])
+    expect(h.spawned).toHaveLength(1)
+    a.stop()
+  })
+
+  it('a sideload retry is not asked of the host that replaced the first one', async () => {
+    const a = await app()
+    sideloaded(a)
+    // The process exits and its host is lost before `createPty` has wired it: the mock queues
+    // both as node-pty makes it, ahead of `createPty` resuming.
+    const push = h.spawned.push.bind(h.spawned)
+    h.spawned.push = (fake) => {
+      queueMicrotask(() => {
+        fake.exit({ exitCode: 1 })
+        a.hosts[0].die()
+      })
+      return push(fake)
+    }
+    const session = await claude(a)
+    h.spawned.push = push
+    await settled()
+    expect(h.spawned).toHaveLength(1)
+    expect(exits(a)).toEqual([restartExit(session)])
+    a.stop()
   })
 })
