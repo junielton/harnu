@@ -289,3 +289,43 @@ describe('each query gets the recorded reply exactly once', () => {
     model.dispose()
   })
 })
+
+describe('the models take turns', () => {
+  // A key and its echo are read between turns of the event loop. Each model that parses on its own
+  // timer adds to what the loop does first, so ten printing PTYs held the echo for ten parses.
+  it('parses one printing model per turn of the loop, and answers them all', async () => {
+    const pair = createPortPair()
+    createPtyHostCore(pair.host)
+    const post = (message: object): void => pair.main.postMessage(versioned(message as MainToHost))
+    const count = 10
+    for (let i = 0; i < count; i++) {
+      post({
+        type: 'spawn',
+        id: `p${i}`,
+        incarnation: 1,
+        file: 'sh',
+        args: [],
+        options: { cols: 80, rows: 24 }
+      })
+    }
+    const procs = h.spawned as FakeProc[]
+    const answered = (): number => procs.filter((p) => p.written.length > 0).length
+
+    // All print in one turn, as processes on the same tick do. The reply to the query says that
+    // model has parsed its chunk.
+    for (const proc of procs) proc.emit(`${'x'.repeat(2048)}${ESC}[5n`)
+    for (let i = 0; i < count; i++) post({ type: 'flush', id: `p${i}`, request: i + 1 })
+
+    const perTurn: number[] = []
+    let seen = 0
+    for (let turn = 0; turn < 2_000 && seen < count; turn++) {
+      await new Promise((done) => setImmediate(done))
+      perTurn.push(answered() - seen)
+      seen = answered()
+    }
+
+    expect(seen).toBe(count)
+    expect(Math.max(...perTurn)).toBe(1)
+    for (const proc of procs) expect(proc.written).toEqual([`${ESC}[0n`])
+  })
+})
