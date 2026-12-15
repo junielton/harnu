@@ -582,6 +582,19 @@ describe('the cutover', () => {
     expect(w.logs.join('\n')).toContain('link 1')
   })
 
+  it('the host names each live pty with the offset its copy had reached', async () => {
+    world = await makeWorld()
+    const w = world
+    w.open('a')
+    await settle()
+    proc(0).emitData('abcd\n')
+    await sleep(40)
+    w.link.documentLoaded()
+    await sleep(120)
+    const active = w.toWindow.find((m) => m.channel === 'pty:linkActive')
+    expect(active?.payload).toMatchObject({ link: 1, live: [{ id: 'a', seq: 5 }] })
+  })
+
   it('a navigation that keeps the document keeps the link', async () => {
     world = await makeWorld()
     const w = world
@@ -653,6 +666,127 @@ describe('the cutover', () => {
     await sleep(60)
     expect(disconnect).toHaveBeenCalledWith(1)
     expect(w.link.currentLink()).toBe(2)
+  })
+})
+
+/* ---- AC-18: main's link state, on its own -------------------------------------------------------- */
+
+describe('the link main keeps', () => {
+  /** `createPtyLink` over a recording fake: every call the link makes is kept, in order. */
+  function fake(options: { host?: boolean; loaded?: boolean } = {}) {
+    const calls: string[] = []
+    const sent: { channel: string; payload: unknown }[] = []
+    const yields: (() => void)[] = []
+    const timers: { fn: () => void; ms: number; live: boolean }[] = []
+    let hostReady = options.host ?? true
+    const link = createPtyLink({
+      enabled: () => true,
+      isHostReady: () => hostReady,
+      window: () => ({
+        send: (channel, payload) => void sent.push({ channel, payload }),
+        postMessage: (channel, payload) => void sent.push({ channel, payload })
+      }),
+      makeChannel: () => ({ hostEnd: {}, windowEnd: {} }),
+      host: {
+        connectWindow: (n) => void calls.push(`connect:${n}`),
+        cutover: (n, paused) => void calls.push(`cutover:${n}:${paused.join(',')}`),
+        disconnectWindow: (n) => void calls.push(`disconnect:${n}`)
+      },
+      clearRendererPauses: () => void calls.push('clearPauses'),
+      setTimer: (fn, ms) => {
+        const timer = { fn, ms, live: true }
+        timers.push(timer)
+        return timer
+      },
+      clearTimer: (timer) => void ((timer as { live: boolean }).live = false),
+      yieldOnce: (fn) => void yields.push(fn),
+      log: () => {}
+    })
+    if (options.loaded !== false) link.documentLoaded()
+    return {
+      link,
+      calls,
+      sent,
+      yields,
+      timers,
+      setHostReady: (value: boolean) => void (hostReady = value),
+      deadline: () => timers.find((t) => t.live && t.ms === CUTOVER_DEADLINE_MS)
+    }
+  }
+
+  it('a deadline yields once, so a linkActive queued behind the stall wins', () => {
+    const f = fake()
+    f.link.onCutover(1, [])
+    f.deadline()!.fn()
+    // The deadline fired, but what is already queued is read first: the activation arrives now.
+    expect(f.yields).toHaveLength(1)
+    f.link.onLinkActive(1, [])
+    f.yields[0]!()
+    expect(f.calls).not.toContain('disconnect:1')
+    expect(f.sent.some((m) => m.channel === 'pty:linkDown')).toBe(false)
+    expect(f.link.relaysData()).toBe(false)
+  })
+
+  it('a late linkActive of a dropped link is ignored', () => {
+    const f = fake()
+    f.link.onCutover(1, ['a'])
+    f.deadline()!.fn()
+    f.yields[0]!()
+    expect(f.calls).toContain('disconnect:1')
+    expect(f.sent.at(-1)).toMatchObject({
+      channel: 'pty:linkDown',
+      payload: { reason: 'deadline' }
+    })
+    const callsBefore = f.calls.length
+    const sentBefore = f.sent.length
+
+    f.link.onLinkActive(1, [{ id: 'a', incarnation: 1, seq: 9 }])
+    // Not shown to the page, no renderer pause cleared, and main keeps relaying over IPC.
+    expect(f.sent.length).toBe(sentBefore)
+    expect(f.calls.length).toBe(callsBefore)
+    expect(f.link.relaysData()).toBe(true)
+    expect(f.link.currentLink()).toBeUndefined()
+
+    // Nor does the activation of an older link count for the link that replaced it.
+    f.link.documentLoaded()
+    expect(f.link.currentLink()).toBe(2)
+    f.link.onLinkActive(1, [])
+    expect(f.link.relaysData()).toBe(true)
+  })
+
+  it('a second cutover of the same link, or of another link, is ignored', () => {
+    const f = fake()
+    f.link.onCutover(1, ['a'])
+    f.link.onCutover(1, ['b'])
+    f.link.onCutover(9, ['c'])
+    expect(f.calls.filter((c) => c.startsWith('cutover:'))).toEqual(['cutover:1:a'])
+    expect(f.timers.filter((t) => t.live && t.ms === CUTOVER_DEADLINE_MS)).toHaveLength(1)
+    // After the activation a cutover again changes nothing either.
+    f.link.onLinkActive(1, [])
+    f.link.onCutover(1, ['d'])
+    expect(f.calls.filter((c) => c.startsWith('cutover:'))).toEqual(['cutover:1:a'])
+  })
+
+  it('a restarted host gets a new link, a host not yet up none', () => {
+    const f = fake()
+    expect(f.link.currentLink()).toBe(1)
+    f.link.hostLost()
+    expect(f.sent.at(-1)).toMatchObject({
+      channel: 'pty:linkDown',
+      payload: { reason: 'hostLost' }
+    })
+    expect(f.link.currentLink()).toBeUndefined()
+    expect(f.link.relaysData()).toBe(true)
+    f.link.hostReady()
+    expect(f.link.currentLink()).toBe(2)
+    expect(f.calls.filter((c) => c.startsWith('connect:'))).toEqual(['connect:1', 'connect:2'])
+
+    // Before the document loaded there is nothing to link.
+    const early = fake({ loaded: false })
+    early.link.hostReady()
+    expect(early.link.currentLink()).toBeUndefined()
+    early.link.documentLoaded()
+    expect(early.link.currentLink()).toBe(1)
   })
 })
 
