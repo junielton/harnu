@@ -45,6 +45,29 @@ export function themeFromCss(): NonNullable<Terminal['options']['theme']> {
   }
 }
 
+/** The formats the host's screen model reads as written: the ones xterm parses without a canvas. */
+const PLAIN_COLOR =
+  /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$|^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*[\d.]+\s*)?\)$/i
+
+/**
+ * A theme colour in a form the host can read. Any other CSS format an extension theme uses is
+ * resolved as xterm does it, on a canvas. One xterm would refuse (translucent, or no colour at all)
+ * goes as written, so both keep their default.
+ */
+function readable(css: string): string {
+  if (PLAIN_COLOR.test(css)) return css
+  const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  if (!context) return css
+  // A canvas ignores a colour it cannot read, so what is left then is not a string.
+  context.fillStyle = context.createLinearGradient(0, 0, 1, 1)
+  context.fillStyle = css
+  if (typeof context.fillStyle !== 'string') return css
+  context.fillRect(0, 0, 1, 1)
+  const [r, g, b, alpha] = context.getImageData(0, 0, 1, 1).data
+  if (alpha !== 255) return css
+  return `#${[r, g, b].map((n) => n!.toString(16).padStart(2, '0')).join('')}`
+}
+
 /** The last cell measured and the last looks sent: a hidden terminal measures nothing. */
 let cell: { width: number; height: number } | undefined
 let sent: string | undefined
@@ -70,7 +93,12 @@ function cellOf(term: Terminal): { width: number; height: number } | undefined {
 export function publishTerminalLooks(term?: Terminal): void {
   if (typeof getComputedStyle !== 'function') return
   if (term) cell = cellOf(term) ?? cell
-  const colors = themeFromCss() as Record<string, string | undefined>
+  const colors = Object.fromEntries(
+    Object.entries(themeFromCss() as Record<string, string>).map(([name, css]) => [
+      name,
+      readable(css)
+    ])
+  )
   const looks = { colors, ...(cell ? { cell } : {}) }
   const text = JSON.stringify(looks)
   if (text === sent) return
