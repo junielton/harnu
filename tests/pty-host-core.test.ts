@@ -20,7 +20,7 @@ interface FakeProc {
   onExit(cb: (evt: { exitCode: number; signal?: number }) => void): void
   write(data: string): void
   resize(cols: number, rows: number): void
-  kill(): void
+  kill(signal?: string): void
   pause(): void
   resume(): void
   emitData(data: string): void
@@ -52,7 +52,7 @@ vi.mock('node-pty', () => ({
       },
       write: (d) => void proc.ops.push(`write:${d}`),
       resize: (cols, rows) => void proc.ops.push(`resize:${cols}x${rows}`),
-      kill: () => void proc.ops.push('kill'),
+      kill: (signal) => void proc.ops.push(signal ? `kill:${signal}` : 'kill'),
       pause: () => {
         proc.paused = true
         proc.ops.push('pause')
@@ -426,6 +426,38 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       post(resize)
       proc(0).emitExit(0)
       expect(log).toEqual(['exited'])
+    })
+  })
+
+  describe('a kill that escalates, for a spawn main gave up on', () => {
+    function killed(platform: NodeJS.Platform): FakeProc {
+      const pair = createPortPair()
+      createPtyHostCore(pair.host, { platform })
+      const post = (msg: MainToHost): void => pair.main.postMessage(versioned(msg))
+      post({ type: 'spawn', id: 'p', incarnation: 1, file: 'sh', args: [], options: {} })
+      post({ type: 'kill', id: 'p', incarnation: 1, escalate: true })
+      return proc(0)
+    }
+
+    it('hangs it up, and kills it hard if it is still running 500 ms later', () => {
+      const fake = killed('linux')
+      expect(fake.ops).toEqual(['kill'])
+      vi.advanceTimersByTime(499)
+      expect(fake.ops).toEqual(['kill'])
+      vi.advanceTimersByTime(1)
+      expect(fake.ops).toEqual(['kill', 'kill:SIGKILL'])
+    })
+
+    it('does not follow up on a process that has exited, or on Windows', () => {
+      const exited = killed('linux')
+      exited.emitExit(0)
+      vi.advanceTimersByTime(1000)
+      expect(exited.ops).toEqual(['kill'])
+      h.spawned.length = 0
+      // node-pty's kill takes no signal there, and ends the process on its own.
+      const windows = killed('win32')
+      vi.advanceTimersByTime(1000)
+      expect(windows.ops).toEqual(['kill'])
     })
   })
 
