@@ -737,10 +737,10 @@ function loopbackHost(
     lost: 0,
     posted: [] as Record<string, unknown>[],
     say: (message: Record<string, unknown>) => pair.host.postMessage(message as never),
-    postMessage: (message: Parameters<HostProcess['postMessage']>[0]) => {
+    postMessage: (message: Parameters<HostProcess['postMessage']>[0], transfer?: unknown[]) => {
       host.posted.push(message as unknown as Record<string, unknown>)
       if (host.deaf) host.lost++
-      else if (alive) pair.main.postMessage(message)
+      else if (alive) pair.main.postMessage(message, transfer as never)
     },
     onMessage(listener: Parameters<HostProcess['onMessage']>[0]) {
       pair.main.onMessage((message) => {
@@ -930,6 +930,96 @@ describe('the app when its host is lost', () => {
     })
     await settled()
     expect(terminalRegistry.get('h-note')).toMatchObject({ size: { cols: 1, rows: 31 } })
+    a.stop()
+  })
+
+  it('main relays pty:data over ipc until the link is active and not after', async () => {
+    vi.stubEnv('HARNU_PTY_PORT', '1')
+    const a = await app()
+    const { registerPtyLink } = await import('../src/main/pty-link')
+    const { onLink, hostLink, isPtyHostReady } = await import('../src/main/pty-host/client')
+    const { createPortPair, PTY_HOST_PROTOCOL_VERSION } =
+      await import('../src/main/pty-host/protocol')
+    const windowEnds: ReturnType<typeof createPortPair>['main'][] = []
+    const handlers = new Map<string, (event: unknown, payload: unknown) => void>()
+    const toPage: { channel: string; payload: unknown }[] = []
+    const link = registerPtyLink({
+      ipcMain: { on: (channel, listener) => void handlers.set(channel, listener) },
+      MessageChannelMain: class {
+        port1: unknown
+        port2: unknown
+        constructor() {
+          const pair = createPortPair()
+          windowEnds.push(pair.main)
+          this.port1 = pair.host
+          this.port2 = {}
+        }
+      } as never,
+      getWindow: () =>
+        ({
+          isDestroyed: () => false,
+          webContents: {
+            send: (channel: string, payload: unknown) => void toPage.push({ channel, payload }),
+            postMessage: (channel: string, payload: unknown) =>
+              void toPage.push({ channel, payload })
+          }
+        }) as never,
+      host: { ...hostLink, onLink },
+      isHostReady: isPtyHostReady,
+      clearRendererPauses: () => {}
+    })
+    const id = await a.pty.createTerminalPty({
+      terminalId: 'h-relay',
+      folder: a.cwd,
+      ownerSessionId: null
+    })
+    const proc = h.spawned[0]
+    const dataOf = (): string[] =>
+      a.sent.filter((s) => s.channel === 'pty:data').map((s) => s.payload.data as string)
+
+    // No link yet: everything goes through main.
+    proc.print('before ')
+    await settled()
+    expect(dataOf()).toEqual(['before '])
+
+    // The page cuts over and the host activates the link: from now on the host sends output itself.
+    link.documentLoaded()
+    await settled()
+    // The page says hello on its end of the port, the host welcomes it, and the page cuts over.
+    windowEnds[0]!.postMessage({
+      v: PTY_HOST_PROTOCOL_VERSION,
+      type: 'hello',
+      link: link.currentLink()
+    } as never)
+    await settled()
+    handlers.get('pty:cutover')!({}, { link: link.currentLink(), paused: [] })
+    await settled()
+    expect(toPage.some((m) => m.channel === 'pty:linkActive')).toBe(true)
+    expect(link.relaysData()).toBe(false)
+    proc.print('after')
+    await settled()
+    expect(dataOf()).toEqual(['before '])
+    expect(id).toBeTruthy()
+
+    // Back on IPC when the host is lost: main relays again.
+    link.hostLost()
+    expect(link.relaysData()).toBe(true)
+    a.stop()
+  })
+
+  it('the host is lost to the link before any exit is shown', async () => {
+    const a = await app()
+    const { onLink } = await import('../src/main/pty-host/client')
+    onLink((event) => {
+      if (event.type === 'hostLost') a.sent.push({ channel: 'link:hostLost', payload: {} })
+    })
+    await create(a, { kind: 'shell', cmd: '/bin/sh' })
+    a.hosts[0].die()
+    const order = a.sent
+      .map((s) => s.channel)
+      .filter((c) => c === 'link:hostLost' || c === 'pty:exit')
+    expect(order[0]).toBe('link:hostLost')
+    expect(order).toContain('pty:exit')
     a.stop()
   })
 
