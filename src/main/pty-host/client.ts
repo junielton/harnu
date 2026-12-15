@@ -6,7 +6,7 @@
  * The differences from node-pty. The spawn is a request: `pid` is set when the host answers, and
  * `whenSpawned` settles then, with the pid or the spawn error. Nothing of the new process (output
  * for any reader, resize mark or exit) is delivered before {@link IPty.start}. And the host may be
- * a process of its own (`HARNU_PTY_HOST=1`, `supervisor.ts`), which can be lost: every PTY it
+ * a process of its own (the default; `HARNU_PTY_HOST=0` keeps the core in main, `supervisor.ts`), which can be lost: every PTY it
  * held then ends with `hostRestart`, and what was still unanswered is rejected.
  */
 import { createDefaultSweeper, createPtyHostCore } from './core'
