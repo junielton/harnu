@@ -306,12 +306,11 @@ function rig(): {
   const stalls: number[] = []
   const clock = { skew: 0 }
   const forks = { fail: false }
-  let client: PtyHostClient | undefined
-  const sup = createPtyHostSupervisor({
-    livePtys: () => client!.livePtys(),
-    hostGone: () => client!.hostGone()
+  const sup: PtyHostSupervisor = createPtyHostSupervisor({
+    livePtys: () => client.livePtys(),
+    hostGone: () => client.hostGone()
   })
-  client = createPtyHostClient(sup.port)
+  const client: PtyHostClient = createPtyHostClient(sup.port)
   sup.start(
     () => {
       if (forks.fail) {
@@ -535,6 +534,88 @@ describe('a host that ends or never comes up', () => {
     expect(r.client.livePtys()).toBe(0)
     vi.advanceTimersByTime(11_000)
     expect(r.hosts[0].killed).toBe(true)
+  })
+})
+
+describe('a host that says nothing', () => {
+  function ready(): ReturnType<typeof rig> {
+    const r = rig()
+    r.hosts[0].say({ type: 'ready' })
+    return r
+  }
+
+  const pings = (host: FakeHost): number => types(host).filter((t) => t === 'ping').length
+
+  it('silence keeps a host with live ptys and a main stall is not silence', () => {
+    const live = ready()
+    running(live, 'a')
+    vi.advanceTimersByTime(4000)
+    expect(pings(live.hosts[0])).toBe(0)
+    vi.advanceTimersByTime(1000)
+    expect(pings(live.hosts[0])).toBe(1)
+    vi.advanceTimersByTime(4000)
+    expect(live.notices).toEqual([])
+    vi.advanceTimersByTime(1000)
+    // Ten seconds with no message of any kind: kept, said once and recorded as the host's stall.
+    expect(live.hosts[0].killed).toBe(false)
+    expect(live.notices).toEqual([['silent', 0]])
+    expect(live.stalls).toEqual([10_000])
+    vi.advanceTimersByTime(60_000)
+    expect(live.hosts).toHaveLength(1)
+    expect(live.notices).toEqual([['silent', 0]])
+    expect(pings(live.hosts[0])).toBe(1)
+
+    // Main stalled for 6 s and then 15 s, with a host that answers: nothing comes of it.
+    for (const stall of [6000, 15_000]) {
+      const healthy = ready()
+      running(healthy, 'a')
+      healthy.clock.skew += stall
+      vi.advanceTimersByTime(1000)
+      expect(pings(healthy.hosts[0])).toBe(0)
+      healthy.hosts[0].say({ type: 'heartbeat', delayMs: 0 })
+      vi.advanceTimersByTime(1000)
+      expect([healthy.notices, healthy.stalls, healthy.hosts[0].killed]).toEqual([[], [], false])
+      healthy.sup.stop()
+    }
+  })
+
+  it('is replaced when it owns no pty', () => {
+    const r = ready()
+    vi.advanceTimersByTime(9000)
+    expect(r.hosts[0].killed).toBe(false)
+    vi.advanceTimersByTime(1000)
+    expect(r.hosts[0].killed).toBe(true)
+    expect(r.hosts).toHaveLength(2)
+    expect(r.notices).toEqual([])
+  })
+
+  it('counts a pty still being spawned as one it owns', () => {
+    const r = ready()
+    r.client.spawn('sh', [], { ptyId: 'a' })
+    vi.advanceTimersByTime(9000)
+    expect(r.hosts[0].killed).toBe(false)
+  })
+
+  it('is heard again: the silence is over, and a new one is said again', () => {
+    const r = ready()
+    running(r, 'a')
+    vi.advanceTimersByTime(10_000)
+    r.hosts[0].say({ type: 'pong' })
+    expect(r.resolved).toEqual(['silent'])
+    vi.advanceTimersByTime(10_000)
+    expect(r.notices).toEqual([
+      ['silent', 0],
+      ['silent', 0]
+    ])
+  })
+
+  it('a slow heartbeat is recorded as a pty host stall', () => {
+    const r = ready()
+    r.hosts[0].say({ type: 'heartbeat', delayMs: 49 })
+    expect(r.stalls).toEqual([])
+    r.hosts[0].say({ type: 'heartbeat', delayMs: 50 })
+    r.hosts[0].say({ type: 'heartbeat', delayMs: 300 })
+    expect(r.stalls).toEqual([50, 300])
   })
 })
 
