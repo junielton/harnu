@@ -1346,12 +1346,14 @@ const spawnTerminalHandler: Handler = async (args, ctx) => {
     discardTerminalPty(ptyId)
     return textResult({ ok: true, op: 'spawn_terminal', result })
   }
+  // S-3b: the shell can have ended while its pane opened, so look before saying how it is.
+  const ended = terminalRegistry.get(terminalId)
   return textResult({
     ok: true,
     op: 'spawn_terminal',
     terminalId,
     ownerSessionId,
-    state: 'running',
+    ...(ended?.state === 'exited' ? { state: 'exited', exit: ended.exit } : { state: 'running' }),
     size: { ...AGENT_TERMINAL_SIZE },
     result
   })

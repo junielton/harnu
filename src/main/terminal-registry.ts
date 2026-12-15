@@ -104,6 +104,8 @@ export interface TerminalRecord {
    * Raw stream, not a resolved screen: unit B3 replaces it with the headless model's snapshot.
    */
   finalSnapshot?: string
+  /** The size an exited PTY really had; `size` stays the one asked for. */
+  appliedSize?: { cols: number; rows: number }
 }
 
 export interface RegisterTerminalInput {
@@ -376,12 +378,14 @@ export class TerminalRegistry {
     ptyId: string,
     code: number | null,
     snapshot?: string,
-    hostRestart?: true
+    hostRestart?: true,
+    applied?: { cols: number; rows: number }
   ): TerminalRecord | undefined {
     const rec = this.getByPtyId(ptyId)
     if (!rec || rec.state === 'exited') return rec
     rec.state = 'exited'
     if (snapshot !== undefined) rec.finalSnapshot = snapshot
+    if (applied) rec.appliedSize = { ...applied }
     rec.exit = {
       code,
       at: this.now(),

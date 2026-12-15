@@ -1459,9 +1459,11 @@ export function ensureTerminalScreenModel(terminalId: string): ScreenModel | und
     return model
   }
   if (trec.state === 'exited' && trec.finalSnapshot !== undefined) {
+    // The size the process had, not one asked of it too late.
+    const size = trec.appliedSize ?? trec.size
     const model = new ScreenModel({
-      cols: trec.size.cols,
-      rows: trec.size.rows,
+      cols: size.cols,
+      rows: size.rows,
       onReply: () => {},
       onBacklog: () => {}
     })
@@ -1496,8 +1498,10 @@ export function closeTerminalPty(terminalId: string): boolean {
   const rec = terminalRegistry.get(terminalId)
   if (!rec || rec.state === 'exited') return false
   terminalLeases.revoke(terminalId)
+  // Read before the destroy takes the record.
+  const applied = ptys.get(rec.ptyId)?.applied
   const output = ptyDeps ? destroyPty(rec.ptyId) : undefined
-  terminalRegistry.markExited(rec.ptyId, null, tailSnapshot(output ?? ''))
+  terminalRegistry.markExited(rec.ptyId, null, tailSnapshot(output ?? ''), undefined, applied)
   scheduleScreenModelDrop(terminalId, TOMBSTONE_MS)
   return true
 }
@@ -2203,7 +2207,8 @@ async function createPtyUnguarded(
       id,
       exitCode ?? null,
       terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined,
-      evt.hostRestart
+      evt.hostRestart,
+      ptys.get(id)?.applied
     )
     if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
     // Lost with its host: a `create_session` still waiting on this key will never see a transcript.
@@ -2367,8 +2372,10 @@ async function createPtyUnguarded(
     })
   }
   wire(pty, false)
-  // Everything it has said so far arrives now, its exit included if it already ended.
-  pty.start()
+  // Everything it has said so far arrives, its exit included if it already ended: after the
+  // create is answered, or the window would hear of a PTY it cannot name yet.
+  if (pty.holding()) setImmediate(() => pty.start())
+  else pty.start()
   // From here `onExit` routes the session's end.
   launch.announcedKey = undefined
 
