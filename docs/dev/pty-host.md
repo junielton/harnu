@@ -23,8 +23,54 @@ and made quit leave nothing behind). ADR: `docs/adr/0029-pty-host-process.md`.
   500 ms (`watchMain`) that hangs up its PTYs and exits when main is gone.
 - `quit.ts` is the quit transaction, with no Electron in it: `createHostCleanup`, `createShutdown` and
   `createQuitFlow`. `core.ts` holds the session sweep (`createSessionSweeper`) that does the killing.
-- `protocol.ts` is the messages, version 2. Main calls the utility process's own `postMessage` once, to
+- `protocol.ts` is the messages, version 3. Main calls the utility process's own `postMessage` once, to
   hand over a `MessagePort`; everything else goes over that port.
+
+## The data port (`HARNU_PTY_PORT=1`, off by default)
+
+Spec rows S-4a. With the utility host and `HARNU_PTY_PORT=1`, the window's document gets a direct
+`MessageChannel` to the host, so keystrokes and output skip main's event loop. With the switch unset or
+`0`, with `HARNU_PTY_HOST=0`, or in inline mode (tests), no port is made and everything is the IPC route
+of S-3b-2. `window.api` does not change.
+
+- **Who.** `src/main/pty-link.ts` (main: when a link is made, when it carries traffic, when it ends),
+  `src/preload/pty-link.ts` (the page: holds input during the switch, orders exits after output) and the
+  host core's link state (`core.ts`). Protocol version 3 adds `connectWindow`, `cutover`,
+  `disconnectWindow`, `linkActive`, `wrote` and `resizeRequested`; `killAll.entries` and `killedAll` are as
+  in version 2. Each side checks the other's `v` on the port: a mismatch logs both versions and closes
+  that port only, never the host.
+- **Making a link.** Main makes one when the document has loaded and a host is ready (and again after a
+  reload or a host restart): one end goes to the host (`connectWindow`, in a transfer list), the other to
+  the page (`pty:port`). The preload says `hello`, the host answers `welcome`; with no `welcome` in 10 s
+  the preload closes the port and main disconnects the link.
+- **The cutover.** After `welcome` the preload holds its input and sends `pty:cutover` (with the ids the
+  renderer holds paused) as the last thing on IPC. Main forwards it; the host installs a link hold for each
+  paused id, starts sending each chunk to the port as well as to main's copy, and answers `linkActive`
+  ordered with the copy. Main relays `pty:data` over IPC for every chunk before `linkActive` and none
+  after; the preload delivers the port output it buffered (by offset, so nothing is shown twice) and
+  sends the held input on the port. Input for a PTY waits until `linkActive` names it or the host says
+  `open` for it (a PTY spawned after the switch).
+- **The deadline.** 10 s after `cutover` with no `linkActive`, main drops the link (it reads once more
+  what is queued first). It sends `disconnectWindow` and `pty:linkDown`, ignores later messages of that
+  link and keeps relaying over IPC. It never kills or restarts the host. The preload delivers what it
+  buffered, repeats its pauses on IPC, sends held input on IPC in order and stays on IPC until the next
+  reload or host restart. A lost host sends `pty:linkDown` first, and the preload delivers everything it
+  buffered before the exits.
+- **How long a link lives.** With its document: a main-frame, not same-document navigation to the
+  renderer, a gone render process, a closed or destroyed window. A cancelled close, a blocked navigation or
+  a same-document one keeps it. Its end clears the renderer's pauses in main and releases the host's holds.
+- **What main still hears.** The host posts `wrote` (with the host's own clock) before it hands a port
+  write to the PTY and `resizeRequested` before a port resize. Main runs the same bookkeeping the IPC
+  handlers run (registry stamp, typing signal, Ctrl+C time, requested size). The applied size still comes
+  only from the `resized` mark.
+- **Flow control.** A PTY runs only when main's flag, the output copy's hold and the link's renderer pause
+  are all off. The renderer's pause goes on the port and dies with the link.
+- **Exits.** Every IPC `pty:exit` carries main's last applied output offset (`seq`). Behind an active
+  link the page shows an exit after the output through that offset (never waiting more than 1 s); a park is
+  shown at once. Exits are kept until `ptyDestroy`, so a pane that mounts late still hears one.
+  `pty:hibernated` names the `ptyId`, so a late park does not dispose a terminal woken since.
+- **The replay floor.** The offset of a replay is a floor for the live stream: a chunk at or below it is
+  dropped, queued or late, so a query in the replay gets one answer.
 
 ## Restart, down, silent
 
@@ -72,6 +118,13 @@ every shell as its PTY closes. A host that outlives main exits within 2 s throug
 owes no session cleanup then.
 
 ## Known limits
+
+- **The last output can be lost on a host crash or a link switch (F-349, accepted).** A chunk the host sent
+  on the data port is in the page's hands only when it arrives; the host posts it to main's copy and the
+  port in the same turn, but the two routes are separate. If the host dies, or the link ends (a deadline, a
+  reload), after one route carried a chunk and before the other did, the page can miss the last chunk or two
+  of that PTY. Main's copy is whole, so a re-adoption (`pty:replay`) shows the true screen. Nothing is
+  shown twice: output is delivered once per offset.
 
 - **A crashed host can leave a process alive.** When the host dies, its terminals hang up, and a
   job-controlled process that ignores the hangup survives, as it does when main itself is killed. No

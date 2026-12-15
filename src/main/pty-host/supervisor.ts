@@ -319,7 +319,9 @@ export function utilityHost(child: UtilityProcessLike, channel: UtilityChannelLi
   const handover: Versioned<PortHandover> = versioned({ type: 'port' })
   child.on('spawn', () => child.postMessage(handover, [channel.port2]))
   return {
-    postMessage: (message, transfer) => channel.port1.postMessage(message, transfer),
+    // Electron's port throws on a second argument that is not an array, `undefined` included.
+    postMessage: (message, transfer) =>
+      transfer ? channel.port1.postMessage(message, transfer) : channel.port1.postMessage(message),
     onMessage(listener) {
       channel.port1.on('message', (event) => listener(event.data as Versioned<HostToMain>))
       channel.port1.start()

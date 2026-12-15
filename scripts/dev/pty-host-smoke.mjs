@@ -17,6 +17,12 @@
  *   sigkill The same set-up, then SIGKILL on main. Within 3 s no PTY host process, no shell and no Claude
  *           process is left. The background job may survive (it ignores the hangup); it is ended by pid.
  *
+ *   port    (S-4a, AC-39) Only with `--port-run`, on a build made with `VITE_HARNU_ECHO_PROBE=1`, with the data
+ *           port switched on (`HARNU_PTY_PORT=1`). Writes through the page, as the xterm does, to a Claude
+ *           session's PTY, three times: after the attach, after a window reload, and after the PTY host
+ *           process is killed and a new PTY is opened. Each write must leave a host `wrote` note in main
+ *           and its echo in the page, with main relaying no `pty:data` for that PTY meanwhile.
+ *
  * The window appears on screen for the run; nothing is typed on the real keyboard. Only the processes this
  * run started are touched. macOS and Windows are the operator's, by hand (docs/dev/pty-host.md).
  */
@@ -52,7 +58,7 @@ const PORT = Number(option('--port', 9448))
 const BINARY = path.resolve(option('--binary', path.join(ROOT, 'dist/linux-unpacked/harnu')))
 
 /** The environment of an instance that shares nothing with the operator's own Harnu. */
-function isolatedEnv(home, stubDir) {
+function isolatedEnv(home, stubDir, extra = {}) {
   const env = { ...process.env, HOME: home }
   for (const key of Object.keys(env)) {
     if (/^(CLAUDE|HARNU|CAPY|ELECTRON_|VITE_|npm_|XDG_(CONFIG|DATA|CACHE|STATE)_HOME)/.test(key)) {
@@ -61,7 +67,7 @@ function isolatedEnv(home, stubDir) {
   }
   env.XAUTHORITY ??= path.join(os.homedir(), '.Xauthority')
   env.PATH = `${stubDir}:${path.dirname(process.execPath)}:${env.PATH}`
-  return env
+  return Object.assign(env, extra)
 }
 
 async function until(what, read, ms = 30_000) {
@@ -218,7 +224,11 @@ async function run(mode, scratch) {
   const app = spawn(
     BINARY,
     [`--user-data-dir=${userData}`, `--inspect=${PORT}`, '--no-sandbox', folder],
-    { env: isolatedEnv(home, stubDir), detached: true, stdio: ['ignore', log, log] }
+    {
+      env: isolatedEnv(home, stubDir, mode === 'port' ? { HARNU_PTY_PORT: '1' } : {}),
+      detached: true,
+      stdio: ['ignore', log, log]
+    }
   )
   let exited = false
   app.on('exit', () => (exited = true))
@@ -251,6 +261,98 @@ async function run(mode, scratch) {
       inMain(
         `if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); const r = await wc.debugger.sendCommand('Runtime.evaluate', { expression: ${JSON.stringify(expression)}, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value`
       )
+
+    /** The data-port checks (AC-39): see the header. Runs once the set-up above has a Claude session. */
+    async function portChecks() {
+      const out = []
+      const probe = async () =>
+        JSON.parse(
+          (await mainEval(`JSON.stringify(globalThis.__harnuPtyLinkProbe ?? null)`)) ?? 'null'
+        )
+      if (!(await probe()))
+        throw new Error(
+          'no probe in main: build with VITE_HARNU_ECHO_PROBE=1 and run with --port-run'
+        )
+      /** One write through the page, and what the three witnesses say. */
+      const writeAndWatch = async (label, sessionId, n) => {
+        const ptyId = await until('the session PTY', () =>
+          page(`window.api.ptyIdForSession(${JSON.stringify(sessionId)})`)
+        )
+        const marker = `port-${label}-${n}`
+        // Retried until the link is active: a write before the switch goes by IPC and leaves no note.
+        const deadline = Date.now() + 25_000
+        let attempt = 0
+        for (;;) {
+          attempt++
+          await page(
+            `window.__echo = ''; window.__off?.(); window.__off = window.api.onPtyData(${JSON.stringify(ptyId)}, (d) => { window.__echo += d }); true`
+          )
+          const before = await probe()
+          const relayedBefore = before.relayed[ptyId] ?? 0
+          const wroteBefore = before.wrote.length
+          const text = `${marker}-${attempt}`
+          await page(
+            `window.api.ptyWrite(${JSON.stringify(ptyId)}, ${JSON.stringify(text + '\r')}, true); true`
+          )
+          const echoed = await until('the echo in the page', () =>
+            page(`window.__echo.includes(${JSON.stringify(text)})`)
+          )
+          await sleep(300)
+          const after = await probe()
+          const note = after.wrote.slice(wroteBefore).find((w) => w.data.includes(text))
+          const relayed = (after.relayed[ptyId] ?? 0) - relayedBefore
+          if (echoed && note && relayed === 0) {
+            return { ptyId, text, relayed, note, attempts: attempt }
+          }
+          if (Date.now() > deadline) {
+            throw new Error(
+              `${label}: echo=${echoed}, wrote note=${Boolean(note)}, ${relayed} pty:data relayed by main for ${ptyId} (after ${attempt} writes)`
+            )
+          }
+          await sleep(500)
+        }
+      }
+      const describe = (r) =>
+        `wrote note in main (${JSON.stringify(r.note.data)}), echo in the page, ${r.relayed} pty:data relayed by main for ${r.ptyId} (write ${r.attempts})`
+      const shot = async (name) => {
+        const dir = path.join(ROOT, '.harnu/out')
+        mkdirSync(dir, { recursive: true })
+        const png = await inMain(`return (await wc.capturePage()).toPNG().toString('base64')`)
+        writeFileSync(path.join(dir, name), Buffer.from(png, 'base64'))
+      }
+
+      const sessionA = await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
+      const a = await writeAndWatch('attach', sessionA, 1)
+      out.push(`✓ after attach: ${describe(a)}`)
+      await shot('port-smoke-attach.png')
+
+      await inMain('wc.reload(); return true')
+      await sleep(500)
+      await until('the window after the reload', () => inMain('return !wc.isLoading()'))
+      await until('the sessions after the reload', () =>
+        page(`${STORE}.folders.some((f) => f.path === ${JSON.stringify(folder)})`)
+      )
+      const b = await writeAndWatch('reload', sessionA, 2)
+      out.push(`✓ after a window reload: ${describe(b)}`)
+      await shot('port-smoke-reload.png')
+
+      const hostPid = stat(shell)?.ppid
+      process.kill(hostPid, 'SIGKILL')
+      await until('a new PTY host', () => {
+        const hosts = utilityPids(app.pid).filter((pid) => pid !== hostPid)
+        return hosts.length > 0
+      })
+      const sessionC = await until('a new session after the host was lost', () =>
+        page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
+      )
+      const c = await writeAndWatch('host', sessionC, 3)
+      out.push(
+        `✓ after the PTY host (pid ${hostPid}) was killed and a new PTY opened: ${describe(c)}`
+      )
+      if (c.ptyId === a.ptyId) throw new Error('the new PTY has the old id')
+      await shot('port-smoke-host.png')
+      return out
+    }
 
     await until('the window', () => inMain('return !wc.isLoading()'))
     await until('the folder in the sidebar', () =>
@@ -361,6 +463,10 @@ async function run(mode, scratch) {
     lines.push(
       `✓ the PTY host (pid ${host}) holds the shell (${shell}) and the Claude session (${claudePid})`
     )
+
+    if (mode === 'port') {
+      return await portChecks()
+    }
 
     // A reload keeps an agent terminal.
     await inMain('wc.reload(); return true')
@@ -513,7 +619,7 @@ async function main() {
   const report = []
   let failure
   try {
-    for (const mode of ['quit', 'sigkill']) {
+    for (const mode of process.argv.includes('--port-run') ? ['port'] : ['quit', 'sigkill']) {
       report.push(`${mode}:`)
       for (const line of await run(mode, scratch)) report.push(`  ${line}`)
     }
@@ -527,7 +633,7 @@ async function main() {
     console.error(`✗ ${failure.message}`)
     process.exit(1)
   }
-  console.log(`✓ both runs passed (Linux ${os.release()}, ${os.cpus().length} cores)`)
+  console.log(`✓ every run passed (Linux ${os.release()}, ${os.cpus().length} cores)`)
 }
 
 await main()
