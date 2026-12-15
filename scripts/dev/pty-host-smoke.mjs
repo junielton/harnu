@@ -291,8 +291,8 @@ async function run(mode, scratch) {
     }
     const shell = await until('the shell echo', () => shellPid())
     started.push(shell)
-    const typed = await type('echo HELLO-$((20+22))', { pattern: 'HELLO-42', timeoutMs: 10000 })
-    if (!typed.output.includes('HELLO-42')) throw new Error('the shell did not echo what was typed')
+    const typed = await type('echo smoke_$((20+22))', { pattern: 'smoke_42', timeoutMs: 10000 })
+    if (!typed.output.includes('smoke_42')) throw new Error('the shell did not echo what was typed')
     lines.push(`✓ typed into the shell (pid ${shell}) and read the echo`)
 
     // A background job in the shell's session that ignores the hangup.
