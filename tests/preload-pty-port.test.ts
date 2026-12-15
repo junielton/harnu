@@ -181,6 +181,50 @@ describe('the cutover from the IPC route to the port', () => {
     expect(t.data.map((d) => d.seq)).toEqual([200, 300])
   })
 
+  it('a resume held through the cutover reaches main when the deadline drops the link', () => {
+    const t = setup()
+    // `a` was paused on IPC before the cutover, so main holds its renderer pause.
+    t.link.pause('a')
+    t.cutOver(['a'])
+    expect(t.ipc.at(-1)).toEqual(['pty:cutover', { link: 1, paused: ['a'] }])
+    // xterm drains while the link is cutting over: the resume is held, and `a` is no longer paused here.
+    t.link.resume('a')
+    // `b` pauses and resumes, `c` resumes after pausing again: only the last word of each counts.
+    t.link.pause('b')
+    t.link.resume('b')
+    t.link.resume('c')
+    t.link.pause('c')
+    const before = t.ipc.length
+
+    t.link.onLinkDown({ link: 1, reason: 'deadline' })
+    const sent = t.ipc.slice(before)
+    // Main never heard `a`'s resume on the port route, so it must hear it now, or `a` stalls for good.
+    expect(sent).toContainEqual(['pty:flow:resume', 'a'])
+    expect(sent).toContainEqual(['pty:flow:resume', 'b'])
+    expect(sent).toContainEqual(['pty:flow:pause', 'c'])
+    expect(sent).not.toContainEqual(['pty:flow:resume', 'c'])
+    expect(sent).not.toContainEqual(['pty:flow:pause', 'a'])
+  })
+
+  it('a new port delivers what the old one buffered before it closes the old one', () => {
+    const t = setup()
+    t.cutOver()
+    // Contiguous with the page (starts at 0), then a chunk across a gap main's copy still owes.
+    t.port.receive({ type: 'data', id: 'a', data: 'held-output', seq: 11, fast: false })
+    t.port.receive({ type: 'data', id: 'b', data: 'z'.repeat(10), seq: 60, fast: false })
+
+    const next = handPort()
+    t.link.onPort({ v: V, link: 2 }, next)
+    expect(t.port.closed).toBe(true)
+    // What the old link held is shown first, once; the chunk behind a gap waits for the IPC copy.
+    expect(t.data).toMatchObject([{ id: 'a', data: 'held-output', seq: 11 }])
+    t.link.onIpcData({ id: 'a', data: 'held-output', seq: 11 })
+    expect(t.data.length).toBe(1)
+    t.link.onIpcData({ id: 'b', data: 'y'.repeat(50), seq: 50 })
+    t.link.onIpcData({ id: 'b', data: 'z'.repeat(10), seq: 60 })
+    expect(t.data.filter((d) => d.id === 'b').map((d) => d.seq)).toEqual([50, 60])
+  })
+
   it('a host lost during a cutover keeps the buffered output', () => {
     const t = setup()
     t.cutOver()
@@ -261,6 +305,29 @@ describe('refusing a host of another version', () => {
     expect(t.ipc.some((m) => m[0] === 'pty:cutover')).toBe(false)
     t.link.write('a', 'x', true)
     expect(t.ipc.at(-1)).toEqual(['pty:write', 'a', 'x', true])
+  })
+
+  it('a mismatch after the handshake keeps held input and tells main, the host being alive', () => {
+    const t = setup()
+    t.cutOver()
+    t.link.write('a', 'one', true)
+    t.link.resize('a', 90, 20)
+    t.port.receive({ type: 'data', id: 'a', data: 'x', seq: 1, fast: false })
+    const before = t.ipc.length
+
+    t.port.receive({ type: 'open', id: 'b', incarnation: 1, v: V + 1 })
+    expect(t.port.closed).toBe(true)
+    expect(t.logs.join('\n')).toContain(`version ${V + 1}`)
+    // The host is alive: its held input goes on IPC in order, main is told to stop waiting for the
+    // link (so it relays output again), and what the port buffered is not lost.
+    expect(t.ipc.slice(before)).toEqual([
+      ['pty:write', 'a', 'one', true],
+      ['pty:resize', 'a', 90, 20],
+      ['pty:linkAbort', { link: 1 }]
+    ])
+    expect(t.data).toMatchObject([{ id: 'a', data: 'x', seq: 1 }])
+    t.link.write('a', 'two', true)
+    expect(t.ipc.at(-1)).toEqual(['pty:write', 'a', 'two', true])
   })
 
   it('aborts a link whose host never welcomes it within 10 s', () => {
