@@ -121,8 +121,8 @@ describe('the walk skill', () => {
     ).not.toContain(path.join(h.userDataDir, 'skills'))
   })
 
-  // The title is pinned by spec AC-48 (walk-conformance); T924 made the offer four options (three modes + Not now).
-  it('the offer is three options in chat, once per feature and never automatic', async () => {
+  // The title is cited by spec AC-48 (walk-conformance); T924 made the offer four options (three modes + Not now).
+  it('the offer is four options in chat, once per feature and never automatic', async () => {
     const offer = flat(
       /## Offer a walk when a feature is done([\s\S]*?)(?=\n## )/.exec(skill())![1]
     )
