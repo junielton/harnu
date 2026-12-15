@@ -188,12 +188,9 @@ async function checkProvenance(ptyId: string): Promise<void> {
     'the keymap Shift+Enter'
   ).toEqual(operator('\x0a'))
 
-  expect(await writesOf(() => env.print(ptyId, '\x1b[?2004$p')), 'a DECRQM reply').toEqual(
-    automatic('\x1b[?2004;1$y')
-  )
-  expect(await writesOf(() => env.print(ptyId, '\x1b[6n')), 'a cursor position reply').toEqual(
-    automatic('\x1b[1;1R')
-  )
+  // The PTY host answers queries: the pane's xterm writes nothing for one (typing path, S-5a).
+  expect(await writesOf(() => env.print(ptyId, '\x1b[?2004$p')), 'a DECRQM query').toEqual([])
+  expect(await writesOf(() => env.print(ptyId, '\x1b[6n')), 'a cursor position query').toEqual([])
   // This xterm does not speak the kitty keyboard protocol, so stand in for one that does.
   term.parser.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
     term.input('\x1b[?1u', false)
