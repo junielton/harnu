@@ -167,6 +167,20 @@ describe('the cutover from the IPC route to the port', () => {
     expect(t.data.map((d) => d.data)).toEqual(['x', 'y'])
   })
 
+  it('a deadline drop never shows a port chunk across a gap main still holds', () => {
+    const t = setup()
+    t.cutOver()
+    // The port holds a chunk that starts at byte 200; main, stalled, has not yet relayed bytes 0..200.
+    t.port.receive({ type: 'data', id: 'a', data: 'z'.repeat(100), seq: 300, fast: false })
+
+    t.link.onLinkDown({ link: 1, reason: 'deadline' })
+    // It is not shown ahead of the bytes before it: main's copy, relayed over IPC, brings it in order.
+    expect(t.data).toEqual([])
+    t.link.onIpcData({ id: 'a', data: 'y'.repeat(200), seq: 200 })
+    t.link.onIpcData({ id: 'a', data: 'z'.repeat(100), seq: 300 })
+    expect(t.data.map((d) => d.seq)).toEqual([200, 300])
+  })
+
   it('a host lost during a cutover keeps the buffered output', () => {
     const t = setup()
     t.cutOver()
