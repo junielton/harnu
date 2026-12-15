@@ -704,7 +704,7 @@ async function adoptLiveTerminal(
   }
   if (replay.data) t.write(replay.data)
   const queued = live.adoptQueue ?? []
-  live.replayFloor = replay.seq
+  live.replayFloor = replay.seq > 0 ? replay.seq : -1
   live.adoptQueue = null
   for (const chunk of dedupeAfterSeq(queued, replay.seq)) {
     t.write(chunk.data)
