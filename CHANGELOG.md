@@ -28,6 +28,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Typing can skip the app's main thread (opt-in: start Harnu with `HARNU_PTY_PORT=1`).** The window gets a direct channel to the terminal process, so keystrokes and what a terminal prints no longer wait behind whatever Harnu is busy with. It is off by default; with the switch unset or `0`, or with `HARNU_PTY_HOST=0`, terminals behave exactly as before. If the channel ever fails to start, Harnu drops it and the terminals keep working the old way.
 - **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
 
 ### Changed
