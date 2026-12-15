@@ -68,14 +68,18 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-14
 
-### Fixed
+### Added
 
-- **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
-- **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
+- **Terminals can run in their own process (opt-in: start Harnu with `HARNU_PTY_HOST=1`).** If that process crashes, Harnu restarts it, ends the sessions it held the normal way (a Claude session can be resumed, a terminal keeps its text and says the terminal process restarted) and tells you once. After four crashes in a minute it stops and says so instead of looping, and an agent's request for a session or a terminal fails at once. A process that goes quiet while terminals are running is never killed for it. Without the variable, nothing changes
 
 ### Changed
 
 - **Typing echoes sooner while terminals are busy.** For a tenth of a second after you press a key in a terminal, its output is shown as soon as it arrives instead of waiting for the next 16 ms batch, so what you type no longer lags a frame behind. A paste does not start it, and what may skip the batch is capped (32 KiB and 16 sends each time), so a program flooding the screen or a held key stays within fixed limits
+
+### Fixed
+
+- **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
+- **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
 
 ## 2026-12-13
 

@@ -62,6 +62,14 @@ Each session's terminal is a real xterm.js terminal, not a log viewer — it beh
 
 Switching away from a session doesn't stop it. Claude keeps working, output keeps streaming, and scrollback keeps filling in the background — switching tabs only detaches the view, it never tears down the process. The terminal (and any background process it's running, like a dev server) only actually stops if you explicitly restart or delete the session, or quit Harnu.
 
+### Running terminals in their own process (opt-in)
+
+Start Harnu with the environment variable `HARNU_PTY_HOST=1` and every terminal runs in a separate process from the rest of the app. It is off by default.
+
+If that process crashes, Harnu starts it again and tells you, once, how many sessions ended. Each of them ends the way a finished process does: a Claude session shows as ended and can be resumed, and a terminal or a side pane stays open with the line "The terminal process restarted". Hibernated sessions are not touched.
+
+If it keeps crashing (four times within a minute), Harnu stops restarting it and says so. Opening a session or a terminal then fails at once. Wait a minute and try again, which makes one more restart, or restart Harnu. If the process stops answering while terminals are running, Harnu leaves it alone, because killing it would end them, and tells you.
+
 ### Quitting Harnu
 
 Quitting stops every terminal, so a session that is mid-turn loses that turn. When you close the window (the X button) or quit (Ctrl+Q, the app menu) while at least one session is **working**, Harnu first shows a native prompt like "2 agents are still working". It lists the sessions by name (up to five, then "and N more") and says that quitting interrupts them.
