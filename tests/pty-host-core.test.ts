@@ -337,6 +337,35 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       expect(log).toEqual(['data:before', 'resized:100x30', 'data:after'])
     })
 
+    it.runIf(_name === 'asynchronous')(
+      'the exit of a superseded incarnation settles no newer flush',
+      async () => {
+        const { client, stream } = host()
+        const first = await started(client)
+        const second = await started(client)
+        let atDone: string[] | undefined
+        client.flush('p', () => {
+          atDone = stream.map((s) => s.data)
+        })
+        // The old process exits while the flush is still on its way, and the new one prints.
+        first.fake.emitExit(9)
+        second.fake.emitData('late')
+        await settle()
+        expect(atDone).toEqual(['late'])
+      }
+    )
+
+    it('a resize that throws leaves no mark', async () => {
+      const { client } = host()
+      const { pty, log, fake } = await started(client)
+      fake.resize = () => {
+        throw new Error('ioctl failed')
+      }
+      pty.resize(100, 30)
+      await settle()
+      expect(log).toEqual([])
+    })
+
     it('kills every running process on killAll', async () => {
       const { client } = host()
       const a = await started(client, 'a')
@@ -360,6 +389,43 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       vi.advanceTimersByTime(100)
       await settle()
       expect(acks()).toEqual([256 * KIB, 256 * KIB + 1])
+    })
+  })
+
+  describe('a resize on Windows, where node-pty holds it until the process has printed', () => {
+    function host(): { post: (msg: MainToHost) => void; log: string[] } {
+      const pair = createPortPair()
+      createPtyHostCore(pair.host, { platform: 'win32' })
+      const log: string[] = []
+      pair.main.onMessage((msg) => {
+        const m = msg as HostToMain
+        if (m.type === 'data') log.push(`data:${m.data}`)
+        if (m.type === 'resized') log.push(`resized:${m.cols}x${m.rows}`)
+        if (m.type === 'exited') log.push('exited')
+      })
+      const post = (msg: MainToHost): void => pair.main.postMessage(versioned(msg))
+      post({ type: 'spawn', id: 'p', incarnation: 1, file: 'sh', args: [], options: {} })
+      return { post, log }
+    }
+
+    const resize = { type: 'resize', id: 'p', incarnation: 1, cols: 100, rows: 30 } as const
+
+    it('a resize before the first output is marked after it', () => {
+      const { post, log } = host()
+      post(resize)
+      expect(log).toEqual([])
+      proc(0).emitData('hi')
+      expect(log).toEqual(['data:hi', 'resized:100x30'])
+      // Once it has printed, a mark follows its resize at once.
+      post({ ...resize, cols: 90 })
+      expect(log).toEqual(['data:hi', 'resized:100x30', 'resized:90x30'])
+    })
+
+    it('a resize of a process that exits without printing is never marked', () => {
+      const { post, log } = host()
+      post(resize)
+      proc(0).emitExit(0)
+      expect(log).toEqual(['exited'])
     })
   })
 
