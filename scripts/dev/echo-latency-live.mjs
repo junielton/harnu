@@ -259,7 +259,10 @@ async function main() {
         `performance.getEntriesByType('mark').filter((m) => m.name.startsWith('harnu-key:${echoPty}:')).length`
       )
 
-    /** The page's own typing: a `keydown`, the `keypress` xterm reads a letter from, and a `keyup`. */
+    /**
+     * The page's own typing, from a renderer timer: a `keydown` (xterm reads `keyCode`; a `keypress`
+     * as well would write the key twice) and a `keyup`.
+     */
     const startPageTyping = (delays) =>
       page(`(() => {
         const box = document.activeElement
@@ -267,10 +270,9 @@ async function main() {
         const fire = (type, code) => {
           const ev = new KeyboardEvent(type, { key: 'a', code: 'KeyA', bubbles: true, cancelable: true })
           for (const name of ['keyCode', 'which']) Object.defineProperty(ev, name, { value: code })
-          if (type === 'keypress') Object.defineProperty(ev, 'charCode', { value: code })
           box.dispatchEvent(ev)
         }
-        const send = () => { fire('keydown', 65); fire('keypress', 97); fire('keyup', 65) }
+        const send = () => { fire('keydown', 65); fire('keyup', 65) }
         window.__harnuTyping = { done: false, sent: 0 }
         ;(async () => {
           for (const ms of ${JSON.stringify(delays)}) {
@@ -384,6 +386,8 @@ async function main() {
         if (key === undefined || echo === undefined) {
           throw new Error(`${name}: key ${n} has no ${key === undefined ? 'key' : 'echo'} mark`)
         }
+        if (echo <= key)
+          throw new Error(`${name}: the echo of key ${n} is not after the key: marks misaligned`)
         gaps.push(echo - key)
         keyTimes.push(key)
       }
