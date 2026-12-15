@@ -1,3 +1,4 @@
+/* eslint-disable no-control-regex -- the assertions match terminal reply sequences */
 // @vitest-environment jsdom
 /**
  * No consumer xterm answers a terminal query (spec 2026-12-09 typing path, S-5a, AC-24).
