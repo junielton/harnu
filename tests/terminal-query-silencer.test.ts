@@ -36,6 +36,9 @@ beforeAll(() => {
     }) as MediaQueryList
 })
 
+/** Focus reports are input, not replies: a program that asks for them (?1004h) gets them. */
+const FOCUS_REPORT = /^\x1b\[[IO]$/
+
 const open: Terminal[] = []
 
 function consumer(silenced: boolean): {
@@ -78,7 +81,7 @@ describe('a consumer xterm answers no report form and keeps its effect', () => {
 
     const silenced = consumer(true)
     await silenced.write(output)
-    expect(silenced.sent).toEqual([])
+    expect(silenced.sent.filter((data) => !FOCUS_REPORT.test(data))).toEqual([])
   })
 
   it('answers none of the report forms one by one', async () => {
@@ -131,6 +134,9 @@ describe('a consumer xterm answers no report form and keeps its effect', () => {
   it('still sends what the user types, pastes, focuses and clicks', async () => {
     const terminal = consumer(true)
     await terminal.write(`${ESC}[?1004h${ESC}[?1000h${ESC}[?1006h`)
+    // Asking for focus reports sends the present state at once.
+    expect(terminal.sent).toEqual([`${ESC}[O`])
+    terminal.sent.length = 0
     terminal.term.input('ls\r')
     terminal.term.paste('pasted')
     terminal.term.textarea!.focus()
