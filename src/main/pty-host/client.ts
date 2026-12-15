@@ -26,6 +26,7 @@ import {
   type MainToHost,
   type PtySpawnOptions
 } from './protocol'
+import { getStallMonitor } from '../monitor/stall-registry'
 
 /** Applied output that is acknowledged at once, and how long a smaller amount may wait. */
 const ACK_BYTES = 256 * 1024
@@ -441,6 +442,16 @@ export const hostGeneration = app.client.hostGeneration
 
 export function startPtyHost({ fork, ...events }: PtyHostStart): void {
   app.supervisor?.start(fork, events)
+}
+/**
+ * The app's own start: `index.ts` gives the process to fork and the operator's notices. A slow or
+ * silent host goes to the stall monitor, looked up each time since it can be switched off.
+ */
+export function startAppPtyHost(
+  fork: HostFork,
+  { notice, resolved }: Pick<HostEvents, 'notice' | 'resolved'>
+): void {
+  startPtyHost({ fork, notice, resolved, stall: (ms) => getStallMonitor()?.ptyHostStall(ms) })
 }
 /** The app is quitting: a host that ends from here on is not replaced. */
 export const stopPtyHost = (): void => app.supervisor?.stop()
