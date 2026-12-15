@@ -225,6 +225,42 @@ export function watchLinkWindow(
   win.on('closed', () => link.documentGone())
 }
 
+/* ---- The live-check probe ----------------------------------------------------------------------- */
+
+/**
+ * Compiled in only by a build with `VITE_HARNU_ECHO_PROBE=1` (the same switch as the renderer's echo
+ * probe): what main heard of the data port, for the live check that main is out of the typing path.
+ * It reads `globalThis.__harnuPtyLinkProbe` over the main inspector; any other build drops it.
+ */
+declare global {
+  interface ImportMetaEnv {
+    readonly VITE_HARNU_ECHO_PROBE?: string
+  }
+}
+const PROBE = import.meta.env.VITE_HARNU_ECHO_PROBE === '1'
+
+export interface PtyLinkProbe {
+  /** The host's notes of writes that went on the port, newest last (200 at most). */
+  wrote: { id: string; data: string; at: number }[]
+  /** `pty:data` messages main relayed over IPC, per PTY. */
+  relayed: Record<string, number>
+}
+
+const probe: PtyLinkProbe = { wrote: [], relayed: {} }
+if (PROBE) (globalThis as { __harnuPtyLinkProbe?: PtyLinkProbe }).__harnuPtyLinkProbe = probe
+
+/** Main relayed one `pty:data` of `id` over IPC. */
+export function probeRelayed(id: string): void {
+  if (PROBE) probe.relayed[id] = (probe.relayed[id] ?? 0) + 1
+}
+
+/** The host posted a note of a write that went on the port. */
+export function probeWrote(id: string, data: string, at: number): void {
+  if (!PROBE) return
+  probe.wrote.push({ id, data, at })
+  if (probe.wrote.length > 200) probe.wrote.shift()
+}
+
 /* ---- What main does with the host's notes ------------------------------------------------------- */
 
 /**
