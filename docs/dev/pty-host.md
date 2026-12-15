@@ -255,6 +255,9 @@ The screenshots the run saves under `.harnu/out/` show the echo in the terminal 
 the "terminal process restarted" notice beside it. The default runs (`quit` and `sigkill`, switch off) passed on
 the same build: quit left nothing after 957 ms, SIGKILL on main after 102 ms.
 
+`--with-port` runs the `quit` and `sigkill` runs above with `HARNU_PTY_PORT=1`, so the link is live while they end.
+Linux, same machine, same probe build: quit left nothing after 769 ms, SIGKILL on main after 101 ms.
+
 The first live run of this build failed and found a bug no unit test had: main posted `cutover` to the host
 with an explicit `undefined` transfer list, which Electron's port refuses, so no link ever finished. The fix
 is `a message without a data port is posted without a transfer list` in `tests/pty-host-port.test.ts`. macOS
