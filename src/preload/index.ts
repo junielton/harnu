@@ -712,6 +712,8 @@ interface PtyExitEvent {
    * must gate on this. Absent means `'natural'` (back-compat wire shape).
    */
   reason?: PtyExitReason
+  /** The PTY host process was lost, and this PTY with it: it did not end on its own. */
+  hostRestart?: boolean
 }
 
 // Multiplexed PTY IPC payloads — see `findings/05-ipc-streaming-perf.md` §3.
@@ -732,6 +734,7 @@ interface PtyExitPayload {
   exitCode: number
   signal?: number
   reason?: PtyExitReason
+  hostRestart?: boolean
 }
 
 /** One live PTY as enumerated by `pty:list` (re-adoption on renderer mount). */
@@ -755,12 +758,75 @@ export interface PtyReplay {
 const ptyDataListeners = new Map<string, Set<(data: string, seq: number) => void>>()
 const ptyExitListeners = new Map<string, Set<(evt: PtyExitEvent) => void>>()
 
+/**
+ * What an id printed, and how it ended, before the renderer could be listening. Electron sends
+ * the `pty:create` answer and these events over different pipes, so a new PTY's first output, or
+ * its exit, can arrive before the create that names it has resolved.
+ */
+interface KeptPtyEvents {
+  data: PtyDataPayload[]
+  /** Length of the data kept. */
+  size: number
+  exit: PtyExitEvent | null
+}
+
+const KEPT_PTY_DATA_MAX = 1024 * 1024
+const keptPtyEvents = new Map<string, KeptPtyEvents>()
+/** Ids whose first event was not kept, or whose keeping is over: nothing more is kept of them. */
+const settledPtyIds = new Set<string>()
+/** `ptyCreate` calls not yet answered, and ids answered whose turn to subscribe is still on. */
+let ptyCreates = 0
+const createdPtyIds = new Set<string>()
+/** Exits of a lost PTY host, for every observer that subscribes later: one small entry per PTY. */
+const hostRestartExits = new Map<string, PtyExitEvent>()
+
+/** The keeping of an id, when there is one: from its first event, while a create is in flight. */
+function keptFor(id: string): KeptPtyEvents | undefined {
+  let kept = keptPtyEvents.get(id)
+  if (kept) return kept
+  if (ptyCreates === 0 || settledPtyIds.has(id)) {
+    settledPtyIds.add(id)
+    return undefined
+  }
+  keptPtyEvents.set(id, (kept = { data: [], size: 0, exit: null }))
+  return kept
+}
+
+function settlePtyId(id: string): void {
+  keptPtyEvents.delete(id)
+  settledPtyIds.add(id)
+}
+
+function ptyCreateAnswered(id: string | undefined): void {
+  ptyCreates--
+  if (id !== undefined) createdPtyIds.add(id)
+  // What no create in flight can still name is nobody's.
+  if (ptyCreates === 0) {
+    for (const key of [...keptPtyEvents.keys()]) if (!createdPtyIds.has(key)) settlePtyId(key)
+  }
+  // One task for the caller to subscribe in.
+  if (id !== undefined) {
+    setTimeout(() => {
+      createdPtyIds.delete(id)
+      settlePtyId(id)
+    }, 0)
+  }
+}
+
 // Single, lifetime-scoped dispatchers — registered once at preload boot. This
 // is the optimization called out in `findings/05` §3.2: it eliminates the
 // "N listeners per PTY" pattern of the previous `pty:data:<id>` design.
 ipcRenderer.on(
   'pty:data',
   ownedEvent('pty:data', (_e: unknown, payload: PtyDataPayload): void => {
+    const kept = keptFor(payload.id)
+    if (kept) {
+      kept.data.push(payload)
+      kept.size += payload.data.length
+      while (kept.size > KEPT_PTY_DATA_MAX && kept.data.length > 1) {
+        kept.size -= kept.data.shift()!.data.length
+      }
+    }
     const set = ptyDataListeners.get(payload.id)
     if (!set) return
     for (const cb of set) cb(payload.data, payload.seq)
@@ -768,13 +834,17 @@ ipcRenderer.on(
 )
 
 ipcRenderer.on('pty:exit', (_e, payload: PtyExitPayload) => {
-  const set = ptyExitListeners.get(payload.id)
-  if (!set) return
   const evt: PtyExitEvent = {
     exitCode: payload.exitCode,
     signal: payload.signal,
-    reason: payload.reason
+    reason: payload.reason,
+    ...(payload.hostRestart ? { hostRestart: true } : {})
   }
+  if (evt.hostRestart) hostRestartExits.set(payload.id, evt)
+  const kept = keptFor(payload.id)
+  if (kept) kept.exit = evt
+  const set = ptyExitListeners.get(payload.id)
+  if (!set) return
   for (const cb of set) cb(evt)
 })
 
@@ -1340,7 +1410,16 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
-  ptyCreate: (opts: PtyCreateOpts): Promise<string> => ipcRenderer.invoke('pty:create', opts),
+  ptyCreate: async (opts: PtyCreateOpts): Promise<string> => {
+    ptyCreates++
+    let id: string | undefined
+    try {
+      id = (await ipcRenderer.invoke('pty:create', opts)) as string
+      return id
+    } finally {
+      ptyCreateAnswered(id)
+    }
+  },
   /**
    * `operator`: true for an operator key (`lib/key-provenance.ts`), never for a paste, a program's
    * query reply or a write of the app's own. Main then sends that PTY's echo without the coalesce.
@@ -1352,6 +1431,8 @@ const api = {
   ptyDestroy: (id: string): void => {
     ptyDataListeners.delete(id)
     ptyExitListeners.delete(id)
+    hostRestartExits.delete(id)
+    settlePtyId(id)
     ipcRenderer.send('pty:destroy', id)
   },
   /**
@@ -1430,6 +1511,16 @@ const api = {
       ptyDataListeners.set(id, set)
     }
     set.add(cb)
+    const kept = keptPtyEvents.get(id)?.data.slice()
+    if (kept?.length) {
+      // Ahead of any later event: a microtask runs before the next message from main.
+      queueMicrotask(() => {
+        for (const chunk of kept) {
+          if (!ptyDataListeners.get(id)?.has(cb)) return
+          cb(chunk.data, chunk.seq)
+        }
+      })
+    }
     return () => {
       const s = ptyDataListeners.get(id)
       if (!s) return
@@ -1444,6 +1535,12 @@ const api = {
       ptyExitListeners.set(id, set)
     }
     set.add(cb)
+    const ended = hostRestartExits.get(id) ?? keptPtyEvents.get(id)?.exit
+    if (ended) {
+      queueMicrotask(() => {
+        if (ptyExitListeners.get(id)?.has(cb)) cb(ended)
+      })
+    }
     return () => {
       const s = ptyExitListeners.get(id)
       if (!s) return
