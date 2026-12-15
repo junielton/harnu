@@ -225,6 +225,39 @@ describe('the cutover from the IPC route to the port', () => {
     expect(t.data.filter((d) => d.id === 'b').map((d) => d.seq)).toEqual([50, 60])
   })
 
+  it('a new link replacing a live one loses no held input and keeps its order', () => {
+    const t = setup()
+    t.cutOver()
+    // Held while the first link is cutting over, and for an id the host has not named yet.
+    t.link.write('a', 'one', true)
+    t.link.resize('a', 90, 20)
+    t.link.onLinkActive({ link: 1, live: [{ id: 'a', incarnation: 1, seq: 0 }] })
+    t.link.write('b', 'for-b', true)
+    const before = t.ipc.length
+
+    const next = handPort()
+    t.link.onPort({ v: V, link: 2 }, next)
+    // Neither port can take it now: it goes on IPC, in order, and nothing is dropped.
+    expect(t.ipc.slice(before)).toEqual([['pty:write', 'b', 'for-b', true]])
+    // Input typed after it follows on IPC too, so the order holds until the new link cuts over.
+    t.link.write('b', 'later', true)
+    expect(t.ipc.at(-1)).toEqual(['pty:write', 'b', 'later', true])
+    expect(next.sent.filter((m) => m.type !== 'hello')).toEqual([])
+  })
+
+  it('a new link replacing one still cutting over releases what that one held', () => {
+    const t = setup()
+    t.cutOver()
+    t.link.write('a', 'one', true)
+    t.link.resize('a', 90, 20)
+    const before = t.ipc.length
+    t.link.onPort({ v: V, link: 2 }, handPort())
+    expect(t.ipc.slice(before)).toEqual([
+      ['pty:write', 'a', 'one', true],
+      ['pty:resize', 'a', 90, 20]
+    ])
+  })
+
   it('a host lost during a cutover keeps the buffered output', () => {
     const t = setup()
     t.cutOver()
