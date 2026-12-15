@@ -4,8 +4,9 @@
  * it without passing through main's event loop. Main keeps the output copy and the host's notes;
  * what it decides here is when a link is made, when it carries the traffic and when it ends.
  *
- * The switch is `HARNU_PTY_PORT=1` and a utility host (`HARNU_PTY_HOST` not `0`). Without it no
- * port is made and everything stays on the IPC route, as in S-3b-2.
+ * The link is the default on a utility host (`HARNU_PTY_HOST` not `0`): it is made unless
+ * `HARNU_PTY_PORT=0`. With the switch at `0`, or in inline mode, no port is made and everything stays
+ * on the IPC route, as in S-3b-2.
  *
  * A link, in order. Main makes it when the document has loaded and the host is ready, and sends
  * its two ends (`connectWindow` to the host, `pty:port` to the window). The preload and the host
@@ -24,9 +25,9 @@ import type { TypingSignal } from '../shared/operator-input'
 /** A host that sends no `linkActive` this long after the cutover loses its link, not its life. */
 export const CUTOVER_DEADLINE_MS = 10_000
 
-/** Whether this run makes data links at all. */
+/** Whether this run makes data links at all: on a utility host, unless `HARNU_PTY_PORT=0` (S-4b). */
 export function ptyPortEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return ptyHostEnabled(env) && env.HARNU_PTY_PORT === '1'
+  return ptyHostEnabled(env) && env.HARNU_PTY_PORT !== '0'
 }
 
 /** What main needs of the window: its two ways to speak to the page. */
@@ -240,8 +241,8 @@ declare global {
 const PROBE = import.meta.env.VITE_HARNU_ECHO_PROBE === '1'
 
 export interface PtyLinkProbe {
-  /** The host's notes of writes that went on the port, newest last (200 at most). */
-  wrote: { id: string; data: string; at: number }[]
+  /** The host's notes of writes that went on the port, newest last (2,000 at most). */
+  wrote: { id: string; data: string; operator: boolean; at: number }[]
   /** `pty:data` messages main relayed over IPC, per PTY. */
   relayed: Record<string, number>
 }
@@ -255,10 +256,10 @@ export function probeRelayed(id: string): void {
 }
 
 /** The host posted a note of a write that went on the port. */
-export function probeWrote(id: string, data: string, at: number): void {
+export function probeWrote(id: string, data: string, operator: boolean, at: number): void {
   if (!PROBE) return
-  probe.wrote.push({ id, data, at })
-  if (probe.wrote.length > 200) probe.wrote.shift()
+  probe.wrote.push({ id, data, operator, at })
+  if (probe.wrote.length > 2000) probe.wrote.shift()
 }
 
 /* ---- What main does with the host's notes ------------------------------------------------------- */
