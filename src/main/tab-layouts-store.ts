@@ -14,6 +14,7 @@
  */
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import * as path from 'node:path'
 
 export const TAB_LAYOUTS_FILE = 'tab-layouts.json'
@@ -25,10 +26,15 @@ export const MAX_LAYOUT_BYTES = 512 * 1024
 const MAX_FOLDER_CHARS = 4096
 const MAX_FOLDERS = 1000
 
+/** How long a quit waits for the windows to say they have sent every change (see {@link quitTabLayouts}). */
+export const TAB_LAYOUTS_DRAIN_MS = 300
+
 export interface TabLayoutsIo {
   /** The file's text, or `null` when there is none. */
   read(): string | null
   write(text: string): void
+  /** The same write without holding main's thread; the quit uses it. Optional: tests may leave it out. */
+  writeAsync?(text: string): Promise<void>
   /** Keep a copy of a file that cannot be parsed before it is written over. Optional: tests may leave it out. */
   keepUnreadable?(text: string): void
 }
@@ -53,6 +59,8 @@ export interface TabLayoutsStore {
   remove(folders: readonly string[]): void
   /** Write now if anything changed since the last write. Never throws. */
   flush(): void
+  /** The quit's last write: from here on no change is taken, and the file is written without holding main. */
+  freezeAndWrite(): Promise<void>
   browserStacks(): LayoutBrowserStack[]
 }
 
@@ -105,6 +113,8 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
   const delayMs = options.delayMs ?? TAB_LAYOUTS_SAVE_DELAY_MS
   let loaded: ReturnType<typeof parseFile> | null = null
   let dirty = false
+  /** The quit froze the store: what it holds is what is written, and nothing changes after. */
+  let frozen = false
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const state = (): ReturnType<typeof parseFile> => {
@@ -141,6 +151,29 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
     }
   }
 
+  const freezeAndWrite = async (): Promise<void> => {
+    frozen = true
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    const s = state()
+    if (!dirty || s.readOnly) return
+    const file = { version: TAB_LAYOUTS_VERSION, byFolder: Object.fromEntries(s.byFolder) }
+    try {
+      if (s.unreadable !== undefined) {
+        io.keepUnreadable?.(s.unreadable)
+        s.unreadable = undefined
+      }
+      const text = JSON.stringify(file, null, 2) + '\n'
+      if (io.writeAsync) await io.writeAsync(text)
+      else io.write(text)
+      dirty = false
+    } catch (err) {
+      console.warn('[tab-layouts] write failed:', err)
+    }
+  }
+
   const schedule = (): void => {
     dirty = true
     if (state().readOnly || timer !== null) return
@@ -153,7 +186,7 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
   return {
     get: (folder) => state().byFolder.get(folder) ?? null,
     set: (folder, layout) => {
-      if (!isLayoutFolder(folder) || !isRecord(layout)) return false
+      if (frozen || !isLayoutFolder(folder) || !isRecord(layout)) return false
       let size: number
       try {
         size = Buffer.byteLength(JSON.stringify(layout), 'utf8')
@@ -168,12 +201,14 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
       return true
     },
     remove: (folders) => {
+      if (frozen) return
       const s = state()
       let changed = false
       for (const folder of folders) changed = s.byFolder.delete(folder) || changed
       if (changed) schedule()
     },
     flush,
+    freezeAndWrite,
     browserStacks: () => {
       const out: LayoutBrowserStack[] = []
       for (const [folder, layout] of state().byFolder) {
@@ -212,6 +247,13 @@ function fileIo(): TabLayoutsIo {
       writeFileSync(tmp, text, 'utf8')
       renameSync(tmp, target)
     },
+    writeAsync: async (text) => {
+      const target = file()
+      await mkdir(path.dirname(target), { recursive: true })
+      const tmp = `${target}.${process.pid}.tmp`
+      await writeFile(tmp, text, 'utf8')
+      await rename(tmp, target)
+    },
     // A damaged file's bytes, beside it, before the first write replaces them: one copy, the latest damaged one.
     keepUnreadable: (text) => {
       writeFileSync(`${file()}.unreadable`, text, 'utf8')
@@ -229,6 +271,58 @@ export function tabLayoutsStore(): TabLayoutsStore {
 /** Write any pending change now (quit). */
 export function flushTabLayouts(): void {
   singleton?.flush()
+}
+
+/**
+ * The quit's tab-layout step (spec S-3b-2, AC-8). A change the renderer sent just before the quit can still
+ * be on its way, so the store keeps taking changes until every window has answered the drain (the preload answers
+ * at once, after everything it had already sent), at most {@link TAB_LAYOUTS_DRAIN_MS}. Then it freezes and writes
+ * without holding main's thread. With no window it freezes at once. Never rejects.
+ */
+export async function quitTabLayouts(
+  store: Pick<TabLayoutsStore, 'freezeAndWrite'>,
+  options: { answers: readonly Promise<unknown>[] }
+): Promise<void> {
+  if (options.answers.length > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, TAB_LAYOUTS_DRAIN_MS)
+    })
+    await Promise.race([Promise.all(options.answers).then(() => undefined), limit])
+    clearTimeout(timer)
+  }
+  try {
+    await store.freezeAndWrite()
+  } catch (err) {
+    console.warn('[tab-layouts] the quit write failed:', err)
+  }
+}
+
+/** Asks every window to drain its tab-layout changes, and returns what answers. */
+export function drainTabLayoutWindows(): Promise<void>[] {
+  return BrowserWindow.getAllWindows()
+    .filter((win) => !win.isDestroyed() && !win.webContents.isDestroyed())
+    .map(
+      (win) =>
+        new Promise<void>((resolve) => {
+          const onAnswer = (event: { sender: unknown }): void => {
+            if (event.sender !== win.webContents) return
+            ipcMain.removeListener('tabLayouts:drained', onAnswer)
+            resolve()
+          }
+          ipcMain.on('tabLayouts:drained', onAnswer)
+          win.webContents.once('destroyed', () => {
+            ipcMain.removeListener('tabLayouts:drained', onAnswer)
+            resolve()
+          })
+          win.webContents.send('tabLayouts:drain')
+        })
+    )
+}
+
+/** The app's quit step: drain the windows, then freeze and write the app's store. */
+export function quitAppTabLayouts(): Promise<void> {
+  return quitTabLayouts(tabLayoutsStore(), { answers: drainTabLayoutWindows() })
 }
 
 /**

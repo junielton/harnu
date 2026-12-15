@@ -29,6 +29,12 @@ interface Target {
   incarnation: number
 }
 
+/** A shell the quit cleanup sweeps the session of. `start` guards against a reused pid. */
+export interface QuitEntry {
+  pid: number
+  start?: string
+}
+
 export type MainToHost =
   | ({ type: 'spawn'; file: string; args: string[]; options: PtySpawnOptions } & Target)
   /** `operator`: a key the operator typed, which opens the echo fast path. */
@@ -45,7 +51,12 @@ export type MainToHost =
   | { type: 'inject'; id: string; data: string }
   /** The stream of `id` ends: forget its pending output and offsets. */
   | { type: 'release'; id: string }
-  | { type: 'killAll' }
+  /**
+   * The quit: end every PTY and every process of its terminal session, and answer `killedAll`.
+   * `entries` is main's frozen list of the shells it knows (pid and start time), so a shell that
+   * exited while this was on its way still has its session swept.
+   */
+  | { type: 'killAll'; entries?: QuitEntry[] }
   /** Answered by `pong`: main asks a host that has been quiet whether it is still there. */
   | { type: 'ping' }
 
@@ -75,6 +86,8 @@ export type HostToMain =
   /** Sent after the incarnation's last `data`. `livedMs`: spawn to exit, as the host saw it. */
   | ({ type: 'exited'; exitCode: number; signal?: number; livedMs: number } & Target)
   | { type: 'flushed'; id: string; request: number }
+  /** The cleanup of `killAll` is over: the hang-up and the kill pass both ran. */
+  | { type: 'killedAll' }
   /** The host got a message it may not act on. */
   | { type: 'refused'; error: string }
 

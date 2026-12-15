@@ -13,6 +13,8 @@
  * them without limit. A keystroke window still lets the echo of a key through, up to
  * {@link COPY_HARD_BYTES}.
  */
+import { execFile, execFileSync } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
 import { spawn, type IPty } from 'node-pty'
 import { createPtyFlusher } from '../pty-flush'
 import {
@@ -20,7 +22,8 @@ import {
   versioned,
   type HostPort,
   type HostToMain,
-  type MainToHost
+  type MainToHost,
+  type QuitEntry
 } from './protocol'
 
 /** Unacknowledged output copy that pauses a process. */
@@ -54,13 +57,253 @@ interface Stream {
   acked: number
 }
 
+/* ---- The quit cleanup: every process of a PTY's terminal session --------------------------------- */
+
+/** How long the sweep waits for the hang-up to be obeyed before it kills what is left. */
+export const HANGUP_TO_KILL_MS = 500
+/** How often it looks at who is still there while it waits. */
+const SWEEP_POLL_MS = 50
+/** The longest Windows' `taskkill` of every PTY is waited for. */
+export const WINDOWS_TASKKILL_MS = 1_000
+
+/** One process of the table. `session` is the Linux session id; `tty` names a PTY on macOS. */
+export interface ProcEntry {
+  pid: number
+  session: number
+  tty: string
+  /** Whatever the platform calls the start of the process: equal across reads, unique per pid. */
+  start: string
+  zombie: boolean
+}
+
+export interface ProcessTable {
+  list(): ProcEntry[]
+  /** The start of each of `pids` that exists. */
+  startTimes(pids: readonly number[]): Map<number, string>
+}
+
+/** A shell whose terminal session the sweep ends. `start`, when known, guards against a reused pid. */
+export interface SweepTarget {
+  pid: number
+  start?: string
+}
+
+export interface SweeperDeps {
+  platform: NodeJS.Platform
+  table: ProcessTable
+  /** Sends a signal; never throws. */
+  signal(pid: number, signal: 'SIGHUP' | 'SIGKILL'): void
+  /** Windows: ends a process and its tree; never rejects. */
+  taskkill?(pid: number): Promise<void>
+  wait(ms: number): Promise<void>
+}
+
+export interface SessionSweeper {
+  /**
+   * Hangs up every process of each target's session, and kills what is still there
+   * {@link HANGUP_TO_KILL_MS} later. Never rejects.
+   */
+  sweep(targets: readonly SweepTarget[]): Promise<void>
+  startTimes(pids: readonly number[]): Map<number, string>
+}
+
+/**
+ * The session sweep of a quit (spec S-3b-2, AC-8). The session swept is the shell's own pid: a
+ * shell that has not called `setsid` yet still shows the host's session, so it is signalled by its
+ * pid alone and looked for again at the kill pass. A target whose pid now names a process of
+ * another start is skipped whole. On macOS a PTY is its controlling tty (a process that gave it up
+ * is not found, the limit the operator accepted); on Windows it is `taskkill` on the tree.
+ */
+export function createSessionSweeper(deps: SweeperDeps): SessionSweeper {
+  const { platform, table, signal, wait } = deps
+  const safeList = (): ProcEntry[] => {
+    try {
+      return table.list()
+    } catch {
+      return []
+    }
+  }
+  const signalable = (pid: number): boolean => pid > 1 && pid !== process.pid
+
+  /** pid → start of every process that is in a target's session now. */
+  function members(
+    targets: readonly SweepTarget[],
+    list: readonly ProcEntry[],
+    ttys: Map<number, string>
+  ): Map<number, string> {
+    const byPid = new Map(list.map((entry) => [entry.pid, entry]))
+    const out = new Map<number, string>()
+    for (const target of targets) {
+      const self = byPid.get(target.pid)
+      if (self && target.start !== undefined && self.start !== target.start) continue
+      if (platform === 'linux') {
+        for (const entry of list) {
+          if (entry.session === target.pid && !entry.zombie) out.set(entry.pid, entry.start)
+        }
+      } else {
+        if (self && self.tty !== '??') ttys.set(target.pid, self.tty)
+        const tty = ttys.get(target.pid)
+        if (tty) {
+          for (const entry of list) {
+            if (entry.tty === tty && !entry.zombie) out.set(entry.pid, entry.start)
+          }
+        }
+      }
+      if (self && !self.zombie) out.set(self.pid, self.start)
+    }
+    for (const pid of [...out.keys()]) if (!signalable(pid)) out.delete(pid)
+    return out
+  }
+
+  const stillThere = (found: ReadonlyMap<number, string>, list: readonly ProcEntry[]): boolean => {
+    for (const entry of list) {
+      if (!entry.zombie && found.get(entry.pid) === entry.start) return true
+    }
+    return false
+  }
+
+  async function windows(targets: readonly SweepTarget[]): Promise<void> {
+    const kill = deps.taskkill
+    if (!kill) return
+    const ended = Promise.all(targets.filter((t) => signalable(t.pid)).map((t) => kill(t.pid)))
+    await Promise.race([ended, wait(WINDOWS_TASKKILL_MS)])
+  }
+
+  return {
+    startTimes: (pids) => {
+      try {
+        return table.startTimes(pids)
+      } catch {
+        return new Map()
+      }
+    },
+    async sweep(targets) {
+      try {
+        if (platform === 'win32') {
+          await windows(targets)
+          return
+        }
+        const ttys = new Map<number, string>()
+        const first = members(targets, safeList(), ttys)
+        for (const pid of first.keys()) signal(pid, 'SIGHUP')
+        for (let waited = 0; waited < HANGUP_TO_KILL_MS; waited += SWEEP_POLL_MS) {
+          if (!stillThere(first, safeList())) break
+          await wait(SWEEP_POLL_MS)
+        }
+        // Looked for again: a shell that has become a session leader since shows its session now.
+        for (const pid of members(targets, safeList(), ttys).keys()) signal(pid, 'SIGKILL')
+      } catch (err) {
+        console.error('[pty-host] the session sweep failed', err)
+      }
+    }
+  }
+}
+
+/** `/proc/<pid>/stat` as a table entry: the session is field 6 and the start field 22. */
+function parseStat(pid: number, text: string): ProcEntry | undefined {
+  // The command name is in parentheses and may hold spaces and parentheses: the rest starts after the last one.
+  const rest = text.slice(text.lastIndexOf(')') + 2).split(' ')
+  const session = Number(rest[3])
+  const start = rest[19]
+  if (!Number.isFinite(session) || start === undefined) return undefined
+  return { pid, session, tty: '', start, zombie: rest[0] === 'Z' }
+}
+
+function linuxTable(): ProcessTable {
+  const read = (pid: number): ProcEntry | undefined => {
+    try {
+      return parseStat(pid, readFileSync(`/proc/${pid}/stat`, 'utf8'))
+    } catch {
+      return undefined
+    }
+  }
+  return {
+    list: () =>
+      readdirSync('/proc')
+        .filter((name) => /^\d+$/.test(name))
+        .map((name) => read(Number(name)))
+        .filter((entry): entry is ProcEntry => entry !== undefined),
+    startTimes: (pids) => {
+      const out = new Map<number, string>()
+      for (const pid of pids) {
+        const entry = read(pid)
+        if (entry) out.set(pid, entry.start)
+      }
+      return out
+    }
+  }
+}
+
+/** macOS and the other Unixes with no `/proc`: one `ps` for the whole table. */
+function psTable(): ProcessTable {
+  const list = (): ProcEntry[] =>
+    execFileSync('ps', ['-A', '-o', 'pid=,stat=,tty=,lstart='], { encoding: 'utf8' })
+      .split('\n')
+      .flatMap((line) => {
+        const match = /^\s*(\d+)\s+(\S+)\s+(\S+)\s+(.+?)\s*$/.exec(line)
+        if (!match) return []
+        const [, pid, stat, tty, start] = match
+        return [
+          { pid: Number(pid), session: 0, tty: tty!, start: start!, zombie: stat!.startsWith('Z') }
+        ]
+      })
+  return {
+    list,
+    startTimes: (pids) => {
+      const wanted = new Set(pids)
+      return new Map(
+        list()
+          .filter((entry) => wanted.has(entry.pid))
+          .map((entry) => [entry.pid, entry.start] as const)
+      )
+    }
+  }
+}
+
+/** The sweeper over this machine's own processes and signals. */
+export function createSystemSweeper(platform: NodeJS.Platform = process.platform): SessionSweeper {
+  const table: ProcessTable =
+    platform === 'linux'
+      ? linuxTable()
+      : platform === 'win32'
+        ? { list: () => [], startTimes: () => new Map() }
+        : psTable()
+  return createSessionSweeper({
+    platform,
+    table,
+    signal: (pid, name) => {
+      try {
+        process.kill(pid, name)
+      } catch {
+        // already gone
+      }
+    },
+    taskkill: (pid) =>
+      new Promise<void>((resolve) => {
+        execFile('taskkill', ['/PID', String(pid), '/T', '/F'], () => resolve())
+      }),
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  })
+}
+
+/** What a test run gets unless it brings its own: it must never signal a real process. */
+const idleSweeper: SessionSweeper = { sweep: async () => {}, startTimes: () => new Map() }
+
+/** This machine's sweeper, or an idle one in a test run. */
+export function createDefaultSweeper(platform: NodeJS.Platform = process.platform): SessionSweeper {
+  return process.env.VITEST ? idleSweeper : createSystemSweeper(platform)
+}
+
 export interface PtyHostCoreOptions {
   /** `win32` changes when a resize takes effect (see the `resize` request). */
   platform?: NodeJS.Platform
+  /** The quit cleanup of a PTY's session. Default: this machine's processes (none in a test run). */
+  sweeper?: SessionSweeper
 }
 
 export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = {}): void {
   const platform = options.platform ?? process.platform
+  const sweeper = options.sweeper ?? createDefaultSweeper(platform)
   const incarnations = new Map<number, Incarnation>()
   /** The incarnation each id's output belongs to: the last one spawned under it. */
   const current = new Map<string, Incarnation>()
@@ -228,18 +471,38 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     applyHolds(inc)
   }
 
-  function killAll(): void {
+  /** The quit: end every PTY and the session of each, then say so. */
+  function killAll(entries: readonly QuitEntry[]): void {
+    const live: Incarnation[] = []
     for (const inc of incarnations.values()) {
       flusher.drop(inc.id)
       if (inc.exited) continue
       inc.released = true
-      try {
-        inc.proc.kill()
-      } catch {
-        // ignore: one dead PTY must not keep the others running
-      }
+      live.push(inc)
     }
     streams.clear()
+    // Read before the first signal: a shell that has just been hung up may already be gone.
+    const starts = sweeper.startTimes(live.map((inc) => inc.proc.pid))
+    const targets = new Map<number, SweepTarget>()
+    for (const inc of live)
+      targets.set(inc.proc.pid, { pid: inc.proc.pid, start: starts.get(inc.proc.pid) })
+    // Main's frozen list wins: it saw the shell's start while the shell was still its own.
+    for (const entry of entries) targets.set(entry.pid, { pid: entry.pid, start: entry.start })
+    const hangUp = (): void => {
+      for (const inc of live) {
+        try {
+          inc.proc.kill()
+        } catch {
+          // ignore: one dead PTY must not keep the others running
+        }
+      }
+    }
+    // Windows ends the trees first and the PTYs after; elsewhere the shell is hung up at once.
+    if (platform !== 'win32') hangUp()
+    void sweeper.sweep([...targets.values()]).then(() => {
+      if (platform === 'win32') hangUp()
+      post({ type: 'killedAll' })
+    })
   }
 
   function handle(message: MainToHost): void {
@@ -317,7 +580,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         release(message.id)
         return
       case 'killAll':
-        killAll()
+        killAll(message.entries ?? [])
         return
       case 'ping':
         post({ type: 'pong' })

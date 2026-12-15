@@ -9,7 +9,8 @@
  * a process of its own (`HARNU_PTY_HOST=1`, `supervisor.ts`), which can be lost: every PTY it
  * held then ends with `hostRestart`, and what was still unanswered is rejected.
  */
-import { createPtyHostCore } from './core'
+import { createDefaultSweeper, createPtyHostCore } from './core'
+import { createHostCleanup, type QuitHandle } from './quit'
 import {
   createPtyHostSupervisor,
   type HostFork,
@@ -24,7 +25,8 @@ import {
   type HostToMain,
   type MainPort,
   type MainToHost,
-  type PtySpawnOptions
+  type PtySpawnOptions,
+  type QuitEntry
 } from './protocol'
 import { getStallMonitor } from '../monitor/stall-registry'
 
@@ -100,6 +102,16 @@ export interface PtyHostClient {
   hostGone(): number
   /** Which host what is spawned now goes to: it moves on each time one is lost. */
   hostGeneration(): number
+  /**
+   * The quit: no spawn is admitted from here on. Freezes the list of shells to sweep (every process
+   * the host has not confirmed gone, with the start time `startTimes` gives each pid) and posts the
+   * host's cleanup with it. A spawn already posted that answers later joins the list; no exit
+   * leaves it.
+   */
+  beginQuit(startTimes: (pids: readonly number[]) => Map<number, string>): QuitHandle
+  /** A spawn is refused from now on, as when the host is down. */
+  closeAdmission(): void
+  admissionClosed(): boolean
 }
 
 interface Process {
@@ -146,6 +158,16 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   const applied = new Map<string, Applied>()
   let output: OutputListener = () => {}
   let generation = 0
+  let admitting = true
+  /** Set by `beginQuit`: the list the fallback sweeps and what is still to answer. */
+  let quit:
+    | {
+        entries: QuitEntry[]
+        awaiting: Set<number>
+        startTimes: (pids: readonly number[]) => Map<number, string>
+        done(): void
+      }
+    | undefined
 
   const post = (message: MainToHost): void => port.postMessage(versioned(message))
 
@@ -220,6 +242,11 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   function receive(message: HostToMain): void {
     switch (message.type) {
       case 'spawned': {
+        // A spawn posted before the quit list was frozen: its shell is swept too.
+        if (message.error === undefined && quit?.awaiting.delete(message.incarnation)) {
+          const start = quit.startTimes([message.pid]).get(message.pid)
+          quit.entries.push({ pid: message.pid, start })
+        }
         const proc = processes.get(message.incarnation)
         if (!proc) return
         if (message.error !== undefined) {
@@ -230,8 +257,11 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
           proc.failed(down ? new PtyHostDownError() : new Error(message.error))
           return
         }
-        // Given up on: its kill is already on the way.
-        if (proc.gone) return
+        // Given up on: its kill is already on the way. Its pid is kept: the quit list needs it.
+        if (proc.gone) {
+          proc.pid = message.pid
+          return
+        }
         answered(proc)
         proc.pid = message.pid
         proc.spawned(message.pid)
@@ -268,6 +298,9 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
         return
       case 'flushed':
         settleFlush(message.request)
+        return
+      case 'killedAll':
+        quit?.done()
     }
   }
 
@@ -311,7 +344,28 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     return running
   }
 
+  /** A PTY that was never asked of the host: the app is quitting. */
+  function refused(): IPty {
+    const down = Promise.reject<number>(new PtyHostDownError())
+    down.catch(() => {})
+    const none = (): void => {}
+    return {
+      pid: 0,
+      whenSpawned: down,
+      onData: none,
+      onResized: none,
+      onExit: none,
+      start: none,
+      write: none,
+      resize: none,
+      kill: none,
+      pause: none,
+      resume: none
+    }
+  }
+
   function spawn(file: string, args: string[], options: RemoteSpawnOptions): IPty {
+    if (!admitting) return refused()
     const { ptyId, ...spawnOptions } = options
     const id = ptyId ?? `pty-${lastIncarnation + 1}`
     const incarnation = ++lastIncarnation
@@ -404,7 +458,29 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     killAll: () => post({ type: 'killAll' }),
     livePtys: () => [...processes.values()].filter((proc) => !proc.gone).length,
     hostGone,
-    hostGeneration: () => generation
+    hostGeneration: () => generation,
+    closeAdmission: () => {
+      admitting = false
+    },
+    admissionClosed: () => !admitting,
+    beginQuit(startTimes) {
+      admitting = false
+      const awaiting = new Set<number>()
+      const pids: number[] = []
+      for (const [incarnation, proc] of processes) {
+        if (proc.pid) pids.push(proc.pid)
+        else awaiting.add(incarnation)
+      }
+      const starts = startTimes(pids)
+      const entries: QuitEntry[] = pids.map((pid) => ({ pid, start: starts.get(pid) }))
+      let done: () => void = () => {}
+      const killedAll = new Promise<void>((resolve) => {
+        done = resolve
+      })
+      quit = { entries, awaiting, startTimes, done }
+      post({ type: 'killAll', entries: entries.map((entry) => ({ ...entry })) })
+      return { entries: () => entries.map((entry) => ({ ...entry })), killedAll }
+    }
   }
 }
 
@@ -448,6 +524,23 @@ export const inject = app.client.inject
 export const release = app.client.release
 export const killAll = app.client.killAll
 export const hostGeneration = app.client.hostGeneration
+export const closeSpawnAdmission = app.client.closeAdmission
+
+const quitSweeper = createDefaultSweeper()
+/**
+ * The quit's cleanup of every PTY and the session of each: posts it to the host first, and when the
+ * host does not answer in 2 s, kills it and sweeps from main. Settles within 3 s of the quit and
+ * never rejects.
+ */
+export function cleanupPtys(): Promise<void> {
+  // A host that ends from here on is not replaced.
+  app.supervisor?.stop()
+  return createHostCleanup({
+    begin: () => app.client.beginQuit((pids) => quitSweeper.startTimes(pids)),
+    killHost: (drainMs) => app.supervisor?.killHost(drainMs) ?? Promise.resolve(),
+    sweep: (entries) => quitSweeper.sweep(entries)
+  })()
+}
 
 export function startPtyHost({ fork, ...events }: PtyHostStart): void {
   app.supervisor?.start(fork, events)
@@ -465,4 +558,5 @@ export function startAppPtyHost(
 /** The app is quitting: a host that ends from here on is not replaced. */
 export const stopPtyHost = (): void => app.supervisor?.stop()
 /** Whether an open must be refused at once: the host is down and will not be tried yet. */
-export const isPtyHostDown = (): boolean => app.supervisor?.isDown() ?? false
+export const isPtyHostDown = (): boolean =>
+  (app.supervisor?.isDown() ?? false) || app.client.admissionClosed()
