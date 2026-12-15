@@ -599,14 +599,22 @@ function wireLiveTerminal(
       endBoot(bootId)
       // BUG-70 §3.3: a park paints nothing and leaves the task-state dot alone.
       if (shouldMarkExited(evt.reason)) {
-        t.write('\r\n\x1b[2m[session ended]\x1b[0m\r\n')
+        const words = evt.hostRestart ? i18n.global.t('terminal.hostRestarted') : '[session ended]'
+        const line = `\r\n\x1b[2m${words}\x1b[0m\r\n`
+        // A PTY host lost during an adoption: the replayed scrollback still goes first (I4).
+        if (evt.hostRestart && live.adoptQueue) {
+          live.adoptQueue.push({ data: line, seq: Number.MAX_SAFE_INTEGER })
+        } else {
+          t.write(line)
+        }
       }
       // The entry stays cached (scrollback stays viewable); a respawn attempt disposes it.
       live.dead = true
       sessions.unregisterLiveSession(live.sessionId)
       unregisterWriter(live.sessionId)
       if (shouldMarkExited(evt.reason)) {
-        sessions.markSessionExited(sessionId, evt.exitCode)
+        // The id it has now: a migration moves the terminal under the session's real one.
+        sessions.markSessionExited(live.sessionId, evt.exitCode)
       }
     })
   )
