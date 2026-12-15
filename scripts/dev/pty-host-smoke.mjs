@@ -17,6 +17,8 @@
  *   sigkill The same set-up, then SIGKILL on main. Within 3 s no PTY host process, no shell and no Claude
  *           process is left. The background job may survive (it ignores the hangup); it is ended by pid.
  *
+ *   `--with-port` runs `quit` and `sigkill` with `HARNU_PTY_PORT=1`, so the data link is live while they end.
+ *
  *   port    (S-4a, AC-39) Only with `--port-run`, on a build made with `VITE_HARNU_ECHO_PROBE=1`, with the data
  *           port switched on (`HARNU_PTY_PORT=1`). Writes through the page, as the xterm does, to a Claude
  *           session's PTY, three times: after the attach, after a window reload, and after the PTY host
@@ -225,7 +227,11 @@ async function run(mode, scratch) {
     BINARY,
     [`--user-data-dir=${userData}`, `--inspect=${PORT}`, '--no-sandbox', folder],
     {
-      env: isolatedEnv(home, stubDir, mode === 'port' ? { HARNU_PTY_PORT: '1' } : {}),
+      env: isolatedEnv(
+        home,
+        stubDir,
+        mode === 'port' || process.argv.includes('--with-port') ? { HARNU_PTY_PORT: '1' } : {}
+      ),
       detached: true,
       stdio: ['ignore', log, log]
     }
