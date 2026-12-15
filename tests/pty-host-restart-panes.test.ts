@@ -476,6 +476,41 @@ describe('the panes after a host restart', () => {
   })
 })
 
+describe('a create refused because the host is down', () => {
+  beforeEach(() => {
+    screens.terminals.length = 0
+    window.matchMedia = () =>
+      ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {}
+      }) as unknown as MediaQueryList
+    document.body.innerHTML = ''
+    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    }
+  })
+
+  const refused = (): never => {
+    throw new Error("Error invoking remote method 'pty:create': PtyHostDownError: pty.hostDown")
+  }
+
+  it('says so in the app language, for a session and for a helper pane', async () => {
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const said = (i18n.global as unknown as { t(key: string): string }).t('pty.hostDown')
+    expect(said).not.toContain('pty.hostDown')
+    const a = await app({ 'pty:create': refused })
+    await a.host.showInHost('A', 's1')
+    a.helpers.addShellHelper(WT, WT)
+    const unmount = await a.mountPanes()
+    expect(a.ui.toasts.map((t) => t.description)).toEqual([said, said])
+    unmount()
+  })
+})
+
 describe('the notices of the host', () => {
   async function watching(state: object = { notices: [], recovered: 0 }) {
     const a = await app({ 'pty:hostState': () => state })
