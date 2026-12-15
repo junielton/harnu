@@ -11,7 +11,7 @@
  * so a write or a kill meant for a process that has exited never reaches its replacement.
  */
 
-export const PTY_HOST_PROTOCOL_VERSION = 1
+export const PTY_HOST_PROTOCOL_VERSION = 2
 
 export interface PtySpawnOptions {
   name?: string
@@ -42,8 +42,26 @@ export type MainToHost =
   /** The stream of `id` ends: forget its pending output and offsets. */
   | { type: 'release'; id: string }
   | { type: 'killAll' }
+  /** Answered by `pong`: main asks a host that has been quiet whether it is still there. */
+  | { type: 'ping' }
+
+/** How main tells the host process its pid, on the command line. */
+export const MAIN_PID_ARG = '--harnu-main-pid='
+
+/**
+ * The one message posted to the utility process itself, with the host's end of the channel; every
+ * other message goes over that channel.
+ */
+export interface PortHandover {
+  type: 'port'
+}
 
 export type HostToMain =
+  /** The host process is up: the first thing it says. */
+  | { type: 'ready' }
+  /** Once a second. `delayMs`: the longest the host's event loop was held since the last one. */
+  | { type: 'heartbeat'; delayMs: number }
+  | { type: 'pong' }
   | ({ type: 'spawned'; pid: number; error?: undefined } & Target)
   | ({ type: 'spawned'; pid?: undefined; error: string } & Target)
   /** `seq` is the byte offset just after the last byte of `data`. */
