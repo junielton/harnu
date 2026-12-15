@@ -34,6 +34,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+- **Terminals now run in their own process, and quitting Harnu leaves no shell behind.** Quitting stops every terminal's processes, including background jobs a shell started, within three seconds, and no helper process is left running. If Harnu itself is killed, the shells still get the hangup; a job that ignores it can survive. Set `HARNU_PTY_HOST=0` to keep terminals inside the main process for one more release.
 
 ### Changed
 

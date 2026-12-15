@@ -1,6 +1,6 @@
 # 0029 · PTYs run in their own process, and the renderer talks to it directly
 
-Date: 2026-12-09 · Status: proposed · Spec: `docs/specs/2026-12-09-typing-path/spec.md` · Amends: ADR-0020
+Date: 2026-12-09 · Status: accepted (2026-12-15) · Spec: `docs/specs/2026-12-09-typing-path/spec.md` · Amends: ADR-0020
 
 ## Context
 
@@ -25,7 +25,8 @@ Codex and `agy` query the terminal at startup and none blocks on silence.
 ## Decision
 
 Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the operator resolved on 2026-12-09
-(D-7 sizes the buffers cited in Consequences). The ADR itself stays proposed until S-3 lands.
+(D-7 sizes the buffers cited in Consequences). The ADR was accepted when S-3b-2 made the process the default;
+the layout below is the one that shipped, and the items that belong to later slices say so.
 
 1. **Stay on Electron.** No Rust, Tauri or other UI runtime. Revisit only if, once the PTYs and their data
    path are off main, a profile shows the PTY process or the terminal renderer saturated by terminal work
@@ -34,8 +35,12 @@ Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the op
    node-pty, the output coalescing and the byte offsets. Main gets a remote PTY with node-pty's own surface,
    and a copy of every flushed chunk, which it feeds to the replay ring, the agent-terminal screen models and
    the terminal registry as today. Hibernation, the sideload retry, the exit observers and the MCP terminal
-   verbs stay in main, unchanged, and their checks stay synchronous. For one release the same core can run
-   inside main (`HARNU_PTY_HOST=0`).
+   verbs stay in main, unchanged, and their checks stay synchronous. The process is the default; for one
+   release `HARNU_PTY_HOST=0` runs the same core inside main. **Main still relays every echo until S-4**: the
+   renderer reads a PTY's output from main's `pty:data` channel, and the host's `data` messages are the
+   copy-and-relay path, not yet the renderer's own port. The protocol is version 2; the client acknowledges
+   the output copy it has taken, and a mismatch refuses the connection. The host answers `ready` once, sends a
+   heartbeat a second, and exits within 2 s of main going away (a parent check every 500 ms).
 3. **Keystrokes and output bypass main** (D-1). The renderer and the PTY host talk over a `MessagePort` that
    main hands to each window, again after a host restart or a renderer reload, with an explicit `ready`
    cutover. Main stays on the control path only.
@@ -53,6 +58,13 @@ Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the op
    most three restarts in 60 s; every PTY ends through today's exit path, so a Claude session offers its
    resume action. A host that stops sending heartbeats but owns live PTYs is recorded as stalled and the
    operator is told; only a silent host with no live PTY is replaced.
+7. **Quitting leaves no PTY-host process and no shell behind, within stated limits.** Once the quit guard
+   lets a quit through, main cancels `before-quit`, closes spawn admission, reads the working sessions and
+   starts a 3 s deadline; the host's cleanup is posted first, and every other teardown starts with it. The
+   host hangs up every process of each PTY's session and kills what is left 500 ms later; main takes the
+   cleanup over when the host does not answer in 2 s. A killed main takes the host with it and the kernel
+   hangs up the shells (no watchdog); what ignores SIGHUP survives, as today. macOS and Windows keep the
+   limits recorded in `docs/dev/pty-host.md`.
 
 ## Consequences
 
@@ -66,5 +78,4 @@ Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the op
 - One new dependency, `@xterm/addon-serialize` (MIT), for snapshots.
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
-- Status moves to `accepted` when the spec's S-3 lands, with the layout that actually shipped; S-4 and S-5
-  update it.
+- S-4 (the renderer's own port) and S-5 update this record; until S-4 main still relays the echo.
