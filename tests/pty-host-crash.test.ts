@@ -5,6 +5,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('node-pty', () => ({ spawn: vi.fn() }))
+
+import { isMainGone, runPtyHost } from '../src/main/pty-host/entry'
+
 import {
   createPtyHostSupervisor,
   utilityHost,
@@ -129,5 +133,54 @@ describe('starting the host', () => {
     host.postMessage(versioned({ type: 'ping' }))
     expect(toProcess).toEqual([{ message: versioned({ type: 'port' }), transfer: [port2] }])
     expect(portPosted).toHaveLength(3)
+  })
+})
+
+describe('inside the host process', () => {
+  function run(delays: number[] = []): { sent: HostToMain[]; post: (m: MainToHost) => void } {
+    const sent: HostToMain[] = []
+    let receive: (message: never) => void = () => {}
+    runPtyHost(
+      {
+        postMessage: (message) => void sent.push(message),
+        onMessage: (listener) => {
+          receive = listener as never
+        }
+      },
+      { loopDelayMs: () => delays.shift() ?? 0 }
+    )
+    return { sent, post: (message) => receive(versioned(message) as never) }
+  }
+
+  it('says it is ready first, then beats once a second with its loop delay', () => {
+    const { sent, post } = run([0, 120])
+    expect(sent.map((m) => m.type)).toEqual(['ready'])
+    vi.advanceTimersByTime(2000)
+    expect(sent.slice(1)).toEqual([
+      versioned({ type: 'heartbeat', delayMs: 0 }),
+      versioned({ type: 'heartbeat', delayMs: 120 })
+    ])
+    post({ type: 'ping' })
+    expect(sent.at(-1)).toEqual(versioned({ type: 'pong' }))
+  })
+
+  it('knows main is gone by a changed parent id, and on Windows by a dead pid', () => {
+    const alive = (): void => {}
+    const dead = (): never => {
+      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+    }
+    // A dead parent reparents its child, so a pid reused by another process cannot fake it.
+    for (const platform of ['linux', 'darwin'] as const) {
+      expect(isMainGone(500, { platform, ppid: 500, kill: dead })).toBe(false)
+      expect(isMainGone(500, { platform, ppid: 1, kill: alive })).toBe(true)
+    }
+    // Windows does not update `ppid`.
+    expect(isMainGone(500, { platform: 'win32', ppid: 500, kill: dead })).toBe(true)
+    expect(isMainGone(500, { platform: 'win32', ppid: 1, kill: alive })).toBe(false)
+    // A process main may not signal is still there.
+    const denied = (): never => {
+      throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+    }
+    expect(isMainGone(500, { platform: 'win32', ppid: 500, kill: denied })).toBe(false)
   })
 })
