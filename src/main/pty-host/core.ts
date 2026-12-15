@@ -300,6 +300,9 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         return
       case 'killAll':
         killAll()
+        return
+      case 'ping':
+        post({ type: 'pong' })
     }
   }
 

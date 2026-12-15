@@ -25,7 +25,9 @@ export default defineConfig({
           'spawn-helper': resolve('src/main/spawn-helper.ts'),
           // The usage scan, started by usage-cost.ts as a worker thread so transcripts are never parsed
           // on the main thread.
-          'usage-scan-worker': resolve('src/main/usage-scan-worker.ts')
+          'usage-scan-worker': resolve('src/main/usage-scan-worker.ts'),
+          // The PTY host process (HARNU_PTY_HOST=1), forked by src/main/index.ts.
+          'pty-host': resolve('src/main/pty-host/entry.ts')
         }
       }
     }

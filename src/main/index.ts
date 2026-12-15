@@ -1,4 +1,13 @@
-import { app, shell, BrowserWindow, ipcMain, session, dialog, utilityProcess } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  ipcMain,
+  session,
+  dialog,
+  utilityProcess,
+  MessageChannelMain
+} from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
@@ -61,6 +70,9 @@ import {
   livePtyDescriptors,
   waitForSessionReady
 } from './pty'
+import { startPtyHost } from './pty-host/client'
+import { utilityHost } from './pty-host/supervisor'
+import { MAIN_PID_ARG } from './pty-host/protocol'
 import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
 import {
   bindBrowserBridge,
@@ -653,6 +665,19 @@ app.whenReady().then(async () => {
   void configureTickSessionStore(app.getPath('userData'), {
     transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
   })
+  // S-3b: with `HARNU_PTY_HOST=1` every PTY runs in a utility process of its own, started here,
+  // before anything can ask for one. A no-op otherwise: the core then runs in this process.
+  startPtyHost({
+    fork: () =>
+      utilityHost(
+        utilityProcess.fork(join(__dirname, 'pty-host.js'), [`${MAIN_PID_ARG}${process.pid}`], {
+          serviceName: 'harnu-pty-host',
+          stdio: 'inherit'
+        }),
+        new MessageChannelMain()
+      )
+  })
+
   registerPtyHandlers(() => mainWindow)
   // T564 U1: the browser pane's view host + IPC (bounds, freeze, navigate, Disconnect/Pause).
   registerBrowserIpc(() => mainWindow)
