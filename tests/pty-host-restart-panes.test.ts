@@ -10,6 +10,12 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import type { Terminal } from '@xterm/xterm'
 import type { Api } from '../src/preload'
+// Compiled while the file is collected, which has no time limit: the first test's budget is then
+// for what it tests, not for compiling the renderer under load.
+import '../src/renderer/src/stores/sessions'
+import '../src/renderer/src/stores/helpers'
+import '../src/renderer/src/lib/session-host'
+import './fixtures/HelperHarness.vue'
 
 const bridge = vi.hoisted(() => {
   const listeners = new Map<string, Set<(event: unknown, payload: unknown) => void>>()
@@ -300,7 +306,8 @@ describe('the exits of a lost PTY host', () => {
 const LINE = 'The terminal process restarted. This session ended.'
 const WT = '/work/acme'
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** Moves the panes' own clock, so no test here waits on the machine's. */
+const passTime = async (ms: number): Promise<void> => void (await vi.advanceTimersByTimeAsync(ms))
 
 /** Everything on a terminal, scrollback included, as one string. */
 function screenOf(term: Terminal): string {
@@ -317,12 +324,13 @@ async function settle(): Promise<void> {
     await flushPromises()
     await nextTick()
   }
-  await sleep(30)
+  await passTime(30)
 }
 
 /** The app's renderer over the real preload: main's answers come from `answers`. */
 async function app(answers: Record<string, (...args: never[]) => unknown> = {}) {
   await preload()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   let created = 0
   bridge.invoke.mockImplementation((channel: string, ...args: never[]) => {
     if (answers[channel]) return Promise.resolve(answers[channel]!(...args))
@@ -428,7 +436,7 @@ describe('the panes after a host restart', () => {
     const unmount = await a.mountPanes()
     expect(terminals()).toHaveLength(3)
     // Past the window in which an exit means a spawn that failed.
-    await sleep(2100)
+    await passTime(2100)
 
     status = lost()
     for (const id of ['pty-1', 'pty-2', 'pty-agent']) restartExit(id)
@@ -464,7 +472,7 @@ describe('the panes after a host restart', () => {
     const a = await app({
       'pty:list': () => [{ sessionKey: 's2', ptyId: 'pty-live', cols: 80, rows: 24 }],
       'pty:replay': async () => {
-        await sleep(20)
+        await passTime(20)
         return { data: 'scrollback', seq: 10 }
       }
     })
