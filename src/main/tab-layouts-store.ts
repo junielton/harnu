@@ -320,11 +320,6 @@ export function drainTabLayoutWindows(): Promise<void>[] {
     )
 }
 
-/** The app's quit step: drain the windows, then freeze and write the app's store. */
-export function quitAppTabLayouts(): Promise<void> {
-  return quitTabLayouts(tabLayoutsStore(), { answers: drainTabLayoutWindows() })
-}
-
 /**
  * A folder left Harnu: its layout goes, at once. The renderer keeps the layouts it read in memory, so the windows are
  * told which folders went (`tabLayouts:removed`); otherwise their next change would write a layout back.

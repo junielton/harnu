@@ -26,7 +26,7 @@ export default defineConfig({
           // The usage scan, started by usage-cost.ts as a worker thread so transcripts are never parsed
           // on the main thread.
           'usage-scan-worker': resolve('src/main/usage-scan-worker.ts'),
-          // The PTY host process (HARNU_PTY_HOST=1), forked by src/main/index.ts.
+          // The PTY host process (the default; HARNU_PTY_HOST=0 keeps the core in main), forked by src/main/index.ts.
           'pty-host': resolve('src/main/pty-host/entry.ts')
         }
       }
