@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   dataCbs: [] as Array<(d: string) => void>,
   exitCbs: [] as Array<(e: { exitCode: number; signal?: number }) => void>,
   exitAtOnce: false,
+  printAtOnce: false,
   flusher: null as import('../src/main/pty-flush').PtyFlusher | null
 }))
 
@@ -51,10 +52,14 @@ vi.mock('node-pty', () => ({
       pid: 4242,
       onData: (cb: (d: string) => void): void => {
         h.dataCbs.push(cb)
+        // Printed before the spawn is even answered: main holds it until `start()`.
+        if (h.printAtOnce) cb('first words')
         if (h.exitAtOnce) setImmediate(() => cb('first words'))
       },
       onExit: (cb: (e: { exitCode: number; signal?: number }) => void): void => {
         h.exitCbs.push(cb)
+        // And ended already, so the host drains and reports it before the spawn returns.
+        if (h.printAtOnce) cb({ exitCode: 1 })
         // A process that dies at once: node-pty reports it on the very next turn.
         if (h.exitAtOnce) setImmediate(() => cb({ exitCode: 1 }))
       },
@@ -81,6 +86,7 @@ beforeEach(() => {
   h.dataCbs.length = 0
   h.exitCbs.length = 0
   h.exitAtOnce = false
+  h.printAtOnce = false
   vi.restoreAllMocks()
 })
 
@@ -192,5 +198,123 @@ describe('createPty — callable without an IPC event', () => {
     const again = await createPty(opts, deps)
     expect(again).toBe(id)
     expect(h.spawns).toHaveLength(1)
+  })
+})
+
+describe('createPty over the PTY host process (S-3b-1)', () => {
+  /** `pty.ts` with the switch on, over a host in this process. */
+  async function hosted(
+    schedule: (deliver: () => void) => void = (deliver) => void setImmediate(deliver)
+  ): Promise<{
+    createPty: typeof createPty
+    handlers: typeof import('../src/main/pty')
+    posted: Array<{ type: string; id?: string }>
+    /** While on, what main posts is lost on the way. */
+    lose(on: boolean): void
+    stop(): void
+  }> {
+    vi.stubEnv('HARNU_PTY_HOST', '1')
+    vi.resetModules()
+    const pty = await import('../src/main/pty')
+    const client = await import('../src/main/pty-host/client')
+    const { createPortPair } = await import('../src/main/pty-host/protocol')
+    const { runPtyHost } = await import('../src/main/pty-host/entry')
+    const posted: Array<{ type: string; id?: string }> = []
+    let lost = false
+    client.startPtyHost({
+      fork: () => {
+        const pair = createPortPair(schedule)
+        return {
+          postMessage: (message): void => {
+            posted.push(message as { type: string; id?: string })
+            if (!lost) pair.main.postMessage(message)
+          },
+          onMessage: (listener): void => {
+            pair.main.onMessage(listener)
+            runPtyHost(pair.host, { loopDelayMs: () => 0 })
+          },
+          onExit: (): void => {},
+          kill: (): void => {}
+        }
+      }
+    })
+    return {
+      createPty: pty.createPty,
+      handlers: pty,
+      posted,
+      lose: (on) => void (lost = on),
+      stop: () => {
+        client.stopPtyHost()
+        vi.unstubAllEnvs()
+      }
+    }
+  }
+
+  const shell = (): Parameters<typeof createPty>[0] => ({
+    kind: 'shell',
+    cmd: '/bin/sh',
+    cwd,
+    cols: 80,
+    rows: 24
+  })
+
+  it('output and exit of a new pty follow the create answer over the asynchronous port', async () => {
+    const a = await hosted()
+    h.exitAtOnce = true
+    const { send, deps } = fakeDeps()
+    // The output copy reaches the window through the handlers' own subscription.
+    a.handlers.registerPtyHandlers(deps.getWindow)
+    await a.createPty(shell(), deps)
+    const channels = (): string[] => send.mock.calls.map((c) => c[0] as string)
+    expect(channels().filter((c) => c.startsWith('pty:data') || c === 'pty:exit')).toEqual([])
+    await vi.waitFor(() => expect(channels()).toContain('pty:exit'))
+    expect(channels()).toContain('pty:data')
+    a.handlers.stopHibernationSweep()
+    a.stop()
+  })
+
+  it('what a new pty said before it was wired follows the create answer too', async () => {
+    const a = await hosted((deliver) => deliver())
+    h.printAtOnce = true
+    const { send, deps } = fakeDeps()
+    a.handlers.registerPtyHandlers(deps.getWindow)
+    await a.createPty(shell(), deps)
+    const channels = (): string[] => send.mock.calls.map((c) => c[0] as string)
+    const late = (c: string): boolean => c === 'pty:data' || c === 'pty:exit'
+    expect(channels().filter(late)).toEqual([])
+    await vi.waitFor(() => expect(channels().filter(late)).toEqual(['pty:data', 'pty:exit']))
+    a.handlers.stopHibernationSweep()
+    a.stop()
+  })
+
+  it("a destroy releases the pty's record in the core", async () => {
+    const a = await hosted()
+    const { deps } = fakeDeps()
+    const id = await a.createPty(shell(), deps)
+    a.handlers.discardTerminalPty(id)
+    expect(a.posted.filter((m) => m.type === 'release' && m.id === id)).toHaveLength(1)
+    a.stop()
+  })
+
+  it('a key with an unconfirmed spawn is refused', async () => {
+    const a = await hosted()
+    const { deps } = fakeDeps()
+    const opts = { ...shell(), sessionKey: 'synthetic-unconfirmed' }
+    a.lose(true)
+    vi.useFakeTimers()
+    try {
+      const first = expect(a.createPty(opts, deps)).rejects.toThrow('pty.hostDown')
+      await vi.waitFor(() => expect(a.posted.map((m) => m.type)).toContain('spawn'))
+      await vi.advanceTimersByTimeAsync(10_000)
+      await first
+      a.lose(false)
+      const posted = a.posted.length
+      await expect(a.createPty(opts, deps)).rejects.toThrow('pty.hostDown')
+      // Refused before anything was asked of the host.
+      expect(a.posted.slice(posted).map((m) => m.type)).not.toContain('spawn')
+    } finally {
+      vi.useRealTimers()
+      a.stop()
+    }
   })
 })
