@@ -21,6 +21,9 @@ export interface PtySpawnOptions {
   env?: Record<string, string | undefined>
 }
 
+/** What an open is refused with while no terminal can be had from the host. */
+export const PTY_HOST_DOWN = 'pty.hostDown'
+
 interface Target {
   id: string
   incarnation: number
@@ -31,7 +34,8 @@ export type MainToHost =
   /** `operator`: a key the operator typed, which opens the echo fast path. */
   | ({ type: 'write'; data: string; operator: boolean } & Target)
   | ({ type: 'resize'; cols: number; rows: number } & Target)
-  | ({ type: 'kill' } & Target)
+  /** `escalate`: SIGKILL too, for a process that does not end on the hang-up. */
+  | ({ type: 'kill'; escalate?: boolean } & Target)
   | ({ type: 'pause' | 'resume'; source: 'main' } & Target)
   /** Answered by `flushed` after every byte received before it was sent. */
   | { type: 'flush'; id: string; request: number }
