@@ -11,12 +11,12 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPtyHostClient } from '../../src/main/pty-host/client'
+import { realTmpdir } from '../helpers/tmp'
 
 const PTYS = 30
 const STREAMING = 10
@@ -70,7 +70,7 @@ let dir: string
 let script: string
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'harnu-pty-host-load-'))
+  dir = await mkdtemp(join(realTmpdir(), 'harnu-pty-host-load-'))
   script = join(dir, 'host.cjs')
   await build({
     stdin: { contents: WORKER, resolveDir: join(__dirname, '..', '..'), loader: 'ts' },
