@@ -37,6 +37,11 @@ export interface HostProcess {
   /** The process ended, for whatever reason, a failed start included. */
   onExit(listener: (code: number) => void): void
   kill(): void
+  /**
+   * Resolves once nothing more can arrive from the process: its port closed, or `ms` passed. What
+   * it had already posted is delivered meanwhile.
+   */
+  drain?(ms: number): Promise<void>
 }
 
 export type HostFork = () => HostProcess
@@ -65,6 +70,11 @@ export interface PtyHostSupervisor {
   start(fork: HostFork, events?: HostEvents): void
   /** The app is quitting: nothing is restarted or reported from here on. */
   stop(): void
+  /**
+   * The quit's host did not answer: ends the process for good, starts no other, and waits (`drainMs`
+   * at most) for what it had already posted, so a `spawned` main had not read yet still arrives.
+   */
+  killHost(drainMs: number): Promise<void>
   /** Down and not to be tried yet: an open is refused at once. */
   isDown(): boolean
 }
@@ -76,6 +86,8 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
   /** `starting`: no host that is ready yet; what main says waits. `down`: none is being started. */
   let state: 'starting' | 'ready' | 'down' = 'starting'
   let host: HostProcess | undefined
+  /** A host killed at quit: what it posted before that is still heard. */
+  let retired: HostProcess | undefined
   const queue: Versioned<MainToHost>[] = []
   let failures: number[] = []
   let downUntil = 0
@@ -143,7 +155,14 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
   }
 
   function receive(from: HostProcess, message: Versioned<HostToMain>): void {
-    if (from !== host) return
+    if (from !== host && from !== retired) return
+    if (from === retired) {
+      // Only the PTY traffic: a retired host has no health to report.
+      if (message.type === 'spawned' || message.type === 'exited' || message.type === 'killedAll') {
+        toClient(message)
+      }
+      return
+    }
     const mismatch = versionError(message)
     if (mismatch || message.type === 'refused') {
       console.error(`[pty-host] ${mismatch ?? (message as { error: string }).error}`)
@@ -246,6 +265,15 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
       stopped = true
       clearInterval(timer)
     },
+    async killHost(drainMs) {
+      stopped = true
+      clearInterval(timer)
+      const ending = host
+      if (!ending) return
+      retired = ending
+      ending.kill()
+      await ending.drain?.(drainMs)
+    },
     isDown: () => state === 'down' && now() < downUntil
   }
 }
@@ -263,6 +291,7 @@ export interface UtilityChannelLike {
   port1: {
     postMessage(message: unknown): void
     on(event: 'message', listener: (event: { data: unknown }) => void): unknown
+    on(event: 'close', listener: () => void): unknown
     start(): void
   }
   port2: unknown
@@ -283,6 +312,14 @@ export function utilityHost(child: UtilityProcessLike, channel: UtilityChannelLi
       channel.port1.start()
     },
     onExit: (listener) => void child.on('exit', listener),
-    kill: () => void child.kill()
+    kill: () => void child.kill(),
+    drain: (ms) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms)
+        channel.port1.on('close', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
   }
 }

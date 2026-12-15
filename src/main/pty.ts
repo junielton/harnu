@@ -69,6 +69,7 @@ import {
   hostGeneration,
   inject,
   killAll,
+  cleanupPtys,
   onOutput,
   PtyHostGoneError,
   release,
@@ -1165,6 +1166,24 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   sweepTimer = setInterval(() => {
     runPolicy('sweep')
   }, SWEEP_INTERVAL_MS)
+}
+
+/**
+ * The quit's cleanup of every PTY and the session of each (typing-path S-3b-2, AC-8): posts it to the host
+ * first and sweeps from main when the host does not answer. Prunes the task state of the sessions it ended, after
+ * the caller has read the working ones. Never rejects.
+ */
+export async function quitPtys(): Promise<void> {
+  const ended = [...ptys.keys()]
+  try {
+    await cleanupPtys()
+  } finally {
+    for (const id of ended) {
+      const key = sessionIndex.getSessionKey(id)
+      if (key) pruneTaskState(key)
+    }
+    ptys.clear()
+  }
 }
 
 export function killAllPtys(): void {
