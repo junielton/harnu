@@ -1866,7 +1866,7 @@
   },
   "notifications": {
     "ptyHost": {
-      "restarted": "O processo de terminal reiniciou. {count} sessões terminaram.",
+      "restarted": "O processo de terminal reiniciou. {count} sessão terminou. | O processo de terminal reiniciou. {count} sessões terminaram.",
       "down": "O processo de terminal continua falhando. Tente abrir um terminal de novo em um minuto, ou reinicie o Harnu.",
       "silent": "O processo de terminal parou de responder. Seus terminais continuam rodando; reinicie o Harnu se eles continuarem travados."
     },
