@@ -692,6 +692,29 @@ describe('a new process and its listeners', () => {
   })
 })
 
+describe('output across a respawn under one id', () => {
+  it('drops late output of the old process and keeps what main injected for the new one', () => {
+    const r = rig()
+    r.hosts[0].say({ type: 'ready' })
+    const stream: string[] = []
+    r.client.onOutput((_id, data) => stream.push(data))
+    r.client.spawn('sh', [], { ptyId: 'a' }).start()
+    r.client.spawn('sh', [], { ptyId: 'a' }).start()
+    r.hosts[0].say({ type: 'data', id: 'a', incarnation: 1, data: 'late', seq: 4, fast: false })
+    r.hosts[0].say({
+      type: 'data',
+      id: 'a',
+      incarnation: 1,
+      data: 'notice',
+      seq: 10,
+      fast: false,
+      injected: true
+    })
+    r.hosts[0].say({ type: 'data', id: 'a', incarnation: 2, data: 'new', seq: 13, fast: false })
+    expect(stream).toEqual(['notice', 'new'])
+  })
+})
+
 /** A host process made of the real core, in this thread, that the test can kill. */
 function loopbackHost(
   /** Deliver each message in a later turn, as a utility process's channel does. */
