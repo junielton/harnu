@@ -52,10 +52,12 @@ of S-3b-2. `window.api` does not change.
   `open` for it (a PTY spawned after the switch).
 - **The deadline.** 10 s after `cutover` with no `linkActive`, main drops the link (it reads once more
   what is queued first). It sends `disconnectWindow` and `pty:linkDown`, ignores later messages of that
-  link and keeps relaying over IPC. It never kills or restarts the host. The preload delivers what it
-  buffered, repeats its pauses on IPC, sends held input on IPC in order and stays on IPC until the next
-  reload or host restart. A lost host sends `pty:linkDown` first, and the preload delivers everything it
-  buffered before the exits.
+  link and keeps relaying over IPC. It never kills or restarts the host. The preload shows the port output it
+  buffered only where that output continues what the page already has (main's copy, relayed over IPC,
+  carries every byte in order and fills any gap, and a chunk at or below the last offset shown is dropped),
+  repeats its pauses on IPC, sends held input on IPC in order and stays on IPC until the next reload or host
+  restart. A lost host sends `pty:linkDown` first, and the preload delivers everything it buffered before
+  the exits, since a lost host relays nothing more.
 - **How long a link lives.** With its document: a main-frame, not same-document navigation to the
   renderer, a gone render process, a closed or destroyed window. A cancelled close, a blocked navigation or
   a same-document one keeps it. Its end clears the renderer's pauses in main and releases the host's holds.
@@ -220,3 +222,40 @@ sigkill:
 
 The macOS and Windows rows stay "pending, by hand" until someone runs the script's steps there
 (`kill -9` on main, then look for the host, the shells and the job) and records the result here.
+
+## Data port smoke
+
+`scripts/dev/pty-host-smoke.mjs --port-run` is the live check of the data port (AC-39). It needs a build made
+with the echo probe, which also makes main keep what it heard of the port (`globalThis.__harnuPtyLinkProbe`:
+the host's `wrote` notes and, per PTY, a count of `pty:data` relayed over IPC):
+
+```bash
+VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
+nice -n 19 node scripts/dev/pty-host-smoke.mjs --port-run
+```
+
+It starts the build as an isolated second instance with `HARNU_PTY_PORT=1` and opens a Claude session (the
+stub `claude`). Three times, it writes through the page (`window.api.ptyWrite`, as the xterm does) and checks
+three things: main holds a host `wrote` note for that write, the page received its echo, and main relayed no
+`pty:data` for that PTY meanwhile. The three times: right after the attach, after a window reload, and after
+the PTY host process was killed (`kill -9`) and a new PTY opened. A write that goes out before the link is
+active takes the IPC route and leaves no note, so the script writes again until one does (each of the runs
+below needed one write).
+
+Linux, 2026-12-15, Linux 7.0.0-48-generic, 20 cores, unpacked probe build of `56a47737b`:
+
+```
+port:
+  ✓ after attach: wrote note in main ("port-attach-1-1\r"), echo in the page, 0 pty:data relayed by main for e17b5b78 (write 1)
+  ✓ after a window reload: wrote note in main ("port-reload-2-1\r"), echo in the page, 0 pty:data relayed by main for e17b5b78 (write 1)
+  ✓ after the PTY host (pid 1737534) was killed and a new PTY opened: wrote note in main ("port-host-3-1\r"), echo in the page, 0 pty:data relayed by main for bf723092 (write 1)
+```
+
+The screenshots the run saves under `.harnu/out/` show the echo in the terminal pane, and after the host kill
+the "terminal process restarted" notice beside it. The default runs (`quit` and `sigkill`, switch off) passed on
+the same build: quit left nothing after 957 ms, SIGKILL on main after 102 ms.
+
+The first live run of this build failed and found a bug no unit test had: main posted `cutover` to the host
+with an explicit `undefined` transfer list, which Electron's port refuses, so no link ever finished. The fix
+is `a message without a data port is posted without a transfer list` in `tests/pty-host-port.test.ts`. macOS
+and Windows stay pending, by hand, as for the host.
