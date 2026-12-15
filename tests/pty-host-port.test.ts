@@ -60,7 +60,7 @@ vi.mock('node-pty', () => ({
 
 import { createPtyHostClient } from '../src/main/pty-host/client'
 import { createPtyHostCore } from '../src/main/pty-host/core'
-import { createPtyHostSupervisor } from '../src/main/pty-host/supervisor'
+import { createPtyHostSupervisor, utilityHost } from '../src/main/pty-host/supervisor'
 import {
   PTY_HOST_PROTOCOL_VERSION as V,
   createPortPair,
@@ -1002,5 +1002,36 @@ describe('the switch', () => {
     proc(0).emitExit(0)
     await sleep(60)
     expect(w.exits).toMatchObject([{ id: 'a' }])
+  })
+})
+
+/* ---- Found by the live check: Electron's port refuses an explicit `undefined` transfer list ----- */
+
+describe('the utility process channel', () => {
+  it('a message without a data port is posted without a transfer list', () => {
+    const posts: { message: unknown; args: number }[] = []
+    const channel = {
+      port1: {
+        // Electron's `MessagePortMain.postMessage` throws on a second argument that is not an array.
+        postMessage(this: unknown, message: unknown, transfer?: unknown[]) {
+          // eslint-disable-next-line prefer-rest-params
+          const args = arguments.length
+          if (args > 1 && !Array.isArray(transfer)) {
+            throw new TypeError('transferables must be an array of MessagePorts')
+          }
+          posts.push({ message, args })
+        },
+        on: () => undefined,
+        start: () => undefined
+      },
+      port2: {}
+    }
+    const child = { on: () => undefined, postMessage: () => undefined, kill: () => undefined }
+    const host = utilityHost(child as never, channel as never)
+    host.postMessage(versioned({ type: 'cutover', link: 1, paused: [] }))
+    host.postMessage(versioned({ type: 'ping' }))
+    const port = {}
+    host.postMessage(versioned({ type: 'connectWindow', link: 2 }), [port])
+    expect(posts.map((p) => p.args)).toEqual([1, 1, 2])
   })
 })
