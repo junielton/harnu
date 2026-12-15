@@ -449,6 +449,13 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
       expect(fake.paused).toBe(false)
     })
 
+    it('a resume from main keeps the copy pause', () => {
+      const { post, fake } = host()
+      floodUntilPaused(fake)
+      post({ type: 'resume', id: 'p', incarnation: 1, source: 'main' })
+      expect(fake.paused).toBe(true)
+    })
+
     it('resumes a paused process when its stream is released', () => {
       const { post, fake } = host()
       floodUntilPaused(fake)
