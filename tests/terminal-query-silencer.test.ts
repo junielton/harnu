@@ -10,8 +10,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ImageAddon } from '@xterm/addon-image'
 import { Terminal } from '@xterm/xterm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { BACKGROUND, createScreenColors } from '../src/main/pty-host/screen-colors'
 import { silenceTerminalQueries } from '../src/renderer/src/lib/terminal-query-silencer'
+import { publishTerminalLooks } from '../src/renderer/src/lib/terminalTheme'
 
 interface Fixture {
   cases: { name: string; file?: string; output?: string; replies: { reply: string }[] }[]
@@ -145,5 +147,57 @@ describe('a consumer xterm answers no report form and keeps its effect', () => {
     // A cursor-position report typed by the user looks like a reply and is still input.
     terminal.term.input(`${ESC}[1;5R`)
     expect(terminal.sent).toEqual(['ls\r', 'pasted', `${ESC}[I`, `${ESC}[O`, `${ESC}[1;5R`])
+  })
+})
+
+/** jsdom draws nothing: a canvas that knows the colour formats an extension theme may use. */
+function fakeCanvas(known: Record<string, [number, number, number, number]>): void {
+  let fill: unknown = '#000000'
+  const context = {
+    createLinearGradient: () => ({}),
+    set fillStyle(value: unknown) {
+      // A canvas ignores a colour it cannot read, and keeps what it had.
+      if (typeof value !== 'string' || value in known || value.startsWith('#')) fill = value
+    },
+    get fillStyle(): unknown {
+      return fill
+    },
+    fillRect: () => {},
+    getImageData: () => ({ data: known[fill as string] })
+  }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never)
+}
+
+describe('the colours a window publishes are ones the host can read', () => {
+  it('reports an extension theme written in another CSS format as the window draws it', () => {
+    fakeCanvas({
+      'hsl(0 0% 98%)': [250, 250, 250, 255],
+      rebeccapurple: [102, 51, 153, 255],
+      'hsl(0 0% 0% / 50%)': [0, 0, 0, 128]
+    })
+    const style = document.documentElement.style
+    style.setProperty('--color-bg', 'hsl(0 0% 98%)')
+    style.setProperty('--color-text', 'rebeccapurple')
+    style.setProperty('--color-accent', '#102030')
+    // Translucent or unreadable: xterm keeps its default for these, so the host must too.
+    style.setProperty('--term-ansi-red', 'hsl(0 0% 0% / 50%)')
+    style.setProperty('--term-ansi-green', 'not-a-colour')
+    const ptyTheme = vi.fn()
+    Object.assign(window, { api: { ptyTheme } })
+
+    publishTerminalLooks()
+
+    const looks = ptyTheme.mock.calls[0]![0]
+    expect(looks.colors).toMatchObject({
+      background: '#fafafa',
+      foreground: '#663399',
+      cursor: '#102030',
+      red: 'hsl(0 0% 0% / 50%)',
+      green: 'not-a-colour'
+    })
+    expect(createScreenColors(looks).apply([{ type: 0, index: BACKGROUND }])).toBe(
+      `${ESC}]11;rgb:fafa/fafa/fafa${ESC}\\`
+    )
+    vi.restoreAllMocks()
   })
 })
