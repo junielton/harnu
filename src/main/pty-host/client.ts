@@ -8,6 +8,7 @@
  * before `spawn` returns. Output and exit are held until their handlers are attached.
  */
 import { createPtyHostCore } from './core'
+import { createPtyHostSupervisor, type HostFork } from './supervisor'
 import {
   createPortPair,
   versionError,
@@ -277,14 +278,41 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   }
 }
 
-/** The app's one host: the core inline in main, over a port that delivers at once. */
-const { main, host } = createPortPair()
-createPtyHostCore(host)
-const inline = createPtyHostClient(main)
+/** `HARNU_PTY_HOST=1` runs the host core in its own process; anything else runs it in main. */
+export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.HARNU_PTY_HOST === '1'
 
-export const spawn = inline.spawn
-export const onOutput = inline.onOutput
-export const flush = inline.flush
-export const inject = inline.inject
-export const release = inline.release
-export const killAll = inline.killAll
+export interface PtyHostStart {
+  /** Starts one host process. Never called while the core runs in main. */
+  fork: HostFork
+}
+
+/** The app's one host: the core inline in main over a port that delivers at once, or a process. */
+function createAppHost(): {
+  client: PtyHostClient
+  start(options: PtyHostStart): void
+  stop(): void
+} {
+  if (!ptyHostEnabled()) {
+    const { main, host } = createPortPair()
+    createPtyHostCore(host)
+    return { client: createPtyHostClient(main), start: () => {}, stop: () => {} }
+  }
+  const supervisor = createPtyHostSupervisor({ livePtys: () => 0, hostGone: () => 0 })
+  return {
+    client: createPtyHostClient(supervisor.port),
+    start: (options) => supervisor.start(options.fork),
+    stop: () => supervisor.stop()
+  }
+}
+
+const app = createAppHost()
+
+export const spawn = app.client.spawn
+export const onOutput = app.client.onOutput
+export const flush = app.client.flush
+export const inject = app.client.inject
+export const release = app.client.release
+export const killAll = app.client.killAll
+export const startPtyHost = app.start
+export const stopPtyHost = app.stop

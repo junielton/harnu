@@ -1,0 +1,124 @@
+/**
+ * The PTY host process (spec 2026-12-09 typing path, S-3b): the utility process main forks when
+ * `HARNU_PTY_HOST=1`. It runs the host core (`core.ts`) over the channel main hands it, says when
+ * it is ready, beats once a second, and ends when main is gone. No electron import: the parent
+ * port is a global of a utility process.
+ */
+import { monitorEventLoopDelay } from 'node:perf_hooks'
+import { createPtyHostCore } from './core'
+import {
+  MAIN_PID_ARG,
+  versioned,
+  type HostPort,
+  type HostToMain,
+  type MainToHost
+} from './protocol'
+
+export const HEARTBEAT_MS = 1_000
+export const PARENT_CHECK_MS = 500
+
+export interface ParentCheck {
+  platform: NodeJS.Platform
+  /** This process's parent id now. */
+  ppid: number
+  kill(pid: number, signal: 0): unknown
+}
+
+/**
+ * Whether main has gone away. Linux and macOS reparent a child of a dead process, so a changed
+ * `ppid` says so and a reused pid cannot fake it; Windows does not update `ppid`, so main's pid is
+ * asked for.
+ */
+export function isMainGone(mainPid: number, now: ParentCheck): boolean {
+  if (now.platform !== 'win32') return now.ppid !== mainPid
+  try {
+    now.kill(mainPid, 0)
+    return false
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+
+export interface HostRuntime {
+  /** The longest event-loop delay since the last call, in ms. */
+  loopDelayMs?: () => number
+}
+
+/** The histogram's own sampling interval, which is not delay. */
+const DELAY_RESOLUTION_MS = 10
+
+function measuredLoopDelay(): () => number {
+  const histogram = monitorEventLoopDelay({ resolution: DELAY_RESOLUTION_MS })
+  histogram.enable()
+  return () => {
+    const worst = Math.round(histogram.max / 1e6) - DELAY_RESOLUTION_MS
+    histogram.reset()
+    return Math.max(0, worst)
+  }
+}
+
+export interface PtyHost {
+  /** Kills every PTY the host holds. */
+  killAll(): void
+}
+
+/** The core on `port`, then `ready`, then a heartbeat a second. */
+export function runPtyHost(port: HostPort, runtime: HostRuntime = {}): PtyHost {
+  let receive: (message: ReturnType<typeof versioned<MainToHost>>) => void = () => {}
+  createPtyHostCore({
+    postMessage: (message) => port.postMessage(message),
+    onMessage: (listener) => {
+      receive = listener
+      port.onMessage(listener)
+    }
+  })
+  const post = (message: HostToMain): void => port.postMessage(versioned(message))
+  post({ type: 'ready' })
+  const loopDelayMs = runtime.loopDelayMs ?? measuredLoopDelay()
+  setInterval(() => post({ type: 'heartbeat', delayMs: loopDelayMs() }), HEARTBEAT_MS)
+  return { killAll: () => receive(versioned({ type: 'killAll' })) }
+}
+
+/** What a utility process's `process.parentPort` gives, without importing electron. */
+interface ParentPort {
+  once(event: 'message', listener: (event: { ports: ChannelPort[] }) => void): void
+}
+
+interface ChannelPort {
+  postMessage(message: unknown): void
+  on(event: 'message', listener: (event: { data: unknown }) => void): void
+  start(): void
+}
+
+function boot(parent: ParentPort, argv: readonly string[]): void {
+  const mainPid = Number(
+    argv.find((arg) => arg.startsWith(MAIN_PID_ARG))?.slice(MAIN_PID_ARG.length)
+  )
+  let host: PtyHost | undefined
+  if (mainPid > 0) {
+    setInterval(() => {
+      const gone = isMainGone(mainPid, {
+        platform: process.platform,
+        ppid: process.ppid,
+        kill: (pid, signal) => process.kill(pid, signal)
+      })
+      if (!gone) return
+      host?.killAll()
+      process.exit(0)
+    }, PARENT_CHECK_MS)
+  }
+  parent.once('message', (event) => {
+    const port = event.ports[0]
+    if (!port) return
+    host = runPtyHost({
+      postMessage: (message) => port.postMessage(message),
+      onMessage: (listener) => {
+        port.on('message', (e) => listener(e.data as Parameters<typeof listener>[0]))
+        port.start()
+      }
+    })
+  })
+}
+
+const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort
+if (parentPort) boot(parentPort, process.argv)
