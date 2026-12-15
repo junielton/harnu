@@ -56,14 +56,22 @@ vi.mock('@xterm/xterm', async (importOriginal) => {
 })
 vi.mock('@xterm/addon-web-links', () => ({
   WebLinksAddon: class {
-    activate(): void {}
-    dispose(): void {}
+    activate(): void {
+      // Nothing to do under jsdom.
+    }
+    dispose(): void {
+      // Nothing to do under jsdom.
+    }
   }
 }))
 vi.mock('@xterm/addon-image', () => ({
   ImageAddon: class {
-    activate(): void {}
-    dispose(): void {}
+    activate(): void {
+      // Nothing to do under jsdom.
+    }
+    dispose(): void {
+      // Nothing to do under jsdom.
+    }
   }
 }))
 vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
@@ -400,8 +408,12 @@ describe('the panes after a host restart', () => {
       }) as unknown as MediaQueryList
     document.body.innerHTML = ''
     ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
-      observe(): void {}
-      disconnect(): void {}
+      observe(): void {
+        // Nothing to do under jsdom.
+      }
+      disconnect(): void {
+        // Nothing to do under jsdom.
+      }
     }
   })
 
@@ -489,8 +501,12 @@ describe('a create refused because the host is down', () => {
       }) as unknown as MediaQueryList
     document.body.innerHTML = ''
     ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
-      observe(): void {}
-      disconnect(): void {}
+      observe(): void {
+        // Nothing to do under jsdom.
+      }
+      disconnect(): void {
+        // Nothing to do under jsdom.
+      }
     }
   })
 
