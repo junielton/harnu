@@ -860,7 +860,7 @@ function dispatchPtyExit(payload: PtyExitPayload): void {
 }
 
 /**
- * The data port to the PTY host (spec S-4a, off unless `HARNU_PTY_PORT=1`): output may arrive on
+ * The data port to the PTY host (spec S-4a; on by default since S-4b, `HARNU_PTY_PORT=0` turns it off): output may arrive on
  * it, and input may leave on it, once main has switched the document over. Everything it delivers
  * goes through the two dispatchers above, so a page cannot tell the routes apart.
  */
