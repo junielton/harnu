@@ -99,6 +99,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Set up event triggers in the automation dialog.** **Add another** now lists every trigger in groups: Time, Sessions, Missions and board, Files and GitHub. A file trigger asks for its path inside the project, a card trigger for the column it moves to, and a check trigger can be narrowed to pull requests you wrote. GitHub triggers are greyed out, with the reason, when a project is not on GitHub. **Only if** offers only the conditions your triggers can answer: From these people, Not a draft, Has a label, Branch matches and Paths match, beside the window of hours. **From these people** lists everyone who can push to the project and also takes a typed login. An automation that makes changes and that other people can set off cannot be saved without it, and the dialog says why. An open run in an automation's history now says which event started it.
+- **Terminals can run in their own process (opt-in: start Harnu with `HARNU_PTY_HOST=1`).** If that process crashes, Harnu restarts it, ends the sessions it held the normal way (a Claude session can be resumed, a terminal keeps its text and says the terminal process restarted) and tells you once. After four crashes in a minute it stops and says so instead of looping, and an agent's request for a session or a terminal fails at once. A process that goes quiet while terminals are running is never killed for it. Without the variable, nothing changes
 
 ### Changed
 
