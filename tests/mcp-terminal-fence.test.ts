@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
     writes: string[]
     onWrite: ((data: string) => void) | null
     emitData: (d: string) => void
+    emitExit: (code: number) => void
   }>
 }))
 
@@ -37,6 +38,7 @@ vi.mock('electron', () => ({
 vi.mock('node-pty', () => ({
   spawn: (): unknown => {
     const dataCbs: Array<(d: string) => void> = []
+    const exitCbs: Array<(e: { exitCode: number }) => void> = []
     const proc = {
       pid: 4343,
       writes: [] as string[],
@@ -44,7 +46,9 @@ vi.mock('node-pty', () => ({
       onData: (cb: (d: string) => void): void => {
         dataCbs.push(cb)
       },
-      onExit: (): void => {},
+      onExit: (cb: (e: { exitCode: number }) => void): void => {
+        exitCbs.push(cb)
+      },
       write: (data: string): void => {
         proc.writes.push(data)
         proc.onWrite?.(data)
@@ -53,7 +57,8 @@ vi.mock('node-pty', () => ({
       kill: (): void => {},
       pause: (): void => {},
       resume: (): void => {},
-      emitData: (d: string): void => dataCbs.forEach((cb) => cb(d))
+      emitData: (d: string): void => dataCbs.forEach((cb) => cb(d)),
+      emitExit: (code: number): void => exitCbs.forEach((cb) => cb({ exitCode: code }))
     }
     h.procs.push(proc)
     return proc
@@ -254,5 +259,17 @@ describe('a rebound terminal id gets no output and no write', () => {
     const out = await call('read_terminal', { terminalId: id })
     expect(out.error).toContain('TERMINAL_DISCONNECTED')
     expect(JSON.stringify(out)).not.toContain('SCREEN-OF-THE-FIRST-PTY')
+  })
+})
+
+describe('a terminal that ends before its spawn is answered (S-3b-1, AC-12)', () => {
+  it('a terminal that ended while its pane opened is not reported as running', async () => {
+    const ctx = spawnCtx()
+    ctx.bridge!.dispatch = vi.fn(async (_c: string, p: unknown) => {
+      h.procs.at(-1)!.emitExit(3)
+      return { paneId: (p as { paneId: string }).paneId }
+    }) as never
+    const ack = body(await spawnHandler({ folder: h.open }, ctx))
+    expect(ack).toMatchObject({ ok: true, state: 'exited', exit: { code: 3, reason: 'natural' } })
   })
 })
