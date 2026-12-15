@@ -1,6 +1,6 @@
 /**
- * The PTY host process (spec 2026-12-09 typing path, S-3b): the utility process main forks when
- * `HARNU_PTY_HOST=1`. It runs the host core (`core.ts`) over the channel main hands it, says when
+ * The PTY host process (spec 2026-12-09 typing path, S-3b): the utility process main forks unless
+ * `HARNU_PTY_HOST=0` keeps the core in main. It runs the host core (`core.ts`) over the channel main hands it, says when
  * it is ready, beats once a second, and ends when main is gone. No electron import: the parent
  * port is a global of a utility process.
  */
