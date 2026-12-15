@@ -6,6 +6,9 @@
  * electron bridge.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import type { Terminal } from '@xterm/xterm'
 import type { Api } from '../src/preload'
 
 const bridge = vi.hoisted(() => {
@@ -38,6 +41,43 @@ vi.mock('electron', () => ({
   webFrame: { getZoomFactor: () => 1, setZoomFactor: () => {} }
 }))
 vi.mock('@electron-toolkit/preload', () => ({ electronAPI: {} }))
+
+// xterm is the real one, so a test reads what a pane shows; only what needs a canvas is faked.
+const screens = vi.hoisted(() => ({ terminals: [] as unknown[] }))
+vi.mock('@xterm/xterm', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@xterm/xterm')>()
+  class Tracked extends real.Terminal {
+    constructor(options?: ConstructorParameters<typeof real.Terminal>[0]) {
+      super(options)
+      screens.terminals.push(this)
+    }
+  }
+  return { Terminal: Tracked }
+})
+vi.mock('@xterm/addon-web-links', () => ({
+  WebLinksAddon: class {
+    activate(): void {}
+    dispose(): void {}
+  }
+}))
+vi.mock('@xterm/addon-image', () => ({
+  ImageAddon: class {
+    activate(): void {}
+    dispose(): void {}
+  }
+}))
+vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
+  ensureTerminalFontLoaded: async () => {},
+  measureCells: () => ({ cols: 80, rows: 24 }),
+  measureXtermCells: () => ({ cols: 80, rows: 24 })
+}))
+vi.mock('../src/renderer/src/lib/terminal-gpu-renderer', () => ({
+  acquireGpuRenderer: () => {},
+  releaseGpuRenderer: () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
+  registerFileLinkProvider: () => () => {}
+}))
 
 async function preload(): Promise<Api> {
   vi.resetModules()
@@ -246,6 +286,193 @@ describe('the exits of a lost PTY host', () => {
     const late = observe(api, 'p1')
     await microtasks()
     expect(late.seen).toEqual([])
+  })
+})
+
+const LINE = 'The terminal process restarted. This session ended.'
+const WT = '/work/acme'
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/** Everything on a terminal, scrollback included, as one string. */
+function screenOf(term: Terminal): string {
+  const buffer = term.buffer.active
+  return Array.from({ length: buffer.length }, (_, i) =>
+    buffer.getLine(i)!.translateToString(true)
+  ).join('\n')
+}
+
+const terminals = (): Terminal[] => screens.terminals as Terminal[]
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    await nextTick()
+  }
+  await sleep(30)
+}
+
+/** The app's renderer over the real preload: main's answers come from `answers`. */
+async function app(answers: Record<string, (...args: never[]) => unknown> = {}) {
+  await preload()
+  let created = 0
+  bridge.invoke.mockImplementation((channel: string, ...args: never[]) => {
+    if (answers[channel]) return Promise.resolve(answers[channel]!(...args))
+    if (channel === 'pty:create') return Promise.resolve(`pty-${++created}`)
+    if (channel === 'pty:list') return Promise.resolve([])
+    if (channel === 'pty:replay') return Promise.resolve({ data: '', seq: 0 })
+    if (channel === 'hooks:status') return Promise.resolve({ injectPerSession: false })
+    if (channel === 'terminal:close') return Promise.resolve(true)
+    return Promise.resolve(null)
+  })
+  const { createPinia, setActivePinia } = await import('pinia')
+  setActivePinia(createPinia())
+  const { useSessionsStore } = await import('../src/renderer/src/stores/sessions')
+  const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+  const { useUiStore } = await import('../src/renderer/src/stores/ui')
+  const host = await import('../src/renderer/src/lib/session-host')
+  const sessions = useSessionsStore()
+  const at = (id: string, extra: object = {}): object => ({
+    sessionId: id,
+    projectPath: WT,
+    summary: id,
+    firstPrompt: id,
+    fullPath: `/home/u/.claude/projects/-work-acme/${id}.jsonl`,
+    resumable: true,
+    modified: new Date().toISOString(),
+    ...extra
+  })
+  sessions.folders.push({
+    path: WT,
+    alias: 'acme',
+    expanded: false,
+    sessions: [at('s1'), at('s2'), at('s3'), at('real-3')]
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any)
+  const migrate = vi.spyOn(sessions, 'registerMigrateHandler')
+  host.installSessionHost()
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  host.registerHost('A', el, { focusRegionId: 'main', primary: true })
+  return {
+    host,
+    sessions,
+    helpers: useHelpersStore(),
+    ui: useUiStore(),
+    migrate: (from: string, to: string): void => migrate.mock.calls[0]![0](from, to),
+    stateOf: (id: string): string | undefined =>
+      sessions.allSessions.find((s) => s.sessionId === id)?.taskState,
+    async mountPanes(): Promise<() => void> {
+      const { i18n } = await import('../src/renderer/src/i18n')
+      const { default: Harness } = await import('./fixtures/HelperHarness.vue')
+      const wrapper = mount(Harness, {
+        props: { panes: useHelpersStore().byWorktree.get(WT)!.panes, worktreePath: WT },
+        attachTo: document.body,
+        global: { plugins: [i18n] }
+      })
+      await settle()
+      return () => wrapper.unmount()
+    }
+  }
+}
+
+describe('the panes after a host restart', () => {
+  /** What `terminal:status` answers for a terminal that was lost with its host. */
+  const lost = (): object => ({
+    known: true,
+    state: 'exited',
+    exit: { code: null, at: Date.now(), reason: 'natural', hostRestart: true },
+    snapshot: 'last words'
+  })
+  const agentPane = { paneId: 'h-agent', ptyId: 'pty-agent', ownerSessionId: null }
+
+  beforeEach(() => {
+    screens.terminals.length = 0
+    // jsdom has none, and xterm asks it for the device pixel ratio.
+    window.matchMedia = (query: string) =>
+      ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {}
+      }) as unknown as MediaQueryList
+    document.body.innerHTML = ''
+    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    }
+  })
+
+  it('a host restart keeps session, shell and agent panes with their line', async () => {
+    let status: object = { known: true, state: 'running' }
+    const a = await app({ 'terminal:status': () => status })
+    await a.host.showInHost('A', 's1')
+    a.helpers.addShellHelper(WT, WT)
+    a.helpers.addShellHelper(WT, WT, {
+      terminal: { ...agentPane, spawnedAt: Date.now() - 60_000 }
+    })
+    const unmount = await a.mountPanes()
+    expect(terminals()).toHaveLength(3)
+    // Past the window in which an exit means a spawn that failed.
+    await sleep(2100)
+
+    status = lost()
+    for (const id of ['pty-1', 'pty-2', 'pty-agent']) restartExit(id)
+    await settle()
+
+    for (const term of terminals()) {
+      expect(screenOf(term)).toContain(LINE)
+      expect(screenOf(term)).not.toMatch(/session ended\]|process exited/)
+    }
+    expect(a.helpers.byWorktree.get(WT)!.panes).toHaveLength(2)
+    expect(a.stateOf('s1')).toBe('failed')
+    expect(a.ui.toasts).toEqual([])
+    unmount()
+  })
+
+  it('paints the line in an agent pane mounted after the restart', async () => {
+    const a = await app({ 'terminal:status': lost })
+    a.helpers.addShellHelper(WT, WT, {
+      terminal: { ...agentPane, spawnedAt: Date.now() - 60_000 }
+    })
+    restartExit('pty-agent')
+    await settle()
+    expect(a.helpers.byWorktree.get(WT)!.panes).toHaveLength(1)
+
+    const unmount = await a.mountPanes()
+    const shown = screenOf(terminals()[0]!)
+    expect(shown.indexOf('last words')).toBeGreaterThanOrEqual(0)
+    expect(shown.indexOf(LINE)).toBeGreaterThan(shown.indexOf('last words'))
+    unmount()
+  })
+
+  it('writes the line after the scrollback of a session adopted across the restart', async () => {
+    const a = await app({
+      'pty:list': () => [{ sessionKey: 's2', ptyId: 'pty-live', cols: 80, rows: 24 }],
+      'pty:replay': async () => {
+        await sleep(20)
+        return { data: 'scrollback', seq: 10 }
+      }
+    })
+    restartExit('pty-live')
+    await a.host.ensureReadopted()
+    await settle()
+    const shown = screenOf(terminals()[0]!)
+    expect(shown.indexOf('scrollback')).toBeGreaterThanOrEqual(0)
+    expect(shown.indexOf(LINE)).toBeGreaterThan(shown.indexOf('scrollback'))
+    expect(a.stateOf('s2')).toBe('failed')
+  })
+
+  it('marks the session a migrated one became', async () => {
+    const a = await app()
+    await a.host.showInHost('A', 's3')
+    a.migrate('s3', 'real-3')
+    restartExit('pty-1')
+    await settle()
+    expect(a.stateOf('real-3')).toBe('failed')
+    expect(screenOf(terminals()[0]!)).toContain(LINE)
   })
 })
 
