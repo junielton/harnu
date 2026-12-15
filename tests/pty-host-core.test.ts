@@ -600,6 +600,32 @@ describe('the switch HARNU_PTY_HOST', () => {
     }
   )
 
+  it('an unset switch starts the host process, and 0 keeps the core in main', async () => {
+    // A test run keeps the core in main on its own (so the suites that mock node-pty run against
+    // it); the real default is what an app without VITEST set gets.
+    const { ptyHostEnabled } = await app('0')
+    expect(ptyHostEnabled({})).toBe(true)
+    expect(ptyHostEnabled({ HARNU_PTY_HOST: '1' })).toBe(true)
+    expect(ptyHostEnabled({ HARNU_PTY_HOST: '0' })).toBe(false)
+    expect(ptyHostEnabled({ VITEST: 'true' })).toBe(false)
+    expect(ptyHostEnabled({ VITEST: 'true', HARNU_PTY_HOST: '1' })).toBe(true)
+
+    vi.stubEnv('VITEST', '')
+    const client = await app(undefined)
+    const fork = vi.fn(() => ({
+      postMessage: vi.fn(),
+      onMessage: vi.fn(),
+      onExit: vi.fn(),
+      kill: vi.fn()
+    }))
+    client.startPtyHost({ fork })
+    const pty = client.spawn('sh', [], { ptyId: 'p' })
+    expect(fork).toHaveBeenCalledTimes(1)
+    expect(h.spawned).toHaveLength(0)
+    expect(pty.pid).toBe(0)
+    client.stopPtyHost()
+  })
+
   it('starts no process in main when the host is switched on', async () => {
     const client = await app('1')
     const fork = vi.fn(() => ({
