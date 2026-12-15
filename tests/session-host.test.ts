@@ -127,8 +127,11 @@ type Listener<T> = (v: T) => void
 function fakeApi() {
   let n = 0
   const dataSubs = new Map<string, Set<(data: string, seq: number) => void>>()
-  const exitSubs = new Map<string, Set<Listener<{ exitCode: number; reason?: string }>>>()
-  let hibernated: Listener<{ sessionKey: string }> | null = null
+  const exitSubs = new Map<
+    string,
+    Set<Listener<{ exitCode: number; reason?: string; hostRestart?: boolean }>>
+  >()
+  let hibernated: Listener<{ sessionKey: string; ptyId?: string }> | null = null
   const sub = <T>(map: Map<string, Set<T>>, id: string, cb: T): (() => void) => {
     if (!map.has(id)) map.set(id, new Set())
     map.get(id)!.add(cb)
@@ -140,9 +143,11 @@ function fakeApi() {
     onTabLayoutsRemoved: () => () => {},
     ptyCreate: vi.fn(async () => `pty-${++n}`),
     onPtyData: (id: string, cb: (data: string, seq: number) => void) => sub(dataSubs, id, cb),
-    onPtyExit: (id: string, cb: Listener<{ exitCode: number; reason?: string }>) =>
-      sub(exitSubs, id, cb),
-    onPtyHibernated: (cb: Listener<{ sessionKey: string }>) => {
+    onPtyExit: (
+      id: string,
+      cb: Listener<{ exitCode: number; reason?: string; hostRestart?: boolean }>
+    ) => sub(exitSubs, id, cb),
+    onPtyHibernated: (cb: Listener<{ sessionKey: string; ptyId?: string }>) => {
       hibernated = cb
       return () => {}
     },
@@ -165,16 +170,20 @@ function fakeApi() {
   return {
     api,
     /** Main sends output for a PTY. */
-    emit(ptyId: string, data: string): void {
-      for (const cb of dataSubs.get(ptyId) ?? []) cb(data, 0)
+    emit(ptyId: string, data: string, seq = 0): void {
+      for (const cb of dataSubs.get(ptyId) ?? []) cb(data, seq)
     },
-    /** A PTY's process ends. */
-    exit(ptyId: string, evt: { exitCode: number; reason?: string }): void {
+    /** Main says a PTY ended. */
+    exit(ptyId: string, evt: { exitCode: number; reason?: string; hostRestart?: boolean }): void {
       for (const cb of exitSubs.get(ptyId) ?? []) cb(evt)
     },
     /** Main parked a session. */
     park(sessionKey: string): void {
       hibernated?.({ sessionKey })
+    },
+    /** Main parked the terminal `ptyId` of a session. */
+    parkPty(sessionKey: string, ptyId: string): void {
+      hibernated?.({ sessionKey, ptyId })
     }
   }
 }
@@ -880,5 +889,43 @@ describe('the boot light in a tab group (boot light)', () => {
     await becomeReal(temp, 'r1')
     expect(lightOf(left)).toBe(before)
     left.unmount()
+  })
+})
+
+describe('an exit while a re-adopted terminal waits for its replay', () => {
+  it('an exit during a pending replay prints after the queued output', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    let answer: (replay: { data: string; seq: number }) => void = () => {}
+    env.api.ptyListLive.mockResolvedValueOnce([
+      { sessionKey: 's1', ptyId: 'pty-live', cols: 80, rows: 24 }
+    ])
+    env.api.ptyReplay.mockImplementationOnce(
+      () => new Promise<{ data: string; seq: number }>((resolve) => (answer = resolve))
+    )
+    const readopted = host.ensureReadopted()
+    await vi.waitFor(() => expect(env.api.ptyReplay).toHaveBeenCalled())
+
+    // Output and the exit both arrive while the replay is in flight.
+    env.emit('pty-live', 'queued output\r\n', 20)
+    env.exit('pty-live', { exitCode: 0, reason: 'natural' })
+    answer({ data: 'scrollback\r\n', seq: 10 })
+    await readopted
+
+    const written = fakes.FakeTerminal.all[0]!.written
+    expect(written.slice(0, 2)).toEqual(['scrollback\r\n', 'queued output\r\n'])
+    expect(written.at(-1)).toContain('[session ended]')
+    expect(written.filter((chunk) => chunk.includes('[session ended]'))).toHaveLength(1)
+  })
+
+  it('a late park of an older terminal leaves the one woken since', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    const t = termOf('pty-1')
+    env.parkPty('s1', 'pty-old')
+    expect(t.disposed).toBe(false)
+    env.parkPty('s1', 'pty-1')
+    expect(t.disposed).toBe(true)
   })
 })

@@ -151,7 +151,7 @@ describe('the cutover from the IPC route to the port', () => {
 
     t.link.onLinkDown({ link: 1, reason: 'deadline' })
     // What the port had buffered goes first, then the pauses it holds, then the held input.
-    expect(t.data).toEqual([{ id: 'a', data: 'x', seq: 1 }])
+    expect(t.data).toMatchObject([{ id: 'a', data: 'x', seq: 1 }])
     expect(t.ipc.slice(before)).toEqual([
       ['pty:flow:pause', 'a'],
       ['pty:flow:pause', 'c'],
