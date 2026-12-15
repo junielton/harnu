@@ -104,7 +104,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   /** The incarnation whose output each id's is: data of an earlier one is ignored. */
   const latest = new Map<string, number>()
   const released = new Set<string>()
-  const flushes = new Map<number, { id: string; done: () => void }>()
+  /** `incarnation`: the process the flush was posted to, whose exit settles it. */
+  const flushes = new Map<number, { id: string; incarnation?: number; done: () => void }>()
   const applied = new Map<string, Applied>()
   let output: OutputListener = () => {}
 
@@ -180,7 +181,9 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
         })
         // Nothing more can come from it, so a flush still waiting has all it will get.
         for (const [request, pending] of flushes) {
-          if (pending.id === message.id) settleFlush(request)
+          if (pending.id === message.id && pending.incarnation === message.incarnation) {
+            settleFlush(request)
+          }
         }
         return
       }
@@ -259,7 +262,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     },
     flush(id, done) {
       const request = ++lastRequest
-      flushes.set(request, { id, done })
+      flushes.set(request, { id, incarnation: latest.get(id), done })
       post({ type: 'flush', id, request })
     },
     inject: (id, data) => post({ type: 'inject', id, data }),
