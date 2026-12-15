@@ -67,6 +67,8 @@ export interface IPty {
   onExit(listener: (evt: PtyExit) => void): void
   /** Delivers what has arrived, in order, and from now on as it arrives. */
   start(): void
+  /** Whether something has arrived that `start()` would deliver at once. */
+  holding(): boolean
   /** `operator`: a key the operator typed, which opens the echo fast path. */
   write(data: string, operator?: boolean): void
   resize(cols: number, rows: number): void
@@ -363,6 +365,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       onExit: (listener) => {
         proc.exit = listener
       },
+      holding: () => (proc.waiting?.length ?? 0) > 0,
       start() {
         const waiting = proc.waiting
         if (!waiting) return
