@@ -385,15 +385,15 @@ export function shapeDenial(
     case PTY_HOST_DOWN:
       return {
         error: result,
-        message: `The terminal process is down${at}, so nothing was started. Harnu tries one restart at the first open made a minute after the failure.`,
+        message: `The terminal process could not start this${at}, so nothing was started. It is restarting, did not answer in time, or is down after repeated crashes.`,
         nextActions: [
           {
             do: 'Wait a minute, then call again, once.',
-            why: 'That call starts the one restart; calls made sooner fail the same way.'
+            why: 'A restarting process is back by then. If it is down, that call starts the one restart, and calls made sooner fail the same way.'
           },
           {
             do: 'If it still fails, tell the operator, who can restart Harnu.',
-            why: 'The terminal process keeps crashing and no session or terminal can open.'
+            why: 'The terminal process is not recovering on its own.'
           }
         ]
       }
