@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
@@ -263,6 +263,24 @@ describe('the bottom dock', () => {
     }
     const row = addFolder.element.parentElement as HTMLElement
     expect([row.style.paddingTop, row.style.paddingBottom]).toEqual(['0px', '0px'])
+  })
+
+  // T922 — Add folder touches its island border now, as the heads do, so its ring sits inside too.
+  it('draws the Add folder focus ring inside its island', async () => {
+    const w = await mountSidebar()
+    const addFolder = w.get('[data-island="sidebar-dock"] [data-dock-section] > button')
+    expect(addFolder.attributes('data-dock-add')).toBeDefined()
+    const css = readFileSync('src/renderer/src/styles/main.css', 'utf8')
+    expect(css).toMatch(
+      /\[data-dock-add\]:focus-visible:not\(\.no-default-ring\)[^{}]*\{\s*outline-offset: -2px;/
+    )
+  })
+
+  // The section's border-box height holds the head plus the island's two 1px borders.
+  it('never squeezes a dock section below its head and borders', async () => {
+    cards = [moveCard('m1', 25)]
+    const w = await mountSidebar()
+    expect(section(w, 'return-here').classes()).toContain('min-h-[36px]')
   })
 
   // The confirm starts with a 7px dot beside a 12.5px / 1.4 line: 5px down centres it (4px sat 1.25px high).
