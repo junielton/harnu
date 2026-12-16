@@ -201,7 +201,11 @@ export function useSessionActions(): SessionActions {
    */
   function restart(sessionId: string): void {
     const target = find(sessionId)
-    if (target && isSessionBusy(target)) ui.openRestartSession(sessionId)
+    if (
+      target &&
+      isSessionBusy({ ...target, backgroundAgents: sessions.backgroundAgentsOf(sessionId) })
+    )
+      ui.openRestartSession(sessionId)
     else restartNow(sessionId)
   }
 

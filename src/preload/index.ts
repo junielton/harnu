@@ -2362,6 +2362,9 @@ const api = {
   // session's `taskState` (working / needs-input / idle / failed / …). The
   // status pair lets a settings toggle opt out of the global-config hooks.
   onHook: (cb: (ev: HookEvent) => void): (() => void) => subscribe('claude:hook', cb),
+  // T936: a session's background agents that no hook has reported as ended yet.
+  onBackgroundAgents: (cb: (ev: { sessionId: string; agentIds: string[] }) => void): (() => void) =>
+    subscribe('claude:background-agents', cb),
   // T389 P1W4: a legacy hook event the arbiter dropped for a session the Harnu mod owns is still
   // a sign of life; the store bumps its `lastEvent` anchor so the stuck timer is not starved.
   onLiveness: (cb: (ev: { sessionId: string; ts: number }) => void): (() => void) =>

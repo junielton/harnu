@@ -3767,6 +3767,17 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
+   * T936: background agents per session id that no hook has reported as ended. Separate from
+   * `Session.agents`, whose `status` is what the sidebar shows and turns `done` on 15 s of silence.
+   * Read on demand by the restart gate, so it needs no row and no reactivity.
+   */
+  const backgroundAgents = new Map<string, string[]>()
+
+  function backgroundAgentsOf(sessionId: string): string[] {
+    return backgroundAgents.get(sessionId) ?? []
+  }
+
+  /**
    * Restart a session's running `claude` process WITHOUT removing its row.
    * Fires the registered reload handlers (the owning pane kills the PTY and
    * respawns `claude --resume <uuid>`), so the relaunch picks up anything
@@ -3777,6 +3788,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    * firing for a session a given pane doesn't own is harmless.
    */
   function reloadSession(sessionId: string): void {
+    // The old process takes its agents with it.
+    backgroundAgents.delete(sessionId)
     for (const fn of reloadHandlers) {
       try {
         fn(sessionId)
@@ -7052,6 +7065,12 @@ export const useSessionsStore = defineStore('sessions', () => {
         applyTaskState(sessionId, taskState, { failureReason, resetsAt })
       })
     )
+    // T936: optional call, like `onLiveness` below.
+    const offBackground = window.api.onBackgroundAgents?.(({ sessionId, agentIds }) => {
+      backgroundAgents.set(sessionId, agentIds)
+    })
+    if (offBackground) cleanupFns.push(offBackground)
+
     // T389 P1W4: a legacy hook the arbiter dropped is still a sign of life (ARB-2b).
     // Optional call: an older preload (and every test double of `window.api`) has no such channel.
     const offLiveness = window.api.onLiveness?.(({ sessionId, ts }) => bumpLastEvent(sessionId, ts))
@@ -7421,6 +7440,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     checkDailyBudgetNotification,
     closeSession,
     reloadSession,
+    backgroundAgentsOf,
     isSessionLive,
     reattachImage,
     injectPathIntoSession,

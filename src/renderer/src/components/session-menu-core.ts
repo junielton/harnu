@@ -43,6 +43,8 @@ export function shouldShowRestart(input: RestartVisibilityInput): boolean {
 export interface SessionBusyInput {
   taskState?: Session['taskState']
   agents?: ReadonlyArray<Pick<NonNullable<Session['agents']>[number], 'status'>>
+  /** Background agents no hook has reported as ended: quiet ones too, which `agents` reads as done. */
+  backgroundAgents?: ReadonlyArray<string>
 }
 
 /**
@@ -52,5 +54,6 @@ export interface SessionBusyInput {
  */
 export function isSessionBusy(input: SessionBusyInput): boolean {
   if (input.taskState === 'working' || input.taskState === 'needs-input') return true
+  if (input.backgroundAgents?.length) return true
   return input.agents?.some((agent) => agent.status === 'running') === true
 }

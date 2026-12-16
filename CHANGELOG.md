@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Restart session asks first when the session is busy.** If it is working, waiting for your input, or has a subagent still running, Restart (from the Session menu or its keyboard shortcut) now asks before it stops anything. An idle or ended session restarts right away, as before.
+- **Restart session asks first when the session is busy.** If it is working, waiting for your input, or has a subagent still running (even one that has gone quiet during a long command), Restart (from the Session menu or its keyboard shortcut) now asks before it stops anything. An idle or ended session restarts right away, as before.
 
 ## 2026-12-14
 

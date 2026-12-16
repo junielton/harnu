@@ -19,6 +19,7 @@ import {
   isAllowedOrigin
 } from './mcp/http-guard'
 import { classifyFailure, type FailureReason } from './hook-state'
+import { createBackgroundAgentTracker } from './detect/background-agents'
 import { markSessionLive } from './claude-reader'
 import { buildHookSettingsBlobJson } from './hook-settings-blob'
 import {
@@ -83,8 +84,11 @@ export function startHookServer(
      * hook prints after a compaction. Plain text. Absent, or a throw = the route prints nothing.
      */
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
+    /** T936: a session's running background agents changed. */
+    onBackgroundAgents?: (sessionId: string, agentIds: string[]) => void
   } = {}
 ): Promise<StartedServer> {
+  const backgroundAgents = createBackgroundAgentTracker()
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
@@ -199,6 +203,23 @@ export function startHookServer(
           if (sessionId && prCreateHandler) void prCreateHandler(body).catch(() => {})
           return
         }
+        const bodyAgentId =
+          typeof body.agent_id === 'string' && body.agent_id !== '' ? body.agent_id : undefined
+        if (sessionId) {
+          const running = backgroundAgents.note({
+            sessionId,
+            event,
+            matcher: String(body.source ?? body.reason ?? ''),
+            agentId: bodyAgentId,
+            tasks: body.background_tasks
+          })
+          if (running) opts.onBackgroundAgents?.(sessionId, running)
+        }
+        // T936: the subagent edges only feed the tracker above; they are no task-state change.
+        if ((event === 'SubagentStart' || event === 'SubagentStop') && tag === 'agent') {
+          respond(200, '{}')
+          return
+        }
         let matcher: string | undefined = tag && tag !== '_' ? tag : undefined
         if (!matcher) {
           if (event === 'SessionEnd' && typeof body.reason === 'string') matcher = body.reason
@@ -219,8 +240,7 @@ export function startHookServer(
           }
         }
         // `agent_id` marks a subagent's own tool call; the main thread never sends one.
-        const agentId =
-          typeof body.agent_id === 'string' && body.agent_id !== '' ? body.agent_id : undefined
+        const agentId = bodyAgentId
         const str = (v: unknown): string | undefined =>
           typeof v === 'string' && v !== '' ? v : undefined
         const payload: HookPayload = {
@@ -432,7 +452,13 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
   currentToken = randomUUID()
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
-    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? ''
+    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
+    onBackgroundAgents: (sessionId, agentIds) => {
+      const win = getWindow()
+      if (win && !win.isDestroyed()) {
+        win.webContents.send('claude:background-agents', { sessionId, agentIds })
+      }
+    }
   })
   serverClose = started.close
   currentPort = started.port
