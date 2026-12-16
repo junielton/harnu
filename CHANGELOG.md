@@ -20,10 +20,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+
 ### Changed
 
 - A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
   **I'll check**. You see where to go and what you are looking for before you start the steps.
+
 ## 2026-12-16
 
 ### Fixed
