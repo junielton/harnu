@@ -614,10 +614,11 @@ smaller than the `md` box above, and two heights are used, nothing in between:
 | `size` | Height | Padding  | Font         | Gap   | Used for                                                                   |
 | ------ | ------ | -------- | ------------ | ----- | -------------------------------------------------------------------------- |
 | `xs`   | 24px   | `0 9px`  | 11.5px / 500 | `5px` | Header actions (New, Run now, Edit), Needs-you row buttons, New here, Stop |
-| `sm`   | 28px   | `0 12px` | 12.5px / 500 | `7px` | Buttons in a card body, the first-use card's button                        |
+| `sm`   | 28px   | `0 12px` | 12.5px / 500 | `7px` | Buttons in a card body, the first-use card's button, dialog footer buttons |
 
-Variant, radius, hover, active and disabled are the same as `md`; only the box changes. Dialog footers keep
-`md`.
+Variant, radius, hover, active and disabled are the same as `md`; only the box changes. Dialog footer buttons
+use `sm` (28px, `0 12px`). A button with a fixed height never also has vertical padding: the content box gets
+shorter than the line box and the label sits below the centre.
 
 **Icon-only size:** every icon-only trigger in the app (TakeoverShell's close button, a bare refresh glyph, a per-row Park/Close) already converges on one box before this line was written: `width`/`height` `22px`, `padding: 0`, `border: transparent` (unlike the text-bearing sizes above, an icon-only trigger never shows a border — it is a bare glyph until hover), radius/font/hover/active/disabled otherwise unchanged, icon centered, no internal gap (there is no second element to gap against). Any of the 5 variants may render icon-only at this size — the variant still decides the icon/background color and the hover fill — Ghost is the common case.
 
@@ -660,7 +661,7 @@ its "Make changes" option in the danger triple instead — see "Automations
 (takeover)" § "The one red `SegmentedControl` selection in the app" below.
 Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
-border, `--text-2`). Sizes `md` (28px) / `sm` (26px). **Disabled** (`disabled`):
+border, `--text-2`). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
 `ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
@@ -2647,8 +2648,14 @@ attention` in Section-label type (10.5px / 600, `.06em`, uppercase) `--warning`,
 The bottom of the sidebar column holds, top to bottom: **Needs you**, **Return here**, then the
 Add folder row. Each dock section is an island with its own 1px `--border` outline.
 
+- **Dock row height: 34px.** A folded dock section and the Add folder island are the same kind of
+  element and the same height: their one button (the section's head, the Add folder button) is 34px
+  tall, with no vertical space between it and its island's border. So its keyboard focus ring sits
+  inside it (`outline-offset: -2px`), and an open section is never squeezed below 36px (the row and
+  the two borders).
 - **Head** (`<button>`, `aria-expanded`), one line: label · count · age · chevron.
-  `padding: 8px 12px`, `gap: 6px`, 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
+  34px tall (the dock row height), `padding: 0 12px`, `gap: 6px`, the line centred (label, count and
+  age share a baseline), 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
   the age (oldest item's) 11px `--text-4`; chevron 12px `--text-4` pushed right, rotates 90° when
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
@@ -4864,7 +4871,10 @@ and Settings today, and it must accept more sections later without a layout chan
   the sum of its sections (the folder list above takes the remaining height); every section after
   the first is separated from the one above by a 1px `--border` top rule
   (`[data-dock-section] + [data-dock-section]`), so a new section is a drop-in child, never a new
-  hard-coded row or border. A section owns its own padding (today `6px 8px`).
+  hard-coded row or border. A section owns its own padding (today `0 8px`: its row is the dock row
+  height, see [Bottom dock](#bottom-dock)).
+- **Add folder button.** 34px tall (the dock row height), `padding: 0 8px`, `gap: 7px`, a 13px
+  `plus` and the 12px label, centred on one line. The 26px Settings button is centred beside it.
 - **Position.** The dock is the last island of the sidebar column, `--float-gap` below the list
   and `--float-gap` above the footer.
 
@@ -8011,11 +8021,15 @@ accent): it is an offer, not something the operator owes.
 | Pane header    | The 24px title bar of §6 "Pane header": `list-checks` icon, `Walk · <walk title>`, the text-size control (`A-` `A+`, below), a library icon button, expand / maximize / close                                                                                                                                                                                          |
 | Progress strip | `0 16px`, `10px` top. Text `Check N of M` (14px / 600, `--text`), a list icon button 18×18 at the right (opens the roadmap), under it one 4px cell per check (`--radius-xs`, 3px gap): closed `--green`, current `--accent`, rest `--surface-2` + `--border`. `role="progressbar"`. Nothing else is written about progress                                             |
 | Body           | Scrolls; padding `12px 16px 14px`; sections gap 14px. Title 15px / 600; eyebrows `.eyebrow` (11.5px) in `--text-4`                                                                                                                                                                                                                                                     |
-| Do             | Numbered, 14px / 1.45, 1 to 5 lines. A command is a code block: `--surface`, 1px `--border-2`, `--radius`, `--font-mono` 13.5px, `Copy` button top right                                                                                                                                                                                                               |
 | Where          | Link chips: accent text, underlined, trailing `arrow-up-right`, `--accent-soft` fill, `--accent-line` border; a split copy button when the value has a full form (path, URL, branch). Every link opens the real thing (PR, file in the viewer at its line, URL in a browser pane, a Settings screen). An approximate path carries a `--warning` tag `path approximate` |
 | You should see | Expected text 14px `--text`; one muted line (13px) `✗ Not: …`; an image when one exists: thumbnail 300×132 (clip), or large (full width) on click; caption row `Expected · …` + `Enlarge`                                                                                                                                                                              |
+| Do             | Numbered, 14px / 1.45, 1 to 5 lines. A command is a code block: `--surface`, 1px `--border-2`, `--radius`, `--font-mono` 13.5px, `Copy` button top right                                                                                                                                                                                                               |
 | I'll check     | One line: `terminal` icon, `I'll check`, the command and the expected value as copyable values; or `eye` icon + `Nothing from here: <why>`                                                                                                                                                                                                                             |
 | Action bar     | Pinned under the body: `--surface`, 1px top `--border`, padding `10px 16px`, gap 8px, wraps in the narrow pane. `✓ Done` (28px, accent, `Enter` chip) · `✗ Failed` (28px, neutral) · then compact ghost `Back` · `- Skip` · `+ Explain more`. Glyph colours: `✓` `--green`, `✗` `--red`, `!` `--warning`, `-` `--text-4`, `⚑` `--accent`                               |
+
+**Section order.** A served check reads Where, You should see, Do, I'll check, top to bottom (the table's
+order): where to go, what to look for, then the steps. The `failed-retry` state is the exception: it keeps the steps
+again first and the expected text, unlabelled, under them.
 
 **Glyphs.** The skill's six (`✓ ✗ ! - ⚑ ?`), `--font-mono` 700, never emoji. They mark outcomes in the
 roadmap, the buttons and the close-out.
@@ -8689,10 +8703,8 @@ Scrim  (--color-scrim, fixed, inset 0, flex-centered)           z = layer
   dialog padding). Implementations use Tailwind's fractional spacing (`px-4.5` = 18px, `pt-3.5` = 14px,
   `pb-2.5` = 10px, `py-3` = 12px), never `[14px]`-style arbitrary values.
 - Footer actions go in the footer slots (`footer` right, `meta` left), dismiss left of commit. The
-  destructive action is `danger`-coloured and is never the default (Enter) action. **Footer buttons keep
-  the 28px dialog box** (`7px 14px`, 12.5 / 500, `--radius-sm`) every dialog shipped with: `ui/Button` at
-  `md` renders 34px and would grow every footer by 6px, so moving the footers onto `Button` waits on a
-  28px size for it (an open decision).
+  destructive action is `danger`-coloured and is never the default (Enter) action. **Footer buttons are
+  `ui/Button` at `size="sm"`** (28px, `0 12px`, 12.5 / 500, `--radius-sm`), never `md`, which renders 34px.
 - The close button is 24×24 (a documented exception to the 22×22 icon-only trigger of §6 "Buttons"),
   `X` icon 14px/1.5, `--color-text-3` → `--color-text` + `--color-surface-2` on hover, labelled by the
   shared key `dialog.close`. It is absent when the dialog is not dismissible.
@@ -8986,7 +8998,7 @@ content, the card was widened to `min(92vw, 940px)`.
   section anatomy (no new tokens). Flex rows (label on the left
   `--text-2` 12px, button group on the right):
   - **Sort sessions by:** three segment buttons (`Attention` / `Recent activity` /
-    `Name`) — bordered ghost button, `height 28px`, `padding 5px 10px`, `12px`,
+    `Name`) — bordered ghost button, `height 28px`, `padding 0 10px`, `12px`,
     radius `5px`; the active one uses `border --accent-line` + `text --accent` (same
     treatment as the hooks toggle). Default `Attention`.
   - **Show sessions within:** four preset segment buttons (`All` / `24h` /
@@ -9227,7 +9239,7 @@ actual non-response (the long `PARK_TTL`).
 - **Eyebrow** "CONTROL SERVER" (Inter 11px/500 UPPERCASE, `letter-spacing 0.06em`,
   `--text-3` — same style as the other Settings eyebrows).
 - **Toggle on/off:** same anatomy as the hooks toggle — bordered ghost
-  segment (`height 28px`, `padding 5px 10px`, `12px`, radius `5px`; active
+  segment (`height 28px`, `padding 0 10px`, `12px`, radius `5px`; active
   `border --accent-line` + `text --accent`). Label "Activate" / state "Off".
   A `description` line (`--text-4` 11px) explains the purpose and "Off
   by default".
@@ -9619,8 +9631,8 @@ exclusively existing tokens** — no new color, radius, or size.
     worktree with uncommitted changes / unpushed commits, and only then does the app
     reveal a `--red-soft`/`--red` block explaining the risk and the `Force
 remove (discards uncommitted / unpushed work)` toggle with a `--red` label.
-- **Footer:** **Cancel** (ghost) + **destructive** button `Remove` — Danger variant
-  (`bg-red-soft`/`text-red`, hover `opacity-80`, `trash-2` icon), **never**
+- **Footer:** **Cancel** (ghost) + **destructive** button `Remove` — `Button` danger
+  (`--color-red` text, red-line border, red-soft on hover, `trash-2` icon), **never**
   `--accent`. Backdrop / Esc / Cancel = doesn't remove.
 
 On confirm: `window.api.worktreeRemove({ repoPath, worktreePath, force,
@@ -9896,13 +9908,13 @@ only.**
 - **Title:** "Unsaved changes" (short label, no trailing period). No subtitle.
 - **Body:** one sentence naming the file in `--color-text` semibold (the file's basename): "<file> has changes that are not saved." The sentence is `--color-text-2`, 12.5px / 19px.
 - **Footer**, dismiss left of commit, the destructive action on the left in the `meta` slot:
-  - **Don't save** (`meta` slot, left) — ghost, `--color-red` text, `--color-border` border. The
+  - **Don't save** (`meta` slot, left) — `Button` danger (`--color-red` text, red-line border). The
     changes are discarded and the pane closes. **Never the default.**
   - **Cancel** — ghost (`--color-text-2`, `--color-border` border). The pane stays open with its
     draft untouched.
   - **Save** — primary (`--color-accent` / `--color-accent-ink`). **Initial focus and the Enter
     action.** Writes the draft, then closes the pane.
-    All three keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+    All three are `ui/Button` at `sm` (28px, `0 12px`, 12.5 / 500, `--radius-sm`).
 - **Esc, the scrim and the ✕ are all Cancel.** Esc routes through `useDialogStack` like every
   dialog.
 - **Save failure:** the pane stays open and dirty, the dialog closes and the normal error toast
@@ -10454,7 +10466,8 @@ click toggles the Fleet panel (`aria-expanded`).
 `FleetPanel.vue`, mounted by the footer while `ui.fleetPanelOpen`. It floats above the footer's
 right end (`fixed`, `right: 8px`, `bottom: 32px`, `width: 300px`, `z-40`, `anim-fade-in-scale`) and
 takes no room from the panes. Shell: `rounded-lg`, `border-border-2`, `bg-sidebar`, `shadow-pop`,
-`max-height: 640px`. It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
+`max-height: min(640px, calc(100vh - 40px))` (the window can be 500px tall, and the header must never
+leave it). It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
 pane under it freezes into a still picture.
 
 - **What it lists:** every session that needs input, failed, is stuck (3 min without a sign of
@@ -10485,18 +10498,32 @@ pane under it freezes into a still picture.
   session. Errored and stuck cards have no extra line.
 - **Rows (working, done):** 26px, `rounded-sm`, padding 0 10px, gap 8px, 12px `text-text-2`, hover
   `bg-surface text-text`: the ring (working) or a 12px `Check` in `text-text-4` (done), the title,
-  the age. The `title` is `folder: what it is doing`. After four rows the rest fold into one 26px
-  line indented 34px, `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show
-  less".
+  the age. The `title` is `folder: what it is doing`.
+- **No fold by default:** every row shows, and the panel grows to fit up to its `max-height`, where
+  the body scrolls. When the operator sets **Rows before folding** to a number (in the filter popover)
+  and the list has more rows than that, the rest fold into one 26px line indented 34px,
+  `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show less". A new number
+  folds an unfolded list again. Cards never fold.
 - **Age** is the time in the current state ("now" under a minute, then `57m`, `1h`, `4d`); a held
   approval dates a needs-input card.
-- **Filter:** a 220px popover (`top: 34px`, `right: 28px`, `rounded-sm`, `bg-surface`,
+- **Filter:** a 220px popover (`right: 28px`, `rounded-sm`, `bg-surface`,
   `border-border-2`, `shadow-pop`) with a 32px header ("Filter states", 11.5px 500, and **Show all**
   while something is hidden) and one row per state (gap 8, padding 6px 10px, 11.5px): a 6px state dot
   (needs input `bg-warning` breathing, errored `bg-red`, stuck a `border-red` ring, working
   `bg-green`, done a `Check`), the label, the **unfiltered** count (`text-text-4`, 10.5px, tabular)
   and a `ToggleSwitch` ("Show or hide Working cards"). It hides states from the list only. Stored
   under the old rail's key `om2tab.inboxRailHiddenStates`. Closes on a click outside it or Esc.
+- **Rows before folding:** the popover's last row, under a `border-t` (gap 8, padding 6px 10px,
+  11.5px `text-text-2`): the label (it may wrap) and a compact stepper (`ui/Stepper.vue`): two 20×20
+  buttons (`rounded-sm`, `text-text-3`, hover `bg-surface-2 text-text`, `text-text-disabled` at a
+  bound) with lucide `Minus` / `Plus` at 12px around a **36px fixed** value cell (`text-text`,
+  centred, tabular), so nothing moves when "All" becomes a number. Values: **All** (the default, no
+  fold) then 1 to 20; below 1 is All again. Stored under `om2tab.fleetFoldAfter`; an unknown stored
+  value reads as All.
+- **The popover holds its place:** it opens 34px under the panel's top, or with its bottom on the
+  panel's bottom when the panel is too short for that, and is then positioned from the panel's
+  **bottom** (which never moves). So a fold change that grows or shortens the panel does not move the
+  control under the pointer.
 - **A hidden urgent session is never silent:** a line under the header (padding 7px 12px,
   `border-b`, 11px `text-warning`, `TriangleAlert`) says "1 hidden by the filter" with an underlined
   **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
@@ -10525,7 +10552,8 @@ pane under it freezes into a still picture.
   stays closed until another failure or silence arrives; one that opened by itself also closes when no
   errored or stuck session is left (a needs-input one does not hold it open). The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
-- **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
+- **It never gets shorter under the pointer:** while the pointer is over it (its filter popover
+  included), it keeps the tallest height
   it reached, so the control under the pointer does not move when a session leaves the list. When the
   pointer leaves, it fits its content again (up to `max-height`), so a panel left open never holds an
   empty height over one card.
@@ -11880,9 +11908,10 @@ sweeping, and a dialog that never sweeps must not say "never swept".
    restated at batch level and survives a long list.
 
 **Footer:** `totals` ("{worktrees} worktrees · {size} back"), or `totalsUnknown`
-when any item is unmeasured; Cancel/Close ghost button; the confirm button
-`bg-accent-soft text-accent` with `PackageMinus` (spinner `Loader2` while
-running) — accent, not red: dehydration is reversible by the repo's own setup.
+when any item is unmeasured; Cancel/Close ghost button; the confirm button is
+`Button` primary (`--color-accent` / `--color-accent-ink`) with `PackageMinus`
+(spinner `Loader2` while running) — accent, not red: dehydration is reversible by
+the repo's own setup.
 
 **Progress and failure** follow the sweep dialog: a per-row `Check` (green) or
 `TriangleAlert` (red) as results stream in (`reaper:dehydrateProgress`); a
@@ -14833,12 +14862,12 @@ border-border bg-surface-2`, `padding: 7px 10px`, 8px gap, 4px between rows) hol
 
 - **Keep them** (`automations.update.keep`) — ghost (`--color-text-2`, `--color-border` border).
   Removes nothing, answers the offer, closes the card and the dialog.
-- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — danger (`--color-red` text,
-  `bg-red-soft`, `border-red/35`). Deletes exactly the ticked rows through the Scheduler's own
+- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — `Button` danger (`--color-red` text,
+  red-line border, red-soft on hover). Deletes exactly the ticked rows through the Scheduler's own
   delete, answers the offer, closes. Disabled at 0 ticked and while running. **Never the initial
   focus**: the first checkbox is.
 
-Both keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+Both are `ui/Button` at `sm` (28px, `0 12px`, 12.5 / 500, `--radius-sm`).
 
 **Accessibility:** `role="dialog"`, `aria-modal`, `aria-labelledby` → the title,
 `aria-describedby` → the intro. Each checkbox's accessible name is its worker name.

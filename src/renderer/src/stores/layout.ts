@@ -4,8 +4,11 @@ import { persistedRef, persistedSet } from './persisted'
 import { holdPageFreeze } from '../lib/page-freeze'
 import {
   DEFAULT_FLEET_ORDER,
+  isFleetFoldAfter,
   isFleetListState,
   isFleetOrder,
+  stepFleetFold,
+  type FleetFoldAfter,
   type FleetListState,
   type FleetOrder
 } from '../lib/fleet-list'
@@ -17,6 +20,7 @@ const ATTENTION_OPEN_KEY = 'om2tab.attentionOpen'
 // operator made there still applies (tabs shell spec, "The Fleet").
 const FLEET_ORDER_KEY = 'om2tab.inboxRailOrder'
 const FLEET_HIDDEN_STATES_KEY = 'om2tab.inboxRailHiddenStates'
+const FLEET_FOLD_AFTER_KEY = 'om2tab.fleetFoldAfter'
 
 // Sidebar drag-resize bounds (design.md §4 — Layout dimensions). The width is
 // clamped to [MIN, MAX]; a missing/invalid persisted value falls back to DEFAULT.
@@ -194,14 +198,17 @@ export const useLayoutStore = defineStore('layout', () => {
   // expand-to-window for it, which hides the sidebar without collapsing it.
   const sidebarRevealRequest = ref(0)
 
-  // The Fleet panel (design.md §6 "Fleet icon and panel"): creation order inside each state, and
-  // the states the list hides. An unknown stored value falls back to the default or is dropped, so
-  // a bad value can only ever show more, never hide everything.
+  // The Fleet panel (design.md §6 "Fleet icon and panel"): creation order inside each state, the
+  // states the list hides and how many rows show before the fold. An unknown stored value falls back
+  // to the default or is dropped, so a bad value can only ever show more, never hide everything.
   const fleetOrder = persistedRef<FleetOrder>(FLEET_ORDER_KEY, DEFAULT_FLEET_ORDER, {
     validate: isFleetOrder
   })
   const fleetHidden = persistedSet<FleetListState>(FLEET_HIDDEN_STATES_KEY, {
     validate: isFleetListState
+  })
+  const fleetFoldAfter = persistedRef<FleetFoldAfter>(FLEET_FOLD_AFTER_KEY, null, {
+    validate: isFleetFoldAfter
   })
 
   function toggleFleetOrder(): void {
@@ -214,6 +221,10 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function showAllFleetStates(): void {
     fleetHidden.clear()
+  }
+
+  function stepFleetFoldAfter(delta: 1 | -1): void {
+    fleetFoldAfter.value = stepFleetFold(fleetFoldAfter.value, delta)
   }
 
   function setSidebarWidth(w: number): void {
@@ -334,6 +345,8 @@ export const useLayoutStore = defineStore('layout', () => {
     fleetHiddenStates: fleetHidden.set,
     toggleFleetOrder,
     toggleFleetState,
-    showAllFleetStates
+    showAllFleetStates,
+    fleetFoldAfter,
+    stepFleetFoldAfter
   }
 })

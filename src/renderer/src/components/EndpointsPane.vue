@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Plus, Trash2, Server } from '@lucide/vue'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import type { EndpointProfile } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Settings → Endpoints tab (local-provider-endpoints spec, D3). The GLOBAL
@@ -209,24 +210,10 @@ async function remove(id: string): Promise<void> {
           </label>
         </div>
         <div class="flex justify-end" style="margin-top: 12px">
-          <button
-            type="button"
-            class="flex items-center bg-accent text-accent-ink transition disabled:opacity-40"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-              border: none;
-              gap: 6px;
-            "
-            :disabled="!canAdd"
-            @click="add()"
-          >
+          <Button variant="primary" size="sm" :disabled="!canAdd" @click="add()">
             <Plus :size="13" :stroke-width="2" />
             {{ t('endpoints.add') }}
-          </button>
+          </Button>
         </div>
       </div>
     </section>
