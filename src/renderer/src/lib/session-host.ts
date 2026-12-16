@@ -1402,13 +1402,13 @@ async function drainBgBoot(): Promise<void> {
  * come back). Each is hidden until something shows it, which reveals it.
  */
 async function hideLivePtys(): Promise<void> {
-  let live: Awaited<ReturnType<typeof window.api.ptyListLive>>
+  let live: string[]
   try {
-    live = await window.api.ptyListLive()
+    live = await window.api.ptyIds()
   } catch {
     return // main not ready: nothing to hide yet
   }
-  for (const p of live) hideUnconsumed(window.api, p.ptyId)
+  for (const id of live) hideUnconsumed(window.api, id)
 }
 
 export function installSessionHost(): void {
