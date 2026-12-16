@@ -85,7 +85,9 @@ vi.mock('@xterm/xterm', () => ({
       this.options = { ...options }
       h.terminals.push(this)
     }
-    loadAddon(): void {}
+    loadAddon(): void {
+      // not under test
+    }
     open(el: HTMLElement): void {
       this.element = document.createElement('div')
       el.appendChild(this.element)
@@ -94,9 +96,15 @@ vi.mock('@xterm/xterm', () => ({
       this.writes++
       done?.()
     }
-    reset(): void {}
-    refresh(): void {}
-    focus(): void {}
+    reset(): void {
+      // not under test
+    }
+    refresh(): void {
+      // not under test
+    }
+    focus(): void {
+      // not under test
+    }
     resize(cols: number, rows: number): void {
       this.cols = cols
       this.rows = rows
@@ -191,7 +199,8 @@ async function run(hidden: number) {
     start: () => {},
     close: () => port.close()
   })
-  let link: import('../../src/main/pty-link').PtyLink | undefined
+  /** Held in a box: the host says it is ready before the link exists. */
+  const app: { link?: import('../../src/main/pty-link').PtyLink } = {}
   client.startPtyHost({
     fork: (): HostProcess => {
       const pair = protocol.createPortPair(hop)
@@ -205,10 +214,10 @@ async function run(hidden: number) {
         kill: () => {}
       }
     },
-    ready: () => link?.hostReady()
+    ready: () => app.link?.hostReady()
   })
   pty.registerPtyHandlers(() => window as never)
-  link = linkModule.registerPtyLink({
+  const link = (app.link = linkModule.registerPtyLink({
     ipcMain: { on: (channel, listener) => void h.listeners.set(channel, listener) },
     MessageChannelMain: class {
       port1: unknown
@@ -224,7 +233,7 @@ async function run(hidden: number) {
     host: { ...client.hostLink, onLink: client.onLink },
     isHostReady: client.isPtyHostReady,
     clearRendererPauses: pty.clearRendererPauses
-  })
+  }))
   stop = () => {
     pty.stopHibernationSweep()
     client.stopPtyHost()
@@ -261,8 +270,12 @@ async function run(hidden: number) {
   api.ptyListLive = async () => live
   api.hooksStatus = async () => ({ injectPerSession: false })
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
-    observe(): void {}
-    disconnect(): void {}
+    observe(): void {
+      // no resizes here
+    }
+    disconnect(): void {
+      // no resizes here
+    }
   }
   const { createPinia, setActivePinia } = await import('pinia')
   setActivePinia(createPinia())

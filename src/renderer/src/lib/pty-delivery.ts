@@ -229,9 +229,9 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   let attempt = 0
   let retry: ReturnType<typeof setTimeout> | undefined
   let piece: ReturnType<typeof setTimeout> | undefined
-  let queue: { seq: number; chunk: HeldChunk }[] = []
+  const queue: { seq: number; chunk: HeldChunk }[] = []
   /** Lines that follow what is being written. */
-  let after: string[] = []
+  const after: string[] = []
   /** The offset xterm has parsed up to (`offset` is what it was handed). */
   let applied = 0
   /** Live writes xterm has not parsed yet. */
