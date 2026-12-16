@@ -5,6 +5,7 @@ import { FolderOpen, TriangleAlert } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
 import type { MemoryLocationConfig } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Settings → Memory (T89): the GLOBAL default for where Harnu stores project
@@ -201,22 +202,9 @@ const modeOptions = computed(() => [
       </div>
 
       <div style="margin-top: 14px">
-        <button
-          type="button"
-          class="bg-accent text-accent-ink transition disabled:opacity-40"
-          style="
-            padding: 7px 14px;
-            font-size: 12.5px;
-            font-weight: 500;
-            border-radius: 5px;
-            height: 28px;
-            border: none;
-          "
-          :disabled="!canSave"
-          @click="save()"
-        >
+        <Button variant="primary" size="sm" :disabled="!canSave" @click="save()">
           {{ saving ? t('memoryLocation.saving') : t('memoryLocation.save') }}
-        </button>
+        </Button>
       </div>
 
       <!-- Assisted migration after a location change (never silently orphan) -->

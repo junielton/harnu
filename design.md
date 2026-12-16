@@ -614,10 +614,11 @@ smaller than the `md` box above, and two heights are used, nothing in between:
 | `size` | Height | Padding  | Font         | Gap   | Used for                                                                   |
 | ------ | ------ | -------- | ------------ | ----- | -------------------------------------------------------------------------- |
 | `xs`   | 24px   | `0 9px`  | 11.5px / 500 | `5px` | Header actions (New, Run now, Edit), Needs-you row buttons, New here, Stop |
-| `sm`   | 28px   | `0 12px` | 12.5px / 500 | `7px` | Buttons in a card body, the first-use card's button                        |
+| `sm`   | 28px   | `0 12px` | 12.5px / 500 | `7px` | Buttons in a card body, the first-use card's button, dialog footer buttons |
 
-Variant, radius, hover, active and disabled are the same as `md`; only the box changes. Dialog footers keep
-`md`.
+Variant, radius, hover, active and disabled are the same as `md`; only the box changes. Dialog footer buttons
+use `sm` (28px, `0 12px`). A button with a fixed height never also has vertical padding: the content box gets
+shorter than the line box and the label sits below the centre.
 
 **Icon-only size:** every icon-only trigger in the app (TakeoverShell's close button, a bare refresh glyph, a per-row Park/Close) already converges on one box before this line was written: `width`/`height` `22px`, `padding: 0`, `border: transparent` (unlike the text-bearing sizes above, an icon-only trigger never shows a border — it is a bare glyph until hover), radius/font/hover/active/disabled otherwise unchanged, icon centered, no internal gap (there is no second element to gap against). Any of the 5 variants may render icon-only at this size — the variant still decides the icon/background color and the hover fill — Ghost is the common case.
 
@@ -8687,10 +8688,8 @@ Scrim  (--color-scrim, fixed, inset 0, flex-centered)           z = layer
   dialog padding). Implementations use Tailwind's fractional spacing (`px-4.5` = 18px, `pt-3.5` = 14px,
   `pb-2.5` = 10px, `py-3` = 12px), never `[14px]`-style arbitrary values.
 - Footer actions go in the footer slots (`footer` right, `meta` left), dismiss left of commit. The
-  destructive action is `danger`-coloured and is never the default (Enter) action. **Footer buttons keep
-  the 28px dialog box** (`7px 14px`, 12.5 / 500, `--radius-sm`) every dialog shipped with: `ui/Button` at
-  `md` renders 34px and would grow every footer by 6px, so moving the footers onto `Button` waits on a
-  28px size for it (an open decision).
+  destructive action is `danger`-coloured and is never the default (Enter) action. **Footer buttons are
+  `ui/Button` at `size="sm"`** (28px, `0 12px`, 12.5 / 500, `--radius-sm`), never `md`, which renders 34px.
 - The close button is 24×24 (a documented exception to the 22×22 icon-only trigger of §6 "Buttons"),
   `X` icon 14px/1.5, `--color-text-3` → `--color-text` + `--color-surface-2` on hover, labelled by the
   shared key `dialog.close`. It is absent when the dialog is not dismissible.
@@ -9894,13 +9893,13 @@ only.**
 - **Title:** "Unsaved changes" (short label, no trailing period). No subtitle.
 - **Body:** one sentence naming the file in `--color-text` semibold (the file's basename): "<file> has changes that are not saved." The sentence is `--color-text-2`, 12.5px / 19px.
 - **Footer**, dismiss left of commit, the destructive action on the left in the `meta` slot:
-  - **Don't save** (`meta` slot, left) — ghost, `--color-red` text, `--color-border` border. The
+  - **Don't save** (`meta` slot, left) — `Button` danger (`--color-red` text, red-line border). The
     changes are discarded and the pane closes. **Never the default.**
   - **Cancel** — ghost (`--color-text-2`, `--color-border` border). The pane stays open with its
     draft untouched.
   - **Save** — primary (`--color-accent` / `--color-accent-ink`). **Initial focus and the Enter
     action.** Writes the draft, then closes the pane.
-    All three keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+    All three are `ui/Button` at `sm` (28px, `0 12px`, 12.5 / 500, `--radius-sm`).
 - **Esc, the scrim and the ✕ are all Cancel.** Esc routes through `useDialogStack` like every
   dialog.
 - **Save failure:** the pane stays open and dirty, the dialog closes and the normal error toast
@@ -14831,12 +14830,12 @@ border-border bg-surface-2`, `padding: 7px 10px`, 8px gap, 4px between rows) hol
 
 - **Keep them** (`automations.update.keep`) — ghost (`--color-text-2`, `--color-border` border).
   Removes nothing, answers the offer, closes the card and the dialog.
-- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — danger (`--color-red` text,
-  `bg-red-soft`, `border-red/35`). Deletes exactly the ticked rows through the Scheduler's own
+- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — `Button` danger (`--color-red` text,
+  red-line border, red-soft on hover). Deletes exactly the ticked rows through the Scheduler's own
   delete, answers the offer, closes. Disabled at 0 ticked and while running. **Never the initial
   focus**: the first checkbox is.
 
-Both keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+Both are `ui/Button` at `sm` (28px, `0 12px`, 12.5 / 500, `--radius-sm`).
 
 **Accessibility:** `role="dialog"`, `aria-modal`, `aria-labelledby` → the title,
 `aria-describedby` → the intro. Each checkbox's accessible name is its worker name.
