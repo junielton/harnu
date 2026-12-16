@@ -10,6 +10,9 @@
  */
 
 /** A request unanswered this long is given up and sent again. */
+/** Compiled in only by a build with `VITE_HARNU_ECHO_PROBE=1`, for the packaged smoke (AC-44). */
+const PROBE = import.meta.env.VITE_HARNU_ECHO_PROBE === '1'
+
 export const REVEAL_RETRY_MS = 2_000
 /**
  * The answer is written in pieces of at most 64 KiB, one per task. A UTF-16 unit is at most three
@@ -272,6 +275,7 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
       if (mine !== attempt || mode !== 'asking' || disposed) return
       frozen = true
       fitPending = false
+      if (PROBE) performance.mark(`harnu-reveal:${ptyId}:request`)
       request = api.ptyReveal(ptyId, offset)
       clearTimeout(retry)
       retry = setTimeout(giveUp, REVEAL_RETRY_MS)
@@ -295,11 +299,15 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     const pieces = piecesOf(answer.data)
     const next = (i: number): void => {
       if (disposed) return
-      if (i >= pieces.length) return flush()
+      if (i >= pieces.length) return done()
       deps.write(pieces[i]!, () => {
-        if (i + 1 >= pieces.length) flush()
+        if (i + 1 >= pieces.length) done()
         else piece = setTimeout(() => next(i + 1), 0)
       })
+    }
+    const done = (): void => {
+      if (PROBE) performance.mark(`harnu-reveal:${ptyId}:applied`)
+      flush()
     }
     const start = (): void => {
       if (disposed) return

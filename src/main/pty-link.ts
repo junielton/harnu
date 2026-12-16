@@ -280,14 +280,24 @@ export interface PtyLinkProbe {
   wrote: { id: string; data: string; operator: boolean; at: number }[]
   /** `pty:data` messages main relayed over IPC, per PTY. */
   relayed: Record<string, number>
+  /** Chunks of main's output copy, per PTY, as the host stamped them for the window (S-5b). */
+  copy: Record<string, { delivered: number; hidden: number }>
 }
 
-const probe: PtyLinkProbe = { wrote: [], relayed: {} }
+const probe: PtyLinkProbe = { wrote: [], relayed: {}, copy: {} }
 if (PROBE) (globalThis as { __harnuPtyLinkProbe?: PtyLinkProbe }).__harnuPtyLinkProbe = probe
 
 /** Main relayed one `pty:data` of `id` over IPC. */
 export function probeRelayed(id: string): void {
   if (PROBE) probe.relayed[id] = (probe.relayed[id] ?? 0) + 1
+}
+
+/** One chunk of `id` reached main's copy, delivered to the window or not. */
+export function probeCopied(id: string, delivered: boolean): void {
+  if (!PROBE) return
+  const count = (probe.copy[id] ??= { delivered: 0, hidden: 0 })
+  if (delivered) count.delivered++
+  else count.hidden++
 }
 
 /** The host posted a note of a write that went on the port. */

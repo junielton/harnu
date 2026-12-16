@@ -80,6 +80,7 @@ import type { TerminalLooks } from './pty-host/protocol'
 import {
   applyResizeNote,
   applyWriteNote,
+  probeCopied,
   probeRelayed,
   probeWrote,
   relaysPtyData
@@ -656,6 +657,7 @@ let outputWindow: () => BrowserWindow | null = () => null
 onOutput((id, data, seqEnd, fast, { deliver, prev }) => {
   const rec = ptys.get(id)
   if (!rec) return
+  probeCopied(id, deliver)
   if (deliver) rec.given = seqEnd
   else rec.withheldFrom = hostLink.document() ?? undefined
   // Record into the ring + advance the cumulative seq BEFORE sending, so the
