@@ -70,6 +70,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Archiving a session no longer empties the screen.** It now behaves like closing its tab: the
+  tab goes away, the tab that comes up in its group takes the focus, your other tab groups stay, and
+  when the folder has no tab left you land on its Folder View instead of "Ready to start".
 - The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
   110% it sat slightly to one side of the orbiting arc while a session was working.
 - **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
