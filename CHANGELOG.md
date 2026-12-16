@@ -14,6 +14,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
+- **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
+- **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.
 - **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
 - **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
 ### Changed
