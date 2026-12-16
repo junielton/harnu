@@ -215,6 +215,7 @@ async function makeApp(route: Route) {
   }
   await settle()
 
+  let opened = 0
   return {
     pty,
     client,
@@ -227,7 +228,8 @@ async function makeApp(route: Route) {
     async open(): Promise<{ id: string; proc: FakeProc }> {
       const id = (await h.handlers.get('pty:create')!(
         {},
-        { kind: 'shell', cmd: '/bin/sh', cwd, cols: 80, rows: 24 }
+        // A session key, so the pulse the hibernation sweep reads can be read here.
+        { kind: 'shell', cmd: '/bin/sh', cwd, cols: 80, rows: 24, sessionKey: `s-${++opened}` }
       )) as string
       await settle()
       return { id, proc: h.procs[h.procs.length - 1] as FakeProc }

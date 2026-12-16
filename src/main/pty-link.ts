@@ -17,7 +17,13 @@
  *
  * No electron import here: the shell (`registerPtyLink`) gets what it needs from `index.ts`.
  */
-import { PTY_HOST_PROTOCOL_VERSION, ptyHostEnabled, type LiveEntry } from './pty-host/protocol'
+import {
+  PTY_HOST_PROTOCOL_VERSION,
+  ptyHideEnabled,
+  ptyHostEnabled,
+  type DeliverySet,
+  type LiveEntry
+} from './pty-host/protocol'
 import type { LinkEvent } from './pty-host/client'
 import type { TerminalRegistry } from './terminal-registry'
 import type { TypingSignal } from '../shared/operator-input'
@@ -46,6 +52,8 @@ export interface PtyLinkDeps {
     connectWindow(link: number, port: unknown): void
     cutover(link: number, paused: string[]): void
     disconnectWindow(link: number): void
+    /** The window's document, or null once it is gone (S-5b): its delivery set ends with it. */
+    setDocument?(doc: string | null): void
   }
   /** The renderer's pause belongs to the document that sent it, so it ends with it. */
   clearRendererPauses(): void
@@ -146,6 +154,8 @@ export function createPtyLink(deps: PtyLinkDeps): PtyLink {
         deps.host.disconnectWindow(current.link)
         end()
       }
+      // Every PTY is delivered again, until the next document sends a set of its own.
+      deps.host.setDocument?.(null)
       deps.clearRendererPauses()
     },
     onCutover(link, paused) {
@@ -169,6 +179,18 @@ export function createPtyLink(deps: PtyLinkDeps): PtyLink {
     },
     relaysData: () => current?.active !== true,
     currentLink: () => current?.link
+  }
+}
+
+/** A delivery set as the preload sends it on IPC, or null for anything else. */
+function deliverySetOf(payload: unknown): DeliverySet | null {
+  const set = payload as { doc?: unknown; rev?: unknown; hidden?: unknown } | null
+  if (typeof set?.doc !== 'string' || typeof set.rev !== 'number') return null
+  if (!Array.isArray(set.hidden)) return null
+  return {
+    doc: set.doc,
+    rev: set.rev,
+    hidden: set.hidden.filter((id): id is string => typeof id === 'string')
   }
 }
 
@@ -312,7 +334,10 @@ export interface PtyLinkShell {
     isDestroyed(): boolean
     webContents: { send(channel: string, payload: unknown): void; postMessage(...a: never[]): void }
   } | null
-  host: PtyLinkDeps['host'] & { onLink(listener: (event: LinkEvent) => void): void }
+  host: PtyLinkDeps['host'] & {
+    onLink(listener: (event: LinkEvent) => void): void
+    setDelivery?(set: DeliverySet): void
+  }
   isHostReady(): boolean
   clearRendererPauses(): void
 }
@@ -369,6 +394,17 @@ export function registerPtyLink(shell: PtyLinkShell): PtyLink {
     const id = linkOf(payload)
     if (id !== undefined) link.onAbort(id)
   })
+  // Hidden terminals get no output (S-5b), only with `HARNU_PTY_HIDE=1`.
+  if (ptyHideEnabled()) {
+    shell.ipcMain.on('pty:doc', (_e, payload) => {
+      const doc = (payload as { doc?: unknown } | null)?.doc
+      if (typeof doc === 'string') shell.host.setDocument?.(doc)
+    })
+    shell.ipcMain.on('pty:setDelivery', (_e, payload) => {
+      const set = deliverySetOf(payload)
+      if (set) shell.host.setDelivery?.(set)
+    })
+  }
   appLink = link
   return link
 }

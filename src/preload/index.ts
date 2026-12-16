@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { createPreloadLink, type PreloadPort } from './pty-link'
+import { ptyHideEnabled } from '../main/pty-host/protocol'
 import type { SessionEntry, SessionStatus } from '../main/claude-reader'
 import type { FolderEntry, GitMeta } from '../main/folder-model'
 import type { EditorSetting } from '../main/editor-launch'
@@ -870,7 +871,9 @@ const ptyLink = createPreloadLink({
   deliverExit: (payload) => dispatchPtyExit(payload),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  log: (message) => console.error(message)
+  log: (message) => console.error(message),
+  // S-5b: only with the switch on does this document name itself and send delivery sets.
+  ...(ptyHideEnabled(process.env) ? { doc: crypto.randomUUID() } : {})
 })
 
 // Single, lifetime-scoped dispatchers — registered once at preload boot. This
@@ -1491,6 +1494,10 @@ const api = {
   ptyPark: (sessionKey: string): Promise<void> => ipcRenderer.invoke('pty:park', sessionKey),
   ptyPauseFlow: (id: string): void => ptyLink.pause(id),
   ptyResumeFlow: (id: string): void => ptyLink.resume(id),
+  /** Whether hidden terminals get no output in this run (S-5b, `HARNU_PTY_HIDE=1`). */
+  ptyHideEnabled: ptyHideEnabled(process.env),
+  /** Stop sending these PTYs' output to this window; only a reveal turns one on again. */
+  ptySetDelivery: (hidden: string[]): void => ptyLink.setDelivery(hidden),
   /** The theme's colours and the cell size, which the PTY host's screen models report. */
   ptyTheme: (looks: {
     colors: Record<string, string | undefined>
