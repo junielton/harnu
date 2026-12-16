@@ -404,6 +404,34 @@ async function run(mode, scratch) {
     if (!typed.output.includes('smoke_42')) throw new Error('the shell did not echo what was typed')
     lines.push(`✓ typed into the shell (pid ${shell}) and read the echo`)
 
+    // AC-50: the shell asks where the cursor is, and the model worker of the packaged build answers.
+    // Read while the shell is the only PTY, so an `answered` line can only be its own.
+    const asked = await type(
+      `bash -c 'printf "\\033[6n"; IFS= read -rs -t 10 -d R p; echo "CPR=\${p#*\\[}="'`,
+      { pattern: 'CPR=\\d+;\\d+=', timeoutMs: 15000 }
+    )
+    const at = /CPR=(\d+;\d+)=/.exec(asked.output)?.[1]
+    if (!at) throw new Error(`no cursor position came back: ${JSON.stringify(asked.output)}`)
+    const screens = () =>
+      readFileSync(path.join(scratch, `app-${mode}.log`), 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('[pty-host] screen models '))
+    await until('the answered line', () => screens().some((line) => line.includes(' answered ')))
+    const up = screens().find((line) => line.includes(' up '))
+    if (!up?.includes('app.asar')) {
+      throw new Error(
+        `the model worker did not start from the packaged app: ${screens().join(' | ')}`
+      )
+    }
+    const lost = screens().filter((line) => / (restarted|stopped|inThread) /.test(line))
+    if (lost.length) throw new Error(`the model worker was lost: ${lost.join(' | ')}`)
+    lines.push(
+      `✓ the shell was told its cursor is at ${at}; main's log: ${screens()
+        .map((line) => line.replace('[pty-host] screen models ', ''))
+        .join(' | ')
+        .replaceAll(ROOT, '<repo>')}`
+    )
+
     // A background job in the shell's session that ignores the hangup.
     const bg = await type("(trap '' HUP; exec sleep 3000) & echo BG=$!=", {
       pattern: 'BG=\\d+=',
