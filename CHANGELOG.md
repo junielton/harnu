@@ -21,6 +21,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+
 ### Fixed
 
 - **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.

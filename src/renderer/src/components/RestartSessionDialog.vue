@@ -4,6 +4,7 @@ import { RotateCcw } from '@lucide/vue'
 import { useSessionActions } from '../composables/useSessionActions'
 import { useUiStore } from '../stores/ui'
 import Dialog from './ui/Dialog.vue'
+import Button from './ui/Button.vue'
 
 /**
  * "Restart this session?" (design.md §6 "Session restart"): the question Restart asks when the
@@ -42,36 +43,12 @@ function confirm(): void {
     </p>
 
     <template #footer>
-      <button
-        type="button"
-        class="border border-border bg-transparent text-text-2 transition hover:text-text"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          height: 28px;
-        "
-        data-test="restart-cancel"
-        @click="ui.closeDialog()"
-      >
+      <Button variant="ghost" size="sm" data-test="restart-cancel" @click="ui.closeDialog()">
         {{ $t('sessionMenu.restartConfirm.cancel') }}
-      </button>
-      <button
-        type="button"
-        class="border border-red-line bg-transparent text-red transition hover:bg-red-soft"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          height: 28px;
-        "
-        data-test="restart-confirm"
-        @click="confirm"
-      >
+      </Button>
+      <Button variant="danger" size="sm" data-test="restart-confirm" @click="confirm">
         {{ $t('sessionMenu.restartConfirm.confirm') }}
-      </button>
+      </Button>
     </template>
   </Dialog>
 </template>
