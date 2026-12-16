@@ -239,6 +239,16 @@ async function makeApp(route: Route) {
       await settle()
       return { id, proc: h.procs[h.procs.length - 1] as FakeProc }
     },
+    /** A PTY main creates on its own: an agent's terminal. */
+    async background(): Promise<{ id: string; proc: FakeProc }> {
+      const id = await pty.createTerminalPty({
+        terminalId: `term-${++opened}`,
+        folder: cwd,
+        ownerSessionId: null
+      })
+      await settle()
+      return { id, proc: h.procs[h.procs.length - 1] as FakeProc }
+    },
     /** The page text of one PTY, as the preload delivered it. */
     text: (id: string): string =>
       page
@@ -349,5 +359,33 @@ describe('a reveal is answered on the route it was asked on', () => {
     hidden.proc.emitData('after\r\n')
     await settle()
     expect(app.text(hidden.id)).toBe('after\r\n')
+  })
+})
+
+describe('a pty main creates starts hidden once a set was sent (AC-26)', () => {
+  it.each<Route>(['port', 'port off', 'inline'])('%s', async (route) => {
+    app = await makeApp(route)
+    const early = await app.background()
+    early.proc.emitData('early\r\n')
+    await settle()
+    expect(app.text(early.id)).toBe('early\r\n')
+
+    // An empty set counts: the window now says what it is not to be sent.
+    app.preload.setDelivery([])
+    await settle()
+    const late = await app.background()
+    const mine = await app.open()
+    app.arrived.length = 0
+    late.proc.emitData('late\r\n')
+    mine.proc.emitData('mine\r\n')
+    await settle()
+    expect(app.arrived.filter((chunk) => chunk.id === late.id)).toEqual([])
+    expect(app.text(mine.id)).toBe('mine\r\n')
+    expect(await app.copy(late.id)).toBe('late\r\n')
+
+    // A reveal turns it on, like any hidden one.
+    app.preload.reveal(late.id, 'none')
+    await settle()
+    expect(app.revealed).toEqual([expect.objectContaining({ id: late.id, data: 'late\r\n' })])
   })
 })
