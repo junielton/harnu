@@ -73,6 +73,7 @@ import {
   isPtyHostDown,
   PtyHostDownError,
   setTerminalLooks,
+  hostLink,
   type HoldSource
 } from './pty-host/client'
 import type { TerminalLooks } from './pty-host/protocol'
@@ -521,6 +522,10 @@ interface PtyRec {
   ring: RingBuffer
   /** Total bytes ever flushed to the renderer, as tagged onto the last `pty:data`. */
   seq: number
+  /** The last offset the window was sent (S-5b): behind `seq` while it was hidden. */
+  given: number
+  /** The document a chunk was last kept from. */
+  withheldFrom?: string
   /** Logical session key (renderer's `liveTerminals` key). Absent for shells. */
   sessionKey?: string
   /**
@@ -651,6 +656,8 @@ let outputWindow: () => BrowserWindow | null = () => null
 onOutput((id, data, seqEnd, fast, { deliver, prev }) => {
   const rec = ptys.get(id)
   if (!rec) return
+  if (deliver) rec.given = seqEnd
+  else rec.withheldFrom = hostLink.document() ?? undefined
   // Record into the ring + advance the cumulative seq BEFORE sending, so the
   // `seq` on the wire is the end offset of these bytes and `pty:replay` (which
   // flushes first) returns a snapshot whose seq exactly matches.
@@ -2187,6 +2194,7 @@ async function createPtyUnguarded(
     pty,
     ring: new RingBuffer(RING_CAP_BYTES),
     seq: 0,
+    given: 0,
     sessionKey: opts.sessionKey,
     kind,
     cols: opts.cols,
@@ -2284,14 +2292,34 @@ async function createPtyUnguarded(
     if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
     // Lost with its host: a `create_session` still waiting on this key will never see a transcript.
     if (evt.hostRestart && opts.sessionKey) spawnFailures?.failed(opts.sessionKey, PTY_HOST_DOWN)
+    // S-5b: a document some of this output was kept from is owed the last screen. The host sends it
+    // on `release`; a lost host cannot, so main sends what its own ring holds, which is as exact as
+    // a replay and no more.
+    const ended = ptys.get(id)
+    const doc = hostLink.document()
+    const catchUp = !!doc && ended?.withheldFrom === doc
+    if (catchUp && ended && evt.hostRestart) {
+      getWindow()?.webContents.send('pty:revealed', {
+        doc,
+        id,
+        request: 0,
+        kind: 'snapshot',
+        data: ended.ring.snapshot(),
+        endSeq: ended.seq,
+        cols: 0,
+        rows: 0
+      })
+    }
     getWindow()?.webContents.send('pty:exit', {
       id,
       exitCode: evt.exitCode,
       signal: evt.signal,
       reason,
-      // Main's last applied output offset: the page shows the exit after the output through it (S-4a).
-      seq: ptys.get(id)?.seq ?? 0,
-      ...(evt.hostRestart ? { hostRestart: true } : {})
+      // The last offset the window was given: the page shows the exit after the output through it
+      // (S-4a), and never waits for output it was not sent (S-5b).
+      seq: ended?.given ?? 0,
+      ...(evt.hostRestart ? { hostRestart: true } : {}),
+      ...(catchUp ? { catchUp: true } : {})
     })
     const r = ptys.get(id)
     release(id)

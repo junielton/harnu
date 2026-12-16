@@ -139,6 +139,8 @@ export interface PtyHostClient {
   disconnectWindow(link: number): void
   /** The window's document (S-5b), or null once it is gone. */
   setDocument(doc: string | null): void
+  /** The document main last named, or null. */
+  document(): string | null
   setDelivery(set: DeliverySet): void
   /** A window's reveal that came over IPC, and the answers to hand back to it (S-5b). */
   reveal(message: WindowReveal): void
@@ -571,6 +573,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       windowDoc = doc
       post({ type: 'document', doc })
     },
+    document: () => windowDoc,
     setDelivery: (set) => post({ type: 'setDelivery', ...set }),
     reveal: (message) => post({ type: 'reveal', ...message }),
     onRevealed: (listener) => {
@@ -658,6 +661,7 @@ export const hostLink = {
   cutover: app.client.cutover,
   disconnectWindow: app.client.disconnectWindow,
   setDocument: app.client.setDocument,
+  document: app.client.document,
   setDelivery: app.client.setDelivery,
   reveal: app.client.reveal,
   onRevealed: app.client.onRevealed
