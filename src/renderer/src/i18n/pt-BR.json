@@ -2310,7 +2310,11 @@
       "showAll": "Mostrar tudo",
       "toggleAria": "Mostrar ou ocultar cartões {state}",
       "hiddenUrgent": "{n} oculta pelo filtro | {n} ocultas pelo filtro",
-      "allHidden": "Todos os estados estão ocultos pelo filtro"
+      "allHidden": "Todos os estados estão ocultos pelo filtro",
+      "foldRows": "Linhas antes de recolher",
+      "foldAll": "Todas",
+      "foldFewer": "Recolher depois de menos linhas",
+      "foldMore": "Recolher depois de mais linhas"
     },
     "more": {
       "working": "mais {n} trabalhando",

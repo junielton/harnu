@@ -2310,7 +2310,11 @@
       "showAll": "Show all",
       "toggleAria": "Show or hide {state} cards",
       "hiddenUrgent": "{n} hidden by the filter",
-      "allHidden": "Every state is hidden by the filter"
+      "allHidden": "Every state is hidden by the filter",
+      "foldRows": "Rows before folding",
+      "foldAll": "All",
+      "foldFewer": "Fold after fewer rows",
+      "foldMore": "Fold after more rows"
     },
     "more": {
       "working": "{n} more working",

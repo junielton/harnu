@@ -938,7 +938,7 @@ function onPromote(): void {
       </button>
       <button
         class="flex shrink-0 items-center gap-1 rounded border border-border-2 bg-surface-2 text-text-3 transition-colors hover:border-text-4 hover:text-text disabled:cursor-default disabled:opacity-45 disabled:hover:border-border-2 disabled:hover:text-text-3"
-        style="padding: 1px 7px; font-size: 10px; height: 18px"
+        style="padding: 0 7px; font-size: 10px; height: 18px"
         :disabled="!canPromote"
         :title="
           canPromote ? $t('reviewCompanion.promoteHint') : $t('reviewCompanion.promoteNotYet')
