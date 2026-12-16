@@ -22,18 +22,19 @@
  *
  *   port    (S-4a, AC-39) Only with `--port-run`, on a build made with `VITE_HARNU_ECHO_PROBE=1`, with the data
  *           port left at its default (the variable is unset, so the link is on). Writes through the page, as the xterm does, to a Claude
- *           session's PTY, three times: after the attach, after a window reload, and after the PTY host
+ *           session's PTY, on screen since a terminal nobody sees is sent nothing, three times: after the attach, after a window reload, and after the PTY host
  *           process is killed and a new PTY is opened. Each write must leave a host `wrote` note in main
  *           and its echo in the page, with main relaying no `pty:data` for that PTY meanwhile.
- *   hide    (S-5b, AC-44) Only with `--hide-run`, on a probe build, with `HARNU_PTY_HIDE=1`: once with the port
- *           on and once with `--no-port`. A Claude session (the stub, printing numbered lines) is hidden by
+ *   hide    (S-5b, AC-44) Only with `--hide-run`, on a probe build, with `HARNU_PTY_HIDE` unset, so hiding is
+ *           on (S-5c): once with the port on and once with `--no-port`. A Claude session (the stub, printing numbered lines) is hidden by
  *           selecting another one: main's copy keeps growing and nothing of it is stamped for the window.
  *           Shown again, its terminal holds the latest line with no gap or repeat, and the page has the
  *           reveal marks. The same across a window reload, after which a write must take the route the run
  *           names. Then the session ends while hidden and is shown: its last line and the exit line.
  *
- * The window appears on screen for the run; nothing is typed on the real keyboard. Only the processes this
- * run started are touched. macOS and Windows are the operator's, by hand (docs/dev/pty-host.md).
+ * The window appears on screen for the run; nothing is typed on the real keyboard. Every run, passed or
+ * failed, ends every process it started, found by this run's scratch directory (see `ofThisRun`); no other
+ * process is touched. macOS and Windows are the operator's, by hand (docs/dev/pty-host.md).
  */
 import { spawn } from 'node:child_process'
 import {
@@ -121,6 +122,56 @@ const cmdline = (pid) => {
   }
 }
 const sessionMembers = (sid) => allPids().filter((pid) => stat(pid)?.session === sid && alive(pid))
+
+/**
+ * The live processes a run started, wherever they were re-parented to: each inherited a HOME inside
+ * `scratch`, or names it on its command line or as its directory. `scratch` is a new temporary
+ * directory, so nothing another run or session started matches.
+ */
+function ofThisRun(scratch) {
+  const inside = `${scratch}${path.sep}`
+  const read = (what) => {
+    try {
+      return what()
+    } catch {
+      return ''
+    }
+  }
+  return allPids().filter(
+    (pid) =>
+      pid !== process.pid &&
+      alive(pid) &&
+      (read(() => readFileSync(`/proc/${pid}/environ`, 'utf8'))
+        .split('\0')
+        .some((entry) => entry.startsWith(`HOME=${inside}`)) ||
+        cmdline(pid).includes(inside) ||
+        read(() => readlinkSync(`/proc/${pid}/cwd`)).startsWith(inside))
+  )
+}
+
+/**
+ * Ends what `ofThisRun` finds. Returns the command lines it ended, and throws if one is still there: the
+ * app's own child processes (its usage probe runs the stub `claude`) outlive a SIGKILL on main.
+ */
+async function endThisRun(scratch) {
+  const ended = new Map()
+  let left = ofThisRun(scratch)
+  for (let i = 0; i < 25 && left.length; i++) {
+    for (const pid of left) {
+      const line = cmdline(pid).trim().replaceAll(scratch, '<scratch>')
+      if (!ended.has(pid)) ended.set(pid, line)
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // already gone
+      }
+    }
+    await sleep(200)
+    left = ofThisRun(scratch)
+  }
+  if (left.length) throw new Error(`still running after the clean-up: ${left.join(', ')}`)
+  return [...ended.values()]
+}
 
 /** The utility processes of this app (the PTY host is one; the network service is another). */
 const utilityPids = (appPid) =>
@@ -234,10 +285,11 @@ async function run(mode, scratch) {
     BINARY,
     [`--user-data-dir=${userData}`, `--inspect=${PORT}`, '--no-sandbox', folder],
     {
-      env: isolatedEnv(home, stubDir, {
-        ...(process.argv.includes('--no-port') ? { HARNU_PTY_PORT: '0' } : {}),
-        ...(mode === 'hide' ? { HARNU_PTY_HIDE: '1' } : {})
-      }),
+      env: isolatedEnv(
+        home,
+        stubDir,
+        process.argv.includes('--no-port') ? { HARNU_PTY_PORT: '0' } : {}
+      ),
       detached: true,
       stdio: ['ignore', log, log]
     }
@@ -245,7 +297,8 @@ async function run(mode, scratch) {
   let exited = false
   app.on('exit', () => (exited = true))
   const lines = []
-  const started = []
+  /** What a passed run returns: the clean-up adds its line to it. */
+  let report = lines
   let node
   try {
     const target = await until('the inspector', () => nodeTarget(PORT))
@@ -346,13 +399,20 @@ async function run(mode, scratch) {
       await needProbe()
       const describe = (r) =>
         `wrote note in main (${JSON.stringify(r.note.data)}), echo in the page, ${r.relayed} pty:data relayed by main for ${r.ptyId} (write ${r.attempts})`
-      const sessionA = await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
+      // The project's earlier session: it has a transcript, so its row outlives a reload.
+      const sessionA = '00000000-0000-4000-8000-000000000001'
+      const selectA = () => page(`${STORE}.select(${JSON.stringify(sessionA)}); true`)
+      await selectA()
       const a = await writeAndWatch('attach', sessionA, 1)
       out.push(`✓ after attach: ${describe(a)}`)
       await shot('port-smoke-attach.png')
 
       await reloadWindow()
+      // A new document shows nothing until something is selected, and hides what it does not show.
+      await selectA()
       const b = await writeAndWatch('reload', sessionA, 2)
+      if (b.ptyId !== a.ptyId)
+        throw new Error(`the reload changed the PTY: ${a.ptyId} then ${b.ptyId}`)
       out.push(`✓ after a window reload: ${describe(b)}`)
       await shot('port-smoke-reload.png')
 
@@ -515,7 +575,6 @@ async function run(mode, scratch) {
       return Number(m[1])
     }
     const shell = await until('the shell echo', () => shellPid())
-    started.push(shell)
     const typed = await type('echo smoke_$((20+22))', { pattern: 'smoke_42', timeoutMs: 10000 })
     if (!typed.output.includes('smoke_42')) throw new Error('the shell did not echo what was typed')
     lines.push(`✓ typed into the shell (pid ${shell}) and read the echo`)
@@ -555,7 +614,6 @@ async function run(mode, scratch) {
     })
     const bgPid = Number(/BG=(\d+)=/.exec(bg.output.replace(/echo BG=\$!=/, ''))?.[1])
     if (!bgPid) throw new Error('no background job pid')
-    started.push(bgPid)
     await until('the job to ignore the hangup', () => {
       const s = readFileSync(`/proc/${bgPid}/status`, 'utf8')
       const mask = /^SigIgn:\s+([0-9a-f]+)/m.exec(s)?.[1]
@@ -584,7 +642,6 @@ async function run(mode, scratch) {
           stat(p)?.session !== app.pid
       )
     )
-    started.push(claudePid)
 
     // The host is the process that holds the shell: a utility process of the app, never main itself.
     const host = stat(shell)?.ppid
@@ -616,10 +673,12 @@ async function run(mode, scratch) {
     )
 
     if (mode === 'port') {
-      return await portChecks()
+      report = await portChecks()
+      return report
     }
     if (mode === 'hide') {
-      return await hideChecks(sessionId)
+      report = await hideChecks(sessionId)
+      return report
     }
 
     // A reload keeps an agent terminal.
@@ -734,7 +793,7 @@ async function run(mode, scratch) {
     throw error
   } finally {
     node?.close()
-    // Only what this run started: the app's process group, then the pids it reported.
+    // Only what this run started: the app's process group, then everything that run left behind.
     if (!exited) {
       try {
         process.kill(-app.pid, 'SIGKILL')
@@ -743,15 +802,12 @@ async function run(mode, scratch) {
       }
       for (let i = 0; i < 25 && !exited; i++) await sleep(200)
     }
-    for (const pid of started) {
-      if (alive(pid)) {
-        try {
-          process.kill(pid, 'SIGKILL')
-        } catch {
-          // already gone
-        }
-      }
-    }
+    const ended = await endThisRun(scratch)
+    report.push(
+      ended.length
+        ? `✓ nothing this run started is left (${ended.length} ended here: ${ended.map((line) => line.slice(0, 120)).join(' | ')})`
+        : '✓ nothing this run started is left (none had to be ended here)'
+    )
   }
 }
 
