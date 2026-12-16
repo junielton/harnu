@@ -340,7 +340,7 @@ describe('pty:write, the operator flag', () => {
     const { id, emit } = await open()
     h.listeners.get('pty:write')!({}, id, 'a', true)
     emit('a')
-    expect(dataFor(id)).toEqual([{ id, data: 'a', seq: 1, fast: true }])
+    expect(dataFor(id)).toEqual([{ id, data: 'a', seq: 1, prev: 0, fast: true }])
   })
 
   it('a write without the flag opens no window', async () => {
@@ -349,7 +349,7 @@ describe('pty:write, the operator flag', () => {
     emit('a')
     expect(dataFor(id)).toEqual([])
     vi.advanceTimersByTime(16)
-    expect(dataFor(id)).toEqual([{ id, data: 'a', seq: 1 }])
+    expect(dataFor(id)).toEqual([{ id, data: 'a', seq: 1, prev: 0 }])
     expect(dataFor(id)[0]).not.toHaveProperty('fast')
   })
   it('only a write the operator typed reaches the host marked as theirs', async () => {

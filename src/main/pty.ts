@@ -648,7 +648,7 @@ let outputWindow: () => BrowserWindow | null = () => null
  * Every PTY's output as the host sends it: coalesced, with its byte offset (`pty-host/core.ts`).
  * It goes into the ring and to the renderer.
  */
-onOutput((id, data, seqEnd, fast) => {
+onOutput((id, data, seqEnd, fast, { deliver, prev }) => {
   const rec = ptys.get(id)
   if (!rec) return
   // Record into the ring + advance the cumulative seq BEFORE sending, so the
@@ -659,13 +659,15 @@ onOutput((id, data, seqEnd, fast) => {
   // T119: the session's pulse. An idle `claude` emits nothing, so a fresh stamp here
   // genuinely means "this session is doing something".
   rec.lastActivityAt = Date.now()
-  // With a data link active the host sends the chunk to the window itself; main keeps the copy.
-  if (!relaysPtyData()) return
+  // A hidden terminal's chunk stops here (S-5b). With a data link active the host sends the chunk
+  // to the window itself; main keeps the copy either way.
+  if (!deliver || !relaysPtyData()) return
   probeRelayed(id)
   outputWindow()?.webContents.send('pty:data', {
     id,
     data,
     seq: seqEnd,
+    prev,
     ...(fast ? { fast } : {})
   })
 })

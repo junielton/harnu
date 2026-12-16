@@ -120,7 +120,7 @@ describe('pty.ts output coalescing, as the renderer sees it', () => {
     vi.advanceTimersByTime(15)
     expect(dataFor(id)).toEqual([])
     vi.advanceTimersByTime(1)
-    expect(dataFor(id)).toEqual([{ id, data: 'aé', seq: 3 }])
+    expect(dataFor(id)).toEqual([{ id, data: 'aé', seq: 3, prev: 0 }])
   })
 
   it('sends at once when 256 KB is pending, without a second send from the timer', async () => {
@@ -137,7 +137,7 @@ describe('pty.ts output coalescing, as the renderer sees it', () => {
     const { id, proc } = await open()
     proc.emitData('hello')
     const snapshot = await h.handlers.get('pty:replay')!({}, id)
-    expect(dataFor(id)).toEqual([{ id, data: 'hello', seq: 5 }])
+    expect(dataFor(id)).toEqual([{ id, data: 'hello', seq: 5, prev: 0 }])
     expect(snapshot).toEqual({ data: 'hello', seq: 5 })
     vi.advanceTimersByTime(16)
     expect(dataFor(id)).toHaveLength(1)
@@ -162,7 +162,7 @@ describe('pty.ts output coalescing, as the renderer sees it', () => {
     h.listeners.get('pty:destroy')!({}, id)
     proc.emitData('after the destroy')
     vi.advanceTimersByTime(32)
-    expect(dataFor(id)).toEqual([{ id, data: 'sent', seq: 4 }])
+    expect(dataFor(id)).toEqual([{ id, data: 'sent', seq: 4, prev: 0 }])
   })
 })
 
