@@ -66,6 +66,15 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
    `pty:replay` attach path stands until S-5b turns it into `pty:reveal`, and its resolved screen model for
    MCP reads, and spawning at the verb, stand. With `HARNU_PTY_HOST=0` the host's core, and so its models,
    run in main.
+
+   **The models run on a worker thread of the host (shipped with S-5a2).** Serializing one full model takes
+   about 200 ms, and in the host thread every key typed meanwhile waited for it (BUG-346). One
+   `node:worker_threads` worker now holds all the models; the host thread keeps node-pty, the flusher, every
+   write to a process and a journal per PTY, which is the reveal buffer and what a replacement worker is
+   replayed from. The worker writes to no process: it sends back the replies, and the host writes them. A
+   worker that keeps dying never holds a terminal, and one that cannot start leaves the models in the host
+   thread. The rules are in `docs/dev/pty-host.md`, "Screen models worker".
+
 6. **An exit restarts the host with a throttle; silence never kills it while it owns sessions** (D-3). At
    most three restarts in 60 s; every PTY ends through today's exit path, so a Claude session offers its
    resume action. A host that stops sending heartbeats but owns live PTYs is recorded as stalled and the
