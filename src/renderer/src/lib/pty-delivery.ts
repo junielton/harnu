@@ -48,8 +48,8 @@ export interface PtyStreamDeps {
   take(data: string): HeldChunk
   /** Fit the pane, sending `pty:resize` when the grid changes; then `done`. */
   fit(done: () => void): void
-  /** Empty the terminal before a snapshot. */
-  reset(): void
+  /** Empty the terminal before a snapshot. The result, if any, runs once the snapshot is written. */
+  reset(): (() => void) | void
   /** Give the terminal the host's grid without telling the PTY. */
   size(cols: number, rows: number): void
   /** Write a piece of an answer. */
@@ -312,6 +312,7 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     frozen = true
     offset = answer.endSeq
     const pieces = piecesOf(answer.data)
+    let restore: (() => void) | void
     const next = (i: number): void => {
       if (disposed) return
       if (i >= pieces.length) return done()
@@ -322,11 +323,12 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     }
     const done = (): void => {
       if (PROBE) performance.mark(`harnu-reveal:${ptyId}:applied`)
+      restore?.()
       flush()
     }
     const start = (): void => {
       if (disposed) return
-      if (answer.kind === 'snapshot') deps.reset()
+      if (answer.kind === 'snapshot') restore = deps.reset()
       if (answer.cols > 0 && answer.rows > 0) deps.size(answer.cols, answer.rows)
       next(0)
     }

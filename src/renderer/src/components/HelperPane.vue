@@ -111,6 +111,7 @@ import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import TerminalPane from './TerminalPane.vue'
 import { focusHost, spawnFailureText } from '../lib/session-host'
 import { resizeWhenShown, trackShown, whenFitted } from '../lib/terminal-shown'
+import { resetKeepingPlace } from '../lib/terminal-reading-place'
 
 /**
  * Per-helper xterm host. One instance per pane in the right-side split
@@ -619,7 +620,7 @@ async function createLiveHelper(
             fitHelper(live, at)
             whenFitted(term, done)
           },
-          reset: () => term.reset(),
+          reset: () => resetKeepingPlace(term),
           size: (cols, rows) => {
             live.sizing = true
             term.resize(cols, rows)

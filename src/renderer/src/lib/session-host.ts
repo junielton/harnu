@@ -22,6 +22,7 @@ import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
 import { operatorInput } from './operator-input'
 import { createKeyProvenance } from './key-provenance'
 import { resizeWhenShown, trackShown, whenFitted } from './terminal-shown'
+import { resetKeepingPlace } from './terminal-reading-place'
 import {
   hideUnconsumed,
   createPtyStream,
@@ -600,7 +601,7 @@ function wireLiveTerminal(
         refitToRenderer(live, shownIn.el)
         whenFitted(t, done)
       },
-      reset: () => t.reset(),
+      reset: () => resetKeepingPlace(t),
       size: (cols, rows) => {
         live.sizing = true
         t.resize(cols, rows)
