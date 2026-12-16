@@ -1545,6 +1545,8 @@ const api = {
     ipcRenderer.send('pty:setOnScreen', [...sessionKeys]),
   /** Enumerate the live Claude PTYs so the renderer can re-adopt them on mount (I4). */
   ptyListLive: (): Promise<LivePty[]> => ipcRenderer.invoke('pty:list'),
+  /** Every live PTY's id, agent and helper terminals included. */
+  ptyIds: (): Promise<string[]> => ipcRenderer.invoke('pty:ids'),
   /** Drain + snapshot a PTY's scrollback ring buffer for re-adoption replay (I4). */
   ptyReplay: (ptyId: string): Promise<PtyReplay> => ipcRenderer.invoke('pty:replay', ptyId),
   /** Snapshot a PTY's scrollback by sessionKey (Fleet status board last-line). */
