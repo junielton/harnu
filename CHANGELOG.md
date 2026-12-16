@@ -17,6 +17,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
 - **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
 - **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.
+- **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
 
 ## 2026-12-14
 

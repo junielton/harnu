@@ -2829,13 +2829,19 @@ export const useSessionsStore = defineStore('sessions', () => {
     return new Set(folders.value.filter((f) => f.repoId === repoId).map((f) => f.path))
   })
 
-  /** The focused folder's tree, held open. Null while it loads or a filter leaves nothing of it. */
+  /** The collapse cycle closed the focused folder. Only that lets it show closed; a new focus opens it. */
+  const focusClosedByCycle = ref(false)
+
+  /**
+   * The focused folder's tree, held open unless the collapse cycle closed it. Null while it loads or
+   * a filter leaves nothing of it.
+   */
   const focusedTree = computed<TreeFolder | null>(() => {
     const members = focusMemberPaths.value
     const node =
       members && sidebarTree.value.find((entry) => entry.paths.some((path) => members.has(path)))
     if (!node) return null
-    return node.open ? node : { ...node, open: true }
+    return node.open || focusClosedByCycle.value ? node : { ...node, open: true }
   })
 
   /** What the list draws: the focused folder alone, else every folder. */
@@ -2867,6 +2873,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       ? { hiddenPath: path }
       : (node?.primary.path ?? path)
     browsingAllFolders.value = false
+    focusClosedByCycle.value = false
     openMainOnly()
   }
 
@@ -2970,14 +2977,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   )
 
-  // Focused, the folder is always open, so level 1 is as low as it goes; one with no checkout
-  // rows has nothing else to fold.
+  // Focused, the level is read from the one folder drawn; while it has no tree yet, from nothing.
   const collapseLevel = computed<CollapseLevel>(() => {
     if (sidebarFocus.value === null) {
       return treeCollapseLevel(sidebarTree.value, checkoutHasRows, checkoutsFolded.has)
     }
     const node = focusedTree.value
-    return node?.git ? treeCollapseLevel([node], checkoutHasRows, checkoutsFolded.has) : 1
+    return node ? treeCollapseLevel([node], checkoutHasRows, checkoutsFolded.has) : 1
   })
 
   const sidebarCursorRows = computed(() =>
@@ -4490,8 +4496,8 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   function toggleTreeFolder(key: string): void {
     const folder = sidebarTree.value.find((node) => node.key === key)
-    // The focused folder is always open.
-    if (!folder || focusedTree.value?.key === key) return
+    // An open focused folder cannot be folded; one the collapse cycle closed can be opened.
+    if (!folder || (focusedTree.value?.key === key && focusedTree.value.open)) return
     if (folder.group) {
       if (folder.open) {
         for (const path of folder.paths) forgetPeeks(path)
@@ -4562,6 +4568,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
       checkoutsFolded.clear()
       closedUnderFilter.value = new Set()
+      focusClosedByCycle.value = false
       expandAll()
       return
     }
@@ -4577,8 +4584,12 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     if (level === 0) collapseAll()
-    // Focused, level 1 is the bottom of the cycle, so the worktree lists close with the sessions.
-    else if (focusedTree.value) closeWorktreeLists(focusedTree.value.key)
+    const focused = focusedTree.value
+    if (!focused) return
+    // A folder with no git has no checkouts to fold, so level 1 closes it too, as in the full list.
+    focusClosedByCycle.value = level === 0 || !focused.git
+    // Focused, the worktree lists close with the sessions at level 1 as well.
+    if (level === 1) closeWorktreeLists(focused.key)
   }
 
   /**

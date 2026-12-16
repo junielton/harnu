@@ -2699,7 +2699,8 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
   - **L3** (only where it is shorter, i.e. pt-BR, when L2 still does not fit): `needs you` takes its
     short form (`{n} precisa` / `{n} precisam`).
   - A count of zero is not shown. With fewer parts, `others` is back whenever it fits.
-- Focused, the folder is always open and its header offers no collapse.
+- Focused, the folder is open and its header offers no collapse. Only the collapse cycle's last step
+  closes it; clicking its header, jumping into it or focusing it again opens it.
 - **Keyboard:** activating the back row moves focus to the folder name in the full list.
 - Needs attention and the dock stay **global**. Focus follows operator selections, sessions opened
   to the side, and folder reveals from the command line or PR Stack. Background selections,
@@ -2708,7 +2709,8 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
 - An operator can select a session in a dismissed folder and see that folder in Focus. Its
   dismissal still applies to the full list. Unhiding the folder ends this exception, so hiding it
   again uses the usual first-folder fallback.
-- In Focus mode, a focused folder with checkouts cycles between open and sessions folded.
+- In Focus mode the collapse cycle keeps its three levels, each one as in the full list, and Focus
+  mode stays on at every level.
 - The mode and focused folder persist. On upgrade, a saved folder from the earlier Focus view
   starts Focus mode on. With neither a saved folder nor a mode preference, Focus mode starts off.
   If a remembered folder is removed or newly dismissed, Focus mode uses the first listed folder
@@ -4171,7 +4173,7 @@ jump palette's `⇥` fallback.
    1, `chevrons-up-down` at level 0. Under it, **level dots** (2 × 2px `currentColor`, 4px apart,
    2px from the button's bottom): three at level 2, two at level 1, none at level 0. Tooltip and
    `aria-label`: `Collapse sessions` / `Collapse folders` / `Expand all`. The level is derived from
-   what is open, never stored. While a folder is focused in Focus mode, the cycle skips level 0.
+   what is open, never stored. In Focus mode the three levels are the same, read from the focused folder alone.
 
 4. **Hidden**. `eye-off` (14px) + a numeric badge (the dismissed-folder
    count) — badge omitted at `0`, button stays present but visually and

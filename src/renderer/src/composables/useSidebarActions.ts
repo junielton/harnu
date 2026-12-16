@@ -50,10 +50,7 @@ export function useSidebarActions(): SidebarActions {
 
   const nextCollapseLevel = computed(() => {
     if (sessions.collapseLevel === 2) return 1
-    if (sessions.collapseLevel === 1 && !(sessions.sidebarFocusMode && sessions.sidebarFocus)) {
-      return 0
-    }
-    return 2
+    return sessions.collapseLevel === 1 ? 0 : 2
   })
 
   function toggleCollapseAll(): void {

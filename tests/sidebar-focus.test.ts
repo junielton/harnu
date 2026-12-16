@@ -267,20 +267,18 @@ describe('AC-21 Focus on one folder', () => {
     expect([...new Set(seen)]).toEqual([NOTES, 'notes-1'])
   })
 
-  it('folds sessions and expands them again without folding the focused repo', async () => {
+  it('folds sessions, then the focused repo, and expands both again without leaving Focus', async () => {
     const store = await boot()
     await focusFolder(APP)
     const collapse = (): HTMLElement => find('[data-collapse-level]')!
     expect(collapse().getAttribute('data-collapse-level')).toBe('2')
 
-    collapse().click()
-    await flushPromises()
-    expect(collapse().getAttribute('data-collapse-level')).toBe('1')
-    expect(back()).not.toBeNull()
-
-    collapse().click()
-    await flushPromises()
-    expect(back()).not.toBeNull()
+    for (const level of ['1', '0', '2']) {
+      collapse().click()
+      await flushPromises()
+      expect(collapse().getAttribute('data-collapse-level')).toBe(level)
+      expect(back()).not.toBeNull()
+    }
     expect(store.collapseLevel).toBe(2)
   })
 
@@ -949,18 +947,28 @@ describe('T921 Focus mode cycles the same three collapse levels as the full list
     expect(body(APP)).toBe('true')
   })
 
-  it('closes and opens a focused folder that has no git', async () => {
-    await boot()
+  it('cycles a focused folder with no git as the full list does', async () => {
+    const disk = (): FolderEntry[] => [entry(WEB, ['web-1'])]
+    /** The level and the folder's body now, then after each of two clicks: no checkouts, two steps. */
+    const run = async (): Promise<string[][]> => {
+      const seen = [[level(), body(WEB)]]
+      for (let press = 0; press < 2; press++) {
+        await click()
+        seen.push([level(), body(WEB)])
+      }
+      return seen
+    }
+    const expected = [
+      ['2', 'true'],
+      ['0', 'false'],
+      ['2', 'true']
+    ]
+    await boot(disk())
+    expect(await run()).toEqual(expected)
+
+    localStorage.clear()
+    await boot(disk())
     await focusFolder(WEB)
-    expect(level()).toBe('2')
-
-    await click()
-    await click()
-    expect(level()).toBe('0')
-    expect(body(WEB)).toBe('false')
-
-    await click()
-    expect(level()).toBe('2')
-    expect(body(WEB)).toBe('true')
+    expect(await run()).toEqual(expected)
   })
 })
