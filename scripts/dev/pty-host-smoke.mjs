@@ -25,6 +25,12 @@
  *           session's PTY, three times: after the attach, after a window reload, and after the PTY host
  *           process is killed and a new PTY is opened. Each write must leave a host `wrote` note in main
  *           and its echo in the page, with main relaying no `pty:data` for that PTY meanwhile.
+ *   hide    (S-5b, AC-44) Only with `--hide-run`, on a probe build, with `HARNU_PTY_HIDE=1`: once with the port
+ *           on and once with `--no-port`. A Claude session (the stub, printing numbered lines) is hidden by
+ *           selecting another one: main's copy keeps growing and nothing of it is stamped for the window.
+ *           Shown again, its terminal holds the latest line with no gap or repeat, and the page has the
+ *           reveal marks. The same across a window reload, after which a write must take the route the run
+ *           names. Then the session ends while hidden and is shown: its last line and the exit line.
  *
  * The window appears on screen for the run; nothing is typed on the real keyboard. Only the processes this
  * run started are touched. macOS and Windows are the operator's, by hand (docs/dev/pty-host.md).
@@ -228,11 +234,10 @@ async function run(mode, scratch) {
     BINARY,
     [`--user-data-dir=${userData}`, `--inspect=${PORT}`, '--no-sandbox', folder],
     {
-      env: isolatedEnv(
-        home,
-        stubDir,
-        process.argv.includes('--no-port') ? { HARNU_PTY_PORT: '0' } : {}
-      ),
+      env: isolatedEnv(home, stubDir, {
+        ...(process.argv.includes('--no-port') ? { HARNU_PTY_PORT: '0' } : {}),
+        ...(mode === 'hide' ? { HARNU_PTY_HIDE: '1' } : {})
+      }),
       detached: true,
       stdio: ['ignore', log, log]
     }
@@ -269,76 +274,84 @@ async function run(mode, scratch) {
         `if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); const r = await wc.debugger.sendCommand('Runtime.evaluate', { expression: ${JSON.stringify(expression)}, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value`
       )
 
-    /** The data-port checks (AC-39): see the header. Runs once the set-up above has a Claude session. */
-    async function portChecks() {
-      const out = []
-      const probe = async () =>
-        JSON.parse(
-          (await mainEval(`JSON.stringify(globalThis.__harnuPtyLinkProbe ?? null)`)) ?? 'null'
+    const probe = async () =>
+      JSON.parse(
+        (await mainEval(`JSON.stringify(globalThis.__harnuPtyLinkProbe ?? null)`)) ?? 'null'
+      )
+    const needProbe = async () => {
+      if (!(await probe())) {
+        throw new Error('no probe in main: build with VITE_HARNU_ECHO_PROBE=1')
+      }
+    }
+    const viaPort = !process.argv.includes('--no-port')
+    /** One write through the page, and what the three witnesses say. */
+    const writeAndWatch = async (label, sessionId, n) => {
+      const ptyId = await until('the session PTY', () =>
+        page(`window.api.ptyIdForSession(${JSON.stringify(sessionId)})`)
+      )
+      const marker = `port-${label}-${n}`
+      // Retried until the link is active: a write before the switch goes by IPC and leaves no note.
+      const deadline = Date.now() + 25_000
+      let attempt = 0
+      for (;;) {
+        attempt++
+        await page(
+          `window.__echo = ''; window.__off?.(); window.__off = window.api.onPtyData(${JSON.stringify(ptyId)}, (d) => { window.__echo += d }); true`
         )
-      if (!(await probe()))
-        throw new Error(
-          'no probe in main: build with VITE_HARNU_ECHO_PROBE=1 and run with --port-run'
+        const before = await probe()
+        const relayedBefore = before.relayed[ptyId] ?? 0
+        const wroteBefore = before.wrote.length
+        const text = `${marker}-${attempt}`
+        await page(
+          `window.api.ptyWrite(${JSON.stringify(ptyId)}, ${JSON.stringify(text + '\r')}, true); true`
         )
-      /** One write through the page, and what the three witnesses say. */
-      const writeAndWatch = async (label, sessionId, n) => {
-        const ptyId = await until('the session PTY', () =>
-          page(`window.api.ptyIdForSession(${JSON.stringify(sessionId)})`)
+        const echoed = await until('the echo in the page', () =>
+          page(`window.__echo.includes(${JSON.stringify(text)})`)
         )
-        const marker = `port-${label}-${n}`
-        // Retried until the link is active: a write before the switch goes by IPC and leaves no note.
-        const deadline = Date.now() + 25_000
-        let attempt = 0
-        for (;;) {
-          attempt++
-          await page(
-            `window.__echo = ''; window.__off?.(); window.__off = window.api.onPtyData(${JSON.stringify(ptyId)}, (d) => { window.__echo += d }); true`
-          )
-          const before = await probe()
-          const relayedBefore = before.relayed[ptyId] ?? 0
-          const wroteBefore = before.wrote.length
-          const text = `${marker}-${attempt}`
-          await page(
-            `window.api.ptyWrite(${JSON.stringify(ptyId)}, ${JSON.stringify(text + '\r')}, true); true`
-          )
-          const echoed = await until('the echo in the page', () =>
-            page(`window.__echo.includes(${JSON.stringify(text)})`)
-          )
-          await sleep(300)
-          const after = await probe()
-          const note = after.wrote.slice(wroteBefore).find((w) => w.data.includes(text))
-          const relayed = (after.relayed[ptyId] ?? 0) - relayedBefore
-          if (echoed && note && relayed === 0) {
-            return { ptyId, text, relayed, note, attempts: attempt }
-          }
-          if (Date.now() > deadline) {
-            throw new Error(
-              `${label}: echo=${echoed}, wrote note=${Boolean(note)}, ${relayed} pty:data relayed by main for ${ptyId} (after ${attempt} writes)`
-            )
-          }
-          await sleep(500)
+        await sleep(300)
+        const after = await probe()
+        const note = after.wrote.slice(wroteBefore).find((w) => w.data.includes(text))
+        const relayed = (after.relayed[ptyId] ?? 0) - relayedBefore
+        // With the port off the witness is the other way round: main relayed the echo itself.
+        if (echoed && (viaPort ? note && relayed === 0 : !note && relayed > 0)) {
+          return { ptyId, text, relayed, note, attempts: attempt }
         }
+        if (Date.now() > deadline) {
+          throw new Error(
+            `${label}: echo=${echoed}, wrote note=${Boolean(note)}, ${relayed} pty:data relayed by main for ${ptyId} (after ${attempt} writes)`
+          )
+        }
+        await sleep(500)
       }
-      const describe = (r) =>
-        `wrote note in main (${JSON.stringify(r.note.data)}), echo in the page, ${r.relayed} pty:data relayed by main for ${r.ptyId} (write ${r.attempts})`
-      const shot = async (name) => {
-        const dir = path.join(ROOT, '.harnu/out')
-        mkdirSync(dir, { recursive: true })
-        const png = await inMain(`return (await wc.capturePage()).toPNG().toString('base64')`)
-        writeFileSync(path.join(dir, name), Buffer.from(png, 'base64'))
-      }
+    }
+    const shot = async (name) => {
+      const dir = path.join(ROOT, '.harnu/out')
+      mkdirSync(dir, { recursive: true })
+      const png = await inMain(`return (await wc.capturePage()).toPNG().toString('base64')`)
+      writeFileSync(path.join(dir, name), Buffer.from(png, 'base64'))
+    }
 
-      const sessionA = await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
-      const a = await writeAndWatch('attach', sessionA, 1)
-      out.push(`✓ after attach: ${describe(a)}`)
-      await shot('port-smoke-attach.png')
-
+    const reloadWindow = async () => {
       await inMain('wc.reload(); return true')
       await sleep(500)
       await until('the window after the reload', () => inMain('return !wc.isLoading()'))
       await until('the sessions after the reload', () =>
         page(`${STORE}.folders.some((f) => f.path === ${JSON.stringify(folder)})`)
       )
+    }
+
+    /** The data-port checks (AC-39): see the header. Runs once the set-up above has a Claude session. */
+    async function portChecks() {
+      const out = []
+      await needProbe()
+      const describe = (r) =>
+        `wrote note in main (${JSON.stringify(r.note.data)}), echo in the page, ${r.relayed} pty:data relayed by main for ${r.ptyId} (write ${r.attempts})`
+      const sessionA = await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
+      const a = await writeAndWatch('attach', sessionA, 1)
+      out.push(`✓ after attach: ${describe(a)}`)
+      await shot('port-smoke-attach.png')
+
+      await reloadWindow()
       const b = await writeAndWatch('reload', sessionA, 2)
       out.push(`✓ after a window reload: ${describe(b)}`)
       await shot('port-smoke-reload.png')
@@ -358,6 +371,97 @@ async function run(mode, scratch) {
       )
       if (c.ptyId === a.ptyId) throw new Error('the new PTY has the old id')
       await shot('port-smoke-host.png')
+      return out
+    }
+
+    /** The hidden-terminal checks (AC-44): `idA` is the printing Claude session. */
+    async function hideChecks(idA) {
+      const out = []
+      await needProbe()
+      const ptyId = await page(`window.api.ptyIdForSession(${JSON.stringify(idA)})`)
+      const marks = (step) =>
+        page(`performance.getEntriesByName('harnu-reveal:${ptyId}:${step}').length`)
+      /** The terminal's text, and the numbers of the printed lines it holds. */
+      const ticks = async () => {
+        const text = (await page(`window.__harnuScreen(${JSON.stringify(idA)})`)) ?? ''
+        return { text, n: [...text.matchAll(/^tick (\d+)$/gm)].map((m) => Number(m[1])) }
+      }
+      const consecutive = (n) => n.every((value, i) => i === 0 || value === n[i - 1] + 1)
+      const counts = async () => (await probe()).copy[ptyId] ?? { delivered: 0, hidden: 0 }
+      const select = (id) => page(`${STORE}.select(${JSON.stringify(id)}); true`)
+
+      let other
+      const hide = async (label) => {
+        other ??= await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
+        await select(other)
+        await sleep(1000)
+        const before = await counts()
+        await sleep(2000)
+        const after = await counts()
+        const hidden = after.hidden - before.hidden
+        const delivered = after.delivered - before.delivered
+        if (!(hidden > 0 && delivered === 0)) {
+          throw new Error(
+            `${label}: while hidden, ${hidden} chunks hidden and ${delivered} delivered`
+          )
+        }
+        return `hidden count +${hidden}, delivered count +0`
+      }
+      const show = async (label) => {
+        const asked = await marks('request')
+        const applied = await marks('applied')
+        await select(idA)
+        await until(
+          `${label}: the reveal marks`,
+          async () => (await marks('request')) > asked && (await marks('applied')) > applied
+        )
+        await sleep(500)
+        const first = await ticks()
+        await sleep(700)
+        const second = await ticks()
+        if (!consecutive(second.n) || !(second.n.at(-1) > first.n.at(-1))) {
+          throw new Error(
+            `${label}: lines not consecutive or not advancing: ${first.n.slice(-5)} then ${second.n.slice(-8)}`
+          )
+        }
+        return `shown with ${second.n.length} consecutive lines up to tick ${second.n.at(-1)}, reveal marks present`
+      }
+
+      await until('the first printed lines', async () => (await ticks()).n.length > 5)
+      out.push(`✓ hidden while printing: ${await hide('hide')}`)
+      out.push(`✓ ${await show('show')}`)
+
+      await hide('hide before the reload')
+      await reloadWindow()
+      await until('the re-adopted terminal', () =>
+        page(`window.__harnuScreen?.(${JSON.stringify(idA)}) != null`)
+      )
+      const samePty = await page(`window.api.ptyIdForSession(${JSON.stringify(idA)})`)
+      if (samePty !== ptyId) throw new Error(`the reload changed the PTY: ${ptyId} then ${samePty}`)
+      out.push(`✓ window reloaded, same PTY ${ptyId}, hidden: ${await hide('after the reload')}`)
+      out.push(`✓ after the reload, ${await show('show after the reload')}`)
+      const wrote = await writeAndWatch('hide', idA, 1)
+      out.push(
+        viaPort
+          ? `✓ after the reload, a write left a wrote note in main and no pty:data was relayed for it`
+          : `✓ after the reload, main relayed pty:data for it (${wrote.relayed} after one write)`
+      )
+
+      await select(other)
+      await sleep(500)
+      await page(`window.api.ptyWrite(${JSON.stringify(ptyId)}, 'die\r', true); true`)
+      // The PTY exits, main releases it and the last screen crosses to the preload.
+      await sleep(2500)
+      await select(idA)
+      const ended = await until('the last screen of the ended session', async () => {
+        const { text } = await ticks()
+        return /last words[\s\S]*\[session ended\]/.test(text) && text
+      })
+      const last = [...ended.matchAll(/^tick (\d+)$/gm)].map((m) => Number(m[1]))
+      if (!consecutive(last)) throw new Error(`gap before the last words: ${last.slice(-8)}`)
+      out.push(
+        `✓ ended while hidden, then shown: tick ${last.at(-1)}, the last line, then the exit line`
+      )
       return out
     }
 
@@ -501,6 +605,9 @@ async function run(mode, scratch) {
 
     if (mode === 'port') {
       return await portChecks()
+    }
+    if (mode === 'hide') {
+      return await hideChecks(sessionId)
     }
 
     // A reload keeps an agent terminal.
@@ -646,15 +753,24 @@ async function main() {
   mkdirSync(stub)
   // The stand-in for the `claude` CLI: it lives until it is ended, and leaves on the hangup like the CLI does
   // (a program that inherited SIGHUP as ignored would not, whatever Harnu does).
+  // For the hidden run it also prints numbered lines, and ends with a last one when told `die`.
+  const body = process.argv.includes('--hide-run')
+    ? `let n = 0\nsetInterval(() => console.log('tick ' + ++n), 100)\nprocess.stdin.on('data', (d) => { if (String(d).includes('die')) { console.log('last words'); process.exit(0) } })\n`
+    : 'setInterval(() => {}, 1 << 30)\n'
   writeFileSync(
     path.join(stub, 'claude'),
-    `#!${process.execPath}\nif (process.argv.includes('--version')) { console.log('2.1.240 (Claude Code)'); process.exit(0) }\nprocess.on('SIGHUP', () => process.exit(0))\nsetInterval(() => {}, 1 << 30)\n`
+    `#!${process.execPath}\nif (process.argv.includes('--version')) { console.log('2.1.240 (Claude Code)'); process.exit(0) }\nprocess.on('SIGHUP', () => process.exit(0))\n${body}`
   )
   chmodSync(path.join(stub, 'claude'), 0o755)
   const report = []
   let failure
   try {
-    for (const mode of process.argv.includes('--port-run') ? ['port'] : ['quit', 'sigkill']) {
+    const modes = process.argv.includes('--port-run')
+      ? ['port']
+      : process.argv.includes('--hide-run')
+        ? ['hide']
+        : ['quit', 'sigkill']
+    for (const mode of modes) {
       report.push(`${mode}:`)
       for (const line of await run(mode, scratch)) report.push(`  ${line}`)
     }
