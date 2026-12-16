@@ -288,8 +288,17 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     })
   }
 
+  /** The PTY is gone and no answer is coming: what queued is written, then the lines. */
+  function close(): void {
+    attempt++
+    stopTimers()
+    request = 0
+    flush()
+  }
+
   /** No answer in time: what queued is in the next one, which is asked for while still wanted. */
   function giveUp(): void {
+    if (over) return close()
     dropQueue()
     mode = 'gap'
     request = 0
@@ -378,8 +387,10 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
 
   const offAnswer = api.onPtyRevealed(ptyId, (answer) => {
     if (answer.request === 0) return acceptFinal(answer)
-    if (over || mode !== 'asking' || answer.request !== request || answer.kind === 'gone') return
-    accept(answer)
+    if (mode !== 'asking' || answer.request !== request) return
+    // `gone`: no screen held. It is asked again when due, unless the PTY itself is gone.
+    if (answer.kind !== 'gone') accept(answer)
+    else if (over) close()
   })
   // A lost link lifts the freeze at once; the request is sent again when it is due.
   const offRoute = api.onPtyRouteDropped(() => {
@@ -391,7 +402,8 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     hide() {
       wanted = false
       behind = true
-      if (mode !== 'asking') return
+      // A PTY that ended keeps waiting: what queued has no later answer to come back in.
+      if (mode !== 'asking' || over) return
       attempt++
       stopTimers()
       dropQueue()
@@ -437,17 +449,9 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
 
     end(line) {
       over = true
-      if (mode === 'writing') {
-        if (line) after.push(line)
-        return
-      }
-      attempt++
-      stopTimers()
-      dropQueue()
-      request = 0
-      mode = 'live'
-      frozen = false
-      if (line) deps.write(line, () => {})
+      if (line) after.push(line)
+      // An end follows the answer being written, or the one a request that is out still gets.
+      if (mode !== 'writing' && !(mode === 'asking' && request !== 0)) close()
     },
 
     dispose() {
