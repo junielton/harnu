@@ -606,27 +606,28 @@ async function createLiveHelper(
   // `ioDisposers` so it survives detach (the PTY keeps filling the buffer).
   // S-5b: with hiding on, output comes through a stream that can reveal it, and an agent
   // terminal's adoption is that reveal.
-  const stream = window.api.ptyHideEnabled
-    ? createPtyStream({
-        ptyId,
-        api: window.api,
-        adopt: !!agentTerminal,
-        take: (data) => ({ write: (done) => term.write(data, done), drop: () => {} }),
-        fit: (done) => {
-          const at = term.element?.parentElement
-          if (!at?.isConnected) return done()
-          fitHelper(live, at)
-          whenFitted(term, done)
-        },
-        reset: () => term.reset(),
-        size: (cols, rows) => {
-          live.sizing = true
-          term.resize(cols, rows)
-          live.sizing = false
-        },
-        write: (data, done) => term.write(data, done)
-      })
-    : null
+  const stream =
+    window.api.ptyHideEnabled === true
+      ? createPtyStream({
+          ptyId,
+          api: window.api,
+          adopt: !!agentTerminal,
+          take: (data) => ({ write: (done) => term.write(data, done), drop: () => {} }),
+          fit: (done) => {
+            const at = term.element?.parentElement
+            if (!at?.isConnected) return done()
+            fitHelper(live, at)
+            whenFitted(term, done)
+          },
+          reset: () => term.reset(),
+          size: (cols, rows) => {
+            live.sizing = true
+            term.resize(cols, rows)
+            live.sizing = false
+          },
+          write: (data, done) => term.write(data, done)
+        })
+      : null
   live.stream = stream
 
   if (stream) {

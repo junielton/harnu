@@ -15,8 +15,8 @@ const PROBE = import.meta.env.VITE_HARNU_ECHO_PROBE === '1'
 
 export const REVEAL_RETRY_MS = 2_000
 /**
- * The answer is written in pieces of at most 64 KiB, one per task. A UTF-16 unit is at most three
- * UTF-8 bytes, so this many units never pass the limit.
+ * The answer is written in pieces of at most 64 KiB, one per task. One code unit of a JS string is at
+ * most three UTF-8 bytes, so this many units never pass the limit.
  */
 const PIECE_UNITS = Math.floor((64 * 1024) / 3)
 
