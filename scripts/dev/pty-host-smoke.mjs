@@ -374,26 +374,29 @@ async function run(mode, scratch) {
       return out
     }
 
-    /** The hidden-terminal checks (AC-44): `idA` is the printing Claude session. */
-    async function hideChecks(idA) {
+    /** The hidden-terminal checks (AC-44). `idB` is a Claude session to hide behind. */
+    async function hideChecks(idB) {
       const out = []
       await needProbe()
-      const ptyId = await page(`window.api.ptyIdForSession(${JSON.stringify(idA)})`)
+      // A is the project's earlier session: it has a transcript, so its row outlives a reload.
+      const idA = '00000000-0000-4000-8000-000000000001'
+      const select = (id) => page(`${STORE}.select(${JSON.stringify(id)}); true`)
+      await select(idA)
+      const ptyId = await until('the session PTY', () =>
+        page(`window.api.ptyIdForSession(${JSON.stringify(idA)})`)
+      )
       const marks = (step) =>
         page(`performance.getEntriesByName('harnu-reveal:${ptyId}:${step}').length`)
       /** The terminal's text, and the numbers of the printed lines it holds. */
       const ticks = async () => {
-        const text = (await page(`window.__harnuScreen(${JSON.stringify(idA)})`)) ?? ''
+        const text = (await page(`window.__harnuScreen?.(${JSON.stringify(idA)}) ?? ''`)) ?? ''
         return { text, n: [...text.matchAll(/^tick (\d+)$/gm)].map((m) => Number(m[1])) }
       }
       const consecutive = (n) => n.every((value, i) => i === 0 || value === n[i - 1] + 1)
       const counts = async () => (await probe()).copy[ptyId] ?? { delivered: 0, hidden: 0 }
-      const select = (id) => page(`${STORE}.select(${JSON.stringify(id)}); true`)
 
-      let other
-      const hide = async (label) => {
-        other ??= await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
-        await select(other)
+      /** Main's copy keeps growing and nothing of it is stamped for the window. */
+      const stillHidden = async (label) => {
         await sleep(1000)
         const before = await counts()
         await sleep(2000)
@@ -406,6 +409,10 @@ async function run(mode, scratch) {
           )
         }
         return `hidden count +${hidden}, delivered count +0`
+      }
+      const hide = async (other, label) => {
+        await select(other)
+        return stillHidden(label)
       }
       const show = async (label) => {
         const asked = await marks('request')
@@ -428,18 +435,21 @@ async function run(mode, scratch) {
       }
 
       await until('the first printed lines', async () => (await ticks()).n.length > 5)
-      out.push(`✓ hidden while printing: ${await hide('hide')}`)
+      out.push(`✓ hidden while printing: ${await hide(idB, 'hide')}`)
       out.push(`✓ ${await show('show')}`)
 
-      await hide('hide before the reload')
+      await hide(idB, 'hide before the reload')
       await reloadWindow()
-      await until('the re-adopted terminal', () =>
-        page(`window.__harnuScreen?.(${JSON.stringify(idA)}) != null`)
-      )
       const samePty = await page(`window.api.ptyIdForSession(${JSON.stringify(idA)})`)
       if (samePty !== ptyId) throw new Error(`the reload changed the PTY: ${ptyId} then ${samePty}`)
-      out.push(`✓ window reloaded, same PTY ${ptyId}, hidden: ${await hide('after the reload')}`)
+      out.push(
+        `✓ window reloaded, same PTY ${ptyId}, not shown: ${await stillHidden('after the reload')}`
+      )
       out.push(`✓ after the reload, ${await show('show after the reload')}`)
+      // `idB` had no transcript, so its row is gone: hide behind a new session.
+      const idC = await page(`${STORE}.createNewSession(${JSON.stringify(folder)})`)
+      out.push(`✓ hidden again in the new document: ${await hide(idC, 'hide after the reload')}`)
+      out.push(`✓ ${await show('second show after the reload')}`)
       const wrote = await writeAndWatch('hide', idA, 1)
       out.push(
         viaPort
@@ -447,9 +457,11 @@ async function run(mode, scratch) {
           : `✓ after the reload, main relayed pty:data for it (${wrote.relayed} after one write)`
       )
 
-      await select(other)
+      await select(idC)
       await sleep(500)
-      await page(`window.api.ptyWrite(${JSON.stringify(ptyId)}, 'die\r', true); true`)
+      await page(
+        `window.api.ptyWrite(${JSON.stringify(ptyId)}, ${JSON.stringify('die\r')}, true); true`
+      )
       // The PTY exits, main releases it and the last screen crosses to the preload.
       await sleep(2500)
       await select(idA)
