@@ -271,6 +271,20 @@ function markEchoes(ptyId: string, chunk: string): void {
   }
 }
 
+/**
+ * The last lines a session's terminal holds, for the packaged smoke (AC-44): a canvas renderer
+ * gives the page no text to read. Null for a session with no terminal.
+ */
+function screenText(sessionId: string): string | null {
+  const buffer = liveTerminals.get(sessionId)?.term.buffer.active
+  if (!buffer) return null
+  const lines: string[] = []
+  for (let y = Math.max(0, buffer.length - 200); y < buffer.length; y++) {
+    lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
+  }
+  return lines.join('\n')
+}
+
 function clearResizeTimer(live: LiveTerminal): void {
   if (live.resizeTimer) {
     clearTimeout(live.resizeTimer)
@@ -1385,6 +1399,7 @@ async function drainBgBoot(): Promise<void> {
 export function installSessionHost(): void {
   if (installed) return
   installed = true
+  if (ECHO_PROBE) (window as { __harnuScreen?: typeof screenText }).__harnuScreen = screenText
   const sessions = useSessionsStore()
   const theme = useThemeStore()
   const settings = useSettingsStore()
