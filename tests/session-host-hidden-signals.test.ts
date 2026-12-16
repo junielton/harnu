@@ -286,20 +286,6 @@ function termOf(ptyId: string): InstanceType<typeof fakes.FakeTerminal> {
 }
 
 /** `s1` shown, printed `one`, then put behind `s2`: hidden, with its terminal alive. */
-async function hiddenS1() {
-  const { host } = await load()
-  const el = hostEl(80, 24)
-  host.registerHost('A', el, { focusRegionId: 'main', primary: true })
-  await host.showInHost('A', 's1')
-  const term = termOf('pty-1')
-  env.emit('pty-1', 'one', 3)
-  await host.showInHost('A', 's2')
-  expect(env.api.ptySetDelivery).toHaveBeenLastCalledWith(['pty-1'])
-  term.written.length = 0
-  env.api.ptyResize.mockClear()
-  return { host, el, term }
-}
-
 /** The request number of the n-th reveal asked, from 0. */
 const requestOf = (n: number): number => env.api.ptyReveal.mock.results[n]!.value as number
 /** Every text written to a PTY, in order. */

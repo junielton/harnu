@@ -174,7 +174,8 @@ async function makeApp(route: Route) {
   }
   const window = { webContents, isDestroyed: () => false }
 
-  let link: import('../src/main/pty-link').PtyLink | undefined
+  /** Held in a box: the host says it is ready before the link exists. */
+  const app: { link?: import('../src/main/pty-link').PtyLink } = {}
   if (route !== 'inline') {
     client.startPtyHost({
       fork: (): HostProcess => {
@@ -193,11 +194,11 @@ async function makeApp(route: Route) {
           kill: () => {}
         }
       },
-      ready: () => link?.hostReady()
+      ready: () => app.link?.hostReady()
     })
   }
   pty.registerPtyHandlers(() => window as never)
-  link = linkModule.registerPtyLink({
+  const link = (app.link = linkModule.registerPtyLink({
     ipcMain: { on: (channel, listener) => void h.listeners.set(channel, listener) },
     MessageChannelMain: class {
       port1: unknown
@@ -221,7 +222,7 @@ async function makeApp(route: Route) {
     },
     isHostReady: client.isPtyHostReady,
     clearRendererPauses: pty.clearRendererPauses
-  })
+  }))
   await settle()
   if (route === 'dropped link') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   link.documentLoaded()
