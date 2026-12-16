@@ -141,7 +141,9 @@ colour query typed in a shell (`printf '\e]11;?\a'`) got exactly one reply. macO
 
 ### Thirty runs of each perf case (AC-45)
 
-**Not met: case 1 passed 29 of 30.** Case 2 passed 30 of 30.
+**AC-45 is met.** On 2026-12-16, at `ff82e9793`, a blind verifier ran case 1 and case 2 30 of 30 each: no
+key waited, load at start 5.3 to 10.0. The builder's batch below passed 29 of 30 on case 1 and 30 of 30 on
+case 2.
 
 Linux 7.0.0-48-generic, 20 cores, 2026-12-16, at `176880b9f`. One run at a time:
 
