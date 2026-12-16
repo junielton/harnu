@@ -419,7 +419,7 @@ export function registerPtyLink(shell: PtyLinkShell): PtyLink {
     const id = linkOf(payload)
     if (id !== undefined) link.onAbort(id)
   })
-  // Hidden terminals get no output (S-5b), only with `HARNU_PTY_HIDE=1`.
+  // Hidden terminals get no output (S-5b), unless `HARNU_PTY_HIDE=0` (S-5c).
   if (ptyHideEnabled()) {
     shell.ipcMain.on('pty:doc', (_e, payload) => {
       const doc = (payload as { doc?: unknown } | null)?.doc

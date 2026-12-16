@@ -1,6 +1,6 @@
 /**
  * Which PTYs this window is sent, and how a terminal comes back to one it was not (spec 2026-12-09
- * typing path, S-5b; only with `HARNU_PTY_HIDE=1`).
+ * typing path, S-5b; on unless `HARNU_PTY_HIDE=0`, S-5c).
  *
  * The host stops sending a PTY the window lists as hidden. Only a reveal turns it on again: it
  * answers with what the terminal missed (`suffix`) or with the whole screen (`snapshot`). Live

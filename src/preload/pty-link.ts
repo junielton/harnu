@@ -64,7 +64,7 @@ export interface PreloadLinkDeps {
   /** The link a reveal may be in flight on was lost. */
   routeDropped?(): void
   /**
-   * This document's random id, when hidden terminals get no output (S-5b, `HARNU_PTY_HIDE=1`);
+   * This document's random id, when hidden terminals get no output (S-5b; unless `HARNU_PTY_HIDE=0`);
    * left out, no delivery set is ever sent.
    */
   doc?: string
