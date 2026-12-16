@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-15
 
+### Added
+
+- **Typing can skip the app's main thread (opt-in: start Harnu with `HARNU_PTY_PORT=1`).** The window gets a direct channel to the terminal process, so keystrokes and what a terminal prints no longer wait behind whatever Harnu is busy with. It is off by default; with the switch unset or `0`, or with `HARNU_PTY_HOST=0`, terminals behave exactly as before. If the channel ever fails to start, Harnu drops it and the terminals keep working the old way.
+
 ### Changed
 
 - **Terminals now run in their own process, and quitting Harnu leaves no shell behind.** Quitting stops every terminal's processes, including background jobs a shell started, within three seconds, and no helper process is left running. If Harnu itself is killed, the shells still get the hangup; a job that ignores it can survive. Set `HARNU_PTY_HOST=0` to keep terminals inside the main process for one more release.

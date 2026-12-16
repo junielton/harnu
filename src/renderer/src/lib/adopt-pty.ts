@@ -34,9 +34,13 @@ export async function adoptPtyStream(
   onReplayParsed?: () => void
 ): Promise<() => void> {
   let queue: SeqChunk[] | null = []
+  // The replay's offset is a floor, not only a cut of the queue: a chunk that ends at or below it
+  // is inside the replay, whenever it arrives. On a data port the live route is not ordered with
+  // the replay's IPC reply, so one can come after the gate opened (S-4a).
+  let floor = -1
   const off = api.onPtyData(ptyId, (data, seq) => {
     if (queue) queue.push({ data, seq })
-    else write(data)
+    else if (seq > floor) write(data)
   })
 
   let replay: { data: string; seq: number } = { data: '', seq: 0 }
@@ -51,6 +55,8 @@ export async function adoptPtyStream(
   if (replay.data) write(replay.data, onReplayParsed)
   else onReplayParsed?.()
   const queued: SeqChunk[] = queue
+  // An empty replay covers no bytes, so it floors nothing (a real chunk's offset is above 0).
+  floor = replay.seq > 0 ? replay.seq : -1
   queue = null
   for (const chunk of dedupeAfterSeq(queued, replay.seq)) write(chunk.data)
   return off
@@ -99,4 +105,16 @@ export async function adoptTerminal(
     off()
     input.dispose()
   }
+}
+
+/**
+ * Whether a `pty:hibernated` notice should dispose the terminal this pane shows. The notice names
+ * the PTY it parked: a pane already showing a terminal woken since (a new id for the same session)
+ * is left alone. A notice that names no PTY (an older main) disposes, as it always did.
+ */
+export function shouldDisposeOnPark(
+  livePtyId: string | undefined,
+  notice: { sessionKey: string; ptyId?: string }
+): boolean {
+  return notice.ptyId === undefined || notice.ptyId === livePtyId
 }

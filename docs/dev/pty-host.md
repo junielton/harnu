@@ -23,8 +23,59 @@ and made quit leave nothing behind). ADR: `docs/adr/0029-pty-host-process.md`.
   500 ms (`watchMain`) that hangs up its PTYs and exits when main is gone.
 - `quit.ts` is the quit transaction, with no Electron in it: `createHostCleanup`, `createShutdown` and
   `createQuitFlow`. `core.ts` holds the session sweep (`createSessionSweeper`) that does the killing.
-- `protocol.ts` is the messages, version 2. Main calls the utility process's own `postMessage` once, to
+- `protocol.ts` is the messages, version 3. Main calls the utility process's own `postMessage` once, to
   hand over a `MessagePort`; everything else goes over that port.
+
+## The data port (`HARNU_PTY_PORT=1`, off by default)
+
+Spec rows S-4a. With the utility host and `HARNU_PTY_PORT=1`, the window's document gets a direct
+`MessageChannel` to the host, so keystrokes and output skip main's event loop. With the switch unset or
+`0`, with `HARNU_PTY_HOST=0`, or in inline mode (tests), no port is made and everything is the IPC route
+of S-3b-2. `window.api` does not change.
+
+- **Who.** `src/main/pty-link.ts` (main: when a link is made, when it carries traffic, when it ends),
+  `src/preload/pty-link.ts` (the page: holds input during the switch, orders exits after output) and the
+  host core's link state (`core.ts`). Protocol version 3 adds `connectWindow`, `cutover`,
+  `disconnectWindow`, `linkActive`, `wrote` and `resizeRequested`; `killAll.entries` and `killedAll` are as
+  in version 2. Each side checks the other's `v` on the port: a mismatch logs both versions and closes
+  that port only, never the host.
+- **Making a link.** Main makes one when the document has loaded and a host is ready (and again after a
+  reload or a host restart): one end goes to the host (`connectWindow`, in a transfer list), the other to
+  the page (`pty:port`). The preload says `hello`, the host answers `welcome`; with no `welcome` in 10 s
+  the preload closes the port and main disconnects the link.
+- **The cutover.** After `welcome` the preload holds its input and sends `pty:cutover` (with the ids the
+  renderer holds paused) as the last thing on IPC. Main forwards it; the host installs a link hold for each
+  paused id, starts sending each chunk to the port as well as to main's copy, and answers `linkActive`
+  ordered with the copy. Main relays `pty:data` over IPC for every chunk before `linkActive` and none
+  after; the preload delivers the port output it buffered (by offset, so nothing is shown twice) and
+  sends the held input on the port. Input for a PTY waits until `linkActive` names it or the host says
+  `open` for it (a PTY spawned after the switch).
+- **The deadline.** 10 s after `cutover` with no `linkActive`, main drops the link (it reads once more
+  what is queued first). It sends `disconnectWindow` and `pty:linkDown`, ignores later messages of that
+  link and keeps relaying over IPC. It never kills or restarts the host. The preload shows the port output it
+  buffered only where that output continues what the page already has (main's copy, relayed over IPC,
+  carries every byte in order and fills any gap, and a chunk at or below the last offset shown is dropped),
+  repeats its pauses on IPC (and a resume the page asked for while the link was cutting over, so main's own
+  pause flag matches what the page wants), sends held input on IPC in order and stays on IPC until the next
+  reload or host restart. A new link closing an old port shows what that port buffered the same way. Input it still held goes on IPC in order, since neither port can take it. A
+  version mismatch after the handshake ends only that port: held input goes on IPC in order and the preload
+  tells main (`pty:linkAbort`), so main relays output again. A lost host sends `pty:linkDown` first, and the preload delivers everything it buffered before
+  the exits, since a lost host relays nothing more.
+- **How long a link lives.** With its document: a main-frame, not same-document navigation to the
+  renderer, a gone render process, a closed or destroyed window. A cancelled close, a blocked navigation or
+  a same-document one keeps it. Its end clears the renderer's pauses in main and releases the host's holds.
+- **What main still hears.** The host posts `wrote` (with the host's own clock) before it hands a port
+  write to the PTY and `resizeRequested` before a port resize. Main runs the same bookkeeping the IPC
+  handlers run (registry stamp, typing signal, Ctrl+C time, requested size). The applied size still comes
+  only from the `resized` mark.
+- **Flow control.** A PTY runs only when main's flag, the output copy's hold and the link's renderer pause
+  are all off. The renderer's pause goes on the port and dies with the link.
+- **Exits.** Every IPC `pty:exit` carries main's last applied output offset (`seq`). Behind an active
+  link the page shows an exit after the output through that offset (never waiting more than 1 s); a park is
+  shown at once. Exits are kept until `ptyDestroy`, so a pane that mounts late still hears one.
+  `pty:hibernated` names the `ptyId`, so a late park does not dispose a terminal woken since.
+- **The replay floor.** The offset of a replay is a floor for the live stream: a chunk at or below it is
+  dropped, queued or late, so a query in the replay gets one answer.
 
 ## Restart, down, silent
 
@@ -72,6 +123,13 @@ every shell as its PTY closes. A host that outlives main exits within 2 s throug
 owes no session cleanup then.
 
 ## Known limits
+
+- **The last output can be lost on a host crash or a link switch (F-349, accepted).** A chunk the host sent
+  on the data port is in the page's hands only when it arrives; the host posts it to main's copy and the
+  port in the same turn, but the two routes are separate. If the host dies, or the link ends (a deadline, a
+  reload), after one route carried a chunk and before the other did, the page can miss the last chunk or two
+  of that PTY. Main's copy is whole, so a re-adoption (`pty:replay`) shows the true screen. Nothing is
+  shown twice: output is delivered once per offset.
 
 - **A crashed host can leave a process alive.** When the host dies, its terminals hang up, and a
   job-controlled process that ignores the hangup survives, as it does when main itself is killed. No
@@ -167,3 +225,43 @@ sigkill:
 
 The macOS and Windows rows stay "pending, by hand" until someone runs the script's steps there
 (`kill -9` on main, then look for the host, the shells and the job) and records the result here.
+
+## Data port smoke
+
+`scripts/dev/pty-host-smoke.mjs --port-run` is the live check of the data port (AC-39). It needs a build made
+with the echo probe, which also makes main keep what it heard of the port (`globalThis.__harnuPtyLinkProbe`:
+the host's `wrote` notes and, per PTY, a count of `pty:data` relayed over IPC):
+
+```bash
+VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
+nice -n 19 node scripts/dev/pty-host-smoke.mjs --port-run
+```
+
+It starts the build as an isolated second instance with `HARNU_PTY_PORT=1` and opens a Claude session (the
+stub `claude`). Three times, it writes through the page (`window.api.ptyWrite`, as the xterm does) and checks
+three things: main holds a host `wrote` note for that write, the page received its echo, and main relayed no
+`pty:data` for that PTY meanwhile. The three times: right after the attach, after a window reload, and after
+the PTY host process was killed (`kill -9`) and a new PTY opened. A write that goes out before the link is
+active takes the IPC route and leaves no note, so the script writes again until one does (each of the runs
+below needed one write).
+
+Linux, 2026-12-15, Linux 7.0.0-48-generic, 20 cores, unpacked probe build of `56a47737b`:
+
+```
+port:
+  ✓ after attach: wrote note in main ("port-attach-1-1\r"), echo in the page, 0 pty:data relayed by main for e17b5b78 (write 1)
+  ✓ after a window reload: wrote note in main ("port-reload-2-1\r"), echo in the page, 0 pty:data relayed by main for e17b5b78 (write 1)
+  ✓ after the PTY host (pid 1737534) was killed and a new PTY opened: wrote note in main ("port-host-3-1\r"), echo in the page, 0 pty:data relayed by main for bf723092 (write 1)
+```
+
+The screenshots the run saves under `.harnu/out/` show the echo in the terminal pane, and after the host kill
+the "terminal process restarted" notice beside it. The default runs (`quit` and `sigkill`, switch off) passed on
+the same build: quit left nothing after 957 ms, SIGKILL on main after 102 ms.
+
+`--with-port` runs the `quit` and `sigkill` runs above with `HARNU_PTY_PORT=1`, so the link is live while they end.
+Linux, same machine, same probe build: quit left nothing after 769 ms, SIGKILL on main after 101 ms.
+
+The first live run of this build failed and found a bug no unit test had: main posted `cutover` to the host
+with an explicit `undefined` transfer list, which Electron's port refuses, so no link ever finished. The fix
+is `a message without a data port is posted without a transfer list` in `tests/pty-host-port.test.ts`. macOS
+and Windows stay pending, by hand, as for the host.

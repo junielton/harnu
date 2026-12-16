@@ -32,7 +32,8 @@ export const RESTART_WINDOW_MS = 60_000
 
 /** One running host process, as the supervisor sees it. */
 export interface HostProcess {
-  postMessage(message: Versioned<MainToHost>): void
+  /** `transfer`: the data port that goes with a `connectWindow`. */
+  postMessage(message: Versioned<MainToHost>, transfer?: unknown[]): void
   onMessage(listener: (message: Versioned<HostToMain>) => void): void
   /** The process ended, for whatever reason, a failed start included. */
   onExit(listener: (code: number) => void): void
@@ -60,6 +61,8 @@ export interface HostEvents {
   resolved?(type: 'down' | 'silent'): void
   /** The host's event loop was held for `ms`, or it has been silent that long. */
   stall?(ms: number): void
+  /** A host process is up: a window that is already loaded may be given a link to it (S-4a). */
+  ready?(): void
   /** Main's clock, for tests. */
   now?(): number
 }
@@ -77,6 +80,8 @@ export interface PtyHostSupervisor {
   killHost(drainMs: number): Promise<void>
   /** Down and not to be tried yet: an open is refused at once. */
   isDown(): boolean
+  /** A host is up and answering. */
+  isReady(): boolean
 }
 
 export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervisor {
@@ -88,7 +93,7 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
   let host: HostProcess | undefined
   /** A host killed at quit: what it posted before that is still heard. */
   let retired: HostProcess | undefined
-  const queue: Versioned<MainToHost>[] = []
+  const queue: { message: Versioned<MainToHost>; transfer?: unknown[] }[] = []
   let failures: number[] = []
   let downUntil = 0
   /** When the one restart tried from `down` began; `undefined` outside it. */
@@ -175,7 +180,8 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
         state = 'ready'
         if (recovery !== undefined) events.resolved?.('down')
         recovery = undefined
-        for (const queued of queue.splice(0)) from.postMessage(queued)
+        for (const queued of queue.splice(0)) from.postMessage(queued.message, queued.transfer)
+        events.ready?.()
         return
       }
       case 'heartbeat':
@@ -230,11 +236,17 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
 
   return {
     port: {
-      postMessage(message) {
+      postMessage(message, transfer) {
         if (state === 'ready') {
-          host?.postMessage(message)
+          host?.postMessage(message, transfer)
           return
         }
+        // A link is never queued across host processes: its port is closed, the window stays on IPC.
+        if (message.type === 'connectWindow') {
+          for (const port of transfer ?? []) (port as { close?(): void }).close?.()
+          return
+        }
+        if (message.type === 'cutover' || message.type === 'disconnectWindow') return
         if (state === 'down') {
           if (message.type !== 'spawn' || now() < downUntil) {
             answerDown(message)
@@ -242,13 +254,13 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
           }
           // The one restart an open buys: what comes while it starts waits with this spawn.
           recovery = now()
-          queue.push(message)
+          queue.push({ message })
           const held = queue.splice(0)
           launch()
           if (host) queue.push(...held)
           return
         }
-        queue.push(message)
+        queue.push({ message })
       },
       onMessage: (listener) => {
         toClient = listener
@@ -274,7 +286,8 @@ export function createPtyHostSupervisor(hooks: SupervisorHooks): PtyHostSupervis
       ending.kill()
       await ending.drain?.(drainMs)
     },
-    isDown: () => state === 'down' && now() < downUntil
+    isDown: () => state === 'down' && now() < downUntil,
+    isReady: () => state === 'ready'
   }
 }
 
@@ -289,7 +302,7 @@ export interface UtilityProcessLike {
 /** What it needs of an Electron `MessageChannelMain`. */
 export interface UtilityChannelLike {
   port1: {
-    postMessage(message: unknown): void
+    postMessage(message: unknown, transfer?: unknown[]): void
     on(event: 'message', listener: (event: { data: unknown }) => void): unknown
     on(event: 'close', listener: () => void): unknown
     start(): void
@@ -306,7 +319,9 @@ export function utilityHost(child: UtilityProcessLike, channel: UtilityChannelLi
   const handover: Versioned<PortHandover> = versioned({ type: 'port' })
   child.on('spawn', () => child.postMessage(handover, [channel.port2]))
   return {
-    postMessage: (message) => channel.port1.postMessage(message),
+    // Electron's port throws on a second argument that is not an array, `undefined` included.
+    postMessage: (message, transfer) =>
+      transfer ? channel.port1.postMessage(message, transfer) : channel.port1.postMessage(message),
     onMessage(listener) {
       channel.port1.on('message', (event) => listener(event.data as Versioned<HostToMain>))
       channel.port1.start()
