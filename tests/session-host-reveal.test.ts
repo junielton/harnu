@@ -636,3 +636,22 @@ describe('an exit while a reveal is unanswered (AC-25, AC-42)', () => {
     expect(term.written).toEqual(['twothree', 'four', ENDED])
   })
 })
+
+describe('a park while a terminal is re-adopted (AC-25)', () => {
+  it('asks for no reveal again', async () => {
+    env.api.ptyListLive.mockResolvedValue([
+      { sessionKey: 's1', ptyId: 'pty-7', cols: 80, rows: 24 }
+    ])
+    const { host } = await load()
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    vi.useFakeTimers()
+    await host.ensureReadopted()
+    await host.showInHost('A', 's1')
+    expect(env.api.ptyReveal.mock.calls).toEqual([['pty-7', 'none']])
+
+    env.exit('pty-7', { exitCode: 0, reason: 'park' })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(env.api.ptyReveal.mock.calls).toEqual([['pty-7', 'none']])
+    expect(fakes.FakeTerminal.all[0]!.written).toEqual([])
+  })
+})
