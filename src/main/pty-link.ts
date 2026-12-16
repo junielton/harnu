@@ -22,6 +22,8 @@ import {
   ptyHideEnabled,
   ptyHostEnabled,
   type DeliverySet,
+  type RevealAnswer,
+  type WindowReveal,
   type LiveEntry
 } from './pty-host/protocol'
 import type { LinkEvent } from './pty-host/client'
@@ -194,6 +196,17 @@ function deliverySetOf(payload: unknown): DeliverySet | null {
   }
 }
 
+/** A `pty:reveal` of the page, or nothing when it is not one. */
+function revealOf(payload: unknown): WindowReveal | undefined {
+  const value = payload as Partial<WindowReveal> | null
+  if (!value) return undefined
+  const { id, request, fromSeq, doc, rev } = value
+  if (typeof id !== 'string' || typeof doc !== 'string') return undefined
+  if (typeof request !== 'number' || typeof rev !== 'number') return undefined
+  if (typeof fromSeq !== 'number' && fromSeq !== 'none' && fromSeq !== 'live') return undefined
+  return { id, request, fromSeq, doc, rev }
+}
+
 /** Gives the link the host's word on it: the activation, and the host being lost. */
 export function connectLinkToHost(
   host: { onLink(listener: (event: LinkEvent) => void): void },
@@ -337,6 +350,8 @@ export interface PtyLinkShell {
   host: PtyLinkDeps['host'] & {
     onLink(listener: (event: LinkEvent) => void): void
     setDelivery?(set: DeliverySet): void
+    reveal?(message: WindowReveal): void
+    onRevealed?(listener: (answer: RevealAnswer) => void): void
   }
   isHostReady(): boolean
   clearRendererPauses(): void
@@ -403,6 +418,15 @@ export function registerPtyLink(shell: PtyLinkShell): PtyLink {
     shell.ipcMain.on('pty:setDelivery', (_e, payload) => {
       const set = deliverySetOf(payload)
       if (set) shell.host.setDelivery?.(set)
+    })
+    // A reveal asked over IPC, and its answer back the same way.
+    shell.ipcMain.on('pty:reveal', (_e, payload) => {
+      const reveal = revealOf(payload)
+      if (reveal) shell.host.reveal?.(reveal)
+    })
+    shell.host.onRevealed?.((answer) => {
+      const win = shell.getWindow()
+      if (win && !win.isDestroyed()) win.webContents.send('pty:revealed', answer)
     })
   }
   appLink = link

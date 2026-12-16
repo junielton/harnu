@@ -751,6 +751,9 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       }
       case 'setDelivery':
         setDelivery(message)
+        return
+      case 'reveal':
+        reveal(message, l)
     }
   }
 
@@ -775,15 +778,49 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     post({ type: 'linkActive', link: l.link, live })
   }
 
-  function reveal(message: Extract<MainToHost, { type: 'reveal' }>): void {
-    const { id, request, fromSeq } = message
-    // What is pending goes out first, so the model has all of it and the answer ends on it.
+  /**
+   * The answer goes back on the route the request came by: the port of `from`, or main. A window's
+   * reveal is what turns delivery on again.
+   */
+  function reveal(message: Extract<MainToHost, { type: 'reveal' }>, from?: Link): void {
+    const { id, request, fromSeq, doc, rev = 0 } = message
+    let to: { hidden: boolean; rev: number } | undefined
+    if (doc !== undefined) {
+      if (doc !== windowDoc) return
+      if (current.has(id)) {
+        to = deliveryOf(id)
+        if (rev <= to.rev) return
+      }
+    }
+    // What is pending goes out first, so the model has all of it and the answer ends on it. A
+    // hidden PTY is still hidden here: those bytes reach the window in the answer alone.
     drain(id)
+    if (to) {
+      to.rev = rev
+      to.hidden = false
+    }
     const answer = (
-      revealed: Omit<Extract<HostToMain, { type: 'revealed' }>, 'type' | 'id' | 'request'>
-    ): void => post({ type: 'revealed', id, request, ...revealed })
-    screens.reveal(id, fromSeq, (revealed) =>
-      answer(revealed ?? { kind: 'gone', data: '', endSeq: 0, cols: 0, rows: 0 })
+      revealed: Omit<Extract<HostToMain, { type: 'revealed' }>, 'type' | 'id' | 'request' | 'doc'>
+    ): void => {
+      const out = {
+        type: 'revealed' as const,
+        id,
+        request,
+        ...(doc === undefined ? {} : { doc }),
+        ...revealed
+      }
+      if (!from) post(out)
+      // A port replaced since the request takes no answer: the window asks again.
+      else if (link === from) postWindow(from, out)
+    }
+    const none = { data: '', cols: 0, rows: 0 }
+    // An observer with no terminal wants only the offset the live output starts after.
+    if (fromSeq === 'live' && current.has(id)) {
+      answer({ kind: 'suffix', endSeq: streams.get(id)?.sent ?? 0, ...none })
+      return
+    }
+    screens.reveal(id, fromSeq === 'live' ? 'none' : fromSeq, (revealed) =>
+      answer(revealed ?? { kind: 'gone', endSeq: 0, ...none })
     )
   }
 

@@ -174,7 +174,14 @@ describe('the cutover from the IPC route to the port', () => {
     const t = setup()
     t.cutOver()
     // The port holds a chunk that starts at byte 200; main, stalled, has not yet relayed bytes 0..200.
-    t.port.receive({ type: 'data', id: 'a', data: 'z'.repeat(100), seq: 300, fast: false })
+    t.port.receive({
+      type: 'data',
+      id: 'a',
+      data: 'z'.repeat(100),
+      seq: 300,
+      prev: 200,
+      fast: false
+    })
 
     t.link.onLinkDown({ link: 1, reason: 'deadline' })
     // It is not shown ahead of the bytes before it: main's copy, relayed over IPC, brings it in order.
@@ -213,8 +220,8 @@ describe('the cutover from the IPC route to the port', () => {
     const t = setup()
     t.cutOver()
     // Contiguous with the page (starts at 0), then a chunk across a gap main's copy still owes.
-    t.port.receive({ type: 'data', id: 'a', data: 'held-output', seq: 11, fast: false })
-    t.port.receive({ type: 'data', id: 'b', data: 'z'.repeat(10), seq: 60, fast: false })
+    t.port.receive({ type: 'data', id: 'a', data: 'held-output', seq: 11, prev: 0, fast: false })
+    t.port.receive({ type: 'data', id: 'b', data: 'z'.repeat(10), seq: 60, prev: 50, fast: false })
 
     const next = handPort()
     t.link.onPort({ v: V, link: 2 }, next)
