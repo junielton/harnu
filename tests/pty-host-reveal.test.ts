@@ -7,7 +7,6 @@
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Terminal } from '@xterm/headless'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeProc {
@@ -51,6 +50,7 @@ import {
 import { output as inlineViewport, scroll as inlineScroll } from './fixtures/inline-viewport.mjs'
 import { output as padOutput } from './fixtures/pad-output.mjs'
 import { output as staticTui, scroll as tuiScroll } from './fixtures/static-tui.mjs'
+import { consumer as consumerOf, history, shown, type Consumer } from './helpers/screen-consumer'
 
 const ESC = '\x1b'
 const KIB = 1024
@@ -59,6 +59,8 @@ const COLS = 120
 const ROWS = 40
 
 type Revealed = Extract<HostToMain, { type: 'revealed' }>
+
+const consumer = (cols = COLS, rows = ROWS): Consumer => consumerOf(cols, rows)
 
 afterEach(() => {
   h.spawned.length = 0
@@ -127,91 +129,6 @@ function host(): {
         .join('')
   }
 }
-
-interface Consumer {
-  term: Terminal
-  write(data: string): Promise<void>
-  /** The colours the program set, by index. */
-  colours: Map<number, string>
-}
-
-function consumer(cols = COLS, rows = ROWS): Consumer {
-  const term = new Terminal({ cols, rows, scrollback: 10_000, allowProposedApi: true })
-  const colours = new Map<number, string>()
-  const core = (
-    term as unknown as {
-      _core: {
-        _inputHandler: {
-          onColor(l: (e: { type: number; index?: number; color?: number[] }[]) => void): void
-        }
-      }
-    }
-  )._core
-  core._inputHandler.onColor((events) => {
-    for (const event of events) {
-      if (event.type === 1) colours.set(event.index!, event.color!.join(','))
-      else if (event.type === 2) colours.delete(event.index!)
-    }
-  })
-  return { term, colours, write: (data) => new Promise((done) => term.write(data, done)) }
-}
-
-interface Internals {
-  coreService: { isCursorHidden: boolean }
-  coreMouseService: { activeEncoding: string }
-  _bufferService: { buffer: { scrollTop: number; scrollBottom: number } }
-}
-
-/** A line with what every cell shows: its character and its colours and styles. */
-function line(term: Terminal, y: number): string {
-  const row = term.buffer.active.getLine(y)
-  if (!row) return ''
-  let out = ''
-  for (let x = 0; x < term.cols; x++) {
-    const c = row.getCell(x)!
-    if (c.getWidth() === 0) continue
-    const style = [
-      c.isBold(),
-      c.isDim(),
-      c.isItalic(),
-      c.isUnderline(),
-      c.isInverse(),
-      c.getFgColorMode(),
-      c.getFgColor(),
-      c.getBgColorMode(),
-      c.getBgColor()
-    ]
-    const plain = style.every((v) => !v)
-    const chars = c.getChars() || ' '
-    out += plain ? chars : `${chars}{${style.map(Number).join('.')}}`
-  }
-  // A blank cell and one never written look the same.
-  return out.replace(/ +$/, '')
-}
-
-/** What AC-27 compares: the screen, the cursor, the region and the modes. */
-function shown(c: Consumer): object {
-  const { term } = c
-  const core = (term as unknown as { _core: Internals })._core
-  const buffer = term.buffer.active
-  return {
-    grid: [term.cols, term.rows],
-    buffer: buffer.type,
-    rows: Array.from({ length: term.rows }, (_, y) => line(term, buffer.baseY + y)),
-    cursor: [buffer.cursorX, buffer.cursorY, core.coreService.isCursorHidden],
-    region: [core._bufferService.buffer.scrollTop, core._bufferService.buffer.scrollBottom],
-    modes: term.modes,
-    encoding: core.coreMouseService.activeEncoding,
-    colours: [...c.colours]
-  }
-}
-
-/** Every line, scrollback included. */
-const history = (c: Consumer): string[] =>
-  Array.from({ length: c.term.buffer.normal.length }, (_, y) => {
-    const row = c.term.buffer.normal.getLine(y)!
-    return row.translateToString(true)
-  })
 
 interface Story {
   /** What the consumer had when it stopped receiving. */
@@ -334,6 +251,21 @@ describe('a revealed terminal matches a continuous one', () => {
       expect(shown(revealed)).toEqual(shown(continuous))
     }
   )
+
+  it('a snapshot restores the keypad mode and the pixel mouse encoding', async () => {
+    const h = host()
+    h.emit(`${ESC}=${ESC}[?1003h${ESC}[?1016hkeypad and pixels`)
+    h.flushed()
+    // A resize after the offset asked for makes the answer a snapshot.
+    h.resize(COLS, ROWS + 1)
+    const answer = await h.reveal(0)
+    expect(answer.kind).toBe('snapshot')
+    const revealed = consumer(answer.cols, answer.rows)
+    await revealed.write(answer.data)
+    expect(revealed.term.modes.applicationKeypadMode).toBe(true)
+    expect(shown(revealed)).toMatchObject({ encoding: 'SGR_PIXELS' })
+    expect(revealed.term.modes.mouseTrackingMode).toBe('any')
+  })
 
   it('answers a new terminal with everything, while it is all still held', async () => {
     const h = host()

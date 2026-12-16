@@ -18,10 +18,7 @@ interface FakeProc {
   emit(data: string): void
 }
 
-const h = vi.hoisted(() => ({
-  spawned: [] as unknown[],
-  backlog: [] as ((behind: boolean) => void)[]
-}))
+const h = vi.hoisted(() => ({ spawned: [] as unknown[] }))
 
 vi.mock('node-pty', () => ({
   spawn: () => {
@@ -47,19 +44,6 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-// The model's own hold, taken and freed by hand: its backlog drains on the same timers the window
-// closes on.
-vi.mock('../src/main/pty-host/screen-model', async (original) => {
-  const real = await original<typeof import('../src/main/pty-host/screen-model')>()
-  return {
-    ...real,
-    createHostScreen: (options: Parameters<typeof real.createHostScreen>[0]) => {
-      h.backlog.push(options.onBacklog)
-      return real.createHostScreen(options)
-    }
-  }
-})
-
 import { createPtyHostClient } from '../src/main/pty-host/client'
 import { createPtyHostCore } from '../src/main/pty-host/core'
 import {
@@ -70,6 +54,7 @@ import {
   type MainToHost,
   type WindowToHost
 } from '../src/main/pty-host/protocol'
+import { handWorkers } from './helpers/screen-worker'
 
 const KIB = 1024
 const MIB = 1024 * 1024
@@ -82,11 +67,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   h.spawned.length = 0
-  h.backlog.length = 0
 })
 
 /** A PTY with a window linked to it, as after the activation of the data port. */
-function linked(): {
+function linked(screenWorker?: ReturnType<typeof handWorkers>): {
   proc: FakeProc
   pty: ReturnType<ReturnType<typeof createPtyHostClient>['spawn']>
   heard: { data: string; fast: boolean }[]
@@ -95,7 +79,7 @@ function linked(): {
   linkKey(data: string): void
 } {
   const pair = createPortPair()
-  createPtyHostCore(pair.host)
+  createPtyHostCore(pair.host, { screenWorker })
   const client = createPtyHostClient(pair.main)
   const heard: { data: string; fast: boolean }[] = []
   client.onOutput((_id, data, _seq, fast) => heard.push({ data, fast }))
@@ -156,15 +140,19 @@ describe('the holds of a PTY', () => {
     expect(proc.paused).toBe(true)
   })
 
-  it("puts the model's hold back when the window closes, if the model is still behind", () => {
-    const { proc, pty } = linked()
-    h.backlog[0]!(true)
+  it('the model hold returns when the keystroke window ends', () => {
+    // A worker that parses only what the test says it has: the backlog is the model's own.
+    const workers = handWorkers()
+    const { proc, pty } = linked(workers)
+    workers.last().ready()
+    for (let i = 0; i < 80; i++) proc.emit('x'.repeat(64 * KIB))
+    vi.advanceTimersByTime(16)
     expect(proc.paused).toBe(true)
     pty.write('k', true)
     expect(proc.paused).toBe(false)
     vi.advanceTimersByTime(WINDOW_OVER)
     expect(proc.paused).toBe(true)
-    h.backlog[0]!(false)
+    workers.last().ack()
     expect(proc.paused).toBe(false)
   })
 
