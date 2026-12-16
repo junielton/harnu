@@ -9,6 +9,7 @@ import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import type { ClaudeBootConfig, RoutingTable, RoutingEntry } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Per-folder "Claude Boot" dialog (design.md §6 — Claude Boot). A `Dialog`
@@ -142,7 +143,10 @@ function close(): void {
 }
 
 const dialogRef = ref<HTMLElement | null>(null)
-const closeButtonRef = ref<HTMLElement | null>(null)
+const closeButton = ref<InstanceType<typeof Button> | null>(null)
+const closeButtonRef = computed<HTMLElement | null>(
+  () => (closeButton.value?.$el as HTMLElement) ?? null
+)
 useFocusTrap({ active: isOpen, containerRef: dialogRef, initialFocusRef: closeButtonRef })
 
 function onBackdropMousedown(e: MouseEvent): void {
@@ -309,29 +313,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
           class="flex shrink-0 items-center justify-between border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            type="button"
-            class="border border-border bg-transparent text-text-3 transition hover:text-text"
-            style="padding: 7px 14px; font-size: 12.5px; border-radius: 5px; height: 28px"
-            @click="reset()"
-          >
+          <Button variant="ghost" size="sm" @click="reset()">
             {{ t('claudeBoot.resetFolder') }}
-          </button>
-          <button
-            ref="closeButtonRef"
-            type="button"
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          </Button>
+          <Button variant="ghost" size="sm" ref="closeButton" @click="close()">
             {{ t('settings.close') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

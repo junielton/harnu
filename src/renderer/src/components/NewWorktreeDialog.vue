@@ -8,6 +8,7 @@ import { slugifyBranchName } from '../lib/branch-slug'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import BranchCombobox from './ui/BranchCombobox.vue'
 import type { Api, BranchRef } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * "New worktree" plan + create dialog — a non-destructive `Dialog` variant
@@ -1044,90 +1045,30 @@ onBeforeUnmount(() => {
           style="padding: 12px 18px; gap: 8px"
         >
           <template v-if="phase === 'form'">
-            <button
-              class="border border-border bg-transparent text-text-2 transition hover:text-text"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-              "
-              @click="close()"
-            >
+            <Button variant="ghost" size="sm" @click="close()">
               {{ $t('actions.cancel') }}
-            </button>
-            <button
-              class="inline-flex items-center bg-accent text-accent-ink transition"
-              style="
-                gap: 6px;
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                border: none;
-                height: 28px;
-              "
-              :style="{
-                opacity: canCreate ? 1 : 0.4,
-                cursor: canCreate ? 'pointer' : 'not-allowed'
-              }"
-              :disabled="!canCreate"
-              @click="create()"
-            >
+            </Button>
+            <Button variant="primary" size="sm" :disabled="!canCreate" @click="create()">
               <GitBranch :size="13" :stroke-width="1.8" />
               {{ $t('worktree.create.confirm') }}
-            </button>
+            </Button>
           </template>
 
           <!-- Progress, still running: a disabled "Creating…" affordance. -->
           <template v-else-if="!createError">
-            <button
-              class="bg-accent text-accent-ink"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                border: none;
-                height: 28px;
-                opacity: 0.4;
-                cursor: not-allowed;
-              "
-              disabled
-            >
+            <Button variant="primary" size="sm" disabled>
               {{ $t('worktree.create.creating') }}
-            </button>
+            </Button>
           </template>
 
           <!-- Progress, failed: Back to form or Close. -->
           <template v-else>
-            <button
-              class="border border-border bg-transparent text-text-2 transition hover:text-text"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-              "
-              @click="close()"
-            >
+            <Button variant="ghost" size="sm" @click="close()">
               {{ $t('actions.cancel') }}
-            </button>
-            <button
-              class="border border-border bg-surface text-text transition hover:bg-surface-2"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-              "
-              @click="backToForm()"
-            >
+            </Button>
+            <Button variant="soft" size="sm" @click="backToForm()">
               {{ $t('worktree.create.back') }}
-            </button>
+            </Button>
           </template>
         </footer>
       </div>

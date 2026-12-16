@@ -2,18 +2,19 @@
 /**
  * The Fleet panel (design.md §6 "Fleet icon and panel", tabs shell spec "The Fleet"). Floats above the
  * footer's right end and takes no room from the panes. Urgent sessions (needs input, errored, stuck) are
- * cards with what they wait on; the others are one line each, folded after four. A needs-input card has
+ * cards with what they wait on; the others are one line each, all of them unless the operator set a
+ * fold count in the filter popover. A needs-input card has
  * no Allow or Deny: Needs you owns it (BUG-2), and the card links to its row there. The order button and
  * the state filter are the removed Fleet rail's, stored under its keys (`stores/layout.ts`).
  *
  * Not a popover: no click elsewhere closes it and no other footer popover does either. Its `x`, the
  * footer icon, Esc while it has the focus, a click on a session and a click on a browser page it covers
  * close it. It also opens by itself for a failed or stuck session (`lib/fleet-arrival.ts`) and never
- * takes the focus when it does. While it is open it never
- * gets shorter, so the control under the pointer does not move.
+ * takes the focus when it does. While the pointer is over it, it never gets shorter, and its filter
+ * popover hangs from the panel's bottom, so the control under the pointer does not move.
  */
 import FleetRing from './FleetRing.vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside, useNow } from '@vueuse/core'
 import {
@@ -32,6 +33,7 @@ import { useUiStore } from '../stores/ui'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { sessionTitle } from '../lib/session-label'
 import {
+  FLEET_FOLD_BOUNDS,
   FLEET_LIST_STATES,
   fleetCounts,
   fleetPanelView,
@@ -41,6 +43,7 @@ import {
 } from '../lib/fleet-list'
 import { failureBadge } from './failure-badge'
 import { humanizeDuration } from './usage-format'
+import Stepper from './ui/Stepper.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 const sessions = useSessionsStore()
@@ -56,7 +59,16 @@ const ordered = computed(() => orderFleetList(sessions.fleetEntries, layout.flee
 /** Unfiltered: the filter changes the list only, never the counts. */
 const counts = computed(() => fleetCounts(sessions.fleetEntries))
 const view = computed(() =>
-  fleetPanelView(ordered.value, { hidden: layout.fleetHiddenStates, showAll: showAll.value })
+  fleetPanelView(ordered.value, {
+    hidden: layout.fleetHiddenStates,
+    showAll: showAll.value,
+    foldAfter: layout.fleetFoldAfter
+  })
+)
+// A new fold count applies at once, also to a list the operator had unfolded.
+watch(
+  () => layout.fleetFoldAfter,
+  () => (showAll.value = false)
 )
 const filterActive = computed(() => layout.fleetHiddenStates.size > 0)
 const allHidden = computed(
@@ -189,6 +201,22 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPagePointerD
 const filterEl = ref<HTMLElement | null>(null)
 const filterButtonEl = ref<HTMLElement | null>(null)
 onClickOutside(filterEl, () => (filterOpen.value = false), { ignore: [filterButtonEl] })
+// Over a short panel the popover reaches above it, so a browser page there freezes for it too.
+useNativeOverlay('fleet-filter', filterEl)
+
+// The popover opens under the header, then hangs from the panel's bottom, which never moves: a fold
+// change that grows or shortens the panel leaves it where it is. Over a panel too short for it, its
+// bottom is the panel's bottom, so it stays on screen.
+const FILTER_TOP = 34
+const filterBottom = ref<number | null>(null)
+watch(filterOpen, async (open) => {
+  filterBottom.value = null
+  if (!open) return
+  await nextTick()
+  if (!rootEl.value || !filterEl.value) return
+  const room = rootEl.value.offsetHeight - FILTER_TOP - filterEl.value.offsetHeight
+  filterBottom.value = Math.max(0, room)
+})
 
 // While the pointer is over the panel it never gets shorter: it keeps the tallest height it reached, so the
 // control under the pointer does not move when a session leaves the list. Once the pointer leaves, the
@@ -227,15 +255,18 @@ onBeforeUnmount(() => observer?.disconnect())
     class="anim-fade-in-scale fixed z-40 text-text"
     style="right: 8px; bottom: 32px; width: 300px; font-size: 12px; line-height: 1.45"
     @keydown="onKeydown"
+    @pointerenter="onPanelEnter"
+    @pointerleave="onPanelLeave"
   >
     <section
       ref="panelEl"
       data-dsqa-part="fleet-panel"
       class="flex flex-col overflow-hidden rounded-lg border border-border-2 bg-sidebar shadow-pop"
-      :style="{ maxHeight: '640px', minHeight: minHeight ? `${minHeight}px` : undefined }"
+      :style="{
+        maxHeight: 'min(640px, calc(100vh - 40px))',
+        minHeight: minHeight ? `${minHeight}px` : undefined
+      }"
       :aria-label="t('fleet.title')"
-      @pointerenter="onPanelEnter"
-      @pointerleave="onPanelLeave"
     >
       <header
         class="flex shrink-0 items-center border-b border-border text-text-2"
@@ -443,7 +474,8 @@ onBeforeUnmount(() => observer?.disconnect())
       role="dialog"
       :aria-label="t('fleet.filter.title')"
       class="anim-fade-in-scale absolute overflow-hidden rounded-sm border border-border-2 bg-surface shadow-pop"
-      style="top: 34px; right: 28px; width: 220px; z-index: 1"
+      :style="filterBottom === null ? { top: `${FILTER_TOP}px` } : { bottom: `${filterBottom}px` }"
+      style="right: 28px; width: 220px; z-index: 1"
     >
       <div
         class="flex items-center border-b border-border text-text"
@@ -497,6 +529,23 @@ onBeforeUnmount(() => observer?.disconnect())
           :model-value="!layout.fleetHiddenStates.has(state)"
           :aria-label="t('fleet.filter.toggleAria', { state: stateLabel(state) })"
           @update:model-value="layout.toggleFleetState(state)"
+        />
+      </div>
+      <div
+        data-fleet-fold
+        class="flex items-center border-t border-border text-text-2"
+        style="gap: 8px; padding: 6px 10px; font-size: 11.5px"
+      >
+        <span class="min-w-0 flex-1">{{ t('fleet.filter.foldRows') }}</span>
+        <Stepper
+          :value="layout.fleetFoldAfter ?? t('fleet.filter.foldAll')"
+          :label="t('fleet.filter.foldRows')"
+          :decrease-label="t('fleet.filter.foldFewer')"
+          :increase-label="t('fleet.filter.foldMore')"
+          :can-decrease="layout.fleetFoldAfter !== null"
+          :can-increase="(layout.fleetFoldAfter ?? 0) < FLEET_FOLD_BOUNDS.max"
+          @decrease="layout.stepFleetFoldAfter(-1)"
+          @increase="layout.stepFleetFoldAfter(1)"
         />
       </div>
     </div>

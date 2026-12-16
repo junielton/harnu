@@ -11,6 +11,7 @@ import {
   addTrustedHost,
   removeTrustedHost
 } from '../../../shared/browser-trusted-hosts'
+import Button from './ui/Button.vue'
 
 /**
  * "Trusted dev hosts" dialog (T571 U4, spec §7.2). The folder's list of hosts that are the operator's own dev
@@ -222,7 +223,7 @@ onBeforeUnmount(() => {
             <button
               class="flex shrink-0 items-center border border-border bg-transparent text-text-2 transition hover:text-text"
               style="
-                padding: 7px 12px;
+                padding: 0 12px;
                 font-size: 12.5px;
                 font-weight: 500;
                 border-radius: 5px;
@@ -255,19 +256,9 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          <Button variant="ghost" size="sm" @click="close()">
             {{ $t('trustedHosts.close') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>
