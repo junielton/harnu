@@ -677,3 +677,31 @@ describe('Global Focus operator entry points', () => {
     expect(trees()).not.toContain(WEB)
   })
 })
+
+const openTrees = (store: Store): string[] =>
+  store.sidebarTree.filter((tree) => tree.open).map((tree) => tree.key)
+
+describe('BUG-340 All folders leaves every folder collapsed', () => {
+  it('collapses every folder, the focused one included', async () => {
+    const store = await boot()
+    await focusFolder(APP)
+
+    back()!.click()
+    await flushPromises()
+
+    expect(trees()).toHaveLength(4)
+    expect(openTrees(store)).toEqual([])
+    const bodies = [...wrapper!.element.querySelectorAll('[data-folder-content]')]
+    expect(bodies.map((body) => body.getAttribute('data-open'))).toEqual(Array(4).fill('false'))
+  })
+
+  it('collapses a focused folder that has no git', async () => {
+    const store = await boot()
+    await focusFolder(WEB)
+
+    back()!.click()
+    await flushPromises()
+
+    expect(openTrees(store)).toEqual([])
+  })
+})
