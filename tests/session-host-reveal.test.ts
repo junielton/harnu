@@ -585,3 +585,54 @@ describe('the seam between an answer and the chunks queued behind it (AC-25)', (
     expect(term.written).toEqual(['twothreefour', 'five'])
   })
 })
+
+describe('an exit while a reveal is unanswered (AC-25, AC-42)', () => {
+  const ENDED = expect.stringContaining('[session ended]')
+
+  /** `s1` shown again, its request out, then what `before` does, then the exit. */
+  async function exitsUnanswered(before: (el: HTMLElement) => unknown = () => {}) {
+    const { host, el, term } = await hiddenS1()
+    vi.useFakeTimers()
+    await host.showInHost('A', 's1')
+    const asked = lastRequest()
+    await before(el)
+    env.exit('pty-1', { exitCode: 0 })
+    return { term, asked }
+  }
+
+  it('runs the fit the reveal was holding', async () => {
+    const { term } = await exitsUnanswered(async (el) => {
+      await resizeHost(el, 100)
+      expect(resizes()).toEqual([])
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(term.cols).toBe(100)
+  })
+
+  it('keeps the queued output when no answer comes', async () => {
+    const { term } = await exitsUnanswered(() => {
+      env.emit('pty-1', 'three', 11)
+      env.emit('pty-1', 'four', 15)
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(term.written).toEqual(['three', 'four', ENDED])
+    expect(env.api.ptyReveal).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps it when the host holds no screen any more', async () => {
+    const { term, asked } = await exitsUnanswered(() => env.emit('pty-1', 'three', 11))
+    env.answer('pty-1', { request: asked, kind: 'gone', endSeq: 0 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(term.written).toEqual(['three', ENDED])
+  })
+
+  it('follows the answer that comes after the exit', async () => {
+    const { term, asked } = await exitsUnanswered(() => {
+      env.emit('pty-1', 'three', 11)
+      env.emit('pty-1', 'four', 15)
+    })
+    env.answer('pty-1', { request: asked, data: 'twothree', endSeq: 11 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(term.written).toEqual(['twothree', 'four', ENDED])
+  })
+})
