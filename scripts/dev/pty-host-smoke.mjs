@@ -297,8 +297,9 @@ async function run(mode, scratch) {
   let exited = false
   app.on('exit', () => (exited = true))
   const lines = []
-  /** What a passed run returns: the clean-up adds its line to it. */
+  /** What a passed run returns: the clean-up adds its line to it. A failed run prints its own. */
   let report = lines
+  let failed = false
   let node
   try {
     const target = await until('the inspector', () => nodeTarget(PORT))
@@ -780,6 +781,7 @@ async function run(mode, scratch) {
     }
     return lines
   } catch (error) {
+    failed = true
     try {
       console.error(
         readFileSync(path.join(scratch, `app-${mode}.log`), 'utf8')
@@ -803,11 +805,12 @@ async function run(mode, scratch) {
       for (let i = 0; i < 25 && !exited; i++) await sleep(200)
     }
     const ended = await endThisRun(scratch)
-    report.push(
-      ended.length
-        ? `✓ nothing this run started is left (${ended.length} ended here: ${ended.map((line) => line.slice(0, 120)).join(' | ')})`
-        : '✓ nothing this run started is left (none had to be ended here)'
-    )
+    const cleanedUp = ended.length
+      ? `✓ nothing this run started is left (${ended.length} ended here: ${ended.map((line) => line.slice(0, 120)).join(' | ')})`
+      : '✓ nothing this run started is left (none had to be ended here)'
+    // A run that threw returns no lines for `main` to print.
+    if (failed) console.log(`${mode}: ${cleanedUp}`)
+    else report.push(cleanedUp)
   }
 }
 
