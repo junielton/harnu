@@ -846,3 +846,121 @@ describe('BUG-342 one Collapse sessions click leaves no worktree expanded', () =
     expect(store.isWorktreeGroupOpen(GROUP_KEY)).toBe(true)
   })
 })
+
+describe('T921 Focus mode cycles the same three collapse levels as the full list', () => {
+  const collapse = (): HTMLElement => find('[data-collapse-level]')!
+  const level = (): string => collapse().getAttribute('data-collapse-level')!
+  const dots = (): number => collapse().querySelectorAll('[data-level-dot]').length
+  const body = (path: string): string =>
+    find(`[data-tree-paths^="${path}"] [data-folder-content]`)!.getAttribute('data-open')!
+
+  async function click(): Promise<void> {
+    collapse().click()
+    await flushPromises()
+  }
+
+  /** What the folder shows: its body, and whether each checkout in it is folded. */
+  const shape = (store: Store): [string, boolean, boolean] => [
+    body(APP),
+    store.isCheckoutFolded(APP),
+    store.isCheckoutFolded(WT)
+  ]
+
+  /** The level and the folder's shape now, then after each of three clicks. */
+  async function cycle(store: Store): Promise<unknown[]> {
+    const seen: unknown[] = [[level(), dots(), ...shape(store)]]
+    for (let press = 0; press < 3; press++) {
+      await click()
+      seen.push([level(), dots(), ...shape(store)])
+    }
+    return seen
+  }
+
+  it.each([
+    ['with the Worktrees group', 'true'],
+    ['without the Worktrees group', 'false']
+  ])('goes 2, 1, 0, 2 as outside Focus %s', async (_name, grouped) => {
+    localStorage.setItem('om2tab.sidebarGroupWorktrees', grouped)
+    const expected = [
+      ['2', 3, 'true', false, false],
+      ['1', 2, 'true', true, true],
+      ['0', 1, 'false', true, true],
+      ['2', 3, 'true', false, false]
+    ]
+    const full = await boot()
+    expect(await cycle(full)).toEqual(expected)
+
+    localStorage.clear()
+    localStorage.setItem('om2tab.sidebarGroupWorktrees', grouped)
+    const store = await boot()
+    await focusFolder(APP)
+    store.setCheckoutFolded(WT, false)
+    await flushPromises()
+
+    expect(await cycle(store)).toEqual(expected)
+    expect(store.sidebarFocus).toBe(APP)
+    expect(back()).not.toBeNull()
+  })
+
+  /** A focused repo taken to level 0. */
+  async function closeByCycle(): Promise<Store> {
+    const store = await boot()
+    await focusFolder(APP)
+    await click()
+    await click()
+    expect(level()).toBe('0')
+    expect(body(APP)).toBe('false')
+    return store
+  }
+
+  it('opens the closed folder from its header, which still cannot close it', async () => {
+    await closeByCycle()
+    const name = (): HTMLElement => header(APP).querySelector('[data-folder-select]')!
+
+    name().click()
+    await flushPromises()
+    expect(body(APP)).toBe('true')
+    expect(level()).toBe('1')
+
+    name().click()
+    await flushPromises()
+    expect(body(APP)).toBe('true')
+  })
+
+  it('opens the closed folder when a session in it is jumped to', async () => {
+    const store = await closeByCycle()
+
+    store.activateSession('wt-1')
+    await flushPromises()
+
+    expect(body(APP)).toBe('true')
+    expect(store.isCheckoutFolded(WT)).toBe(false)
+  })
+
+  it('opens the folder again when it is focused again', async () => {
+    await closeByCycle()
+    back()!.click()
+    await flushPromises()
+
+    header(APP).querySelector<HTMLElement>('[data-folder-select]')!.click()
+    await flushPromises()
+
+    expect(back()).not.toBeNull()
+    expect(body(APP)).toBe('true')
+  })
+
+  it('closes and opens a focused folder that has no git', async () => {
+    await boot()
+    await focusFolder(WEB)
+    expect(level()).toBe('2')
+
+    await click()
+    await click()
+    expect(level()).toBe('0')
+    expect(body(WEB)).toBe('false')
+
+    await click()
+    expect(level()).toBe('2')
+    expect(body(WEB)).toBe('true')
+  })
+})
