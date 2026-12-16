@@ -26,7 +26,7 @@ and made quit leave nothing behind). ADR: `docs/adr/0029-pty-host-process.md`.
 - `screen-host.ts` is the host thread's side of the screen models: a journal per PTY, the reveal offsets,
   the replies it writes and the supervision of the model worker. `screen-model.ts` is one model and the
   server of many; `screen-worker.ts` is the thread they run in (see "Screen models worker").
-- `protocol.ts` is the messages, version 5. Main calls the utility process's own `postMessage` once, to
+- `protocol.ts` is the messages, version 6. Main calls the utility process's own `postMessage` once, to
   hand over a `MessagePort`; everything else goes over that port.
 
 ## The data port (on by default, `HARNU_PTY_PORT=0` turns it off)
@@ -73,12 +73,37 @@ S-3b-2. The variable is read once, when main starts. `window.api` does not chang
   only from the `resized` mark.
 - **Flow control.** A PTY runs only when main's flag, the output copy's hold and the link's renderer pause
   are all off. The renderer's pause goes on the port and dies with the link.
-- **Exits.** Every IPC `pty:exit` carries main's last applied output offset (`seq`). Behind an active
+- **Exits.** Every IPC `pty:exit` carries the last offset the window was sent (`seq`). Behind an active
   link the page shows an exit after the output through that offset (never waiting more than 1 s); a park is
   shown at once. Exits are kept until `ptyDestroy`, so a pane that mounts late still hears one.
   `pty:hibernated` names the `ptyId`, so a late park does not dispose a terminal woken since.
 - **The replay floor.** The offset of a replay is a floor for the live stream: a chunk at or below it is
   dropped, queued or late, so a query in the replay gets one answer.
+
+## Hidden terminals (`HARNU_PTY_HIDE=1`, off by default)
+
+Spec S-5b. With the switch on, the host stops sending a hidden terminal's output to the window, on both
+routes. Main's copy, the pulse and the screen model still get every byte, and the model still answers every
+query. Without the switch the page sends no set and no reveal, and adoption is the S-4 replay.
+
+- **Who is delivered.** A PTY whose terminal is attached, shown and not covered; one in screen mode; one
+  whose prompt is being injected or submitted; one a pane is adopting. Everything else is hidden, a live PTY
+  nothing shows after a reload included (the page lists them with `pty:ids`). A terminal Harnu starts for an
+  agent is born hidden. `src/renderer/src/lib/pty-delivery.ts` keeps this.
+- **The set.** `pty:setDelivery` carries the document's whole hidden list with a revision, on the route in
+  use. Only a reveal turns a PTY on again. A new document is sent everything until its first set.
+- **A reveal.** The pane fits first, then asks for what came after the offset it has. The answer is a
+  `suffix` of the journal, or a `snapshot` when the journal no longer reaches back that far or the grid
+  changed. Live output waits for the answer, so nothing is written over a gap; an unanswered request is asked
+  again every 2 s. The answer is written in pieces of at most 64 KiB, one per task, and no fit runs while it
+  is written.
+- **A PTY that ends hidden.** On `release` the host sends the whole screen unasked (`request: 0`) for a PTY
+  some of whose output the document was not sent, and `pty:exit` says `catchUp`. The preload holds that exit
+  until the screen has passed, 1 s at most. A lost host cannot answer, so main sends what its 256 KiB ring
+  holds.
+- **Limits.** A resize while hidden costs a snapshot, and an inline image's effect on the screen is lost. A
+  pane first mounted after the exit shows the plain-text last lines of `terminal:status`. A crashed model
+  worker is rebuilt from the journal only (see "Screen models worker").
 
 ## Restart, down, silent
 
@@ -386,3 +411,50 @@ The first live run of this build failed and found a bug no unit test had: main p
 with an explicit `undefined` transfer list, which Electron's port refuses, so no link ever finished. The fix
 is `a message without a data port is posted without a transfer list` in `tests/pty-host-port.test.ts`. macOS
 and Windows stay pending, by hand, as for the host.
+
+## Hidden output smoke
+
+`scripts/dev/pty-host-smoke.mjs --hide-run` is the live check of hidden terminals (AC-44). It needs a probe
+build, which also makes main count each PTY's copy chunks by what the host stamped them (delivered or
+hidden), marks each reveal (`harnu-reveal:<ptyId>:request` and `:applied`) and lets the script read a
+session terminal's text:
+
+```bash
+VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
+nice -n 19 node scripts/dev/pty-host-smoke.mjs --hide-run
+nice -n 19 node scripts/dev/pty-host-smoke.mjs --hide-run --no-port
+```
+
+It starts the build with `HARNU_PTY_HIDE=1`. A session whose stub `claude` prints numbered lines is hidden by
+selecting another one, shown, then hidden across a window reload, shown, hidden and shown again, written to,
+and ended while hidden. Each hidden stretch needs the hidden count to rise and the delivered count not to;
+each show needs both reveal marks and consecutive, advancing numbers.
+
+Linux, 2026-12-16, Linux 7.0.0-48-generic, 20 cores, unpacked probe build of `024591407`, virtual display:
+
+```
+hide:                                                          (port on)
+  ✓ hidden while printing: hidden count +20, delivered count +0
+  ✓ shown with 53 consecutive lines up to tick 53, reveal marks present
+  ✓ window reloaded, same PTY b02e8640, not shown: hidden count +20, delivered count +0
+  ✓ after the reload, shown with 139 consecutive lines up to tick 139, reveal marks present
+  ✓ hidden again in the new document: hidden count +20, delivered count +0
+  ✓ shown with 186 consecutive lines up to tick 186, reveal marks present
+  ✓ after the reload, a write left a wrote note in main and no pty:data was relayed for it
+  ✓ ended while hidden, then shown: tick 195, the last line, then the exit line
+hide:                                                          (--no-port)
+  ✓ hidden while printing: hidden count +20, delivered count +0
+  ✓ shown with 54 consecutive lines up to tick 54, reveal marks present
+  ✓ window reloaded, same PTY b7bdeeb8, not shown: hidden count +20, delivered count +0
+  ✓ after the reload, shown with 138 consecutive lines up to tick 138, reveal marks present
+  ✓ hidden again in the new document: hidden count +20, delivered count +0
+  ✓ shown with 186 consecutive lines up to tick 186, reveal marks present
+  ✓ after the reload, main relayed pty:data for it (6 after one write)
+  ✓ ended while hidden, then shown: tick 197, the last line, then the exit line
+```
+
+On the same build `quit`, `sigkill` and `--port-run` passed with the switch off.
+
+A shell (an agent terminal) was checked by hand on the same build, with real clicks on its tab: born hidden
+(delivered +0), shown (delivered again, its numbered lines consecutive on screen), hidden again, and the
+same across a window reload. macOS and Windows stay pending, by hand.
