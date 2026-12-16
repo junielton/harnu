@@ -746,6 +746,17 @@ describe('BUG-341 focusing a folder opens main with the worktrees collapsed', ()
     expectMainOpenWorktreesCollapsed(store)
   })
 
+  it('leaves the worktrees open when `main` is hidden, so something stays on screen', async () => {
+    const disk = defaultDisk().filter((folder) => folder.repoId === REPO_ID)
+    const store = await boot(disk, [APP])
+
+    store.toggleSidebarFocusMode()
+    await flushPromises()
+
+    expect(store.sidebarFocus).toBe(WT)
+    expect(store.isCheckoutFolded(WT)).toBe(false)
+  })
+
   it('applies again when the folder is picked from All folders', async () => {
     const store = await boot()
     await focusFolder(APP)
