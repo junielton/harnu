@@ -107,6 +107,12 @@ export function hidePty(api: DeliveryApi, ptyId: string): void {
   api.ptySetDelivery([...hidden])
 }
 
+/** Hide `ptyId` unless a terminal or a paste of this document already has it. */
+export function hideUnconsumed(api: DeliveryApi, ptyId: string): void {
+  const gate = gates.get(ptyId)
+  if (!gate || (gate.views.size === 0 && gate.holds === 0)) hidePty(api, ptyId)
+}
+
 /** `ptyId` is gone. */
 export function forgetPty(ptyId: string): void {
   hidden.delete(ptyId)

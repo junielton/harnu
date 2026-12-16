@@ -23,6 +23,7 @@ import { operatorInput } from './operator-input'
 import { createKeyProvenance } from './key-provenance'
 import { resizeWhenShown, trackShown, whenFitted } from './terminal-shown'
 import {
+  hideUnconsumed,
   createPtyStream,
   forgetPty,
   holdDelivery,
@@ -1396,9 +1397,24 @@ async function drainBgBoot(): Promise<void> {
  * Called from the first host's setup; the watchers run in a detached effect scope so they
  * outlive that component.
  */
+/**
+ * S-5b: a new document has no consumer yet, and some live PTYs never get one (a row that did not
+ * come back). Each is hidden until something shows it, which reveals it.
+ */
+async function hideLivePtys(): Promise<void> {
+  let live: Awaited<ReturnType<typeof window.api.ptyListLive>>
+  try {
+    live = await window.api.ptyListLive()
+  } catch {
+    return // main not ready: nothing to hide yet
+  }
+  for (const p of live) hideUnconsumed(window.api, p.ptyId)
+}
+
 export function installSessionHost(): void {
   if (installed) return
   installed = true
+  if (window.api.ptyHideEnabled) void hideLivePtys()
   if (ECHO_PROBE) (window as { __harnuScreen?: typeof screenText }).__harnuScreen = screenText
   const sessions = useSessionsStore()
   const theme = useThemeStore()
