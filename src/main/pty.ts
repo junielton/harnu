@@ -1149,6 +1149,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return out
   })
 
+  // Every live PTY, sessions or not: a new document hides those it shows nothing of (S-5b).
+  ipcMain.handle('pty:ids', async () => [...ptys.keys()])
+
   // Resolve a logical session key to its live ptyId (or null when no PTY is
   // bound). Lets the MCP server / fleet view address a session's process
   // without enumerating `pty:list`. Source of truth is the PtySessionIndex.
