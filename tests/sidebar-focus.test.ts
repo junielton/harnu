@@ -787,3 +787,51 @@ describe('BUG-341 focusing a folder opens main with the worktrees collapsed', ()
     expect(store.isCheckoutFolded(WT)).toBe(false)
   })
 })
+
+describe('BUG-342 one Collapse sessions click leaves no worktree expanded', () => {
+  const collapse = (): HTMLElement => find('[data-collapse-level]')!
+
+  /** A focused repo whose worktree lists the operator opened by hand. */
+  async function focusAndOpenLists(grouped: string): Promise<Store> {
+    localStorage.setItem('om2tab.sidebarGroupWorktrees', grouped)
+    const store = await boot()
+    await focusFolder(APP)
+    store.setCheckoutFolded(WT, false)
+    store.toggleWorktreeGroup(GROUP_KEY)
+    store.toggleIdleWorktrees(GROUP_KEY)
+    store.toggleShelvedSection(GROUP_KEY)
+    await flushPromises()
+    expect(collapse().getAttribute('data-collapse-level')).toBe('2')
+    return store
+  }
+
+  it.each([
+    ['with the Worktrees group', 'true'],
+    ['without the Worktrees group', 'false']
+  ])('closes every worktree list on the first click %s', async (_name, grouped) => {
+    const store = await focusAndOpenLists(grouped)
+
+    collapse().click()
+    await flushPromises()
+
+    expect(store.isCheckoutFolded(APP)).toBe(true)
+    expect(store.isCheckoutFolded(WT)).toBe(true)
+    expect(store.isWorktreeGroupOpen(GROUP_KEY)).toBe(false)
+    expect(store.isIdleWorktreesOpen(GROUP_KEY)).toBe(false)
+    expect(store.shelvedSectionOpen(GROUP_KEY)).toBe(false)
+    expect(collapse().getAttribute('data-collapse-level')).toBe('1')
+  })
+
+  it('leaves the Worktrees group open on the same click outside Focus mode', async () => {
+    localStorage.setItem('om2tab.sidebarGroupWorktrees', 'true')
+    const store = await boot()
+    store.toggleWorktreeGroup(GROUP_KEY)
+    await flushPromises()
+
+    collapse().click()
+    await flushPromises()
+
+    expect(store.isCheckoutFolded(WT)).toBe(true)
+    expect(store.isWorktreeGroupOpen(GROUP_KEY)).toBe(true)
+  })
+})
