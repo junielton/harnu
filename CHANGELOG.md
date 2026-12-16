@@ -17,6 +17,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
   scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
 
+### Fixed
+
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+
 ## 2026-12-14
 
 ### Fixed
