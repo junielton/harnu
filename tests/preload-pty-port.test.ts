@@ -498,3 +498,54 @@ describe('a hidden terminal and the port (S-5b)', () => {
     expect(t.revealed).toHaveLength(1)
   })
 })
+
+describe('an exit of a hidden terminal (S-5b, AC-42)', () => {
+  const final = { type: 'revealed', request: 0, kind: 'snapshot', data: 'screen', endSeq: 100 }
+  const grid = { cols: 80, rows: 24, doc: 'doc-one' }
+
+  it('an exit waits for the final answer on both routes', () => {
+    // IPC: the exit is held until the answer has passed.
+    const t = setup('doc-one')
+    const gone = { exitCode: 0, seq: 0, catchUp: true }
+    t.link.onIpcExit({ id: 'a', ...gone })
+    expect(t.exits).toEqual([])
+    t.link.onIpcRevealed({ ...final, ...grid, id: 'a' } as never)
+    expect(t.revealed).toMatchObject([{ id: 'a', request: 0 }])
+    expect(t.exits).toMatchObject([{ id: 'a' }])
+
+    // The answer first: no wait left. A park has no consumer: no wait at all.
+    t.link.onIpcRevealed({ ...final, ...grid, id: 'b' } as never)
+    t.link.onIpcExit({ id: 'b', ...gone })
+    t.link.onIpcExit({ id: 'p', ...gone, reason: 'park' })
+    expect(t.exits.map((e) => e.id)).toEqual(['a', 'b', 'p'])
+
+    // Never answered: one second.
+    t.link.onIpcExit({ id: 'c', ...gone })
+    expect(t.exits).toHaveLength(3)
+    t.fire(1_000)
+    expect(t.exits.map((e) => e.id)).toEqual(['a', 'b', 'p', 'c'])
+
+    // The port: both the output before the exit and the answer are waited for.
+    const p = setup('doc-one')
+    p.cutOver()
+    p.link.onLinkActive({
+      link: 1,
+      live: [
+        { id: 'd', incarnation: 1, seq: 0 },
+        { id: 'e', incarnation: 2, seq: 0 }
+      ]
+    })
+    p.link.onIpcExit({ id: 'd', exitCode: 0, seq: 3, catchUp: true })
+    p.port.receive({ type: 'data', id: 'd', data: 'abc', seq: 3, prev: 0, fast: false })
+    expect(p.exits).toEqual([])
+    p.port.receive({ ...final, ...grid, id: 'd' })
+    expect(p.exits).toMatchObject([{ id: 'd' }])
+
+    // A route lost while waiting releases no exit ahead of its screen.
+    p.link.onIpcExit({ id: 'e', ...gone })
+    p.link.onLinkDown({ link: 1, reason: 'deadline' })
+    expect(p.exits).toHaveLength(1)
+    p.link.onIpcRevealed({ ...final, ...grid, id: 'e' } as never)
+    expect(p.exits.map((e) => e.id)).toEqual(['d', 'e'])
+  })
+})
