@@ -449,16 +449,6 @@ function fences(md: string): string[] {
 const stepIndex = (steps: { label: string }[], label: RegExp): number =>
   steps.findIndex((s) => label.test(s.label))
 
-/** The stage table rows (`| Tier    | Stage 1` header first), as raw lines. */
-function stageTableLines(md: string): string[] {
-  const lines = md.split('\n')
-  const start = lines.findIndex((l) => /^\| Tier\s+\| Stage 1/.test(l))
-  if (start === -1) return []
-  const out: string[] = []
-  for (let i = start; i < lines.length && lines[i].startsWith('|'); i++) out.push(lines[i])
-  return out
-}
-
 /** AC-16: facts first, then decisions one at a time through one-by-one; open rows stay open. */
 function authoringOrderProblems({ skill }: Docs): string[] {
   const problems: string[] = []
@@ -522,17 +512,20 @@ function reviewProblems({ skill }: Docs): string[] {
 
   const sec = section(skill, /^## Goldfish review\s*$/)
   if (!sec) return [...problems, 'no "## Goldfish review" section']
-  const table = stageTableLines(sec)
-  const specTable = stageTableLines(readFileSync(SPEC, 'utf8'))
-  if (specTable.length !== 5) problems.push('the spec stage table could not be read')
-  if (table.join('\n') !== specTable.join('\n'))
-    problems.push('the review stage table is not the spec table verbatim')
+  // One parallel round per tier (Amendments, 2026-12-14); the exact rows are graded by S-9's test.
+  const rows = sec.split('\n').filter((l) => /^\| (Medium|Large|Complex) /.test(l))
+  const complex = rows.find((l) => l.startsWith('| Complex ')) ?? ''
+  if (rows.length !== 3) problems.push('the review does not list the three tiers')
+  if (!/hostile critic, overhead lens, traceability lens/.test(complex))
+    problems.push('Complex does not run both lens critics beside the hostile critic')
   const f = flat(sec)
   if (!/fresh sub-agent/.test(f)) problems.push('a reviewer is not a fresh sub-agent')
   if (!/only the files it is handed/.test(f))
     problems.push('a reviewer may read more than its files')
-  if (!/in order/.test(f) || !/in parallel/.test(f))
-    problems.push('the stage order and the in-stage parallelism are not stated')
+  if (!/spawned in parallel, in one message/.test(f))
+    problems.push('the one parallel round is not stated')
+  if (!/Run the one-round review/.test(flat(review === -1 ? '' : steps[review].text)))
+    problems.push('the authoring step does not run the one-round review')
   return problems
 }
 

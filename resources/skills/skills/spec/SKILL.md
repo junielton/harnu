@@ -100,8 +100,8 @@ mission exists: create it as _The mission_ below says. Then work in this order:
    Complex bundle_ below. `git add` every file of the bundle, so `check` sees it tracked.
 5. **Check.** Run `check` on the spec (section below) and fix every finding, then re-run it until
    it is clean. Never flip `status: approved` while a finding stands.
-6. **Goldfish review.** Run the staged review of _Goldfish review_ below. Every finding gets its
-   disposition, and an open `Blocker` keeps the next step from running.
+6. **Goldfish review.** Run the one-round review of _Goldfish review_ below. Every finding gets
+   its disposition, and an open `Blocker` keeps the next step from running.
 7. **Approval question.** Run the no-code check of _Before the approval question_ below; a path
    outside the bundle stops you there. Then run _The approval question_ below.
 
@@ -180,22 +180,19 @@ An `untracked-path` finding from `check` means a bundle file is not added yet: `
 ## Goldfish review
 
 Every reviewer is a Goldfish: a fresh sub-agent that reads only the files it is handed (the spec,
-its persona from `agents/` beside this file, and an optional reading list), never this
-conversation. Stages run in order; the reviewers within a stage run in parallel:
+its persona from `agents/` beside this file, and an optional reading list), never this conversation.
+One round: every reviewer of the tier is spawned in parallel, in one message. A round spawns
+at most five sub-agents, a review has at most two rounds, and a Small entry spawns none.
 
-| Tier    | Stage 1 (alone) | Stage 2 (parallel)                               | Stage 3 (alone)          | Sub-agents |
-| ------- | --------------- | ------------------------------------------------ | ------------------------ | ---------- |
-| Medium  | comprehension   | —                                                | implementation readiness | 2          |
-| Large   | comprehension   | hostile critic                                   | implementation readiness | 3          |
-| Complex | comprehension   | hostile critic, overhead lens, traceability lens | implementation readiness | 5          |
+| Tier    | Reviewers (one round, in parallel)                                                        | Sub-agents |
+| ------- | ----------------------------------------------------------------------------------------- | ---------- |
+| Medium  | comprehension, implementation readiness                                                   | 2          |
+| Large   | comprehension, hostile critic, implementation readiness                                   | 3          |
+| Complex | comprehension, hostile critic, overhead lens, traceability lens, implementation readiness | 5          |
 
-One re-review per stage after fixes, so the worst case is twice the column. A round spawns
-at most five sub-agents, and a Small entry spawns none.
-
-**Spawning.** Each reviewer is one `Agent` call with `subagent_type: "general-purpose"` (never
-`fork`, which inherits this conversation) and, under D-14, a `model` other than yours whenever one
-is available. The prompt carries absolute paths and nothing else: no summary, no excerpt, no line
-of this conversation.
+**Spawning.** Each reviewer is one `Agent` call with `subagent_type: "general-purpose"` (never `fork`,
+which inherits this conversation) and, under D-14, a `model` other than yours whenever one is
+available. The prompt carries absolute paths and nothing else: no summary, excerpt or chat line.
 
 | Reviewer                 | Persona                   | Reading list                                    |
 | ------------------------ | ------------------------- | ----------------------------------------------- |
@@ -218,9 +215,11 @@ per this spec". Before its gaps, compare the paraphrase with your intent: where 
 spec says what you did not mean, and a wrong paraphrase is a finding (reviewer `comprehension`,
 at least `Major`). Fix the spec; a comprehension gap is never contested.
 
-**Dispositions.** Write each finding's one disposition in `critics.md` beside the spec: fix it,
-contest it with checkable evidence, escalate it to a D-n, or decline it to an `NG-n`. A reviewer
-that failed is `not run`, never "no findings"; a re-review is a new row with the next round.
+**One fix pass.** Wait for every report and read them together. In one write, give every finding its
+disposition in `critics.md`, beside the spec; apply every accepted fix in as few edit calls as you
+can (one when possible); then run `check` once and fix what it reports. A finding that changes
+behaviour, scope or a decision is escalated to a D-n for the operator, never folded into that edit.
+A reviewer that failed is `not run`, never "no findings".
 
 ```md
 # Goldfish review
@@ -244,9 +243,14 @@ Persona files are read by a general-purpose sub-agent, so `CLAUDE.md` may reach 
 ```
 
 `disposition` is `fix`, `contest`, `escalate D-n` or `decline NG-n`. `check` lints this file:
-`undisposed-finding` (no disposition, or a D-n or NG-n the spec lacks), `weak-contest` (evidence
-that is only "intentional", or a contested comprehension gap) and `reviewer-not-run` (a reviewer
-whose last round failed).
+`undisposed-finding` (no disposition, or a D-n or NG-n the spec lacks), `weak-contest` (evidence that
+is only "intentional", or a contested comprehension gap) and `reviewer-not-run` (its last round failed).
+
+**At most one re-review.** Then run again only the reviewers that raised a `Blocker` or `Major` you
+fixed, in parallel, in one message, each with the same persona and the spec: a new round-2 row in the
+Reviewers table and its own fix pass, never a third round. A `Blocker` stays open until its disposition
+is written and, for a fix, round 2 no longer raises it; one still open after round 2 is escalated to a
+D-n and stays open until the operator answers. While a `Blocker` is open, the approval question is not asked.
 
 **Recording.** Each disposition is one `mission_log` on the mission's "Approve spec" step (its
 `stepId` from `mission_get`): `kind: 'decision'`, or `'surprise'` for a finding that changed the design.
@@ -278,10 +282,6 @@ never a glob, so a literal file path stays as it is and a glob gives its prefix:
   "mission": "<mnt-…>"
 }
 ```
-
-**An open `Blocker` holds the question.** A `Blocker` stays open until its disposition is written
-and, for a fix, the stage's re-review no longer raises it. While a `Blocker` is open,
-the approval question is not asked.
 
 ## Before the approval question
 
@@ -317,8 +317,8 @@ on the "Approve spec" step with `mission_log`. Then point the operator at the cr
 Mission dropdown, tick _The operator approves the spec_ on the "Approve spec" step. The skill never
 ticks the criterion, and no verb of yours can. The next step is `harnu:orchestrate-delivery`.
 
-On a no or a change: apply it inside the bundle, re-run the stage of _Goldfish review_ it touches,
-and ask the question again.
+On a no or a change: apply it inside the bundle, run again, in one message, the reviewers of
+_Goldfish review_ it touches, and ask the question again.
 
 With no operator to answer (the turn ends with the question unanswered): call `mission_set_blocker`
 on the "Approve spec" step as the operator's, so the Mission dropdown lists it as owed by them, and

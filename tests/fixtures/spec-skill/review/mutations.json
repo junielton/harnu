@@ -1,11 +1,23 @@
 {
   "_note": "Each mutation is applied to the real text it targets (skill = SKILL.md, or a persona file under agents/ by its name). A mutation names a literal `find` or a regex `pattern`; the test first asserts it matches, then that the named check reports at least one problem on the mutated text.",
-  "stages": [
+  "round": [
     {
       "target": "skill",
-      "find": "| Complex | comprehension   | hostile critic, overhead lens, traceability lens | implementation readiness | 5          |",
-      "replace": "| Complex | comprehension   | hostile critic, overhead lens, traceability lens | implementation readiness | 6          |",
+      "find": "traceability lens, implementation readiness | 5 ",
+      "replace": "traceability lens, implementation readiness | 6 ",
       "why": "the Sub-agents column counts the reviewers of its row"
+    },
+    {
+      "target": "skill",
+      "find": "| Large   | comprehension, hostile critic, implementation readiness ",
+      "replace": "| Large   | comprehension, implementation readiness ",
+      "why": "Large runs the hostile critic in the same round"
+    },
+    {
+      "target": "skill",
+      "find": "in parallel, in one message. A round",
+      "replace": "in order, one message each. A round",
+      "why": "every reviewer of the round is spawned in one message"
     },
     {
       "target": "skill",
@@ -15,15 +27,51 @@
     },
     {
       "target": "skill",
-      "find": "One re-review per stage",
-      "replace": "Re-review until clean",
-      "why": "one re-review per stage, so the worst case is bounded"
+      "find": "at most two rounds",
+      "replace": "as many rounds as it needs",
+      "why": "a review has at most two rounds"
     },
     {
       "target": "skill",
-      "find": "a Small entry spawns none",
-      "replace": "a Small entry spawns one",
-      "why": "a Small entry spawns no sub-agent"
+      "find": "In one write, give every finding",
+      "replace": "One by one, give every finding",
+      "why": "the dispositions are written once"
+    },
+    {
+      "target": "skill",
+      "find": "in as few edit calls as you",
+      "replace": "in one edit call per finding as you",
+      "why": "the accepted fixes are batched"
+    },
+    {
+      "target": "skill",
+      "find": "then run `check` once",
+      "replace": "then run `check` after each edit",
+      "why": "check runs once after the fixes"
+    },
+    {
+      "target": "skill",
+      "find": "never folded into that edit",
+      "replace": "or folded into that edit",
+      "why": "a change of scope or decision is never batched silently"
+    },
+    {
+      "target": "skill",
+      "find": "run again only the reviewers",
+      "replace": "run again all the reviewers",
+      "why": "only the reviewers whose Blocker or Major was fixed run again"
+    },
+    {
+      "target": "skill",
+      "find": "never a third round",
+      "replace": "then a third round",
+      "why": "there is no third round"
+    },
+    {
+      "target": "skill",
+      "find": "one still open after round 2 is escalated",
+      "replace": "one still open after round 2 is dropped",
+      "why": "a Blocker open after round 2 goes to the operator"
     }
   ],
   "personas": [

@@ -112,9 +112,12 @@ override the tier; it takes your word without arguing.
   is UI.
 - **A mission starts the moment the work leaves Small.** Its finish line is the delivery
   itself, not the spec, and it has one step, "Approve spec", with one criterion that only you can tick.
-- **Fresh reviewers read the spec cold.** Two for Medium, three for Large, five for
-  Complex, each started on a different model when one is available and handed nothing but
-  file paths. Every finding gets one written answer in `critics.md` beside the spec.
+- **Fresh reviewers read the spec cold, all in one round.** Two for Medium, three for Large,
+  five for Complex, started together, each on a different model when one is available and handed
+  nothing but file paths. Every finding gets one written answer in `critics.md` beside the spec, and
+  the fixes are applied in one pass. Only a reviewer whose serious finding (`Blocker` or `Major`)
+  was fixed reads the spec again, once. A `Blocker` still open after that is put to you as a
+  decision, and the approval question waits for your answer.
 
 **How you approve.** When the spec is clean and reviewed, the session opens it in a pane
 beside the session and asks one question: `Approve this spec?`. On a yes it marks the spec
