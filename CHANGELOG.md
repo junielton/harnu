@@ -20,10 +20,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+
 ### Changed
 
 - A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
   **I'll check**. You see where to go and what you are looking for before you start the steps.
+
 ## 2026-12-16
 
 ### Fixed
@@ -36,6 +38,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
 - **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
 - **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+
 ### Changed
 
 - **Restart session asks first when the session is busy.** If it is working, waiting for your input, or has an agent still running (a subagent, a workflow or a working teammate, even one that has gone quiet during a long command), Restart (from the Session menu or its keyboard shortcut) now asks before it stops anything. An idle or ended session restarts right away, as before.
