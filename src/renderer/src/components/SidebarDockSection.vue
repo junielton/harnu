@@ -57,13 +57,14 @@ const age = computed(() => formatClock(now.value - props.oldestAt))
 </script>
 
 <template>
-  <!-- `min-h` is the head's own height: on a short window an open body gives way, never the head. -->
+  <!-- `min-h` is the head plus the island's two 1px borders: on a short window an open body gives
+       way, never the head. -->
   <section
     v-if="count > 0"
     :data-dock="dock"
     :data-dsqa-part="dock"
     :data-island="island"
-    class="flex min-h-[34px] flex-col"
+    class="flex min-h-[36px] flex-col"
   >
     <button
       type="button"

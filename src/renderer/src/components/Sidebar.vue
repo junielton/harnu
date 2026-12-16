@@ -533,6 +533,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
     <footer class="shrink-0" data-island="sidebar-dock">
       <div data-dock-section class="flex items-center gap-1" style="padding: 0 8px">
         <button
+          data-dock-add
           class="group flex h-[34px] flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"
           style="padding: 0 8px; font-size: 12px"
           @click="ui.openDialog('addFolder')"

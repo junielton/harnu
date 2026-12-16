@@ -2649,7 +2649,9 @@ Add folder row. Each dock section is an island with its own 1px `--border` outli
 
 - **Dock row height: 34px.** A folded dock section and the Add folder island are the same kind of
   element and the same height: their one button (the section's head, the Add folder button) is 34px
-  tall, with no vertical space between it and its island's border.
+  tall, with no vertical space between it and its island's border. So its keyboard focus ring sits
+  inside it (`outline-offset: -2px`), and an open section is never squeezed below 36px (the row and
+  the two borders).
 - **Head** (`<button>`, `aria-expanded`), one line: label · count · age · chevron.
   34px tall (the dock row height), `padding: 0 12px`, `gap: 6px`, the line centred (label, count and
   age share a baseline), 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
