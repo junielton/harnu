@@ -432,6 +432,8 @@ describe('adoption after a reload (AC-26)', () => {
     const { host } = await load()
     const el = hostEl(80, 24)
     host.registerHost('A', el, { focusRegionId: 'main', primary: true })
+    // As the pane does it: adopt what is alive, then show.
+    await host.ensureReadopted()
     await host.showInHost('A', 's2')
 
     // Both are asked at once, and nothing waits for either answer.

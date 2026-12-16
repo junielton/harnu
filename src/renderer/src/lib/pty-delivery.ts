@@ -51,15 +51,17 @@ export interface PtyStreamDeps {
   size(cols: number, rows: number): void
   /** Write a piece of an answer. */
   write(data: string, done: () => void): void
+  /** A new terminal on a PTY that already ran: it asks for everything, shown or not. */
+  adopt?: boolean
+  /** Read while no one looks (screen mode): never hidden. */
+  pinned?: boolean
 }
 
 /** One terminal's view of one PTY. */
 export interface PtyStream {
   data(data: string, seq: number): void
-  /** The PTY is no longer sent to the window: the next `show` reveals it. */
-  hide(): void
-  /** The terminal wants the output: reveal it when it was hidden. */
-  show(): void
+  /** The terminal is on screen and not covered, or is not: hide or reveal its PTY. */
+  setShown(shown: boolean): void
   /** True while a fit must wait for the answer; one is then run after it. */
   deferFit(): boolean
   /** Write `line` after everything already on its way (the exit line). */
@@ -67,9 +69,30 @@ export interface PtyStream {
   dispose(): void
 }
 
-/* ---- the hidden set, one per window ---- */
+/* ---- who wants each PTY's output, one record per window ---- */
 
+/** A terminal of this window on a PTY, as the hidden set sees it. */
+interface View {
+  /** On screen and not covered, or one that is read while no one looks, or still adopting. */
+  wants(): boolean
+  show(): void
+  hide(): void
+}
+
+interface Gate {
+  views: Set<View>
+  /** Prompts being pasted or submitted. */
+  holds: number
+}
+
+const gates = new Map<string, Gate>()
 const hidden = new Set<string>()
+
+function gateOf(ptyId: string): Gate {
+  let gate = gates.get(ptyId)
+  if (!gate) gates.set(ptyId, (gate = { views: new Set(), holds: 0 }))
+  return gate
+}
 
 /** Ask the host to stop sending `ptyId`. */
 export function hidePty(api: DeliveryApi, ptyId: string): void {
@@ -78,9 +101,90 @@ export function hidePty(api: DeliveryApi, ptyId: string): void {
   api.ptySetDelivery([...hidden])
 }
 
-/** `ptyId` is wanted again, or gone. The host turns it on only for a reveal. */
-export function unhidePty(ptyId: string): void {
+/** `ptyId` is gone. */
+export function forgetPty(ptyId: string): void {
   hidden.delete(ptyId)
+  gates.delete(ptyId)
+}
+
+/** Tell the host, and each terminal of `ptyId`, whether its output is wanted. */
+function settle(api: DeliveryApi, ptyId: string): void {
+  const gate = gateOf(ptyId)
+  const views = [...gate.views]
+  if (gate.holds > 0 || views.some((view) => view.wants())) {
+    // The host turns delivery on only for a reveal, which each terminal that needs one asks.
+    hidden.delete(ptyId)
+    for (const view of views) view.show()
+    return
+  }
+  for (const view of views) view.hide()
+  hidePty(api, ptyId)
+}
+
+/** A prompt going into a PTY, which must be delivered until it is submitted. */
+export interface DeliveryHold {
+  /** A chunk arrived, ending at `seq`. */
+  data(seq: number): void
+  release(): void
+}
+
+/** The longest a paste's timers wait for its reveal. */
+const HOLD_ANSWER_MS = 5_000
+
+/**
+ * Keep `ptyId` delivered and call `onOutput` for output newer than what was printed before the
+ * hold. The terminal of the PTY, if it was hidden, catches up first; the watcher then asks an
+ * observer's reveal (`live`), which settles neither the terminal's offset nor its request.
+ */
+export function holdDelivery(api: DeliveryApi, ptyId: string, onOutput: () => void): DeliveryHold {
+  gateOf(ptyId).holds++
+  settle(api, ptyId)
+
+  let answered = false
+  let released = false
+  let floor = 0
+  let latest = -1
+  let request = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+
+  const stopAsking = (): void => {
+    clearTimeout(retry)
+    clearTimeout(giveUp)
+    off()
+  }
+  const answer = (endSeq: number): void => {
+    if (answered) return
+    answered = true
+    floor = endSeq
+    stopAsking()
+    if (latest > floor) onOutput()
+  }
+  const ask = (): void => {
+    request = api.ptyReveal(ptyId, 'live')
+    retry = setTimeout(ask, REVEAL_RETRY_MS)
+  }
+  const off = api.onPtyRevealed(ptyId, (revealed) => {
+    if (revealed.request === request) answer(revealed.endSeq)
+  })
+  const giveUp = setTimeout(() => answer(0), HOLD_ANSWER_MS)
+  ask()
+
+  return {
+    data(seq) {
+      if (!answered) latest = Math.max(latest, seq)
+      else if (seq > floor) onOutput()
+    },
+    release() {
+      if (released) return
+      released = true
+      stopAsking()
+      // No record: the PTY is gone, and its id is not used again.
+      const gate = gates.get(ptyId)
+      if (!gate) return
+      gate.holds--
+      settle(api, ptyId)
+    }
+  }
 }
 
 /** `text` in pieces, never splitting a surrogate pair. */
@@ -98,17 +202,22 @@ function piecesOf(text: string): string[] {
 
 export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   const { api, ptyId } = deps
+  /** It starts without the PTY's past: an adoption, or a PTY hidden before it existed. */
+  const missed = !!deps.adopt || hidden.has(ptyId)
   /**
    * `live`: chunks are written as they come. `asking`: a request is out, chunks queue. `writing`:
    * its answer was accepted and is being written, chunks queue. `gap`: something was missed and
    * no request is out, chunks are dropped (the next answer covers them).
    */
-  let mode: 'live' | 'asking' | 'writing' | 'gap' = 'live'
+  let mode: 'live' | 'asking' | 'writing' | 'gap' = missed ? 'gap' : 'live'
   /** The offset the terminal was given up to. */
   let offset: number | 'none' = 'none'
   /** It was hidden since the last request, so showing it takes a reveal. */
-  let behind = false
-  let wanted = true
+  let behind = missed
+  let shown = !deps.adopt
+  /** Adopting: wanted until the first answer is written. */
+  let adopting = !!deps.adopt
+  let wanted = !deps.adopt
   let disposed = false
   let frozen = false
   let fitPending = false
@@ -144,12 +253,15 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     request = 0
     const mine = ++attempt
     stopTimers()
+    // A terminal taken off the page before xterm drew it never finishes its fit: ask again.
+    retry = setTimeout(giveUp, REVEAL_RETRY_MS)
     // The fit goes first, so its `pty:resize` reaches the host's model ahead of the request.
     deps.fit(() => {
       if (mine !== attempt || mode !== 'asking' || disposed) return
       frozen = true
       fitPending = false
       request = api.ptyReveal(ptyId, offset)
+      clearTimeout(retry)
       retry = setTimeout(giveUp, REVEAL_RETRY_MS)
     })
   }
@@ -204,6 +316,10 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     fitPending = false
     // Once: the grid the answer gave is not necessarily the pane's.
     deps.fit(() => {})
+    if (adopting) {
+      adopting = false
+      return settle(api, ptyId)
+    }
     if (mode === 'gap' && wanted) ask()
   }
 
@@ -215,6 +331,28 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   const offRoute = api.onPtyRouteDropped(() => {
     if (mode === 'asking') thaw()
   })
+
+  const view: View = {
+    wants: () => shown || adopting || !!deps.pinned,
+    hide() {
+      wanted = false
+      behind = true
+      if (mode !== 'asking') return
+      attempt++
+      stopTimers()
+      dropQueue()
+      mode = 'gap'
+      request = 0
+      frozen = false
+      fitPending = false
+    },
+    show() {
+      wanted = true
+      // An accepted answer is written to its end first; `finish` asks again when this one is stale.
+      if (behind && mode !== 'writing' && mode !== 'asking') ask()
+    }
+  }
+  gateOf(ptyId).views.add(view)
 
   return {
     data(data, seq) {
@@ -228,23 +366,10 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
       queue.push({ seq, chunk: deps.take(data) })
     },
 
-    hide() {
-      wanted = false
-      behind = true
-      if (mode !== 'asking') return
-      attempt++
-      stopTimers()
-      dropQueue()
-      mode = 'gap'
-      request = 0
-      frozen = false
-      fitPending = false
-    },
-
-    show() {
-      wanted = true
-      // An accepted answer is written to its end first; `finish` asks again when this one is stale.
-      if (behind && mode !== 'writing' && mode !== 'asking') ask()
+    setShown(next) {
+      // An adopting terminal asks on its first report, shown or not.
+      shown = next
+      settle(api, ptyId)
     },
 
     deferFit() {
@@ -273,6 +398,7 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
       dropQueue()
       offAnswer()
       offRoute()
+      gates.get(ptyId)?.views.delete(view)
     }
   }
 }

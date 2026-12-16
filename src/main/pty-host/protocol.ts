@@ -122,7 +122,17 @@ export interface QuitEntry {
 }
 
 export type MainToHost =
-  | ({ type: 'spawn'; file: string; args: string[]; options: PtySpawnOptions } & Target)
+  /**
+   * `background`: main creates it on its own (an agent's terminal), so no window has a terminal
+   * for it yet. It starts hidden once the window's document has sent a hidden set (S-5b).
+   */
+  | ({
+      type: 'spawn'
+      file: string
+      args: string[]
+      options: PtySpawnOptions
+      background?: boolean
+    } & Target)
   /** `operator`: a key the operator typed, which opens the echo fast path. */
   | ({ type: 'write'; data: string; operator: boolean } & Target)
   | ({ type: 'resize'; cols: number; rows: number } & Target)

@@ -1,4 +1,5 @@
-import { createPromptSubmitter } from './prompt-submit'
+import { holdDelivery } from '../lib/pty-delivery'
+import { createPromptSubmitter, type PromptSubmitter } from './prompt-submit'
 import { buildBracketedPaste } from '../lib/composer-core'
 import type { InjectionLedgerEventInput } from '../stores/injection-ledger'
 
@@ -38,11 +39,26 @@ export function pasteAndSubmit(
   text: string,
   record?: (event: InjectionLedgerEventInput) => void
 ): void {
+  let submitter: PromptSubmitter | null = null
+  let disposeData: (() => void) | null = null
+  // S-5b: a hidden PTY is revealed before the paste, on the same route, so its echo is delivered.
+  // Only the quiet timer waits for the answer; the paste is written at once.
+  const hold = window.api.ptyHideEnabled
+    ? holdDelivery(window.api, ptyId, () => submitter?.onData())
+    : null
+  if (hold) disposeData = window.api.onPtyData(ptyId, (_data, seq) => hold.data(seq))
+  const stopData = (): void => {
+    disposeData?.()
+    disposeData = null
+    hold?.release()
+  }
+
   try {
     // T40: bracketed-paste-wrap so a MULTI-LINE prompt lands atomically in the
     // TUI instead of submitting line-by-line (the submitter fires the \r).
     window.api.ptyWrite(ptyId, buildBracketedPaste(text))
   } catch {
+    stopData()
     return // PTY gone between resolve and write
   }
   record?.({ type: 'paste-written' })
@@ -50,15 +66,13 @@ export function pasteAndSubmit(
   // Observe this PTY's output via a dedicated subscription and let the pure
   // submitter decide when the paste has settled. `onSettled` tears down both
   // subscriptions; a PTY exit before submit cancels cleanly.
-  let disposeData: (() => void) | null = null
   let disposeExit: (() => void) | null = null
   const teardown = (): void => {
-    disposeData?.()
-    disposeData = null
+    stopData()
     disposeExit?.()
     disposeExit = null
   }
-  const submitter = createPromptSubmitter({
+  const submit = createPromptSubmitter({
     submit: () => {
       try {
         window.api.ptyWrite(ptyId, '\r')
@@ -74,6 +88,7 @@ export function pasteAndSubmit(
     setTimer: (cb, ms) => setTimeout(cb, ms),
     clearTimer: (h) => clearTimeout(h)
   })
-  disposeData = window.api.onPtyData(ptyId, () => submitter.onData())
-  disposeExit = window.api.onPtyExit(ptyId, () => submitter.cancel())
+  submitter = submit
+  if (!hold) disposeData = window.api.onPtyData(ptyId, () => submit.onData())
+  disposeExit = window.api.onPtyExit(ptyId, () => submit.cancel())
 }

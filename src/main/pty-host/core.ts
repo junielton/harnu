@@ -392,6 +392,8 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
 
   /** The window's document and, per PTY, what it is sent (S-5b). */
   let windowDoc: string | undefined
+  /** The document has sent a hidden set, an empty one included. */
+  let setsHeard = false
   /** `rev`: the last set applied. `given`: the offset the last chunk for the window ended at. */
   const delivery = new Map<string, { hidden: boolean; rev: number; given: number }>()
 
@@ -404,6 +406,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   /** A document was replaced or said its name: all is delivered until it sends a set. */
   function newDocument(doc: string | null): void {
     windowDoc = doc ?? undefined
+    setsHeard = false
     for (const to of delivery.values()) {
       to.hidden = false
       to.rev = 0
@@ -413,6 +416,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   /** Stops delivery of the listed PTYs. A set of another document, or an older one, does nothing. */
   function setDelivery(set: DeliverySet): void {
     if (set.doc !== windowDoc) return
+    setsHeard = true
     for (const id of set.hidden) {
       if (!current.has(id)) continue
       const to = deliveryOf(id)
@@ -529,6 +533,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     }
     incarnations.set(incarnation, inc)
     current.set(id, inc)
+    if (message.background && setsHeard) deliveryOf(id).hidden = true
     // node-pty's own grid when none is asked for.
     screens.open(id, message.options.cols ?? 80, message.options.rows ?? 24)
     // Answered before the handlers attach, so no output or exit can precede the pid.
