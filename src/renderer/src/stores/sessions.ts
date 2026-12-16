@@ -2869,8 +2869,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     browsingAllFolders.value = false
   }
 
+  /** Back to the full list, every folder collapsed, so the next pick is one click away. */
   function showAllFolders(): void {
     browsingAllFolders.value = true
+    setCollapseLevel(0)
   }
 
   function followFolderSelection(path: string): void {
