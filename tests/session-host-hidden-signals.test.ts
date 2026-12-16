@@ -537,3 +537,23 @@ describe('an agent terminal that ends while hidden (AC-42)', () => {
     wrapper.unmount()
   })
 })
+
+describe('a new document with nothing on screen (AC-26)', () => {
+  it('hides every live PTY nothing shows, until something shows it', async () => {
+    env.api.ptyListLive.mockResolvedValue([
+      { sessionKey: 's1', ptyId: 'pty-7', cols: 80, rows: 24 },
+      // A session whose row did not come back after the reload: nothing will ever adopt it.
+      { sessionKey: 'synthetic-gone', ptyId: 'pty-9', cols: 80, rows: 24 }
+    ])
+    const { host } = await load()
+    await settle()
+    expect(env.hidden()).toEqual(['pty-7', 'pty-9'])
+
+    const el = hostEl(80, 24)
+    host.registerHost('A', el, { focusRegionId: 'main', primary: true })
+    await host.ensureReadopted()
+    await host.showInHost('A', 's1')
+    expect(env.api.ptyReveal.mock.calls).toEqual([['pty-7', 'none']])
+    expect(env.hidden()).toEqual(['pty-9'])
+  })
+})
