@@ -12,6 +12,7 @@ export const watchdogReviewRequested = ref(false)
 import { computed, nextTick, useId, watch } from 'vue'
 import Dialog from './ui/Dialog.vue'
 import type { WatchdogRow } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Old watchdogs review (design.md §6 "Old watchdogs review dialog", Automations phase 2 S-5).
@@ -163,38 +164,24 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
     </p>
 
     <template #footer>
-      <button
-        type="button"
-        class="border border-border bg-transparent text-text-2 transition hover:text-text"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: var(--radius-sm);
-          height: 28px;
-        "
+      <Button
+        variant="ghost"
+        size="sm"
         :disabled="busy || loadFailed"
         data-test="watchdog-review-keep"
         @click="keep"
       >
         {{ $t('automations.update.keep') }}
-      </button>
-      <button
-        type="button"
-        class="border border-red/35 bg-red-soft text-red transition disabled:opacity-50"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: var(--radius-sm);
-          height: 28px;
-        "
+      </Button>
+      <Button
+        variant="danger"
+        size="sm"
         :disabled="busy || loadFailed || tickedCount === 0"
         data-test="watchdog-review-remove"
         @click="remove"
       >
         {{ $t('automations.update.remove', { n: tickedCount }) }}
-      </button>
+      </Button>
     </template>
   </Dialog>
 </template>

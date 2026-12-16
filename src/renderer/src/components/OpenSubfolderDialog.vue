@@ -6,6 +6,7 @@ import type { SubfolderEntry, ChildFolderEntry } from '../../../preload'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import Button from './ui/Button.vue'
 
 /**
  * "Open subfolder" picker (T69, made lazy in T73). Two modes over the folder the
@@ -432,40 +433,18 @@ onBeforeUnmount(() => {
             <template v-else-if="truncated">{{ $t('openSubfolder.levelTruncated') }}</template>
           </span>
           <div class="flex shrink-0 items-center" style="gap: 8px">
-            <button
-              class="border border-border bg-transparent text-text-2 transition hover:text-text"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-              "
-              @click="close()"
-            >
+            <Button variant="ghost" size="sm" @click="close()">
               {{ $t('actions.cancel') }}
-            </button>
-            <button
-              class="flex items-center bg-accent text-accent-ink transition"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                border: none;
-                height: 28px;
-                gap: 7px;
-              "
-              :style="{
-                opacity: rows.length > 0 ? 1 : 0.4,
-                cursor: rows.length > 0 ? 'pointer' : 'not-allowed'
-              }"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               :disabled="rows.length === 0"
               @click="confirmSelection()"
             >
               <FolderIcon :size="13" :stroke-width="1.7" />
               {{ $t('openSubfolder.open') }}
-            </button>
+            </Button>
           </div>
         </footer>
       </div>

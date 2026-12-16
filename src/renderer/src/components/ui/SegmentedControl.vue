@@ -154,13 +154,13 @@ function optionDisabled(opt: SegOption): boolean {
 /* Sizes mirror the original inline pills (design.md §6). */
 .seg-md {
   height: 28px;
-  padding: 5px 10px;
+  padding: 0 10px;
   font-size: 12px;
   border-radius: 5px;
 }
 .seg-sm {
   height: 26px;
-  padding: 5px 9px;
+  padding: 0 9px;
   font-size: 11.5px;
   border-radius: 5px;
 }

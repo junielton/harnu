@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import Button from './ui/Button.vue'
 
 /**
  * "New folder" dialog (T69). Creates a subfolder INSIDE the folder the
@@ -218,40 +219,13 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          <Button variant="ghost" size="sm" @click="close()">
             {{ $t('actions.cancel') }}
-          </button>
-          <button
-            class="flex items-center bg-accent text-accent-ink transition"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              border: none;
-              height: 28px;
-              gap: 7px;
-            "
-            :style="{
-              opacity: canSubmit ? 1 : 0.4,
-              cursor: canSubmit ? 'pointer' : 'not-allowed'
-            }"
-            :disabled="!canSubmit"
-            @click="submit()"
-          >
+          </Button>
+          <Button variant="primary" size="sm" :disabled="!canSubmit" @click="submit()">
             <FolderPlus :size="13" :stroke-width="1.7" />
             {{ $t('newFolder.create') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

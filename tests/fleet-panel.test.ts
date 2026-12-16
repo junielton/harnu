@@ -141,6 +141,7 @@ describe('the Fleet panel', () => {
       session('t1', 'working', { modified: new Date(Date.now() - 10 * MINUTE).toISOString() }),
       session('i1', undefined)
     ])
+    for (let i = 0; i < 4; i++) useLayoutStore().stepFleetFoldAfter(1)
     const w = await mountPanel()
 
     // Errored before stuck, both cards; idle is left out.
@@ -160,6 +161,43 @@ describe('the Fleet panel', () => {
     expect(useLayoutStore().fleetOrder).toBe('oldest-first')
     expect(ids(w, 'data-fleet-card')).toEqual(['e1', 't1'])
     expect(ids(w, 'data-fleet-row')).toEqual(['w6', 'w5', 'w4', 'w3', 'w2', 'w1', 'd1'])
+  })
+
+  it('lists every row by default; the stepper brings the fold back and All removes it', async () => {
+    seed(Array.from({ length: 10 }, (_, i) => session(`w${i}`, 'working')))
+    const w = await mountPanel()
+    expect(ids(w, 'data-fleet-row')).toHaveLength(10)
+    expect(w.find('[data-fleet-more]').exists()).toBe(false)
+
+    await w.get('[data-fleet-filter-button]').trigger('click')
+    const value = (): string => w.get('[data-fleet-fold] [data-stepper-value]').text()
+    const less = w.get('[data-fleet-fold] [data-stepper-decrease]')
+    const more = w.get('[data-fleet-fold] [data-stepper-increase]')
+    expect(value()).toBe('All')
+    expect(less.attributes('disabled')).toBeDefined()
+
+    for (let i = 0; i < 4; i++) await more.trigger('click')
+    expect(value()).toBe('4')
+    expect(ids(w, 'data-fleet-row')).toHaveLength(4)
+    expect(w.get('[data-fleet-more]').text()).toBe('6 more working')
+
+    for (let i = 0; i < 4; i++) await less.trigger('click')
+    expect(value()).toBe('All')
+    expect(ids(w, 'data-fleet-row')).toHaveLength(10)
+    expect(w.find('[data-fleet-more]').exists()).toBe(false)
+  })
+
+  it('a new fold count folds again a list the operator had unfolded', async () => {
+    seed(Array.from({ length: 6 }, (_, i) => session(`w${i}`, 'working')))
+    const layout = useLayoutStore()
+    layout.stepFleetFoldAfter(1)
+    const w = await mountPanel()
+    await w.get('[data-fleet-more]').trigger('click')
+    expect(ids(w, 'data-fleet-row')).toHaveLength(6)
+
+    layout.stepFleetFoldAfter(1)
+    await flushPromises()
+    expect(ids(w, 'data-fleet-row')).toHaveLength(2)
   })
 
   it('filter hides states from the list only', async () => {
@@ -235,22 +273,65 @@ describe('the Fleet panel', () => {
   })
 })
 
+describe('the Fleet filter popover', () => {
+  it('hangs from the panel bottom, so a panel that grows does not move it', async () => {
+    seed([session('w1', 'working')])
+    const w = await mountPanel()
+    const size = (el: Element, height: number): void => {
+      Object.defineProperty(el, 'offsetHeight', { configurable: true, value: height })
+    }
+    size(w.get('[data-fleet-panel]').element, 320)
+    const spy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.hasAttribute('data-fleet-filter') ? 220 : 0
+    })
+
+    await w.get('[data-fleet-filter-button]').trigger('click')
+    await flushPromises()
+    const popover = w.get('[data-fleet-filter]').element as HTMLElement
+    // 320 (panel) - 34 (under the header) - 220 (popover).
+    expect(popover.style.bottom).toBe('66px')
+    expect(popover.style.top).toBe('')
+    spy.mockRestore()
+  })
+
+  it('stays on screen over a panel shorter than the popover', async () => {
+    seed([session('w1', 'working')])
+    const w = await mountPanel()
+    await w.get('[data-fleet-filter-button]').trigger('click')
+    await flushPromises()
+    expect((w.get('[data-fleet-filter]').element as HTMLElement).style.bottom).toBe('0px')
+  })
+})
+
 describe('the Fleet panel height', () => {
+  // The window can be as short as 500px and the list no longer folds, so a fixed 640px would push
+  // the header, and the filter with it, above the window.
+  it('never grows past the top of a short window', async () => {
+    seed([session('w1', 'working')])
+    const w = await mountPanel()
+    const panel = w.get('[data-dsqa-part="fleet-panel"]').element as HTMLElement
+    expect(panel.style.maxHeight).toBe('min(640px, calc(100vh - 40px))')
+  })
+
   it('holds its height only while the pointer is over it', async () => {
     seed([session('s1', 'needs-input')])
     const w = await mountPanel()
     const panel = w.get('[data-dsqa-part="fleet-panel"]')
+    // The panel and its popover together: a pointer on the popover still counts as over the panel.
+    const hover = w.get('[data-fleet-panel]')
     Object.defineProperty(panel.element, 'offsetHeight', { configurable: true, value: 420 })
 
     // At rest nothing pins the height: the panel fits its content.
     expect((panel.element as HTMLElement).style.minHeight).toBe('')
 
     // Under the pointer the height it has is kept, so a row leaving does not move the control there.
-    await panel.trigger('pointerenter')
+    await hover.trigger('pointerenter')
     expect((panel.element as HTMLElement).style.minHeight).toBe('420px')
 
     // The pointer leaves: the panel fits its content again (2026-12-04 tester notes).
-    await panel.trigger('pointerleave')
+    await hover.trigger('pointerleave')
     expect((panel.element as HTMLElement).style.minHeight).toBe('')
   })
 })

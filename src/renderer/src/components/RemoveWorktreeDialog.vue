@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
+import Button from './ui/Button.vue'
 
 /**
  * "Remove worktree" confirm dialog — a destructive `Dialog` variant
@@ -122,7 +123,10 @@ function close(): void {
 
 const dialogRef = ref<HTMLElement | null>(null)
 /** Confirm button gets initial focus — the primary action of the dialog. */
-const confirmButtonRef = ref<HTMLElement | null>(null)
+const confirmButton = ref<InstanceType<typeof Button> | null>(null)
+const confirmButtonRef = computed<HTMLElement | null>(
+  () => (confirmButton.value?.$el as HTMLElement) ?? null
+)
 
 useFocusTrap({
   active: isOpen,
@@ -265,41 +269,19 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          <Button variant="ghost" size="sm" @click="close()">
             {{ $t('actions.cancel') }}
-          </button>
-          <button
-            ref="confirmButtonRef"
-            class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
-            style="
-              gap: 6px;
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              border: none;
-              height: 28px;
-            "
-            :style="{
-              opacity: removing ? 0.4 : 1,
-              cursor: removing ? 'not-allowed' : 'pointer'
-            }"
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            ref="confirmButton"
             :disabled="removing"
             @click="remove()"
           >
             <Trash2 :size="13" :stroke-width="1.8" />
             {{ $t('worktree.remove.confirm') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

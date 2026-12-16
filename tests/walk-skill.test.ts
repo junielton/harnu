@@ -4,7 +4,7 @@
  * Two claims, both about what a session is told and what it can reach:
  *  - the skill ships ON by default (D-21), names its plain-sentence triggers and `/walk`, is staged into a new
  *    session of a fresh install, and can still be switched off in Settings → Skills;
- *  - the end-of-feature offer is three options in chat, once per finished feature, never automatic (D-20), and a
+ *  - the end-of-feature offer is four options in chat (three modes and Not now), once per finished feature, never automatic (D-20), and a
  *    session with the skill off never offers, because the offer exists nowhere else.
  *
  * The real `resources/skills/` tree is staged (nothing is faked but Electron and the home directory), so a rename
@@ -121,16 +121,18 @@ describe('the walk skill', () => {
     ).not.toContain(path.join(h.userDataDir, 'skills'))
   })
 
-  it('the offer is three options in chat, once per feature and never automatic', async () => {
+  // The title is cited by spec AC-48 (walk-conformance); T924 made the offer four options (three modes + Not now).
+  it('the offer is four options in chat, once per feature and never automatic', async () => {
     const offer = flat(
       /## Offer a walk when a feature is done([\s\S]*?)(?=\n## )/.exec(skill())![1]
     )
 
-    // exactly the three options, by their labels, through AskUserQuestion
+    // exactly the four options (T924), by their labels, through AskUserQuestion
     expect(offer).toContain('`AskUserQuestion`')
-    for (const label of ['Walk me through it', 'Test it end to end', 'Not now'])
+    for (const label of ['Just the steps', 'Learn it', 'Test it with me', 'Not now'])
       expect(offer, label).toContain(`**${label}**`)
-    expect(offer).toMatch(/exactly three options/)
+    expect(offer).toMatch(/exactly four options/)
+    expect(offer).toMatch(/\(a `guide` walk\)/)
     expect(offer).toMatch(/\(a `learn` walk\)/)
     expect(offer).toMatch(/\(a `check` walk\)/)
     // one line, once per finished feature, never for a trivial change, never starting one on its own
@@ -143,10 +145,10 @@ describe('the walk skill', () => {
     expect(offer).toMatch(/do not ask again for it/)
     // a session with the skill off never offers; and the offer is the only AskUserQuestion of the skill
     expect(offer).toMatch(/A session with this skill off never offers/)
-    expect(offer).toMatch(/the only time this skill uses `AskUserQuestion`/)
+    expect(offer).toMatch(/the only times this skill uses `AskUserQuestion`/)
 
     // the offer lives in the walk skill and nowhere else, so a session with it off cannot offer
-    const offerSentence = /Test it end to end/
+    const offerSentence = /Test it with me/
     const others = readdirSync(path.join(SKILLS, 'skills'))
       .filter((n) => n !== 'walk')
       .flatMap((n) => {
@@ -230,5 +232,112 @@ describe('the walk skill', () => {
     expect(contract).toMatch(
       /"They said done, I'll mark the criterion"\s*\|[^|]*the close-out settles/
     )
+  })
+
+  // T924: three modes, a training shape for `learn`, and one instruction per line.
+  describe('the walk modes and the one-instruction rule (T924)', () => {
+    const contractRaw = (): string => read(WALK_DIR, 'references', 'panel-contract.md')
+
+    it('SKILL.md picks the mode from the phrase and asks once only when it implies none (AC-5)', () => {
+      const body = flat(skill())
+      const step = /\*\*Pick the source and the mode\*\*([\s\S]*?)\n2\. /.exec(
+        body.replace(/ (\d)\. /g, '\n$1. ')
+      )
+      expect(step, 'the first step also picks the mode').not.toBeNull()
+      const text = step![1]
+      // a clear phrase maps to a mode with no question
+      expect(text).toMatch(/clear phrase picks it with no question/)
+      expect(text).toMatch(/"teach me"[^`]*`learn`/)
+      expect(text).toMatch(/"just walk me through the steps"[^`]*`guide`/)
+      expect(text).toMatch(/"test it with me"[^:]*: `check`/)
+      // an unclear request gets ONE question with the three modes
+      expect(text).toMatch(
+        /"\/walk", "make a walk"[^.]*\*\*one\*\* `AskUserQuestion` with three options/
+      )
+      for (const label of ['Just the steps', 'Learn it', 'Test it with me'])
+        expect(text, label).toContain(`**${label}**`)
+      expect(text).toMatch(/Never ask when a phrase already picked the mode/)
+      // the offer of a finished feature lists the same three plus Not now (checked in the offer test)
+    })
+
+    it('the contract has a Learn walks section with the training shape (AC-2)', () => {
+      const sec = /## Learn walks([\s\S]*?)(?=\n## )/.exec(contractRaw())
+      expect(sec, 'a "Learn walks" section').not.toBeNull()
+      const text = flat(sec![1])
+      expect(text).toMatch(/training/)
+      expect(text).toMatch(/real flow, end to end/)
+      expect(text).toMatch(/Field meanings/)
+      expect(text).toMatch(/How to read the result/)
+      expect(text).toMatch(/common errors, each with its fix/)
+      expect(text).toMatch(/explain or demo the feature to someone else|able to teach it/)
+      for (const f of ['`teach`', '`edge`', '`more`']) expect(text, f).toContain(f)
+      // the default reading of "walk me through it"
+      expect(text).toMatch(/"walk me through it" means one/)
+    })
+
+    it('the contract says a guide walk carries no teach prose (AC-1)', () => {
+      const sec = /## Guide walks([\s\S]*?)(?=\n## )/.exec(contractRaw())
+      expect(sec, 'a "Guide walks" section').not.toBeNull()
+      const text = flat(sec![1])
+      expect(text).toMatch(/just the steps/i)
+      expect(text).toMatch(/No `teach`/)
+      expect(text).toMatch(/NOT_IN_GUIDE/)
+      expect(text).toMatch(/Explain more/)
+      expect(text).toMatch(/`fails` is optional/)
+    })
+
+    it("REPLs, tests, queries, curl and gh are the agent's job in every mode (AC-3)", () => {
+      const contract = flat(contractRaw())
+      const gate =
+        /Something you can verify yourself is never served to the operator, in any mode:([^]*?)(?= An action only)/.exec(
+          contract
+        )
+      expect(gate, 'the gate rule').not.toBeNull()
+      for (const w of [
+        '`tinker`',
+        '`rails console`',
+        '`node`',
+        'test',
+        'database query',
+        '`curl`',
+        '`gh`'
+      ])
+        expect(gate![1], w).toContain(w)
+      expect(gate![1]).toMatch(/verified/)
+      expect(gate![1]).toMatch(/evidence/)
+      // the hard gate states it for every mode too
+      expect(contract).toMatch(
+        /What you can verify, you verify\. The operator never does it for you\./
+      )
+    })
+
+    it('one instruction per do[].text, with a good and a bad example (AC-4)', () => {
+      const raw = contractRaw()
+      const rule = /\*\*One instruction per `do\[\]\.text`\.\*\*([\s\S]*?)(?=\n- \*\*)/.exec(raw)
+      expect(rule, 'the rule').not.toBeNull()
+      const text = flat(rule![1])
+      expect(text).toMatch(/One imperative/)
+      expect(text).toMatch(/one `do` item per field, or a `table`/)
+      expect(text).toMatch(/never a comma list in prose/)
+      expect(text).toMatch(
+        /Bad[^`]*`Click New Map Entry, set make Winnebago, type fixed, value 150,000\.`/
+      )
+      expect(text).toMatch(/Good/)
+    })
+
+    it('the contract example follows its own rule (AC-4)', () => {
+      const json = /```json\n([\s\S]*?)```/.exec(contractRaw())![1]
+      const example = JSON.parse(json) as { do: { text: string }[] }
+      expect(example.do.length).toBeGreaterThan(1)
+      for (const d of example.do) {
+        // one imperative: no "then", no "and <verb>", no comma-joined actions
+        expect(d.text, d.text).not.toMatch(/\bthen\b/i)
+        expect(d.text, d.text).not.toMatch(/\band (type|click|press|open|paste|set|fill)\b/i)
+        expect(d.text, d.text).not.toMatch(/,/)
+      }
+      expect(JSON.stringify(example)).not.toContain(
+        'paste this line in a terminal, then press Enter'
+      )
+    })
   })
 })
