@@ -668,9 +668,9 @@ async function createLiveHelper(
   // after the adoption above, so the line follows the replayed scrollback.
   live.ioDisposers.push(
     window.api.onPtyExit(ptyId, (evt) => {
-      if (!evt.hostRestart) return
-      if (stream) stream.end(hostRestartedLine())
-      else term.write(hostRestartedLine())
+      const line = evt.hostRestart ? hostRestartedLine() : undefined
+      if (stream) stream.end(line)
+      else if (line) term.write(line)
     })
   )
 

@@ -67,7 +67,11 @@ export interface ScreenHost {
    * `fromSeq`. A suffix is answered at once; a snapshot once the model has parsed up to it. Null if
    * there is no screen to give.
    */
-  reveal(id: string, fromSeq: number | 'none', answer: (reveal: ScreenReveal | null) => void): void
+  reveal(
+    id: string,
+    fromSeq: number | 'none' | 'snapshot',
+    answer: (reveal: ScreenReveal | null) => void
+  ): void
   /** The PTY is past the backlog mark and not yet back under the low one. */
   behind(id: string): boolean
   /** So far behind that not even a keystroke window may let it print. */
@@ -554,12 +558,15 @@ export function createScreenHost(options: ScreenHostOptions): ScreenHost {
       const at = model.endSeq
       const held = floor(model)
       const { resizedAt } = model
+      // `snapshot`: the whole screen whatever the buffer holds, for a PTY about to be released.
       const suffix =
-        fromSeq === 'none'
-          ? resizedAt === undefined && held === 0
-          : fromSeq >= held && fromSeq <= at && (resizedAt === undefined || resizedAt < fromSeq)
+        fromSeq === 'snapshot'
+          ? false
+          : fromSeq === 'none'
+            ? resizedAt === undefined && held === 0
+            : fromSeq >= held && fromSeq <= at && (resizedAt === undefined || resizedAt < fromSeq)
       if (suffix) {
-        const data = since(model, fromSeq === 'none' ? 0 : fromSeq)
+        const data = since(model, typeof fromSeq === 'number' ? fromSeq : 0)
         return respond({ kind: 'suffix', data, endSeq: at, ...model.size })
       }
       if (stopped) return respond(null)
