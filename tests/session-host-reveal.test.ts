@@ -143,6 +143,8 @@ function fakeApi() {
   let request = 0
   const revealedSubs = new Map<string, Set<(answer: Answer) => void>>()
   const routeSubs = new Set<() => void>()
+  /** The hidden list the preload would hold: a set replaces it, a reveal takes a PTY off. */
+  const hidden = new Set<string>()
   let hibernated: Listener<{ sessionKey: string; ptyId?: string }> | null = null
   const sub = <T>(map: Map<string, Set<T>>, id: string, cb: T): (() => void) => {
     if (!map.has(id)) map.set(id, new Set())
@@ -176,8 +178,14 @@ function fakeApi() {
     shellOpenExternal: vi.fn(),
     explorerResolve: vi.fn(),
     ptyHideEnabled: true,
-    ptySetDelivery: vi.fn((_hidden: string[]) => {}),
-    ptyReveal: vi.fn((_id: string, _fromSeq: number | 'none' | 'live') => ++request),
+    ptySetDelivery: vi.fn((ids: string[]) => {
+      hidden.clear()
+      for (const id of ids) hidden.add(id)
+    }),
+    ptyReveal: vi.fn((id: string, _fromSeq: number | 'none' | 'live') => {
+      hidden.delete(id)
+      return ++request
+    }),
     onPtyRevealed: (id: string, cb: (answer: Answer) => void) => sub(revealedSubs, id, cb),
     onPtyRouteDropped: (cb: () => void) => {
       routeSubs.add(cb)
@@ -186,6 +194,7 @@ function fakeApi() {
   }
   return {
     api,
+    hidden: (): string[] => [...hidden].sort(),
     /** The host answers a reveal. */
     answer(ptyId: string, answer: Partial<Answer> & { request: number; endSeq: number }): void {
       const full = { id: ptyId, kind: 'suffix' as const, data: '', cols: 80, rows: 24, ...answer }
@@ -411,5 +420,52 @@ describe('showing a hidden terminal (AC-25)', () => {
     for (const piece of written) expect(Buffer.byteLength(piece)).toBeLessThanOrEqual(65_536)
     expect(written.join('')).toBe(data)
     expect(term.written.at(-1)).toBe('live')
+  })
+})
+
+describe('adoption after a reload (AC-26)', () => {
+  it('adoption after a reload is a reveal without gap and blocks no other pane', async () => {
+    env.api.ptyListLive.mockResolvedValue([
+      { sessionKey: 's1', ptyId: 'pty-7', cols: 80, rows: 24 },
+      { sessionKey: 's2', ptyId: 'pty-8', cols: 80, rows: 24 }
+    ])
+    const { host } = await load()
+    const el = hostEl(80, 24)
+    host.registerHost('A', el, { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's2')
+
+    // Both are asked at once, and nothing waits for either answer.
+    expect(env.api.ptyCreate).not.toHaveBeenCalled()
+    expect(env.api.ptyReplay).not.toHaveBeenCalled()
+    expect(env.api.ptyReveal.mock.calls).toEqual([
+      ['pty-7', 'none'],
+      ['pty-8', 'none']
+    ])
+    const [first, second] = fakes.FakeTerminal.all
+    expect(el.contains(second!.element!)).toBe(true)
+    // Adopting keeps both delivered.
+    expect(env.hidden()).toEqual([])
+
+    env.emit('pty-8', 'early', 5)
+    env.emit('pty-8', 'after', 15)
+    env.answer('pty-8', {
+      request: env.api.ptyReveal.mock.results[1]!.value as number,
+      kind: 'snapshot',
+      data: 'screen',
+      endSeq: 10
+    })
+    await settle(20)
+    expect(second!.written).toEqual(['<reset>', 'screen', 'after'])
+    expect(first!.written).toEqual([])
+
+    // The one behind it is hidden once it has its screen.
+    env.answer('pty-7', {
+      request: env.api.ptyReveal.mock.results[0]!.value as number,
+      data: 'old',
+      endSeq: 3
+    })
+    await settle(20)
+    expect(first!.written).toEqual(['old'])
+    expect(env.hidden()).toEqual(['pty-7'])
   })
 })
