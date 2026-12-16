@@ -10,6 +10,16 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-16
+
+### Changed
+
+- **Terminals you are not looking at stay out of your typing's way.** While a session's or a side shell's
+  terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
+  up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
+  A terminal that was resized while hidden comes back redrawn, with its text and history but without inline
+  images. Folder terminals are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
+
 ## 2026-12-15
 
 ### Added

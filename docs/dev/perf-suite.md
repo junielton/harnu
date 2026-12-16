@@ -225,6 +225,72 @@ What the numbers do not say:
   would reach the typing path was not investigated.
 - A run on a calm machine (load under 10) has not been taken, in either set.
 
+## Keystroke-to-echo after hiding
+
+The same script after S-5c turned hiding on by default (`HARNU_PTY_HIDE` unset; spec
+`docs/specs/2026-12-09-typing-path/spec.md`, S-5c, AC-30). The echo terminal is the baseline's: a folder
+terminal, which is screen mode and so always delivered. The ten streamers are now helper-shell tabs, because a
+folder terminal is never hidden. One run of the script measures twice in one window:
+
+- **hidden**: one tab group, the echo terminal in front and the ten streamers behind it.
+- **shown**: a tab group each, in a grid of four columns, all eleven on screen.
+
+It fails unless main's copy of the output shows that only the echo PTY's chunks reached the window in the hidden
+layout and all eleven PTYs' in the shown layout, and that every streamer kept writing. In each layout it takes
+the three runs described above (ac2, quiet, busy) of 200 keys each.
+
+```bash
+VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
+nice -n 19 node scripts/dev/echo-latency-live.mjs        # on a display of at least 2560x1440
+```
+
+Measured on 2026-12-16, three script runs one after the other. Build: Harnu 0.3.49 at `a779babde`, packaged,
+`is.dev=false`. Machine: 20 x i5-14600KF, 63 GiB, Linux 7.0.0-48, in use by other work. Script and app ran under
+`nice -n 19`. Display: a virtual KWin output, drawn by the real GPU (GL renderer: ANGLE on an NVIDIA GeForce
+RTX 5070), so nothing appeared on the operator's screen:
+
+```bash
+dbus-run-session -- kwin_wayland --virtual --width 2560 --height 1440 --no-lockscreen --no-global-shortcuts \
+  --socket wayland-probe --exit-with-session <a script that unsets DISPLAY and runs the command above>
+```
+
+Window 2560x1440 in both layouts. The echo terminal was 2230x1360 px in the hidden layout and 519x408 px in the
+shown one, with one live WebGL context in each. Each streaming shell wrote 788 to 794 KiB/s of the nominal 800.
+**The load was at or under 10 (1 minute) when every run started** (6.4 to 9.9), and reached 10.55 during one.
+
+| run | layout | load before ac2 (1 min) | ac2 p50 / p95 / max (ms) | quiet p50 / p95 (ms) | keys sent in a stall | in-stall p95 (ms) | in-stall p95 minus quiet p95 (ms) |
+| --- | ------ | ----------------------- | ------------------------ | -------------------- | -------------------- | ----------------- | --------------------------------- |
+| 1   | hidden | 7.2                     | 0.9 / 3.6 / 14.1         | 1.4 / 2.3            | 107                  | 2.1               | -0.2                              |
+| 1   | shown  | 8.7                     | 16.4 / 142.5 / 332.2     | 15.8 / 91.2          | 112                  | 35.5              | -55.7                             |
+| 2   | hidden | 8.2                     | 1.5 / 3.9 / 18.2         | 1.5 / 2.9            | 107                  | 2.0               | -0.9                              |
+| 2   | shown  | 9.9                     | 31.2 / 196.7 / 345.1     | 18.6 / 105.1         | 107                  | 36.7              | -68.4                             |
+| 3   | hidden | 6.5                     | 1.4 / 5.9 / 24.4         | 1.4 / 2.3            | 106                  | 1.8               | -0.5                              |
+| 3   | shown  | 7.3                     | 19.1 / 147.3 / 216.7     | 2.2 / 79.2           | 111                  | 25.4              | -53.8                             |
+
+Delivery, over each layout's three runs, in chunks of output:
+
+| run | hidden: streamers delivered / kept | shown: streamers delivered / kept | echo delivered, both layouts |
+| --- | ---------------------------------- | --------------------------------- | ---------------------------- |
+| 1   | 0 / 27201                          | 61030 / 0                         | 603, none kept               |
+| 2   | 0 / 27601                          | 32698 / 0                         | 603, none kept               |
+| 3   | 0 / 27344                          | 31845 / 0                         | 603, none kept               |
+
+**Result for D-6: with ten streaming terminals on screen, the echo's p95 was 142.5, 196.7 and 147.3 ms (ac2;
+median 147.3), against the 50 ms that dispatches S-6.** With the same ten behind other tabs it was 3.6, 3.9 and
+5.9 ms (median 3.9).
+
+What the numbers do not say:
+
+- They are not a before and after of the same setup. The runs above this section streamed into folder terminals
+  that were off screen but still sent to the window and parsed there; here the streamers are helper shells, the
+  window is a different size and the display is virtual. A run with `HARNU_PTY_HIDE=0` on this layout was not
+  taken.
+- The cause of the shown layout's tail was not measured. One terminal held a WebGL context, so the ten streamers
+  were most likely drawn by xterm's DOM renderer, whose layouts block the renderer's thread
+  (`src/renderer/src/lib/terminal-gpu-renderer.ts`).
+- Ten visible terminals each printing 800 KiB/s is far above what a person can read, and is the load the spec
+  names, not a typical screen.
+
 ## Terminal path measurements
 
 The measurements quoted in the typing-path spec's Problem section, kept so they can be rerun. Taken on
