@@ -89,10 +89,12 @@ textarea,
 }
 
 /* Needs attention, the Focus back row and the dock heads are full-width buttons against a scroller
-   or an island edge, which would clip a ring drawn outside them: theirs sits inside. */
+   or an island edge, which would clip a ring drawn outside them: theirs sits inside. Add folder
+   touches its island's border too, so a ring outside it would cross that border. */
 [data-attention] button:focus-visible:not(.no-default-ring),
 [data-focus-back]:focus-visible:not(.no-default-ring),
-[data-dock-head]:focus-visible:not(.no-default-ring) {
+[data-dock-head]:focus-visible:not(.no-default-ring),
+[data-dock-add]:focus-visible:not(.no-default-ring) {
   outline-offset: -2px;
 }
 
@@ -681,49 +683,25 @@ textarea,
    `stroke-dashoffset`. Consumed as `fleet-ring` + `fleet-ring--<state>`;
    never rebuilt ad-hoc per component.
 
-   Anatomy — three stacked circles, the classic CSS-spinner construction:
-     .fleet-ring-track  faint full-border circle
-     .fleet-ring-arc    same box, border-color transparent EXCEPT the
-                        accented edge(s)
-     .fleet-ring-dot    solid centre
+   Anatomy — ONE inline SVG (viewBox 0 0 12 12), drawn by FleetRing.vue:
+     .fleet-ring-track  faint full circle (r 5, stroke 2)
+     .fleet-ring-arc    group of quarter arcs on the same radius; the group rotates
+     .fleet-ring-dot    solid centre (r 2)
    One hue per state at three intensities, so the badge reads as one colour.
+   The component owns the geometry; these rules own colour and motion.
 
-   Why a rotated border rather than the conic-gradient T161 rejected, or the
-   SVG dash that replaced it: T161's objection was about travelling a
-   RECTANGLE, where constant ANGULAR velocity becomes wildly non-constant
-   LINEAR velocity at the corners (~22x). On a CIRCLE the two are the same
-   quantity, so `rotate()` is uniform by construction. A bordered box with
-   `border-radius: 50%` is also anti-aliased by the normal box rasterizer
-   (a conic gradient's angular boundary is not), and with no mask and no
-   inner fill disc the badge is background-agnostic — identical on the
-   card's rest, hover and selected fills, and in every theme.
-
-   GEOMETRY INVARIANT: `(--ring-size - --ring-dot) / 2` and the border width
-   must both be INTEGERS. 12/4 gives a 4px inset. An odd dot diameter would
-   straddle a pixel boundary and antialias asymmetrically. The inner diameter
-   is 12 - 2*2 = 8, so the 4px dot is exactly half of it. */
+   Why one SVG (BUG-344): at UI zoom 110% the 12px ring is 13.2 device px.
+   Stacked HTML boxes snap to the pixel grid one by one, and a rotating box
+   gets its own layer that snaps differently, so the dot sat off the orbit's
+   centre. In one SVG all layers share one coordinate system. For the same
+   reason the arc group sets no `will-change`. A rotated circular arc keeps
+   uniform speed (angular and linear velocity are the same quantity), and with
+   no mask or fill disc the badge is background-agnostic in every theme. */
 .fleet-ring {
-  position: relative;
+  display: block;
   flex: none;
-  width: var(--ring-size, 12px);
-  height: var(--ring-size, 12px);
-  display: grid;
-  place-items: center;
-}
-.fleet-ring-track,
-.fleet-ring-arc {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: var(--ring-stroke, 2px) solid transparent;
-  box-sizing: border-box;
-}
-.fleet-ring-dot {
-  position: relative;
-  width: var(--ring-dot, 4px);
-  height: var(--ring-dot, 4px);
-  border-radius: 50%;
-  box-sizing: border-box;
+  /* the track's outer edge touches the viewBox: don't clip its antialiasing */
+  overflow: visible;
 }
 
 /* working — one bright edge orbits a faint track: alive, moving, healthy.
@@ -731,77 +709,72 @@ textarea,
    not a wait. It stays inside the unhurried loop family (pulse 1.8s,
    breathe 2.2s). */
 .fleet-ring--working .fleet-ring-track {
-  border-color: var(--color-green);
+  stroke: var(--color-green);
   opacity: 0.22;
 }
 .fleet-ring--working .fleet-ring-arc {
-  border-left-color: var(--color-green);
+  stroke: var(--color-green);
+  transform-origin: center;
   /* reuses the existing `spin` keyframe (above) — never a new one */
   animation: spin 1.6s linear infinite;
-  will-change: transform;
 }
 .fleet-ring--working .fleet-ring-dot {
-  background: var(--color-green);
+  fill: var(--color-green);
   opacity: 0.75;
 }
 
 /* needs-input — a solid amber ring that breathes: "I'm waiting on YOU".
    No rotation: waiting is not working. */
 .fleet-ring--needs-input .fleet-ring-track {
-  border-color: var(--color-warning);
+  stroke: var(--color-warning);
   animation: ring-breathe 2.2s ease-in-out infinite;
 }
 .fleet-ring--needs-input .fleet-ring-dot {
-  background: var(--color-warning);
+  fill: var(--color-warning);
 }
 
 /* errored — a still, solid red ring: dead until you act. Deliberately NOT
    animated; stillness is the message. */
 .fleet-ring--errored .fleet-ring-track {
-  border-color: var(--color-red);
+  stroke: var(--color-red);
   opacity: 0.8;
 }
 .fleet-ring--errored .fleet-ring-dot {
-  background: var(--color-red);
+  fill: var(--color-red);
 }
 
 /* stuck — a BROKEN red ring, still: it was running and it stopped. Two
-   opposite quarter-arcs (left + right borders) leave visible gaps at top and
-   bottom, which is the contrast against errored's unbroken ring (BUG-51).
-   This is why the border technique beats a dash pattern at this size: at
-   r≈5 the perimeter is ~31px, so a `stroke-dasharray` fine enough to read as
-   dashed renders at ~1px per dash and collapses into a solid circle. */
+   opposite quarter-arcs leave visible gaps at top and bottom, which is the
+   contrast against errored's unbroken ring (BUG-51). Real arcs, not a dash
+   pattern: at r 5 the perimeter is ~31px, so a `stroke-dasharray` fine enough
+   to read as dashed renders at ~1px per dash and collapses into a solid
+   circle. */
 .fleet-ring--stuck .fleet-ring-track {
-  border-color: var(--color-red);
+  stroke: var(--color-red);
   opacity: 0.14;
 }
 .fleet-ring--stuck .fleet-ring-arc {
-  border-left-color: var(--color-red);
-  border-right-color: var(--color-red);
+  stroke: var(--color-red);
   opacity: 0.75;
 }
 .fleet-ring--stuck .fleet-ring-dot {
-  background: transparent;
-  border: 1px solid var(--color-red);
+  stroke: var(--color-red);
 }
 
 /* done — a still green ring, quiet: finished, calm, ready to collect. The
    mirror of working (moving green) is done (still green). */
 .fleet-ring--done .fleet-ring-track {
-  border-color: var(--color-green);
+  stroke: var(--color-green);
   opacity: 0.45;
 }
 .fleet-ring--done .fleet-ring-dot {
-  background: var(--color-green);
+  fill: var(--color-green);
   opacity: 0.5;
 }
 
 /* idle — a folder with nothing happening draws the faint track alone. */
 .fleet-ring--idle .fleet-ring-track {
-  border-color: var(--color-border-2);
-}
-.fleet-ring--idle .fleet-ring-dot {
-  background: var(--color-text-4);
+  stroke: var(--color-border-2);
 }
 
 /* T160: narrowed from 0.3<->0.85 — that swing read as "some cards have a

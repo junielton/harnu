@@ -45,7 +45,7 @@ good list, read what already exists first, and follow the same rules as `step-by
   turn on **Also outside Harnu** for `walk` (see Advanced below), which installs it as one of your own skills;
   the plain sentence and `/harnu:walk` work everywhere.
 - **The offer.** When a session finishes a feature it may ask you once, in one line, whether you want a walk:
-  **Walk me through it**, **Test it end to end** or **Not now**. It never starts one on its own, never asks for
+  **Just the steps**, **Learn it**, **Test it with me** or **Not now**. It never starts one on its own, never asks for
   a trivial change, and does not ask again for a feature once you say **Not now**.
 - **Turning it off.** It is a switch like the others: Settings → Skills → `walk`, globally or per project. Once
   it is off, new sessions no longer get the skill and never offer a walk; the tools still work and a **Test it**

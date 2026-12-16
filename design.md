@@ -2648,8 +2648,14 @@ attention` in Section-label type (10.5px / 600, `.06em`, uppercase) `--warning`,
 The bottom of the sidebar column holds, top to bottom: **Needs you**, **Return here**, then the
 Add folder row. Each dock section is an island with its own 1px `--border` outline.
 
+- **Dock row height: 34px.** A folded dock section and the Add folder island are the same kind of
+  element and the same height: their one button (the section's head, the Add folder button) is 34px
+  tall, with no vertical space between it and its island's border. So its keyboard focus ring sits
+  inside it (`outline-offset: -2px`), and an open section is never squeezed below 36px (the row and
+  the two borders).
 - **Head** (`<button>`, `aria-expanded`), one line: label · count · age · chevron.
-  `padding: 8px 12px`, `gap: 6px`, 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
+  34px tall (the dock row height), `padding: 0 12px`, `gap: 6px`, the line centred (label, count and
+  age share a baseline), 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
   the age (oldest item's) 11px `--text-4`; chevron 12px `--text-4` pushed right, rotates 90° when
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
@@ -2700,7 +2706,8 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
   - **L3** (only where it is shorter, i.e. pt-BR, when L2 still does not fit): `needs you` takes its
     short form (`{n} precisa` / `{n} precisam`).
   - A count of zero is not shown. With fewer parts, `others` is back whenever it fits.
-- Focused, the folder is always open and its header offers no collapse.
+- Focused, the folder is open and its header offers no collapse. Only the collapse cycle's last step
+  closes it; clicking its header, jumping into it or focusing it again opens it.
 - **Keyboard:** activating the back row moves focus to the folder name in the full list.
 - Needs attention and the dock stay **global**. Focus follows operator selections, sessions opened
   to the side, and folder reveals from the command line or PR Stack. Background selections,
@@ -2709,7 +2716,8 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
 - An operator can select a session in a dismissed folder and see that folder in Focus. Its
   dismissal still applies to the full list. Unhiding the folder ends this exception, so hiding it
   again uses the usual first-folder fallback.
-- In Focus mode, a focused folder with checkouts cycles between open and sessions folded.
+- In Focus mode the collapse cycle keeps its three levels, each one as in the full list, and Focus
+  mode stays on at every level.
 - The mode and focused folder persist. On upgrade, a saved folder from the earlier Focus view
   starts Focus mode on. With neither a saved folder nor a mode preference, Focus mode starts off.
   If a remembered folder is removed or newly dismissed, Focus mode uses the first listed folder
@@ -4172,7 +4180,7 @@ jump palette's `⇥` fallback.
    1, `chevrons-up-down` at level 0. Under it, **level dots** (2 × 2px `currentColor`, 4px apart,
    2px from the button's bottom): three at level 2, two at level 1, none at level 0. Tooltip and
    `aria-label`: `Collapse sessions` / `Collapse folders` / `Expand all`. The level is derived from
-   what is open, never stored. While a folder is focused in Focus mode, the cycle skips level 0.
+   what is open, never stored. In Focus mode the three levels are the same, read from the focused folder alone.
 
 4. **Hidden**. `eye-off` (14px) + a numeric badge (the dismissed-folder
    count) — badge omitted at `0`, button stays present but visually and
@@ -4863,7 +4871,10 @@ and Settings today, and it must accept more sections later without a layout chan
   the sum of its sections (the folder list above takes the remaining height); every section after
   the first is separated from the one above by a 1px `--border` top rule
   (`[data-dock-section] + [data-dock-section]`), so a new section is a drop-in child, never a new
-  hard-coded row or border. A section owns its own padding (today `6px 8px`).
+  hard-coded row or border. A section owns its own padding (today `0 8px`: its row is the dock row
+  height, see [Bottom dock](#bottom-dock)).
+- **Add folder button.** 34px tall (the dock row height), `padding: 0 8px`, `gap: 7px`, a 13px
+  `plus` and the 12px label, centred on one line. The 26px Settings button is centred beside it.
 - **Position.** The dock is the last island of the sidebar column, `--float-gap` below the list
   and `--float-gap` above the footer.
 
@@ -8027,11 +8038,15 @@ accent): it is an offer, not something the operator owes.
 | Pane header    | The 24px title bar of §6 "Pane header": `list-checks` icon, `Walk · <walk title>`, the text-size control (`A-` `A+`, below), a library icon button, expand / maximize / close                                                                                                                                                                                          |
 | Progress strip | `0 16px`, `10px` top. Text `Check N of M` (14px / 600, `--text`), a list icon button 18×18 at the right (opens the roadmap), under it one 4px cell per check (`--radius-xs`, 3px gap): closed `--green`, current `--accent`, rest `--surface-2` + `--border`. `role="progressbar"`. Nothing else is written about progress                                             |
 | Body           | Scrolls; padding `12px 16px 14px`; sections gap 14px. Title 15px / 600; eyebrows `.eyebrow` (11.5px) in `--text-4`                                                                                                                                                                                                                                                     |
-| Do             | Numbered, 14px / 1.45, 1 to 5 lines. A command is a code block: `--surface`, 1px `--border-2`, `--radius`, `--font-mono` 13.5px, `Copy` button top right                                                                                                                                                                                                               |
 | Where          | Link chips: accent text, underlined, trailing `arrow-up-right`, `--accent-soft` fill, `--accent-line` border; a split copy button when the value has a full form (path, URL, branch). Every link opens the real thing (PR, file in the viewer at its line, URL in a browser pane, a Settings screen). An approximate path carries a `--warning` tag `path approximate` |
 | You should see | Expected text 14px `--text`; one muted line (13px) `✗ Not: …`; an image when one exists: thumbnail 300×132 (clip), or large (full width) on click; caption row `Expected · …` + `Enlarge`                                                                                                                                                                              |
+| Do             | Numbered, 14px / 1.45, 1 to 5 lines. A command is a code block: `--surface`, 1px `--border-2`, `--radius`, `--font-mono` 13.5px, `Copy` button top right                                                                                                                                                                                                               |
 | I'll check     | One line: `terminal` icon, `I'll check`, the command and the expected value as copyable values; or `eye` icon + `Nothing from here: <why>`                                                                                                                                                                                                                             |
 | Action bar     | Pinned under the body: `--surface`, 1px top `--border`, padding `10px 16px`, gap 8px, wraps in the narrow pane. `✓ Done` (28px, accent, `Enter` chip) · `✗ Failed` (28px, neutral) · then compact ghost `Back` · `- Skip` · `+ Explain more`. Glyph colours: `✓` `--green`, `✗` `--red`, `!` `--warning`, `-` `--text-4`, `⚑` `--accent`                               |
+
+**Section order.** A served check reads Where, You should see, Do, I'll check, top to bottom (the table's
+order): where to go, what to look for, then the steps. The `failed-retry` state is the exception: it keeps the steps
+again first and the expected text, unlabelled, under them.
 
 **Glyphs.** The skill's six (`✓ ✗ ! - ⚑ ?`), `--font-mono` 700, never emoji. They mark outcomes in the
 roadmap, the buttons and the close-out.
@@ -15102,15 +15117,17 @@ hidden`, `opacity: 0`, no margin or border, and `pointer-events: none`. They rep
 present. Working and stuck add arcs. Every state except idle adds a centre dot. Idle draws the
 track alone in `--color-border-2`.
 
-**Anatomy** — three stacked circles, the classic CSS-spinner construction,
-defined once in `main.css` as `fleet-ring` + `fleet-ring--<state>` and never
-rebuilt ad-hoc:
+**Anatomy** — one inline SVG, `viewBox="0 0 12 12"`, holding three layers that share the centre
+`(6, 6)`. `FleetRing.vue` owns the geometry; `main.css` owns colour and motion
+(`fleet-ring` + `fleet-ring--<state>`). Never rebuild it ad-hoc.
 
-| Layer               | What it is                                                       |
-| ------------------- | ---------------------------------------------------------------- |
-| `.fleet-ring-track` | Faint full-border circle — the state hue at low opacity          |
-| `.fleet-ring-arc`   | Same box, `border-color` transparent EXCEPT the accented edge(s) |
-| `.fleet-ring-dot`   | 4px centre, solid in the state hue or outlined for stuck         |
+| Layer               | What it is                                                                       |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `.fleet-ring-track` | `circle` r 5, stroke 2 (outer diameter 12px) — the state hue at low opacity      |
+| `.fleet-ring-arc`   | `g` of quarter-circle `path`s on the same radius, butt ends; the group rotates   |
+| `.fleet-ring-dot`   | `circle` r 2 (4px), solid; for stuck an r 1.5 circle with a 1px outline, no fill |
+
+Working draws one quarter arc, centred at 9 o'clock. Stuck draws two, at 9 and at 3 o'clock.
 
 One hue per state at three intensities, so the badge reads as a single colour.
 
@@ -15132,32 +15149,24 @@ from the ring alone.
 is a state, not a wait. It sits inside the unhurried loop family (pulse 1.8s,
 breathe 2.2s).
 
-**Geometry invariant — integers only.** `(--ring-size − --ring-dot) / 2` and
-the border width must both be **integers**. At 12/4 the dot insets by 4px. An odd dot
-diameter on this ring would straddle a pixel boundary and antialias asymmetrically.
-The 2px stroke leaves an inner diameter of `12 − 2×2 = 8`, so the 4px dot is exactly half of it.
+**Why one SVG, and not stacked boxes.** The ring has to stay centred at every UI zoom (80–150%).
+At 110% a 12px box is 13.2 device px. Separate HTML boxes each snap to the pixel grid on their own, and
+a rotating box gets its own compositor layer that snaps differently again, so the dot sat beside the
+centre of the orbit (0.4 device px at 90% and 110%). Inside one SVG all three layers share one
+coordinate system, so scaling and snapping move them together. For the same reason the arc group sets no
+`will-change`: a layer of its own is what pulls it away from the dot.
 
-**Why a rotated border**, and not the two mechanisms that came before it:
+- A `conic-gradient` (the original) has an **un-anti-aliased** angular boundary — at a 2px band on a
+  16px box it stair-steps at every angle — and needs a mask plus an inner fill disc, which has to
+  hardcode one background colour and therefore breaks on hover, when selected, and in other themes.
+- A rectangle's **`stroke-dashoffset`** travel (the card border ring) solved a problem a circle does not
+  have: on a circle constant angular velocity is constant linear velocity, so a plain `rotate()` is
+  uniform by construction.
+- With no mask and no inner disc the badge is **background-agnostic** — identical on rest, hover,
+  selected, and in every theme.
 
-- A `conic-gradient` (the original) has an **un-anti-aliased** angular
-  boundary — at a 2px band on a 16px box it stair-steps at every angle — and
-  needs a mask plus an inner fill disc, which has to hardcode one background
-  colour and therefore breaks on hover, when selected, and in other themes.
-- The **SVG `stroke-dashoffset`** ring that replaced it solved a
-  problem that only exists on a **rectangle**: a conic gradient sweeps at
-  constant _angular_ velocity, which along a rectangle's perimeter becomes
-  wildly non-constant _linear_ velocity — measured ~22× faster at a corner
-  than mid-edge on a 284×62px card. **On a circle those are the same
-  quantity**, so a plain `rotate()` is uniform by construction. The simplest
-  mechanism is also the correct one here.
-- A bordered box with `border-radius: 50%` is anti-aliased by the normal box
-  rasterizer, and with no mask and no inner disc the badge is
-  **background-agnostic** — identical on rest, hover, selected, and in every
-  theme.
-
-`stuck` is where this technique earns its place: at r≈5 the ring's perimeter
-is only ~31px, so a `stroke-dasharray` fine enough to read as "dashed"
-renders at ~1px per dash and collapses into a solid circle. Two big
+`stuck` uses two real arcs, not a `stroke-dasharray`: at r 5 the perimeter is only ~31px, so a dash
+fine enough to read as "dashed" renders at ~1px per dash and collapses into a solid circle. Two big
 quarter-gaps survive at any size.
 
 A newly-arriving card still fades + slides as one unit (`.card-enter`); the
@@ -15166,16 +15175,16 @@ nothing to suppress during the slide.
 
 ```css
 .fleet-ring--working .fleet-ring-track {
-  border-color: var(--color-green);
+  stroke: var(--color-green);
   opacity: 0.22;
 }
 .fleet-ring--working .fleet-ring-arc {
-  border-left-color: var(--color-green);
+  stroke: var(--color-green);
+  transform-origin: center; /* the viewBox centre */
   animation: spin 1.6s linear infinite; /* the shared keyframe — never a new one */
 }
 .fleet-ring--stuck .fleet-ring-arc {
-  border-left-color: var(--color-red);
-  border-right-color: var(--color-red); /* two opposite arcs = a broken circle */
+  stroke: var(--color-red); /* two opposite arcs = a broken circle */
   opacity: 0.75;
 }
 ```

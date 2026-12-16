@@ -97,7 +97,7 @@ The record is still kept, and you can set or fix it by hand: right-click a workt
 
 ## Focus on one folder
 
-Turn on **Focus mode** with the target button in the sidebar toolbar. The sidebar shows the selected session's folder, or starts with the first listed folder. The folder stays open with its checkouts and sessions. Use the target again to switch back to the full list. The default shortcut is **Ctrl+Alt+F** (**Cmd+Option+F** on Mac) and can be changed in Settings → Keybindings. It also works while the terminal has keyboard focus.
+Turn on **Focus mode** with the target button in the sidebar toolbar. The sidebar shows the selected session's folder, or starts with the first listed folder. The folder stays open unless you close it with the collapse button. It comes into focus with `main` open and its worktrees collapsed, with the Worktrees group, idle worktrees list and Shelved section closed; the checkout holding the session you picked stays open. **All folders** collapses every folder. Use the target again to switch back to the full list. The default shortcut is **Ctrl+Alt+F** (**Cmd+Option+F** on Mac) and can be changed in Settings → Keybindings. It also works while the terminal has keyboard focus.
 
 - Choose **All folders** in the sticky back row to browse the full list with Focus mode still on. Pick a folder or session and the sidebar narrows to that folder again.
 - The back row counts what is waiting elsewhere, for example **7 others · 1 needs you · 1 failed**. Each folder counts once at its most urgent state. As space runs out, the row hides the **others** count, then the **All folders** text. The full label is in the tooltip.
@@ -111,7 +111,7 @@ Everything lives on one line at the top of the sidebar, right-aligned: Focus mod
 
 **Rescan folders** forces a fresh scan of disk and reconciles the sidebar with what's actually there. You shouldn't normally need it — a background watcher keeps the list current — but it's the escape hatch for the rare case where the watcher misses something, and it saves you a full app restart. New sessions and folders created outside Harnu (a `claude` you start in a terminal, a new project folder) show up on their own within about a second. Rescan runs one fresh scan.
 
-The **collapse button** steps through three levels, one per click, then starts over: **everything open**, **sessions folded** (checkouts listed) and **folders folded** (headers only). The icon and tooltip say what the next click does (**Collapse sessions**, **Collapse folders**, **Expand all**), and the dots under the icon show the current level: three, two, one. While Focus mode shows one folder, the cycle skips folding the folder itself.
+The **collapse button** steps through three levels, one per click, then starts over: **everything open**, **sessions folded** (checkouts listed) and **folders folded** (headers only). The icon and tooltip say what the next click does (**Collapse sessions**, **Collapse folders**, **Expand all**), and the dots under the icon show the current level: three, two, one. Focus mode cycles the same three levels, and stays on at each one. While it shows one folder, folding its sessions also closes its Worktrees group, idle worktrees list and Shelved section. After **folders folded**, click the folder's header or the collapse button to open it again.
 
 With the keyboard, ↑ and ↓ move through the list. Enter on a header opens the folder's view, on a checkout folds or unfolds it, on the idle-worktrees row lists them, and on a session selects it; → and ← open and close.
 

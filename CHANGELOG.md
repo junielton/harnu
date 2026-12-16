@@ -10,8 +10,32 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-15
+
+### Added
+
+- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
+
+### Changed
+
+- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
+- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+### Changed
+
+- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
+  **I'll check**. You see where to go and what you are looking for before you start the steps.
 ## 2026-12-16
 
+### Fixed
+
+- The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
+  110% it sat slightly to one side of the orbiting arc while a session was working.
+- **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
+- **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
+- **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.
+- **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
+- **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
+- **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
 ### Changed
 
 - **Restart session asks first when the session is busy.** If it is working, waiting for your input, or has an agent still running (a subagent, a workflow or a working teammate, even one that has gone quiet during a long command), Restart (from the Session menu or its keyboard shortcut) now asks before it stops anything. An idle or ended session restarts right away, as before.
