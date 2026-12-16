@@ -2,7 +2,7 @@
  * A terminal redrawn from a snapshot keeps the reader's place (typing path S-5c): the screen is reset and
  * written again, which on its own puts the view at the end.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import { resetKeepingPlace } from '../src/renderer/src/lib/terminal-reading-place'
 
@@ -27,6 +27,43 @@ async function terminal(scrollback = 1000): Promise<Terminal> {
   return term
 }
 
+/** The lines under the view. */
+const linesBelow = (term: Terminal): number =>
+  term.buffer.active.length - term.rows - term.buffer.active.viewportY
+
+/**
+ * `term` on a clock that moves only when a line is read, 2 µs each (xterm in Node reads one in 0.6 to
+ * 2 µs), so that what a search costs does not depend on this machine.
+ */
+function onLineClock(term: Terminal) {
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  return {
+    now: (): number => now,
+    term: {
+      rows: term.rows,
+      reset: () => term.reset(),
+      scrollToLine: (line: number) => term.scrollToLine(line),
+      buffer: {
+        get active() {
+          const buf = term.buffer.active
+          return {
+            viewportY: buf.viewportY,
+            baseY: buf.baseY,
+            length: buf.length,
+            getLine: (i: number) => {
+              now += 0.002
+              return buf.getLine(i)
+            }
+          }
+        }
+      }
+    } as unknown as Terminal
+  }
+}
+
+afterEach(() => vi.restoreAllMocks())
+
 describe('resetKeepingPlace', () => {
   it('keeps the line at the bottom of a scrolled-up view, output written while hidden included', async () => {
     const term = await terminal()
@@ -46,6 +83,21 @@ describe('resetKeepingPlace', () => {
     await write(term, lines(21, 130))
     restore()
     expect(onScreen(term).at(-1)).toBe(bottom)
+  })
+
+  it('gives up a search for text that is gone, and keeps the distance from the end', async () => {
+    const term = await terminal(10_000)
+    await write(term, `\r\n${lines(101, 6000)}`)
+    term.scrollLines(-3000)
+    const below = linesBelow(term)
+    const clock = onLineClock(term)
+    const restore = resetKeepingPlace(clock.term)
+    await write(term, lines(20_001, 28_000))
+    const began = clock.now()
+    restore()
+    // This is the typing path: the search may not hold the renderer thread.
+    expect(clock.now() - began).toBeLessThanOrEqual(5)
+    expect(linesBelow(term)).toBe(below)
   })
 
   it('leaves a view that follows the output at the end', async () => {
