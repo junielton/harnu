@@ -68,10 +68,11 @@ function handPort(): PreloadPort & {
   return port
 }
 
-function setup() {
+function setup(doc?: string) {
   const ipc: unknown[][] = []
   const data: { id: string; data: string; seq: number }[] = []
   const exits: { id: string; seq?: number; reason?: string }[] = []
+  const revealed: { id: string; request: number }[] = []
   const timers: { fn: () => void; ms: number; live: boolean }[] = []
   const logs: string[] = []
   const link = createPreloadLink({
@@ -86,7 +87,9 @@ function setup() {
     clearTimer: (timer) => {
       ;(timer as { live: boolean }).live = false
     },
-    log: (message) => void logs.push(message)
+    log: (message) => void logs.push(message),
+    deliverRevealed: (payload) => void revealed.push(payload),
+    ...(doc === undefined ? {} : { doc })
   })
   const port = handPort()
   /** The preload has said hello, the host welcomed it and the cutover was sent. */
@@ -98,7 +101,7 @@ function setup() {
   const fire = (ms: number): void => {
     for (const timer of timers) if (timer.live && timer.ms === ms) timer.fn()
   }
-  return { link, port, ipc, data, exits, timers, logs, cutOver, fire }
+  return { link, port, ipc, data, exits, revealed, timers, logs, cutOver, fire }
 }
 
 describe('the cutover from the IPC route to the port', () => {
@@ -415,5 +418,76 @@ describe('the real preload', () => {
     expect(shouldDisposeOnPark('old', { sessionKey: 's1', ptyId: 'old' })).toBe(true)
     // An older main that names no PTY keeps today's behaviour.
     expect(shouldDisposeOnPark('new', { sessionKey: 's1' })).toBe(true)
+  })
+})
+
+describe('a hidden terminal and the port (S-5b)', () => {
+  const answer = { type: 'revealed', kind: 'suffix', data: '', cols: 80, rows: 24 }
+
+  it('a hidden gap is not read as loss', () => {
+    const t = setup('doc-one')
+    t.cutOver()
+    t.link.onLinkActive({
+      link: 1,
+      live: [
+        { id: 'a', incarnation: 1, seq: 0 },
+        { id: 'b', incarnation: 2, seq: 0 }
+      ]
+    })
+    t.port.receive({ type: 'data', id: 'a', data: 'abc', seq: 3, prev: 0, fast: false })
+    t.port.receive({ type: 'data', id: 'b', data: 'abc', seq: 3, prev: 0, fast: false })
+    // `a` was hidden up to byte 100, then revealed. The answer covers the gap and moves no floor.
+    const request = t.link.reveal('a', 3)
+    t.port.receive({ ...answer, doc: 'doc-one', id: 'a', request, endSeq: 100 })
+    expect(t.revealed).toMatchObject([{ id: 'a', request, endSeq: 100 }])
+
+    // A new link cuts over while chunks arrive, and is dropped at its deadline.
+    const next = handPort()
+    t.link.onPort({ v: V, link: 2 }, next)
+    next.receive({ type: 'welcome', link: 2 })
+    // `a`: the chunk before it ended at 3, which the page has: the hole was never sent.
+    next.receive({ type: 'data', id: 'a', data: 'xy', seq: 102, prev: 3, fast: false })
+    // `b`: the chunk before it ended at 200, which the page never got: main still holds it.
+    next.receive({ type: 'data', id: 'b', data: 'zz', seq: 202, prev: 200, fast: false })
+    t.link.onLinkDown({ link: 2, reason: 'deadline' })
+    expect(t.data.map((d) => `${d.id}:${d.data}`)).toEqual(['a:abc', 'b:abc', 'a:xy'])
+  })
+
+  it('a reveal goes after its resize on the route in use and takes its pty off the set', () => {
+    const t = setup('doc-one')
+    expect(t.ipc).toEqual([['pty:doc', { doc: 'doc-one' }]])
+    t.link.setDelivery(['a', 'b'])
+    const first = t.link.reveal('a', 'none')
+    expect(t.ipc.at(-1)).toEqual([
+      'pty:reveal',
+      { id: 'a', request: first, fromSeq: 'none', doc: 'doc-one', rev: 2 }
+    ])
+
+    // Held while the link cuts over, behind the resize, and ahead of the set sent again.
+    t.cutOver()
+    t.link.resize('a', 100, 30)
+    const second = t.link.reveal('a', 7)
+    expect(second).not.toBe(first)
+    t.link.onLinkActive({ link: 1, live: [{ id: 'a', incarnation: 1, seq: 0 }] })
+    expect(t.port.sent.slice(1)).toMatchObject([
+      { type: 'resize', id: 'a' },
+      { type: 'reveal', id: 'a', request: second, fromSeq: 7, doc: 'doc-one' },
+      { type: 'setDelivery', hidden: ['b'] }
+    ])
+    const revs = t.port.sent.slice(2).map((m) => m.rev as number)
+    expect(revs[1]).toBeGreaterThan(revs[0]!)
+
+    // An answer for another document never reaches the page.
+    t.port.receive({ ...answer, doc: 'doc-zero', id: 'a', request: second, endSeq: 9 })
+    t.link.onIpcRevealed({ ...answer, id: 'a', request: second, endSeq: 9 } as never)
+    expect(t.revealed).toEqual([])
+    t.link.onIpcRevealed({
+      ...answer,
+      doc: 'doc-one',
+      id: 'a',
+      request: second,
+      endSeq: 9
+    } as never)
+    expect(t.revealed).toHaveLength(1)
   })
 })
