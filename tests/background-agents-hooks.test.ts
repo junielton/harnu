@@ -103,12 +103,13 @@ describe('background agents from hooks', () => {
     expect(lists.at(-1)).toEqual([session, []])
   })
 
-  it('ignores background shells and finished tasks', async () => {
+  it('ignores background shells, monitors and finished tasks', async () => {
     const { post, lists } = await bridge()
     await post({
       ...stopWithAgent,
       background_tasks: [
         { id: 'sh-1', type: 'shell', status: 'running' },
+        { id: 'mo-1', type: 'monitor', status: 'running' },
         { id: 'a-2', type: 'subagent', status: 'completed' }
       ]
     })
@@ -126,6 +127,98 @@ describe('background agents from hooks', () => {
       for (const event of ['SubagentStart', 'SubagentStop']) {
         expect(JSON.stringify(config[event]), event).toContain(`/hook/t/${event}/agent`)
       }
+    }
+  })
+})
+
+const lead = '5624b759-0000-4000-8000-000000000001'
+const mate = 'e24204cb-0000-4000-8000-000000000002'
+
+const stop = (...tasks: [string, string][]): object => ({
+  session_id: lead,
+  hook_event_name: 'Stop',
+  background_tasks: tasks.map(([id, type]) => ({ id, type, status: 'running' }))
+})
+const idle = (name = 'sleeper', sessionId = mate): object => ({
+  session_id: sessionId,
+  hook_event_name: 'TeammateIdle',
+  agent_type: 'general-purpose',
+  teammate_name: name,
+  team_name: 'session-5624b759'
+})
+const tool = (sessionId: string, name: string, input: object = {}): object => ({
+  session_id: sessionId,
+  hook_event_name: 'PreToolUse',
+  tool_name: name,
+  tool_input: input
+})
+
+describe('background workflows, teammates and unknown task types', () => {
+  it('counts a running workflow until a Stop no longer lists it', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['wnipc4j2c', 'workflow']))
+    await post(stop())
+    expect(lists).toEqual([
+      [lead, ['wnipc4j2c']],
+      [lead, []]
+    ])
+  })
+
+  it('counts a task type it does not know', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['x1', 'something new']))
+    expect(lists).toEqual([[lead, ['x1']]])
+  })
+
+  it('counts a teammate while it works, not once it is idle', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['t1', 'teammate']))
+    await post(idle(), 'agent')
+    await post(stop(['t1', 'teammate']))
+    expect(lists).toEqual([
+      [lead, ['t1']],
+      [lead, []]
+    ])
+  })
+
+  it('counts an idle teammate again once it uses a tool', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['t1', 'teammate']))
+    await post(idle(), 'agent')
+    await post(tool(mate, 'Bash'))
+    expect(lists.at(-1)).toEqual([lead, ['t1']])
+  })
+
+  it('counts an idle teammate again once the leader messages it', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['t1', 'teammate']))
+    await post(idle(), 'agent')
+    await post(tool(lead, 'SendMessage', { to: 'sleeper' }))
+    expect(lists.at(-1)).toEqual([lead, ['t1']])
+  })
+
+  it('keeps counting while another teammate still works', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['t1', 'teammate'], ['t2', 'teammate']))
+    await post(idle(), 'agent')
+    expect(lists).toEqual([[lead, ['t1', 't2']]])
+  })
+
+  it('takes a shut down teammate off the idle ones', async () => {
+    const { post, lists } = await bridge()
+    await post(stop(['t1', 'teammate'], ['t2', 'teammate']))
+    await post(idle(), 'agent')
+    await post({ session_id: mate, hook_event_name: 'SessionEnd', reason: 'other' })
+    await post(stop(['t2', 'teammate']))
+    expect(lists.at(-1)).toEqual([lead, ['t2']])
+  })
+
+  it('keeps TeammateIdle out of the task-state fold and subscribes both installs', async () => {
+    const { post, folded } = await bridge()
+    await post(idle(), 'agent')
+    expect(folded).toEqual([])
+    for (const config of [buildHookConfig(1, 't'), buildHookSettingsBlob(1, 't').hooks]) {
+      expect(JSON.stringify(config.TeammateIdle)).toContain('/hook/t/TeammateIdle/agent')
     }
   })
 })
