@@ -21,6 +21,7 @@ import {
   createPortPair,
   ptyHostEnabled,
   versionError,
+  type DeliverySet,
   versioned,
   PTY_HOST_DOWN,
   type HostToMain,
@@ -88,7 +89,14 @@ export type HoldSource = 'renderer' | 'mainModel'
 /** `ptyId` names the stream; node-pty's options are the rest. */
 export type RemoteSpawnOptions = PtySpawnOptions & { ptyId?: string }
 
-export type OutputListener = (id: string, data: string, seq: number, fast: boolean) => void
+export type OutputListener = (
+  id: string,
+  data: string,
+  seq: number,
+  fast: boolean,
+  /** S-5b: whether the window gets this chunk, and where the last one it got ended. */
+  window: { deliver: boolean; prev: number }
+) => void
 
 /**
  * What a window said on its data port that main must still know (S-4a): the host posts a note for
@@ -127,6 +135,9 @@ export interface PtyHostClient {
   /** The renderer's last IPC write is behind it; `paused`: the PTYs it holds paused. */
   cutover(link: number, paused: string[]): void
   disconnectWindow(link: number): void
+  /** The window's document (S-5b), or null once it is gone. */
+  setDocument(doc: string | null): void
+  setDelivery(set: DeliverySet): void
   release(id: string): void
   killAll(): void
   /** PTYs running or being spawned: what a silent host may not be killed with. */
@@ -195,6 +206,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   let generation = 0
   let admitting = true
   let looks: TerminalLooks | undefined
+  /** The window's document, as last said: a new host hears it before anything queued. */
+  let windowDoc: string | null = null
   /** Set by `beginQuit`: the list the fallback sweeps and what is still to answer. */
   let quit:
     | {
@@ -312,7 +325,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
         // them. One whose offset is already applied is a repeat and is dropped (S-4a).
         if (message.injected) {
           if (message.seq <= (applied.get(message.id)?.seq ?? 0)) return
-          output(message.id, message.data, message.seq, message.fast)
+          output(message.id, message.data, message.seq, message.fast, message)
           noteApplied(message.id, message.seq)
           return
         }
@@ -323,7 +336,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
         const apply = (): void => {
           // The process's own copy first: the screen model reads a chunk no later than the ring.
           proc?.data?.(message.data)
-          output(message.id, message.data, message.seq, message.fast)
+          output(message.id, message.data, message.seq, message.fast, message)
           noteApplied(message.id, message.seq)
         }
         if (proc) deliver(proc, apply)
@@ -531,7 +544,16 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       looks = next
       post({ type: 'theme', looks })
     },
-    greeting: () => (looks ? [versioned<MainToHost>({ type: 'theme', looks })] : []),
+    greeting: () => [
+      ...(looks ? [versioned<MainToHost>({ type: 'theme', looks })] : []),
+      ...(windowDoc !== null ? [versioned<MainToHost>({ type: 'document', doc: windowDoc })] : [])
+    ],
+    setDocument(doc) {
+      if (doc === null && windowDoc === null) return
+      windowDoc = doc
+      post({ type: 'document', doc })
+    },
+    setDelivery: (set) => post({ type: 'setDelivery', ...set }),
     onNote: (listener) => {
       noteListener = listener
     },
@@ -612,7 +634,9 @@ export const onLink = app.client.onLink
 export const hostLink = {
   connectWindow: app.client.connectWindow,
   cutover: app.client.cutover,
-  disconnectWindow: app.client.disconnectWindow
+  disconnectWindow: app.client.disconnectWindow,
+  setDocument: app.client.setDocument,
+  setDelivery: app.client.setDelivery
 }
 export const release = app.client.release
 export const killAll = app.client.killAll

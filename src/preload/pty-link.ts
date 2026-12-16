@@ -33,6 +33,8 @@ export interface LinkDataPayload {
   id: string
   data: string
   seq: number
+  /** S-5b: where the last chunk given to this window for the PTY ended. */
+  prev?: number
   fast?: boolean
 }
 
@@ -54,6 +56,11 @@ export interface PreloadLinkDeps {
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(timer: unknown): void
   log(message: string): void
+  /**
+   * This document's random id, when hidden terminals get no output (S-5b, `HARNU_PTY_HIDE=1`);
+   * left out, no delivery set is ever sent.
+   */
+  doc?: string
 }
 
 export interface PreloadLink {
@@ -68,6 +75,8 @@ export interface PreloadLink {
   resume(id: string): void
   /** The renderer is done with `id`. */
   forget(id: string): void
+  /** Stop sending these PTYs to this window (S-5b). One left out keeps its state. */
+  setDelivery(hidden: readonly string[]): void
 }
 
 /** A host that does not welcome the port within this long loses it. */
@@ -115,6 +124,25 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
 
   const post = (message: object): void =>
     port?.postMessage({ v: PTY_HOST_PROTOCOL_VERSION, ...message })
+
+  /* ---- the delivery set (S-5b) ---- */
+
+  /** The last set the page asked for, and the number of the last send of it. */
+  let hidden: string[] | undefined
+  let rev = 0
+  // Before anything else, so main names this document to the host ahead of its first set.
+  if (deps.doc !== undefined) deps.send('pty:doc', { doc: deps.doc })
+
+  /**
+   * The latest set, on the route in use. While a link cuts over it waits for the activation, and
+   * every change of route sends it again, so a send lost with a route is made good.
+   */
+  function sendDelivery(): void {
+    if (deps.doc === undefined || hidden === undefined || mode === 'cutting') return
+    const set = { doc: deps.doc, rev: ++rev, hidden }
+    if (mode === 'active') post({ type: 'setDelivery', ...set })
+    else deps.send('pty:setDelivery', set)
+  }
 
   function stopWelcome(): void {
     if (welcomeTimer !== undefined) deps.clearTimer(welcomeTimer)
@@ -240,6 +268,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
         flushBuffered(true)
         mode = 'dropped'
         releaseHeldOnIpc()
+        sendDelivery()
         releaseExits()
         deps.send('pty:linkAbort', { link })
       }
@@ -270,6 +299,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     // what the page has. A lost host relays nothing more, so everything it buffered is shown.
     flushBuffered(reason === 'deadline')
     mode = 'dropped'
+    sendDelivery()
     if (reason === 'deadline') {
       releaseHeldOnIpc()
       try {
@@ -310,6 +340,8 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
         return
       }
       next.onMessage((raw) => fromPort(next, raw))
+      // Back on IPC until this link cuts over.
+      sendDelivery()
       post({ type: 'hello', link })
       welcomeTimer = deps.setTimer(() => {
         welcomeTimer = undefined
@@ -330,6 +362,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       }
       flushBuffered()
       flushHeld()
+      sendDelivery()
       for (const id of [...waiting.keys()]) checkExit(id)
     },
 
@@ -375,7 +408,13 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       input({ kind: 'flow', id, paused: false }, () => deps.send('pty:flow:resume', id))
     },
 
+    setDelivery(next) {
+      hidden = [...next]
+      sendDelivery()
+    },
+
     forget(id) {
+      if (hidden) hidden = hidden.filter((h) => h !== id)
       delivered.delete(id)
       named.delete(id)
       paused.delete(id)

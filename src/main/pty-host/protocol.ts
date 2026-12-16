@@ -11,7 +11,7 @@
  * so a write or a kill meant for a process that has exited never reaches its replacement.
  */
 
-export const PTY_HOST_PROTOCOL_VERSION = 5
+export const PTY_HOST_PROTOCOL_VERSION = 6
 
 export interface PtySpawnOptions {
   name?: string
@@ -41,6 +41,24 @@ export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
   if (env.HARNU_PTY_HOST === '1') return true
   if (env.HARNU_PTY_HOST === '0') return false
   return !env.VITEST
+}
+
+/**
+ * Whether hidden terminals get no output (spec 2026-12-09 typing path, S-5b): off unless
+ * `HARNU_PTY_HIDE=1`. Without it the window sends no delivery set and asks for no reveal.
+ */
+export const ptyHideEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.HARNU_PTY_HIDE === '1'
+
+/**
+ * The window's delivery set (S-5b). `hidden`: the PTYs to stop sending to the window; one not
+ * listed keeps its state. `doc` names the sending document, `rev` rises with each send and the
+ * host keeps the last one per PTY, so an older send on the other route changes nothing.
+ */
+export interface DeliverySet {
+  doc: string
+  rev: number
+  hidden: string[]
 }
 
 /** What an open is refused with while no terminal can be had from the host. */
@@ -74,10 +92,12 @@ export type WindowToHost =
   | { type: 'write'; id: string; data: string; operator: boolean }
   | { type: 'resize'; id: string; cols: number; rows: number }
   | { type: 'flow'; id: string; paused: boolean }
+  /** The delivery set, on the port while the link is active (S-5b). */
+  | ({ type: 'setDelivery' } & DeliverySet)
 
 export type HostToWindow =
   | { type: 'welcome'; link: number }
-  | { type: 'data'; id: string; data: string; seq: number; fast: boolean }
+  | { type: 'data'; id: string; data: string; seq: number; prev: number; fast: boolean }
   /** A PTY spawned after the activation: input for it may go on the port now. */
   | ({ type: 'open' } & Target)
 
@@ -134,6 +154,13 @@ export type MainToHost =
    * its renderer holds paused, whose link holds the host installs before it answers `linkActive`.
    */
   | { type: 'cutover'; link: number; paused: string[] }
+  /**
+   * The window's document (S-5b): every PTY is delivered again and only sets of this document
+   * count from here. `null`: the document is gone.
+   */
+  | { type: 'document'; doc: string | null }
+  /** A delivery set that came on the IPC route. */
+  | ({ type: 'setDelivery' } & DeliverySet)
 
 /** How main tells the host process its pid, on the command line. */
 export const MAIN_PID_ARG = '--harnu-main-pid='
@@ -155,7 +182,19 @@ export type HostToMain =
   | ({ type: 'spawned'; pid: number; error?: undefined } & Target)
   | ({ type: 'spawned'; pid?: undefined; error: string } & Target)
   /** `seq` is the byte offset just after the last byte of `data`. */
-  | ({ type: 'data'; data: string; seq: number; fast: boolean; injected?: true } & Target)
+  /**
+   * `deliver`: whether the window gets this chunk; main's copy gets every one. `prev`: the offset
+   * the last chunk given to the window ended at (S-5b).
+   */
+  | ({
+      type: 'data'
+      data: string
+      seq: number
+      fast: boolean
+      deliver: boolean
+      prev: number
+      injected?: true
+    } & Target)
   /** The resize took effect here in the stream. */
   | ({ type: 'resized'; cols: number; rows: number } & Target)
   /** Sent after the incarnation's last `data`. `livedMs`: spawn to exit, as the host saw it. */

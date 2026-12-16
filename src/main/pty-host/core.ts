@@ -20,6 +20,7 @@ import { createPtyFlusher, KEY_WINDOW_MS } from '../pty-flush'
 import {
   versionError,
   versioned,
+  type DeliverySet,
   type HostDataPort,
   type HostPort,
   type HostToMain,
@@ -367,6 +368,11 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       if (!stream) streams.set(id, (stream = { sent: 0, acked: 0 }))
       stream.sent = seq
       screens.write(id, data, seq, replyTo(current.get(id)))
+      // Hidden: the model, the reveal buffer and main's copy still get it, the window does not.
+      const to = deliveryOf(id)
+      const deliver = !to.hidden
+      const prev = to.given
+      if (deliver) to.given = seq
       post({
         type: 'data',
         id,
@@ -374,13 +380,47 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         data,
         seq,
         fast,
+        deliver,
+        prev,
         ...(injecting ? { injected: true as const } : {})
       })
       // The same chunk, with the same offset, to the window: main's copy above is what main keeps.
-      if (link?.routing) postWindow(link, { type: 'data', id, data, seq, fast })
+      if (deliver && link?.routing) postWindow(link, { type: 'data', id, data, seq, prev, fast })
       weigh(id)
     }
   })
+
+  /** The window's document and, per PTY, what it is sent (S-5b). */
+  let windowDoc: string | undefined
+  /** `rev`: the last set applied. `given`: the offset the last chunk for the window ended at. */
+  const delivery = new Map<string, { hidden: boolean; rev: number; given: number }>()
+
+  function deliveryOf(id: string): { hidden: boolean; rev: number; given: number } {
+    let to = delivery.get(id)
+    if (!to) delivery.set(id, (to = { hidden: false, rev: 0, given: 0 }))
+    return to
+  }
+
+  /** A document was replaced or said its name: all is delivered until it sends a set. */
+  function newDocument(doc: string | null): void {
+    windowDoc = doc ?? undefined
+    for (const to of delivery.values()) {
+      to.hidden = false
+      to.rev = 0
+    }
+  }
+
+  /** Stops delivery of the listed PTYs. A set of another document, or an older one, does nothing. */
+  function setDelivery(set: DeliverySet): void {
+    if (set.doc !== windowDoc) return
+    for (const id of set.hidden) {
+      if (!current.has(id)) continue
+      const to = deliveryOf(id)
+      if (set.rev <= to.rev) continue
+      to.rev = set.rev
+      to.hidden = true
+    }
+  }
 
   /** What the timer and a burst call to drain a stream. */
   const drain = (id: string): void => flusher.flush(id)
@@ -563,6 +603,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
 
   function release(id: string): void {
     link?.paused.delete(id)
+    delivery.delete(id)
     flusher.drop(id)
     streams.delete(id)
     forgetScreen(id)
@@ -706,7 +747,10 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         else l.paused.delete(message.id)
         const inc = current.get(message.id)
         if (inc && !inc.exited) applyHolds(inc)
+        return
       }
+      case 'setDelivery':
+        setDelivery(message)
     }
   }
 
@@ -725,7 +769,8 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       .map((inc) => ({
         id: inc.id,
         incarnation: inc.incarnation,
-        seq: streams.get(inc.id)?.sent ?? 0
+        // The window's floor: the last chunk meant for it, not the end of the stream.
+        seq: delivery.get(inc.id)?.given ?? 0
       }))
     post({ type: 'linkActive', link: l.link, live })
   }
@@ -823,6 +868,12 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         return
       case 'reveal':
         reveal(message)
+        return
+      case 'document':
+        newDocument(message.doc)
+        return
+      case 'setDelivery':
+        setDelivery(message)
         return
       case 'killAll':
         killAll(message.entries ?? [])
