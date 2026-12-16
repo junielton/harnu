@@ -7,7 +7,6 @@ import { i18n } from '@renderer/i18n'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { useSessionActions } from '../src/renderer/src/composables/useSessionActions'
-import type { FolderEntry } from '../src/preload'
 
 /**
  * T936 — a background agent that writes nothing while a long tool call runs is still running. The
