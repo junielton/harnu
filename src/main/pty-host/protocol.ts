@@ -94,8 +94,22 @@ export type WindowToHost =
   | { type: 'flow'; id: string; paused: boolean }
   /** The delivery set, on the port while the link is active (S-5b). */
   | ({ type: 'setDelivery' } & DeliverySet)
+  | ({ type: 'reveal' } & WindowReveal)
+
+/** A window's reveal of one PTY (S-5b). `fromSeq`: `none` a new terminal, `live` an observer. */
+export interface WindowReveal {
+  id: string
+  request: number
+  fromSeq: number | 'none' | 'live'
+  doc: string
+  rev: number
+}
+
+/** The host's answer to a reveal, as it reaches the window on either route. */
+export type RevealAnswer = Omit<Extract<HostToMain, { type: 'revealed' }>, 'type'>
 
 export type HostToWindow =
+  | ({ type: 'revealed' } & RevealAnswer)
   | { type: 'welcome'; link: number }
   | { type: 'data'; id: string; data: string; seq: number; prev: number; fast: boolean }
   /** A PTY spawned after the activation: input for it may go on the port now. */
@@ -125,7 +139,15 @@ export type MainToHost =
    * What a terminal needs that has applied the stream of `id` up to `fromSeq` (`none`: a new one).
    * Answered by `revealed`, with the same `request`.
    */
-  | { type: 'reveal'; id: string; request: number; fromSeq: number | 'none' }
+  | {
+      type: 'reveal'
+      id: string
+      request: number
+      fromSeq: number | 'none' | 'live'
+      /** The window's document and the send's number (S-5b); without them delivery is not touched. */
+      doc?: string
+      rev?: number
+    }
   /** Answered by `flushed` after every byte received before it was sent. */
   | { type: 'flush'; id: string; request: number }
   /** Main has applied the output copy up to `seq`. */
@@ -207,6 +229,8 @@ export type HostToMain =
    */
   | {
       type: 'revealed'
+      /** The document that asked, echoed so a later one can drop the answer (S-5b). */
+      doc?: string
       id: string
       request: number
       kind: 'suffix' | 'snapshot' | 'gone'
