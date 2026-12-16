@@ -50,7 +50,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
   up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
   A terminal that was resized while hidden, or that printed more than about 1 MB while hidden, comes back
-  redrawn, with its text and history but without inline images. Folder terminals are not affected. Set
+  redrawn, with its text and history, at the lines you were reading, but without inline images. Folder terminals are not affected. Set
   `HARNU_PTY_HIDE=0` to turn this off.
 
 ### Fixed
