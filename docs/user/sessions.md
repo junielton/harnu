@@ -226,7 +226,7 @@ means.
 
 Right-click any session row for:
 
-- **Rename**, **Fork**, **Restart session** (kills and respawns the same session in place; if it is still working, waiting for your input or running a subagent, Harnu asks before stopping it), **Open in new tab** (resumes this session into a new split next to your current pane, without leaving the one you're on)
+- **Rename**, **Fork**, **Restart session** (kills and respawns the same session in place; if it is still working, waiting for your input or has an agent running (a subagent, a workflow or a working teammate), Harnu asks before stopping it), **Open in new tab** (resumes this session into a new split next to your current pane, without leaving the one you're on)
 - Copy actions: session ID, transcript path, the `claude --resume` command, or a context digest
 - Per-session toggles: **Remote Control** (bridges the session to your phone) and **Promote to orchestrator** (a one-line hint; point at it for the full explanation, see below). **No flicker** mode left the menu: it is still a command you can give a shortcut (`session.toggleNoFlicker`, under Sessions in the keybindings settings). The Roadmap board is in the folder's right-click menu and the strip's dots.
 - **Archive** (reversible, just hides it from the default view) and **Delete** (destructive — asks for confirmation, removes the transcript from disk)

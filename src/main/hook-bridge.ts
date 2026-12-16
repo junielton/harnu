@@ -41,6 +41,8 @@ export {
 
 /** Missions v4 S-16b: the path prefix of the summary route, `/mission/<token>/summary`. */
 const MISSION_ROUTE = 'mission'
+/** T936: hooks that feed the background-agent tracker only. */
+const AGENT_EDGE_EVENTS = new Set(['SubagentStart', 'SubagentStop', 'TeammateIdle'])
 
 /**
  * Hook Bridge (session-state real-state spec §4.1). A loopback HTTP server in
@@ -206,17 +208,23 @@ export function startHookServer(
         const bodyAgentId =
           typeof body.agent_id === 'string' && body.agent_id !== '' ? body.agent_id : undefined
         if (sessionId) {
-          const running = backgroundAgents.note({
+          const text = (v: unknown): string | undefined =>
+            typeof v === 'string' && v !== '' ? v : undefined
+          const toolInput = (body.tool_input ?? {}) as { to?: unknown }
+          const change = backgroundAgents.note({
             sessionId,
             event,
             matcher: String(body.source ?? body.reason ?? ''),
             agentId: bodyAgentId,
-            tasks: body.background_tasks
+            tasks: body.background_tasks,
+            teammateName: text(body.teammate_name),
+            teamName: text(body.team_name),
+            messageTo: body.tool_name === 'SendMessage' ? text(toolInput.to) : undefined
           })
-          if (running) opts.onBackgroundAgents?.(sessionId, running)
+          if (change) opts.onBackgroundAgents?.(change.sessionId, change.agentIds)
         }
-        // T936: the subagent edges only feed the tracker above; they are no task-state change.
-        if ((event === 'SubagentStart' || event === 'SubagentStop') && tag === 'agent') {
+        // T936: these edges only feed the tracker above; they are no task-state change.
+        if (AGENT_EDGE_EVENTS.has(event) && tag === 'agent') {
           respond(200, '{}')
           return
         }

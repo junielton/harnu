@@ -7100,12 +7100,14 @@ when the session is restarted in the background.
 
 **Busy session: ask first** (`RestartSessionDialog.vue`, T936). Killing the process cuts off work
 in flight, so when the session is **busy** (its task state is `working` or `needs-input`, or any
-subagent is still running; `isSessionBusy` in `session-menu-core.ts`) Restart opens a **Destructive
+of its agents is still running; `isSessionBusy` in `session-menu-core.ts`) Restart opens a **Destructive
 confirm** (`Dialog` `sm`) and stops nothing until the operator agrees. Every other state restarts
 at once. The menu item and `session.restart` run the same gate.
 
-A background agent counts as running until a hook says it ended (`Stop` lists it, `SubagentStop`
-ends it), even after 15 s of silence, when its sidebar row already reads `done`.
+A background agent (subagent, workflow, teammate or a type Harnu does not know; a shell or a
+monitor is not an agent) counts as running until a hook says it ended (`Stop` lists it,
+`SubagentStop` ends it), even after 15 s of silence, when its sidebar row already reads `done`. A
+teammate that is idle, waiting for messages (`TeammateIdle`), does not count.
 
 - Header: `rotate-ccw` 14px `--color-red`, title `sessionMenu.restartConfirm.title` ("Restart this
   session?").

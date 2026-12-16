@@ -123,6 +123,7 @@ export function buildHookSettingsBlob(port: number, token: string): HookSettings
     // T936: which background agents are still running (Restart asks before cutting one off).
     SubagentStart: [{ hooks: [httpHandler(port, token, 'SubagentStart', 'agent')] }],
     SubagentStop: [{ hooks: [httpHandler(port, token, 'SubagentStop', 'agent')] }],
+    TeammateIdle: [{ hooks: [httpHandler(port, token, 'TeammateIdle', 'agent')] }],
     Notification: NOTIFICATION_TYPES.map((t) => ({
       matcher: t,
       hooks: [httpHandler(port, token, 'Notification', t)]

@@ -58,7 +58,8 @@ const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string 
   { event: 'PreCompact', tag: '_' },
   // T936: which background agents are still running. The bridge never folds these into task state.
   { event: 'SubagentStart', tag: 'agent' },
-  { event: 'SubagentStop', tag: 'agent' }
+  { event: 'SubagentStop', tag: 'agent' },
+  { event: 'TeammateIdle', tag: 'agent' }
 ]
 
 function makeHandler(

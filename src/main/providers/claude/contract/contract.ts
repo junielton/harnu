@@ -166,5 +166,6 @@ export const CLAUDE_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent[] = [
   { event: 'SessionEnd', usedBy: 'hook-installer.ts (task state)' },
   { event: 'PreCompact', usedBy: 'hook-installer.ts (memory digest)' },
   { event: 'SubagentStart', usedBy: 'hook-installer.ts (running background agents)' },
-  { event: 'SubagentStop', usedBy: 'hook-installer.ts (running background agents)' }
+  { event: 'SubagentStop', usedBy: 'hook-installer.ts (running background agents)' },
+  { event: 'TeammateIdle', usedBy: 'hook-installer.ts (running background agents)' }
 ]
