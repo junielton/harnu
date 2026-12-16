@@ -2883,7 +2883,10 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function openMainOnly(): void {
     const members = folders.value.filter((f) => focusMemberPaths.value?.has(f.path))
-    const hasMain = members.some((f) => f.isMainWorktree)
+    // Listed, not merely known: a hidden `main` is not drawn.
+    const hasMain = listedFolders.value.some(
+      (f) => f.isMainWorktree && focusMemberPaths.value?.has(f.path)
+    )
     for (const f of members) setCheckoutFolded(f.path, hasMain && !f.isMainWorktree)
     const repoId = members[0]?.repoId
     if (repoId) closeWorktreeLists(groupKey('repo', repoId))
