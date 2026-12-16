@@ -136,6 +136,21 @@ describe('restart gate', () => {
     }
   )
 
+  it('asks first when the agent running under an idle session came from the loaded model', async () => {
+    // The shape the loader delivers: `Session.agents`, not a field the test invents.
+    const disk = structuredClone(DISK) as unknown as { sessions: Record<string, unknown>[] }[]
+    disk[0].sessions[0].agents = [{ agentId: 'a-0', parentSessionId: 's-a', status: 'running' }]
+    ;(window as unknown as { api: { foldersLoad: unknown } }).api.foldersLoad = vi.fn(
+      async () => disk
+    )
+    setActivePinia(createPinia())
+    await useSessionsStore().reloadModel()
+    const { reload, ui, actions } = setup()
+    actions.run.restart('s-a')
+    expect(reload).not.toHaveBeenCalled()
+    expect(ui.dialog).toBe('restartSession')
+  })
+
   it('restartNow runs the same restart on a busy session, for the confirm button', () => {
     const { reload, ui, actions } = setup()
     setState('working')
