@@ -64,8 +64,11 @@ export interface PtyStream {
   setShown(shown: boolean): void
   /** True while a fit must wait for the answer; one is then run after it. */
   deferFit(): boolean
-  /** Write `line` after everything already on its way (the exit line). */
-  end(line: string): void
+  /**
+   * The PTY has exited: nothing more is asked of it. `line` is written after everything already on
+   * its way, a final screen included.
+   */
+  end(line?: string): void
   dispose(): void
 }
 
@@ -229,6 +232,14 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   let queue: { seq: number; chunk: HeldChunk }[] = []
   /** Lines that follow what is being written. */
   let after: string[] = []
+  /** The offset xterm has parsed up to (`offset` is what it was handed). */
+  let applied = 0
+  /** Live writes xterm has not parsed yet. */
+  let unparsed = 0
+  /** The final screen, waiting for the answer being written. */
+  let final: Revealed | undefined
+  /** The PTY is gone: it is asked nothing more. */
+  let over = false
 
   const stopTimers = (): void => {
     clearTimeout(retry)
@@ -248,6 +259,7 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   }
 
   function ask(): void {
+    if (over) return
     mode = 'asking'
     behind = false
     request = 0
@@ -280,8 +292,6 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     mode = 'writing'
     frozen = true
     offset = answer.endSeq
-    if (answer.kind === 'snapshot') deps.reset()
-    if (answer.cols > 0 && answer.rows > 0) deps.size(answer.cols, answer.rows)
     const pieces = piecesOf(answer.data)
     const next = (i: number): void => {
       if (disposed) return
@@ -291,7 +301,32 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
         else piece = setTimeout(() => next(i + 1), 0)
       })
     }
-    next(0)
+    const start = (): void => {
+      if (disposed) return
+      if (answer.kind === 'snapshot') deps.reset()
+      if (answer.cols > 0 && answer.rows > 0) deps.size(answer.cols, answer.rows)
+      next(0)
+    }
+    // A reset is immediate and a write is not: what xterm still holds is parsed first.
+    if (answer.kind === 'snapshot' && unparsed > 0) deps.write('', start)
+    else start()
+  }
+
+  /** Main's last screen of a PTY it is releasing. */
+  function acceptFinal(answer: Revealed): void {
+    if (over) return
+    if (mode === 'writing') {
+      final = answer
+      return
+    }
+    // A terminal shown and caught up already has it.
+    if (mode === 'live' && wanted && applied >= answer.endSeq) return
+    attempt++
+    stopTimers()
+    dropQueue()
+    request = 0
+    behind = false
+    accept(answer)
   }
 
   /** The chunks that queued behind the answer, then those that queued behind them. */
@@ -310,6 +345,10 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   }
 
   function finish(): void {
+    if (typeof offset === 'number') applied = offset
+    const last = final
+    final = undefined
+    if (last && applied < last.endSeq) return accept(last)
     for (const line of after.splice(0)) deps.write(line, () => {})
     mode = behind ? 'gap' : 'live'
     frozen = false
@@ -324,7 +363,8 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
   }
 
   const offAnswer = api.onPtyRevealed(ptyId, (answer) => {
-    if (mode !== 'asking' || answer.request !== request || answer.kind === 'gone') return
+    if (answer.request === 0) return acceptFinal(answer)
+    if (over || mode !== 'asking' || answer.request !== request || answer.kind === 'gone') return
     accept(answer)
   })
   // A lost link lifts the freeze at once; the request is sent again when it is due.
@@ -360,7 +400,11 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
       if (mode === 'live') {
         if (typeof offset === 'number' && seq <= offset) return
         offset = seq
-        deps.take(data).write()
+        unparsed++
+        deps.take(data).write(() => {
+          unparsed--
+          applied = seq
+        })
         return
       }
       queue.push({ seq, chunk: deps.take(data) })
@@ -378,8 +422,9 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
     },
 
     end(line) {
+      over = true
       if (mode === 'writing') {
-        after.push(line)
+        if (line) after.push(line)
         return
       }
       attempt++
@@ -388,7 +433,7 @@ export function createPtyStream(deps: PtyStreamDeps): PtyStream {
       request = 0
       mode = 'live'
       frozen = false
-      deps.write(line, () => {})
+      if (line) deps.write(line, () => {})
     },
 
     dispose() {

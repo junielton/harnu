@@ -542,6 +542,10 @@ describe('an agent terminal that ends while hidden (AC-42)', () => {
     env.exit('pty-9', { exitCode: 0 })
     await wrapper.setProps({ concealed: false })
     await settle(20)
+    // Nor on any later show.
+    await wrapper.setProps({ concealed: true })
+    await wrapper.setProps({ concealed: false })
+    await settle(20)
     expect(term.written).toEqual(['<reset>', 'done'])
     expect(env.api.ptyReveal).toHaveBeenCalledTimes(1)
     wrapper.unmount()

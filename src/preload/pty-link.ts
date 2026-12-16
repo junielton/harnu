@@ -46,8 +46,10 @@ export interface LinkExitPayload {
   signal?: number
   reason?: 'natural' | 'park'
   hostRestart?: boolean
-  /** Main's last applied output offset for the PTY. */
+  /** The last offset main sent the window for the PTY. */
   seq?: number
+  /** Output was kept from this document: its last screen comes first (S-5b). */
+  catchUp?: boolean
 }
 
 export interface PreloadLinkDeps {
@@ -118,6 +120,8 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
   const paused = new Set<string>()
   const waiting = new Map<string, { payload: LinkExitPayload; timer: unknown }>()
   const exited = new Set<string>()
+  /** PTYs whose final screen has passed (S-5b). */
+  const screened = new Set<string>()
 
   const post = (message: object): void =>
     port?.postMessage({ v: PTY_HOST_PROTOCOL_VERSION, ...message })
@@ -161,7 +165,11 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
 
   /** An answer for another document's reveal never reaches the page. */
   function giveRevealed(answer: RevealAnswer): void {
-    if (deps.doc !== undefined && answer.doc === deps.doc) deps.deliverRevealed(answer)
+    if (deps.doc === undefined || answer.doc !== deps.doc) return
+    deps.deliverRevealed(answer)
+    if (answer.request !== 0) return
+    screened.add(answer.id)
+    checkExit(answer.id)
   }
 
   /* ---- output ---- */
@@ -187,15 +195,30 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     deps.deliverExit(payload)
   }
 
+  /** The exit still waits for the last screen. A park leaves no terminal to show it in. */
+  const owesScreen = (payload: LinkExitPayload): boolean =>
+    payload.catchUp === true && payload.reason !== 'park' && !screened.has(payload.id)
+
+  /** The output before the exit is still in flight: only a link orders them apart. */
+  const owesOutput = (payload: LinkExitPayload): boolean =>
+    mode === 'active' &&
+    payload.reason !== 'park' &&
+    payload.seq !== undefined &&
+    (delivered.get(payload.id) ?? 0) < payload.seq
+
   function checkExit(id: string): void {
     const pending = waiting.get(id)
-    if (!pending) return
-    if ((delivered.get(id) ?? 0) >= (pending.payload.seq ?? 0)) giveExit(pending.payload)
+    if (pending && !owesScreen(pending.payload) && !owesOutput(pending.payload)) {
+      giveExit(pending.payload)
+    }
   }
 
   /** Everything that was held back goes now, in the order it arrived. */
   function releaseExits(): void {
-    for (const pending of [...waiting.values()]) giveExit(pending.payload)
+    for (const pending of [...waiting.values()]) {
+      // A last screen comes by either route: that wait is not the lost link's.
+      if (!owesScreen(pending.payload)) giveExit(pending.payload)
+    }
   }
 
   function flushBuffered(contiguousOnly = false): void {
@@ -401,11 +424,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     },
 
     onIpcExit(payload) {
-      if (mode !== 'active' || payload.reason === 'park' || payload.seq === undefined) {
-        giveExit(payload)
-        return
-      }
-      if ((delivered.get(payload.id) ?? 0) >= payload.seq) {
+      if (!owesScreen(payload) && !owesOutput(payload)) {
         giveExit(payload)
         return
       }
@@ -460,6 +479,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       named.delete(id)
       paused.delete(id)
       exited.delete(id)
+      screened.delete(id)
       const pending = waiting.get(id)
       if (pending) deps.clearTimer(pending.timer)
       waiting.delete(id)

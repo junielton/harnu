@@ -373,6 +373,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       const deliver = !to.hidden
       const prev = to.given
       if (deliver) to.given = seq
+      else to.withheld = true
       post({
         type: 'data',
         id,
@@ -394,12 +395,21 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   let windowDoc: string | undefined
   /** The document has sent a hidden set, an empty one included. */
   let setsHeard = false
-  /** `rev`: the last set applied. `given`: the offset the last chunk for the window ended at. */
-  const delivery = new Map<string, { hidden: boolean; rev: number; given: number }>()
+  /**
+   * `rev`: the last set applied. `given`: the offset the last chunk for the window ended at.
+   * `withheld`: a chunk was kept from this document.
+   */
+  interface Delivery {
+    hidden: boolean
+    rev: number
+    given: number
+    withheld: boolean
+  }
+  const delivery = new Map<string, Delivery>()
 
-  function deliveryOf(id: string): { hidden: boolean; rev: number; given: number } {
+  function deliveryOf(id: string): Delivery {
     let to = delivery.get(id)
-    if (!to) delivery.set(id, (to = { hidden: false, rev: 0, given: 0 }))
+    if (!to) delivery.set(id, (to = { hidden: false, rev: 0, given: 0, withheld: false }))
     return to
   }
 
@@ -410,6 +420,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     for (const to of delivery.values()) {
       to.hidden = false
       to.rev = 0
+      to.withheld = false
     }
   }
 
@@ -606,8 +617,31 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     reholds.delete(id)
   }
 
+  /**
+   * The whole screen of a PTY about to be released, unasked (`request: 0`), for a document that was
+   * not sent all of it: its terminal may stay on screen after the model is gone. A model that
+   * cannot answer sends nothing, and the window's wait for it ends on its own.
+   */
+  function sendFinalScreen(id: string): void {
+    const doc = windowDoc
+    screens.reveal(id, 'snapshot', (revealed) => {
+      if (!revealed) return
+      const out = {
+        type: 'revealed' as const,
+        id,
+        request: 0,
+        ...(doc === undefined ? {} : { doc }),
+        ...revealed
+      }
+      if (link?.routing) postWindow(link, out)
+      else post(out)
+    })
+  }
+
   function release(id: string): void {
     link?.paused.delete(id)
+    // Asked before the model is released, which keeps it until it has answered.
+    if (delivery.get(id)?.withheld) sendFinalScreen(id)
     delivery.delete(id)
     flusher.drop(id)
     streams.delete(id)
