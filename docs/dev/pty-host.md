@@ -23,7 +23,10 @@ and made quit leave nothing behind). ADR: `docs/adr/0029-pty-host-process.md`.
   500 ms (`watchMain`) that hangs up its PTYs and exits when main is gone.
 - `quit.ts` is the quit transaction, with no Electron in it: `createHostCleanup`, `createShutdown` and
   `createQuitFlow`. `core.ts` holds the session sweep (`createSessionSweeper`) that does the killing.
-- `protocol.ts` is the messages, version 4. Main calls the utility process's own `postMessage` once, to
+- `screen-host.ts` is the host thread's side of the screen models: a journal per PTY, the reveal offsets,
+  the replies it writes and the supervision of the model worker. `screen-model.ts` is one model and the
+  server of many; `screen-worker.ts` is the thread they run in (see "Screen models worker").
+- `protocol.ts` is the messages, version 5. Main calls the utility process's own `postMessage` once, to
   hand over a `MessagePort`; everything else goes over that port.
 
 ## The data port (on by default, `HARNU_PTY_PORT=0` turns it off)
@@ -89,6 +92,52 @@ S-3b-2. The variable is read once, when main starts. `window.api` does not chang
   none is replaced.
 - A heartbeat that reports an event-loop delay of 50 ms or more is recorded in the stall log as the
   `pty-host` thread (`stalls.pty-host.jsonl`).
+
+## Screen models worker
+
+One `node:worker_threads` worker inside the host process holds every PTY's screen model: the headless
+terminal, its serializer, the colours and the query replies (`screen-worker.js`, its own entry of the main
+build). The host thread keeps node-pty, the flusher and every write to a process; it builds no terminal and
+parses nothing while a worker runs. They talk only over the worker's port (`screen-protocol.ts`), in order.
+
+**The journal.** For each model the host keeps, in the order it saw them, the chunks sent (with their
+offsets), the resizes and theme changes between them and the snapshots asked and not yet answered. It is both
+the reveal buffer and what a new worker is rebuilt from. A chunk leaves it once parsed and more than 1 MiB
+behind the oldest owed snapshot, or the last offset, and only where no sequence is open (a sequence that
+would keep more than another 1 MiB is cut anyway).
+
+**Backlog.** Past 4 MiB sent and not parsed, the PTY is paused; below 1 MiB it resumes. A keystroke window
+lifts that pause, up to 16 MiB unparsed.
+
+**A lost worker.** The host listens for `error` and `exit`, and gives up a worker that says no `ready`
+within 10 s, or owes work and says nothing for 10 s.
+
+- One death after `ready`: a new worker replays every journal. A query already answered is not answered again.
+- A second death within 60 s: the models start empty; queries not yet answered are not answered and owed
+  snapshots are answered `gone`.
+- After three restarts in 60 s, no worker until the window passes. Output flows, no PTY is held.
+- Two deaths in a row before `ready`: the models run in the host thread for the rest of its life.
+
+Main's log says what happened: `[pty-host] screen models up {"path":…}`, `restarted`, `stopped`, `inThread`
+(with the PTYs and the chunks given up), and `answered` once per PTY and worker.
+
+**Limits.** With `HARNU_PTY_HOST=0` the core, and so the models, run in main's thread. A rebuilt model knows
+only what is in its journal: a mode, colour or screen set before that is gone until the program sets it
+again. The open-sequence tracker ends a malformed CSI at a non-ASCII byte.
+
+### Packaged build
+
+`scripts/dev/pty-host-smoke.mjs` has the shell ask for the cursor position and reads main's log: the `up`
+line must name a path inside the packaged app, `answered` must appear, and no `restarted`, `stopped` or
+`inThread` line may. Linux, 2026-12-15, 20 cores, unpacked build, virtual display, both runs:
+
+```
+✓ the shell was told its cursor is at 30;1; main's log: up {"path":"<repo>/dist/linux-unpacked/resources/app.asar/out/main/screen-worker.js"} | answered {"id":"070af2ac-aaec-4ef0-8da7-c33ea4eaa47b"}
+```
+
+The worker starts from inside `app.asar`, so no `asarUnpack` entry is needed. With the real CLI in an
+isolated `HOME` on the same build, the session started at its first screen with no stray reply text, and a
+colour query typed in a shell (`printf '\e]11;?\a'`) got exactly one reply. macOS and Windows are by hand.
 
 ## Quit
 
