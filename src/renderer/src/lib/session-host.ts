@@ -704,6 +704,9 @@ function wireLiveTerminal(
         } else {
           t.write(line)
         }
+      } else {
+        // A park paints nothing, and its PTY is gone: a reveal still out is not asked again.
+        live.stream?.end()
       }
       // The entry stays cached (scrollback stays viewable); a respawn attempt disposes it.
       live.dead = true
