@@ -473,7 +473,11 @@ describe('the PTY host under load', () => {
         versioned({ type: 'write', id: 'p0', data: key, operator: true as boolean })
       )
       await answered
-      await sleep(40 + ((typed * 37) % 130))
+      // `typed` counts the keys sent, so 5 is the pause before `<5>`. At the cadence's 95 ms that key
+      // reached the host in the last 2 ms of the window `<4>` had extended, where its echo can wait for
+      // the timer: an edge of the S-2 window rule, excluded by the spec's amendment row of 2026-12-16
+      // (AC-41, AC-45). 70 ms keeps it late in that window and clear of its end.
+      await sleep(typed === 5 ? 70 : 40 + ((typed * 37) % 130))
     }
     typing = false
     const endedAt = performance.now()
