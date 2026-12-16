@@ -22,7 +22,13 @@ import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
 import { operatorInput } from './operator-input'
 import { createKeyProvenance } from './key-provenance'
 import { resizeWhenShown, trackShown, whenFitted } from './terminal-shown'
-import { createPtyStream, hidePty, unhidePty, type HeldChunk, type PtyStream } from './pty-delivery'
+import {
+  createPtyStream,
+  forgetPty,
+  holdDelivery,
+  type HeldChunk,
+  type PtyStream
+} from './pty-delivery'
 import {
   acquireGpuRenderer,
   releaseGpuRenderer,
@@ -491,7 +497,13 @@ export function spawnFailureText(error: unknown): string {
  * Build the `LiveTerminal` record for an open xterm `t` and a spawned (or adopted) `ptyId`: wire
  * data / exit / input / resize with backpressure, register it, observe `host` and its focus.
  */
-function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: Host): LiveTerminal {
+function wireLiveTerminal(
+  sessionId: string,
+  t: Terminal,
+  ptyId: string,
+  into: Host,
+  adopt = false
+): LiveTerminal {
   const host = into.el
   const sessions = useSessionsStore()
   const settings = useSettingsStore()
@@ -560,10 +572,12 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
   }
 
   // S-5b: a terminal that can be hidden gets its output through a stream that can reveal it.
-  if (window.api.ptyHideEnabled && !screenMode) {
+  if (window.api.ptyHideEnabled) {
     const stream = createPtyStream({
       ptyId,
       api: window.api,
+      adopt,
+      pinned: screenMode,
       take,
       fit: (done) => {
         const shownIn = live.hostId ? hosts.get(live.hostId) : undefined
@@ -577,7 +591,10 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
         t.resize(cols, rows)
         live.sizing = false
       },
-      write: (data, done) => t.write(data, done)
+      write: (data, done) => {
+        t.write(data, done)
+        if (screenMode) scheduleScreenSnapshot(live)
+      }
     })
     live.stream = stream
     cleanups.push(() => stream.dispose())
@@ -679,8 +696,13 @@ async function adoptLiveTerminal(
     window.api.ptyResize(livePty.ptyId, real.cols, real.rows)
   }
 
-  const live = wireLiveTerminal(livePty.sessionKey, t, livePty.ptyId, into)
+  const live = wireLiveTerminal(livePty.sessionKey, t, livePty.ptyId, into, true)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
+  // S-5b: adoption is a reveal. It is asked here and not waited for, so a silent one holds nothing.
+  if (live.stream) {
+    live.stream.setShown(true)
+    return live
+  }
   live.adoptQueue = []
 
   // A failing replay must never leave the gate engaged: default to an empty replay.
@@ -825,7 +847,7 @@ function detachLiveTerminal(live: LiveTerminal): void {
 function disposeLiveTerminal(live: LiveTerminal): void {
   const sessions = useSessionsStore()
   detachLiveTerminal(live)
-  unhidePty(live.ptyId)
+  forgetPty(live.ptyId)
   if (live.snapshotTimer) {
     clearTimeout(live.snapshotTimer)
     live.snapshotTimer = null
@@ -973,7 +995,14 @@ async function armInjectGate(sessionKey: string): Promise<void> {
       }
     })
   )
-  disposers.push(window.api.onPtyData(resolvedPtyId, () => gate.onData()))
+  if (window.api.ptyHideEnabled) {
+    // S-5b: delivered until the gate settles; the quiet timer starts on output after the reveal.
+    const hold = holdDelivery(window.api, resolvedPtyId, () => gate.onData())
+    disposers.push(window.api.onPtyData(resolvedPtyId, (_data, seq) => hold.data(seq)))
+    disposers.push(() => hold.release())
+  } else {
+    disposers.push(window.api.onPtyData(resolvedPtyId, () => gate.onData()))
+  }
   disposers.push(window.api.onPtyExit(resolvedPtyId, () => gate.cancel()))
 }
 
@@ -1134,13 +1163,7 @@ function syncDelivery(): void {
   for (const live of liveTerminals.values()) {
     if (!live.stream || live.dead) continue
     const host = live.hostId ? hosts.get(live.hostId) : undefined
-    if (host && !host.covered) {
-      unhidePty(live.ptyId)
-      live.stream.show()
-    } else {
-      live.stream.hide()
-      hidePty(window.api, live.ptyId)
-    }
+    live.stream.setShown(!!host && !host.covered)
   }
 }
 

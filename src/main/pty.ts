@@ -2163,7 +2163,9 @@ async function createPtyUnguarded(
 
   // `id` names the output stream in the host; a spawn that fails throws here as node-pty's would.
   const firstHost = hostGeneration()
-  const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id })
+  // S-5b: only main registers an agent terminal (`createTerminalPty`), so no window asked for it.
+  const background = opts.terminal?.origin === 'agent'
+  const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
   await pty.whenSpawned
 
   const spawnedAt = Date.now()
