@@ -95,7 +95,8 @@ import { ensureTerminalFontLoaded, measureCells, measureXtermCells } from '../li
 import { TERMINAL_LINE_HEIGHT } from '../lib/terminal-line-height'
 import { terminalInsetStyle } from '../lib/terminal-inset'
 import { AGENT_TERMINAL_SIZE } from '../../../main/terminal-registry'
-import { themeFromCss } from '../lib/terminalTheme'
+import { publishTerminalLooks, themeFromCss } from '../lib/terminalTheme'
+import { silenceTerminalQueries } from '../lib/terminal-query-silencer'
 import { installTerminalKeymap } from '../lib/terminalKeymap'
 import { createKeyProvenance } from '../lib/key-provenance'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
@@ -446,6 +447,8 @@ async function createLiveHelper(
   })
   term.loadAddon(new WebLinksAddon(openTerminalLink))
   term.loadAddon(new ImageAddon())
+  // After the addons: the PTY host answers every query, this terminal none.
+  silenceTerminalQueries(term)
   term.open(host)
   await nextTick()
 
@@ -480,6 +483,9 @@ async function createLiveHelper(
   // T474: an agent terminal's PTY already exists (main spawned it at `spawn_terminal`), so the
   // pane adopts it instead of creating one — a second PTY here would orphan the first.
   const agentTerminal = isAgentTerminalPane(props.pane) ? props.pane : undefined
+
+  // Before the PTY exists, so its host model can answer the program's first query.
+  publishTerminalLooks(term)
 
   let ptyId: string
   try {

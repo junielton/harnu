@@ -16,7 +16,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { spawn, type IPty } from 'node-pty'
-import { createPtyFlusher } from '../pty-flush'
+import { createPtyFlusher, KEY_WINDOW_MS } from '../pty-flush'
 import {
   versionError,
   versioned,
@@ -26,9 +26,11 @@ import {
   type HostToWindow,
   type MainToHost,
   type QuitEntry,
+  type TerminalLooks,
   type Versioned,
   type WindowToHost
 } from './protocol'
+import { createHostScreen, createParseTurns, type HostScreen } from './screen-model'
 
 /** Unacknowledged output copy that pauses a process. */
 export const COPY_PAUSE_BYTES = 8 * 1024 * 1024
@@ -45,9 +47,14 @@ interface Incarnation {
   exited: boolean
   /** The stream was released while the process still ran; its exit forgets what is left. */
   released: boolean
-  /** The two reasons to hold the process; it runs while neither is set. */
-  heldByMain: boolean
+  /**
+   * The reasons to hold the process, with the link's own pause. It runs while none holds it, and a
+   * keystroke window lifts the renderer's, the link's and the host model's.
+   */
+  heldByRenderer: boolean
+  heldByMainModel: boolean
   heldByCopy: boolean
+  heldByHostModel: boolean
   paused: boolean
   /** Whether the process has printed anything yet. */
   printed: boolean
@@ -324,6 +331,12 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   /** The incarnation each id's output belongs to: the last one spawned under it. */
   const current = new Map<string, Incarnation>()
   const streams = new Map<string, Stream>()
+  /** The screen of each PTY: it lasts with the stream, across a respawn under the same id. */
+  const screens = new Map<string, HostScreen>()
+  const parseTurns = createParseTurns()
+  /** Per id, the timer that puts its holds back when its keystroke window closes. */
+  const reholds = new Map<string, ReturnType<typeof setTimeout>>()
+  let looks: TerminalLooks | undefined
   /** Set while an `inject` sends its own bytes, which no process printed. */
   let injecting = false
   let link: Link | undefined
@@ -346,6 +359,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       let stream = streams.get(id)
       if (!stream) streams.set(id, (stream = { sent: 0, acked: 0 }))
       stream.sent = seq
+      screens.get(id)?.write(data, seq, replyTo(current.get(id)))
       post({
         type: 'data',
         id,
@@ -364,8 +378,26 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   /** What the timer and a burst call to drain a stream. */
   const drain = (id: string): void => flusher.flush(id)
 
+  /**
+   * How the screen model writes a query's reply: to the process that asked, not as operator input,
+   * so no keystroke window opens.
+   */
+  function replyTo(inc: Incarnation | undefined): (data: string) => void {
+    return (data) => {
+      if (!inc || inc.exited) return
+      try {
+        inc.proc.write(data)
+      } catch {
+        // the PTY is already gone
+      }
+    }
+  }
+
   function applyHolds(inc: Incarnation): void {
-    const want = inc.heldByMain || inc.heldByCopy || link?.paused.has(inc.id) === true
+    const waiting = inc.heldByRenderer || inc.heldByHostModel || link?.paused.has(inc.id) === true
+    const typing = waiting && flusher.windowOpen(inc.id, performance.now())
+    if (typing) rehold(inc.id)
+    const want = inc.heldByMainModel || inc.heldByCopy || (waiting && !typing)
     if (want === inc.paused) return
     inc.paused = want
     try {
@@ -374,6 +406,22 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     } catch {
       // the PTY is already gone
     }
+  }
+
+  /** Look at the holds of `id` again once its keystroke window is over. */
+  function rehold(id: string): void {
+    if (reholds.has(id)) return
+    const look = (): void => {
+      reholds.delete(id)
+      const inc = current.get(id)
+      if (!inc || inc.exited) return
+      if (flusher.windowOpen(id, performance.now())) {
+        reholds.set(id, setTimeout(look, KEY_WINDOW_MS / 4))
+        return
+      }
+      weigh(id)
+    }
+    reholds.set(id, setTimeout(look, KEY_WINDOW_MS))
   }
 
   /** Hold or free the process of `id` by how much of its output copy is unacknowledged. */
@@ -416,14 +464,36 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       startedAt: Date.now(),
       exited: false,
       released: false,
-      heldByMain: false,
+      heldByRenderer: false,
+      heldByMainModel: false,
       heldByCopy: false,
+      heldByHostModel: false,
       paused: false,
       printed: false,
       deferredMarks: []
     }
     incarnations.set(incarnation, inc)
     current.set(id, inc)
+    if (!screens.has(id)) {
+      screens.set(
+        id,
+        createHostScreen({
+          turns: parseTurns,
+          // node-pty's own grid when none is asked for.
+          cols: message.options.cols ?? 80,
+          rows: message.options.rows ?? 24,
+          looks,
+          onBacklog: (behind) => {
+            const now = current.get(id)
+            if (!now || now.exited) return
+            now.heldByHostModel = behind
+            applyHolds(now)
+          }
+        })
+      )
+    } else {
+      screens.get(id)!.resize(message.options.cols ?? 80, message.options.rows ?? 24)
+    }
     // Answered before the handlers attach, so no output or exit can precede the pid.
     post({ type: 'spawned', id, incarnation, pid: proc.pid })
     // A PTY born after the activation: the preload may send its input once it knows the name.
@@ -465,6 +535,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
 
   /** A resize at its place in the output. */
   function mark(inc: Incarnation, cols: number, rows: number): void {
+    screens.get(inc.id)?.resize(cols, rows)
     post({ type: 'resized', id: inc.id, incarnation: inc.incarnation, cols, rows })
   }
 
@@ -485,10 +556,18 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     return inc && !inc.exited ? inc : undefined
   }
 
+  function forgetScreen(id: string): void {
+    screens.get(id)?.dispose()
+    screens.delete(id)
+    clearTimeout(reholds.get(id))
+    reholds.delete(id)
+  }
+
   function release(id: string): void {
     link?.paused.delete(id)
     flusher.drop(id)
     streams.delete(id)
+    forgetScreen(id)
     const inc = current.get(id)
     if (!inc) return
     if (inc.exited) {
@@ -511,6 +590,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       live.push(inc)
     }
     streams.clear()
+    for (const id of [...screens.keys()]) forgetScreen(id)
     // Read before the first signal: a shell that has just been hung up may already be gone.
     const starts = sweeper.startTimes(live.map((inc) => inc.proc.pid))
     const targets = new Map<number, SweepTarget>()
@@ -543,11 +623,12 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     } catch {
       // already closed
     }
-    for (const id of l.paused) {
+    const held = [...l.paused]
+    l.paused.clear()
+    for (const id of held) {
       const inc = current.get(id)
       if (inc && !inc.exited) applyHolds(inc)
     }
-    l.paused.clear()
   }
 
   function connectWindow(message: { link: number }, ports: HostDataPort[] | undefined): void {
@@ -648,6 +729,21 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     post({ type: 'linkActive', link: l.link, live })
   }
 
+  function reveal(message: Extract<MainToHost, { type: 'reveal' }>): void {
+    const { id, request, fromSeq } = message
+    // What is pending goes out first, so the model has all of it and the answer ends on it.
+    drain(id)
+    const answer = (
+      revealed: Omit<Extract<HostToMain, { type: 'revealed' }>, 'type' | 'id' | 'request'>
+    ): void => post({ type: 'revealed', id, request, ...revealed })
+    const screen = screens.get(id)
+    if (!screen) {
+      answer({ kind: 'gone', data: '', endSeq: 0, cols: 0, rows: 0 })
+      return
+    }
+    screen.reveal(fromSeq, answer)
+  }
+
   function handle(message: MainToHost, ports?: HostDataPort[]): void {
     switch (message.type) {
       case 'spawn':
@@ -695,7 +791,9 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       case 'resume': {
         const inc = running(message)
         if (!inc) return
-        inc.heldByMain = message.type === 'pause'
+        const held = message.type === 'pause'
+        if (message.source === 'renderer') inc.heldByRenderer = held
+        else inc.heldByMainModel = held
         applyHolds(inc)
         return
       }
@@ -721,6 +819,13 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         return
       case 'release':
         release(message.id)
+        return
+      case 'theme':
+        looks = message.looks
+        for (const screen of screens.values()) screen.looks(looks)
+        return
+      case 'reveal':
+        reveal(message)
         return
       case 'killAll':
         killAll(message.entries ?? [])

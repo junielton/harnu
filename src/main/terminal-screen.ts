@@ -4,16 +4,14 @@
  * codes, `\r` overwrites and cursor jumps (spec §5, ADR-0020).
  *
  * Pure of electron and node-pty (ADR-0001): it is fed strings and answers reads. `pty.ts` owns
- * the wiring (feed from `proc.onData`, follow resizes, forward query replies, pause the PTY on a
- * write backlog).
+ * the wiring (feed from `proc.onData`, follow resizes, pause the PTY on a write backlog).
  *
- * Three jobs beyond reading:
+ * It answers NO terminal query: the PTY host's screen model is the only answerer
+ * (`pty-host/screen-model.ts`), and this one only reads.
+ *
+ * Two jobs beyond reading:
  *  - a consistency barrier (§5.1): `Terminal.write` is asynchronous, so every read first awaits
  *    the writes already queued, and gives up after {@link BARRIER_TIMEOUT_MS} (`approximate`);
- *  - single-answerer query replies (§5.4): each chunk is stamped, WHEN IT IS FED, with whether
- *    this model should answer the queries in it. That decision cannot be taken when the reply is
- *    emitted — parsing lags the feed — so a pane that adopted in between would otherwise get a
- *    reply from the model AND from its own xterm;
  *  - backpressure (§5.5): bytes fed minus bytes parsed, with a high/low watermark callback.
  */
 import { Terminal } from '@xterm/headless'
@@ -85,18 +83,12 @@ export type ScreenReadResult = ScreenRead | { ok: false; error: 'CURSOR_EXPIRED'
 export interface ScreenModelOptions {
   cols: number
   rows: number
-  /** A terminal query was answered; the reply is for the PTY. Only fires for chunks stamped `answer`. */
-  onReply: (data: string) => void
   /** The unparsed backlog crossed a watermark: `true` = pause the PTY, `false` = resume. */
   onBacklog: (over: boolean) => void
   now?: () => number
   barrierTimeoutMs?: number
   /** Test seam: build the headless terminal. */
   createTerminal?: (opts: { cols: number; rows: number; scrollback: number }) => Terminal
-}
-
-interface PendingChunk {
-  answer: boolean
 }
 
 interface Cursor {
@@ -130,10 +122,7 @@ export class ScreenModel {
   private readonly term: Terminal
   private readonly now: () => number
   private readonly barrierMs: number
-  private readonly onReply: (data: string) => void
   private readonly onBacklog: (over: boolean) => void
-  /** Chunks fed and not yet parsed, oldest first: the head is the one being parsed. */
-  private readonly queue: PendingChunk[] = []
   private pendingBytes = 0
   /** Resizes waiting behind output that is not parsed yet. */
   private queuedResizes = 0
@@ -153,13 +142,9 @@ export class ScreenModel {
   constructor(opts: ScreenModelOptions) {
     this.now = opts.now ?? Date.now
     this.barrierMs = opts.barrierTimeoutMs ?? BARRIER_TIMEOUT_MS
-    this.onReply = opts.onReply
     this.onBacklog = opts.onBacklog
     const make = opts.createTerminal ?? ((o) => new Terminal({ ...o, allowProposedApi: true }))
     this.term = make({ cols: opts.cols, rows: opts.rows, scrollback: SCROLLBACK_LINES })
-    this.term.onData((reply) => {
-      if (this.queue[0]?.answer) this.onReply(reply)
-    })
   }
 
   /**
@@ -176,18 +161,12 @@ export class ScreenModel {
     return this.pendingBytes
   }
 
-  /**
-   * Feed PTY output. `answer` says whether the queries in THIS chunk are this model's to answer
-   * (no renderer xterm exists for the terminal yet); it is decided now, not when the parse gets
-   * to it (see the module header).
-   */
-  write(data: string, answer: boolean): void {
+  /** Feed PTY output. */
+  write(data: string): void {
     if (this.disposed || data.length === 0) return
     const bytes = Buffer.byteLength(data, 'utf8')
     this.pendingBytes += bytes
-    this.queue.push({ answer })
     this.term.write(data, () => {
-      this.queue.shift()
       this.pendingBytes -= bytes
       this.checkBacklog()
     })

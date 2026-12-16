@@ -71,8 +71,11 @@ import {
   type IPty,
   type PtyExit,
   isPtyHostDown,
-  PtyHostDownError
+  PtyHostDownError,
+  setTerminalLooks,
+  type HoldSource
 } from './pty-host/client'
+import type { TerminalLooks } from './pty-host/protocol'
 import {
   applyResizeNote,
   applyWriteNote,
@@ -552,12 +555,13 @@ interface PtyRec {
    */
   claudeSessionId?: string
   /**
-   * T480: why the PTY is paused. It runs while neither is set, so a renderer that drained its
-   * queue cannot un-pause a PTY whose screen model is still behind, and vice versa (spec §5.5).
+   * T480: why the PTY is paused. Each is a hold of its own in the host, so a renderer that drained
+   * its queue cannot un-pause a PTY whose screen model is still behind, and vice versa (spec §5.5).
    */
   rendererPaused?: boolean
   modelPaused?: boolean
-  paused?: boolean
+  /** The holds the host was last told of. */
+  held?: Partial<Record<HoldSource, boolean>>
   /** The size the last `resized` mark applied: what a screen model built late takes. */
   applied: { cols: number; rows: number }
 }
@@ -574,16 +578,22 @@ export function clearRendererPauses(): void {
   }
 }
 
-/** Pause or resume the PTY to match its two backpressure reasons (T480). */
+/** Tell the host of each backpressure reason that changed (T480). */
 function applyFlow(rec: PtyRec): void {
-  const want = rec.rendererPaused === true || rec.modelPaused === true
-  if (want === (rec.paused === true)) return
-  rec.paused = want
-  try {
-    if (want) rec.pty.pause()
-    else rec.pty.resume()
-  } catch {
-    // ignore: the PTY is already gone
+  const held = (rec.held ??= {})
+  const reasons: [HoldSource, boolean][] = [
+    ['renderer', rec.rendererPaused === true],
+    ['mainModel', rec.modelPaused === true]
+  ]
+  for (const [source, want] of reasons) {
+    if (want === (held[source] === true)) continue
+    held[source] = want
+    try {
+      if (want) rec.pty.pause(source)
+      else rec.pty.resume(source)
+    } catch {
+      // ignore: the PTY is already gone
+    }
   }
 }
 
@@ -1021,6 +1031,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     destroyPty(id)
   })
 
+  // How a window draws a terminal: the PTY host's screen models report it to programs.
+  ipcMain.on('pty:theme', (_e, looks: unknown) => {
+    const colors = (looks as { colors?: unknown } | null)?.colors
+    if (typeof colors !== 'object' || colors === null) return
+    setTerminalLooks(looks as TerminalLooks)
+  })
+
   // Renderer-driven backpressure (T-3.6 wires the watermark math).
   ipcMain.on('pty:flow:pause', (_e, id: string) => {
     const rec = ptys.get(id)
@@ -1456,22 +1473,13 @@ function reusableOperatorRecord(rec: {
 }
 
 /**
- * The headless screen model of one PTY (spec §5). Its query replies go to the PTY and its write
- * backlog pauses the PTY, exactly as for an agent terminal born with its model.
+ * The headless screen model of one PTY (spec §5). Its write backlog pauses the PTY, exactly as for
+ * an agent terminal born with its model. It answers no query: the PTY host's own model does.
  */
 function buildScreenModel(rec: PtyRec, cols: number, rows: number): ScreenModel {
   return new ScreenModel({
     cols,
     rows,
-    // Queries are only the model's to answer while no renderer xterm exists (spec §5.4);
-    // `write` stamps each chunk with that, so this only ever sees stamped replies.
-    onReply: (reply) => {
-      try {
-        rec.pty.write(reply)
-      } catch {
-        // the PTY is gone
-      }
-    },
     onBacklog: (over) => {
       rec.modelPaused = over
       applyFlow(rec)
@@ -1499,8 +1507,7 @@ export function ensureTerminalScreenModel(terminalId: string): ScreenModel | und
   if (prec) {
     const model = buildScreenModel(prec, prec.applied.cols, prec.applied.rows)
     const seed = prec.ring.snapshot()
-    // The renderer's xterm saw these bytes and answered their queries: replay answers nothing.
-    if (seed) model.write(seed, false)
+    if (seed) model.write(seed)
     if (prec.ring.wrapped) model.markApproximate()
     setScreenModel(terminalId, model)
     return model
@@ -1511,10 +1518,9 @@ export function ensureTerminalScreenModel(terminalId: string): ScreenModel | und
     const model = new ScreenModel({
       cols: size.cols,
       rows: size.rows,
-      onReply: () => {},
       onBacklog: () => {}
     })
-    model.write(trec.finalSnapshot, false)
+    model.write(trec.finalSnapshot)
     model.markApproximate()
     setScreenModel(terminalId, model)
     return model
@@ -2348,7 +2354,7 @@ async function createPtyUnguarded(
         const replacement = second
         rec.pty = replacement
         // A new process starts unpaused: put the reasons to hold it back on it.
-        rec.paused = false
+        rec.held = undefined
         applyFlow(rec)
         wire(replacement, true)
         replacement.start()
@@ -2381,7 +2387,7 @@ async function createPtyUnguarded(
       if (terminalRegistry.hasPty(id)) terminalRegistry.noteOutput(id, data)
       // The model sees every byte the PTY produced, in the copy the host sends.
       // Looked up per chunk because an operator terminal's model can appear mid-life (T481).
-      if (terminalRec) ownModel()?.write(data, terminalRec.rendererAttached !== true)
+      if (terminalRec) ownModel()?.write(data)
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
     })
 

@@ -28,7 +28,9 @@ import {
   type MainPort,
   type MainToHost,
   type PtySpawnOptions,
-  type QuitEntry
+  type QuitEntry,
+  type TerminalLooks,
+  type Versioned
 } from './protocol'
 import { getStallMonitor } from '../monitor/stall-registry'
 
@@ -76,9 +78,12 @@ export interface IPty {
   write(data: string, operator?: boolean): void
   resize(cols: number, rows: number): void
   kill(): void
-  pause(): void
-  resume(): void
+  /** Each source holds on its own: the process runs while none does. Default: the renderer's. */
+  pause(source?: HoldSource): void
+  resume(source?: HoldSource): void
 }
+
+export type HoldSource = 'renderer' | 'mainModel'
 
 /** `ptyId` names the stream; node-pty's options are the rest. */
 export type RemoteSpawnOptions = PtySpawnOptions & { ptyId?: string }
@@ -110,6 +115,10 @@ export interface PtyHostClient {
    */
   flush(id: string, done: () => void): void
   inject(id: string, data: string): void
+  /** The window's theme and cell size, kept for every host from here on. */
+  setLooks(looks: TerminalLooks): void
+  /** What a new host must hear before anything queued for it. */
+  greeting(): Versioned<MainToHost>[]
   /** The window's writes and resizes, as the host accepted them. */
   onNote(listener: (note: PtyNote) => void): void
   onLink(listener: (event: LinkEvent) => void): void
@@ -185,6 +194,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   let linkListener: (event: LinkEvent) => void = () => {}
   let generation = 0
   let admitting = true
+  let looks: TerminalLooks | undefined
   /** Set by `beginQuit`: the list the fallback sweeps and what is still to answer. */
   let quit:
     | {
@@ -490,8 +500,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       write: (data, operator) => post({ type: 'write', ...to, data, operator: operator === true }),
       resize: (cols, rows) => post({ type: 'resize', ...to, cols, rows }),
       kill: () => post({ type: 'kill', ...to }),
-      pause: () => post({ type: 'pause', ...to, source: 'main' }),
-      resume: () => post({ type: 'resume', ...to, source: 'main' })
+      pause: (source = 'renderer') => post({ type: 'pause', ...to, source }),
+      resume: (source = 'renderer') => post({ type: 'resume', ...to, source })
     }
   }
 
@@ -508,6 +518,11 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       post({ type: 'flush', id, request })
     },
     inject: (id, data) => post({ type: 'inject', id, data }),
+    setLooks(next) {
+      looks = next
+      post({ type: 'theme', looks })
+    },
+    greeting: () => (looks ? [versioned<MainToHost>({ type: 'theme', looks })] : []),
     onNote: (listener) => {
       noteListener = listener
     },
@@ -569,7 +584,8 @@ function createAppHost(): { client: PtyHostClient; supervisor: PtyHostSupervisor
   }
   const supervisor = createPtyHostSupervisor({
     livePtys: () => client.livePtys(),
-    hostGone: () => client.hostGone()
+    hostGone: () => client.hostGone(),
+    greeting: () => client.greeting()
   })
   const client = createPtyHostClient(supervisor.port)
   return { client, supervisor }
@@ -581,6 +597,7 @@ export const spawn = app.client.spawn
 export const onOutput = app.client.onOutput
 export const flush = app.client.flush
 export const inject = app.client.inject
+export const setTerminalLooks = app.client.setLooks
 export const onNote = app.client.onNote
 export const onLink = app.client.onLink
 export const hostLink = {

@@ -1,8 +1,7 @@
-/* eslint-disable no-control-regex -- the assertions match terminal escape replies (ESC [ …) */
 /**
  * T480 (agent terminals B3) — the headless screen model, without any PTY or electron.
  * AC-B3-2 (tail), AC-B3-3 (screen / alt screen), AC-B3-4 (since + cursors), AC-B3-5 (caps),
- * AC-B3-6 (read barrier), the model half of AC-B3-7 (single answerer) and AC-B3-9's watermarks.
+ * AC-B3-6 (read barrier), the model half of AC-B3-7 (it answers nothing) and AC-B3-9's watermarks.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { Terminal } from '@xterm/headless'
@@ -24,16 +23,13 @@ function make(
   size = { cols: 40, rows: 6 }
 ): {
   model: ScreenModel
-  replies: string[]
   backlog: boolean[]
   held: Held
 } {
-  const replies: string[] = []
   const backlog: boolean[] = []
   const held = { stall: { on: false } } as Held
   const model = new ScreenModel({
     ...size,
-    onReply: (d) => replies.push(d),
     onBacklog: (o) => backlog.push(o),
     createTerminal: (o) => {
       const term = new Terminal({ ...o, allowProposedApi: true })
@@ -46,7 +42,7 @@ function make(
     },
     ...over
   })
-  return { model, replies, backlog, held }
+  return { model, backlog, held }
 }
 
 const ok = (r: Awaited<ReturnType<ScreenModel['read']>>): ScreenRead => {
@@ -306,26 +302,17 @@ describe('AC-B3-6: the read barrier', () => {
 })
 
 describe('AC-B3-7 (model half): one answerer', () => {
-  it('answers a DSR/DA query only for chunks stamped `answer`', async () => {
-    const { model, replies } = make()
-    model.write('x\x1b[6n\x1b[c', true)
+  // The PTY host's screen model is the answerer (tests/pty-host-query-answer.test.ts); this one,
+  // main's, has no way to reply at all.
+  it('answers no query', async () => {
+    const onData: string[] = []
+    const { model, held } = make()
+    // What xterm itself would answer goes nowhere: nothing listens to it.
+    held.term.onData((data) => onData.push(data))
+    model.write('x\x1b[6n\x1b[c\x1b[5n')
     await model.barrier()
-    expect(replies.filter((r) => /^\x1b\[\d+;\d+R$/.test(r))).toHaveLength(1)
-    expect(replies.filter((r) => /^\x1b\[\?[\d;]+c$/.test(r))).toHaveLength(1)
-
-    replies.length = 0
-    model.write('y\x1b[6n\x1b[c', false) // a renderer xterm answers this one
-    await model.barrier()
-    expect(replies).toEqual([])
-  })
-
-  it('the stamp is taken at feed time, not when the parse reaches the chunk', async () => {
-    const { model, replies } = make()
-    // Both chunks sit in the parse queue together; the second was fed after a pane took over.
-    model.write('a\x1b[5n', true)
-    model.write('b\x1b[5n', false)
-    await model.barrier()
-    expect(replies).toEqual(['\x1b[0n'])
+    expect(onData).not.toEqual([])
+    expect(ok(await model.read({ mode: 'tail' })).text).toBe('x')
   })
 })
 

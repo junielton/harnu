@@ -26,7 +26,8 @@ Codex and `agy` query the terminal at startup and none blocks on silence.
 
 Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the operator resolved on 2026-12-09
 (D-7 sizes the buffers cited in Consequences). The ADR was accepted when S-3b-2 made the process the default;
-items 1 to 4, 6 and 7 are the layout that shipped (item 3 with S-4b); item 5 is decided but arrives later (S-5) and is marked so.
+items 1 to 4, 6 and 7 are the layout that shipped (item 3 with S-4b). Item 5 shipped in part with S-5a: the
+screen models and the single answerer. Hiding terminals arrives with the rest of S-5 and is marked so.
 
 1. **Stay on Electron.** No Rust, Tauri or other UI runtime. Revisit only if, once the PTYs and their data
    path are off main, a profile shows the PTY process or the terminal renderer saturated by terminal work
@@ -38,7 +39,7 @@ items 1 to 4, 6 and 7 are the layout that shipped (item 3 with S-4b); item 5 is 
    verbs stay in main, unchanged, and their checks stay synchronous. The process is the default; for one
    release `HARNU_PTY_HOST=0` runs the same core inside main. Main keeps a copy of every flushed chunk and,
    until a window has a data link (item 3), relays it to the renderer's `pty:data` channel. The protocol is
-   version 3; the client acknowledges the output copy it has taken, and a mismatch refuses the connection. The host answers `ready` once, sends a
+   version 4 (S-5a); the client acknowledges the output copy it has taken, and a mismatch refuses the connection. The host answers `ready` once, sends a
    heartbeat a second, and exits within 2 s of main going away (a parent check every 500 ms).
 3. **Keystrokes and output bypass main (shipped with S-4a and S-4b, on by default)** (D-1). The renderer
    and the PTY host talk over a `MessagePort`, one _link_ per window document: main makes the channel and
@@ -53,14 +54,18 @@ items 1 to 4, 6 and 7 are the layout that shipped (item 3 with S-4b); item 5 is 
    window (performance contract P14).
 4. **The protocol is versioned from its first message.** A mismatch refuses the connection. This keeps a
    later PTY daemon that survives an app quit possible without a new protocol.
-5. **Hidden terminals will get no output, and a screen model in the PTY host will stand in for them (arrives
-   with S-5; not shipped)** (D-2, D-4). The host will keep a model per PTY; it will answer a hidden terminal's queries with the bytes the renderer's xterm
-   would give, one answerer per chunk decided when the chunk is flushed, and give a snapshot on reveal when
-   the host's reveal buffer no longer holds what the consumer missed. Main's agent-terminal models will stop
-   answering and serve the MCP reads only. This amends ADR-0020 once it ships: its single query answerer,
-   main's agent-terminal model until the adopting pane takes the replay snapshot, becomes the host's model
-   answering per chunk, and the `pty:replay` attach path becomes `pty:reveal`. Until then ADR-0020 stands. Its resolved screen model for MCP reads,
-   and spawning at the verb, stand.
+5. **A screen model in the PTY host answers for every terminal (shipped with S-5a); hidden terminals will get
+   no output (not shipped, S-5b and S-5c)** (D-2, D-4). The host keeps a model per PTY, fed every chunk it
+   flushes, and it is the only answerer of terminal queries, on screen or not: it replies with the bytes the
+   renderer's xterm would give, from the theme's colours and the cell size the window publishes. The
+   renderer's terminals drop their own replies, and main's agent-terminal models answer nothing; they serve
+   the MCP reads. The host can build a reveal answer, the missed output or, when its reveal buffer no longer
+   holds it or the grid changed, a serialized snapshot of the screen. Nothing sends that request yet: hiding,
+   and the window that asks, arrive with S-5b. This amends ADR-0020: its single query answerer, main's
+   agent-terminal model until the adopting pane takes the replay snapshot, is now the host's model. Its
+   `pty:replay` attach path stands until S-5b turns it into `pty:reveal`, and its resolved screen model for
+   MCP reads, and spawning at the verb, stand. With `HARNU_PTY_HOST=0` the host's core, and so its models,
+   run in main.
 6. **An exit restarts the host with a throttle; silence never kills it while it owns sessions** (D-3). At
    most three restarts in 60 s; every PTY ends through today's exit path, so a Claude session offers its
    resume action. A host that stops sending heartbeats but owns live PTYs is recorded as stalled and the
@@ -80,10 +85,18 @@ items 1 to 4, 6 and 7 are the layout that shipped (item 3 with S-4b); item 5 is 
   hibernation) and every other UI fed by main, which a services host would address (spec D-5).
 - The 20 main modules that import `pty.ts` do not change. Main still parses every PTY's output for its
   bookkeeping, now off the keystroke path; moving that is a later decision (spec NG-7).
-- Once S-5 lands: about 25 MB of memory per live PTY in the PTY host, an estimate to confirm (a 10,000-line model, as a
-  visible terminal keeps, and a 1 MiB reveal buffer, spec D-7; about 750 MB for 30 PTYs), and a visible agent terminal will be parsed
-  three times (main's model, the host's model and the renderer's xterm).
-- One new dependency, `@xterm/addon-serialize` (MIT), for snapshots (arrives with S-5).
+- About 19 MB of memory per live PTY in the PTY host, measured with a full 10,000-line model
+  (`tests/perf/pty-host-load.perf.ts`; the estimate was 25 MB, spec D-7), and a visible agent terminal is
+  parsed three times (main's model, the host's model and the renderer's xterm).
+- Serializing a full model blocks the host for about 200 ms, and a key typed meanwhile echoes that late.
+  Nothing serializes in the app until S-5b sends the reveal request.
+- The models parse one at a time: a terminal gets its next chunks only when the one before it has parsed, so
+  a key and its echo wait for one parse, not for one per printing PTY. A query's reply can wait behind the
+  models in line. A turn is capped at 64 KiB per model.
+- The models still share the host's thread and heap with the output path. Under heavy output some echoes take
+  3 to 5 ms instead of about 1 ms, so a key typed just before a fast window closes can miss it and wait for
+  the 16 ms coalesce.
+- One new dependency, `@xterm/addon-serialize` (MIT), for snapshots.
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
-- S-5 updates this record (hidden terminals and the host's screen models).
+- S-5b and S-5c update this record (hidden terminals).

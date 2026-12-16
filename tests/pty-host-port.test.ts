@@ -1130,7 +1130,8 @@ describe('the switch', () => {
     w.preload.write('a', 'key', true)
     w.preload.resize('a', 100, 40)
     w.preload.pause('a')
-    await sleep(60)
+    // The key's window lifts a renderer's pause until it closes (AC-29).
+    await sleep(200)
     expect((w.delivered['a'] ?? []).join('')).toBe('hello\n')
     expect(proc(0).ops).toEqual(['write:key', 'resize:100x40', 'pause'])
     w.preload.resume('a')
