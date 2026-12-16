@@ -2647,8 +2647,12 @@ attention` in Section-label type (10.5px / 600, `.06em`, uppercase) `--warning`,
 The bottom of the sidebar column holds, top to bottom: **Needs you**, **Return here**, then the
 Add folder row. Each dock section is an island with its own 1px `--border` outline.
 
+- **Dock row height: 34px.** A folded dock section and the Add folder island are the same kind of
+  element and the same height: their one button (the section's head, the Add folder button) is 34px
+  tall, with no vertical space between it and its island's border.
 - **Head** (`<button>`, `aria-expanded`), one line: label · count · age · chevron.
-  `padding: 8px 12px`, `gap: 6px`, 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
+  34px tall (the dock row height), `padding: 0 12px`, `gap: 6px`, the line centred (label, count and
+  age share a baseline), 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
   the age (oldest item's) 11px `--text-4`; chevron 12px `--text-4` pushed right, rotates 90° when
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
@@ -4862,7 +4866,10 @@ and Settings today, and it must accept more sections later without a layout chan
   the sum of its sections (the folder list above takes the remaining height); every section after
   the first is separated from the one above by a 1px `--border` top rule
   (`[data-dock-section] + [data-dock-section]`), so a new section is a drop-in child, never a new
-  hard-coded row or border. A section owns its own padding (today `6px 8px`).
+  hard-coded row or border. A section owns its own padding (today `0 8px`: its row is the dock row
+  height, see [Bottom dock](#bottom-dock)).
+- **Add folder button.** 34px tall (the dock row height), `padding: 0 8px`, `gap: 7px`, a 13px
+  `plus` and the 12px label, centred on one line. The 26px Settings button is centred beside it.
 - **Position.** The dock is the last island of the sidebar column, `--float-gap` below the list
   and `--float-gap` above the footer.
 
