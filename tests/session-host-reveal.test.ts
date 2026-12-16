@@ -471,3 +471,72 @@ describe('adoption after a reload (AC-26)', () => {
     expect(env.hidden()).toEqual(['pty-7'])
   })
 })
+
+describe('a hidden terminal that exits (AC-42)', () => {
+  /** Main's final answer: the whole screen, unasked. */
+  const finalScreen = (ptyId: string, data: string, endSeq: number): void =>
+    env.answer(ptyId, { request: 0, kind: 'snapshot', data, endSeq })
+  const ENDED = expect.stringContaining('[session ended]')
+
+  it('a hidden terminal that exits keeps its last screen', async () => {
+    const { host, term } = await hiddenS1()
+    finalScreen('pty-1', 'last screen', 20)
+    env.exit('pty-1', { exitCode: 0 })
+    await settle(20)
+    expect(term.written).toEqual(['<reset>', 'last screen', ENDED])
+
+    // Shown afterwards: it holds them, and nothing is asked of a PTY that is gone.
+    await host.showInHost('A', 's1')
+    await settle(20)
+    expect(env.api.ptyReveal).not.toHaveBeenCalled()
+    expect(term.written).toEqual(['<reset>', 'last screen', ENDED])
+  })
+
+  it('covers an exit between a reveal request and its answer', async () => {
+    const { host, term } = await hiddenS1()
+    await host.showInHost('A', 's1')
+    const asked = lastRequest()
+    env.emit('pty-1', 'queued', 9)
+    finalScreen('pty-1', 'last screen', 20)
+    env.exit('pty-1', { exitCode: 0 })
+    env.answer('pty-1', { request: asked, data: 'STALE', endSeq: 9 })
+    await settle(20)
+    expect(term.written).toEqual(['<reset>', 'last screen', ENDED])
+  })
+
+  it('writes the screen after an answer being written, and the exit line after both', async () => {
+    const { host, term } = await hiddenS1()
+    await host.showInHost('A', 's1')
+    const long = 'x'.repeat(100_000)
+    env.answer('pty-1', { request: lastRequest(), data: long, endSeq: 100_003 })
+    finalScreen('pty-1', 'last screen', 200_000)
+    env.exit('pty-1', { exitCode: 0 })
+    await settle(50)
+    const [screen, ended] = term.written.slice(-2)
+    expect(screen).toBe('last screen')
+    expect(ended).toEqual(ENDED)
+    expect(term.written.slice(0, -3).join('')).toBe(long)
+  })
+
+  it('ignores a final screen that comes after the exit line, or that it already shows', async () => {
+    const late = await hiddenS1()
+    env.exit('pty-1', { exitCode: 0 })
+    finalScreen('pty-1', 'too late', 20)
+    await late.host.showInHost('A', 's1')
+    await settle(20)
+    expect(late.term.written).toEqual([ENDED])
+    expect(env.api.ptyReveal).not.toHaveBeenCalled()
+
+    // Shown and caught up: the screen is already there.
+    const term = termOf('pty-2')
+    await late.host.showInHost('A', 's2')
+    await settle(20)
+    env.answer('pty-2', { request: lastRequest(), endSeq: 0 })
+    env.emit('pty-2', 'live', 4)
+    term.written.length = 0
+    finalScreen('pty-2', 'same again', 4)
+    env.exit('pty-2', { exitCode: 0 })
+    await settle(20)
+    expect(term.written).toEqual([ENDED])
+  })
+})
