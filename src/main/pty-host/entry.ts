@@ -1,6 +1,6 @@
 /**
- * The PTY host process (spec 2026-12-09 typing path, S-3b): the utility process main forks when
- * `HARNU_PTY_HOST=1`. It runs the host core (`core.ts`) over the channel main hands it, says when
+ * The PTY host process (spec 2026-12-09 typing path, S-3b): the utility process main forks unless
+ * `HARNU_PTY_HOST=0` keeps the core in main. It runs the host core (`core.ts`) over the channel main hands it, says when
  * it is ready, beats once a second, and ends when main is gone. No electron import: the parent
  * port is a global of a utility process.
  */
@@ -90,22 +90,50 @@ interface ChannelPort {
   start(): void
 }
 
+export interface MainWatch {
+  mainPid: number
+  platform: NodeJS.Platform
+  ppid(): number
+  kill(pid: number, signal: 0): unknown
+  /** The host to hang up, once it exists. */
+  host(): { killAll(): void } | undefined
+  exit(code: number): void
+}
+
+/**
+ * Ends this process within {@link PARENT_CHECK_MS} of main going away: the PTYs are hung up and the
+ * process exits. A killed main takes the utility process with it before this runs; this is for a
+ * host that outlives it. No group cleanup is owed then (spec D-8, blk-2).
+ */
+export function watchMain(watch: MainWatch): ReturnType<typeof setInterval> {
+  const timer = setInterval(() => {
+    const gone = isMainGone(watch.mainPid, {
+      platform: watch.platform,
+      ppid: watch.ppid(),
+      kill: watch.kill
+    })
+    if (!gone) return
+    clearInterval(timer)
+    watch.host()?.killAll()
+    watch.exit(0)
+  }, PARENT_CHECK_MS)
+  return timer
+}
+
 function boot(parent: ParentPort, argv: readonly string[]): void {
   const mainPid = Number(
     argv.find((arg) => arg.startsWith(MAIN_PID_ARG))?.slice(MAIN_PID_ARG.length)
   )
   let host: PtyHost | undefined
   if (mainPid > 0) {
-    setInterval(() => {
-      const gone = isMainGone(mainPid, {
-        platform: process.platform,
-        ppid: process.ppid,
-        kill: (pid, signal) => process.kill(pid, signal)
-      })
-      if (!gone) return
-      host?.killAll()
-      process.exit(0)
-    }, PARENT_CHECK_MS)
+    watchMain({
+      mainPid,
+      platform: process.platform,
+      ppid: () => process.ppid,
+      kill: (pid, signal) => process.kill(pid, signal),
+      host: () => host,
+      exit: (code) => process.exit(code)
+    })
   }
   parent.once('message', (event) => {
     const port = event.ports[0]

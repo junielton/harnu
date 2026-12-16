@@ -3777,6 +3777,11 @@ const api = {
   }): Promise<unknown> => ipcRenderer.invoke('companion:debug:enqueue', req)
 }
 
+// The quit (typing-path S-3b-2): main asks each window to say it has sent every tab-layout change. The preload
+// answers at once, from here and not from the page, so the answer follows everything `tabLayoutsSet` had already
+// sent (IPC from one sender is in order) and a page that is busy or gone cannot hold the quit.
+ipcRenderer.on('tabLayouts:drain', () => ipcRenderer.send('tabLayouts:drained'))
+
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)

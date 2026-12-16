@@ -121,7 +121,7 @@ Blocking a folder from its right-click menu also stops a session typing there, a
 
 ### When terminals are unavailable
 
-This only happens if you run Harnu with terminals in their own process ([see Sessions](sessions.md#running-terminals-in-their-own-process-opt-in)) and that process crashes or stops answering. An agent's `create_session` and `spawn_terminal` are then refused with `pty.hostDown`, and nothing is started. If the process keeps crashing, the refusal is immediate and a call made a minute later tries one restart. A session whose start is known to have failed also frees its folder at once, so the agent can try again without waiting an hour.
+This only happens if the process that runs the terminals ([see Sessions](sessions.md#running-terminals-in-their-own-process)) crashes or stops answering. An agent's `create_session` and `spawn_terminal` are then refused with `pty.hostDown`, and nothing is started. If the process keeps crashing, the refusal is immediate and a call made a minute later tries one restart. A session whose start is known to have failed also frees its folder at once, so the agent can try again without waiting an hour.
 
 ## Browser panes a session opens
 

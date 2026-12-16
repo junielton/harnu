@@ -159,7 +159,8 @@ describe.each(ports)('over a %s port', (_name, schedule) => {
         'data',
         'exited',
         'release',
-        'killAll'
+        'killAll',
+        'killedAll'
       ])
     )
     expect(seen.filter((m) => m.v !== OURS)).toEqual([])
