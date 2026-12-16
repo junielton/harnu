@@ -1,8 +1,10 @@
 # The performance contract (T698)
 
-A keystroke and its echo cross two JavaScript threads: the renderer thread and the Electron main thread.
-Anything that holds either one freezes typing in **every** session, not just the one doing the work. This has
-shipped several times (BUG-117, BUG-240, BUG-261, BUG-262, BUG-265, BUG-266), each time from a feature that was
+A keystroke and its echo used to cross two JavaScript threads: the renderer thread and the Electron main thread.
+Since the PTY host process and the data port (P14) the echo no longer crosses main, but the renderer thread
+still handles every key, and main still serves everything around the terminals. Anything that holds the renderer
+thread freezes typing in **every** session, not just the one doing the work, and a main thread that is held
+still delays opening a session, hibernation and every UI fed by main. This has shipped several times (BUG-117, BUG-240, BUG-261, BUG-262, BUG-265, BUG-266), each time from a feature that was
 correct, tested and reviewed, and whose cost only showed at real scale.
 
 This page is the contract that keeps it from shipping again. Until now the contract existed only as rule
@@ -173,8 +175,10 @@ by a storm of git calls.
 **How it is checked.** _Enforced_: `tests/spawn-runner-no-direct-spawn.test.ts` fails on any `child_process`
 import in `src/main` outside `spawn-runner.ts` and `spawn-helper.ts`; `tests/gh-runner-no-direct-spawn.test.ts`
 does the same for `gh` outside `gh-runner.ts`; `tests/perf/spawn-issue.perf.ts` (in the `perf` job) times
-20 spawns at the main process's size and fails if forking from the calling thread comes back. The PTY path
-(node-pty) is out of scope until the services host (T696).
+20 spawns at the main process's size and fails if forking from the calling thread comes back. The PTY path is
+not part of the runner: `node-pty` runs in the PTY host process, a utility process of its own
+([ADR-0029](../adr/0029-pty-host-process.md)), so its forks never block main; P14 is the rule for what a key
+does on that path.
 
 **An adapter must** never import `child_process`. A provider CLI probe, a `-p` run or a protocol client process
 goes through `runFile` or `spawnChild`. `launch`, `resume` and `fork` return a process spec and do not own the
@@ -220,6 +224,50 @@ the fleet index with its provider-qualified key (spec §5.5). In the renderer, p
 A server-shaped adapter subscribes only to the event types it maps (for OpenCode 2, `GET /api/event?types=…`),
 so token streaming in another session on the same server never wakes the main thread (T543 spike,
 [ADR-0028](../adr/0028-agent-adapter-seam.md) §10).
+
+### P14 · A key's echo waits neither for the coalesce timer nor for main
+
+**Rule.** An operator key's echo reaches the terminal without waiting for the output coalesce timer (within the
+fast window the key opens, S-2) and without waiting for the Electron main thread. Every PTY runs in the PTY
+host, a utility process (`src/main/pty-host/`, [ADR-0029](../adr/0029-pty-host-process.md)). Main hands each
+window document a `MessagePort` to that host, the data port: the key goes from the renderer to the host, and
+the output comes back, over that port. Main keeps the output copy and a note of each write, but nothing on the
+echo's path.
+
+**Why.** Before the host and the port, an echo waited for the 16 ms coalesce and for whatever main was doing:
+on 2026-12-14, with ten streaming shells, the key-to-echo gap had a p95 of 72.4 ms and a floor of 16 ms
+(`perf-suite.md`, "Keystroke-to-echo baseline"), and main was stalled 7 % of 5.6 h of real use (9,522 stalls of
+50 ms or more). After the port, with main looping 500 ms every second, the p95 of the keys sent inside a stall
+was 12 to 27 ms, and never above the quiet run's p95 of 58 to 71 ms (`perf-suite.md`, "Keystroke-to-echo after
+the data port").
+
+**Threshold.** Two limits, both part of the rule.
+
+- The coalesce is skipped only inside the window an operator write opens for its PTY
+  (`KEY_WINDOW_MS` = 100 ms, `KEY_WINDOW_BYTES` and `KEY_WINDOW_SENDS`, `src/main/pty-flush.ts`); a flood or a
+  held key falls back to the timer.
+- The echo does not wait for a busy main only while that PTY has less than `COPY_PAUSE_BYTES`
+  (`src/main/pty-host/core.ts`, 8 MiB) of output copy that main has not acknowledged. Past it the host pauses
+  that PTY until main catches up, as it is meant to.
+
+The rule holds while the link is active. With `HARNU_PTY_PORT=0`, with `HARNU_PTY_HOST=0`, in the window before
+a new document's link is active, and after a link was dropped (a cutover that did not finish in 10 s, a lost
+host), keys and echo go through main as in S-3b-2.
+
+**How it is checked.** _Enforced_ for the two halves in CI: `tests/pty-echo-fast-path.test.ts` and the
+fake-clock case `tests/perf/echo-latency.perf.ts` (with 0, 10 and 30 other PTYs streaming, none of 200 echoes
+waits for the coalesce timer), and `tests/pty-host-port.test.ts::echo does not wait for a busy main thread`
+(the real host core and a real shell in a Worker, the test thread playing main and looping 500 ms after the
+cutover: the echo arrives before the loop ends, in under 250 ms, and main still gets the output copy and a note
+for every write). _Observed_, by hand, on a packaged build: `scripts/dev/echo-latency-live.mjs` fails unless the
+link is active, then types 200 keys with main idle and 200 with main looping 500 ms every second, and the p95
+of the keys sent inside a stall may exceed the quiet run's by at most 20 ms. Its numbers are in
+`perf-suite.md`, "Keystroke-to-echo after the data port". No CI job runs it: it needs a packaged build, a
+window and a quiet machine.
+
+**An adapter must** run its terminal through the PTY host and write to it through `window.api`, so the key
+takes the port; it must not put work on the path between a key and `pty.write`, and anything main wants to
+know about a write goes in the host's note after the fact (`applyWriteNote`).
 
 ## How to use this page
 

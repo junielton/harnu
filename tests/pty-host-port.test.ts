@@ -110,8 +110,10 @@ const windowEndOf = (port: MessagePort): PreloadPort => ({
 })
 
 interface WorldOptions {
-  /** `HARNU_PTY_PORT=1` with a utility host. */
+  /** The link is on (a utility host with the switch not at `0`). */
   enabled?: boolean
+  /** The environment the switch is read from; wins over `enabled` (S-4b, AC-40). */
+  env?: NodeJS.ProcessEnv
   /** The host's `linkActive` never reaches main (a stalled main, or a stalled host). */
   dropLinkActive?: boolean
 }
@@ -193,7 +195,7 @@ async function makeWorld(options: WorldOptions = {}) {
   handlersOfWindow.set('pty:exit', (p) => preload.onIpcExit(p as never))
 
   const link = createPtyLink({
-    enabled: () => enabled,
+    enabled: () => (options.env ? ptyPortEnabled(options.env) : enabled),
     isHostReady: () => hostReady,
     window: () => window,
     makeChannel: () => {
@@ -1110,7 +1112,6 @@ describe('queries across the replay fence', () => {
 describe('the switch', () => {
   it('inline mode and the switch off stay on ipc', async () => {
     expect(ptyPortEnabled({ HARNU_PTY_HOST: '1', HARNU_PTY_PORT: '1' })).toBe(true)
-    expect(ptyPortEnabled({ HARNU_PTY_HOST: '1' })).toBe(false)
     expect(ptyPortEnabled({ HARNU_PTY_HOST: '1', HARNU_PTY_PORT: '0' })).toBe(false)
     expect(ptyPortEnabled({ HARNU_PTY_HOST: '0', HARNU_PTY_PORT: '1' })).toBe(false)
     expect(ptyPortEnabled({ HARNU_PTY_PORT: '1', VITEST: 'true' })).toBe(false)
@@ -1136,6 +1137,40 @@ describe('the switch', () => {
     proc(0).emitExit(0)
     await sleep(60)
     expect(w.exits).toMatchObject([{ id: 'a' }])
+  })
+})
+
+/* ---- AC-40: the link is the default (S-4b) ------------------------------------------------------ */
+
+describe('the default', () => {
+  it('the link is on unless the switch is 0', async () => {
+    // Unset, `1` and any other word make the link on a utility host; only `0` keeps the IPC route.
+    expect(ptyPortEnabled({ HARNU_PTY_HOST: '1' })).toBe(true)
+    expect(ptyPortEnabled({})).toBe(true)
+    expect(ptyPortEnabled({ HARNU_PTY_PORT: '1' })).toBe(true)
+    expect(ptyPortEnabled({ HARNU_PTY_PORT: 'on' })).toBe(true)
+    expect(ptyPortEnabled({ HARNU_PTY_PORT: '0' })).toBe(false)
+    expect(ptyPortEnabled({ HARNU_PTY_HOST: '1', HARNU_PTY_PORT: '0' })).toBe(false)
+    // Without a utility host there is nothing to link to, whatever the switch says.
+    expect(ptyPortEnabled({ HARNU_PTY_HOST: '0' })).toBe(false)
+    expect(ptyPortEnabled({ HARNU_PTY_HOST: '0', HARNU_PTY_PORT: '1' })).toBe(false)
+
+    // And the manager acts on it: a document load on an unset switch gets its two port ends...
+    world = await makeWorld({ env: { HARNU_PTY_HOST: '1' } })
+    world.open('a')
+    world.link.documentLoaded()
+    await sleep(80)
+    expect(world.link.currentLink()).toBeTypeOf('number')
+    expect(world.toWindow.some((m) => m.channel === 'pty:port')).toBe(true)
+    world.close()
+
+    // ...and on `0` it gets none, so create, write and output stay on the IPC route.
+    world = await makeWorld({ env: { HARNU_PTY_HOST: '1', HARNU_PTY_PORT: '0' } })
+    world.open('a')
+    world.link.documentLoaded()
+    await sleep(80)
+    expect(world.link.currentLink()).toBeUndefined()
+    expect(world.toWindow.some((m) => m.channel === 'pty:port')).toBe(false)
   })
 })
 
