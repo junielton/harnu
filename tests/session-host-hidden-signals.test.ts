@@ -571,3 +571,29 @@ describe('a live terminal of no session after a reload (AC-26)', () => {
     expect(env.hidden()).toEqual(['pty-3'])
   })
 })
+
+describe('with hiding off, nothing sends a set or a reveal', () => {
+  it('a queued prompt is submitted through the inject gate', async () => {
+    env.api.ptyHideEnabled = false
+    const { host, sessions } = await load()
+    sessions.requeueAgentPrompt('s1', 'do the thing')
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    vi.useFakeTimers()
+    const shown = host.showInHost('A', 's1')
+    await vi.advanceTimersByTimeAsync(100)
+    await shown
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(writes().at(-1)).toBe('\r')
+    expect(env.api.ptyReveal).not.toHaveBeenCalled()
+    expect(env.api.ptySetDelivery).not.toHaveBeenCalled()
+  })
+
+  it('a new document with live PTYs', async () => {
+    env.api.ptyHideEnabled = false
+    env.api.ptyIds.mockResolvedValue(['pty-7'])
+    await load()
+    await settle(20)
+    expect(env.api.ptySetDelivery).not.toHaveBeenCalled()
+    expect(env.api.ptyReveal).not.toHaveBeenCalled()
+  })
+})
