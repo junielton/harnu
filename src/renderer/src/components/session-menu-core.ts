@@ -38,7 +38,7 @@ export function shouldShowRestart(input: RestartVisibilityInput): boolean {
 
 /** Inputs the "does a restart cut work off?" decision needs. */
 export interface SessionBusyInput {
-  taskState: TaskState | undefined
+  taskState?: TaskState
   subagents?: ReadonlyArray<{ status: AgentStatus }>
 }
 

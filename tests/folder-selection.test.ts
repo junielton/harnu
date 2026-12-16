@@ -596,6 +596,8 @@ describe('T298 AC-1: the exported open* view functions match the canonical regis
     // Quick notes: the notes picker dialog.
     'openNotesPicker',
     'openMemoryLocation',
+    // T936: the "Restart this session?" confirm.
+    'openRestartSession',
     'openMenu',
     'openFolderMenu',
     'openPreview',
