@@ -5,6 +5,8 @@
  * port is a global of a utility process.
  */
 import { monitorEventLoopDelay } from 'node:perf_hooks'
+import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { createPtyHostCore } from './core'
 import {
   MAIN_PID_ARG,
@@ -14,6 +16,7 @@ import {
   type HostToMain,
   type MainToHost
 } from './protocol'
+import type { ScreenWorkerSource } from './screen-protocol'
 
 export const HEARTBEAT_MS = 1_000
 export const PARENT_CHECK_MS = 500
@@ -43,6 +46,14 @@ export function isMainGone(mainPid: number, now: ParentCheck): boolean {
 export interface HostRuntime {
   /** The longest event-loop delay since the last call, in ms. */
   loopDelayMs?: () => number
+  /** How to start the screen models' worker. Without it the models are in this thread. */
+  screenWorker?: ScreenWorkerSource
+}
+
+/** The worker the main build puts beside this script (`screen-worker.ts`). */
+function builtScreenWorker(): ScreenWorkerSource {
+  const path = join(__dirname, 'screen-worker.js')
+  return { path, start: () => new Worker(path) }
 }
 
 /** The histogram's own sampling interval, which is not delay. */
@@ -69,13 +80,16 @@ export function runPtyHost(port: HostPort, runtime: HostRuntime = {}): PtyHost {
     message: ReturnType<typeof versioned<MainToHost>>,
     ports?: HostDataPort[]
   ) => void = () => {}
-  createPtyHostCore({
-    postMessage: (message) => port.postMessage(message),
-    onMessage: (listener) => {
-      receive = listener
-      port.onMessage(listener)
-    }
-  })
+  createPtyHostCore(
+    {
+      postMessage: (message) => port.postMessage(message),
+      onMessage: (listener) => {
+        receive = listener
+        port.onMessage(listener)
+      }
+    },
+    { screenWorker: runtime.screenWorker }
+  )
   const post = (message: HostToMain): void => port.postMessage(versioned(message))
   post({ type: 'ready' })
   const loopDelayMs = runtime.loopDelayMs ?? measuredLoopDelay()
@@ -157,15 +171,18 @@ function boot(parent: ParentPort, argv: readonly string[]): void {
   parent.once('message', (event) => {
     const port = event.ports[0]
     if (!port) return
-    host = runPtyHost({
-      postMessage: (message) => port.postMessage(message),
-      onMessage: (listener) => {
-        port.on('message', (e) =>
-          listener(e.data as Parameters<typeof listener>[0], e.ports?.map(dataPortOf))
-        )
-        port.start()
-      }
-    })
+    host = runPtyHost(
+      {
+        postMessage: (message) => port.postMessage(message),
+        onMessage: (listener) => {
+          port.on('message', (e) =>
+            listener(e.data as Parameters<typeof listener>[0], e.ports?.map(dataPortOf))
+          )
+          port.start()
+        }
+      },
+      { screenWorker: builtScreenWorker() }
+    )
   })
 }
 

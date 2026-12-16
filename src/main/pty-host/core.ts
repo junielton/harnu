@@ -26,11 +26,11 @@ import {
   type HostToWindow,
   type MainToHost,
   type QuitEntry,
-  type TerminalLooks,
   type Versioned,
   type WindowToHost
 } from './protocol'
-import { createHostScreen, createParseTurns, type HostScreen } from './screen-model'
+import { createScreenHost } from './screen-host'
+import type { ScreenWorkerSource } from './screen-protocol'
 
 /** Unacknowledged output copy that pauses a process. */
 export const COPY_PAUSE_BYTES = 8 * 1024 * 1024
@@ -54,7 +54,6 @@ interface Incarnation {
   heldByRenderer: boolean
   heldByMainModel: boolean
   heldByCopy: boolean
-  heldByHostModel: boolean
   paused: boolean
   /** Whether the process has printed anything yet. */
   printed: boolean
@@ -322,6 +321,8 @@ export interface PtyHostCoreOptions {
   platform?: NodeJS.Platform
   /** The quit cleanup of a PTY's session. Default: this machine's processes (none in a test run). */
   sweeper?: SessionSweeper
+  /** How to start the screen models' worker. Without it the models are in the calling thread. */
+  screenWorker?: ScreenWorkerSource
 }
 
 export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = {}): void {
@@ -331,12 +332,8 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   /** The incarnation each id's output belongs to: the last one spawned under it. */
   const current = new Map<string, Incarnation>()
   const streams = new Map<string, Stream>()
-  /** The screen of each PTY: it lasts with the stream, across a respawn under the same id. */
-  const screens = new Map<string, HostScreen>()
-  const parseTurns = createParseTurns()
   /** Per id, the timer that puts its holds back when its keystroke window closes. */
   const reholds = new Map<string, ReturnType<typeof setTimeout>>()
-  let looks: TerminalLooks | undefined
   /** Set while an `inject` sends its own bytes, which no process printed. */
   let injecting = false
   let link: Link | undefined
@@ -350,6 +347,16 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     }
   }
 
+  /** The screen of each PTY: it lasts with the stream, across a respawn under the same id. */
+  const screens = createScreenHost({
+    worker: options.screenWorker,
+    notice: post,
+    holds: (id) => {
+      const inc = current.get(id)
+      if (inc && !inc.exited) applyHolds(inc)
+    }
+  })
+
   const flusher = createPtyFlusher({
     // Monotonic: a wall clock stepped backwards would hold a keystroke window open.
     now: () => performance.now(),
@@ -359,7 +366,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       let stream = streams.get(id)
       if (!stream) streams.set(id, (stream = { sent: 0, acked: 0 }))
       stream.sent = seq
-      screens.get(id)?.write(data, seq, replyTo(current.get(id)))
+      screens.write(id, data, seq, replyTo(current.get(id)))
       post({
         type: 'data',
         id,
@@ -382,22 +389,31 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
    * How the screen model writes a query's reply: to the process that asked, not as operator input,
    * so no keystroke window opens.
    */
-  function replyTo(inc: Incarnation | undefined): (data: string) => void {
+  function replyTo(inc: Incarnation | undefined): (data: string) => boolean {
     return (data) => {
-      if (!inc || inc.exited) return
+      if (!inc || inc.exited) return false
       try {
         inc.proc.write(data)
       } catch {
         // the PTY is already gone
+        return false
       }
+      return true
     }
   }
 
   function applyHolds(inc: Incarnation): void {
-    const waiting = inc.heldByRenderer || inc.heldByHostModel || link?.paused.has(inc.id) === true
+    // The model's backlog is the PTY's, whichever process prints under its id now.
+    const behind = current.get(inc.id) === inc && screens.behind(inc.id)
+    const waiting = inc.heldByRenderer || behind || link?.paused.has(inc.id) === true
     const typing = waiting && flusher.windowOpen(inc.id, performance.now())
     if (typing) rehold(inc.id)
-    const want = inc.heldByMainModel || inc.heldByCopy || (waiting && !typing)
+    const want =
+      inc.heldByMainModel ||
+      inc.heldByCopy ||
+      // Too far behind for a keystroke to let it print on; input still reaches it.
+      (behind && screens.overHard(inc.id)) ||
+      (waiting && !typing)
     if (want === inc.paused) return
     inc.paused = want
     try {
@@ -467,33 +483,14 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       heldByRenderer: false,
       heldByMainModel: false,
       heldByCopy: false,
-      heldByHostModel: false,
       paused: false,
       printed: false,
       deferredMarks: []
     }
     incarnations.set(incarnation, inc)
     current.set(id, inc)
-    if (!screens.has(id)) {
-      screens.set(
-        id,
-        createHostScreen({
-          turns: parseTurns,
-          // node-pty's own grid when none is asked for.
-          cols: message.options.cols ?? 80,
-          rows: message.options.rows ?? 24,
-          looks,
-          onBacklog: (behind) => {
-            const now = current.get(id)
-            if (!now || now.exited) return
-            now.heldByHostModel = behind
-            applyHolds(now)
-          }
-        })
-      )
-    } else {
-      screens.get(id)!.resize(message.options.cols ?? 80, message.options.rows ?? 24)
-    }
+    // node-pty's own grid when none is asked for.
+    screens.open(id, message.options.cols ?? 80, message.options.rows ?? 24)
     // Answered before the handlers attach, so no output or exit can precede the pid.
     post({ type: 'spawned', id, incarnation, pid: proc.pid })
     // A PTY born after the activation: the preload may send its input once it knows the name.
@@ -531,11 +528,13 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         forget(inc)
       }
     })
+    // A process born while its model is still behind starts paused.
+    applyHolds(inc)
   }
 
   /** A resize at its place in the output. */
   function mark(inc: Incarnation, cols: number, rows: number): void {
-    screens.get(inc.id)?.resize(cols, rows)
+    screens.resize(inc.id, cols, rows)
     post({ type: 'resized', id: inc.id, incarnation: inc.incarnation, cols, rows })
   }
 
@@ -557,8 +556,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
   }
 
   function forgetScreen(id: string): void {
-    screens.get(id)?.dispose()
-    screens.delete(id)
+    screens.release(id)
     clearTimeout(reholds.get(id))
     reholds.delete(id)
   }
@@ -590,7 +588,10 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       live.push(inc)
     }
     streams.clear()
-    for (const id of [...screens.keys()]) forgetScreen(id)
+    // No worker is started from here on, and nothing waits for the one that runs.
+    screens.close()
+    for (const timer of reholds.values()) clearTimeout(timer)
+    reholds.clear()
     // Read before the first signal: a shell that has just been hung up may already be gone.
     const starts = sweeper.startTimes(live.map((inc) => inc.proc.pid))
     const targets = new Map<number, SweepTarget>()
@@ -736,12 +737,9 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
     const answer = (
       revealed: Omit<Extract<HostToMain, { type: 'revealed' }>, 'type' | 'id' | 'request'>
     ): void => post({ type: 'revealed', id, request, ...revealed })
-    const screen = screens.get(id)
-    if (!screen) {
-      answer({ kind: 'gone', data: '', endSeq: 0, cols: 0, rows: 0 })
-      return
-    }
-    screen.reveal(fromSeq, answer)
+    screens.reveal(id, fromSeq, (revealed) =>
+      answer(revealed ?? { kind: 'gone', data: '', endSeq: 0, cols: 0, rows: 0 })
+    )
   }
 
   function handle(message: MainToHost, ports?: HostDataPort[]): void {
@@ -821,8 +819,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
         release(message.id)
         return
       case 'theme':
-        looks = message.looks
-        for (const screen of screens.values()) screen.looks(looks)
+        screens.theme(message.looks)
         return
       case 'reveal':
         reveal(message)
