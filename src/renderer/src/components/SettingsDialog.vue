@@ -924,7 +924,10 @@ const claudeConfigSaving = computed(() => !!claudeConfigPaneRef.value?.saving)
 // --- Focus trap + keyboard / backdrop -------------------------------------
 
 const dialogRef = ref<HTMLElement | null>(null)
-const closeButtonRef = ref<HTMLElement | null>(null)
+const closeButton = ref<InstanceType<typeof Button> | null>(null)
+const closeButtonRef = computed<HTMLElement | null>(
+  () => (closeButton.value?.$el as HTMLElement) ?? null
+)
 
 useFocusTrap({
   active: isOpen,
@@ -2195,53 +2198,27 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             v-if="claudeConfigDirty"
-            type="button"
-            class="bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
             :disabled="claudeConfigSaving"
             @click="claudeConfigPaneRef?.discard()"
           >
             {{ $t('claudeConfig.discard') }}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
             v-if="claudeConfigDirty"
-            type="button"
-            class="bg-accent text-accent-ink transition"
-            style="
-              padding: 7px 16px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
             :disabled="claudeConfigSaving"
             @click="claudeConfigPaneRef?.save()"
           >
             {{ claudeConfigSaving ? $t('claudeConfig.saving') : $t('claudeConfig.save') }}
-          </button>
-          <button
-            ref="closeButtonRef"
-            type="button"
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          </Button>
+          <Button variant="ghost" size="sm" ref="closeButton" @click="close()">
             {{ $t('settings.close') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

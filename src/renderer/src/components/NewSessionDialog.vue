@@ -8,6 +8,7 @@ import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
 import type { ClaudeBootConfig } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * New session launch dialog (design.md §6 — New session). Clicking "+ New
@@ -58,7 +59,10 @@ function cancel(): void {
 }
 
 const dialogRef = ref<HTMLElement | null>(null)
-const startButtonRef = ref<HTMLElement | null>(null)
+const startButton = ref<InstanceType<typeof Button> | null>(null)
+const startButtonRef = computed<HTMLElement | null>(
+  () => (startButton.value?.$el as HTMLElement) ?? null
+)
 useFocusTrap({ active: isOpen, containerRef: dialogRef, initialFocusRef: startButtonRef })
 
 function onBackdropMousedown(e: MouseEvent): void {
@@ -189,30 +193,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            type="button"
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="padding: 7px 14px; font-size: 12.5px; border-radius: 5px; height: 28px"
-            @click="cancel()"
-          >
+          <Button variant="ghost" size="sm" @click="cancel()">
             {{ t('newSession.cancel') }}
-          </button>
-          <button
-            ref="startButtonRef"
-            type="button"
-            class="bg-accent text-accent-ink transition"
-            style="
-              padding: 7px 16px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-              border: none;
-            "
-            @click="start()"
-          >
+          </Button>
+          <Button variant="primary" size="sm" ref="startButton" @click="start()">
             {{ t('newSession.start') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

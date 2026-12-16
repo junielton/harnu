@@ -6,6 +6,7 @@ import { usePushStore } from '../stores/push'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import type { PushChannel, PushChannelKind } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Settings → Remote notifications tab (remote-push spec, design.md §6 →
@@ -439,24 +440,10 @@ function draftChannel(): Partial<PushChannel> {
             <Send :size="12" :stroke-width="1.7" />
             {{ testLabel('draft') }}
           </button>
-          <button
-            type="button"
-            class="flex items-center bg-accent text-accent-ink transition disabled:opacity-40"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-              border: none;
-              gap: 6px;
-            "
-            :disabled="!canAdd"
-            @click="add()"
-          >
+          <Button variant="primary" size="sm" :disabled="!canAdd" @click="add()">
             <Plus :size="13" :stroke-width="2" />
             {{ t('push.add') }}
-          </button>
+          </Button>
         </div>
       </div>
     </section>
