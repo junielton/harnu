@@ -879,7 +879,7 @@ const ptyLink = createPreloadLink({
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   log: (message) => console.error(message),
-  // S-5b: only with the switch on does this document name itself and send delivery sets.
+  // S-5b: unless `HARNU_PTY_HIDE=0`, this document names itself and sends delivery sets.
   ...(ptyHideEnabled(process.env) ? { doc: crypto.randomUUID() } : {})
 })
 
@@ -1502,7 +1502,7 @@ const api = {
   ptyPark: (sessionKey: string): Promise<void> => ipcRenderer.invoke('pty:park', sessionKey),
   ptyPauseFlow: (id: string): void => ptyLink.pause(id),
   ptyResumeFlow: (id: string): void => ptyLink.resume(id),
-  /** Whether hidden terminals get no output in this run (S-5b, `HARNU_PTY_HIDE=1`). */
+  /** Whether hidden terminals get no output in this run (S-5b; false only with `HARNU_PTY_HIDE=0`). */
   ptyHideEnabled: ptyHideEnabled(process.env),
   /** Stop sending these PTYs' output to this window; only a reveal turns one on again. */
   ptySetDelivery: (hidden: string[]): void => ptyLink.setDelivery(hidden),
