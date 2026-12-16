@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { X, Folder as FolderIcon } from '@lucide/vue'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import Button from './ui/Button.vue'
 
 /**
  * "Add project folder" dialog — anatomy per `design.md §3.7`.
@@ -220,7 +221,7 @@ onBeforeUnmount(() => {
                 class="flex shrink-0 items-center border border-border bg-surface text-text transition hover:bg-surface-2"
                 style="
                   border-radius: 5px;
-                  padding: 7px 14px;
+                  padding: 0 14px;
                   font-size: 12.5px;
                   font-weight: 500;
                   gap: 7px;
@@ -276,38 +277,12 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          <Button variant="ghost" size="sm" @click="close()">
             {{ $t('actions.cancel') }}
-          </button>
-          <button
-            class="bg-accent text-accent-ink transition"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              border: none;
-              height: 28px;
-            "
-            :style="{
-              opacity: canSubmit ? 1 : 0.4,
-              cursor: canSubmit ? 'pointer' : 'not-allowed'
-            }"
-            :disabled="!canSubmit"
-            @click="submit()"
-          >
+          </Button>
+          <Button variant="primary" size="sm" :disabled="!canSubmit" @click="submit()">
             {{ $t('actions.addProject') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

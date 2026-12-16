@@ -8,6 +8,8 @@ This page covers the pane you walk in. How a session writes and reads a walk is 
 
 Say it in any session: "walk me through what we just built", "test PR #48 with me" (in your own language, or `/harnu:walk`). This works because the bundled `walk` skill is **on by default**; you can switch it off in Settings → Skills, see [Bundled skills](bundled-skills.md#walk-is-on-by-default). The session writes the checks and the walk opens in the background in the folder's split stack, like a report or a canvas; it never takes the focus from what you are doing. If you close the pane before you press **Start with 1**, that unstarted run is thrown away (the walk itself stays saved). If you close it after you started, the walk stays where it was and the pane picks it up again when you reopen it, even after a restart.
 
+**Three modes.** A walk is one of three, and your words pick it: **Just the steps** ("just walk me through the steps": the real flow, one instruction per line, nothing explained unless you press **Explain more**), **Learn it** ("teach me", or a plain "walk me through what we just built": a training that also says what each field means, how to read the result and the common errors with their fix, enough to explain or demo the feature to someone else) and **Test it with me** ("test it with me": only what needs your eyes or hands, with everything the session can verify itself shown as already verified). A request that implies none, like `/walk`, gets one question with the three. Every step is one instruction per line.
+
 The first line under the pane header is the **source**: what this walk is about. For a pull request it reads `PR #48 · title · author` and clicking it opens the PR in a browser pane (the copy button beside it takes the link). For a mission it names the step, milestone or the whole mission and opens the Mission. A branch reads `branch → base`, a board card its slug, and a feature walk its short description. On a re-run a `Re-run · run N` chip sits at the right.
 
 ## The roadmap
@@ -22,11 +24,11 @@ Later, the list icon beside the progress (or `L`) opens the same rows read-only,
 
 The pane shows exactly one check. Under the title:
 
-- **Do**: the steps, numbered. Every command is a block with a **Copy** button, and every `value` in the text copies with one click.
-- **Back** leads with the undo: when the check you return to changed something, the pane first says how to reverse it, and a command in that line is a chip you copy with one click.
 - **Where**: link chips (a PR, a file in the viewer, a page in a browser pane, a folder) and a path you have to click through. A path the session is not sure of is tagged `path approximate`. Each value has a copy button that puts the full text on the clipboard; the icon turns into a green check for a moment.
 - **You should see**: the text to look for, a muted `✗ Not:` line saying what would be wrong, and, when there is one, a picture of the expected result. The picture is a 300 px thumbnail; click it to enlarge it, click it again for a full-pane view (`Esc` closes it).
+- **Do**: the steps, numbered. Every command is a block with a **Copy** button, and every `value` in the text copies with one click.
 - **I'll check**: what the session will check from its side when you press Done, or why nothing can be checked from here.
+- **Back** leads with the undo: when the check you return to changed something, the pane first says how to reverse it, and a command in that line is a chip you copy with one click.
 
 Above it all, **Check 3 of 9** and a thin strip with one cell per check (green for closed, the accent for the one you are on). Nothing else is written about progress.
 

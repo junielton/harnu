@@ -45,7 +45,8 @@ export const LIMITS = {
 
 // ---- Types -----------------------------------------------------------------------------------
 
-export type WalkPurpose = 'check' | 'learn'
+/** `guide`: just the steps. `learn`: a training. `check`: only what needs human eyes or hands. */
+export type WalkPurpose = 'check' | 'learn' | 'guide'
 export type LinkKind = 'pr' | 'file' | 'url' | 'folder'
 export type LinkCheckStatus = 'ok' | 'login' | 'unchecked'
 
@@ -177,9 +178,15 @@ export function validateWalkScript(input: unknown, probe: WalkProbe): WalkValida
   else if (input.title.length > LIMITS.walkTitle)
     c.add('$.title', 'TOO_LONG', `At most ${LIMITS.walkTitle} characters.`)
   const purposeRaw = input.purpose
-  if (purposeRaw !== undefined && purposeRaw !== 'check' && purposeRaw !== 'learn')
-    c.add('$.purpose', 'BAD_VALUE', 'The purpose is check or learn.')
-  const purpose: WalkPurpose = purposeRaw === 'learn' ? 'learn' : 'check'
+  if (
+    purposeRaw !== undefined &&
+    purposeRaw !== 'check' &&
+    purposeRaw !== 'learn' &&
+    purposeRaw !== 'guide'
+  )
+    c.add('$.purpose', 'BAD_VALUE', 'The purpose is check, learn or guide.')
+  const purpose: WalkPurpose =
+    purposeRaw === 'learn' || purposeRaw === 'guide' ? purposeRaw : 'check'
 
   // source
   const src = validateSource(input.source, probe, '$.source')
@@ -342,7 +349,13 @@ function validateCheck(
   if (hasNothing) capped(c, `${p}.nothingFromHere`, raw.nothingFromHere, LIMITS.why, true)
 
   // teach, edge, table
-  if (raw.teach !== undefined) {
+  if (raw.teach !== undefined && purpose === 'guide')
+    c.add(
+      `${p}.teach`,
+      'NOT_IN_GUIDE',
+      'A guide walk is just the steps: explanation is on demand (Explain more), not written up front.'
+    )
+  else if (raw.teach !== undefined) {
     if (!isObj(raw.teach)) c.add(`${p}.teach`, 'BAD_VALUE', 'teach is an object.')
     else {
       capped(c, `${p}.teach.what`, raw.teach.what, LIMITS.teach, true)

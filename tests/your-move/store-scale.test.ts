@@ -2,17 +2,12 @@
  * BUG-277: the store must stay cheap at the size the operator's real file reached (7,432 cards,
  * 5.9 MB). Before the fix `state()` deep-cloned the whole store and `transact` cloned it again and
  * serialized it twice, so every hook event, judge run and IPC list blocked the main thread for
- * up to 530 ms. This file is the gate: it fails on the old code and holds the new one to budgets.
+ * up to 530 ms. This file is the gate: it fails on the old code and passes on the new one.
  *
- * Budgets come from the card (AC-4): a read < 5 ms, a single-card transact < 30 ms, at 10,000
- * cards of which 7,000 are open. Medians over several runs keep a noisy CI box from flaking it.
- *
- * The transact gate runs at twice the card's 30 ms: on shared CI runners the median of a
- * single-card write landed at 30.1-34.2 ms in otherwise green runs, a coin toss at 30. The 530 ms
- * above is the real file, not what this gate measures: here the pre-fix store's median is ~45 ms
- * on an Apple M5 Pro (~5 ms after the fix), so 60 ms alone no longer separates old from new on a
- * fast machine. The AC-1/AC-2 checks (no copy on read, no whole-state serialize) are what fail
- * the pre-fix code; this gate only bounds the steady cost of a write.
+ * The gate counts work instead of timing it (T822): how many cards a call copies and how many it
+ * turns into JSON, at 10,000 cards of which 7,000 are open. A read and a no-op must touch none, a
+ * single-card write exactly the one it edited. A millisecond budget measured the runner more than
+ * the store: under CI's coverage instrumentation the same write ran from 11 ms to over 100 ms.
  */
 import { promises as fsp } from 'node:fs'
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
@@ -23,14 +18,9 @@ import { sweepStaleCards } from '../../src/main/your-move/hygiene'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
 import { realTmpdir } from '../helpers/tmp'
 
-/** AC-4's single-card transact budget, doubled for shared CI runners (see the header). */
-const TRANSACT_BUDGET_MS = 60
-
 const TOTAL = 10_000
 const OPEN = 7_000
 const NOW = Date.UTC(2026, 10, 24, 12)
-/** Timed samples behind every budget: a median of this many warm runs, never a single sample. */
-const SAMPLES = 7
 
 let dir: string
 let file: string
@@ -74,25 +64,33 @@ async function seed(): Promise<YourMoveStore> {
   return openYourMoveStore(file)
 }
 
-const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+/** The cards inside a value handed to `structuredClone` or `JSON.stringify`. */
+function cardsIn(v: unknown): number {
+  if (Array.isArray(v)) return v.reduce((n: number, x) => n + cardsIn(x), 0)
+  if (v === null || typeof v !== 'object') return 0
+  if ('cards' in v) return cardsIn(v.cards)
+  return 'openedAt' in v ? 1 : 0
+}
 
-async function timed<T>(fn: () => T | Promise<T>): Promise<number> {
-  const t0 = performance.now()
-  await fn()
-  return performance.now() - t0
+/** Watches, from here on, the two O(store) costs BUG-277 removed: copying cards and JSON-ing them. */
+function countCardWork(): { copied: () => number; serialized: () => number } {
+  const clone = vi.spyOn(globalThis, 'structuredClone')
+  const stringify = vi.spyOn(JSON, 'stringify')
+  const total = (calls: unknown[][]): number => calls.reduce((n, [v]) => n + cardsIn(v), 0)
+  return {
+    copied: () => total(clone.mock.calls),
+    serialized: () => total(stringify.mock.calls)
+  }
 }
 
 describe('your move store at 10,000 cards (7,000 open)', () => {
-  it('AC-1: a read does not copy the store and costs under 5 ms', async () => {
+  it('AC-1: a read neither copies nor serializes a card', async () => {
     const store = await seed()
-    const clone = vi.spyOn(globalThis, 'structuredClone')
-    store.state() // warm-up: the first call pays for JIT and the freshly parsed heap, not the read
-    const runs: number[] = []
-    for (let i = 0; i < SAMPLES; i++) runs.push(await timed(() => store.state()))
-    expect(clone).not.toHaveBeenCalled()
-    expect(median(runs)).toBeLessThan(5)
+    const work = countCardWork()
     // The same snapshot is handed to every reader until a write replaces it.
     expect(store.state()).toBe(store.state())
+    expect(work.copied()).toBe(0)
+    expect(work.serialized()).toBe(0)
   })
 
   it('AC-1: the snapshot cannot be mutated, so sharing it is safe', async () => {
@@ -119,24 +117,22 @@ describe('your move store at 10,000 cards (7,000 open)', () => {
     expect(seen[0]).toBe(store.state())
   })
 
-  it('AC-2: a no-op transact clones nothing, writes nothing and is fast', async () => {
+  it('AC-2: a no-op transact copies, serializes and writes nothing', async () => {
     const store = await seed()
     const before = await stat(file)
-    const clone = vi.spyOn(globalThis, 'structuredClone')
+    const work = countCardWork()
     const write = vi.spyOn(fsp, 'writeFile')
     const onChange = vi.fn()
     store.onChange(onChange)
     // A fresh object with the same content, the shape a reducer that changed nothing returns.
     const noop = (): Promise<null> =>
       store.transact((s) => ({ next: { ...s, cards: [...s.cards] }, result: null }))
-    await noop() // warm-up, not timed
-    const runs: number[] = []
-    for (let i = 0; i < SAMPLES; i++) runs.push(await timed(noop))
-    expect(clone).not.toHaveBeenCalled()
+    await noop()
+    expect(work.copied()).toBe(0)
+    expect(work.serialized()).toBe(0)
     expect(write).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
     expect((await stat(file)).mtimeMs).toBe(before.mtimeMs)
-    expect(median(runs)).toBeLessThan(10)
   })
 
   it('AC-2: a no-op decided without serializing the whole state', async () => {
@@ -149,7 +145,7 @@ describe('your move store at 10,000 cards (7,000 open)', () => {
     expect(wholeState).toHaveLength(0)
   })
 
-  it(`AC-4: a single-card transact commits in under ${TRANSACT_BUDGET_MS} ms`, async () => {
+  it('AC-4: a single-card transact copies and serializes only that card', async () => {
     const store = await seed()
     const edit = (i: number): Promise<null> =>
       store.transact((s) => {
@@ -157,13 +153,13 @@ describe('your move store at 10,000 cards (7,000 open)', () => {
         cards[i] = { ...cards[i], ask: `edited ${i}`, updatedAt: NOW + i }
         return { next: { ...s, cards }, result: null }
       })
-    // The first write fills the per-card serialization cache (all 10,000 cards, once per process):
-    // a warm-up, not the steady cost a hook event pays. The gate is the median of the next
-    // SAMPLES single-card writes, so one noisy sample on a shared CI runner cannot fail it.
+    // The first write fills the per-card serialization cache (all 10,000 cards, once per
+    // process), so the count starts at the second: the steady cost a hook event pays.
     await edit(0)
-    const runs: number[] = []
-    for (let i = 1; i <= SAMPLES; i++) runs.push(await timed(() => edit(i)))
-    expect(median(runs)).toBeLessThan(TRANSACT_BUDGET_MS)
+    const work = countCardWork()
+    await edit(1)
+    expect(work.copied()).toBe(1)
+    expect(work.serialized()).toBe(1)
   })
 
   it('AC-4: the single-card commit still lands on disk and reloads', async () => {

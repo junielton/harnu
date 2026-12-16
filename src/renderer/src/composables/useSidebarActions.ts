@@ -13,6 +13,9 @@ import { useLayoutStore } from '../stores/layout'
 /** Drives the rescan icon's spin while a scan is in flight (design.md §7). */
 const rescanning = ref(false)
 
+/** Rescans still running. A second one can start before the first ends (second click, bound shortcut). */
+let rescansInFlight = 0
+
 export interface SidebarActions {
   rescanning: Ref<boolean>
   rescan: () => Promise<void>
@@ -37,6 +40,7 @@ export function useSidebarActions(): SidebarActions {
     // While folders stream in the header icon is the loading signal, not an action: a second scan
     // would only restart the one already running (S-2). Covers the button and the keyboard binding.
     if (sessions.foldersStreaming) return
+    rescansInFlight += 1
     rescanning.value = true
     try {
       await sessions.rescan()
@@ -44,16 +48,14 @@ export function useSidebarActions(): SidebarActions {
       const message = e instanceof Error ? e.message : String(e)
       ui.pushToast({ kind: 'danger', title: t('sidebar.menu.rescanFailed'), description: message })
     } finally {
-      rescanning.value = false
+      rescansInFlight -= 1
+      rescanning.value = rescansInFlight > 0
     }
   }
 
   const nextCollapseLevel = computed(() => {
     if (sessions.collapseLevel === 2) return 1
-    if (sessions.collapseLevel === 1 && !(sessions.sidebarFocusMode && sessions.sidebarFocus)) {
-      return 0
-    }
-    return 2
+    return sessions.collapseLevel === 1 ? 0 : 2
   })
 
   function toggleCollapseAll(): void {
