@@ -43,9 +43,10 @@ export function pasteAndSubmit(
   let disposeData: (() => void) | null = null
   // S-5b: a hidden PTY is revealed before the paste, on the same route, so its echo is delivered.
   // Only the quiet timer waits for the answer; the paste is written at once.
-  const hold = window.api.ptyHideEnabled
-    ? holdDelivery(window.api, ptyId, () => submitter?.onData())
-    : null
+  const hold =
+    window.api.ptyHideEnabled === true
+      ? holdDelivery(window.api, ptyId, () => submitter?.onData())
+      : null
   if (hold) disposeData = window.api.onPtyData(ptyId, (_data, seq) => hold.data(seq))
   const stopData = (): void => {
     disposeData?.()
