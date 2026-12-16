@@ -57,24 +57,26 @@ const age = computed(() => formatClock(now.value - props.oldestAt))
 </script>
 
 <template>
-  <!-- `min-h` is the head's own height: on a short window an open body gives way, never the head. -->
+  <!-- `min-h` is the head plus the island's two 1px borders: on a short window an open body gives
+       way, never the head. -->
   <section
     v-if="count > 0"
     :data-dock="dock"
     :data-dsqa-part="dock"
     :data-island="island"
-    class="flex min-h-[34px] flex-col"
+    class="flex min-h-[36px] flex-col"
   >
     <button
       type="button"
       data-dock-head
-      class="flex w-full min-w-0 shrink-0 cursor-pointer items-baseline whitespace-nowrap text-left tabular-nums text-text-2 transition hover:bg-surface-2"
-      style="gap: 6px; padding: 8px 12px; font-size: 12px; font-weight: 500; line-height: 1.45"
+      class="flex h-[34px] w-full min-w-0 shrink-0 cursor-pointer items-center whitespace-nowrap text-left tabular-nums text-text-2 transition hover:bg-surface-2"
+      style="gap: 6px; padding: 0 12px; font-size: 12px; font-weight: 500; line-height: 1.45"
       :aria-expanded="open"
       :aria-controls="bodyId"
       @click="$emit('toggle')"
     >
-      <span class="contents" :data-testid="lineTestid">
+      <!-- One flex item, so the line centres in the head while its parts share a baseline. -->
+      <span class="flex min-w-0 items-baseline" style="gap: 6px" :data-testid="lineTestid">
         <span class="min-w-0 truncate">{{ label }}</span>
         {{ ' ' }}
         <span class="shrink-0 text-warning" style="font-weight: 600">{{ count }}</span>
@@ -85,7 +87,7 @@ const age = computed(() => formatClock(now.value - props.oldestAt))
         data-dock-chevron
         :size="12"
         :stroke-width="1.8"
-        class="ml-auto shrink-0 self-center text-text-4 transition-transform"
+        class="ml-auto shrink-0 text-text-4 transition-transform"
         :class="open && 'rotate-90'"
         aria-hidden="true"
       />

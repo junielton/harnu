@@ -89,10 +89,12 @@ textarea,
 }
 
 /* Needs attention, the Focus back row and the dock heads are full-width buttons against a scroller
-   or an island edge, which would clip a ring drawn outside them: theirs sits inside. */
+   or an island edge, which would clip a ring drawn outside them: theirs sits inside. Add folder
+   touches its island's border too, so a ring outside it would cross that border. */
 [data-attention] button:focus-visible:not(.no-default-ring),
 [data-focus-back]:focus-visible:not(.no-default-ring),
-[data-dock-head]:focus-visible:not(.no-default-ring) {
+[data-dock-head]:focus-visible:not(.no-default-ring),
+[data-dock-add]:focus-visible:not(.no-default-ring) {
   outline-offset: -2px;
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 import Dialog from './ui/Dialog.vue'
+import Button from './ui/Button.vue'
 
 /**
  * "Unsaved changes" dialog (design.md §6 "Unsaved changes dialog"). The question a
@@ -50,54 +51,17 @@ const bodyId = `unsaved-changes-body-${useId()}`
     </i18n-t>
 
     <template #meta>
-      <button
-        type="button"
-        class="border border-border bg-transparent text-red transition hover:bg-surface-2"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          height: 28px;
-        "
-        data-test="unsaved-discard"
-        @click="emit('discard')"
-      >
+      <Button variant="danger" size="sm" data-test="unsaved-discard" @click="emit('discard')">
         {{ $t('markdownPane.unsavedDialog.discard') }}
-      </button>
+      </Button>
     </template>
     <template #footer>
-      <button
-        type="button"
-        class="border border-border bg-transparent text-text-2 transition hover:text-text"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          height: 28px;
-        "
-        data-test="unsaved-cancel"
-        @click="emit('cancel')"
-      >
+      <Button variant="ghost" size="sm" data-test="unsaved-cancel" @click="emit('cancel')">
         {{ $t('markdownPane.unsavedDialog.cancel') }}
-      </button>
-      <button
-        type="button"
-        class="bg-accent text-accent-ink transition"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          border: none;
-          height: 28px;
-        "
-        data-test="unsaved-save"
-        @click="emit('save')"
-      >
+      </Button>
+      <Button variant="primary" size="sm" data-test="unsaved-save" @click="emit('save')">
         {{ $t('markdownPane.unsavedDialog.save') }}
-      </button>
+      </Button>
     </template>
   </Dialog>
 </template>
