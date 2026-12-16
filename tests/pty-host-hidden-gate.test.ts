@@ -566,3 +566,23 @@ describe('a keystroke reaches a paused pty with hiding on (AC-29)', () => {
     expect(t.proc.paused).toBe(true)
   })
 })
+
+describe('the probe build counts what of the copy was meant for the window (AC-44)', () => {
+  it('per pty, delivered and hidden', async () => {
+    vi.stubEnv('VITE_HARNU_ECHO_PROBE', '1')
+    app = await makeApp('port')
+    const one = await app.open()
+    const counts = (): unknown =>
+      (globalThis as unknown as { __harnuPtyLinkProbe: { copy: Record<string, unknown> } })
+        .__harnuPtyLinkProbe.copy[one.id]
+    one.proc.emitData('shown')
+    await settle()
+    app.preload.setDelivery([one.id])
+    await settle()
+    one.proc.emitData('hidden one')
+    await settle()
+    one.proc.emitData('hidden two')
+    await settle()
+    expect(counts()).toEqual({ delivered: 1, hidden: 2 })
+  })
+})
