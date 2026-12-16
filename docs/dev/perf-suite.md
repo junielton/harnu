@@ -244,6 +244,9 @@ VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
 nice -n 19 node scripts/dev/echo-latency-live.mjs        # on a display of at least 2560x1440
 ```
 
+`--hide-off` runs the app with `HARNU_PTY_HIDE=0`, for a comparison: it then expects every PTY delivered in both
+layouts. `--layout hidden|shown` measures one of the two.
+
 Measured on 2026-12-16, three script runs one after the other. Build: Harnu 0.3.49 at `a779babde`, packaged,
 `is.dev=false`. Machine: 20 x i5-14600KF, 63 GiB, Linux 7.0.0-48, in use by other work. Script and app ran under
 `nice -n 19`. Display: a virtual KWin output, drawn by the real GPU (GL renderer: ANGLE on an NVIDIA GeForce
@@ -279,15 +282,35 @@ Delivery, over each layout's three runs, in chunks of output:
 median 147.3), against the 50 ms that dispatches S-6.** With the same ten behind other tabs it was 3.6, 3.9 and
 5.9 ms (median 3.9).
 
+### Hiding on and off, after the reading-place fix
+
+One run of the script with hiding on and one with `HARNU_PTY_HIDE=0`, on 2026-12-16, on the same machine, virtual
+display and window as above. Build: Harnu 0.3.49 at `ff495b7d8`, packaged, `is.dev=false`, which has the change
+that puts a redrawn terminal back at the reader's place. The echo terminal now gets the focus by its PTY id.
+
+| hiding | layout | load before ac2 (1 min) | ac2 p50 / p95 / max (ms) | quiet p50 / p95 (ms) | keys sent in a stall | in-stall p95 (ms) | in-stall p95 minus quiet p95 (ms) | streamers delivered / kept |
+| ------ | ------ | ----------------------- | ------------------------ | -------------------- | -------------------- | ----------------- | --------------------------------- | -------------------------- |
+| on     | hidden | 9.1                     | 1.2 / 4.0 / 16.7         | 1.4 / 2.3            | 110                  | 2.0               | -0.3                              | 0 / 27429                  |
+| on     | shown  | 9.9                     | 13.9 / 81.8 / 182.8      | 11.5 / 91.8          | 120                  | 21.3              | -70.5                             | 38981 / 0                  |
+| off    | shown  | 6.5                     | 65.7 / 295.7 / 538.6     | 10.2 / 56.2          | 98                   | 23.9              | -32.3                             | 31309 / 0                  |
+
+With hiding off, the hidden layout did not finish: the run (`--hide-off --layout hidden`) was stopped after
+570 s with no result. With hiding on the whole script, both layouts, takes under three minutes.
+
+In the shown layout every streamer is on screen, so hiding keeps nothing from the window in either run. The two
+shown rows are one run each, and the three runs above with hiding on span 142.5 to 196.7 ms, so the gap between
+them is not evidence that hiding changes this layout. With hiding on, p95 stays at 50 ms or more, so D-6 is
+unchanged: S-6 is dispatched.
+
 What the numbers do not say:
 
-- They are not a before and after of the same setup. The runs above this section streamed into folder terminals
-  that were off screen but still sent to the window and parsed there; here the streamers are helper shells, the
-  window is a different size and the display is virtual. A run with `HARNU_PTY_HIDE=0` on this layout was not
-  taken.
-- The cause of the shown layout's tail was not measured. One terminal held a WebGL context, so the ten streamers
-  were most likely drawn by xterm's DOM renderer, whose layouts block the renderer's thread
-  (`src/renderer/src/lib/terminal-gpu-renderer.ts`).
+- The runs above this section (before hiding) are not a before of this setup: they streamed into folder
+  terminals that were off screen but still sent to the window and parsed there; here the streamers are helper
+  shells, the window is a different size and the display is virtual.
+- The cause of the shown layout's tail was not measured. The ten visible helper shells use xterm's DOM renderer,
+  because `HelperPane.vue` never takes a WebGL context (only the echo terminal holds one), and its layouts block
+  the renderer's thread (`src/renderer/src/lib/terminal-gpu-renderer.ts`). S-6 caps the bytes in flight, so it
+  may not be enough if drawing is the cost.
 - Ten visible terminals each printing 800 KiB/s is far above what a person can read, and is the load the spec
   names, not a typical screen.
 
