@@ -144,11 +144,17 @@ interface Story {
 }
 
 /** Run a story and check the revealed terminal against one that received everything. */
-async function reveals(story: Story, expected: 'suffix' | 'snapshot'): Promise<Revealed> {
-  const h = host()
+async function reveals(
+  story: Story,
+  expected: 'suffix' | 'snapshot',
+  h: ReturnType<typeof host> & { hide?(): void } = host()
+): Promise<Revealed> {
   h.emit(story.had)
   const fromSeq = h.flushed()
+  h.hide?.()
   h.emit(story.missed)
+  // A hidden PTY sends the window nothing of what it missed.
+  if (h.hide) expect(h.flushed() === fromSeq ? h.after(fromSeq) : 'sent while hidden').toBe('')
   const answer = await h.reveal(fromSeq)
   expect(answer.kind).toBe(expected)
   expect(answer.endSeq).toBe(bytes(story.had) + bytes(story.missed))
@@ -201,7 +207,8 @@ const inputs = {
   agy: { output: () => startup('agy') + padOutput(), further: '\r\nmore\r\n' }
 }
 
-describe('a revealed terminal matches a continuous one', () => {
+/** One story per input, cut point and kind of answer. */
+function cutStories(reach: () => Parameters<typeof reveals>[2]): void {
   for (const [name, input] of Object.entries(inputs)) {
     describe(name, () => {
       for (const [where, [head, tail]] of Object.entries(cuts)) {
@@ -222,13 +229,18 @@ describe('a revealed terminal matches a continuous one', () => {
                 later: tail,
                 further: input.further
               },
-              expected
+              expected,
+              reach()
             )
           })
         }
       }
     })
   }
+}
+
+describe('a revealed terminal matches a continuous one', () => {
+  cutStories(() => undefined)
 
   it.each(Object.entries(inputs))(
     'resized with no output after it: %s',
@@ -395,7 +407,7 @@ function windowed() {
     /** Asks on the port; `undefined` when nothing answers within a few turns. */
     async reveal(
       fromSeq: number | 'none' | 'live',
-      over: { doc?: string; rev?: number } = {}
+      over: { doc?: string; rev?: number; wait?: number } = {}
     ): Promise<WindowRevealed | undefined> {
       const id = ++request
       send(
@@ -408,7 +420,7 @@ function windowed() {
           rev: over.rev ?? ++rev
         })
       )
-      for (let i = 0; i < 100; i++) {
+      for (let i = 0; i < (over.wait ?? 100); i++) {
         const answer = got.find(
           (message): message is WindowRevealed =>
             message.type === 'revealed' && message.request === id
@@ -486,4 +498,32 @@ describe('the window asks on its own route', () => {
     w.flush()
     expect(w.text()).toBe(after)
   })
+})
+
+/** The window route behind the shape of `host()`, hidden once the consumer has what it had. */
+function hiddenWindow(): ReturnType<typeof host> & { hide(): void } {
+  const w = windowed()
+  return {
+    hide: () => w.hide(),
+    emit(data) {
+      // As a PTY hands it over: in pieces, never splitting a surrogate pair.
+      for (let i = 0; i < data.length;) {
+        let end = Math.min(data.length, i + 4 * KIB)
+        if (end < data.length && /[\ud800-\udbff]/.test(data[end - 1]!)) end--
+        w.emit(data.slice(i, end))
+        i = end
+      }
+    },
+    resize: w.resize,
+    flushed() {
+      w.flush()
+      return bytes(w.text())
+    },
+    reveal: async (fromSeq) => (await w.reveal(fromSeq, { wait: 30_000 })) as unknown as Revealed,
+    after: (seq) => w.text(seq)
+  }
+}
+
+describe('a revealed terminal matches a continuous one, through a hidden reveal', () => {
+  cutStories(hiddenWindow)
 })

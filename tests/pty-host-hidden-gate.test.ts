@@ -6,7 +6,7 @@
  * faked. `HARNU_PTY_HIDE=1` throughout: without it no set is ever sent.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { MessageChannel, type MessagePort } from 'node:worker_threads'
 import { realTmpdir } from './helpers/tmp'
@@ -15,6 +15,7 @@ import type { PreloadPort } from '../src/preload/pty-link'
 
 interface FakeProc {
   written: string[]
+  paused: boolean
   emitData(data: string): void
   emitExit(exitCode: number): void
 }
@@ -52,13 +53,14 @@ vi.mock('node-pty', () => ({
     const proc = {
       pid: 5000 + h.procs.length,
       written: [] as string[],
+      paused: false,
       onData: (cb: (d: string) => void): void => void (data = cb),
       onExit: (cb: (evt: { exitCode: number }) => void): void => void (exit = cb),
       write: (d: string): void => void proc.written.push(d),
       resize: (): void => {},
       kill: (): void => {},
-      pause: (): void => {},
-      resume: (): void => {},
+      pause: (): void => void (proc.paused = true),
+      resume: (): void => void (proc.paused = false),
       emitData: (d: string): void => data(d),
       emitExit: (exitCode: number): void => exit({ exitCode })
     }
@@ -451,5 +453,116 @@ describe('a hidden pty that ends sends its last screen before the exit (AC-42)',
       data: 'last words\r\n'
     })
     expect(app.ends[1]!.payload).toMatchObject({ hostRestart: true, catchUp: true })
+  })
+})
+
+/** A host core with one hidden or shown PTY, main's client, and the window's end of the port. */
+async function hostOfOne(hidden: boolean, grid = { cols: 80, rows: 24 }) {
+  vi.resetModules()
+  h.procs.length = 0
+  const { createPtyHostCore } = await import('../src/main/pty-host/core')
+  const { createPtyHostClient } = await import('../src/main/pty-host/client')
+  const { createPortPair, versioned } = await import('../src/main/pty-host/protocol')
+  const pair = createPortPair()
+  createPtyHostCore(pair.host)
+  const client = createPtyHostClient(pair.main)
+  /** Main's copy, and what of it was meant for the window. */
+  const copy: { data: string; deliver: boolean }[] = []
+  client.onOutput((_id, data, _seq, _fast, { deliver }) => copy.push({ data, deliver }))
+  client.setDocument('doc-one')
+  const pty = client.spawn('sh', [], { ptyId: 'p', ...grid })
+  pty.onData(() => {})
+  pty.start()
+  let toHost: (message: unknown) => void = () => {}
+  const window: string[] = []
+  client.connectWindow(1, {
+    postMessage: (message) => {
+      const said = message as { type: string; data: string }
+      if (said.type === 'data') window.push(said.data)
+    },
+    onMessage: (listener) => void (toHost = listener),
+    close: () => {}
+  })
+  toHost(versioned({ type: 'hello', link: 1 }))
+  client.cutover(1, [])
+  if (hidden) toHost(versioned({ type: 'setDelivery', doc: 'doc-one', rev: 1, hidden: ['p'] }))
+  return {
+    client,
+    pty,
+    proc: h.procs[0] as FakeProc,
+    copy,
+    window,
+    /** The window's own pause, as the preload sends it on its port. */
+    pauseFromWindow: (paused: boolean): void => toHost(versioned({ type: 'flow', id: 'p', paused }))
+  }
+}
+
+interface Recorded {
+  grid: { cols: number; rows: number }
+  theme: { colors: Record<string, string> }
+  cell: { width: number; height: number }
+  cases: {
+    name: string
+    file?: string
+    output?: string
+    replies: { end: number; query: string; reply: string }[]
+  }[]
+}
+
+const recorded: Recorded = JSON.parse(
+  readFileSync(path.resolve(__dirname, 'fixtures/terminal-query-replies.json'), 'utf8')
+)
+/** The one stated limit: a model has no renderer to ask for its canvas size. */
+const UNANSWERED = `${ESC}[?2;1;0S`
+
+describe('a hidden pty is still answered, once, from the host model (AC-24)', () => {
+  it.each(recorded.cases.map((c) => [c.name, c] as const))('%s', async (_name, recording) => {
+    const t = await hostOfOne(true, recorded.grid)
+    t.client.setLooks({ colors: recorded.theme.colors, cell: recorded.cell })
+    const output =
+      recording.output ?? readFileSync(path.resolve(__dirname, 'fixtures', recording.file!), 'utf8')
+    let from = 0
+    for (const entry of recording.replies) {
+      const before = t.proc.written.length
+      t.proc.emitData(output.slice(from, entry.end))
+      from = entry.end
+      await sleep(30)
+      expect([entry.query, t.proc.written.slice(before).join('')]).toEqual([
+        entry.query,
+        entry.query === UNANSWERED ? '' : entry.reply
+      ])
+    }
+    t.proc.emitData(output.slice(from))
+    await sleep(30)
+    // Nothing of it was for the window, on either route.
+    expect(t.window).toEqual([])
+    expect(t.copy.filter((chunk) => chunk.deliver)).toEqual([])
+    expect(t.copy.map((chunk) => chunk.data).join('')).toBe(output)
+  })
+})
+
+describe('a keystroke reaches a paused pty with hiding on (AC-29)', () => {
+  it.each([false, true])('hidden: %s', async (hidden) => {
+    const t = await hostOfOne(hidden)
+    // The host model falls behind for real: more than its mark is printed before it parses any.
+    for (let i = 0; i < 80 && !t.proc.paused; i++) t.proc.emitData('x'.repeat(64 * 1024))
+    expect(t.proc.paused).toBe(true)
+    t.pty.pause('renderer')
+    t.pauseFromWindow(true)
+
+    t.copy.length = 0
+    t.window.length = 0
+    t.pty.write('k', true)
+    expect(t.proc.paused).toBe(false)
+    // The echo leaves at once: to main's listener always, to the window only if it is shown.
+    t.proc.emitData('k')
+    await new Promise((done) => setImmediate(done))
+    expect(t.copy.map((chunk) => chunk.data).join('')).toContain('k')
+    expect(t.copy.at(-1)).toMatchObject({ deliver: !hidden })
+    expect(t.window.join('').endsWith('k')).toBe(!hidden)
+
+    // The window closes and every pause that is still set applies again.
+    await sleep(150)
+    expect(t.proc.paused).toBe(true)
   })
 })
