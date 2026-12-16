@@ -661,7 +661,7 @@ its "Make changes" option in the danger triple instead — see "Automations
 (takeover)" § "The one red `SegmentedControl` selection in the app" below.
 Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
-border, `--text-2`). Sizes `md` (28px) / `sm` (26px). **Disabled** (`disabled`):
+border, `--text-2`). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
 `ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
@@ -8983,7 +8983,7 @@ content, the card was widened to `min(92vw, 940px)`.
   section anatomy (no new tokens). Flex rows (label on the left
   `--text-2` 12px, button group on the right):
   - **Sort sessions by:** three segment buttons (`Attention` / `Recent activity` /
-    `Name`) — bordered ghost button, `height 28px`, `padding 5px 10px`, `12px`,
+    `Name`) — bordered ghost button, `height 28px`, `padding 0 10px`, `12px`,
     radius `5px`; the active one uses `border --accent-line` + `text --accent` (same
     treatment as the hooks toggle). Default `Attention`.
   - **Show sessions within:** four preset segment buttons (`All` / `24h` /
@@ -9224,7 +9224,7 @@ actual non-response (the long `PARK_TTL`).
 - **Eyebrow** "CONTROL SERVER" (Inter 11px/500 UPPERCASE, `letter-spacing 0.06em`,
   `--text-3` — same style as the other Settings eyebrows).
 - **Toggle on/off:** same anatomy as the hooks toggle — bordered ghost
-  segment (`height 28px`, `padding 5px 10px`, `12px`, radius `5px`; active
+  segment (`height 28px`, `padding 0 10px`, `12px`, radius `5px`; active
   `border --accent-line` + `text --accent`). Label "Activate" / state "Off".
   A `description` line (`--text-4` 11px) explains the purpose and "Off
   by default".
