@@ -87,8 +87,11 @@ interface Heard {
   route: 'ipc' | 'port'
 }
 
-/** `hide` is `HARNU_PTY_HIDE` as the run sets it; `null` leaves it unset. */
-async function makeApp(route: Route, hide: string | null = '1') {
+/**
+ * `hide` is `HARNU_PTY_HIDE` as the run sets it; `null` leaves it unset. `namesItself` gives the preload a
+ * document, and so a delivery set, even with hiding off: the only way to reach main's own gate.
+ */
+async function makeApp(route: Route, hide: string | null = '1', namesItself = false) {
   vi.resetModules()
   h.handlers.clear()
   h.listeners.clear()
@@ -136,7 +139,7 @@ async function makeApp(route: Route, hide: string | null = '1') {
       }
     },
     // As `preload/index.ts`: a document names itself, and so sends sets, only with hiding on.
-    ...(protocol.ptyHideEnabled() ? { doc: 'doc-one' } : {})
+    ...(namesItself || protocol.ptyHideEnabled() ? { doc: 'doc-one' } : {})
   })
 
   const hostEndOf = (port: MessagePort): unknown => ({
@@ -313,8 +316,8 @@ it('hiding is on unless switched off', async () => {
   expect(await app.copy(hidden.id)).toContain('while hidden')
   app.close()
 
-  // `0`: main takes no hidden set, so every PTY is delivered.
-  app = await makeApp('port', '0')
+  // `0`: main takes no hidden set, even from a window that sends one, so every PTY is delivered.
+  app = await makeApp('port', '0', true)
   const listed = await app.open()
   const agent = await app.background()
   app.preload.setDelivery([listed.id, agent.id])
