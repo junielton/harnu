@@ -618,3 +618,94 @@ describe('a helper pane whose PTY ends while its reveal is unanswered (AC-25)', 
     wrapper.unmount()
   })
 })
+
+/**
+ * Gives the fake terminal a screen that can be scrolled: a reset empties it, a write appends lines and
+ * follows them, as xterm does. `history` is on it, with the view `up` lines above the end.
+ */
+function scrolledUp(
+  term: InstanceType<typeof fakes.FakeTerminal>,
+  history: string[],
+  up: number
+): { bottomLine(): string | undefined } {
+  let lines = [...history]
+  const end = (): number => Math.max(0, lines.length - term.rows)
+  let top = end() - up
+  Object.assign(term, {
+    buffer: {
+      active: {
+        get length() {
+          return lines.length
+        },
+        get viewportY() {
+          return top
+        },
+        get baseY() {
+          return end()
+        },
+        getLine: (i: number) =>
+          lines[i] === undefined ? undefined : { translateToString: () => lines[i] }
+      }
+    },
+    reset: () => {
+      lines = []
+      top = 0
+    },
+    write: (data: string, cb?: () => void) => {
+      if (data) {
+        lines.push(...data.split('\r\n'))
+        top = end()
+      }
+      cb?.()
+    },
+    scrollToLine: (line: number) => {
+      top = line
+    }
+  })
+  return { bottomLine: () => lines[top + term.rows - 1] }
+}
+
+const numbered = (to: number): string[] => Array.from({ length: to }, (_, i) => `line ${i + 1}`)
+
+describe('a hidden terminal scrolled up keeps its place when it is redrawn (S-5c)', () => {
+  it('in a session pane', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    const view = scrolledUp(termOf('pty-1'), numbered(100), 40)
+    const read = view.bottomLine()
+
+    await host.showInHost('A', 's2')
+    await host.showInHost('A', 's1')
+    env.answer('pty-1', {
+      request: requestOf(0),
+      kind: 'snapshot',
+      data: numbered(130).join('\r\n'),
+      endSeq: 100
+    })
+    await settle(20)
+
+    expect(view.bottomLine()).toBe(read)
+  })
+
+  it('in a helper pane', async () => {
+    await load()
+    const wrapper = await mountHelper({ id: 'h-sh', type: 'shell', cwd: '/work/acme', ratio: 0 })
+    const view = scrolledUp(termOf('pty-1'), numbered(100), 40)
+    const read = view.bottomLine()
+
+    await wrapper.setProps({ concealed: true })
+    await wrapper.setProps({ concealed: false })
+    await settle(20)
+    env.answer('pty-1', {
+      request: requestOf(0),
+      kind: 'snapshot',
+      data: numbered(130).join('\r\n'),
+      endSeq: 100
+    })
+    await settle(20)
+
+    expect(view.bottomLine()).toBe(read)
+    wrapper.unmount()
+  })
+})
