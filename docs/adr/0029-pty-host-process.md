@@ -78,10 +78,10 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
    **A terminal nobody is looking at is sent nothing (S-5b, on by default since S-5c).** The window names
    the PTYs it is hiding; the host stops posting their output to it, on the port and on the IPC route, while
    main's copy, the pulse and the model still get every byte. Showing one asks for a reveal, the only thing
-   that turns it on again. Folder terminals (screen mode) are never hidden. A terminal resized while hidden
-   comes back redrawn from a snapshot, with its text and 10,000 lines of history; an inline image's effect is
-   lost (D-2, narrowed). `HARNU_PTY_HIDE=0` delivers every PTY. The rules are in `docs/dev/pty-host.md`,
-   "Hidden terminals".
+   that turns it on again. Folder terminals (screen mode) are never hidden. A terminal resized while hidden,
+   or one that printed more than the 1 MiB reveal buffer holds, comes back redrawn from a snapshot, with its
+   text and 10,000 lines of history; an inline image's effect is lost (D-2, narrowed). `HARNU_PTY_HIDE=0`
+   delivers every PTY. The rules are in `docs/dev/pty-host.md`, "Hidden terminals".
 
 6. **An exit restarts the host with a throttle; silence never kills it while it owns sessions** (D-3). At
    most three restarts in 60 s; every PTY ends through today's exit path, so a Claude session offers its
