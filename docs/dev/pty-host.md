@@ -430,31 +430,32 @@ selecting another one, shown, then hidden across a window reload, shown, hidden 
 and ended while hidden. Each hidden stretch needs the hidden count to rise and the delivered count not to;
 each show needs both reveal marks and consecutive, advancing numbers.
 
-Linux, 2026-12-16, Linux 7.0.0-48-generic, 20 cores, unpacked probe build of `024591407`, virtual display:
+2026-12-16, Linux 7.0.0-48-generic, 20 cores, unpacked probe build of `7e353c36e`, virtual display:
 
 ```
 hide:                                                          (port on)
   ✓ hidden while printing: hidden count +20, delivered count +0
-  ✓ shown with 53 consecutive lines up to tick 53, reveal marks present
-  ✓ window reloaded, same PTY b02e8640, not shown: hidden count +20, delivered count +0
-  ✓ after the reload, shown with 139 consecutive lines up to tick 139, reveal marks present
+  ✓ shown with 52 consecutive lines up to tick 52, reveal marks present
+  ✓ window reloaded, same PTY 67007a28, not shown: hidden count +20, delivered count +0
+  ✓ after the reload, shown with 132 consecutive lines up to tick 132, reveal marks present
   ✓ hidden again in the new document: hidden count +20, delivered count +0
-  ✓ shown with 186 consecutive lines up to tick 186, reveal marks present
+  ✓ shown with 177 consecutive lines up to tick 177, reveal marks present
   ✓ after the reload, a write left a wrote note in main and no pty:data was relayed for it
-  ✓ ended while hidden, then shown: tick 195, the last line, then the exit line
+  ✓ ended while hidden, then shown: tick 188, the last line, then the exit line
 hide:                                                          (--no-port)
-  ✓ hidden while printing: hidden count +20, delivered count +0
+  ✓ hidden while printing: hidden count +19, delivered count +0
   ✓ shown with 54 consecutive lines up to tick 54, reveal marks present
-  ✓ window reloaded, same PTY b7bdeeb8, not shown: hidden count +20, delivered count +0
-  ✓ after the reload, shown with 138 consecutive lines up to tick 138, reveal marks present
+  ✓ window reloaded, same PTY d6e70c52, not shown: hidden count +21, delivered count +0
+  ✓ after the reload, shown with 136 consecutive lines up to tick 136, reveal marks present
   ✓ hidden again in the new document: hidden count +20, delivered count +0
-  ✓ shown with 186 consecutive lines up to tick 186, reveal marks present
-  ✓ after the reload, main relayed pty:data for it (6 after one write)
-  ✓ ended while hidden, then shown: tick 197, the last line, then the exit line
+  ✓ shown with 184 consecutive lines up to tick 184, reveal marks present
+  ✓ after the reload, main relayed pty:data for it (4 after one write)
+  ✓ ended while hidden, then shown: tick 194, the last line, then the exit line
 ```
 
 On the same build `quit`, `sigkill` and `--port-run` passed with the switch off.
 
-A shell (an agent terminal) was checked by hand on the same build, with real clicks on its tab: born hidden
-(delivered +0), shown (delivered again, its numbered lines consecutive on screen), hidden again, and the
-same across a window reload. macOS and Windows stay pending, by hand.
+A shell (an agent terminal) was checked separately, on the build of `024591407`, by a throwaway script that
+clicks its tab with real mouse events: born hidden (delivered +0), shown (delivered again, its numbered lines
+consecutive on screen), hidden again, and the same across a window reload. macOS and Windows stay pending,
+by hand.
