@@ -294,11 +294,11 @@ const dehydrateConfirm: SurfaceSpec = {
       global: { plugins: [i18n] },
       attachTo: document.body
     })
-    // `data-testid="dehydrate-confirm"` is on the CARD, not the button. The confirm button has no
-    // hook: it is the footer button with the `accent-soft` fill; Cancel is the other one.
+    // `data-testid="dehydrate-confirm"` is on the CARD, not the button. The confirm button carries
+    // `data-test="dehydrate-confirm"`; Cancel is the other footer button.
     return emitSurface(w, ['close'], {
-      cancel: () => q('[role="dialog"] footer button:not(.bg-accent-soft)'),
-      confirm: () => q('[role="dialog"] footer button.bg-accent-soft'),
+      cancel: () => q('[role="dialog"] footer button:not([data-test="dehydrate-confirm"])'),
+      confirm: () => q('[role="dialog"] footer button[data-test="dehydrate-confirm"]'),
       close: () => q('[role="dialog"] header button')
     })
   }
@@ -313,11 +313,12 @@ const sweepConfirm: SurfaceSpec = {
       global: { plugins: [i18n] },
       attachTo: document.body
     })
-    // SweepConfirm's destructive button has no test hook: it is the footer button that
-    // carries the `red-soft` fill. Cancel is the other footer button.
-    const confirm = (): HTMLElement | null => q('[role="dialog"] footer button.bg-red-soft')
+    // SweepConfirm's destructive button carries `data-test="sweep-confirm"`. Cancel is the other
+    // footer button.
+    const confirm = (): HTMLElement | null =>
+      q('[role="dialog"] footer button[data-test="sweep-confirm"]')
     return emitSurface(w, ['close'], {
-      cancel: () => q('[role="dialog"] footer button:not(.bg-red-soft)'),
+      cancel: () => q('[role="dialog"] footer button:not([data-test="sweep-confirm"])'),
       confirm,
       close: () => q('[role="dialog"] header button')
     })
