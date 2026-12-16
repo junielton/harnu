@@ -11,7 +11,7 @@
  * so a write or a kill meant for a process that has exited never reaches its replacement.
  */
 
-export const PTY_HOST_PROTOCOL_VERSION = 4
+export const PTY_HOST_PROTOCOL_VERSION = 5
 
 export interface PtySpawnOptions {
   name?: string
@@ -178,6 +178,21 @@ export type HostToMain =
     }
   /** The cleanup of `killAll` is over: the hang-up and the kill pass both ran. */
   | { type: 'killedAll' }
+  /** The screen models' worker said `ready`, running `path`. */
+  | { type: 'screens'; state: 'up'; path: string }
+  /**
+   * What became of the worker after it was lost: a replacement was started, none will be for a
+   * while, or the models stay in the host thread. `ptys` have a screen; `unanswered` chunks were
+   * given up, their queries never answered.
+   */
+  | {
+      type: 'screens'
+      state: 'restarted' | 'stopped' | 'inThread'
+      ptys: number
+      unanswered: number
+    }
+  /** The host wrote a reply a worker worked out to this PTY: once per PTY and worker. */
+  | { type: 'screens'; state: 'answered'; id: string }
   /** The host got a message it may not act on. */
   | { type: 'refused'; error: string }
   /**

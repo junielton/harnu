@@ -348,6 +348,15 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       case 'killedAll':
         quit?.done()
         return
+      case 'screens': {
+        // Main's log is where a packaged build shows that the model worker runs, and what it lost.
+        const { state, ...what } = message
+        const detail = JSON.stringify(what, (key, value) =>
+          key === 'type' || key === 'v' ? undefined : value
+        )
+        console.log(`[pty-host] screen models ${state} ${detail}`)
+        return
+      }
       case 'linkActive':
         linkListener({ type: 'active', link: message.link, live: message.live })
         return
