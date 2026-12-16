@@ -28,6 +28,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
+  110% it sat slightly to one side of the orbiting arc while a session was working.
 - **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
 - **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
 - **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.

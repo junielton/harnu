@@ -15100,15 +15100,17 @@ hidden`, `opacity: 0`, no margin or border, and `pointer-events: none`. They rep
 present. Working and stuck add arcs. Every state except idle adds a centre dot. Idle draws the
 track alone in `--color-border-2`.
 
-**Anatomy** — three stacked circles, the classic CSS-spinner construction,
-defined once in `main.css` as `fleet-ring` + `fleet-ring--<state>` and never
-rebuilt ad-hoc:
+**Anatomy** — one inline SVG, `viewBox="0 0 12 12"`, holding three layers that share the centre
+`(6, 6)`. `FleetRing.vue` owns the geometry; `main.css` owns colour and motion
+(`fleet-ring` + `fleet-ring--<state>`). Never rebuild it ad-hoc.
 
-| Layer               | What it is                                                       |
-| ------------------- | ---------------------------------------------------------------- |
-| `.fleet-ring-track` | Faint full-border circle — the state hue at low opacity          |
-| `.fleet-ring-arc`   | Same box, `border-color` transparent EXCEPT the accented edge(s) |
-| `.fleet-ring-dot`   | 4px centre, solid in the state hue or outlined for stuck         |
+| Layer               | What it is                                                                       |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `.fleet-ring-track` | `circle` r 5, stroke 2 (outer diameter 12px) — the state hue at low opacity      |
+| `.fleet-ring-arc`   | `g` of quarter-circle `path`s on the same radius, butt ends; the group rotates   |
+| `.fleet-ring-dot`   | `circle` r 2 (4px), solid; for stuck an r 1.5 circle with a 1px outline, no fill |
+
+Working draws one quarter arc, centred at 9 o'clock. Stuck draws two, at 9 and at 3 o'clock.
 
 One hue per state at three intensities, so the badge reads as a single colour.
 
@@ -15130,32 +15132,24 @@ from the ring alone.
 is a state, not a wait. It sits inside the unhurried loop family (pulse 1.8s,
 breathe 2.2s).
 
-**Geometry invariant — integers only.** `(--ring-size − --ring-dot) / 2` and
-the border width must both be **integers**. At 12/4 the dot insets by 4px. An odd dot
-diameter on this ring would straddle a pixel boundary and antialias asymmetrically.
-The 2px stroke leaves an inner diameter of `12 − 2×2 = 8`, so the 4px dot is exactly half of it.
+**Why one SVG, and not stacked boxes.** The ring has to stay centred at every UI zoom (80–150%).
+At 110% a 12px box is 13.2 device px. Separate HTML boxes each snap to the pixel grid on their own, and
+a rotating box gets its own compositor layer that snaps differently again, so the dot sat beside the
+centre of the orbit (0.4 device px at 90% and 110%). Inside one SVG all three layers share one
+coordinate system, so scaling and snapping move them together. For the same reason the arc group sets no
+`will-change`: a layer of its own is what pulls it away from the dot.
 
-**Why a rotated border**, and not the two mechanisms that came before it:
+- A `conic-gradient` (the original) has an **un-anti-aliased** angular boundary — at a 2px band on a
+  16px box it stair-steps at every angle — and needs a mask plus an inner fill disc, which has to
+  hardcode one background colour and therefore breaks on hover, when selected, and in other themes.
+- A rectangle's **`stroke-dashoffset`** travel (the card border ring) solved a problem a circle does not
+  have: on a circle constant angular velocity is constant linear velocity, so a plain `rotate()` is
+  uniform by construction.
+- With no mask and no inner disc the badge is **background-agnostic** — identical on rest, hover,
+  selected, and in every theme.
 
-- A `conic-gradient` (the original) has an **un-anti-aliased** angular
-  boundary — at a 2px band on a 16px box it stair-steps at every angle — and
-  needs a mask plus an inner fill disc, which has to hardcode one background
-  colour and therefore breaks on hover, when selected, and in other themes.
-- The **SVG `stroke-dashoffset`** ring that replaced it solved a
-  problem that only exists on a **rectangle**: a conic gradient sweeps at
-  constant _angular_ velocity, which along a rectangle's perimeter becomes
-  wildly non-constant _linear_ velocity — measured ~22× faster at a corner
-  than mid-edge on a 284×62px card. **On a circle those are the same
-  quantity**, so a plain `rotate()` is uniform by construction. The simplest
-  mechanism is also the correct one here.
-- A bordered box with `border-radius: 50%` is anti-aliased by the normal box
-  rasterizer, and with no mask and no inner disc the badge is
-  **background-agnostic** — identical on rest, hover, selected, and in every
-  theme.
-
-`stuck` is where this technique earns its place: at r≈5 the ring's perimeter
-is only ~31px, so a `stroke-dasharray` fine enough to read as "dashed"
-renders at ~1px per dash and collapses into a solid circle. Two big
+`stuck` uses two real arcs, not a `stroke-dasharray`: at r 5 the perimeter is only ~31px, so a dash
+fine enough to read as "dashed" renders at ~1px per dash and collapses into a solid circle. Two big
 quarter-gaps survive at any size.
 
 A newly-arriving card still fades + slides as one unit (`.card-enter`); the
@@ -15164,16 +15158,16 @@ nothing to suppress during the slide.
 
 ```css
 .fleet-ring--working .fleet-ring-track {
-  border-color: var(--color-green);
+  stroke: var(--color-green);
   opacity: 0.22;
 }
 .fleet-ring--working .fleet-ring-arc {
-  border-left-color: var(--color-green);
+  stroke: var(--color-green);
+  transform-origin: center; /* the viewBox centre */
   animation: spin 1.6s linear infinite; /* the shared keyframe — never a new one */
 }
 .fleet-ring--stuck .fleet-ring-arc {
-  border-left-color: var(--color-red);
-  border-right-color: var(--color-red); /* two opposite arcs = a broken circle */
+  stroke: var(--color-red); /* two opposite arcs = a broken circle */
   opacity: 0.75;
 }
 ```
