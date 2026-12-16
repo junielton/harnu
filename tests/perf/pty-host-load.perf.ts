@@ -508,6 +508,7 @@ describe('the PTY host under load', () => {
         `echo ${median(plain).toFixed(1)} ms at the median and ${Math.max(...plain).toFixed(1)} ms ` +
         `at worst, behind a serialization (${late.length}) ${median(late).toFixed(1)} ms at the ` +
         `median and ${Math.max(...late).toFixed(1)} ms at worst, ` +
+        `${[...plain, ...late].filter((ms) => ms > 3).length} echoes over 3 ms, ` +
         `streams ${Math.min(...rates).toFixed(0)} KiB/s at least, widest gap ${widest.toFixed(0)} ms`
     )
     expect(longestGap(beats, endedAt)).toBeLessThan(HEARTBEAT_LIMIT_MS)
