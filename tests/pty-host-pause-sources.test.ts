@@ -77,10 +77,18 @@ function linked(screenWorker?: ReturnType<typeof handWorkers>): {
   /** The window's own route: the pause the preload sends on its port. */
   linkFlow(paused: boolean): void
   linkKey(data: string): void
+  /** From here on main's acknowledgements of its copy never arrive. */
+  loseCopyAcks(): void
 } {
   const pair = createPortPair()
   createPtyHostCore(pair.host, { screenWorker })
-  const client = createPtyHostClient(pair.main)
+  let acksLost = false
+  const client = createPtyHostClient({
+    ...pair.main,
+    postMessage: (message, transfer) => {
+      if (!(acksLost && message.type === 'copyAck')) pair.main.postMessage(message, transfer)
+    }
+  })
   const heard: { data: string; fast: boolean }[] = []
   client.onOutput((_id, data, _seq, fast) => heard.push({ data, fast }))
   const pty = client.spawn('sh', [], { ptyId: 'p', cols: 80, rows: 24 })
@@ -101,6 +109,7 @@ function linked(screenWorker?: ReturnType<typeof handWorkers>): {
     proc: h.spawned[0] as FakeProc,
     pty,
     heard,
+    loseCopyAcks: () => void (acksLost = true),
     linkFlow: (paused) => say({ type: 'flow', id: 'p', paused }),
     linkKey: (data) => say({ type: 'write', id: 'p', data, operator: true })
   }
@@ -143,14 +152,14 @@ describe('the holds of a PTY', () => {
   it('the model hold returns when the keystroke window ends', () => {
     // A worker that parses only what the test says it has: the backlog is the model's own.
     const workers = handWorkers()
-    const { proc, pty } = linked(workers)
+    const { proc, pty, loseCopyAcks } = linked(workers)
     workers.last().ready()
     for (let i = 0; i < 80; i++) proc.emit('x'.repeat(64 * KIB))
     vi.advanceTimersByTime(16)
     expect(proc.paused).toBe(true)
-    // Main's acknowledgement of its copy also re-reads the holds: it is out before the key, so only
-    // the end of the window can put the model's hold back.
-    vi.advanceTimersByTime(200)
+    // Main's acknowledgement of its copy also re-reads the holds. With none arriving, only the end
+    // of the window can put the model's hold back.
+    loseCopyAcks()
     pty.write('k', true)
     expect(proc.paused).toBe(false)
     vi.advanceTimersByTime(WINDOW_OVER)
