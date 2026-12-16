@@ -4574,6 +4574,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     if (level === 0) collapseAll()
+    // Focused, level 1 is the bottom of the cycle, so the worktree lists close with the sessions.
+    else if (focusedTree.value) closeWorktreeLists(focusedTree.value.key)
   }
 
   /**
