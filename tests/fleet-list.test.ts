@@ -114,6 +114,19 @@ describe('the Fleet list', () => {
     ).toBe('needs-input')
   })
 
+  it('does not fold by default', () => {
+    const ordered = orderFleetList(
+      Array.from({ length: 10 }, (_, i) => entry(`w${i}`, 'working', at(i))),
+      'newest-first'
+    )
+
+    const view = fleetPanelView(ordered, { hidden: new Set(), showAll: false })
+
+    expect(view.rows).toHaveLength(10)
+    expect(view.foldable).toBe(false)
+    expect(view.folded).toEqual({})
+  })
+
   it('folds after four', () => {
     const ordered = orderFleetList(
       [
