@@ -22,13 +22,16 @@ export type { BudgetSnapshot, GhConsumer, GhResource, ThrottleState }
 const BUCKET_MINUTES = HISTORY_BUCKET_MS / 60_000
 
 /**
- * Display order of the consumers, as the mockup lists them.
- * `budget` (U1's own `gh api user` lookup, 0–1 calls) never has a row, it only counts in the total.
+ * Display order of the consumers: the mockup's, with the shared PR read (`reader`) and `automations`
+ * after the screens. Every consumer has a row, so the rows add up to Harnu's total, except `budget`
+ * (U1's own `gh api user` lookup, 0–1 calls), which only counts in the total.
  */
 export const CONSUMER_ORDER: readonly GhConsumer[] = [
   'missions',
   'pr-stack',
   'review',
+  'reader',
+  'automations',
   'cleanup',
   'steward'
 ]
@@ -288,12 +291,12 @@ export function cadenceFor(consumer: GhConsumer, i: CadenceInputs): CadenceCell 
       // `budget` (the login lookup) never gets a row; it only counts inside Harnu's total.
       return cell({ kind: 'onEvent' }, null)
     case 'automations':
-      // Automations P5 R-1: the shared reader polls every minute, every 5 at `low`. No row yet
-      // (not in CONSUMER_ORDER): its calls count inside Harnu's total until the form slice adds one.
+      // Automations P5 R-1: the reads only automations make (notifications, issues and their confirm
+      // reads), every minute, every 5 at `low`.
       return cell({ kind: 'every', ms: GATE_BASE_MS }, { kind: 'every', ms: GATE_LOW_MS })
     case 'reader':
-      // P5 S-8: the shared PR read every screen asks through, at most once per poll period. No row
-      // (not in CONSUMER_ORDER): its calls count inside Harnu's total.
+      // P5 S-8: the shared PR read every screen asks through, at most once per poll period (two
+      // minutes past ten polled repos, which this view is not told).
       return cell({ kind: 'every', ms: GATE_BASE_MS }, { kind: 'every', ms: GATE_LOW_MS })
   }
 }

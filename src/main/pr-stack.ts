@@ -13,6 +13,7 @@
 import * as path from 'node:path'
 import { ipcMain } from 'electron'
 import { spawnEnvOnce } from './appimage-env'
+import { repoRoot } from './data-dir'
 import {
   UNSURE,
   readHead,
@@ -276,9 +277,13 @@ export function prFetchOf(read: PrRead): PrFetch {
  * `maxAgeMs`. The canvas' background reload asks with the reader's own age ({@link GithubReader.freshMs}),
  * so it shares the automations' poll; a load on open and the manual refresh ask with `0`, a fresh read.
  * The read is charged to consumer `reader` (D-2).
+ *
+ * It asks by the main checkout, the key the automations ask with, so a canvas or a mission on a linked
+ * worktree shares their read. `repoRoot` is cached per directory, and a path outside any git repo is
+ * its own root.
  */
 async function fetchPrs(repoPath: string, maxAgeMs: number): Promise<PrFetch> {
-  return prFetchOf(await prReader.prs(path.resolve(repoPath), { maxAgeMs }))
+  return prFetchOf(await prReader.prs(repoRoot(repoPath), { maxAgeMs }))
 }
 
 /**
@@ -289,14 +294,15 @@ async function fetchPrs(repoPath: string, maxAgeMs: number): Promise<PrFetch> {
 const prCacheTtlMs = missionCacheTtlMs
 
 /**
- * Mission v3 §3.8 — {@link fetchPrs} for the mission reads, at {@link prCacheTtlMs}. The reader is
+ * Mission v3 §3.8 — {@link fetchPrs} for the mission reads, at {@link prCacheTtlMs}, or at the reader's
+ * own period when that is longer (two minutes past ten polled repos, AC-12). The reader is
  * single flight per repo root and keeps its last good read, so every `mission_get`, every
  * `mission:list` derive and every door re-derive (MCP and IPC run in this one main process) share one
  * read, and share it with the canvas and the automations too (S-8). A failure is not served: the
  * next read retries.
  */
 function fetchPrsCached(repoPath: string): Promise<PrFetch> {
-  return fetchPrs(repoPath, prCacheTtlMs())
+  return fetchPrs(repoPath, Math.max(prCacheTtlMs(), prReader.freshMs()))
 }
 
 /** `pending`, or the "gh could not answer in time" result once `ms` elapses. */
@@ -578,7 +584,7 @@ async function worktreeHead(worktreePath: string): Promise<Omit<WorktreePrJoin, 
  * that branch; plus bare branches (a card's `executedIn`) and PR numbers (a
  * `pr` link). The same `gh pr list` the canvas runs ({@link fetchPrs}), asked
  * ONCE for the repo, so a mission with many links costs one round trip — and,
- * through {@link fetchPrsCached}, shared for 60 s by every mission of that repo.
+ * through {@link fetchPrsCached}, shared by every mission of that repo for a minute or the reader's period.
  *
  * Degrades like the canvas: `gh` absent or failing is `ghAvailable: false` with
  * empty PR lists, never a throw. `gh` is not called at all when no ref needs it.

@@ -56,7 +56,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **The PR Stack reads pull requests through Harnu's shared GitHub reader.** The canvas, your automations and the mission facts on the same repo now share one pull request read, made at most once a minute (every five minutes while your GitHub budget runs low), so an open PR Stack next to automations on one repo no longer adds list reads of its own. Opening the canvas and the **Refresh** button still read GitHub afresh. The canvas also shows every open pull request, up to 200, not only those among the newest 100. In the GitHub budget, that shared read is counted as `reader`.
+- **The PR Stack reads pull requests through Harnu's shared GitHub reader.** The canvas, your automations and the mission facts on the same repo now share one pull request read, made at most once a minute (every five minutes while your GitHub budget runs low), so an open PR Stack next to automations on one repo no longer adds list reads of its own. Opening the canvas and the **Refresh** button still read GitHub afresh. The canvas also shows every open pull request, up to 200, not only those among the newest 100. The canvas of a linked worktree shares the read of its main checkout. The GitHub budget popover and **Settings → GitHub API** show that shared read in a row of its own, **Shared PR read**, and what only automations read in a row called **Automations**, so the rows add up to Harnu's total again. In `github_budget` the shared read is counted as `reader`.
 - **The Automations screen no longer says events come later.** Its bottom line now reads "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed."
 
 ### Fixed
