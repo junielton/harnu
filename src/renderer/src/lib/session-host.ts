@@ -1329,11 +1329,6 @@ async function drainBgBoot(): Promise<void> {
 }
 
 /**
- * Wire the store handlers, the boot and wake queues and the theme / font broadcast, once.
- * Called from the first host's setup; the watchers run in a detached effect scope so they
- * outlive that component.
- */
-/**
  * S-5b: a new document has no consumer yet, and some live PTYs never get one (a row that did not
  * come back). Each is hidden until something shows it, which reveals it.
  */
@@ -1347,6 +1342,11 @@ async function hideLivePtys(): Promise<void> {
   for (const id of live) hideUnconsumed(window.api, id)
 }
 
+/**
+ * Wire the store handlers, the boot and wake queues and the theme / font broadcast, once.
+ * Called from the first host's setup; the watchers run in a detached effect scope so they
+ * outlive that component.
+ */
 export function installSessionHost(): void {
   if (installed) return
   installed = true
