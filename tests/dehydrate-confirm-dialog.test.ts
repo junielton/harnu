@@ -149,7 +149,7 @@ describe('DehydrateConfirmDialog — disclosure', () => {
 
   it('confirms through the store and closes on success', async () => {
     const w = mountDialog([item()])
-    await w.get('button.bg-accent-soft').trigger('click')
+    await w.get('button[data-test="dehydrate-confirm"]').trigger('click')
     await flushPromises()
     expect(reaperDehydrate).toHaveBeenCalledWith({ itemIds: ['i1'] })
     expect(w.emitted('close')?.[0]).toEqual([true])
@@ -169,7 +169,7 @@ describe('DehydrateConfirmDialog — disclosure', () => {
       return [r]
     })
     const w = mountDialog([item()])
-    await w.get('button.bg-accent-soft').trigger('click')
+    await w.get('button[data-test="dehydrate-confirm"]').trigger('click')
     await flushPromises()
     expect(w.emitted('close')).toBeUndefined()
     expect(w.text()).toContain('node_modules: EPERM: operation not permitted')
