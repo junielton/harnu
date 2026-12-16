@@ -27,7 +27,8 @@ export default defineConfig({
           // on the main thread.
           'usage-scan-worker': resolve('src/main/usage-scan-worker.ts'),
           // The PTY host process (the default; HARNU_PTY_HOST=0 keeps the core in main), forked by src/main/index.ts.
-          'pty-host': resolve('src/main/pty-host/entry.ts')
+          'pty-host': resolve('src/main/pty-host/entry.ts'),
+          'screen-worker': resolve('src/main/pty-host/screen-worker.ts')
         }
       }
     }

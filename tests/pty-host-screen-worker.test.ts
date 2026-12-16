@@ -217,6 +217,10 @@ function host(screenWorker: PtyHostCoreOptions['screenWorker'], options: HostOpt
     key(data: string, id = 'p', incarnation = 1): void {
       post({ type: 'write', id, incarnation, data, operator: true })
     },
+    /** Main has all of its copy: that hold is not what these tests are about. */
+    ackCopy(id = 'p'): void {
+      post({ type: 'copyAck', id, seq: Number.MAX_SAFE_INTEGER })
+    },
     release(id = 'p'): void {
       post({ type: 'release', id })
     },
@@ -726,6 +730,7 @@ describe('a model worker that keeps dying never holds a terminal', () => {
     expect(proc.paused).toBe(false)
     terminal.heard.length = 0
     terminal.emit(proc, 'z'.repeat(20 * MIB))
+    terminal.ackCopy()
     expect(proc.paused).toBe(false)
     expect(terminal.chunks().reduce((sum, c) => sum + c.data.length, 0)).toBe(20 * MIB)
   })
@@ -927,6 +932,7 @@ describe('unparsed output past four megabytes pauses its process', () => {
         for (let sent = 0; sent < total; sent += CHUNK) {
           proc.emit('x'.repeat(CHUNK))
           terminal.flush()
+          terminal.ackCopy()
           chunks++
         }
       },
