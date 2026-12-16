@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-15
+
+### Changed
+
+- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
+  **I'll check**. You see where to go and what you are looking for before you start the steps.
 ## 2026-12-16
 
 ### Fixed
