@@ -40,6 +40,8 @@ interface ShownState {
   pending: Pending | null
   /** The last fit asked for: replayed when the terminal is shown again with no fit asked for meanwhile. */
   last: Pending | null
+  /** Waiting for the pending fit to have run (`whenFitted`). */
+  waiting: Array<() => void>
 }
 
 const states = new WeakMap<Terminal, ShownState>()
@@ -89,7 +91,7 @@ export function trackShown(term: Terminal): () => void {
   if (!screen || !term.element || states.has(term) || typeof IntersectionObserver === 'undefined')
     return () => {}
   // xterm starts drawing; its observer's first report, like this one's, says otherwise when the host is hidden.
-  const state: ShownState = { drawn: true, pending: null, last: null }
+  const state: ShownState = { drawn: true, pending: null, last: null, waiting: [] }
   const seen = new IntersectionObserver(
     (entries) => {
       const entry = entries[entries.length - 1]
@@ -102,6 +104,7 @@ export function trackShown(term: Terminal): () => void {
         state.pending = null
         hold(term, 0)
         fitNow(term, pending)
+        fitted(state)
       }
     },
     { threshold: 0 }
@@ -127,6 +130,17 @@ export function trackShown(term: Terminal): () => void {
   }
 }
 
+function fitted(state: ShownState): void {
+  for (const done of state.waiting.splice(0)) done()
+}
+
+/** Run `done` now, or once the fit that waits for xterm to draw `term` has run. */
+export function whenFitted(term: Terminal, done: () => void): void {
+  const state = states.get(term)
+  if (state?.pending) state.waiting.push(done)
+  else done()
+}
+
 /**
  * Fit `term` to the grid `measure` returns (null: leave it as it is) by calling `apply`, now if xterm draws it,
  * otherwise as soon as it does. `apply` runs only when the grid changes.
@@ -145,6 +159,7 @@ export function resizeWhenShown(
       hold(term, 0)
     }
     fitNow(term, pending)
+    if (state) fitted(state)
     return
   }
   state.pending = pending
