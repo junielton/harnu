@@ -32,23 +32,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A worktree in the middle of a rebase keeps its link to its pull request.** If Cleanup scanned a worktree while a rebase was stopped in it, it forgot which PR the worktree had opened, so the worktree was not cleaned up when that PR merged. The link now goes only when another branch is checked out there.
 - **The PR Stack timestamp shows the real age of the pull requests.** When a background refresh took its pull requests from a read Harnu had already made, the time next to **Refresh** started over as if they had just been read, so they could be up to a minute older than it said (two minutes when Harnu follows more than ten repos, five while your GitHub budget runs low). It now counts from the moment GitHub was read.
 
-## 2026-12-15
-
-### Added
-
-- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
-
-### Changed
-
-- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
-- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
-
-### Changed
-
-- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
-  **I'll check**. You see where to go and what you are looking for before you start the steps.
-
 ## 2026-12-16
+
+### Changed
+
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
 
 ### Fixed
 
@@ -60,19 +49,21 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
 - **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
 - **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+
+## 2026-12-15
+
+### Added
+
+- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
 
 ### Changed
 
-- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
-  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
-
-### Fixed
-
-- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
-
-### Fixed
-
-- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
+- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
+  **I'll check**. You see where to go and what you are looking for before you start the steps.
 
 ## 2026-12-14
 
