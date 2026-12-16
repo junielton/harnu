@@ -262,7 +262,10 @@ onBeforeUnmount(() => observer?.disconnect())
       ref="panelEl"
       data-dsqa-part="fleet-panel"
       class="flex flex-col overflow-hidden rounded-lg border border-border-2 bg-sidebar shadow-pop"
-      :style="{ maxHeight: '640px', minHeight: minHeight ? `${minHeight}px` : undefined }"
+      :style="{
+        maxHeight: 'min(640px, calc(100vh - 40px))',
+        minHeight: minHeight ? `${minHeight}px` : undefined
+      }"
       :aria-label="t('fleet.title')"
     >
       <header

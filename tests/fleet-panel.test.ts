@@ -306,6 +306,15 @@ describe('the Fleet filter popover', () => {
 })
 
 describe('the Fleet panel height', () => {
+  // The window can be as short as 500px and the list no longer folds, so a fixed 640px would push
+  // the header, and the filter with it, above the window.
+  it('never grows past the top of a short window', async () => {
+    seed([session('w1', 'working')])
+    const w = await mountPanel()
+    const panel = w.get('[data-dsqa-part="fleet-panel"]').element as HTMLElement
+    expect(panel.style.maxHeight).toBe('min(640px, calc(100vh - 40px))')
+  })
+
   it('holds its height only while the pointer is over it', async () => {
     seed([session('s1', 'needs-input')])
     const w = await mountPanel()

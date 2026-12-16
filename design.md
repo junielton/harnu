@@ -10452,7 +10452,8 @@ click toggles the Fleet panel (`aria-expanded`).
 `FleetPanel.vue`, mounted by the footer while `ui.fleetPanelOpen`. It floats above the footer's
 right end (`fixed`, `right: 8px`, `bottom: 32px`, `width: 300px`, `z-40`, `anim-fade-in-scale`) and
 takes no room from the panes. Shell: `rounded-lg`, `border-border-2`, `bg-sidebar`, `shadow-pop`,
-`max-height: 640px`. It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
+`max-height: min(640px, calc(100vh - 40px))` (the window can be 500px tall, and the header must never
+leave it). It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
 pane under it freezes into a still picture.
 
 - **What it lists:** every session that needs input, failed, is stuck (3 min without a sign of
