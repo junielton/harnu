@@ -31,8 +31,12 @@ export const FLEET_URGENT_STATES: ReadonlySet<FleetListState> = new Set([
 export type FleetOrder = 'newest-first' | 'oldest-first'
 export const DEFAULT_FLEET_ORDER: FleetOrder = 'newest-first'
 
-/** How many non-urgent rows show before the rest fold into one line. */
-export const FLEET_FOLD_AFTER = 4
+/**
+ * How many non-urgent rows show before the rest fold into one line: `null` is "All", no fold, and the
+ * default. A number is the operator's own choice, within these bounds.
+ */
+export type FleetFoldAfter = number | null
+export const FLEET_FOLD_BOUNDS = { min: 1, max: 20 } as const
 
 export interface FleetEntry {
   sessionId: string
@@ -47,6 +51,18 @@ export function isFleetListState(v: string): v is FleetListState {
 
 export function isFleetOrder(v: unknown): v is FleetOrder {
   return v === 'newest-first' || v === 'oldest-first'
+}
+
+export function isFleetFoldAfter(v: unknown): v is FleetFoldAfter {
+  if (v === null) return true
+  const n = v as number
+  return Number.isInteger(n) && n >= FLEET_FOLD_BOUNDS.min && n <= FLEET_FOLD_BOUNDS.max
+}
+
+/** One press of the stepper. "All" sits just below the lowest number. */
+export function stepFleetFold(v: FleetFoldAfter, delta: 1 | -1): FleetFoldAfter {
+  const next = Math.min(FLEET_FOLD_BOUNDS.max, (v ?? 0) + delta)
+  return next < FLEET_FOLD_BOUNDS.min ? null : next
 }
 
 /**
@@ -102,7 +118,7 @@ export function fleetIconState(entries: readonly FleetEntry[]): FleetListState |
 export interface FleetPanelView {
   /** Visible urgent sessions, drawn as cards. */
   cards: FleetEntry[]
-  /** Visible other sessions, one line each: the first four unless the list is unfolded. */
+  /** Visible other sessions, one line each: all of them, or the first `foldAfter` while folded. */
   rows: FleetEntry[]
   /** Per state, how many rows are folded away. */
   folded: Partial<Record<FleetListState, number>>
@@ -115,9 +131,9 @@ export interface FleetPanelView {
 /** What the panel draws from an ordered list, the filter and the fold. */
 export function fleetPanelView(
   ordered: readonly FleetEntry[],
-  opts: { hidden: ReadonlySet<FleetListState>; showAll: boolean; foldAfter?: number }
+  opts: { hidden: ReadonlySet<FleetListState>; showAll: boolean; foldAfter?: FleetFoldAfter }
 ): FleetPanelView {
-  const foldAfter = opts.foldAfter ?? FLEET_FOLD_AFTER
+  const foldAfter = opts.foldAfter ?? Infinity
   const cards: FleetEntry[] = []
   const others: FleetEntry[] = []
   let hiddenUrgent = 0

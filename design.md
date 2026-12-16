@@ -10483,18 +10483,32 @@ pane under it freezes into a still picture.
   session. Errored and stuck cards have no extra line.
 - **Rows (working, done):** 26px, `rounded-sm`, padding 0 10px, gap 8px, 12px `text-text-2`, hover
   `bg-surface text-text`: the ring (working) or a 12px `Check` in `text-text-4` (done), the title,
-  the age. The `title` is `folder: what it is doing`. After four rows the rest fold into one 26px
-  line indented 34px, `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show
-  less".
+  the age. The `title` is `folder: what it is doing`.
+- **No fold by default:** every row shows, and the panel grows to fit up to its `max-height`, where
+  the body scrolls. When the operator sets **Rows before folding** to a number (in the filter popover)
+  and the list has more rows than that, the rest fold into one 26px line indented 34px,
+  `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show less". A new number
+  folds an unfolded list again. Cards never fold.
 - **Age** is the time in the current state ("now" under a minute, then `57m`, `1h`, `4d`); a held
   approval dates a needs-input card.
-- **Filter:** a 220px popover (`top: 34px`, `right: 28px`, `rounded-sm`, `bg-surface`,
+- **Filter:** a 220px popover (`right: 28px`, `rounded-sm`, `bg-surface`,
   `border-border-2`, `shadow-pop`) with a 32px header ("Filter states", 11.5px 500, and **Show all**
   while something is hidden) and one row per state (gap 8, padding 6px 10px, 11.5px): a 6px state dot
   (needs input `bg-warning` breathing, errored `bg-red`, stuck a `border-red` ring, working
   `bg-green`, done a `Check`), the label, the **unfiltered** count (`text-text-4`, 10.5px, tabular)
   and a `ToggleSwitch` ("Show or hide Working cards"). It hides states from the list only. Stored
   under the old rail's key `om2tab.inboxRailHiddenStates`. Closes on a click outside it or Esc.
+- **Rows before folding:** the popover's last row, under a `border-t` (gap 8, padding 6px 10px,
+  11.5px `text-text-2`): the label (it may wrap) and a compact stepper (`ui/Stepper.vue`): two 20×20
+  buttons (`rounded-sm`, `text-text-3`, hover `bg-surface-2 text-text`, `text-text-disabled` at a
+  bound) with lucide `Minus` / `Plus` at 12px around a **36px fixed** value cell (`text-text`,
+  centred, tabular), so nothing moves when "All" becomes a number. Values: **All** (the default, no
+  fold) then 1 to 20; below 1 is All again. Stored under `om2tab.fleetFoldAfter`; an unknown stored
+  value reads as All.
+- **The popover holds its place:** it opens 34px under the panel's top, or with its bottom on the
+  panel's bottom when the panel is too short for that, and is then positioned from the panel's
+  **bottom** (which never moves). So a fold change that grows or shortens the panel does not move the
+  control under the pointer.
 - **A hidden urgent session is never silent:** a line under the header (padding 7px 12px,
   `border-b`, 11px `text-warning`, `TriangleAlert`) says "1 hidden by the filter" with an underlined
   **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
@@ -10523,7 +10537,8 @@ pane under it freezes into a still picture.
   stays closed until another failure or silence arrives; one that opened by itself also closes when no
   errored or stuck session is left (a needs-input one does not hold it open). The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
-- **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
+- **It never gets shorter under the pointer:** while the pointer is over it (its filter popover
+  included), it keeps the tallest height
   it reached, so the control under the pointer does not move when a session leaves the list. When the
   pointer leaves, it fits its content again (up to `max-height`), so a panel left open never holds an
   empty height over one card.

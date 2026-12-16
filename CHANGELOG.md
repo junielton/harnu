@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-16
+
+### Changed
+
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
+
 ## 2026-12-14
 
 ### Fixed

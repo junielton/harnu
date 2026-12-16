@@ -127,7 +127,7 @@ describe('the Fleet list', () => {
     expect(view.folded).toEqual({})
   })
 
-  it('folds after four', () => {
+  it('folds after the number the operator set', () => {
     const ordered = orderFleetList(
       [
         entry('n1', 'needs-input', at(1)),
@@ -138,24 +138,67 @@ describe('the Fleet list', () => {
     )
     const none = new Set<FleetListState>()
 
-    const folded = fleetPanelView(ordered, { hidden: none, showAll: false })
+    const folded = fleetPanelView(ordered, { hidden: none, showAll: false, foldAfter: 4 })
     expect(folded.cards.map((e) => e.sessionId)).toEqual(['n1'])
     expect(folded.rows.map((e) => e.sessionId)).toEqual(['w1', 'w2', 'w3', 'w4'])
     expect(folded.folded).toEqual({ working: 2, done: 1 })
     expect(folded.foldable).toBe(true)
     expect(folded.hiddenUrgent).toBe(0)
 
-    const all = fleetPanelView(ordered, { hidden: none, showAll: true })
+    const all = fleetPanelView(ordered, { hidden: none, showAll: true, foldAfter: 4 })
     expect(all.rows).toHaveLength(7)
     expect(all.foldable).toBe(true)
 
-    const hidden = fleetPanelView(ordered, { hidden: new Set(['needs-input']), showAll: false })
+    const hidden = fleetPanelView(ordered, {
+      hidden: new Set(['needs-input']),
+      showAll: false,
+      foldAfter: 4
+    })
     expect(hidden.cards).toEqual([])
     expect(hidden.hiddenUrgent).toBe(1)
 
-    const few = fleetPanelView(ordered.slice(0, 3), { hidden: none, showAll: false })
+    const few = fleetPanelView(ordered.slice(0, 3), {
+      hidden: none,
+      showAll: false,
+      foldAfter: 4
+    })
     expect(few.foldable).toBe(false)
     expect(few.folded).toEqual({})
+  })
+
+  it('the fold count steps from All to 20 and survives a reload', async () => {
+    const layout = useLayoutStore()
+    expect(layout.fleetFoldAfter).toBeNull()
+
+    // Below All there is nothing.
+    layout.stepFleetFoldAfter(-1)
+    expect(layout.fleetFoldAfter).toBeNull()
+
+    layout.stepFleetFoldAfter(1)
+    layout.stepFleetFoldAfter(1)
+    expect(layout.fleetFoldAfter).toBe(2)
+    await nextTick()
+    setActivePinia(createPinia())
+    const reloaded = useLayoutStore()
+    expect(reloaded.fleetFoldAfter).toBe(2)
+
+    for (let i = 0; i < 30; i++) reloaded.stepFleetFoldAfter(1)
+    expect(reloaded.fleetFoldAfter).toBe(20)
+
+    // Stepping below 1 goes back to All, and All survives a reload too.
+    for (let i = 0; i < 20; i++) reloaded.stepFleetFoldAfter(-1)
+    expect(reloaded.fleetFoldAfter).toBeNull()
+    await nextTick()
+    setActivePinia(createPinia())
+    expect(useLayoutStore().fleetFoldAfter).toBeNull()
+  })
+
+  it('an unknown stored fold count means All', () => {
+    for (const raw of ['0', '21', '4.5', '-3', '"4"', 'four', '{}']) {
+      localStorage.setItem('om2tab.fleetFoldAfter', raw)
+      setActivePinia(createPinia())
+      expect(useLayoutStore().fleetFoldAfter, raw).toBeNull()
+    }
   })
 
   it('stored choices are validated', () => {
