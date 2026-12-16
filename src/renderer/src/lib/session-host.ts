@@ -21,7 +21,8 @@ import { ImageAddon } from '@xterm/addon-image'
 import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
 import { operatorInput } from './operator-input'
 import { createKeyProvenance } from './key-provenance'
-import { resizeWhenShown, trackShown } from './terminal-shown'
+import { resizeWhenShown, trackShown, whenFitted } from './terminal-shown'
+import { createPtyStream, hidePty, unhidePty, type HeldChunk, type PtyStream } from './pty-delivery'
 import {
   acquireGpuRenderer,
   releaseGpuRenderer,
@@ -102,6 +103,10 @@ interface LiveTerminal {
    * stays viewable; a respawn attempt disposes it instead of re-attaching it.
    */
   dead: boolean
+  /** S-5b: how this terminal gets output when it can be hidden; null when it cannot. */
+  stream: PtyStream | null
+  /** The host's grid is being given to xterm: the PTY is not told. */
+  sizing: boolean
   /** WebGL renderer slot (BUG-267): held only while attached. */
   gpu: GpuRendererState['gpu']
   /** The host this terminal's element is in, or null while detached. */
@@ -576,6 +581,8 @@ function wireLiveTerminal(
     lastTitle: null,
     snapshotTimer: null,
     dead: false,
+    stream: null,
+    sizing: false,
     gpu: null,
     hostId: into.id,
     focusRegionId: into.focusRegionId
@@ -586,6 +593,59 @@ function wireLiveTerminal(
       live.lastTitle = title
     })
     cleanups.push(() => titleSub.dispose())
+  }
+
+  /** Count a chunk toward the flow pause, until it is written or dropped. */
+  const take = (data: string): HeldChunk => {
+    const n = byteLength(data)
+    live.pendingBytes += n
+    if (!live.paused && live.pendingBytes >= HIGH_WATERMARK) {
+      live.paused = true
+      window.api.ptyPauseFlow(live.ptyId)
+    }
+    const release = (): void => {
+      live.pendingBytes -= n
+      if (live.pendingBytes < 0) live.pendingBytes = 0
+      if (live.paused && live.pendingBytes <= LOW_WATERMARK) {
+        live.paused = false
+        window.api.ptyResumeFlow(live.ptyId)
+      }
+    }
+    return {
+      drop: release,
+      write: (done) => {
+        t.write(data, () => {
+          if (ECHO_PROBE) markEchoes(live.ptyId, data)
+          release()
+          done?.()
+        })
+        if (live.screenMode) scheduleScreenSnapshot(live)
+      }
+    }
+  }
+
+  // S-5b: a terminal that can be hidden gets its output through a stream that can reveal it.
+  if (window.api.ptyHideEnabled && !screenMode) {
+    const stream = createPtyStream({
+      ptyId,
+      api: window.api,
+      take,
+      fit: (done) => {
+        const shownIn = live.hostId ? hosts.get(live.hostId) : undefined
+        if (!shownIn) return done()
+        refitToRenderer(live, shownIn.el)
+        whenFitted(t, done)
+      },
+      reset: () => t.reset(),
+      size: (cols, rows) => {
+        live.sizing = true
+        t.resize(cols, rows)
+        live.sizing = false
+      },
+      write: (data, done) => t.write(data, done)
+    })
+    live.stream = stream
+    cleanups.push(() => stream.dispose())
   }
 
   cleanups.push(
@@ -600,22 +660,8 @@ function wireLiveTerminal(
       // The replay's offset is a floor: a chunk that ends at or below it is inside the replay,
       // however late it comes (the data port is not ordered with the replay's reply, S-4a).
       if (seq <= live.replayFloor) return
-      const n = byteLength(data)
-      live.pendingBytes += n
-      if (!live.paused && live.pendingBytes >= HIGH_WATERMARK) {
-        live.paused = true
-        window.api.ptyPauseFlow(live.ptyId)
-      }
-      t.write(data, () => {
-        if (ECHO_PROBE) markEchoes(live.ptyId, data)
-        live.pendingBytes -= n
-        if (live.pendingBytes < 0) live.pendingBytes = 0
-        if (live.paused && live.pendingBytes <= LOW_WATERMARK) {
-          live.paused = false
-          window.api.ptyResumeFlow(live.ptyId)
-        }
-      })
-      if (live.screenMode) scheduleScreenSnapshot(live)
+      if (live.stream) live.stream.data(data, seq)
+      else take(data).write()
     }),
     window.api.onPtyExit(ptyId, (evt) => {
       endBoot(bootId)
@@ -626,6 +672,8 @@ function wireLiveTerminal(
         // An exit during an adoption: the replayed scrollback and the queued output still go first (I4).
         if (live.adoptQueue) {
           live.adoptQueue.push({ data: line, seq: Number.MAX_SAFE_INTEGER })
+        } else if (live.stream) {
+          live.stream.end(line)
         } else {
           t.write(line)
         }
@@ -650,7 +698,9 @@ function wireLiveTerminal(
     if (ECHO_PROBE && operator) markKey(ptyId)
     window.api.ptyWrite(ptyId, data, operator)
   })
-  t.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
+  t.onResize(({ cols, rows }) => {
+    if (!live.sizing) window.api.ptyResize(ptyId, cols, rows)
+  })
 
   installTerminalKeymap(t, {
     write: (data) => {
@@ -769,6 +819,8 @@ function refitToRenderer(live: LiveTerminal, host: HTMLElement): void {
     live.term,
     () => measureLive(live, host, useSettingsStore().terminalFontSize),
     (next) => {
+      // Not while an answer is being fetched or written (S-5b): it runs once, after.
+      if (live.stream?.deferFit()) return
       live.term.resize(next.cols, next.rows)
       window.api.ptyResize(live.ptyId, next.cols, next.rows)
     }
@@ -798,10 +850,12 @@ function attachLiveTerminal(live: LiveTerminal, into: Host): void {
     live.focusCleanup = null
   }
   live.focusCleanup = installFocusListeners(live)
+  // An answer ends with the colours the program set: the reapply must come before it (S-5b).
+  if (live.stream) live.term.options.theme = themeFromCss()
   requestAnimationFrame(() => {
     try {
       // Reapply the theme too (BUG-7 / T60): a switch made while detached is healed here.
-      live.term.options.theme = themeFromCss()
+      if (!live.stream) live.term.options.theme = themeFromCss()
       live.term.refresh(0, live.term.rows - 1)
     } catch {
       // ignore — detached or disposed between attach and the next frame
@@ -839,6 +893,7 @@ function detachLiveTerminal(live: LiveTerminal): void {
 function disposeLiveTerminal(live: LiveTerminal): void {
   const sessions = useSessionsStore()
   detachLiveTerminal(live)
+  unhidePty(live.ptyId)
   if (live.snapshotTimer) {
     clearTimeout(live.snapshotTimer)
     live.snapshotTimer = null
@@ -1089,6 +1144,7 @@ export function setHostCovered(hostId: string, covered: boolean): void {
   if (!host || host.covered === covered) return
   host.covered = covered
   publishView(host)
+  syncDelivery()
 }
 
 /**
@@ -1136,6 +1192,25 @@ function reconcile(): void {
     if (winner) moves.push([live, winner])
   }
   for (const [live, host] of moves) attachLiveTerminal(live, host)
+  syncDelivery()
+}
+
+/**
+ * Delivery follows the terminal that writes the bytes (S-5b): one in no host, or in a covered one,
+ * is hidden, and one shown again is revealed.
+ */
+function syncDelivery(): void {
+  for (const live of liveTerminals.values()) {
+    if (!live.stream || live.dead) continue
+    const host = live.hostId ? hosts.get(live.hostId) : undefined
+    if (host && !host.covered) {
+      unhidePty(live.ptyId)
+      live.stream.show()
+    } else {
+      live.stream.hide()
+      hidePty(window.api, live.ptyId)
+    }
+  }
 }
 
 /**
