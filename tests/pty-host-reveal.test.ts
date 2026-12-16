@@ -44,7 +44,9 @@ import { createPtyHostCore } from '../src/main/pty-host/core'
 import {
   createPortPair,
   versioned,
+  type HostDataPort,
   type HostToMain,
+  type HostToWindow,
   type MainToHost
 } from '../src/main/pty-host/protocol'
 import { output as inlineViewport, scroll as inlineScroll } from './fixtures/inline-viewport.mjs'
@@ -342,4 +344,146 @@ describe('a revealed terminal matches a continuous one', () => {
       expect(history(revealed).join('\n')).not.toContain('PAYLOAD')
     }
   )
+})
+
+type WindowRevealed = Extract<HostToWindow, { type: 'revealed' }>
+
+/** A host with one PTY and a window on the data port, which says what S-5b's preload says. */
+function windowed() {
+  const pair = createPortPair()
+  createPtyHostCore(pair.host)
+  pair.main.onMessage(() => {})
+  const got: HostToWindow[] = []
+  let send: (message: unknown) => void = () => {}
+  const port: HostDataPort = {
+    postMessage: (message) => void got.push(message as HostToWindow),
+    onMessage: (listener) => void (send = listener),
+    close: () => {}
+  }
+  const post = (message: MainToHost): void => {
+    pair.main.postMessage(versioned(message))
+  }
+  const options = { cols: COLS, rows: ROWS }
+  post({ type: 'spawn', id: 'p', incarnation: 1, file: 'sh', args: [], options })
+  const proc = h.spawned[h.spawned.length - 1] as FakeProc
+  post({ type: 'document', doc: 'one' })
+  pair.main.postMessage(versioned({ type: 'connectWindow', link: 1 }), [port])
+  send(versioned({ type: 'hello', link: 1 }))
+  post({ type: 'cutover', link: 1, paused: [] })
+  let rev = 0
+  let request = 0
+  const chunks = (): { data: string; seq: number }[] =>
+    got.flatMap((message) => (message.type === 'data' ? [message] : []))
+  return {
+    emit: (data: string): void => proc.emit(data),
+    resize: (cols: number, rows: number): void =>
+      post({ type: 'resize', id: 'p', incarnation: 1, cols, rows }),
+    flush: (): void => post({ type: 'flush', id: 'p', request: ++request }),
+    hide: (doc = 'one'): void =>
+      send(versioned({ type: 'setDelivery', doc, rev: ++rev, hidden: ['p'] })),
+    /** Everything the window was sent, and what of it ends above `seq`. */
+    text: (seq = 0): string =>
+      chunks()
+        .filter((chunk) => chunk.seq > seq)
+        .map((chunk) => chunk.data)
+        .join(''),
+    upTo: (seq: number): string =>
+      chunks()
+        .filter((chunk) => chunk.seq <= seq)
+        .map((chunk) => chunk.data)
+        .join(''),
+    /** Asks on the port; `undefined` when nothing answers within a few turns. */
+    async reveal(
+      fromSeq: number | 'none' | 'live',
+      over: { doc?: string; rev?: number } = {}
+    ): Promise<WindowRevealed | undefined> {
+      const id = ++request
+      send(
+        versioned({
+          type: 'reveal',
+          id: 'p',
+          request: id,
+          fromSeq,
+          doc: over.doc ?? 'one',
+          rev: over.rev ?? ++rev
+        })
+      )
+      for (let i = 0; i < 100; i++) {
+        const answer = got.find(
+          (message): message is WindowRevealed =>
+            message.type === 'revealed' && message.request === id
+        )
+        if (answer) return answer
+        await new Promise((done) => setTimeout(done, 1))
+      }
+      return undefined
+    }
+  }
+}
+
+describe('the window asks on its own route', () => {
+  const seen = 'seen\r\n'
+  const missed = 'missed one\r\n'
+  const pending = 'in flight\r\n'
+  const after = 'after\r\n'
+
+  it('reveal answers a suffix or a snapshot without gap or duplicate', async () => {
+    for (const kind of ['suffix', 'snapshot'] as const) {
+      const w = windowed()
+      w.emit(seen)
+      w.flush()
+      w.hide()
+      w.emit(missed)
+      w.flush()
+      // Still in the flusher when the reveal arrives: it belongs to the answer.
+      w.emit(pending)
+      expect(w.text()).toBe(seen)
+      // A resize after the offset asked for makes the answer a snapshot.
+      if (kind === 'snapshot') w.resize(COLS, ROWS + 1)
+
+      const answer = (await w.reveal(bytes(seen)))!
+      expect(answer.kind).toBe(kind)
+      expect(answer.endSeq).toBe(bytes(seen + missed + pending))
+      w.emit(after)
+      w.flush()
+
+      // Nothing the answer covers was sent as a chunk, and everything after it was.
+      expect(w.upTo(answer.endSeq)).toBe(seen)
+      expect(w.text(answer.endSeq)).toBe(after)
+      if (kind === 'suffix') {
+        expect(seen + answer.data + w.text(answer.endSeq)).toBe(seen + missed + pending + after)
+      } else {
+        const continuous = consumer()
+        await continuous.write(seen + missed + pending)
+        continuous.term.resize(COLS, ROWS + 1)
+        await continuous.write(after)
+        const revealed = consumer(answer.cols, answer.rows)
+        await revealed.write(answer.data + w.text(answer.endSeq))
+        expect(shown(revealed)).toEqual(shown(continuous))
+        expect(history(revealed)).toEqual(history(continuous))
+      }
+    }
+  })
+
+  it('ignores a reveal of another document and one older than the set', async () => {
+    const w = windowed()
+    w.hide()
+    expect(await w.reveal('none', { doc: 'zero' })).toBeUndefined()
+    expect(await w.reveal('none', { rev: 0 })).toBeUndefined()
+    w.emit(missed)
+    w.flush()
+    expect(w.text()).toBe('')
+  })
+
+  it('answers an observer with no data and turns delivery on', async () => {
+    const w = windowed()
+    w.hide()
+    w.emit(missed)
+    w.flush()
+    const answer = await w.reveal('live')
+    expect(answer).toMatchObject({ kind: 'suffix', data: '', endSeq: bytes(missed) })
+    w.emit(after)
+    w.flush()
+    expect(w.text()).toBe(after)
+  })
 })
