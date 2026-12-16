@@ -22,6 +22,8 @@ import {
   ptyHostEnabled,
   versionError,
   type DeliverySet,
+  type RevealAnswer,
+  type WindowReveal,
   versioned,
   PTY_HOST_DOWN,
   type HostToMain,
@@ -138,6 +140,9 @@ export interface PtyHostClient {
   /** The window's document (S-5b), or null once it is gone. */
   setDocument(doc: string | null): void
   setDelivery(set: DeliverySet): void
+  /** A window's reveal that came over IPC, and the answers to hand back to it (S-5b). */
+  reveal(message: WindowReveal): void
+  onRevealed(listener: (answer: RevealAnswer) => void): void
   release(id: string): void
   killAll(): void
   /** PTYs running or being spawned: what a silent host may not be killed with. */
@@ -202,6 +207,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
   const applied = new Map<string, Applied>()
   let output: OutputListener = () => {}
   let noteListener: (note: PtyNote) => void = () => {}
+  let revealedListener: (answer: RevealAnswer) => void = () => {}
   let linkListener: (event: LinkEvent) => void = () => {}
   let generation = 0
   let admitting = true
@@ -292,6 +298,11 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
 
   function receive(message: HostToMain): void {
     switch (message.type) {
+      case 'revealed': {
+        const { type: _type, ...answer } = message
+        revealedListener(answer)
+        return
+      }
       case 'spawned': {
         // A spawn posted before the quit list was frozen: its shell is swept too.
         if (message.error === undefined && quit?.awaiting.delete(message.incarnation)) {
@@ -554,6 +565,10 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       post({ type: 'document', doc })
     },
     setDelivery: (set) => post({ type: 'setDelivery', ...set }),
+    reveal: (message) => post({ type: 'reveal', ...message }),
+    onRevealed: (listener) => {
+      revealedListener = listener
+    },
     onNote: (listener) => {
       noteListener = listener
     },
@@ -636,7 +651,9 @@ export const hostLink = {
   cutover: app.client.cutover,
   disconnectWindow: app.client.disconnectWindow,
   setDocument: app.client.setDocument,
-  setDelivery: app.client.setDelivery
+  setDelivery: app.client.setDelivery,
+  reveal: app.client.reveal,
+  onRevealed: app.client.onRevealed
 }
 export const release = app.client.release
 export const killAll = app.client.killAll

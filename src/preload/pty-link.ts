@@ -20,7 +20,9 @@ import {
   PTY_HOST_PROTOCOL_VERSION,
   versionError,
   type HostToWindow,
-  type LiveEntry
+  type LiveEntry,
+  type RevealAnswer,
+  type WindowReveal
 } from '../main/pty-host/protocol'
 
 export interface PreloadPort {
@@ -56,6 +58,9 @@ export interface PreloadLinkDeps {
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(timer: unknown): void
   log(message: string): void
+  deliverRevealed(answer: RevealAnswer): void
+  /** The link a reveal may be in flight on was lost. */
+  routeDropped?(): void
   /**
    * This document's random id, when hidden terminals get no output (S-5b, `HARNU_PTY_HIDE=1`);
    * left out, no delivery set is ever sent.
@@ -77,6 +82,12 @@ export interface PreloadLink {
   forget(id: string): void
   /** Stop sending these PTYs to this window (S-5b). One left out keeps its state. */
   setDelivery(hidden: readonly string[]): void
+  /**
+   * Asks for what `id` printed after `fromSeq` and turns its delivery on again (S-5b). The number
+   * returned is on the answer.
+   */
+  reveal(id: string, fromSeq: WindowReveal['fromSeq']): number
+  onIpcRevealed(answer: RevealAnswer): void
 }
 
 /** A host that does not welcome the port within this long loses it. */
@@ -88,24 +99,10 @@ type Held =
   | { kind: 'write'; id: string; data: string; operator: boolean }
   | { kind: 'resize'; id: string; cols: number; rows: number }
   | { kind: 'flow'; id: string; paused: boolean }
+  | { kind: 'reveal'; id: string; request: number; fromSeq: WindowReveal['fromSeq'] }
 
 /** `ipc`: no link. `handshake`: a port is here, not welcomed. `cutting`: input held. `dropped`: back on IPC. */
 type Mode = 'ipc' | 'handshake' | 'cutting' | 'active' | 'dropped'
-
-/** The UTF-8 length of `text`, which is what an output offset counts. */
-function utf8Length(text: string): number {
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      bytes += 4
-      i++
-    } else bytes += 3
-  }
-  return bytes
-}
 
 export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
   let mode: Mode = 'ipc'
@@ -149,6 +146,24 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     welcomeTimer = undefined
   }
 
+  /* ---- reveal (S-5b) ---- */
+
+  let requests = 0
+
+  /** Numbered when it leaves, so it and the sets are in the order they were sent. */
+  const numbered = (item: Extract<Held, { kind: 'reveal' }>): WindowReveal => ({
+    id: item.id,
+    request: item.request,
+    fromSeq: item.fromSeq,
+    doc: deps.doc!,
+    rev: ++rev
+  })
+
+  /** An answer for another document's reveal never reaches the page. */
+  function giveRevealed(answer: RevealAnswer): void {
+    if (deps.doc !== undefined && answer.doc === deps.doc) deps.deliverRevealed(answer)
+  }
+
   /* ---- output ---- */
 
   function giveData(payload: LinkDataPayload): void {
@@ -190,10 +205,10 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     for (const chunk of buffered.splice(0)) {
       if (contiguousOnly) {
         if (gapped.has(chunk.id)) continue
-        const start = chunk.seq - utf8Length(chunk.data)
         const have = delivered.get(chunk.id) ?? 0
         if (chunk.seq <= have) continue
-        if (start > have) {
+        // Not where this chunk starts: what a hidden PTY printed was never sent (S-5b).
+        if (chunk.prev > have) {
           gapped.add(chunk.id)
           continue
         }
@@ -209,6 +224,8 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       post({ type: 'write', id: item.id, data: item.data, operator: item.operator })
     } else if (item.kind === 'resize') {
       post({ type: 'resize', id: item.id, cols: item.cols, rows: item.rows })
+    } else if (item.kind === 'reveal') {
+      post({ type: 'reveal', ...numbered(item) })
     } else {
       post({ type: 'flow', id: item.id, paused: item.paused })
     }
@@ -235,6 +252,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     for (const item of held.splice(0)) {
       if (item.kind === 'write') deps.send('pty:write', item.id, item.data, item.operator)
       else if (item.kind === 'resize') deps.send('pty:resize', item.id, item.cols, item.rows)
+      else if (item.kind === 'reveal') deps.send('pty:reveal', numbered(item))
     }
   }
 
@@ -271,6 +289,7 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
         sendDelivery()
         releaseExits()
         deps.send('pty:linkAbort', { link })
+        deps.routeDropped?.()
       }
       return
     }
@@ -286,6 +305,11 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
         if (mode === 'cutting' || mode === 'handshake') buffered.push(message)
         else giveData({ id: message.id, data: message.data, seq: message.seq, fast: message.fast })
         return
+      case 'revealed': {
+        const { type: _type, ...answer } = message
+        giveRevealed(answer)
+        return
+      }
       case 'open':
         named.add(message.id)
         if (mode === 'active') flushHeld()
@@ -299,7 +323,6 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     // what the page has. A lost host relays nothing more, so everything it buffered is shown.
     flushBuffered(reason === 'deadline')
     mode = 'dropped'
-    sendDelivery()
     if (reason === 'deadline') {
       releaseHeldOnIpc()
       try {
@@ -311,7 +334,9 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
       // The PTYs the held input was for are gone with the host.
       held.length = 0
     }
+    sendDelivery()
     releaseExits()
+    deps.routeDropped?.()
   }
 
   return {
@@ -411,6 +436,22 @@ export function createPreloadLink(deps: PreloadLinkDeps): PreloadLink {
     setDelivery(next) {
       hidden = [...next]
       sendDelivery()
+    },
+
+    reveal(id, fromSeq) {
+      const request = ++requests
+      if (deps.doc === undefined) return request
+      // Sent again on a change of route, the set must not hide what was just asked for.
+      if (hidden) hidden = hidden.filter((h) => h !== id)
+      const item: Held = { kind: 'reveal', id, request, fromSeq }
+      input(item, () =>
+        deps.send('pty:reveal', numbered(item as Extract<Held, { kind: 'reveal' }>))
+      )
+      return request
+    },
+
+    onIpcRevealed(answer) {
+      giveRevealed(answer)
     },
 
     forget(id) {

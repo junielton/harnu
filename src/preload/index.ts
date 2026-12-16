@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { createPreloadLink, type PreloadPort } from './pty-link'
-import { ptyHideEnabled } from '../main/pty-host/protocol'
+import { ptyHideEnabled, type RevealAnswer } from '../main/pty-host/protocol'
 import type { SessionEntry, SessionStatus } from '../main/claude-reader'
 import type { FolderEntry, GitMeta } from '../main/folder-model'
 import type { EditorSetting } from '../main/editor-launch'
@@ -857,6 +857,10 @@ function dispatchPtyExit(payload: PtyExitPayload): void {
   for (const cb of set) cb(evt)
 }
 
+/** Reveal answers, per PTY, and the loss of the route one may be in flight on (S-5b). */
+const ptyRevealedListeners = new Map<string, Set<(answer: RevealAnswer) => void>>()
+const ptyRouteListeners = new Set<() => void>()
+
 /**
  * The data port to the PTY host (spec S-4a; on by default since S-4b, `HARNU_PTY_PORT=0` turns it off): output may arrive on
  * it, and input may leave on it, once main has switched the document over. Everything it delivers
@@ -866,6 +870,12 @@ const ptyLink = createPreloadLink({
   send: (channel, ...args) => ipcRenderer.send(channel, ...args),
   deliverData: (payload) => dispatchPtyData(payload),
   deliverExit: (payload) => dispatchPtyExit(payload),
+  deliverRevealed: (answer) => {
+    for (const cb of ptyRevealedListeners.get(answer.id) ?? []) cb(answer)
+  },
+  routeDropped: () => {
+    for (const cb of ptyRouteListeners) cb()
+  },
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   log: (message) => console.error(message),
@@ -882,6 +892,7 @@ ipcRenderer.on(
 )
 
 ipcRenderer.on('pty:exit', (_e, payload: PtyExitPayload) => ptyLink.onIpcExit(payload))
+ipcRenderer.on('pty:revealed', (_e, answer: RevealAnswer) => ptyLink.onIpcRevealed(answer))
 
 ipcRenderer.on('pty:port', (event, info: { v: number; link: number }) => {
   const port = (event as unknown as { ports?: MessagePort[] }).ports?.[0]
@@ -1495,6 +1506,22 @@ const api = {
   ptyHideEnabled: ptyHideEnabled(process.env),
   /** Stop sending these PTYs' output to this window; only a reveal turns one on again. */
   ptySetDelivery: (hidden: string[]): void => ptyLink.setDelivery(hidden),
+  /** Ask for what a PTY printed after `fromSeq` and turn its delivery on; returns the request. */
+  ptyReveal: (id: string, fromSeq: number | 'none' | 'live'): number => ptyLink.reveal(id, fromSeq),
+  onPtyRevealed: (id: string, cb: (answer: RevealAnswer) => void): (() => void) => {
+    let set = ptyRevealedListeners.get(id)
+    if (!set) ptyRevealedListeners.set(id, (set = new Set()))
+    set.add(cb)
+    return () => {
+      set.delete(cb)
+      if (set.size === 0) ptyRevealedListeners.delete(id)
+    }
+  },
+  /** The data port was lost: a reveal sent on it gets no answer. */
+  onPtyRouteDropped: (cb: () => void): (() => void) => {
+    ptyRouteListeners.add(cb)
+    return () => void ptyRouteListeners.delete(cb)
+  },
   /** The theme's colours and the cell size, which the PTY host's screen models report. */
   ptyTheme: (looks: {
     colors: Record<string, string | undefined>
