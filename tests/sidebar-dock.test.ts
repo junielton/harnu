@@ -251,6 +251,20 @@ describe('the bottom dock', () => {
     expect(returns.text()).toContain('Pick the cache backend m2')
   })
 
+  // T922 — one dock row height (design.md §6 "Bottom dock"): the Add folder button and the dock
+  // heads carry the same size class, and nothing pads the Add folder island taller than theirs.
+  it('gives the Add folder button and the Return here head one height', async () => {
+    cards = [moveCard('m1', 25)]
+    const w = await mountSidebar()
+    const addFolder = w.get('[data-island="sidebar-dock"] [data-dock-section] > button')
+    expect(addFolder.text()).toBe('Add folder')
+    for (const button of [head(w, 'return-here'), addFolder]) {
+      expect(button.classes(), button.text()).toContain('h-[34px]')
+    }
+    const row = addFolder.element.parentElement as HTMLElement
+    expect([row.style.paddingTop, row.style.paddingBottom]).toEqual(['0px', '0px'])
+  })
+
   // The confirm starts with a 7px dot beside a 12.5px / 1.4 line: 5px down centres it (4px sat 1.25px high).
   it('centres the dot of a parked confirm on the first text line', async () => {
     const w = await mountSidebar()
