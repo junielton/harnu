@@ -19,6 +19,7 @@ import { formatBytes } from './system-monitor-format'
 import { identText, identTitle } from './cleanup-ident'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import type { ReapItem, ReapItemKind, CleanResult } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Sweep confirm — the single destructive-action gate for the Reaper cleanup
@@ -157,7 +158,10 @@ function close(): void {
 
 // --- Focus trap + backdrop click + keyboard --------------------------------
 const dialogRef = ref<HTMLElement | null>(null)
-const confirmButtonRef = ref<HTMLElement | null>(null)
+const confirmButton = ref<InstanceType<typeof Button> | null>(null)
+const confirmButtonRef = computed<HTMLElement | null>(
+  () => (confirmButton.value?.$el as HTMLElement) ?? null
+)
 
 useFocusTrap({
   active: computed(() => true),
@@ -364,34 +368,15 @@ onBeforeUnmount(() => {
             </i18n-t>
           </span>
           <span class="flex items-center gap-2">
-            <button
-              class="border border-border bg-transparent text-text-2 transition hover:text-text"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-              "
-              :disabled="running"
-              @click="close()"
-            >
+            <Button variant="ghost" size="sm" :disabled="running" @click="close()">
               {{ done ? t('cleanup.sweepConfirm.close') : t('cleanup.sweepConfirm.cancel') }}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
               v-if="!done"
-              ref="confirmButtonRef"
-              class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
-              style="
-                gap: 6px;
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                border: none;
-                height: 28px;
-              "
-              :style="{ opacity: running ? 0.4 : 1, cursor: running ? 'not-allowed' : 'pointer' }"
+              ref="confirmButton"
+              data-test="sweep-confirm"
               :disabled="running"
               @click="confirm()"
             >
@@ -403,7 +388,7 @@ onBeforeUnmount(() => {
               />
               <Trash2 v-else :size="13" :stroke-width="1.8" />
               {{ t('cleanup.sweepConfirm.confirm') }}
-            </button>
+            </Button>
           </span>
         </footer>
       </div>

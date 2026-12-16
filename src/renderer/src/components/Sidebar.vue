@@ -531,10 +531,11 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
          sections. Each `data-dock-section` child owns its padding; a new section is a drop-in
          sibling of this one. -->
     <footer class="shrink-0" data-island="sidebar-dock">
-      <div data-dock-section class="flex items-center gap-1" style="padding: 6px 8px">
+      <div data-dock-section class="flex items-center gap-1" style="padding: 0 8px">
         <button
-          class="group flex flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"
-          style="padding: 6px 8px; font-size: 12px"
+          data-dock-add
+          class="group flex h-[34px] flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"
+          style="padding: 0 8px; font-size: 12px"
           @click="ui.openDialog('addFolder')"
         >
           <Plus :size="13" :stroke-width="1.6" />

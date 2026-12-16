@@ -8,6 +8,7 @@ import { formatBytes } from './system-monitor-format'
 import { identText, identTitle } from './cleanup-ident'
 import { SKIP_REASON_KEYS } from './cleanup-row'
 import type { ReapItem, DehydrateResult, DehydrateSkip } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * Dehydrate confirm (T250, design.md "Dehydrate confirm dialog"). Borrows
@@ -100,7 +101,10 @@ function close(): void {
 
 // --- Focus trap + backdrop click + keyboard ----------------------------------------
 const dialogRef = ref<HTMLElement | null>(null)
-const confirmButtonRef = ref<HTMLElement | null>(null)
+const confirmButton = ref<InstanceType<typeof Button> | null>(null)
+const confirmButtonRef = computed<HTMLElement | null>(
+  () => (confirmButton.value?.$el as HTMLElement) ?? null
+)
 
 useFocusTrap({
   active: computed(() => true),
@@ -312,36 +316,17 @@ onBeforeUnmount(() => {
             </i18n-t>
           </span>
           <span class="flex items-center gap-2">
-            <button
-              class="border border-border bg-transparent text-text-2 transition hover:text-text"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-              "
-              :disabled="running"
-              @click="close()"
-            >
+            <Button variant="ghost" size="sm" :disabled="running" @click="close()">
               {{
                 done ? t('cleanup.dehydrateConfirm.close') : t('cleanup.dehydrateConfirm.cancel')
               }}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               v-if="!done"
-              ref="confirmButtonRef"
-              class="inline-flex items-center bg-accent-soft text-accent transition hover:opacity-80"
-              style="
-                gap: 6px;
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                border: none;
-                height: 28px;
-              "
-              :style="{ opacity: running ? 0.4 : 1, cursor: running ? 'not-allowed' : 'pointer' }"
+              ref="confirmButton"
+              data-test="dehydrate-confirm"
               :disabled="running"
               @click="confirm()"
             >
@@ -353,7 +338,7 @@ onBeforeUnmount(() => {
               />
               <PackageMinus v-else :size="13" :stroke-width="1.8" />
               {{ t('cleanup.dehydrateConfirm.confirm') }}
-            </button>
+            </Button>
           </span>
         </footer>
       </div>
