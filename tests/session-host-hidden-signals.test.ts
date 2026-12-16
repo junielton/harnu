@@ -600,20 +600,21 @@ describe('with hiding off, nothing sends a set or a reveal', () => {
 
 describe('a helper pane whose PTY ends while its reveal is unanswered (AC-25)', () => {
   it('keeps the queued output when the pane is concealed meanwhile', async () => {
-    const wrapper = await mountHelper({
-      id: 'h1',
-      type: 'shell',
-      cwd: '/work/acme',
-      ratio: 1,
-      terminalId: 't1',
-      ptyId: 'agent-pty'
-    })
-    vi.useFakeTimers()
-    env.emit('agent-pty', 'queued', 6)
-    env.exit('agent-pty', { exitCode: 0 })
+    await load()
+    const wrapper = await mountHelper({ id: 'h-sh', type: 'shell', cwd: '/work/acme', ratio: 0 })
+    const term = termOf('pty-1')
     await wrapper.setProps({ concealed: true })
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(fakes.FakeTerminal.all[0]!.written).toEqual(['queued'])
+    await wrapper.setProps({ concealed: false })
+    await settle(20)
+    expect(env.api.ptyReveal).toHaveBeenCalledTimes(1)
+
+    env.emit('pty-1', 'queued', 6)
+    // A lost terminal process: the one exit a plain shell's pane stays for.
+    env.exit('pty-1', { exitCode: 1, hostRestart: true })
+    await wrapper.setProps({ concealed: true })
+    // Past the 2 s the answer is waited for.
+    await settle(2_200)
+    expect(term.written[0]).toBe('queued')
     wrapper.unmount()
   })
 })
