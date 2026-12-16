@@ -16,6 +16,7 @@ import NewWorktreeDialog from '../../src/renderer/src/components/NewWorktreeDial
 import OpenSubfolderDialog from '../../src/renderer/src/components/OpenSubfolderDialog.vue'
 import RemoveWorktreeDialog from '../../src/renderer/src/components/RemoveWorktreeDialog.vue'
 import RenameRepoDialog from '../../src/renderer/src/components/RenameRepoDialog.vue'
+import RestartSessionDialog from '../../src/renderer/src/components/RestartSessionDialog.vue'
 import SettingsDialog from '../../src/renderer/src/components/SettingsDialog.vue'
 import TrustedHostsDialog from '../../src/renderer/src/components/TrustedHostsDialog.vue'
 import { useUiStore } from '../../src/renderer/src/stores/ui'
@@ -288,6 +289,17 @@ export const trustedHosts = storeDriven({
   })
 })
 
+export const restartSession = storeDriven({
+  file: 'RestartSessionDialog.vue',
+  component: RestartSessionDialog,
+  open: (ui) => ui.openRestartSession('s-a'),
+  named: () => ({
+    close: headerButton,
+    cancel: () => footerButtons()[0] ?? null,
+    confirm: () => footerButtons().at(-1) ?? null
+  })
+})
+
 // ---- AutomationDialog (Automations P4 S-7): driven by the automations store's `dialog` ----------
 
 const automationDialog: SurfaceSpec = {
@@ -333,6 +345,7 @@ export const SURFACES_A: SurfaceSpec[] = [
   removeWorktree,
   renameFolder,
   renameRepo,
+  restartSession,
   settings,
   trustedHosts
 ]

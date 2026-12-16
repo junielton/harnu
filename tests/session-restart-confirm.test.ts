@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { useSessionActions } from '../src/renderer/src/composables/useSessionActions'
 import { isSessionBusy } from '../src/renderer/src/components/session-menu-core'
+import RestartSessionDialog from '../src/renderer/src/components/RestartSessionDialog.vue'
 import type { FolderEntry, TaskState } from '../src/preload'
 
 /**
@@ -59,6 +60,16 @@ const DISK = [
   }
 ] as unknown as FolderEntry[]
 
+function installWindow(): void {
+  ;(window as unknown as { api: unknown }).api = {
+    foldersLoad: vi.fn(async () => DISK),
+    userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] })),
+    orchestratorListArmed: vi.fn(async () => []),
+    probeGit: vi.fn(async () => []),
+    getPathForFile: vi.fn(() => null)
+  }
+}
+
 /** Run a composable inside a real component setup (it calls `useI18n`). */
 function withSetup<T>(fn: () => T): T {
   let out!: T
@@ -84,13 +95,7 @@ describe('restart gate', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
     localStorage.clear()
-    ;(window as unknown as { api: unknown }).api = {
-      foldersLoad: vi.fn(async () => DISK),
-      userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] })),
-      orchestratorListArmed: vi.fn(async () => []),
-      probeGit: vi.fn(async () => []),
-      getPathForFile: vi.fn(() => null)
-    }
+    installWindow()
     await useSessionsStore().reloadModel()
   })
 
@@ -137,5 +142,56 @@ describe('restart gate', () => {
     actions.restartNow('s-a')
     expect(reload).toHaveBeenCalledWith('s-a')
     expect(ui.toasts.at(-1)?.title).toBe(i18n.global.t('sessionMenu.restarted'))
+  })
+})
+
+describe('RestartSessionDialog', () => {
+  let reload: ReturnType<typeof vi.spyOn>
+
+  beforeEach(async () => {
+    document.body.innerHTML = ''
+    setActivePinia(createPinia())
+    installWindow()
+    await useSessionsStore().reloadModel()
+    reload = vi.spyOn(useSessionsStore(), 'reloadSession').mockImplementation(() => {})
+    setState('working')
+  })
+
+  async function openDialog(): Promise<ReturnType<typeof useUiStore>> {
+    mount(RestartSessionDialog, { attachTo: document.body, global: { plugins: [i18n] } })
+    useUiStore().openRestartSession('s-a')
+    await flushPromises()
+    return useUiStore()
+  }
+
+  const button = (test: string): HTMLButtonElement =>
+    document.body.querySelector<HTMLButtonElement>(`[data-test='${test}']`)!
+
+  it('says why, and focuses Cancel', async () => {
+    await openDialog()
+    expect(document.body.textContent).toContain(i18n.global.t('sessionMenu.restartConfirm.body'))
+    expect(document.activeElement).toBe(button('restart-cancel'))
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('restarts only on Restart', async () => {
+    const ui = await openDialog()
+    button('restart-confirm').click()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledWith('s-a')
+    expect(ui.dialog).toBeNull()
+  })
+
+  it.each(['cancel', 'escape', 'scrim'])('%s closes it and restarts nothing', async (how) => {
+    const ui = await openDialog()
+    if (how === 'cancel') button('restart-cancel').click()
+    else if (how === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    else
+      document.body
+        .querySelector('[role="presentation"]')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flushPromises()
+    expect(ui.dialog).toBeNull()
+    expect(reload).not.toHaveBeenCalled()
   })
 })

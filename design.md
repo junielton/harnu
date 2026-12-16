@@ -7094,9 +7094,21 @@ after **Fork session**. Kills the session's `claude` process and respawns
 `claude --resume <uuid>` — the way to make the session **re-read what `claude`
 only reads at launch**: a newly installed skill, an edited `settings.json`, a
 new MCP server. The conversation is preserved (the `.jsonl` on disk is resumed by
-`--resume`), so it's **non-destructive** and has no `window.confirm`. A
+`--resume`), so it needs no `window.confirm` when nothing is running. A
 `success` toast ("Session restarted") confirms the action — it's the only visible signal
 when the session is restarted in the background.
+
+**Busy session: ask first** (`RestartSessionDialog.vue`, T936). Killing the process cuts off work
+in flight, so when the session is **busy** (its task state is `working` or `needs-input`, or any
+subagent is `running`; `isSessionBusy` in `session-menu-core.ts`) Restart opens a **Destructive
+confirm** (`Dialog` `sm`) and stops nothing until the operator agrees. Every other state restarts
+at once. The menu item and `session.restart` run the same gate.
+
+- Header: `rotate-ccw` 14px `--color-red`, title `sessionMenu.restartConfirm.title` ("Restart this
+  session?").
+- Body: one sentence, `restartConfirm.body`: it is still working; restarting stops the current turn
+  and any running agents; the conversation is kept.
+- Footer: **Cancel** (ghost, initial focus) then **Restart** (danger). Esc, scrim and ✕ cancel.
 
 **Visibility:** only appears for sessions **with a live PTY** (`isSessionLive`) and
 **non-synthetic**. On a dormant session (no process) there's nothing to restart —

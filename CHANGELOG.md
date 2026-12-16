@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-16
+
+### Changed
+
+- **Restart session asks first when the session is busy.** If it is working, waiting for your input, or has a subagent still running, Restart (from the Session menu or its keyboard shortcut) now asks before it stops anything. An idle or ended session restarts right away, as before.
+
 ## 2026-12-14
 
 ### Fixed

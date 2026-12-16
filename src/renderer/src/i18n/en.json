@@ -1304,6 +1304,12 @@
     "forkFailed": "Failed to fork session",
     "forkFailedRace": "The source session is no longer available. It may have been deleted between right-click and click.",
     "restarted": "Session restarted",
+    "restartConfirm": {
+      "title": "Restart this session?",
+      "body": "It is still working. Restarting stops the current turn and any running agents; the conversation is kept.",
+      "confirm": "Restart",
+      "cancel": "Cancel"
+    },
     "bootRetried": "Retrying boot…",
     "promptRetried": "Retrying prompt delivery…",
     "copyFailed": "Couldn't copy to clipboard",

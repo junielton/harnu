@@ -5,7 +5,7 @@ import { useHelpersStore } from '../stores/helpers'
 import { useLayoutStore } from '../stores/layout'
 import { sessionTitle } from '../lib/session-label'
 import { buildContextDigest } from '../lib/context-digest'
-import { shouldShowRestart } from '../components/session-menu-core'
+import { isSessionBusy, shouldShowRestart } from '../components/session-menu-core'
 import type { TaskState } from '../../../preload'
 import { focusWithin, notInTextEntry } from '../lib/text-entry'
 
@@ -107,6 +107,8 @@ function rowSelector(kind: string, id: string): string {
 export interface SessionActions {
   /** Every action, keyed by name; each takes the target session id. */
   run: Record<SessionAction, (sessionId: string) => void>
+  /** Restart with no busy check: what the confirm dialog runs once the operator agrees. */
+  restartNow: (sessionId: string) => void
   /** Whether the Session menu would show `action` for this session. */
   visible: (action: SessionAction, sessionId: string) => boolean
   selectedFor: (action: SessionAction) => string | null
@@ -188,9 +190,19 @@ export function useSessionActions(): SessionActions {
    * only in-app way to bring back an ended session. The toast is the only
    * visible signal when the session restarts in the background.
    */
-  function restart(sessionId: string): void {
+  function restartNow(sessionId: string): void {
     sessions.reloadSession(sessionId)
     ui.pushToast({ kind: 'success', title: t('sessionMenu.restarted') })
+  }
+
+  /**
+   * What the menu item and `session.restart` run. A busy session (`isSessionBusy`) is not touched
+   * yet: `RestartSessionDialog` asks first and calls `restartNow`.
+   */
+  function restart(sessionId: string): void {
+    const target = find(sessionId)
+    if (target && isSessionBusy(target)) ui.openRestartSession(sessionId)
+    else restartNow(sessionId)
   }
 
   /**
@@ -410,6 +422,7 @@ export function useSessionActions(): SessionActions {
 
   return {
     run,
+    restartNow,
     visible,
     selectedFor,
     openToSideTarget,
