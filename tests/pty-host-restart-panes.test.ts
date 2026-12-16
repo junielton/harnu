@@ -328,15 +328,42 @@ async function settle(): Promise<void> {
   await passTime(30)
 }
 
+/** What `pty:reveal` asks, as the preload sends it. */
+interface RevealAsk {
+  request: number
+  id: string
+  doc: string
+}
+
 /** The app's renderer over the real preload: main's answers come from `answers`. */
 async function app(answers: Record<string, (...args: never[]) => unknown> = {}) {
   await preload()
+  // With hiding on, a terminal gets its past from a reveal. Main answers it: here with the replay
+  // of a PTY it holds, and with nothing new for one that is just starting.
+  bridge.send.mockReset()
+  bridge.send.mockImplementation((channel: string, ask: RevealAsk) => {
+    if (channel !== 'pty:reveal') return
+    void (async () => {
+      const replay = (await answers['pty:replay']?.()) as { data: string; seq: number } | undefined
+      bridge.emit('pty:revealed', {
+        doc: ask.doc,
+        id: ask.id,
+        request: ask.request,
+        kind: 'suffix',
+        data: replay?.data ?? '',
+        endSeq: replay?.seq ?? 0,
+        cols: 0,
+        rows: 0
+      })
+    })()
+  })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   let created = 0
   bridge.invoke.mockImplementation((channel: string, ...args: never[]) => {
     if (answers[channel]) return Promise.resolve(answers[channel]!(...args))
     if (channel === 'pty:create') return Promise.resolve(`pty-${++created}`)
     if (channel === 'pty:list') return Promise.resolve([])
+    if (channel === 'pty:ids') return Promise.resolve([])
     if (channel === 'pty:replay') return Promise.resolve({ data: '', seq: 0 })
     if (channel === 'hooks:status') return Promise.resolve({ injectPerSession: false })
     if (channel === 'terminal:close') return Promise.resolve(true)
@@ -393,7 +420,18 @@ async function app(answers: Record<string, (...args: never[]) => unknown> = {}) 
   }
 }
 
-describe('the panes after a host restart', () => {
+// Hiding changes where a terminal's past comes from (a reveal, not the replay), so both are run.
+describe.each([
+  ['on', undefined],
+  ['off', '0']
+])('the panes after a host restart, hiding %s', (_name, hide) => {
+  beforeEach(() => {
+    vi.stubEnv('HARNU_PTY_HIDE', hide)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   /** What `terminal:status` answers for a terminal that was lost with its host. */
   const lost = (): object => ({
     known: true,

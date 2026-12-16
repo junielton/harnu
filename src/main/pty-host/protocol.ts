@@ -44,11 +44,12 @@ export const ptyHostEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
 }
 
 /**
- * Whether hidden terminals get no output (spec 2026-12-09 typing path, S-5b): off unless
- * `HARNU_PTY_HIDE=1`. Without it the window sends no delivery set and asks for no reveal.
+ * Whether hidden terminals get no output (spec 2026-12-09 typing path, S-5b and S-5c): on unless
+ * `HARNU_PTY_HIDE=0`. Off, the window sends no delivery set and asks for no reveal, so every PTY is
+ * delivered.
  */
 export const ptyHideEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env.HARNU_PTY_HIDE === '1'
+  env.HARNU_PTY_HIDE !== '0'
 
 /**
  * The window's delivery set (S-5b). `hidden`: the PTYs to stop sending to the window; one not
