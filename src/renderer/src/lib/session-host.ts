@@ -587,7 +587,7 @@ function wireLiveTerminal(
   }
 
   // S-5b: a terminal that can be hidden gets its output through a stream that can reveal it.
-  if (window.api.ptyHideEnabled) {
+  if (window.api.ptyHideEnabled === true) {
     const stream = createPtyStream({
       ptyId,
       api: window.api,
@@ -1010,7 +1010,7 @@ async function armInjectGate(sessionKey: string): Promise<void> {
       }
     })
   )
-  if (window.api.ptyHideEnabled) {
+  if (window.api.ptyHideEnabled === true) {
     // S-5b: delivered until the gate settles; the quiet timer starts on output after the reveal.
     const hold = holdDelivery(window.api, resolvedPtyId, () => gate.onData())
     disposers.push(window.api.onPtyData(resolvedPtyId, (_data, seq) => hold.data(seq)))
@@ -1350,7 +1350,7 @@ async function hideLivePtys(): Promise<void> {
 export function installSessionHost(): void {
   if (installed) return
   installed = true
-  if (window.api.ptyHideEnabled) void hideLivePtys()
+  if (window.api.ptyHideEnabled === true) void hideLivePtys()
   if (ECHO_PROBE) (window as { __harnuScreen?: typeof screenText }).__harnuScreen = screenText
   const sessions = useSessionsStore()
   const theme = useThemeStore()
