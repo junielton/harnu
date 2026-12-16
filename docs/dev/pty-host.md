@@ -139,6 +139,75 @@ The worker starts from inside `app.asar`, so no `asarUnpack` entry is needed. Wi
 isolated `HOME` on the same build, the session started at its first screen with no stray reply text, and a
 colour query typed in a shell (`printf '\e]11;?\a'`) got exactly one reply. macOS and Windows are by hand.
 
+### Thirty runs of each perf case (AC-45)
+
+**Not met: case 2 passed 28 of 30.** Case 1 passed 30 of 30.
+
+Linux 7.0.0-48-generic, 20 cores, 2026-12-15 and 16. One run at a time under `nice -n 19`:
+
+```
+npx vitest run --config vitest.perf.config.mts tests/perf/pty-host-load.perf.ts -t "<case>"
+```
+
+Case 1 is `a loaded host keeps its heartbeat and its echo`, run at `936e1d545`. Case 2 is
+`thirty models keep the heartbeat and the echo`, run at `fe5bda0a5`, which adds only the "over 3 ms"
+figure to its log line. The machine was not idle: other sessions ran tests, hence the load column (one
+minute load average at the start of each run).
+
+| Run | Case 1 keys | waited | over 3 ms | load | Case 2 keys | waited | over 3 ms |  load |
+| --: | ----------: | -----: | --------: | ---: | ----------: | -----: | --------: | ----: |
+|   1 |          68 |      0 |         3 | 3.63 |          86 |      0 |         0 |  7.46 |
+|   2 |          68 |      0 |         1 | 3.53 |          88 |      0 |         1 |  8.49 |
+|   3 |          68 |      0 |         0 | 3.51 |          86 |      0 |         0 |  8.26 |
+|   4 |          68 |      0 |         0 | 3.90 |          87 |      0 |         0 |  7.95 |
+|   5 |          68 |      0 |         1 | 3.53 |          86 |      0 |         0 |  8.50 |
+|   6 |          68 |      0 |         1 | 3.60 |          86 |      0 |         2 |  8.85 |
+|   7 |          68 |      0 |         0 | 3.72 |          86 |      0 |         1 |  9.29 |
+|   8 |          68 |      0 |         0 | 3.97 |          83 |      0 |         1 |  9.42 |
+|   9 |          68 |      0 |         0 | 3.89 |          85 |      0 |         0 |  9.57 |
+|  10 |          68 |      0 |         0 | 4.00 |          86 |      0 |         1 |  9.57 |
+|  11 |          68 |      0 |         0 | 3.61 |          86 |      0 |         0 | 10.22 |
+|  12 |          68 |      0 |         1 | 3.96 |          86 |      0 |         0 | 10.17 |
+|  13 |          68 |      0 |         0 | 3.89 |          85 |      0 |         0 | 10.56 |
+|  14 |          68 |      0 |         1 | 4.39 |          86 |      0 |         0 | 12.70 |
+|  15 |          68 |      0 |         0 | 4.55 |          85 |      0 |         0 | 12.46 |
+|  16 |          68 |      0 |         1 | 4.78 |          84 |      0 |         0 | 10.90 |
+|  17 |          68 |      0 |         0 | 4.79 |          86 |      0 |         2 |  9.38 |
+|  18 |          68 |      0 |         0 | 4.36 |          86 |      1 |         8 |  9.05 |
+|  19 |          68 |      0 |         1 | 4.37 |          86 |      0 |         0 | 11.32 |
+|  20 |          68 |      0 |         0 | 4.00 |          86 |      0 |         0 | 10.30 |
+|  21 |          68 |      0 |         0 | 3.83 |          86 |      0 |         1 |  9.56 |
+|  22 |          68 |      0 |         0 | 3.55 |          86 |      0 |         0 |  9.60 |
+|  23 |          68 |      0 |         0 | 4.07 |          86 |      0 |         1 | 10.11 |
+|  24 |          68 |      0 |         0 | 4.35 |          86 |      0 |         0 | 10.58 |
+|  25 |          68 |      0 |         0 | 3.91 |          86 |      0 |         0 | 10.61 |
+|  26 |          68 |      0 |         0 | 3.54 |          87 |      1 |         1 | 10.07 |
+|  27 |          68 |      0 |         1 | 3.44 |          86 |      0 |         0 |  9.51 |
+|  28 |          68 |      0 |         1 | 4.13 |          86 |      0 |         1 |  8.59 |
+|  29 |          68 |      0 |         0 | 4.33 |          86 |      0 |         0 |  7.73 |
+|  30 |          68 |      0 |         0 | 4.44 |          86 |      0 |         1 |  7.20 |
+
+Case 1: 2040 keys, 0 waited, 12 echoes over 3 ms. Case 2: 2576 keys, 2 waited,
+21 echoes over 3 ms. S-5a's figures for case 1, reported and not asserted: at most 4 of 816 echoes over 3 ms
+before it, about 25 of 816 with it.
+
+An earlier batch of case 2 at `936e1d545` (load 3.81 to 6.69) passed 29 of 30, so 57 of 60 in all.
+
+**The failure is one key, the same every time: `<5>`, the first one typed behind a serialization.** Key
+`<4>` extends the echo window, which may be extended only once, so it closes 100 ms after `<4>`. The case
+types `<5>` 95 ms after `<4>` plus the time the serialization takes to start, so `<5>` arrives 97 to
+99 ms in, and the fake program echoes about 1 ms later. Past 100 ms the echo waits for the 16 ms timer:
+in timed runs, an echo 99.2 ms after `<4>` left at once and one 101.0 ms after it waited. That is the
+window rule of the echo fast path (`src/main/pty-flush.ts`), which this slice does not change: a key in
+the last millisecond or so of an extended window gets no fast echo. The case is left as it is.
+
+Case 2 over both batches: 19.3 to 19.4 MB a PTY, 1256 to 1568 MB process RSS, worst event-loop
+delay 5 to 73 ms in the host and 131 to 343 ms in the model worker, slowest serialize 81 to 273 ms,
+echo behind a serialization 1.2 to 1.9 ms at the median and 1.3 to 18.5 ms at worst.
+
+With the models in the host thread (`HARNU_PERF_MODELS_IN_HOST=1`), case 2 fails on the keys behind a
+serialization: 182.7 ms at the median and 191.5 ms at worst.
+
 ## Quit
 
 Once the quit guard lets a quit through, `before-quit` is cancelled on the spot and one transaction runs
