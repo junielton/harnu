@@ -3,7 +3,7 @@
  *
  * The real `pty.ts`, host client, supervisor, host core, link manager and preload state machine,
  * joined the way the app joins them. Only electron's `ipcMain`, the window and `node-pty` are
- * faked. `HARNU_PTY_HIDE=1` throughout: without it no set is ever sent.
+ * faked. `HARNU_PTY_HIDE=1` throughout, except where the switch itself is the subject.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs, readFileSync } from 'node:fs'
@@ -87,14 +87,15 @@ interface Heard {
   route: 'ipc' | 'port'
 }
 
-async function makeApp(route: Route) {
+/** `hide` is `HARNU_PTY_HIDE` as the run sets it; `null` leaves it unset. */
+async function makeApp(route: Route, hide: string | null = '1') {
   vi.resetModules()
   h.handlers.clear()
   h.listeners.clear()
   h.procs.length = 0
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-hidden-ud-'))
   const cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-hidden-cwd-'))
-  vi.stubEnv('HARNU_PTY_HIDE', '1')
+  vi.stubEnv('HARNU_PTY_HIDE', hide ?? undefined)
   vi.stubEnv('HARNU_PTY_HOST', route === 'inline' ? '0' : '1')
   vi.stubEnv('HARNU_PTY_PORT', route === 'port off' ? '0' : '1')
 
@@ -134,7 +135,8 @@ async function makeApp(route: Route) {
         ends.push({ kind: 'screen', id: payload.id, payload: payload as never })
       }
     },
-    doc: 'doc-one'
+    // As `preload/index.ts`: a document names itself, and so sends sets, only with hiding on.
+    ...(protocol.ptyHideEnabled() ? { doc: 'doc-one' } : {})
   })
 
   const hostEndOf = (port: MessagePort): unknown => ({
@@ -296,6 +298,37 @@ afterEach(() => {
   app = undefined
   vi.useRealTimers()
   vi.unstubAllEnvs()
+})
+
+it('hiding is on unless switched off', async () => {
+  // Unset: a PTY the window lists as hidden gets nothing.
+  app = await makeApp('port', null)
+  const hidden = await app.open()
+  app.preload.setDelivery([hidden.id])
+  await settle()
+  app.arrived.length = 0
+  hidden.proc.emitData('while hidden\r\n')
+  await settle()
+  expect(app.arrived).toEqual([])
+  expect(await app.copy(hidden.id)).toContain('while hidden')
+  app.close()
+
+  // `0`: main takes no hidden set, so every PTY is delivered.
+  app = await makeApp('port', '0')
+  const listed = await app.open()
+  const agent = await app.background()
+  app.preload.setDelivery([listed.id, agent.id])
+  await settle()
+  app.arrived.length = 0
+  listed.proc.emitData('one\r\n')
+  agent.proc.emitData('two\r\n')
+  await settle()
+  expect(app.arrived.map((chunk) => chunk.data).sort()).toEqual(['one\r\n', 'two\r\n'])
+
+  // What the preload reads, and so whether the window sends a set and asks for reveals at all.
+  const { ptyHideEnabled } = await import('../src/main/pty-host/protocol')
+  expect(ptyHideEnabled({})).toBe(true)
+  expect(ptyHideEnabled({ HARNU_PTY_HIDE: '0' })).toBe(false)
 })
 
 describe('a hidden pty sends nothing on either route and keeps its pulse', () => {
