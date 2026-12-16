@@ -1,0 +1,326 @@
+/**
+ * Hidden terminals get no output (spec 2026-12-09 typing path, S-5b, AC-23).
+ *
+ * The real `pty.ts`, host client, supervisor, host core, link manager and preload state machine,
+ * joined the way the app joins them. Only electron's `ipcMain`, the window and `node-pty` are
+ * faked. `HARNU_PTY_HIDE=1` throughout: without it no set is ever sent.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { MessageChannel, type MessagePort } from 'node:worker_threads'
+import { realTmpdir } from './helpers/tmp'
+import type { HostProcess } from '../src/main/pty-host/supervisor'
+import type { PreloadPort } from '../src/preload/pty-link'
+
+interface FakeProc {
+  written: string[]
+  emitData(data: string): void
+}
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+  procs: [] as unknown[]
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (channel: string, fn: (...args: unknown[]) => void): void => {
+      h.listeners.set(channel, fn)
+    }
+  }
+}))
+
+vi.mock('node-pty', () => ({
+  spawn: (): unknown => {
+    let data: (d: string) => void = () => {}
+    const proc = {
+      pid: 5000 + h.procs.length,
+      written: [] as string[],
+      onData: (cb: (d: string) => void): void => void (data = cb),
+      onExit: (): void => {},
+      write: (d: string): void => void proc.written.push(d),
+      resize: (): void => {},
+      kill: (): void => {},
+      pause: (): void => {},
+      resume: (): void => {},
+      emitData: (d: string): void => data(d)
+    }
+    h.procs.push(proc)
+    return proc
+  }
+}))
+
+const ESC = '\x1b'
+const hop = (deliver: () => void): void => void setImmediate(deliver)
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+/** Long enough for the 16 ms coalesce and every hop after it. */
+async function settle(): Promise<void> {
+  await sleep(40)
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
+}
+
+type Route = 'port' | 'port off' | 'inline' | 'dropped link'
+
+interface Heard {
+  /** `pty:data` main relayed over IPC, and `data` posted on the port: what reaches the window. */
+  id: string
+  data: string
+  route: 'ipc' | 'port'
+}
+
+async function makeApp(route: Route) {
+  vi.resetModules()
+  h.handlers.clear()
+  h.listeners.clear()
+  h.procs.length = 0
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-hidden-ud-'))
+  const cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-hidden-cwd-'))
+  vi.stubEnv('HARNU_PTY_HIDE', '1')
+  vi.stubEnv('HARNU_PTY_HOST', route === 'inline' ? '0' : '1')
+  vi.stubEnv('HARNU_PTY_PORT', route === 'port off' ? '0' : '1')
+
+  const pty = await import('../src/main/pty')
+  const client = await import('../src/main/pty-host/client')
+  const linkModule = await import('../src/main/pty-link')
+  const { createPreloadLink } = await import('../src/preload/pty-link')
+  const { runPtyHost } = await import('../src/main/pty-host/entry')
+  const protocol = await import('../src/main/pty-host/protocol')
+
+  /** What reached the window, whatever the preload then did with it. */
+  const arrived: Heard[] = []
+  /** What the preload handed the page. */
+  const page: { id: string; data: string; seq: number }[] = []
+  /** What the host said to main, and the door to say something to the host as main would. */
+  const fromHost: Record<string, unknown>[] = []
+  let toHost: (message: Record<string, unknown>) => void = () => {}
+  const channels: MessageChannel[] = []
+
+  const preload = createPreloadLink({
+    send: (channel, ...args) => hop(() => h.listeners.get(channel)?.({}, ...args)),
+    deliverData: (payload) => void page.push(payload),
+    deliverExit: () => {},
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    log: () => {},
+    doc: 'doc-one'
+  })
+
+  const hostEndOf = (port: MessagePort): unknown => ({
+    postMessage: (message: unknown) => port.postMessage(message),
+    onMessage: (listener: (message: unknown) => void) => void port.on('message', listener),
+    onClose: (listener: () => void) => void port.on('close', listener),
+    close: () => port.close()
+  })
+  const windowEndOf = (port: MessagePort): PreloadPort => ({
+    postMessage: (message) => port.postMessage(message),
+    onMessage: (listener) =>
+      void port.on('message', (message: { type: string; id: string; data: string }) => {
+        if (message.type === 'data') {
+          arrived.push({ id: message.id, data: message.data, route: 'port' })
+        }
+        listener(message as never)
+      }),
+    close: () => port.close()
+  })
+
+  const toPreload: Record<string, (payload: never, ports?: PreloadPort[]) => void> = {
+    'pty:data': (payload) => preload.onIpcData(payload),
+    'pty:exit': (payload) => preload.onIpcExit(payload),
+    'pty:port': (info, ports) => preload.onPort(info, ports![0]!),
+    'pty:linkActive': (payload) => preload.onLinkActive(payload),
+    'pty:linkDown': (payload) => preload.onLinkDown(payload)
+  }
+  const webContents = {
+    send: (channel: string, payload: unknown): void => {
+      if (channel === 'pty:data') {
+        const { id, data } = payload as { id: string; data: string }
+        arrived.push({ id, data, route: 'ipc' })
+      }
+      hop(() => toPreload[channel]?.(payload as never))
+    },
+    postMessage: (channel: string, payload: unknown, transfer: unknown[]): void =>
+      hop(() => toPreload[channel]?.(payload as never, transfer as PreloadPort[]))
+  }
+  const window = { webContents, isDestroyed: () => false }
+
+  let link: import('../src/main/pty-link').PtyLink | undefined
+  if (route !== 'inline') {
+    client.startPtyHost({
+      fork: (): HostProcess => {
+        const pair = protocol.createPortPair(hop)
+        toHost = (message) => pair.main.postMessage(protocol.versioned(message) as never)
+        return {
+          postMessage: (message, transfer) => pair.main.postMessage(message, transfer as never),
+          onMessage: (listener) => {
+            pair.main.onMessage((message) => {
+              fromHost.push(message as never)
+              listener(message)
+            })
+            runPtyHost(pair.host, { loopDelayMs: () => 0 })
+          },
+          onExit: () => {},
+          kill: () => {}
+        }
+      },
+      ready: () => link?.hostReady()
+    })
+  }
+  pty.registerPtyHandlers(() => window as never)
+  link = linkModule.registerPtyLink({
+    ipcMain: { on: (channel, listener) => void h.listeners.set(channel, listener) },
+    MessageChannelMain: class {
+      port1: unknown
+      port2: unknown
+      constructor() {
+        const channel = new MessageChannel()
+        channels.push(channel)
+        this.port1 = hostEndOf(channel.port1)
+        this.port2 = windowEndOf(channel.port2)
+      }
+    },
+    getWindow: () => window as never,
+    host: {
+      ...client.hostLink,
+      // A `linkActive` that never reaches main: main drops the link at the deadline.
+      onLink: (listener) =>
+        client.onLink((event) => {
+          if (route === 'dropped link' && event.type === 'active') return
+          listener(event)
+        })
+    },
+    isHostReady: client.isPtyHostReady,
+    clearRendererPauses: pty.clearRendererPauses
+  })
+  await settle()
+  if (route === 'dropped link') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  link.documentLoaded()
+  if (route === 'dropped link') {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(linkModule.CUTOVER_DEADLINE_MS)
+    vi.useRealTimers()
+  }
+  await settle()
+
+  return {
+    pty,
+    client,
+    link,
+    preload,
+    arrived,
+    page,
+    fromHost,
+    toHost: (message: Record<string, unknown>) => toHost(message),
+    async open(): Promise<{ id: string; proc: FakeProc }> {
+      const id = (await h.handlers.get('pty:create')!(
+        {},
+        { kind: 'shell', cmd: '/bin/sh', cwd, cols: 80, rows: 24 }
+      )) as string
+      await settle()
+      return { id, proc: h.procs[h.procs.length - 1] as FakeProc }
+    },
+    /** The page text of one PTY, as the preload delivered it. */
+    text: (id: string): string =>
+      page
+        .filter((chunk) => chunk.id === id)
+        .map((chunk) => chunk.data)
+        .join(''),
+    /** Main's output copy. */
+    copy: async (id: string): Promise<string> =>
+      ((await h.handlers.get('pty:replay')!({}, id)) as { data: string }).data,
+    pulse: (id: string): number =>
+      pty.livePtyDescriptors().find((entry) => entry.ptyId === id)!.lastActivityAt,
+    close(): void {
+      pty.stopHibernationSweep()
+      client.stopPtyHost()
+      for (const channel of channels) {
+        channel.port1.close()
+        channel.port2.close()
+      }
+    }
+  }
+}
+
+let app: Awaited<ReturnType<typeof makeApp>> | undefined
+
+afterEach(() => {
+  app?.close()
+  app = undefined
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+describe('a hidden pty sends nothing on either route and keeps its pulse', () => {
+  it.each<[Route, 'port' | 'ipc']>([
+    ['port', 'port'],
+    ['port off', 'ipc'],
+    ['inline', 'ipc'],
+    ['dropped link', 'ipc']
+  ])('%s', async (route, carries) => {
+    app = await makeApp(route)
+    const hidden = await app.open()
+    const shown = await app.open()
+
+    // Delivered before the set: the route in use is the one named.
+    hidden.proc.emitData('before the hide\r\n')
+    await settle()
+    expect(app.text(hidden.id)).toBe('before the hide\r\n')
+    expect(app.arrived.map((chunk) => chunk.route)).toEqual([carries])
+
+    app.preload.setDelivery([hidden.id])
+    await settle()
+    const pulse = app.pulse(hidden.id)
+    app.arrived.length = 0
+    hidden.proc.emitData('while hidden one\r\n')
+    shown.proc.emitData('shown one\r\n')
+    await settle()
+    hidden.proc.emitData('while hidden two\r\n')
+    shown.proc.emitData('shown two\r\n')
+    await settle()
+
+    // Nothing of the hidden PTY reaches the window; the other one is unaffected.
+    expect(app.arrived.filter((chunk) => chunk.id === hidden.id)).toEqual([])
+    expect(app.text(hidden.id)).toBe('before the hide\r\n')
+    expect(app.text(shown.id)).toBe('shown one\r\nshown two\r\n')
+
+    // Main's copy has every byte, and the pulse kept beating.
+    const everything = 'before the hide\r\nwhile hidden one\r\nwhile hidden two\r\n'
+    expect(await app.copy(hidden.id)).toBe(everything)
+    expect(app.pulse(hidden.id)).toBeGreaterThan(pulse)
+
+    // So do the host's reveal buffer and, through a snapshot, its model (inline: the same core).
+    if (route !== 'inline') {
+      app.toHost({ type: 'reveal', id: hidden.id, request: 9001, fromSeq: 'none' })
+      await settle()
+      expect(app.fromHost.find((m) => m.type === 'revealed' && m.request === 9001)).toMatchObject({
+        kind: 'suffix',
+        data: everything,
+        endSeq: everything.length
+      })
+    }
+  })
+
+  it('a query from a hidden pty gets its recorded reply once', async () => {
+    app = await makeApp('port')
+    const hidden = await app.open()
+    app.preload.setDelivery([hidden.id])
+    await settle()
+    hidden.proc.emitData(`ab${ESC}[6n`)
+    await settle()
+    expect(app.arrived).toEqual([])
+    expect(hidden.proc.written).toEqual([`${ESC}[1;3R`])
+  })
+})
