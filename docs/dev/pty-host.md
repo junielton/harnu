@@ -141,69 +141,69 @@ colour query typed in a shell (`printf '\e]11;?\a'`) got exactly one reply. macO
 
 ### Thirty runs of each perf case (AC-45)
 
-**Not met: case 2 passed 28 of 30.** Case 1 passed 30 of 30.
+**Not met: case 1 passed 29 of 30.** Case 2 passed 30 of 30.
 
-Linux 7.0.0-48-generic, 20 cores, 2026-12-15 and 16. One run at a time under `nice -n 19`:
+Linux 7.0.0-48-generic, 20 cores, 2026-12-16, at `176880b9f`. One run at a time:
 
 ```
-npx vitest run --config vitest.perf.config.mts tests/perf/pty-host-load.perf.ts -t "<case>"
+nice -n 19 npx vitest run --config vitest.perf.config.mts tests/perf/pty-host-load.perf.ts -t "<case>" --maxWorkers=5
 ```
 
-Case 1 is `a loaded host keeps its heartbeat and its echo`, run at `936e1d545`. Case 2 is
-`thirty models keep the heartbeat and the echo`, run at `fe5bda0a5`, which adds only the "over 3 ms"
-figure to its log line. The machine was not idle: other sessions ran tests, hence the load column (one
-minute load average at the start of each run).
+Case 1 is `a loaded host keeps its heartbeat and its echo`, case 2 is
+`thirty models keep the heartbeat and the echo`. The machine was not idle: other sessions ran tests, hence
+the load column (one minute load average at the start of each run).
 
-| Run | Case 1 keys | waited | over 3 ms | load | Case 2 keys | waited | over 3 ms |  load |
-| --: | ----------: | -----: | --------: | ---: | ----------: | -----: | --------: | ----: |
-|   1 |          68 |      0 |         3 | 3.63 |          86 |      0 |         0 |  7.46 |
-|   2 |          68 |      0 |         1 | 3.53 |          88 |      0 |         1 |  8.49 |
-|   3 |          68 |      0 |         0 | 3.51 |          86 |      0 |         0 |  8.26 |
-|   4 |          68 |      0 |         0 | 3.90 |          87 |      0 |         0 |  7.95 |
-|   5 |          68 |      0 |         1 | 3.53 |          86 |      0 |         0 |  8.50 |
-|   6 |          68 |      0 |         1 | 3.60 |          86 |      0 |         2 |  8.85 |
-|   7 |          68 |      0 |         0 | 3.72 |          86 |      0 |         1 |  9.29 |
-|   8 |          68 |      0 |         0 | 3.97 |          83 |      0 |         1 |  9.42 |
-|   9 |          68 |      0 |         0 | 3.89 |          85 |      0 |         0 |  9.57 |
-|  10 |          68 |      0 |         0 | 4.00 |          86 |      0 |         1 |  9.57 |
-|  11 |          68 |      0 |         0 | 3.61 |          86 |      0 |         0 | 10.22 |
-|  12 |          68 |      0 |         1 | 3.96 |          86 |      0 |         0 | 10.17 |
-|  13 |          68 |      0 |         0 | 3.89 |          85 |      0 |         0 | 10.56 |
-|  14 |          68 |      0 |         1 | 4.39 |          86 |      0 |         0 | 12.70 |
-|  15 |          68 |      0 |         0 | 4.55 |          85 |      0 |         0 | 12.46 |
-|  16 |          68 |      0 |         1 | 4.78 |          84 |      0 |         0 | 10.90 |
-|  17 |          68 |      0 |         0 | 4.79 |          86 |      0 |         2 |  9.38 |
-|  18 |          68 |      0 |         0 | 4.36 |          86 |      1 |         8 |  9.05 |
-|  19 |          68 |      0 |         1 | 4.37 |          86 |      0 |         0 | 11.32 |
-|  20 |          68 |      0 |         0 | 4.00 |          86 |      0 |         0 | 10.30 |
-|  21 |          68 |      0 |         0 | 3.83 |          86 |      0 |         1 |  9.56 |
-|  22 |          68 |      0 |         0 | 3.55 |          86 |      0 |         0 |  9.60 |
-|  23 |          68 |      0 |         0 | 4.07 |          86 |      0 |         1 | 10.11 |
-|  24 |          68 |      0 |         0 | 4.35 |          86 |      0 |         0 | 10.58 |
-|  25 |          68 |      0 |         0 | 3.91 |          86 |      0 |         0 | 10.61 |
-|  26 |          68 |      0 |         0 | 3.54 |          87 |      1 |         1 | 10.07 |
-|  27 |          68 |      0 |         1 | 3.44 |          86 |      0 |         0 |  9.51 |
-|  28 |          68 |      0 |         1 | 4.13 |          86 |      0 |         1 |  8.59 |
-|  29 |          68 |      0 |         0 | 4.33 |          86 |      0 |         0 |  7.73 |
-|  30 |          68 |      0 |         0 | 4.44 |          86 |      0 |         1 |  7.20 |
+| Run | Case 1 keys | waited | over 3 ms |  load | Case 2 keys | waited | over 3 ms |  load |
+| --: | ----------: | -----: | --------: | ----: | ----------: | -----: | --------: | ----: |
+|   1 |          68 |      0 |         0 | 11.32 |          86 |      0 |         2 | 12.73 |
+|   2 |          68 |      0 |         0 | 11.41 |          85 |      0 |         1 | 11.93 |
+|   3 |          68 |      0 |         0 | 11.86 |          84 |      0 |         0 | 11.59 |
+|   4 |          68 |      0 |         0 | 11.64 |          82 |      0 |         1 | 11.32 |
+|   5 |          68 |      0 |         0 | 11.27 |          84 |      0 |         1 | 11.47 |
+|   6 |          68 |      0 |         0 | 10.68 |          84 |      0 |         0 | 10.90 |
+|   7 |          68 |      0 |         0 | 10.04 |          86 |      0 |         1 | 11.90 |
+|   8 |          68 |      0 |         0 |  9.79 |          86 |      0 |         0 | 11.08 |
+|   9 |          68 |      0 |         1 |  9.87 |          84 |      0 |         0 | 12.59 |
+|  10 |          68 |      0 |         0 |  9.34 |          80 |      0 |         1 | 10.88 |
+|  11 |          68 |      1 |         1 |  9.55 |          82 |      0 |         6 | 10.17 |
+|  12 |          68 |      0 |         1 |  9.48 |          83 |      0 |         1 | 10.32 |
+|  13 |          68 |      0 |         0 |  9.10 |          81 |      0 |         0 | 10.09 |
+|  14 |          68 |      0 |         3 |  9.25 |          80 |      0 |         0 | 10.46 |
+|  15 |          68 |      0 |         1 |  8.58 |          84 |      0 |         2 | 10.11 |
+|  16 |          68 |      0 |         0 |  8.72 |          87 |      0 |         0 |  9.96 |
+|  17 |          68 |      0 |         3 |  8.83 |          86 |      0 |         0 | 10.45 |
+|  18 |          68 |      0 |         0 |  9.02 |          84 |      0 |         0 |  9.82 |
+|  19 |          68 |      0 |         0 | 10.31 |          83 |      0 |         2 | 10.38 |
+|  20 |          68 |      0 |         0 | 10.36 |          80 |      0 |         1 | 11.42 |
+|  21 |          68 |      0 |         0 | 12.83 |          87 |      0 |         0 | 10.11 |
+|  22 |          68 |      0 |         0 | 12.62 |          87 |      0 |         0 | 10.91 |
+|  23 |          68 |      0 |         0 | 13.36 |          86 |      0 |         0 | 10.41 |
+|  24 |          68 |      0 |         1 | 12.85 |          86 |      0 |         0 | 10.41 |
+|  25 |          68 |      0 |         1 | 13.55 |          86 |      0 |         0 |  9.70 |
+|  26 |          68 |      0 |         0 | 14.15 |          87 |      0 |         1 |  9.24 |
+|  27 |          68 |      0 |         1 | 13.34 |          86 |      0 |         0 | 11.41 |
+|  28 |          68 |      0 |         4 | 12.77 |          87 |      0 |         0 | 10.14 |
+|  29 |          68 |      0 |         0 | 12.90 |          84 |      0 |         0 | 10.16 |
+|  30 |          68 |      0 |         0 | 13.31 |          86 |      0 |         2 | 13.56 |
 
-Case 1: 2040 keys, 0 waited, 12 echoes over 3 ms. Case 2: 2576 keys, 2 waited,
-21 echoes over 3 ms. S-5a's figures for case 1, reported and not asserted: at most 4 of 816 echoes over 3 ms
+Case 1: 2040 keys, 1 waited, 17 echoes over 3 ms. Case 2: 2533 keys, 0 waited,
+22 echoes over 3 ms. S-5a's figures for case 1, reported and not asserted: at most 4 of 816 echoes over 3 ms
 before it, about 25 of 816 with it.
 
-An earlier batch of case 2 at `936e1d545` (load 3.81 to 6.69) passed 29 of 30, so 57 of 60 in all.
+**The case 1 failure (run 11, load 9.55) is key `<44>`.** It normally arrives 10 to 11 ms before its
+extended echo window closes, so it needed about that much delay to wait. The failing run's timings were not
+recorded, and 52 timed runs right after it had no waiting key, so its cause is not proven. Case 1 is
+unchanged.
 
-**The failure is one key, the same every time: `<5>`, the first one typed behind a serialization.** Key
-`<4>` extends the echo window, which may be extended only once, so it closes 100 ms after `<4>`. The case
-types `<5>` 95 ms after `<4>` plus the time the serialization takes to start, so `<5>` arrives 97 to
-99 ms in, and the fake program echoes about 1 ms later. Past 100 ms the echo waits for the 16 ms timer:
-in timed runs, an echo 99.2 ms after `<4>` left at once and one 101.0 ms after it waited. That is the
-window rule of the echo fast path (`src/main/pty-flush.ts`), which this slice does not change: a key in
-the last millisecond or so of an extended window gets no fast echo. The case is left as it is.
+**Case 2's `<5>` was moved.** The echo window extends only once (`src/main/pty-flush.ts`, unchanged by this
+slice). At the cadence's 95 ms, `<5>` reached the host in the last 2 ms of the window `<4>` had extended, and
+3 of 60 runs failed on it. The spec's amendment row of 2026-12-16 excludes that edge and the case now sends
+`<5>` after 70 ms. With the old timing put back, the failure returned in the second run and was the only one:
+`<5>` arrived 98.9 ms after `<4>` and its echo came 0.15 ms after the window closed.
 
-Case 2 over both batches: 19.3 to 19.4 MB a PTY, 1256 to 1568 MB process RSS, worst event-loop
-delay 5 to 73 ms in the host and 131 to 343 ms in the model worker, slowest serialize 81 to 273 ms,
-echo behind a serialization 1.2 to 1.9 ms at the median and 1.3 to 18.5 ms at worst.
+Case 2: 19.3 to 19.4 MB a PTY, 1258 to 1491 MB process RSS, worst event-loop delay 7 to 45 ms in the host and
+131 to 378 ms in the model worker, slowest serialize 89 to 289 ms, echo behind a serialization 1.2 to 1.7 ms at the
+median and 1.4 to 4.4 ms at worst.
 
 With the models in the host thread (`HARNU_PERF_MODELS_IN_HOST=1`), case 2 fails on the keys behind a
 serialization: 182.7 ms at the median and 191.5 ms at worst.
