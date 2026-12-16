@@ -261,9 +261,10 @@ waits for the coalesce timer), and `tests/pty-host-port.test.ts::echo does not w
 cutover: the echo arrives before the loop ends, in under 250 ms, and main still gets the output copy and a note
 for every write). _Observed_, by hand, on a packaged build: `scripts/dev/echo-latency-live.mjs` fails unless the
 link is active, then types 200 keys with main idle and 200 with main looping 500 ms every second, and the p95
-of the keys sent inside a stall may exceed the quiet run's by at most 20 ms. Its numbers are in
-`perf-suite.md`, "Keystroke-to-echo after the data port". No CI job runs it: it needs a packaged build, a
-window and a quiet machine.
+of the keys sent inside a stall may exceed the quiet run's by at most 20 ms. It does so with ten streaming
+terminals hidden and again with them on screen, and fails if a hidden one was sent to the window. Its numbers are
+in `perf-suite.md`, "Keystroke-to-echo after the data port" and "after hiding". No CI job runs it: it needs a
+packaged build, a window and a quiet machine.
 
 **An adapter must** run its terminal through the PTY host and write to it through `window.api`, so the key
 takes the port; it must not put work on the path between a key and `pty.write`, and anything main wants to
