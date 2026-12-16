@@ -96,7 +96,6 @@ import {
   handWorkers,
   THROW_MARK,
   type HandWorker,
-  type RealWorkers,
   type Started
 } from './helpers/screen-worker'
 
