@@ -456,7 +456,7 @@ fleet-wide like the sidebar itself.
 | `triangle-alert` · `rotate-ccw`          | Failed block / partial-failure pill / warning callouts (`triangle-alert`) · Retry a failed item (`rotate-ccw`)                                                                                                                                                         |
 | `bookmark` · `sparkles`                  | Keep (`bookmark`) and Ask for an opinion (`sparkles`) on the Cleanup surface — new there; `package-minus` stays Dehydrate and `trash-2` stays Remove                                                                                                                   |
 | `layout-grid` / `list`                   | Cleanup Map / List toggle                                                                                                                                                                                                                                              |
-| `plus`                                   | New session, add folder / add file-folder to chat (Explorer pane row, T100) · the `+` of a tab strip (13px, §6 "Tab strip menus, rename, mission pill and window duties")                                                                                              |
+| `plus`                                   | New session, add folder / add file-folder to chat (Explorer pane row, T100) · the `+` of a tab strip (13px, §6 "Tab strip menus, rename, mission pill and window duties") · New session, first row of the folder menu (§6 "Four menus, one job each")                  |
 | `search`                                 | Global search / Explorer pane search bar (recursive finder, Cluster F)                                                                                                                                                                                                 |
 | `loader-2`                               | Loading spinner (in-flight search in the Explorer pane, `animate-spin` — Cluster F)                                                                                                                                                                                    |
 | `terminal`                               | CWD indicator                                                                                                                                                                                                                                                          |
@@ -614,10 +614,11 @@ smaller than the `md` box above, and two heights are used, nothing in between:
 | `size` | Height | Padding  | Font         | Gap   | Used for                                                                   |
 | ------ | ------ | -------- | ------------ | ----- | -------------------------------------------------------------------------- |
 | `xs`   | 24px   | `0 9px`  | 11.5px / 500 | `5px` | Header actions (New, Run now, Edit), Needs-you row buttons, New here, Stop |
-| `sm`   | 28px   | `0 12px` | 12.5px / 500 | `7px` | Buttons in a card body, the first-use card's button                        |
+| `sm`   | 28px   | `0 12px` | 12.5px / 500 | `7px` | Buttons in a card body, the first-use card's button, dialog footer buttons |
 
-Variant, radius, hover, active and disabled are the same as `md`; only the box changes. Dialog footers keep
-`md`.
+Variant, radius, hover, active and disabled are the same as `md`; only the box changes. Dialog footer buttons
+use `sm` (28px, `0 12px`). A button with a fixed height never also has vertical padding: the content box gets
+shorter than the line box and the label sits below the centre.
 
 **Icon-only size:** every icon-only trigger in the app (TakeoverShell's close button, a bare refresh glyph, a per-row Park/Close) already converges on one box before this line was written: `width`/`height` `22px`, `padding: 0`, `border: transparent` (unlike the text-bearing sizes above, an icon-only trigger never shows a border — it is a bare glyph until hover), radius/font/hover/active/disabled otherwise unchanged, icon centered, no internal gap (there is no second element to gap against). Any of the 5 variants may render icon-only at this size — the variant still decides the icon/background color and the hover fill — Ghost is the common case.
 
@@ -660,7 +661,7 @@ its "Make changes" option in the danger triple instead — see "Automations
 (takeover)" § "The one red `SegmentedControl` selection in the app" below.
 Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
-border, `--text-2`). Sizes `md` (28px) / `sm` (26px). **Disabled** (`disabled`):
+border, `--text-2`). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
 `ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
@@ -2484,8 +2485,8 @@ The value slot holds its position when the badge appears or disappears.
   order. The label is the **branch**; a detached checkout shows its folder name.
 - Click or Enter (or the chevron) **folds and unfolds its sessions**. It does not open a view.
 - Context menu: the `FolderMenu` of that checkout's path. Because the row has no inline actions,
-  that menu carries **Show hidden sessions ({n})** (the older and archived peeks that lived on the
-  old folder row); New session moved to the strip's `+` (T4).
+  that menu carries **New session** (its first row, the `+` that lived on the old folder row; the strip's `+` keeps
+  its own) and **Show hidden sessions ({n})** (the older and archived peeks that lived there).
 - A **non-git folder** has no checkout row: its sessions sit directly under its header, with the same
   indent and guide.
 - **Tab count (tabs shell S-9, R-8).** Between the branch label and the value slot, a checkout row shows how
@@ -2647,8 +2648,14 @@ attention` in Section-label type (10.5px / 600, `.06em`, uppercase) `--warning`,
 The bottom of the sidebar column holds, top to bottom: **Needs you**, **Return here**, then the
 Add folder row. Each dock section is an island with its own 1px `--border` outline.
 
+- **Dock row height: 34px.** A folded dock section and the Add folder island are the same kind of
+  element and the same height: their one button (the section's head, the Add folder button) is 34px
+  tall, with no vertical space between it and its island's border. So its keyboard focus ring sits
+  inside it (`outline-offset: -2px`), and an open section is never squeezed below 36px (the row and
+  the two borders).
 - **Head** (`<button>`, `aria-expanded`), one line: label · count · age · chevron.
-  `padding: 8px 12px`, `gap: 6px`, 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
+  34px tall (the dock row height), `padding: 0 12px`, `gap: 6px`, the line centred (label, count and
+  age share a baseline), 12px / 500 `--text-2`, `tabular-nums`; the count `--warning` / 600,
   the age (oldest item's) 11px `--text-4`; chevron 12px `--text-4` pushed right, rotates 90° when
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
@@ -2699,7 +2706,8 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
   - **L3** (only where it is shorter, i.e. pt-BR, when L2 still does not fit): `needs you` takes its
     short form (`{n} precisa` / `{n} precisam`).
   - A count of zero is not shown. With fewer parts, `others` is back whenever it fits.
-- Focused, the folder is always open and its header offers no collapse.
+- Focused, the folder is open and its header offers no collapse. Only the collapse cycle's last step
+  closes it; clicking its header, jumping into it or focusing it again opens it.
 - **Keyboard:** activating the back row moves focus to the folder name in the full list.
 - Needs attention and the dock stay **global**. Focus follows operator selections, sessions opened
   to the side, and folder reveals from the command line or PR Stack. Background selections,
@@ -2708,7 +2716,8 @@ Focus replaces drill-in. It narrows the list to **one folder**; the tree anatomy
 - An operator can select a session in a dismissed folder and see that folder in Focus. Its
   dismissal still applies to the full list. Unhiding the folder ends this exception, so hiding it
   again uses the usual first-folder fallback.
-- In Focus mode, a focused folder with checkouts cycles between open and sessions folded.
+- In Focus mode the collapse cycle keeps its three levels, each one as in the full list, and Focus
+  mode stays on at every level.
 - The mode and focused folder persist. On upgrade, a saved folder from the earlier Focus view
   starts Focus mode on. With neither a saved folder nor a mode preference, Focus mode starts off.
   If a remembered folder is removed or newly dismissed, Focus mode uses the first listed folder
@@ -4171,7 +4180,7 @@ jump palette's `⇥` fallback.
    1, `chevrons-up-down` at level 0. Under it, **level dots** (2 × 2px `currentColor`, 4px apart,
    2px from the button's bottom): three at level 2, two at level 1, none at level 0. Tooltip and
    `aria-label`: `Collapse sessions` / `Collapse folders` / `Expand all`. The level is derived from
-   what is open, never stored. While a folder is focused in Focus mode, the cycle skips level 0.
+   what is open, never stored. In Focus mode the three levels are the same, read from the focused folder alone.
 
 4. **Hidden**. `eye-off` (14px) + a numeric badge (the dismissed-folder
    count) — badge omitted at `0`, button stays present but visually and
@@ -4428,8 +4437,10 @@ pane is a tab of a group too (next section); the helper stack is gone.
   scrolling list, so it never moves.
 - **Too many tabs:** past the minimum width the list scrolls sideways (no visible scrollbar: a bar would cover
   a 30px strip; a vertical wheel scrolls it too) and keeps the active tab in view: it is scrolled into view when it
-  becomes active, when the group gets narrower and after a reload (the list's first width, a `ResizeObserver`).
-  Nothing else moves the list, so a scroll the operator did by hand stays (a tab opened behind, a wider group). The list carries the strip's
+  becomes active, when the group gets narrower, after a reload (the list's first width, a `ResizeObserver`) and
+  when the active tab grows while it is still partly in view (it takes its full title width a frame after it becomes
+  active). Nothing else moves the list, so a scroll the operator did by hand stays (a tab opened behind, a wider group,
+  and an active tab scrolled wholly out of view that resizes: a new title, the agent chip). The list carries the strip's
   `-1px` bottom margin so the active tab covers the bottom edge and joins its body even while it scrolls (the
   mockup puts that margin on the active tab, where a scrolling list would clip it).
 - **Maximize:** a double click on the empty part of a strip, or `pane.toggleMaximize`, draws the group over the
@@ -4860,7 +4871,10 @@ and Settings today, and it must accept more sections later without a layout chan
   the sum of its sections (the folder list above takes the remaining height); every section after
   the first is separated from the one above by a 1px `--border` top rule
   (`[data-dock-section] + [data-dock-section]`), so a new section is a drop-in child, never a new
-  hard-coded row or border. A section owns its own padding (today `6px 8px`).
+  hard-coded row or border. A section owns its own padding (today `0 8px`: its row is the dock row
+  height, see [Bottom dock](#bottom-dock)).
+- **Add folder button.** 34px tall (the dock row height), `padding: 0 8px`, `gap: 7px`, a 13px
+  `plus` and the 12px label, centred on one line. The 26px Settings button is centred beside it.
 - **Position.** The dock is the last island of the sidebar column, `--float-gap` below the list
   and `--float-gap` above the footer.
 
@@ -6366,7 +6380,7 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
 Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast) and **Open
-folder** (`folder-open`) open its first block (T4). **Pull requests on GitHub** (`external-link`; the `origin` is read
+folder** (`folder-open`) follow **New session** at the top of its first block. **Pull requests on GitHub** (`external-link`; the `origin` is read
 when the menu opens and kept, `lib/github-pulls.ts`) lives in the strip's dots menu (T4). The GitHub row is **always
 drawn**, so a late answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the
 `origin` is not on github.com, with the tooltip "This folder's origin is not on GitHub". A disabled menu row is
@@ -7023,15 +7037,16 @@ Separator: `height: 1px`, bg `--border`, margin `4px 2px`.
 
 #### Four menus, one job each (T4)
 
-Four menus act on a folder or a session. Each has one job, and an action lives in one of them (the two deliberate
+Four menus act on a folder or a session. Each has one job, and an action lives in one of them (the three deliberate
 duplicates are named below). A new action goes in the menu whose job it is.
 
 - **`+` of a tab strip makes things:** New session, Terminal, Browser, File…, Today's note.
 - **The dots of a tab strip open views of the folder and ways out of Harnu:** Roadmap board, PR stack, Review this
   branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
 - **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
-  1. Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name, Show hidden sessions ({n}) / Hide
-     them again (only while there is something to show or it is revealed).
+  1. New session (`plus`; the same New session dialog as the `+`, prefilled with the right-clicked folder, on a repo
+     group header its main checkout), Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name,
+     Show hidden sessions ({n}) / Hide them again (only while there is something to show or it is revealed).
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
@@ -7042,8 +7057,8 @@ duplicates are named below). A new action goes in the menu whose job it is.
   5. Tag (see "Sidebar colour tags").
   6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
 
-  A toggle inside a flyout keeps its
-  on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
+  On a linked git worktree with every condition true the top level has 16 rows, Tag included. A toggle inside a flyout
+  keeps its on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
   own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
   the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
   is left to show.
@@ -7053,11 +7068,11 @@ duplicates are named below). A new action goes in the menu whose job it is.
   No row carries a wrapped paragraph: Remote control shows no explanation at all, and Promote to orchestrator shows a
   one-line hint (at most 60 characters) with its full explanation as the row's tooltip.
 
-The two duplicates: **Open in {editor}** (top of the folder menu and the dots) and **Roadmap board** (folder menu
-and the dots). What left a menu stays reachable: New session and Terminal through `+` and their chords, Focus through
-the folder header's hover button, Today's note through `+`, PR stack, Walks and Pull requests on GitHub through the
-dots, No flicker mode through `session.toggleNoFlicker`. "Open WORKTREE.md" is gone on purpose (the Explorer opens
-it).
+The three duplicates: **New session** (the `+` and the folder menu), **Open in {editor}** (the folder menu's first
+block and the dots) and **Roadmap board** (folder menu and the dots). What left a menu stays reachable: Terminal
+through `+` and its chord, Focus through the folder header's hover button, Today's note through `+`, PR stack, Walks
+and Pull requests on GitHub through the dots, No flicker mode through `session.toggleNoFlicker`. "Open WORKTREE.md" is
+gone on purpose (the Explorer opens it).
 
 #### Session copy actions (Copy ID / transcript path / --resume)
 
@@ -7199,9 +7214,14 @@ it does not promote an existing session and opens no dialog.
 #### Folder context menu (Hide / Unhide)
 
 Right-click menu on a project row (`FolderMenu.vue`). **Where each row sits** (its block or its flyout) is set by
-"#### Four menus, one job each" above; the bullets below describe what each row does. New session, New terminal,
-Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (T4). Items:
+"#### Four menus, one job each" above; the bullets below describe what each row does. New terminal, Focus, PR Stack,
+Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (T4). Items:
 
+- **New session** (icon `plus`, `session.newInFolder`; the first row of every folder row and repo group header) →
+  opens the "### New session dialog" for this menu's folder, whichever folder or tab is active; on a repo group header
+  that folder is the repo's main checkout. It unfolds the folder's rows in the sidebar, so the session the dialog
+  starts has its row on screen. The row shows the action's chord, and no hint while it is unbound (the default).
+  The `+` of a tab strip keeps its own New session: this is a deliberate duplicate. Non-destructive.
 - **Show hidden sessions ({n}) / Hide them again** (icon `eye` / `eye-off`, T4) → reveals the folder's older and
   archived sessions together ({n} counts the groups still hidden) and hides both again. While a chord left one group
   hidden, the row shows that group and leaves the other as it is; Hide them again appears only when nothing is left
@@ -8001,11 +8021,15 @@ accent): it is an offer, not something the operator owes.
 | Pane header    | The 24px title bar of §6 "Pane header": `list-checks` icon, `Walk · <walk title>`, the text-size control (`A-` `A+`, below), a library icon button, expand / maximize / close                                                                                                                                                                                          |
 | Progress strip | `0 16px`, `10px` top. Text `Check N of M` (14px / 600, `--text`), a list icon button 18×18 at the right (opens the roadmap), under it one 4px cell per check (`--radius-xs`, 3px gap): closed `--green`, current `--accent`, rest `--surface-2` + `--border`. `role="progressbar"`. Nothing else is written about progress                                             |
 | Body           | Scrolls; padding `12px 16px 14px`; sections gap 14px. Title 15px / 600; eyebrows `.eyebrow` (11.5px) in `--text-4`                                                                                                                                                                                                                                                     |
-| Do             | Numbered, 14px / 1.45, 1 to 5 lines. A command is a code block: `--surface`, 1px `--border-2`, `--radius`, `--font-mono` 13.5px, `Copy` button top right                                                                                                                                                                                                               |
 | Where          | Link chips: accent text, underlined, trailing `arrow-up-right`, `--accent-soft` fill, `--accent-line` border; a split copy button when the value has a full form (path, URL, branch). Every link opens the real thing (PR, file in the viewer at its line, URL in a browser pane, a Settings screen). An approximate path carries a `--warning` tag `path approximate` |
 | You should see | Expected text 14px `--text`; one muted line (13px) `✗ Not: …`; an image when one exists: thumbnail 300×132 (clip), or large (full width) on click; caption row `Expected · …` + `Enlarge`                                                                                                                                                                              |
+| Do             | Numbered, 14px / 1.45, 1 to 5 lines. A command is a code block: `--surface`, 1px `--border-2`, `--radius`, `--font-mono` 13.5px, `Copy` button top right                                                                                                                                                                                                               |
 | I'll check     | One line: `terminal` icon, `I'll check`, the command and the expected value as copyable values; or `eye` icon + `Nothing from here: <why>`                                                                                                                                                                                                                             |
 | Action bar     | Pinned under the body: `--surface`, 1px top `--border`, padding `10px 16px`, gap 8px, wraps in the narrow pane. `✓ Done` (28px, accent, `Enter` chip) · `✗ Failed` (28px, neutral) · then compact ghost `Back` · `- Skip` · `+ Explain more`. Glyph colours: `✓` `--green`, `✗` `--red`, `!` `--warning`, `-` `--text-4`, `⚑` `--accent`                               |
+
+**Section order.** A served check reads Where, You should see, Do, I'll check, top to bottom (the table's
+order): where to go, what to look for, then the steps. The `failed-retry` state is the exception: it keeps the steps
+again first and the expected text, unlabelled, under them.
 
 **Glyphs.** The skill's six (`✓ ✗ ! - ⚑ ?`), `--font-mono` 700, never emoji. They mark outcomes in the
 roadmap, the buttons and the close-out.
@@ -8679,10 +8703,8 @@ Scrim  (--color-scrim, fixed, inset 0, flex-centered)           z = layer
   dialog padding). Implementations use Tailwind's fractional spacing (`px-4.5` = 18px, `pt-3.5` = 14px,
   `pb-2.5` = 10px, `py-3` = 12px), never `[14px]`-style arbitrary values.
 - Footer actions go in the footer slots (`footer` right, `meta` left), dismiss left of commit. The
-  destructive action is `danger`-coloured and is never the default (Enter) action. **Footer buttons keep
-  the 28px dialog box** (`7px 14px`, 12.5 / 500, `--radius-sm`) every dialog shipped with: `ui/Button` at
-  `md` renders 34px and would grow every footer by 6px, so moving the footers onto `Button` waits on a
-  28px size for it (an open decision).
+  destructive action is `danger`-coloured and is never the default (Enter) action. **Footer buttons are
+  `ui/Button` at `size="sm"`** (28px, `0 12px`, 12.5 / 500, `--radius-sm`), never `md`, which renders 34px.
 - The close button is 24×24 (a documented exception to the 22×22 icon-only trigger of §6 "Buttons"),
   `X` icon 14px/1.5, `--color-text-3` → `--color-text` + `--color-surface-2` on hover, labelled by the
   shared key `dialog.close`. It is absent when the dialog is not dismissible.
@@ -8976,7 +8998,7 @@ content, the card was widened to `min(92vw, 940px)`.
   section anatomy (no new tokens). Flex rows (label on the left
   `--text-2` 12px, button group on the right):
   - **Sort sessions by:** three segment buttons (`Attention` / `Recent activity` /
-    `Name`) — bordered ghost button, `height 28px`, `padding 5px 10px`, `12px`,
+    `Name`) — bordered ghost button, `height 28px`, `padding 0 10px`, `12px`,
     radius `5px`; the active one uses `border --accent-line` + `text --accent` (same
     treatment as the hooks toggle). Default `Attention`.
   - **Show sessions within:** four preset segment buttons (`All` / `24h` /
@@ -9217,7 +9239,7 @@ actual non-response (the long `PARK_TTL`).
 - **Eyebrow** "CONTROL SERVER" (Inter 11px/500 UPPERCASE, `letter-spacing 0.06em`,
   `--text-3` — same style as the other Settings eyebrows).
 - **Toggle on/off:** same anatomy as the hooks toggle — bordered ghost
-  segment (`height 28px`, `padding 5px 10px`, `12px`, radius `5px`; active
+  segment (`height 28px`, `padding 0 10px`, `12px`, radius `5px`; active
   `border --accent-line` + `text --accent`). Label "Activate" / state "Off".
   A `description` line (`--text-4` 11px) explains the purpose and "Off
   by default".
@@ -9567,8 +9589,9 @@ color/radius/easing.
 ### New session dialog
 
 `NewSessionDialog.vue` — `Dialog` variant (z-60, peer via `ui.dialog ===
-'newSession'` + `ui.newSessionPath`). Clicking **"+ New session"** in the sidebar opens
-this modal **instead of** firing the session directly. Anatomy:
+'newSession'` + `ui.newSessionPath`). Choosing **New session** in a tab strip's `+` or in the folder menu, or
+clicking **"+ New session"** in the Folder View, opens this modal **instead of** firing the session directly.
+Anatomy:
 
 - **Header:** title `New session` + folder basename (mono `--text-4`), `X` button.
 - **Body (collapsed by default):** an intro line (`Start a new Claude session
@@ -9608,8 +9631,8 @@ exclusively existing tokens** — no new color, radius, or size.
     worktree with uncommitted changes / unpushed commits, and only then does the app
     reveal a `--red-soft`/`--red` block explaining the risk and the `Force
 remove (discards uncommitted / unpushed work)` toggle with a `--red` label.
-- **Footer:** **Cancel** (ghost) + **destructive** button `Remove` — Danger variant
-  (`bg-red-soft`/`text-red`, hover `opacity-80`, `trash-2` icon), **never**
+- **Footer:** **Cancel** (ghost) + **destructive** button `Remove` — `Button` danger
+  (`--color-red` text, red-line border, red-soft on hover, `trash-2` icon), **never**
   `--accent`. Backdrop / Esc / Cancel = doesn't remove.
 
 On confirm: `window.api.worktreeRemove({ repoPath, worktreePath, force,
@@ -9885,13 +9908,13 @@ only.**
 - **Title:** "Unsaved changes" (short label, no trailing period). No subtitle.
 - **Body:** one sentence naming the file in `--color-text` semibold (the file's basename): "<file> has changes that are not saved." The sentence is `--color-text-2`, 12.5px / 19px.
 - **Footer**, dismiss left of commit, the destructive action on the left in the `meta` slot:
-  - **Don't save** (`meta` slot, left) — ghost, `--color-red` text, `--color-border` border. The
+  - **Don't save** (`meta` slot, left) — `Button` danger (`--color-red` text, red-line border). The
     changes are discarded and the pane closes. **Never the default.**
   - **Cancel** — ghost (`--color-text-2`, `--color-border` border). The pane stays open with its
     draft untouched.
   - **Save** — primary (`--color-accent` / `--color-accent-ink`). **Initial focus and the Enter
     action.** Writes the draft, then closes the pane.
-    All three keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+    All three are `ui/Button` at `sm` (28px, `0 12px`, 12.5 / 500, `--radius-sm`).
 - **Esc, the scrim and the ✕ are all Cancel.** Esc routes through `useDialogStack` like every
   dialog.
 - **Save failure:** the pane stays open and dirty, the dialog closes and the normal error toast
@@ -10443,7 +10466,8 @@ click toggles the Fleet panel (`aria-expanded`).
 `FleetPanel.vue`, mounted by the footer while `ui.fleetPanelOpen`. It floats above the footer's
 right end (`fixed`, `right: 8px`, `bottom: 32px`, `width: 300px`, `z-40`, `anim-fade-in-scale`) and
 takes no room from the panes. Shell: `rounded-lg`, `border-border-2`, `bg-sidebar`, `shadow-pop`,
-`max-height: 640px`. It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
+`max-height: min(640px, calc(100vh - 40px))` (the window can be 500px tall, and the header must never
+leave it). It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
 pane under it freezes into a still picture.
 
 - **What it lists:** every session that needs input, failed, is stuck (3 min without a sign of
@@ -10474,18 +10498,32 @@ pane under it freezes into a still picture.
   session. Errored and stuck cards have no extra line.
 - **Rows (working, done):** 26px, `rounded-sm`, padding 0 10px, gap 8px, 12px `text-text-2`, hover
   `bg-surface text-text`: the ring (working) or a 12px `Check` in `text-text-4` (done), the title,
-  the age. The `title` is `folder: what it is doing`. After four rows the rest fold into one 26px
-  line indented 34px, `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show
-  less".
+  the age. The `title` is `folder: what it is doing`.
+- **No fold by default:** every row shows, and the panel grows to fit up to its `max-height`, where
+  the body scrolls. When the operator sets **Rows before folding** to a number (in the filter popover)
+  and the list has more rows than that, the rest fold into one 26px line indented 34px,
+  `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show less". A new number
+  folds an unfolded list again. Cards never fold.
 - **Age** is the time in the current state ("now" under a minute, then `57m`, `1h`, `4d`); a held
   approval dates a needs-input card.
-- **Filter:** a 220px popover (`top: 34px`, `right: 28px`, `rounded-sm`, `bg-surface`,
+- **Filter:** a 220px popover (`right: 28px`, `rounded-sm`, `bg-surface`,
   `border-border-2`, `shadow-pop`) with a 32px header ("Filter states", 11.5px 500, and **Show all**
   while something is hidden) and one row per state (gap 8, padding 6px 10px, 11.5px): a 6px state dot
   (needs input `bg-warning` breathing, errored `bg-red`, stuck a `border-red` ring, working
   `bg-green`, done a `Check`), the label, the **unfiltered** count (`text-text-4`, 10.5px, tabular)
   and a `ToggleSwitch` ("Show or hide Working cards"). It hides states from the list only. Stored
   under the old rail's key `om2tab.inboxRailHiddenStates`. Closes on a click outside it or Esc.
+- **Rows before folding:** the popover's last row, under a `border-t` (gap 8, padding 6px 10px,
+  11.5px `text-text-2`): the label (it may wrap) and a compact stepper (`ui/Stepper.vue`): two 20×20
+  buttons (`rounded-sm`, `text-text-3`, hover `bg-surface-2 text-text`, `text-text-disabled` at a
+  bound) with lucide `Minus` / `Plus` at 12px around a **36px fixed** value cell (`text-text`,
+  centred, tabular), so nothing moves when "All" becomes a number. Values: **All** (the default, no
+  fold) then 1 to 20; below 1 is All again. Stored under `om2tab.fleetFoldAfter`; an unknown stored
+  value reads as All.
+- **The popover holds its place:** it opens 34px under the panel's top, or with its bottom on the
+  panel's bottom when the panel is too short for that, and is then positioned from the panel's
+  **bottom** (which never moves). So a fold change that grows or shortens the panel does not move the
+  control under the pointer.
 - **A hidden urgent session is never silent:** a line under the header (padding 7px 12px,
   `border-b`, 11px `text-warning`, `TriangleAlert`) says "1 hidden by the filter" with an underlined
   **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
@@ -10514,7 +10552,8 @@ pane under it freezes into a still picture.
   stays closed until another failure or silence arrives; one that opened by itself also closes when no
   errored or stuck session is left (a needs-input one does not hold it open). The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
-- **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
+- **It never gets shorter under the pointer:** while the pointer is over it (its filter popover
+  included), it keeps the tallest height
   it reached, so the control under the pointer does not move when a session leaves the list. When the
   pointer leaves, it fits its content again (up to `max-height`), so a panel left open never holds an
   empty height over one card.
@@ -11869,9 +11908,10 @@ sweeping, and a dialog that never sweeps must not say "never swept".
    restated at batch level and survives a long list.
 
 **Footer:** `totals` ("{worktrees} worktrees · {size} back"), or `totalsUnknown`
-when any item is unmeasured; Cancel/Close ghost button; the confirm button
-`bg-accent-soft text-accent` with `PackageMinus` (spinner `Loader2` while
-running) — accent, not red: dehydration is reversible by the repo's own setup.
+when any item is unmeasured; Cancel/Close ghost button; the confirm button is
+`Button` primary (`--color-accent` / `--color-accent-ink`) with `PackageMinus`
+(spinner `Loader2` while running) — accent, not red: dehydration is reversible by
+the repo's own setup.
 
 **Progress and failure** follow the sweep dialog: a per-row `Check` (green) or
 `TriangleAlert` (red) as results stream in (`reaper:dehydrateProgress`); a
@@ -14822,12 +14862,12 @@ border-border bg-surface-2`, `padding: 7px 10px`, 8px gap, 4px between rows) hol
 
 - **Keep them** (`automations.update.keep`) — ghost (`--color-text-2`, `--color-border` border).
   Removes nothing, answers the offer, closes the card and the dialog.
-- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — danger (`--color-red` text,
-  `bg-red-soft`, `border-red/35`). Deletes exactly the ticked rows through the Scheduler's own
+- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — `Button` danger (`--color-red` text,
+  red-line border, red-soft on hover). Deletes exactly the ticked rows through the Scheduler's own
   delete, answers the offer, closes. Disabled at 0 ticked and while running. **Never the initial
   focus**: the first checkbox is.
 
-Both keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+Both are `ui/Button` at `sm` (28px, `0 12px`, 12.5 / 500, `--radius-sm`).
 
 **Accessibility:** `role="dialog"`, `aria-modal`, `aria-labelledby` → the title,
 `aria-describedby` → the intro. Each checkbox's accessible name is its worker name.
@@ -15060,15 +15100,17 @@ hidden`, `opacity: 0`, no margin or border, and `pointer-events: none`. They rep
 present. Working and stuck add arcs. Every state except idle adds a centre dot. Idle draws the
 track alone in `--color-border-2`.
 
-**Anatomy** — three stacked circles, the classic CSS-spinner construction,
-defined once in `main.css` as `fleet-ring` + `fleet-ring--<state>` and never
-rebuilt ad-hoc:
+**Anatomy** — one inline SVG, `viewBox="0 0 12 12"`, holding three layers that share the centre
+`(6, 6)`. `FleetRing.vue` owns the geometry; `main.css` owns colour and motion
+(`fleet-ring` + `fleet-ring--<state>`). Never rebuild it ad-hoc.
 
-| Layer               | What it is                                                       |
-| ------------------- | ---------------------------------------------------------------- |
-| `.fleet-ring-track` | Faint full-border circle — the state hue at low opacity          |
-| `.fleet-ring-arc`   | Same box, `border-color` transparent EXCEPT the accented edge(s) |
-| `.fleet-ring-dot`   | 4px centre, solid in the state hue or outlined for stuck         |
+| Layer               | What it is                                                                       |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `.fleet-ring-track` | `circle` r 5, stroke 2 (outer diameter 12px) — the state hue at low opacity      |
+| `.fleet-ring-arc`   | `g` of quarter-circle `path`s on the same radius, butt ends; the group rotates   |
+| `.fleet-ring-dot`   | `circle` r 2 (4px), solid; for stuck an r 1.5 circle with a 1px outline, no fill |
+
+Working draws one quarter arc, centred at 9 o'clock. Stuck draws two, at 9 and at 3 o'clock.
 
 One hue per state at three intensities, so the badge reads as a single colour.
 
@@ -15090,32 +15132,24 @@ from the ring alone.
 is a state, not a wait. It sits inside the unhurried loop family (pulse 1.8s,
 breathe 2.2s).
 
-**Geometry invariant — integers only.** `(--ring-size − --ring-dot) / 2` and
-the border width must both be **integers**. At 12/4 the dot insets by 4px. An odd dot
-diameter on this ring would straddle a pixel boundary and antialias asymmetrically.
-The 2px stroke leaves an inner diameter of `12 − 2×2 = 8`, so the 4px dot is exactly half of it.
+**Why one SVG, and not stacked boxes.** The ring has to stay centred at every UI zoom (80–150%).
+At 110% a 12px box is 13.2 device px. Separate HTML boxes each snap to the pixel grid on their own, and
+a rotating box gets its own compositor layer that snaps differently again, so the dot sat beside the
+centre of the orbit (0.4 device px at 90% and 110%). Inside one SVG all three layers share one
+coordinate system, so scaling and snapping move them together. For the same reason the arc group sets no
+`will-change`: a layer of its own is what pulls it away from the dot.
 
-**Why a rotated border**, and not the two mechanisms that came before it:
+- A `conic-gradient` (the original) has an **un-anti-aliased** angular boundary — at a 2px band on a
+  16px box it stair-steps at every angle — and needs a mask plus an inner fill disc, which has to
+  hardcode one background colour and therefore breaks on hover, when selected, and in other themes.
+- A rectangle's **`stroke-dashoffset`** travel (the card border ring) solved a problem a circle does not
+  have: on a circle constant angular velocity is constant linear velocity, so a plain `rotate()` is
+  uniform by construction.
+- With no mask and no inner disc the badge is **background-agnostic** — identical on rest, hover,
+  selected, and in every theme.
 
-- A `conic-gradient` (the original) has an **un-anti-aliased** angular
-  boundary — at a 2px band on a 16px box it stair-steps at every angle — and
-  needs a mask plus an inner fill disc, which has to hardcode one background
-  colour and therefore breaks on hover, when selected, and in other themes.
-- The **SVG `stroke-dashoffset`** ring that replaced it solved a
-  problem that only exists on a **rectangle**: a conic gradient sweeps at
-  constant _angular_ velocity, which along a rectangle's perimeter becomes
-  wildly non-constant _linear_ velocity — measured ~22× faster at a corner
-  than mid-edge on a 284×62px card. **On a circle those are the same
-  quantity**, so a plain `rotate()` is uniform by construction. The simplest
-  mechanism is also the correct one here.
-- A bordered box with `border-radius: 50%` is anti-aliased by the normal box
-  rasterizer, and with no mask and no inner disc the badge is
-  **background-agnostic** — identical on rest, hover, selected, and in every
-  theme.
-
-`stuck` is where this technique earns its place: at r≈5 the ring's perimeter
-is only ~31px, so a `stroke-dasharray` fine enough to read as "dashed"
-renders at ~1px per dash and collapses into a solid circle. Two big
+`stuck` uses two real arcs, not a `stroke-dasharray`: at r 5 the perimeter is only ~31px, so a dash
+fine enough to read as "dashed" renders at ~1px per dash and collapses into a solid circle. Two big
 quarter-gaps survive at any size.
 
 A newly-arriving card still fades + slides as one unit (`.card-enter`); the
@@ -15124,16 +15158,16 @@ nothing to suppress during the slide.
 
 ```css
 .fleet-ring--working .fleet-ring-track {
-  border-color: var(--color-green);
+  stroke: var(--color-green);
   opacity: 0.22;
 }
 .fleet-ring--working .fleet-ring-arc {
-  border-left-color: var(--color-green);
+  stroke: var(--color-green);
+  transform-origin: center; /* the viewBox centre */
   animation: spin 1.6s linear infinite; /* the shared keyframe — never a new one */
 }
 .fleet-ring--stuck .fleet-ring-arc {
-  border-left-color: var(--color-red);
-  border-right-color: var(--color-red); /* two opposite arcs = a broken circle */
+  stroke: var(--color-red); /* two opposite arcs = a broken circle */
   opacity: 0.75;
 }
 ```

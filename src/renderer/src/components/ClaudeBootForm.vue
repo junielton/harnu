@@ -384,7 +384,7 @@ const eyebrowText = (k: string): string => t(`claudeBoot.sections.${k}`)
           <button
             type="button"
             class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2"
-            style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px"
+            style="padding: 0 9px; font-size: 11.5px; border-radius: 5px; height: 26px"
             @click="manageEndpoints()"
           >
             {{ t('claudeBoot.provider.manage') }}

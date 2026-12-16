@@ -205,6 +205,27 @@ describe('walk script schema', () => {
     )
   })
 
+  it('accepts a `guide` walk: steps only, `fails` optional, no `teach` (T924)', () => {
+    const steps = check()
+    delete steps.fails
+    const r = validateWalkScript(script({ purpose: 'guide', checks: [steps] }), probe)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.script.purpose).toBe('guide')
+    // a guide walk carries no teaching prose: explanation is on demand (Explain more)
+    expect(
+      rules(
+        script({ purpose: 'guide', checks: [check({ teach: { what: 'A debounced filter.' } })] }),
+        probe
+      )
+    ).toContain('$.checks[0].teach NOT_IN_GUIDE')
+    // `more` is the on-demand answer and stays allowed
+    expect(
+      rules(script({ purpose: 'guide', checks: [check({ more: 'Why this matters.' })] }), probe)
+    ).toEqual([])
+    // an unknown purpose is still refused
+    expect(rules(script({ purpose: 'demo' }), probe)).toContain('$.purpose BAD_VALUE')
+  })
+
   it('enforces the caps, counts and cross-check rules', () => {
     const long = 'x'.repeat(300)
     const got = rules(

@@ -9,7 +9,7 @@ import WalkSegments from './WalkSegments.vue'
 import WalkValue from './WalkValue.vue'
 
 /**
- * The served check (design.md §6 "Guided test walk" → Anatomy): its title, Do, Where, You should see and
+ * The served check (design.md §6 "Guided test walk" → Anatomy): its title, Where, You should see, Do and
  * I'll check, then the cards a state adds over it (the correction, the evidence, "Said more simply", the Explain
  * more card). ONE check, never a peek at the next. It decides nothing: it draws a `CheckView` and reports clicks.
  */
@@ -127,21 +127,6 @@ const retry = computed(() => props.check.phase === 'failed')
   </section>
 
   <template v-if="showSteps && check.phase !== 'awaiting'">
-    <section class="sec" data-dsqa-part="do">
-      <div class="eyebrow">
-        {{ check.phase === 'failed' ? $t('testWalk.retry.again') : $t('testWalk.section.do') }}
-      </div>
-      <ol class="do">
-        <li v-for="d in check.do" :key="d.n">
-          <span class="n num">{{ d.n }}.</span>
-          <div class="li">
-            <span><WalkSegments :parts="d.text" /></span>
-            <WalkCode v-if="d.block" :text="d.block.text" :what="t('testWalk.copy.command')" />
-          </div>
-        </li>
-      </ol>
-    </section>
-
     <section v-if="check.where && !retry" class="sec" data-dsqa-part="where">
       <div class="eyebrow">{{ $t('testWalk.section.where') }}</div>
       <div class="where-text">{{ check.where.text }}</div>
@@ -159,12 +144,7 @@ const retry = computed(() => props.check.phase === 'failed')
       </div>
     </section>
 
-    <section v-if="retry" class="sec" data-dsqa-part="see">
-      <div class="see tight">
-        <p><WalkSegments :parts="check.see.passes" /></p>
-      </div>
-    </section>
-    <section v-else class="sec" data-dsqa-part="see">
+    <section v-if="!retry" class="sec" data-dsqa-part="see">
       <div class="eyebrow">{{ $t('testWalk.section.see') }}</div>
       <div class="see">
         <p><WalkSegments :parts="check.see.passes" /></p>
@@ -214,6 +194,27 @@ const retry = computed(() => props.check.phase === 'failed')
       </figure>
     </section>
 
+    <section class="sec" data-dsqa-part="do">
+      <div class="eyebrow">
+        {{ check.phase === 'failed' ? $t('testWalk.retry.again') : $t('testWalk.section.do') }}
+      </div>
+      <ol class="do">
+        <li v-for="d in check.do" :key="d.n">
+          <span class="n num">{{ d.n }}.</span>
+          <div class="li">
+            <span><WalkSegments :parts="d.text" /></span>
+            <WalkCode v-if="d.block" :text="d.block.text" :what="t('testWalk.copy.command')" />
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- the retry state keeps the expected text under the steps, as a reminder -->
+    <section v-if="retry" class="sec" data-dsqa-part="see">
+      <div class="see tight">
+        <p><WalkSegments :parts="check.see.passes" /></p>
+      </div>
+    </section>
     <section v-if="!retry" class="sec" data-dsqa-part="check">
       <div class="eyebrow">{{ $t('testWalk.section.check') }}</div>
       <div v-if="check.icheck.kind === 'check'" class="chk" data-dsqa-part="my-check">
