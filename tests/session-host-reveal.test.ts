@@ -540,3 +540,29 @@ describe('a hidden terminal that exits (AC-42)', () => {
     expect(term.written).toEqual([ENDED])
   })
 })
+
+describe('the probe build the smoke script reads (AC-44)', () => {
+  it('marks each reveal when it is asked and when its answer is written', async () => {
+    vi.stubEnv('VITE_HARNU_ECHO_PROBE', '1')
+    performance.clearMarks()
+    const marks = (step: string): number =>
+      performance.getEntriesByName(`harnu-reveal:pty-1:${step}`).length
+    const { host, term } = await hiddenS1()
+    await host.showInHost('A', 's1')
+    expect([marks('request'), marks('applied')]).toEqual([1, 0])
+    env.answer('pty-1', { request: lastRequest(), data: 'screen', endSeq: 9 })
+    await settle(20)
+    expect([marks('request'), marks('applied')]).toEqual([1, 1])
+
+    // And what the terminal of a session shows, which a canvas renderer gives no page text for.
+    const lines = ['top', 'last line']
+    term.buffer.active.length = lines.length
+    term.buffer.active.getLine = ((y: number) => ({
+      translateToString: () => lines[y]
+    })) as never
+    const screen = (window as unknown as { __harnuScreen(id: string): string | null }).__harnuScreen
+    expect(screen('s1')).toBe('top\nlast line')
+    expect(screen('s9')).toBeNull()
+    vi.unstubAllEnvs()
+  })
+})
