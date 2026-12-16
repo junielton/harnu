@@ -597,3 +597,23 @@ describe('with hiding off, nothing sends a set or a reveal', () => {
     expect(env.api.ptyReveal).not.toHaveBeenCalled()
   })
 })
+
+describe('a helper pane whose PTY ends while its reveal is unanswered (AC-25)', () => {
+  it('keeps the queued output when the pane is concealed meanwhile', async () => {
+    const wrapper = await mountHelper({
+      id: 'h1',
+      type: 'shell',
+      cwd: '/work/acme',
+      ratio: 1,
+      terminalId: 't1',
+      ptyId: 'agent-pty'
+    })
+    vi.useFakeTimers()
+    env.emit('agent-pty', 'queued', 6)
+    env.exit('agent-pty', { exitCode: 0 })
+    await wrapper.setProps({ concealed: true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fakes.FakeTerminal.all[0]!.written).toEqual(['queued'])
+    wrapper.unmount()
+  })
+})
