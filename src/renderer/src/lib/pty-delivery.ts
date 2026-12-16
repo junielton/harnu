@@ -9,10 +9,10 @@
  * Offsets are UTF-8 bytes of the PTY's output, and each chunk carries the one it ends at.
  */
 
-/** A request unanswered this long is given up and sent again. */
 /** Compiled in only by a build with `VITE_HARNU_ECHO_PROBE=1`, for the packaged smoke (AC-44). */
 const PROBE = import.meta.env.VITE_HARNU_ECHO_PROBE === '1'
 
+/** A request unanswered this long is given up and sent again. */
 export const REVEAL_RETRY_MS = 2_000
 /**
  * The answer is written in pieces of at most 64 KiB, one per task. One code unit of a JS string is at
