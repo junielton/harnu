@@ -15,7 +15,9 @@
  *  - `collaborators(repo)`: the people who can push, cached a day.
  *
  * It polls what {@link GithubReader.setDemand} names, every minute (two past ten repos, five at `low`,
- * never while reads are paused), and tells {@link GithubReader.onRead} listeners about every read.
+ * never while reads are paused), and tells {@link GithubReader.onRead} listeners about every read. A PR
+ * read is announced by `prs()` itself, once, whoever asked for it: a screen's read moves what the next
+ * read compares with, so the automations have to see it too.
  * The shared PR read (`prs()`: both lists and the by-number reads) goes through `runGh` as consumer
  * `reader`, since every screen shares it (S-8, D-2); the reads only automations make (notifications,
  * issues, collaborators, `rest`) stay consumer `automations`. A missing `gh`, a signed-out one and a repo
@@ -151,6 +153,10 @@ export interface GithubReader {
   setNotificationCursor(iso: string): void
   notificationCursor(): string | null
   setDemand(demand: ReaderDemand): void
+  /**
+   * Hear every read. A PR read that ran `gh` is announced once, ok or failed, whoever asked for it; an
+   * answer from memory is not, except the one a newly demanded repo gets as its first (its baseline).
+   */
   onRead(listener: (e: ReaderEvent) => void): () => void
   /** One poll pass over the current demand. */
   beat(): Promise<void>
@@ -225,6 +231,8 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   const listeners = new Set<(e: ReaderEvent) => void>()
   let demand: ReaderDemand = { prRepos: [], issueRepos: [], notificationRepos: [] }
   let notifRepos = new Set<string>()
+  /** The demanded PR repos whose listeners have had a good read since the repo was first demanded. */
+  const handed = new Set<string>()
   let timer: unknown = null
 
   const key = (repo: string): string => path.resolve(repo)
@@ -290,7 +298,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
       ...(error === undefined ? {} : { error })
     })
     if (deps.readsPaused()) return Promise.resolve(served('paused'))
-    st.inflight = (async (): Promise<PrRead> => {
+    const read = async (): Promise<PrRead> => {
       try {
         // Open first, then the newest: a PR merged between the two calls reads as merged.
         const open = await prList(k, 'open', READER_OPEN_PR_LIMIT)
@@ -305,10 +313,13 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
       } catch (err) {
         const c = classifyReaderError(err)
         return served(c.kind === 'not-modified' ? 'failed' : c.kind, err)
-      } finally {
-        st.inflight = null
       }
-    })()
+    }
+    st.inflight = read().then((r) => {
+      st.inflight = null
+      announce(k, r)
+      return r
+    })
     return st.inflight
   }
 
@@ -508,6 +519,12 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     }
   }
 
+  /** Tell the listeners about one PR read of `repo`, and note that a demanded repo has had a good one. */
+  function announce(repo: string, read: PrRead): void {
+    if (read.status === 'ok' && demand.prRepos.includes(repo)) handed.add(repo)
+    emit({ kind: 'prs', repo, read })
+  }
+
   const unique = (xs: string[], norm: (x: string) => string): string[] => [...new Set(xs.map(norm))]
   const hasDemand = (): boolean =>
     demand.prRepos.length + demand.issueRepos.length + demand.notificationRepos.length > 0
@@ -532,7 +549,14 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     const d = demand
     // Ask for a read a little younger than the period, so each beat reads once.
     const maxAgeMs = Math.max(0, every - 1000)
-    for (const repo of d.prRepos) emit({ kind: 'prs', repo, read: await prs(repo, { maxAgeMs }) })
+    for (const repo of d.prRepos) {
+      const read = await prs(repo, { maxAgeMs })
+      // `prs()` announced it if it ran `gh`. One served from memory is news only to a repo demanded
+      // after a screen read it: it is that repo's baseline.
+      if (read.status === 'ok' && !handed.has(repo) && demand.prRepos.includes(repo)) {
+        announce(repo, read)
+      }
+    }
     for (const repo of d.issueRepos) emit({ kind: 'issues', repo, read: await issues(repo) })
     if (d.notificationRepos.length > 0) emit({ kind: 'notifications', read: await notifications() })
   }
@@ -581,6 +605,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
         notificationRepos: unique(d.notificationRepos, (x) => x)
       }
       notifRepos = new Set(demand.notificationRepos.map((r) => r.toLowerCase()))
+      for (const repo of handed) if (!demand.prRepos.includes(repo)) handed.delete(repo)
       if (!hasDemand()) {
         clear()
         rerun = false
@@ -595,6 +620,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     stop() {
       demand = { prRepos: [], issueRepos: [], notificationRepos: [] }
       notifRepos = new Set()
+      handed.clear()
       rerun = false
       clear()
     }
