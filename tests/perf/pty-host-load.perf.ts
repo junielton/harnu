@@ -184,7 +184,7 @@ const WORKER = `
           if (message.memory) {
             gc()
             const used = process.memoryUsage()
-            tell({ type: 'memory', bytes: used.heapUsed + used.external })
+            tell({ type: 'memory', bytes: used.heapUsed + used.external, more: Boolean(models) })
             return models?.postMessage({ type: 'perf-memory' })
           }
           if (!message.withPorts) return listener(message)
@@ -270,8 +270,8 @@ function host() {
     if (message.type === 'serialize') return void seen.serializations.push(message)
     if (message.type === 'memory') {
       seen.hostBytes = message.bytes
-      // With no model worker there is no second report.
-      return MODELS_IN_HOST ? memory() : undefined
+      // With no model worker (none started yet, or none at all) there is no second report.
+      return message.more ? undefined : memory()
     }
     if (message.type === 'models-memory') {
       seen.modelsBytes = message.bytes
