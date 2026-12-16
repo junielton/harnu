@@ -148,6 +148,9 @@ describe('the holds of a PTY', () => {
     for (let i = 0; i < 80; i++) proc.emit('x'.repeat(64 * KIB))
     vi.advanceTimersByTime(16)
     expect(proc.paused).toBe(true)
+    // Main's acknowledgement of its copy also re-reads the holds: it is out before the key, so only
+    // the end of the window can put the model's hold back.
+    vi.advanceTimersByTime(200)
     pty.write('k', true)
     expect(proc.paused).toBe(false)
     vi.advanceTimersByTime(WINDOW_OVER)
