@@ -1,5 +1,5 @@
 import type { TaskState } from '../../../preload'
-import type { AgentStatus } from '../stores/sessions'
+import type { Session } from '../stores/sessions'
 
 /**
  * Inputs the "Restart session" menu item's visibility decision needs.
@@ -36,10 +36,13 @@ export function shouldShowRestart(input: RestartVisibilityInput): boolean {
   return input.taskState === 'failed' || input.taskState === 'completed'
 }
 
-/** Inputs the "does a restart cut work off?" decision needs. */
+/**
+ * Inputs the "does a restart cut work off?" decision needs. Derived from `Session` so a renamed
+ * field is a type error here, not a gate that silently stops firing.
+ */
 export interface SessionBusyInput {
-  taskState?: TaskState
-  subagents?: ReadonlyArray<{ status: AgentStatus }>
+  taskState?: Session['taskState']
+  agents?: ReadonlyArray<Pick<NonNullable<Session['agents']>[number], 'status'>>
 }
 
 /**
@@ -49,5 +52,5 @@ export interface SessionBusyInput {
  */
 export function isSessionBusy(input: SessionBusyInput): boolean {
   if (input.taskState === 'working' || input.taskState === 'needs-input') return true
-  return input.subagents?.some((agent) => agent.status === 'running') === true
+  return input.agents?.some((agent) => agent.status === 'running') === true
 }

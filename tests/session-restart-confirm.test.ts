@@ -28,13 +28,13 @@ describe('isSessionBusy', () => {
   it('is not busy in any other task state, or with none', () => {
     for (const taskState of ['idle', 'completed', 'failed', 'stopped', undefined] as const) {
       expect(isSessionBusy({ taskState }), String(taskState)).toBe(false)
-      expect(isSessionBusy({ taskState, subagents: [...finished] }), String(taskState)).toBe(false)
+      expect(isSessionBusy({ taskState, agents: [...finished] }), String(taskState)).toBe(false)
     }
   })
 
   it('is busy while any subagent is running, whatever the task state', () => {
     for (const taskState of ['idle', 'completed', 'failed', 'stopped', undefined] as const) {
-      expect(isSessionBusy({ taskState, subagents: [...running] }), String(taskState)).toBe(true)
+      expect(isSessionBusy({ taskState, agents: [...running] }), String(taskState)).toBe(true)
     }
   })
 })
@@ -88,7 +88,7 @@ function withSetup<T>(fn: () => T): T {
 function setState(taskState: TaskState | undefined, agents: string[] = []): void {
   const s = useSessionsStore().allSessions.find((x) => x.sessionId === 's-a')!
   s.taskState = taskState
-  s.subagents = agents.map((status, i) => ({ agentId: `a-${i}`, status })) as never
+  s.agents = agents.map((status, i) => ({ agentId: `a-${i}`, status })) as never
 }
 
 describe('restart gate', () => {
