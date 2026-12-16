@@ -1,20 +1,29 @@
 #!/usr/bin/env node
 /**
- * Keystroke-to-echo latency in the real app (spec 2026-12-09 typing path, S-1 AC-2, S-4b AC-22). Linux
- * only.
+ * Keystroke-to-echo latency in the real app (spec 2026-12-09 typing path, S-1 AC-2, S-4b AC-22, S-5c AC-30).
+ * Linux only.
  *
  *   VITE_HARNU_ECHO_PROBE=1 npm run build:unpack
  *   node scripts/dev/echo-latency-live.mjs [--keys 200] [--streams 10] [--port 9447] [--binary <path>]
- *                                          [--max-load 10]
+ *                                          [--max-load 10] [--width 2560] [--height 1440]
  *
  * It starts that build as a second instance with its own HOME and user data dir, and with
  * `--inspect` only: `--remote-debugging-port` would force dev mode and turn the GPU off, which is
  * not what the operator runs. It talks to the main process over the inspect protocol and reaches
  * the page through `webContents.debugger`.
  *
- * It opens `--streams` shells printing 4 KiB every 5 ms, plus one running
- * `tests/fixtures/echo-token.mjs`, and types into that one in three runs of `--keys` keys each, at
- * intervals drawn between 20 and 150 ms:
+ * It opens `--streams` helper-shell tabs printing 4 KiB every 5 ms, plus one folder terminal running
+ * `tests/fixtures/echo-token.mjs`, and measures twice in the same window:
+ *
+ *   hidden  one tab group: the echo terminal in front, every streamer behind it.
+ *   shown   one tab group each, so all of them are on screen.
+ *
+ * It fails unless main's copy of the output shows that only the echo PTY was delivered to the window in the
+ * hidden layout and every one of them in the shown layout, and that each streamer kept writing. A helper
+ * shell, not a folder terminal, streams because a folder terminal is screen mode, which is never hidden.
+ *
+ * In each layout it types into the echo terminal in three runs of `--keys` keys each, at intervals drawn
+ * between 20 and 150 ms:
  *
  *   ac2     the baseline run: keys sent with `Input.dispatchKeyEvent` from main.
  *   quiet   keys dispatched by the page itself, from a renderer timer, with main idle.
@@ -35,7 +44,9 @@
  * then pairs exactly the `--keys` keys after it. The busy run needs at least 60 keys sent inside a
  * stall, and fails if the p95 of those keys is more than 20 ms over the quiet run's.
  *
- * The window appears on screen for the run; nothing is typed on the real keyboard.
+ * The window appears on the display the script is run on (a virtual one will do, if it is large enough for
+ * one terminal per tab group); nothing is typed on the real keyboard. The GL renderer is printed: a software
+ * one makes the shown layout's numbers much worse than a real GPU would.
  */
 import { execFileSync, spawn } from 'node:child_process'
 import {
@@ -64,7 +75,8 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const STREAM = path.join(ROOT, 'tests/fixtures/stream-output.mjs')
 const ECHO = path.join(ROOT, 'tests/fixtures/echo-token.mjs')
-const STORE = `document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('sessions')`
+const PINIA = `document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s`
+const STORE = `${PINIA}.get('sessions')`
 
 function option(name, fallback) {
   const at = process.argv.indexOf(name)
@@ -77,6 +89,9 @@ const PORT = Number(option('--port', 9447))
 const BINARY = path.resolve(option('--binary', path.join(ROOT, 'dist/linux-unpacked/harnu')))
 /** A measured run waits until the one-minute load average is under this. */
 const MAX_LOAD = Number(option('--max-load', 10))
+const WIDTH = Number(option('--width', 2560))
+const HEIGHT = Number(option('--height', 1440))
+const LAYOUTS = STREAMS ? ['hidden', 'shown'] : ['shown']
 
 /** The same 20-150 ms intervals on every run. */
 function intervals(count) {
@@ -136,6 +151,44 @@ function processesIn(folder, script) {
 
 const bytesWritten = (pid) =>
   Number(/^wchar: (\d+)/m.exec(readFileSync(`/proc/${pid}/io`, 'utf8'))[1])
+
+/** Equal shares for `nodes` side by side (`row`) or one above the other (`column`). */
+function chain(nodes, direction, id) {
+  if (nodes.length === 1) return nodes[0]
+  return {
+    type: 'split',
+    id,
+    direction,
+    ratio: 1 / nodes.length,
+    first: nodes[0],
+    second: chain(nodes.slice(1), direction, `${id}+`)
+  }
+}
+
+/**
+ * The folder's tab layout with `front` and `behind`: `hidden` puts them all in one group with `front` in
+ * front, `shown` gives each its own group, in a grid of four columns.
+ */
+function arrange(kind, tabs, front, behind) {
+  const ids = [front, ...behind]
+  const group = (id, tabOrder) => ({ id, tabOrder, activeTabId: tabOrder[0], recentTabIds: [] })
+  const lists = kind === 'hidden' ? [ids] : ids.map((id) => [id])
+  const groups = Object.fromEntries(
+    lists.map((list, i) => [`g-${i + 1}`, group(`g-${i + 1}`, list)])
+  )
+  const leaves = lists.map((_, i) => ({ type: 'group', groupId: `g-${i + 1}` }))
+  const rows = []
+  for (let i = 0; i < leaves.length; i += 4) {
+    rows.push(chain(leaves.slice(i, i + 4), 'row', `s-row-${i}`))
+  }
+  return {
+    version: 1,
+    root: chain(rows, 'column', 's-col'),
+    groups,
+    tabs: Object.fromEntries(ids.map((id) => [id, tabs[id]])),
+    activeGroupId: 'g-1'
+  }
+}
 
 const loadAverage = () =>
   os
@@ -199,24 +252,39 @@ async function main() {
     await until('the folder in the sidebar', () =>
       page(`${STORE}.folders.some((f) => f.path === ${JSON.stringify(folder)})`)
     )
-    await inMain('win.show(); win.focus(); return true')
+    await inMain(`win.show(); win.setSize(${WIDTH}, ${HEIGHT}); win.focus(); return true`)
+    await sleep(500)
 
-    const openShell = async (command) => {
-      const id = await page(
-        `${STORE}.createFolderTerminal(${JSON.stringify(folder)}, { cmd: 'bash', args: ['--norc'] })`
-      )
-      const ptyId = await until('a shell', () =>
-        page(`window.api.ptyIdForSession(${JSON.stringify(id)})`)
-      )
+    const shellCommand = `{ cmd: 'bash', args: ['--norc'] }`
+    const ptyIds = () => page(`window.api.ptyIds()`)
+    // Written past the page's key handling, so setting the run up counts as no keystroke.
+    const run = async (ptyId, command) => {
       await sleep(500)
-      // Written past the page's key handling, so setting the run up counts as no keystroke.
       await page(
         `window.api.ptyWrite(${JSON.stringify(ptyId)}, ${JSON.stringify(`${command}\r`)}); true`
       )
-      return ptyId
     }
-    for (let i = 0; i < STREAMS; i++) await openShell(`'${process.execPath}' '${STREAM}'`)
-    const echoPty = await openShell(`'${process.execPath}' '${ECHO}'`)
+    const openStreamer = async () => {
+      const before = new Set(await ptyIds())
+      const paneId = await page(
+        `${PINIA}.get('helpers').addShellHelper(${JSON.stringify(folder)}, ${JSON.stringify(folder)}, { command: ${shellCommand} })`
+      )
+      const ptyId = await until('a helper shell', async () =>
+        (await ptyIds()).find((id) => !before.has(id))
+      )
+      await run(ptyId, `'${process.execPath}' '${STREAM}'`)
+      return { paneId, ptyId }
+    }
+    // The echo terminal first: helper tabs need a folder that is on screen.
+    const echoSession = await page(
+      `${STORE}.createFolderTerminal(${JSON.stringify(folder)}, ${shellCommand})`
+    )
+    const echoPty = await until('the echo shell', () =>
+      page(`window.api.ptyIdForSession(${JSON.stringify(echoSession)})`)
+    )
+    await run(echoPty, `'${process.execPath}' '${ECHO}'`)
+    const shells = []
+    for (let i = 0; i < STREAMS; i++) shells.push(await openStreamer())
     await until('the echo program (is this build made with VITE_HARNU_ECHO_PROBE=1?)', () =>
       page(`performance.getEntriesByName('harnu-echo:${echoPty}:0').length > 0`)
     )
@@ -224,19 +292,49 @@ async function main() {
       const pids = processesIn(folder, STREAM)
       return pids.length === STREAMS && { pids }
     })
-    await sleep(3000)
-
-    const focused = await page(
-      `(() => { const boxes = [...document.querySelectorAll('.xterm-helper-textarea')].filter((t) => t.closest('.xterm').getBoundingClientRect().width > 0); if (boxes.length !== 1) return boxes.length + ' terminals on screen'; boxes[0].focus(); return document.activeElement === boxes[0] ? 'ok' : 'focus refused' })()`
-    )
-    if (focused !== 'ok') throw new Error(`cannot type: ${focused}`)
     const state = () =>
       page(
-        `({ visibility: document.visibilityState, webgl: [...document.querySelectorAll('.xterm canvas')].filter((c) => { const gl = c.getContext('webgl2'); return gl !== null && !gl.isContextLost() }).length })`
+        `({ visibility: document.visibilityState, window: innerWidth + 'x' + innerHeight, webgl: [...document.querySelectorAll('.xterm canvas')].filter((c) => { const gl = c.getContext('webgl2'); return gl !== null && !gl.isContextLost() }).length })`
       )
-    const before = await state()
+    const painting = () =>
+      page(
+        `new Promise((r) => { requestAnimationFrame(() => r(true)); setTimeout(() => r(false), 2000) })`
+      )
+    const terminalsOnScreen = () =>
+      page(
+        `[...document.querySelectorAll('.xterm')].filter((x) => { const b = x.getBoundingClientRect(); return b.width > 0 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1 }).length`
+      )
+    /** The echo terminal is the only one outside a helper pane; its key marks then name its PTY. */
+    const focusEcho = () =>
+      page(
+        `(() => { const boxes = [...document.querySelectorAll('.xterm-helper-textarea')].filter((t) => !t.closest('[data-tab-pane]') && t.closest('.xterm').getBoundingClientRect().width > 0); if (boxes.length !== 1) return boxes.length + ' echo terminals on screen'; boxes[0].focus(); const b = boxes[0].closest('.xterm').getBoundingClientRect(); return document.activeElement === boxes[0] ? 'ok ' + Math.round(b.width) + 'x' + Math.round(b.height) : 'focus refused' })()`
+      )
+    const setLayout = async (kind) => {
+      const tabs = `${PINIA}.get('tabs')`
+      const now = await page(
+        `JSON.parse(JSON.stringify(${tabs}.layoutOf(${JSON.stringify(folder)}).tabs))`
+      )
+      const front = Object.keys(now).find(
+        (id) => now[id].kind === 'session' && now[id].target === echoSession
+      )
+      const behind = shells.map((shell) => shell.paneId)
+      const missing = [front, ...behind].filter((id) => !id || !now[id])
+      if (missing.length) throw new Error(`no tab for ${missing.join(', ')}`)
+      const layout = arrange(kind, now, front, behind)
+      await page(
+        `${tabs}.update(${JSON.stringify(folder)}, () => (${JSON.stringify(layout)})); true`
+      )
+      const expected = kind === 'hidden' ? 1 : STREAMS + 1
+      await until(`${expected} terminals on screen (${kind})`, async () => {
+        return (await terminalsOnScreen()) === expected
+      })
+    }
+
     const build = await mainEval(
       `(() => { const { app } = require('electron'); return { version: app.getVersion(), packaged: app.isPackaged, debugPort: process.argv.some((a) => a.includes('--remote-debugging-port')) } })()`
+    )
+    const renderer = await page(
+      `(() => { const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return 'no webgl2'; const info = gl.getExtension('WEBGL_debug_renderer_info'); const name = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER); gl.getExtension('WEBGL_lose_context')?.loseContext(); return name })()`
     )
 
     const echoMark = (n) => `harnu-echo:${echoPty}:${n}`
@@ -398,12 +496,42 @@ async function main() {
       return { name, gaps, inStall, stalls, seconds, loadBefore, loadAfter, flagged }
     }
 
-    const written = streamers.pids.map(bytesWritten)
-    const ac2 = await measure('ac2', {
-      drive: typeFromMain,
-      driveOne: typeOneFromMain,
-      delays: intervals(KEYS)
-    })
+    /**
+     * Main's copy of each PTY's output over a layout's runs: the window was sent the chunks of exactly
+     * `expected`, and every streamer's output kept arriving.
+     */
+    const checkDelivery = (kind, before, after) => {
+      const delta = (id) => ({
+        delivered: (after[id]?.delivered ?? 0) - (before[id]?.delivered ?? 0),
+        hidden: (after[id]?.hidden ?? 0) - (before[id]?.hidden ?? 0)
+      })
+      const expected = new Set([
+        echoPty,
+        ...(kind === 'shown' ? shells.map((shell) => shell.ptyId) : [])
+      ])
+      for (const id of Object.keys(after)) {
+        const { delivered, hidden } = delta(id)
+        if (!expected.has(id) && delivered) {
+          throw new Error(`${kind}: ${delivered} chunks of ${id}, out of sight, reached the window`)
+        }
+        if (expected.has(id) && hidden) {
+          throw new Error(
+            `${kind}: ${hidden} chunks of ${id}, on screen, were kept from the window`
+          )
+        }
+      }
+      for (const id of expected) {
+        if (!delta(id).delivered) throw new Error(`${kind}: no chunk of ${id} reached the window`)
+      }
+      const total = (list) => list.reduce((sum, n) => sum + n, 0)
+      for (const { ptyId } of shells) {
+        const { delivered, hidden } = delta(ptyId)
+        if (!delivered && !hidden) throw new Error(`${kind}: the streamer ${ptyId} wrote nothing`)
+      }
+      const chunks = shells.map((shell) => delta(shell.ptyId))
+      return `delivery: echo ${delta(echoPty).delivered} chunks delivered, 0 kept; streamers ${total(chunks.map((c) => c.delivered))} delivered, ${total(chunks.map((c) => c.hidden))} kept`
+    }
+
     const pageRun = (busy) => ({
       drive: async (delays) => {
         await startPageTyping(delays)
@@ -413,17 +541,39 @@ async function main() {
       busy,
       delays: intervals(KEYS)
     })
-    const quiet = await measure('quiet', pageRun(false))
-    const busy = await measure('busy', pageRun(true))
-    const after = await state()
-    if (build.debugPort || !build.packaged) throw new Error('the instance runs in dev mode')
-    if (!before.webgl || !after.webgl) throw new Error('no live WebGL context')
-    if (before.visibility !== 'visible' || after.visibility !== 'visible') {
-      throw new Error('the window was hidden, so its timers were throttled')
+    const results = []
+    for (const kind of LAYOUTS) {
+      await setLayout(kind)
+      await sleep(3000)
+      const focused = await focusEcho()
+      if (!focused.startsWith('ok')) throw new Error(`cannot type: ${focused}`)
+      if (!(await painting())) throw new Error('the window is not painting frames')
+      const before = await state()
+      const counts = (await probe()).copy
+      const written = streamers.pids.map(bytesWritten)
+      const began = Date.now()
+      const ac2 = await measure('ac2', {
+        drive: typeFromMain,
+        driveOne: typeOneFromMain,
+        delays: intervals(KEYS)
+      })
+      const quiet = await measure('quiet', pageRun(false))
+      const busy = await measure('busy', pageRun(true))
+      const after = await state()
+      const delivery = checkDelivery(kind, counts, (await probe()).copy)
+      if (!before.webgl || !after.webgl) throw new Error('no live WebGL context')
+      if (before.visibility !== 'visible' || after.visibility !== 'visible') {
+        throw new Error('the window was hidden, so its timers were throttled')
+      }
+      const seconds = (Date.now() - began) / 1000
+      const rates = streamers.pids.map(
+        (pid, i) => (bytesWritten(pid) - written[i]) / 1024 / seconds
+      )
+      rates.sort((a, b) => a - b)
+      if (STREAMS && !rates[0]) throw new Error(`${kind}: a streamer process wrote nothing`)
+      results.push({ kind, ac2, quiet, busy, after, rates, delivery, echo: focused.slice(3) })
     }
-    const seconds = ac2.seconds + quiet.seconds + busy.seconds
-    const rates = streamers.pids.map((pid, i) => (bytesWritten(pid) - written[i]) / 1024 / seconds)
-    rates.sort((a, b) => a - b)
+    if (build.debugPort || !build.packaged) throw new Error('the instance runs in dev mode')
     const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
       cwd: ROOT,
       encoding: 'utf8'
@@ -436,44 +586,54 @@ async function main() {
     console.log(
       `machine: ${os.cpus().length} x ${os.cpus()[0].model}, ${Math.round(os.totalmem() / 2 ** 30)} GiB, Linux ${os.release()}`
     )
-    console.log(`live WebGL contexts: ${after.webgl}`)
-    console.log(
-      STREAMS
-        ? `streaming shells: ${STREAMS}, each wrote ${rates[0].toFixed(0)} to ${rates[rates.length - 1].toFixed(0)} KiB/s while typing`
-        : 'streaming shells: 0'
-    )
+    console.log(`GL renderer: ${renderer}`)
     console.log(
       'data link: active (every run: a host note with the operator flag per key, no pty:data relayed by main)'
     )
-    for (const run of [ac2, quiet, busy]) {
+    let over = false
+    const short = []
+    for (const { kind, ac2, quiet, busy, after, rates, delivery, echo } of results) {
       console.log(
-        `${run.name}: load average ${run.loadBefore} before, ${run.loadAfter} after, ${run.seconds.toFixed(1)} s`
+        `\n== ${kind}: window ${after.window}, echo terminal ${echo} px, ${after.webgl} live WebGL contexts`
       )
+      console.log(delivery)
       console.log(
-        `${run.name}: keys ${KEYS} typed, ${run.gaps.length} echoed, ${run.flagged}/${KEYS} reached main's notes with the operator flag`
+        STREAMS
+          ? `streaming shells: ${STREAMS}, each wrote ${rates[0].toFixed(0)} to ${rates[rates.length - 1].toFixed(0)} KiB/s`
+          : 'streaming shells: 0'
       )
-      console.log(`${run.name}: gap (ms): ${stats(run.gaps)}`)
+      for (const run of [ac2, quiet, busy]) {
+        console.log(
+          `${run.name}: load average ${run.loadBefore} before, ${run.loadAfter} after, ${run.seconds.toFixed(1)} s`
+        )
+        console.log(
+          `${run.name}: keys ${KEYS} typed, ${run.gaps.length} echoed, ${run.flagged}/${KEYS} reached main's notes with the operator flag`
+        )
+        console.log(`${run.name}: gap (ms): ${stats(run.gaps)}`)
+      }
+      const delta = busyRunDelta({ gaps: busy.gaps, inStall: busy.inStall, quiet: quiet.gaps })
+      const stallMs = busy.stalls.map((s) => s.end - s.start)
+      console.log(
+        `busy: ${busy.stalls.length} stalls of main (${Math.min(...stallMs)} to ${Math.max(...stallMs)} ms), ${delta.stalled} of ${KEYS} keys sent inside one`
+      )
+      const outside = busy.gaps.filter((_, i) => !busy.inStall[i])
+      if (outside.length)
+        console.log(`busy: keys outside a stall (${outside.length}): ${stats(outside)}`)
+      const inside = busy.gaps.filter((_, i) => busy.inStall[i])
+      console.log(`busy: keys inside a stall (${inside.length}): ${stats(inside)}`)
+      console.log(
+        `rule: p95 of keys inside a stall ${delta.stalledP95.toFixed(1)} - quiet p95 ${delta.quietP95.toFixed(1)} = ${delta.delta.toFixed(1)} ms (at most ${MAX_DELTA_MS})`
+      )
+      if (!delta.enough) short.push(`${kind}: ${delta.stalled}`)
+      over ||= delta.delta > MAX_DELTA_MS
     }
-    const delta = busyRunDelta({ gaps: busy.gaps, inStall: busy.inStall, quiet: quiet.gaps })
-    const stallMs = busy.stalls.map((s) => s.end - s.start)
-    console.log(
-      `busy: ${busy.stalls.length} stalls of main (${Math.min(...stallMs)} to ${Math.max(...stallMs)} ms), ${delta.stalled} of ${KEYS} keys sent inside one`
-    )
-    const outside = busy.gaps.filter((_, i) => !busy.inStall[i])
-    if (outside.length)
-      console.log(`busy: keys outside a stall (${outside.length}): ${stats(outside)}`)
-    const inside = busy.gaps.filter((_, i) => busy.inStall[i])
-    console.log(`busy: keys inside a stall (${inside.length}): ${stats(inside)}`)
-    console.log(
-      `rule: p95 of keys inside a stall ${delta.stalledP95.toFixed(1)} - quiet p95 ${delta.quietP95.toFixed(1)} = ${delta.delta.toFixed(1)} ms (at most ${MAX_DELTA_MS})`
-    )
-    if (!delta.enough) {
+    if (short.length) {
       throw new Error(
-        `only ${delta.stalled} keys were sent inside a stall (at least ${MIN_STALLED_KEYS})`
+        `too few keys sent inside a stall (at least ${MIN_STALLED_KEYS}): ${short.join(', ')}`
       )
     }
-    console.log(delta.delta <= MAX_DELTA_MS ? 'verdict: within the rule' : 'verdict: OVER the rule')
-    if (delta.delta > MAX_DELTA_MS) process.exitCode = 1
+    console.log(over ? '\nverdict: OVER the rule' : '\nverdict: within the rule')
+    if (over) process.exitCode = 1
   } catch (error) {
     const tail = readFileSync(path.join(scratch, 'app.log'), 'utf8').split('\n').slice(-15)
     console.error(tail.join('\n'))
