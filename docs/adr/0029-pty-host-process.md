@@ -54,16 +54,16 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
    window (performance contract P14).
 4. **The protocol is versioned from its first message.** A mismatch refuses the connection. This keeps a
    later PTY daemon that survives an app quit possible without a new protocol.
-5. **A screen model in the PTY host answers for every terminal (shipped with S-5a); hidden terminals will get
-   no output (not shipped, S-5b and S-5c)** (D-2, D-4). The host keeps a model per PTY, fed every chunk it
+5. **A screen model in the PTY host answers for every terminal (shipped with S-5a), and hidden terminals get
+   no output (shipped with S-5b, on by default since S-5c)** (D-2, D-4). The host keeps a model per PTY, fed every chunk it
    flushes, and it is the only answerer of terminal queries, on screen or not: it replies with the bytes the
    renderer's xterm would give, from the theme's colours and the cell size the window publishes. The
    renderer's terminals drop their own replies, and main's agent-terminal models answer nothing; they serve
    the MCP reads. The host can build a reveal answer, the missed output or, when its reveal buffer no longer
-   holds it or the grid changed, a serialized snapshot of the screen. Nothing sends that request yet: hiding,
-   and the window that asks, arrive with S-5b. This amends ADR-0020: its single query answerer, main's
+   holds it or the grid changed, a serialized snapshot of the screen. That answer is how a hidden terminal
+   comes back (below). This amends ADR-0020: its single query answerer, main's
    agent-terminal model until the adopting pane takes the replay snapshot, is now the host's model. Its
-   `pty:replay` attach path stands until S-5b turns it into `pty:reveal`, and its resolved screen model for
+   `pty:replay` attach path is now `pty:reveal` (it remains with `HARNU_PTY_HIDE=0`), and its resolved screen model for
    MCP reads, and spawning at the verb, stand. With `HARNU_PTY_HOST=0` the host's core, and so its models,
    run in main.
 
@@ -74,6 +74,14 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
    replayed from. The worker writes to no process: it sends back the replies, and the host writes them. A
    worker that keeps dying never holds a terminal, and one that cannot start leaves the models in the host
    thread. The rules are in `docs/dev/pty-host.md`, "Screen models worker".
+
+   **A terminal nobody is looking at is sent nothing (S-5b, on by default since S-5c).** The window names
+   the PTYs it is hiding; the host stops posting their output to it, on the port and on the IPC route, while
+   main's copy, the pulse and the model still get every byte. Showing one asks for a reveal, the only thing
+   that turns it on again. Folder terminals (screen mode) are never hidden. A terminal resized while hidden
+   comes back redrawn from a snapshot, with its text and 10,000 lines of history; an inline image's effect is
+   lost (D-2, narrowed). `HARNU_PTY_HIDE=0` delivers every PTY. The rules are in `docs/dev/pty-host.md`,
+   "Hidden terminals".
 
 6. **An exit restarts the host with a throttle; silence never kills it while it owns sessions** (D-3). At
    most three restarts in 60 s; every PTY ends through today's exit path, so a Claude session offers its
@@ -97,8 +105,11 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
 - About 19 MB of memory per live PTY in the PTY host, measured with a full 10,000-line model
   (`tests/perf/pty-host-load.perf.ts`; the estimate was 25 MB, spec D-7), and a visible agent terminal is
   parsed three times (main's model, the host's model and the renderer's xterm).
-- Serializing a full model blocks the host for about 200 ms, and a key typed meanwhile echoes that late.
-  Nothing serializes in the app until S-5b sends the reveal request.
+- Serializing a full model takes about 200 ms. On the models' worker no keystroke waits for it (S-5a2), but
+  a reveal that needs a snapshot does.
+- With ten streaming terminals behind other tabs, the echo's p95 was 3.6 to 5.9 ms; with all ten on screen it
+  was 142.5 to 196.7 ms (`docs/dev/perf-suite.md`, "Keystroke-to-echo after hiding"). Hiding does nothing for
+  terminals that are on screen.
 - The models parse one at a time: a terminal gets its next chunks only when the one before it has parsed, so
   a key and its echo wait for one parse, not for one per printing PTY. A query's reply can wait behind the
   models in line. A turn is capped at 64 KiB per model.
@@ -108,4 +119,3 @@ screen models and the single answerer. Hiding terminals arrives with the rest of
 - One new dependency, `@xterm/addon-serialize` (MIT), for snapshots.
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
-- S-5b and S-5c update this record (hidden terminals).

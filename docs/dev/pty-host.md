@@ -80,11 +80,11 @@ S-3b-2. The variable is read once, when main starts. `window.api` does not chang
 - **The replay floor.** The offset of a replay is a floor for the live stream: a chunk at or below it is
   dropped, queued or late, so a query in the replay gets one answer.
 
-## Hidden terminals (`HARNU_PTY_HIDE=1`, off by default)
+## Hidden terminals (on by default, `HARNU_PTY_HIDE=0` turns it off)
 
-Spec S-5b. With the switch on, the host stops sending a hidden terminal's output to the window, on both
-routes. Main's copy, the pulse and the screen model still get every byte, and the model still answers every
-query. Without the switch the page sends no set and no reveal, and adoption is the S-4 replay.
+Spec S-5b, on by default since S-5c. The host stops sending a hidden terminal's output to the window, on
+both routes. Main's copy, the pulse and the screen model still get every byte, and the model still answers
+every query. With `HARNU_PTY_HIDE=0` the page sends no set and no reveal, and adoption is the S-4 replay.
 
 - **Who is delivered.** A PTY whose terminal is attached, shown and not covered; one in screen mode; one
   whose prompt is being injected or submitted; one a pane is adopting. Everything else is hidden, a live PTY
@@ -328,7 +328,9 @@ child of that instance that is the parent of its shells.
 
 `scripts/dev/pty-host-smoke.mjs` runs a `npm run build:unpack` build as an isolated second instance (own
 `HOME`, own user data dir, `--inspect` only, so it stays out of dev mode) and drives it. Linux only; it
-touches only the processes it started.
+touches only the processes it started. Every run, passed or failed, ends all of them, found by the run's scratch
+directory (their `HOME`, command line or working directory), and says which it had to end: a SIGKILL on main
+leaves the app's own child processes alive (its `claude -p /usage` probe among them).
 
 ```bash
 nice -n 19 npm run build:unpack
@@ -368,6 +370,11 @@ sigkill:
   - the background job ignored the hangup and survived; ended by pid
 ```
 
+Since S-5c, hiding is on in these runs. 2026-12-16, same machine, unpacked probe build of `0a0d9a623`: `quit` and
+`sigkill` passed, with the port and with `--no-port` (SIGKILL on main left no host, shell or Claude after 50 to
+103 ms). `sigkill` also ended up to three leftovers of its own: the usage probe's stub `claude`, a `docker events`
+watcher and a `sleep`.
+
 The macOS and Windows rows stay "pending, by hand" until someone runs the script's steps there
 (`kill -9` on main, then look for the host, the shells and the job) and records the result here.
 
@@ -382,8 +389,9 @@ VITE_HARNU_ECHO_PROBE=1 nice -n 19 npm run build:unpack
 nice -n 19 node scripts/dev/pty-host-smoke.mjs --port-run
 ```
 
-It starts the build as an isolated second instance with `HARNU_PTY_PORT` unset (the default, S-4b) and opens
-a Claude session (the stub `claude`). Three times, it writes through the page (`window.api.ptyWrite`, as the xterm does) and checks
+It starts the build as an isolated second instance with `HARNU_PTY_PORT` unset (the default, S-4b) and selects
+the project's earlier Claude session (the stub `claude`), which keeps it on screen: a terminal nobody is looking
+at is sent nothing (S-5c), and after a reload the script selects it again. Three times, it writes through the page (`window.api.ptyWrite`, as the xterm does) and checks
 three things: main holds a host `wrote` note for that write, the page received its echo, and main relayed no
 `pty:data` for that PTY meanwhile. The three times: right after the attach, after a window reload, and after
 the PTY host process was killed (`kill -9`) and a new PTY opened. A write that goes out before the link is
@@ -425,7 +433,7 @@ nice -n 19 node scripts/dev/pty-host-smoke.mjs --hide-run
 nice -n 19 node scripts/dev/pty-host-smoke.mjs --hide-run --no-port
 ```
 
-It starts the build with `HARNU_PTY_HIDE=1`. A session whose stub `claude` prints numbered lines is hidden by
+It starts the build with `HARNU_PTY_HIDE` unset, so hiding is on. A session whose stub `claude` prints numbered lines is hidden by
 selecting another one, shown, then hidden across a window reload, shown, hidden and shown again, written to,
 and ended while hidden. Each hidden stretch needs the hidden count to rise and the delivered count not to;
 each show needs both reveal marks and consecutive, advancing numbers.
@@ -453,7 +461,9 @@ hide:                                                          (--no-port)
   ✓ ended while hidden, then shown: tick 194, the last line, then the exit line
 ```
 
-On the same build `quit`, `sigkill` and `--port-run` passed with the switch off.
+On the same build `quit`, `sigkill` and `--port-run` passed with the switch off. On S-5c's build
+(`0a0d9a623`, 2026-12-16), with hiding on by default, `--hide-run` and `--hide-run --no-port` passed with the
+same checks, and so did `--port-run`.
 
 A shell (an agent terminal) was checked separately, on the build of `024591407`, by a throwaway script that
 clicks its tab with real mouse events: born hidden (delivered +0), shown (delivered again, its numbered lines
