@@ -14969,7 +14969,11 @@ them:
 3. **Who spent it · this hour** for the tighter bucket: a 6px split bar (Harnu in `--accent`, outside
    in `--text-4`, widths a share of the limit), a legend (`Harnu 582` / `Outside Harnu 306`), one
    row per consumer (name · count · 3px bar relative to the busiest consumer; Missions, PR Stack,
-   Review, Cleanup, Steward), the outside row in `--text-3`.
+   Review, Shared PR read, Automations, Cleanup, Steward), the outside row in `--text-3`. **The rows add
+   up to the legend's Harnu figure:** every consumer Harnu counts gets a row, a zero one too. Only the
+   `gh` login lookup (one call at most) has none. _Shared PR read_ is the pull request read that PR
+   Stack, missions and automations share; _Automations_ is what only automations read (notifications
+   and issues).
    While low, Missions carries a `slowed` tag; while exhausted every Harnu row reads `--text-4` with a
    `paused` tag. A **note** closes the block in the Throttle-note anatomy: `accent-soft` / `accent-line`
    ("Harnu is polling slower. …") while low, `red-soft` / `red-line` ("Limit reached. …") while spent;
@@ -15007,7 +15011,7 @@ Settings tab (`githubApi`) between Usage history and Changelog. Top to bottom:
   every other column; the legend sits at the right of the heading. It follows the tighter bucket and
   the heading names it.
 - **Who spends it · this hour** — a table (Consumer · Calls · Share · Checks every) in 11.5px with
-  `border-t border-border` rows. While throttled the _Checks every_ cell shows the old cadence struck
+  `border-t border-border` rows, one per consumer in the popover's order. While throttled the _Checks every_ cell shows the old cadence struck
   through and the new one in `--accent` (`--red` and `paused` while spent). Delivered missions sit
   under Missions as `N delivered missions · 0 · 0% · not checked`.
 - **Missions** — one `ToggleSwitch`: _Check delivered missions_ (off by default).

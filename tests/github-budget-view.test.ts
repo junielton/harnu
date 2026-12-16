@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  CONSUMER_ORDER,
   cadenceFor,
   chartColumns,
   consumerKey,
@@ -17,6 +18,7 @@ import {
   splitBar,
   usedPercent
 } from '../src/renderer/src/lib/github-budget-view'
+import { GH_CONSUMERS } from '../src/main/github-budget-core'
 import { NOW, exhausted, healthy, low, unavailable } from './helpers/github-budget-snapshot'
 
 describe('readyBudget', () => {
@@ -82,11 +84,13 @@ describe('attribution (mockup sample data)', () => {
       'missions',
       'pr-stack',
       'review',
+      'reader',
+      'automations',
       'cleanup',
       'steward'
     ])
     // Bars are relative to the busiest Harnu consumer; outside is clamped at 100.
-    expect(rows.map((r) => r.barPct)).toEqual([100, 23, 9, 5, 3])
+    expect(rows.map((r) => r.barPct)).toEqual([100, 23, 9, 0, 0, 5, 3])
     expect(outsideBarPct(view, rows)).toBe(74)
   })
 
@@ -97,6 +101,14 @@ describe('attribution (mockup sample data)', () => {
     expect(split.harnuPct).toBeCloseTo(46.2, 1)
     expect(split.outsidePct).toBeCloseTo(41, 1)
     expect(outsideBarPct(low().rest!, consumerRows(low().rest!))).toBe(100)
+  })
+
+  it("the rows add up to Harnu's total: every consumer but the login lookup has one", () => {
+    const v = healthy().rest!
+    // A different count each, so a missing row cannot cancel out.
+    GH_CONSUMERS.forEach((c, i) => (v.byConsumer[c] = c === 'budget' ? 0 : 2 ** i))
+    v.harnu = GH_CONSUMERS.reduce((n, c) => n + v.byConsumer[c], 0)
+    expect(consumerRows(v).reduce((n, r) => n + r.calls, 0)).toBe(v.harnu)
   })
 
   it('gives the budget probe no row, but keeps its call in the Harnu total', () => {
@@ -181,10 +193,12 @@ describe('cadence ("Checks every")', () => {
     expect(c.now).toBeNull()
   })
 
-  it('low: missions stretch to 5 min, PR Stack falls back to on open, the rest are unchanged', () => {
+  it('low: missions and the shared reads stretch to 5 min, PR Stack falls back to on open, the rest are unchanged', () => {
     const i = { ...base, state: 'low' as const }
     expect(cadenceFor('missions', i).now).toEqual({ kind: 'every', ms: 300_000 })
     expect(cadenceFor('pr-stack', i).now).toEqual({ kind: 'onOpen' })
+    expect(cadenceFor('reader', i).now).toEqual({ kind: 'every', ms: 300_000 })
+    expect(cadenceFor('automations', i).now).toEqual({ kind: 'every', ms: 300_000 })
     expect(cadenceFor('review', i).now).toBeNull()
     expect(cadenceFor('cleanup', i).now).toBeNull()
     expect(cadenceFor('steward', i).now).toBeNull()
@@ -197,7 +211,7 @@ describe('cadence ("Checks every")', () => {
 
   it('exhausted: every Harnu consumer reads as paused', () => {
     const i = { ...base, state: 'exhausted' as const }
-    for (const c of ['missions', 'pr-stack', 'review', 'cleanup', 'steward'] as const) {
+    for (const c of CONSUMER_ORDER) {
       expect(cadenceFor(c, i).now).toEqual({ kind: 'paused' })
     }
   })
