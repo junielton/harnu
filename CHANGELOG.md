@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-16
+
+### Fixed
+
+- The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
+  110% it sat slightly to one side of the orbiting arc while a session was working.
+
 ## 2026-12-14
 
 ### Fixed

@@ -26,12 +26,8 @@ describe('fleet state ring styles', () => {
     expect(block('.fleet-ring--stuck .fleet-ring-arc')).not.toMatch(/animation:/)
     expect(block('.fleet-ring--stuck .fleet-ring-track')).not.toMatch(/animation:/)
 
-    // Broken: exactly two opposite edges are coloured, leaving gaps top and
-    // bottom. Colouring all four would collapse it into errored's ring.
-    const arc = block('.fleet-ring--stuck .fleet-ring-arc')
-    expect(arc).toMatch(/border-left-color:\s*var\(--color-red\)/)
-    expect(arc).toMatch(/border-right-color:\s*var\(--color-red\)/)
-    expect(arc).not.toMatch(/border-top-color|border-bottom-color/)
+    // Broken: the two arcs themselves are pinned by fleet-ring.test.ts; here, that they are red.
+    expect(block('.fleet-ring--stuck .fleet-ring-arc')).toMatch(/stroke:\s*var\(--color-red\)/)
 
     // errored is the unbroken one, and equally still.
     expect(block('.fleet-ring--errored .fleet-ring-track')).not.toMatch(/animation:/)
@@ -67,19 +63,19 @@ describe('fleet state ring styles', () => {
     }
   })
 
-  it('geometry stays on integer pixels — a half-pixel inset reads as off-centre', () => {
-    // (ring - dot) / 2 must be an integer, and so must the border width.
-    const ring = block('.fleet-ring {')
-    const dot = block('.fleet-ring-dot {')
-    const track = block('.fleet-ring-track,')
-    const size = Number(/--ring-size,\s*(\d+(?:\.\d+)?)px/.exec(ring)?.[1])
-    const dotPx = Number(/--ring-dot,\s*(\d+(?:\.\d+)?)px/.exec(dot)?.[1])
-    const stroke = Number(/--ring-stroke,\s*(\d+(?:\.\d+)?)px/.exec(track)?.[1])
+  it('no layer gets a compositor layer of its own — that is what pulled the arc off the dot', () => {
+    const rules = [...css.matchAll(/^\.fleet-ring[^{]*\{[^}]*\}/gm)].map((m) => m[0])
+    expect(rules.length).toBeGreaterThan(10)
+    expect(rules.join('\n')).not.toMatch(/will-change|translateZ|translate3d/)
+  })
 
-    expect(size).toBe(12)
-    expect(dotPx).toBe(4)
-    expect(stroke).toBe(2)
-    expect(Number.isInteger((size - dotPx) / 2)).toBe(true)
-    expect(Number.isInteger(stroke)).toBe(true)
+  it('the orbit turns about the viewBox centre', () => {
+    expect(block('.fleet-ring--working .fleet-ring-arc')).toMatch(/transform-origin:\s*center/)
+  })
+
+  it('reduced motion still stops the orbit and the breathe', () => {
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  *,'))
+    expect(reduced).toMatch(/animation-duration:\s*0\.01ms !important/)
+    expect(reduced).toMatch(/animation-iteration-count:\s*1 !important/)
   })
 })

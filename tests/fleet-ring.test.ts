@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import FleetRing from '../src/renderer/src/components/FleetRing.vue'
 
@@ -28,20 +26,6 @@ describe('FleetRing', () => {
     const ring = wrapper.get('[role="img"]')
     expect(ring.attributes('aria-label')).toBe('Active')
     expect(ring.attributes('aria-hidden')).toBeUndefined()
-    wrapper.unmount()
-  })
-
-  // The component sets the geometry inline, which overrides the CSS fallbacks that
-  // fleet-ring-styles.test.ts checks. This keeps the two copies equal.
-  it('sets the same geometry as the fallbacks in main.css', () => {
-    const css = readFileSync(resolve(__dirname, '../src/renderer/src/styles/main.css'), 'utf8')
-    const wrapper = mount(FleetRing, { props: { state: 'working' } })
-    const style = wrapper.get('.fleet-ring').attributes('style')
-    for (const name of ['--ring-size', '--ring-dot', '--ring-stroke']) {
-      const fallback = new RegExp(`var\\(${name}, (\\d+px)\\)`).exec(css)?.[1]
-      expect(fallback).toBeDefined()
-      expect(style).toContain(`${name}: ${fallback};`)
-    }
     wrapper.unmount()
   })
 })
