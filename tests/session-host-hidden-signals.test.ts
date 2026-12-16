@@ -522,3 +522,28 @@ describe('which terminals are sent their output (AC-26)', () => {
     wrapper.unmount()
   })
 })
+
+describe('an agent terminal that ends while hidden (AC-42)', () => {
+  it('keeps the final screen and asks no more reveals', async () => {
+    await load()
+    const wrapper = await mountHelper({
+      id: 'h-at',
+      type: 'shell',
+      cwd: '/work/acme',
+      ratio: 0,
+      terminalId: 'term-1',
+      ptyId: 'pty-9'
+    })
+    const term = fakes.FakeTerminal.all[0]!
+    env.answer('pty-9', { request: requestOf(0), endSeq: 0 })
+    await wrapper.setProps({ concealed: true })
+    term.written.length = 0
+    env.answer('pty-9', { request: 0, kind: 'snapshot', data: 'done', endSeq: 40 })
+    env.exit('pty-9', { exitCode: 0 })
+    await wrapper.setProps({ concealed: false })
+    await settle(20)
+    expect(term.written).toEqual(['<reset>', 'done'])
+    expect(env.api.ptyReveal).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+})

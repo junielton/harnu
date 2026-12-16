@@ -16,6 +16,7 @@ import type { PreloadPort } from '../src/preload/pty-link'
 interface FakeProc {
   written: string[]
   emitData(data: string): void
+  emitExit(exitCode: number): void
 }
 
 const h = vi.hoisted(() => ({
@@ -47,17 +48,19 @@ vi.mock('electron', () => ({
 vi.mock('node-pty', () => ({
   spawn: (): unknown => {
     let data: (d: string) => void = () => {}
+    let exit: (evt: { exitCode: number }) => void = () => {}
     const proc = {
       pid: 5000 + h.procs.length,
       written: [] as string[],
       onData: (cb: (d: string) => void): void => void (data = cb),
-      onExit: (): void => {},
+      onExit: (cb: (evt: { exitCode: number }) => void): void => void (exit = cb),
       write: (d: string): void => void proc.written.push(d),
       resize: (): void => {},
       kill: (): void => {},
       pause: (): void => {},
       resume: (): void => {},
-      emitData: (d: string): void => data(d)
+      emitData: (d: string): void => data(d),
+      emitExit: (exitCode: number): void => exit({ exitCode })
     }
     h.procs.push(proc)
     return proc
@@ -110,15 +113,25 @@ async function makeApp(route: Route) {
   const channels: MessageChannel[] = []
   /** The reveal answers the preload handed the page. */
   const revealed: Record<string, unknown>[] = []
+  /** What reached the page about a PTY's end, in order. */
+  const ends: { kind: 'screen' | 'exit'; id: string; payload: Record<string, unknown> }[] = []
+  /** The host process dies under main. */
+  let loseHost: () => void = () => {}
 
   const preload = createPreloadLink({
     send: (channel, ...args) => hop(() => h.listeners.get(channel)?.({}, ...args)),
     deliverData: (payload) => void page.push(payload),
-    deliverExit: () => {},
+    deliverExit: (payload) =>
+      void ends.push({ kind: 'exit', id: payload.id, payload: payload as never }),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     log: () => {},
-    deliverRevealed: (payload) => void revealed.push(payload as never),
+    deliverRevealed: (payload) => {
+      revealed.push(payload as never)
+      if (payload.request === 0) {
+        ends.push({ kind: 'screen', id: payload.id, payload: payload as never })
+      }
+    },
     doc: 'doc-one'
   })
 
@@ -176,7 +189,7 @@ async function makeApp(route: Route) {
             })
             runPtyHost(pair.host, { loopDelayMs: () => 0 })
           },
-          onExit: () => {},
+          onExit: (listener) => void (loseHost = () => listener(1)),
           kill: () => {}
         }
       },
@@ -229,6 +242,8 @@ async function makeApp(route: Route) {
     page,
     fromHost,
     revealed,
+    ends,
+    loseHost: () => loseHost(),
     toHost: (message: Record<string, unknown>) => toHost(message),
     async open(): Promise<{ id: string; proc: FakeProc }> {
       const id = (await h.handlers.get('pty:create')!(
@@ -387,5 +402,53 @@ describe('a pty main creates starts hidden once a set was sent (AC-26)', () => {
     app.preload.reveal(late.id, 'none')
     await settle()
     expect(app.revealed).toEqual([expect.objectContaining({ id: late.id, data: 'late\r\n' })])
+  })
+})
+
+describe('a hidden pty that ends sends its last screen before the exit (AC-42)', () => {
+  it.each<Route>(['port', 'port off', 'inline', 'dropped link'])('%s', async (route) => {
+    app = await makeApp(route)
+    const hidden = await app.open()
+    const shown = await app.open()
+    app.preload.setDelivery([hidden.id])
+    await settle()
+    hidden.proc.emitData('last words\r\n')
+    shown.proc.emitData('seen\r\n')
+    await settle()
+
+    hidden.proc.emitExit(0)
+    shown.proc.emitExit(0)
+    await settle()
+    const of = (id: string) => app!.ends.filter((end) => end.id === id)
+    expect(of(hidden.id).map((end) => end.kind)).toEqual(['screen', 'exit'])
+    expect(of(hidden.id)[0]!.payload).toMatchObject({
+      request: 0,
+      kind: 'snapshot',
+      data: expect.stringContaining('last words')
+    })
+    // The exit names what the window was given, not what the copy holds.
+    expect(of(hidden.id)[1]!.payload).toMatchObject({ catchUp: true, seq: 0 })
+    // A PTY never hidden gets no final answer.
+    expect(of(shown.id).map((end) => end.kind)).toEqual(['exit'])
+    expect(of(shown.id)[0]!.payload).not.toHaveProperty('catchUp')
+  })
+
+  it('a lost host: main sends the screen from its own copy', async () => {
+    app = await makeApp('port off')
+    const hidden = await app.open()
+    app.preload.setDelivery([hidden.id])
+    await settle()
+    hidden.proc.emitData('last words\r\n')
+    await settle()
+
+    app.loseHost()
+    await settle()
+    expect(app.ends.map((end) => end.kind)).toEqual(['screen', 'exit'])
+    expect(app.ends[0]!.payload).toMatchObject({
+      request: 0,
+      kind: 'snapshot',
+      data: 'last words\r\n'
+    })
+    expect(app.ends[1]!.payload).toMatchObject({ hostRestart: true, catchUp: true })
   })
 })
