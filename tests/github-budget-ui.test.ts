@@ -7,6 +7,7 @@ import type { BudgetPrefs, BudgetSnapshot } from '../src/main/github-budget-core
 import GithubBudgetPill from '../src/renderer/src/components/GithubBudgetPill.vue'
 import GithubBudgetPane from '../src/renderer/src/components/GithubBudgetPane.vue'
 import { useGithubBudgetStore } from '../src/renderer/src/stores/github-budget'
+import { CONSUMER_ORDER } from '../src/renderer/src/lib/github-budget-view'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import {
   exhausted,
@@ -142,6 +143,8 @@ describe('popover (AC-2)', () => {
     const consumers = w.get('[data-testid="gh-consumers"]').text()
     expect(consumers).toContain('Missions · PR and CI')
     expect(consumers).toContain('412')
+    expect(consumers).toContain('Shared PR read')
+    expect(consumers).toContain('Automations')
     expect(consumers).toContain('Outside Harnu')
     expect(consumers).toContain('306')
     expect(w.text()).toContain('Harnu 582')
@@ -172,7 +175,7 @@ describe('popover (AC-2)', () => {
 
   it('exhausted: every Harnu consumer reads paused and the note is the limit note', async () => {
     const w = await open(exhausted())
-    for (const c of ['missions', 'pr-stack', 'review', 'cleanup', 'steward']) {
+    for (const c of CONSUMER_ORDER) {
       expect(w.get(`[data-consumer="${c}"]`).text()).toContain('paused')
     }
     expect(w.get('[data-testid="gh-meters"]').text()).toContain('0 left')
@@ -256,6 +259,13 @@ describe('Settings → GitHub API (AC-3)', () => {
     expect(w.get('[data-row="pr-stack"]').text()).toContain('2 min')
     expect(w.get('[data-row="review"]').text()).toContain('on open')
     expect(w.get('[data-row="steward"]').text()).toContain('on event')
+    expect(w.get('[data-row="reader"]').text()).toContain(
+      'Shared PR read · screens and automations'
+    )
+    expect(w.get('[data-row="reader"]').text()).toContain('1 min')
+    expect(w.get('[data-row="automations"]').text()).toContain(
+      'Automations · notifications and issues'
+    )
     expect(w.get('[data-row="outside"]').text()).toContain('34%')
   })
 

@@ -5800,6 +5800,8 @@
       "missions": "Missões · PR e CI",
       "prStack": "PR Stack",
       "review": "Review",
+      "reader": "Leitura de PRs",
+      "automations": "Automações",
       "cleanup": "Limpeza",
       "steward": "Steward",
       "outside": "Fora do Harnu"
@@ -5816,6 +5818,8 @@
       "missions": "Missões · gates de PR e CI",
       "prStack": "PR Stack",
       "review": "Review",
+      "reader": "Leitura de PRs compartilhada · telas e automações",
+      "automations": "Automações · notificações e issues",
       "cleanup": "Limpeza · checagens de merge",
       "steward": "Steward",
       "delivered": "{n} missão entregue | {n} missões entregues",

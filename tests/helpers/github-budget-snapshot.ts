@@ -52,6 +52,8 @@ function view(args: {
     missions: 0,
     'pr-stack': 0,
     review: 0,
+    reader: 0,
+    automations: 0,
     cleanup: 0,
     steward: 0,
     budget: 0,
