@@ -2867,6 +2867,26 @@ export const useSessionsStore = defineStore('sessions', () => {
       ? { hiddenPath: path }
       : (node?.primary.path ?? path)
     browsingAllFolders.value = false
+    openMainOnly()
+  }
+
+  /** The focused folder's worktree lists go back to closed: the Worktrees group, idle and Shelved. */
+  function closeWorktreeLists(key: string): void {
+    worktreeGroupsOpen.delete(key)
+    idleWorktreesOpen.delete(key)
+    shelvedOpenSet.delete(key)
+  }
+
+  /**
+   * A folder comes into focus in one shape, whatever was persisted: `main` open, its worktrees
+   * collapsed. With no `main` listed there is nothing to open instead, so nothing is folded.
+   */
+  function openMainOnly(): void {
+    const members = folders.value.filter((f) => focusMemberPaths.value?.has(f.path))
+    const hasMain = members.some((f) => f.isMainWorktree)
+    for (const f of members) setCheckoutFolded(f.path, hasMain && !f.isMainWorktree)
+    const repoId = members[0]?.repoId
+    if (repoId) closeWorktreeLists(groupKey('repo', repoId))
   }
 
   /** Back to the full list, every folder collapsed, so the next pick is one click away. */
@@ -2880,7 +2900,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (filterQuery.value.trim() && !filteredFolders.value.some((folder) => folder.path === path)) {
       setFilterQuery('')
     }
-    if (!focusedTree.value?.paths.includes(path)) enterFocus(path)
+    if (focusedTree.value?.paths.includes(path)) return
+    enterFocus(path)
+    // The checkout the operator picked is not hidden by the fold above.
+    revealCheckout(path)
   }
 
   const firstListedFocusPath = computed(() => {
