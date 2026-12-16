@@ -7,23 +7,46 @@ import type { Terminal } from '@xterm/xterm'
 
 /** How many lines, ending at the bottom of the view, identify the place. */
 const ANCHOR_LINES = 5
+/** The most the search may hold the renderer's thread: this is the typing path. */
+const SEARCH_BUDGET_MS = 4
 
 type Readable = Pick<Terminal, 'reset' | 'scrollToLine' | 'rows' | 'buffer'>
 
+const lineText = (term: Readable, line: number): string =>
+  term.buffer.active.getLine(line)?.translateToString(true) ?? ''
+
 /** The text of the `ANCHOR_LINES` lines that end at `last`. */
 function textEndingAt(term: Readable, last: number): string {
-  const buf = term.buffer.active
   let text = ''
   for (let i = Math.max(0, last - ANCHOR_LINES + 1); i <= last; i++) {
-    text += `${buf.getLine(i)?.translateToString(true) ?? ''}\n`
+    text += `${lineText(term, i)}\n`
   }
   return text
 }
 
 /**
+ * The line nearest to `from` where `text` ends, `bottom` being its last line. Undefined when it is not
+ * there, or not found within `SEARCH_BUDGET_MS`.
+ */
+function findPlace(term: Readable, from: number, bottom: string, text: string): number | undefined {
+  const end = term.buffer.active.length - 1
+  const deadline = performance.now() + SEARCH_BUDGET_MS
+  // Nearest first: the same text can be on screen more than once.
+  for (let away = 0; away <= Math.max(from, end - from); away++) {
+    for (const line of [from - away, from + away]) {
+      if (line < 0 || line > end) continue
+      // One line is compared before the others are read.
+      if (lineText(term, line) === bottom && textEndingAt(term, line) === text) return line
+    }
+    if (performance.now() >= deadline) return undefined
+  }
+  return undefined
+}
+
+/**
  * Resets `term`. Call the result once the new screen is written: a view that was scrolled up goes back to
- * the same text, found by what it says since old history may be gone, else by its line number. A view that
- * followed the output is left at the end.
+ * the same text, found by what it says since old history may be gone, else to the same distance from the
+ * end. A view that followed the output is left at the end.
  */
 export function resetKeepingPlace(term: Readable): () => void {
   const buf = term.buffer?.active
@@ -32,21 +55,13 @@ export function resetKeepingPlace(term: Readable): () => void {
     return () => {}
   }
   const last = buf.viewportY + term.rows - 1
+  const below = buf.length - 1 - last
+  const bottom = lineText(term, last)
   const text = textEndingAt(term, last)
   term.reset()
   return () => {
     const end = term.buffer.active.length - 1
-    let at = Math.min(last, end)
-    // Nearest first: the same text can be on screen more than once.
-    for (let away = 0; away <= Math.max(last, end - last); away++) {
-      const found = [last - away, last + away].find(
-        (line) => line >= 0 && line <= end && textEndingAt(term, line) === text
-      )
-      if (found !== undefined) {
-        at = found
-        break
-      }
-    }
+    const at = findPlace(term, Math.min(last, end), bottom, text) ?? end - below
     term.scrollToLine(Math.max(0, at - term.rows + 1))
   }
 }
