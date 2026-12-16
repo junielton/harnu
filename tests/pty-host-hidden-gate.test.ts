@@ -108,6 +108,8 @@ async function makeApp(route: Route) {
   const fromHost: Record<string, unknown>[] = []
   let toHost: (message: Record<string, unknown>) => void = () => {}
   const channels: MessageChannel[] = []
+  /** The reveal answers the preload handed the page. */
+  const revealed: Record<string, unknown>[] = []
 
   const preload = createPreloadLink({
     send: (channel, ...args) => hop(() => h.listeners.get(channel)?.({}, ...args)),
@@ -116,6 +118,7 @@ async function makeApp(route: Route) {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     log: () => {},
+    deliverRevealed: (payload) => void revealed.push(payload as never),
     doc: 'doc-one'
   })
 
@@ -140,6 +143,7 @@ async function makeApp(route: Route) {
   const toPreload: Record<string, (payload: never, ports?: PreloadPort[]) => void> = {
     'pty:data': (payload) => preload.onIpcData(payload),
     'pty:exit': (payload) => preload.onIpcExit(payload),
+    'pty:revealed': (payload) => preload.onIpcRevealed(payload),
     'pty:port': (info, ports) => preload.onPort(info, ports![0]!),
     'pty:linkActive': (payload) => preload.onLinkActive(payload),
     'pty:linkDown': (payload) => preload.onLinkDown(payload)
@@ -224,6 +228,7 @@ async function makeApp(route: Route) {
     arrived,
     page,
     fromHost,
+    revealed,
     toHost: (message: Record<string, unknown>) => toHost(message),
     async open(): Promise<{ id: string; proc: FakeProc }> {
       const id = (await h.handlers.get('pty:create')!(
@@ -324,5 +329,25 @@ describe('a hidden pty sends nothing on either route and keeps its pulse', () =>
     await settle()
     expect(app.arrived).toEqual([])
     expect(hidden.proc.written).toEqual([`${ESC}[1;3R`])
+  })
+})
+
+describe('a reveal is answered on the route it was asked on', () => {
+  it.each<Route>(['port', 'port off', 'inline', 'dropped link'])('%s', async (route) => {
+    app = await makeApp(route)
+    const hidden = await app.open()
+    app.preload.setDelivery([hidden.id])
+    await settle()
+    hidden.proc.emitData('missed\r\n')
+    await settle()
+
+    const request = app.preload.reveal(hidden.id, 'none')
+    await settle()
+    expect(app.revealed).toEqual([
+      expect.objectContaining({ id: hidden.id, request, kind: 'suffix', data: 'missed\r\n' })
+    ])
+    hidden.proc.emitData('after\r\n')
+    await settle()
+    expect(app.text(hidden.id)).toBe('after\r\n')
   })
 })
