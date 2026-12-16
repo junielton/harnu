@@ -9616,8 +9616,8 @@ exclusively existing tokens** — no new color, radius, or size.
     worktree with uncommitted changes / unpushed commits, and only then does the app
     reveal a `--red-soft`/`--red` block explaining the risk and the `Force
 remove (discards uncommitted / unpushed work)` toggle with a `--red` label.
-- **Footer:** **Cancel** (ghost) + **destructive** button `Remove` — Danger variant
-  (`bg-red-soft`/`text-red`, hover `opacity-80`, `trash-2` icon), **never**
+- **Footer:** **Cancel** (ghost) + **destructive** button `Remove` — `Button` danger
+  (`--color-red` text, red-line border, red-soft on hover, `trash-2` icon), **never**
   `--accent`. Backdrop / Esc / Cancel = doesn't remove.
 
 On confirm: `window.api.worktreeRemove({ repoPath, worktreePath, force,
@@ -11877,9 +11877,10 @@ sweeping, and a dialog that never sweeps must not say "never swept".
    restated at batch level and survives a long list.
 
 **Footer:** `totals` ("{worktrees} worktrees · {size} back"), or `totalsUnknown`
-when any item is unmeasured; Cancel/Close ghost button; the confirm button
-`bg-accent-soft text-accent` with `PackageMinus` (spinner `Loader2` while
-running) — accent, not red: dehydration is reversible by the repo's own setup.
+when any item is unmeasured; Cancel/Close ghost button; the confirm button is
+`Button` primary (`--color-accent` / `--color-accent-ink`) with `PackageMinus`
+(spinner `Loader2` while running) — accent, not red: dehydration is reversible by
+the repo's own setup.
 
 **Progress and failure** follow the sweep dialog: a per-row `Check` (green) or
 `TriangleAlert` (red) as results stream in (`reaper:dehydrateProgress`); a
