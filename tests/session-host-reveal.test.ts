@@ -171,6 +171,10 @@ function fakeApi() {
     ptyDestroy: vi.fn(),
     ptyRekey: vi.fn(),
     ptyListLive: vi.fn(async () => [] as unknown[]),
+    /** Every live PTY: the sessions above, and whatever a test adds. */
+    ptyIds: vi.fn(async (): Promise<string[]> =>
+      ((await api.ptyListLive()) as { ptyId: string }[]).map((p) => p.ptyId)
+    ),
     ptyReplay: vi.fn(async () => ({ data: '', seq: 0 })),
     hooksStatus: vi.fn(async () => ({ injectPerSession: false })),
     paneScreenSnapshot: vi.fn(),

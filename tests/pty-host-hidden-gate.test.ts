@@ -586,3 +586,12 @@ describe('the probe build counts what of the copy was meant for the window (AC-4
     expect(counts()).toEqual({ delivered: 1, hidden: 2 })
   })
 })
+
+describe('main lists every live pty, so a new document can hide them (AC-26)', () => {
+  it('a session and a terminal of no session', async () => {
+    app = await makeApp('port')
+    const session = await app.open()
+    const agent = await app.background()
+    expect(await h.handlers.get('pty:ids')?.({})).toEqual([session.id, agent.id])
+  })
+})

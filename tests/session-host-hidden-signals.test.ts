@@ -171,6 +171,10 @@ function fakeApi() {
     ptyDestroy: vi.fn(),
     ptyRekey: vi.fn(),
     ptyListLive: vi.fn(async () => [] as unknown[]),
+    /** Every live PTY: the sessions above, and whatever a test adds. */
+    ptyIds: vi.fn(async (): Promise<string[]> =>
+      ((await api.ptyListLive()) as { ptyId: string }[]).map((p) => p.ptyId)
+    ),
     ptyReplay: vi.fn(async () => ({ data: '', seq: 0 })),
     hooksStatus: vi.fn(async () => ({ injectPerSession: false })),
     paneScreenSnapshot: vi.fn(),
@@ -555,5 +559,15 @@ describe('a new document with nothing on screen (AC-26)', () => {
     await host.showInHost('A', 's1')
     expect(env.api.ptyReveal.mock.calls).toEqual([['pty-7', 'none']])
     expect(env.hidden()).toEqual(['pty-9'])
+  })
+})
+
+describe('a live terminal of no session after a reload (AC-26)', () => {
+  it('is hidden too', async () => {
+    // An agent's terminal: main lists it among its PTYs, not among the sessions.
+    env.api.ptyIds.mockResolvedValue(['pty-3'])
+    await load()
+    await settle()
+    expect(env.hidden()).toEqual(['pty-3'])
   })
 })
