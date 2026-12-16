@@ -12,6 +12,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-16
 
+### Changed
+
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
+
+### Fixed
+
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
 ### Fixed
 
 - **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
