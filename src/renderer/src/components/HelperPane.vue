@@ -32,6 +32,12 @@ interface LiveHelper {
   /** T628: cancels the observer's pending trailing refit (see `createReflowGate`). */
   reflowCancel?: () => void
   focusCleanup: (() => void) | null
+  /** S-5b: how this xterm gets output when it can be hidden; null when it cannot. */
+  stream: PtyStream | null
+  /** The pane is not on screen, as the tab layer told it last. */
+  concealed: boolean
+  /** The host's grid is being given to xterm: the PTY is not told. */
+  sizing: boolean
 }
 
 /**
@@ -87,6 +93,7 @@ import { useUiStore } from '../stores/ui'
 import { DEFAULT_TERMINAL_FONT_SIZE, useSettingsStore } from '../stores/settings'
 import { useHelpersStore, isAgentTerminalPane, type AnyHelperPane } from '../stores/helpers'
 import { adoptTerminal } from '../lib/adopt-pty'
+import { createPtyStream, forgetPty, hidePty, type PtyStream } from '../lib/pty-delivery'
 import { releaseHelperPty } from '../lib/helper-pty-release'
 import { paneRegistry, type HelperPtyKind } from '../lib/pane-registry'
 import { useThemeStore } from '../stores/theme'
@@ -103,7 +110,7 @@ import { composeReviewCorrective, type ReviewCorrective } from '../../../main/re
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import TerminalPane from './TerminalPane.vue'
 import { focusHost, spawnFailureText } from '../lib/session-host'
-import { resizeWhenShown, trackShown } from '../lib/terminal-shown'
+import { resizeWhenShown, trackShown, whenFitted } from '../lib/terminal-shown'
 
 /**
  * Per-helper xterm host. One instance per pane in the right-side split
@@ -285,6 +292,8 @@ function fitHelper(live: LiveHelper, host: HTMLElement): void {
       return measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
     },
     (next) => {
+      // Not while a reveal is being fetched or written (S-5b): it runs once, after.
+      if (live.stream?.deferFit()) return
       live.term.resize(next.cols, next.rows)
       window.api.ptyResize(live.ptyId, next.cols, next.rows)
     }
@@ -308,7 +317,10 @@ function attachResizeObserver(live: LiveHelper, host: HTMLElement): void {
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
   })
   live.reflowCancel = gate.cancel
-  const ro = new ResizeObserver(() => gate.observe())
+  const ro = new ResizeObserver(() => {
+    syncHelperShown(live)
+    gate.observe()
+  })
   ro.observe(host)
   live.resizeObserver = ro
 }
@@ -328,6 +340,8 @@ function attachLiveHelper(live: LiveHelper, host: HTMLElement, paneId: string): 
   if (live.term.options.fontSize !== fs) live.term.options.fontSize = fs
   // A tab its group does not show has no size: it keeps the grid it has and refits once shown.
   fitHelper(live, host)
+  live.concealed = !!props.concealed
+  syncHelperShown(live)
   attachResizeObserver(live, host)
   if (live.focusCleanup) {
     live.focusCleanup()
@@ -370,6 +384,17 @@ function detachLiveHelper(live: LiveHelper, paneId: string): void {
   unregisterFocusedPane(paneId)
   const el = live.term.element
   if (el && el.parentNode) el.parentNode.removeChild(el)
+  syncHelperShown(live)
+}
+
+/**
+ * Delivery follows this xterm (S-5b): one that is off the page, on a tab not shown or covered by a
+ * view is hidden, and one shown again is revealed.
+ */
+function syncHelperShown(live: LiveHelper): void {
+  if (!live.stream) return
+  const host = live.term.element?.parentElement
+  live.stream.setShown(!!host?.isConnected && !live.concealed && !isHiddenTab(host))
 }
 
 /**
@@ -391,6 +416,11 @@ function disposeLiveHelper(live: LiveHelper, paneId: string): void {
     releaseHelperPty(live, window.api)
   } catch {
     /* already dead */
+  }
+  // An agent terminal's PTY lives on with no xterm; every other one is gone.
+  if (live.stream) {
+    if (live.terminalId !== undefined) hidePty(window.api, live.ptyId)
+    else forgetPty(live.ptyId)
   }
   try {
     live.term.dispose()
@@ -526,7 +556,10 @@ async function createLiveHelper(
     ...(agentTerminal ? { terminalId: agentTerminal.terminalId } : {}),
     ioDisposers: [],
     resizeObserver: null,
-    focusCleanup: null
+    focusCleanup: null,
+    stream: null,
+    concealed: !!props.concealed,
+    sizing: false
   }
   // Every later fit waits until xterm draws the terminal (S-12 delta 3).
   live.ioDisposers.push(trackShown(term))
@@ -571,7 +604,44 @@ async function createLiveHelper(
   // Data wiring — single-channel pty:data multiplexer is in preload; the
   // returned disposer removes our callback from the per-id Set. Kept on
   // `ioDisposers` so it survives detach (the PTY keeps filling the buffer).
-  if (agentTerminal) {
+  // S-5b: with hiding on, output comes through a stream that can reveal it, and an agent
+  // terminal's adoption is that reveal.
+  const stream = window.api.ptyHideEnabled
+    ? createPtyStream({
+        ptyId,
+        api: window.api,
+        adopt: !!agentTerminal,
+        take: (data) => ({ write: (done) => term.write(data, done), drop: () => {} }),
+        fit: (done) => {
+          const at = term.element?.parentElement
+          if (!at?.isConnected) return done()
+          fitHelper(live, at)
+          whenFitted(term, done)
+        },
+        reset: () => term.reset(),
+        size: (cols, rows) => {
+          live.sizing = true
+          term.resize(cols, rows)
+          live.sizing = false
+        },
+        write: (data, done) => term.write(data, done)
+      })
+    : null
+  live.stream = stream
+
+  if (stream) {
+    live.ioDisposers.push(window.api.onPtyData(ptyId, (data, seq) => stream.data(data, seq)))
+    live.ioDisposers.push(() => stream.dispose())
+    if (agentTerminal) {
+      const input = term.onData((data) =>
+        window.api.ptyWrite(ptyId, data, provenance.isOperatorKey(data))
+      )
+      live.ioDisposers.push(() => input.dispose())
+      if (!hidden) window.api.ptyResize(ptyId, term.cols, term.rows)
+    } else {
+      live.ioDisposers.push(helpers.watchPaneForExit(props.worktreePath, paneId, ptyId))
+    }
+  } else if (agentTerminal) {
     // Adopt: subscribe first, replay, dedupe (see `adoptTerminal`). The store armed this
     // terminal's exit watch when its pane landed, so none is wired here. `adoptTerminal` also
     // wires the pane's input and keeps its xterm's query replies out of the PTY while the
@@ -598,7 +668,9 @@ async function createLiveHelper(
   // after the adoption above, so the line follows the replayed scrollback.
   live.ioDisposers.push(
     window.api.onPtyExit(ptyId, (evt) => {
-      if (evt.hostRestart) term.write(hostRestartedLine())
+      if (!evt.hostRestart) return
+      if (stream) stream.end(hostRestartedLine())
+      else term.write(hostRestartedLine())
     })
   )
 
@@ -606,7 +678,9 @@ async function createLiveHelper(
   if (!agentTerminal) {
     term.onData((data) => window.api.ptyWrite(ptyId, data, provenance.isOperatorKey(data)))
   }
-  term.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
+  term.onResize(({ cols, rows }) => {
+    if (!live.sizing) window.api.ptyResize(ptyId, cols, rows)
+  })
 
   // Clipboard, word/char-delete, and font-size chords (design.md §6) — same
   // keymap the main pane uses, so the split behaves identically.
@@ -620,6 +694,7 @@ async function createLiveHelper(
   liveHelpers.set(paneId, live)
   attachResizeObserver(live, host)
   live.focusCleanup = installFocusListeners(live, paneId)
+  syncHelperShown(live)
   // An agent's terminal never takes the keyboard from the operator (tabs shell S-6: it opens unfocused, even when it
   // lands as the shown tab of an empty group).
   if (!agentTerminal) term.focus()
@@ -694,6 +769,18 @@ onBeforeUnmount(() => {
   const live = liveHelpers.get(props.pane.id)
   if (live) detachLiveHelper(live, props.pane.id)
 })
+
+// S-5b: a pane off screen or covered is not sent its output. After the DOM shows the change.
+watch(
+  () => props.concealed,
+  (concealed) => {
+    const live = liveHelpers.get(props.pane.id)
+    if (!live) return
+    live.concealed = !!concealed
+    syncHelperShown(live)
+  },
+  { flush: 'post' }
+)
 
 /**
  * Terminal font-size broadcast (terminal-font-settings spec §7). Mirrors the

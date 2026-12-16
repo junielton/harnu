@@ -379,6 +379,8 @@ describe('which terminals are sent their output (AC-26)', () => {
     env.emit('pty-2', 'older', 8)
     env.answer('pty-2', { request: watcher, endSeq: 10 })
     env.answer('pty-2', { request: xterm, data: 'caught up', endSeq: 10 })
+    // One still in flight below the answer's end does not count either.
+    env.emit('pty-2', 'late older', 9)
     await vi.advanceTimersByTimeAsync(400)
     expect(writes()).toHaveLength(1)
     expect(termOf('pty-2').written).toContain('caught up')
@@ -415,6 +417,8 @@ describe('which terminals are sent their output (AC-26)', () => {
     const away = host.showInHost('A', 's2')
     await vi.advanceTimersByTimeAsync(100)
     await away
+    // The gate arms on the watchdog's first retry.
+    await vi.advanceTimersByTimeAsync(900)
     expect(writes()).toEqual([])
     expect(env.hidden()).toEqual([])
     await vi.advanceTimersByTimeAsync(10_000)
@@ -436,6 +440,33 @@ describe('which terminals are sent their output (AC-26)', () => {
     expect(onOutput).toHaveBeenCalledTimes(2)
     hold.release()
     expect(env.hidden()).toEqual(['pty-9'])
+  })
+
+  it('a terminal made for a PTY already hidden asks for it', async () => {
+    const delivery = await import('../src/renderer/src/lib/pty-delivery')
+    vi.useFakeTimers()
+    // A paste that ended before any terminal of the PTY existed left it hidden.
+    delivery.holdDelivery(env.api as never, 'pty-9', () => {}).release()
+    env.api.ptyReveal.mockClear()
+    const written: string[] = []
+    const stream = delivery.createPtyStream({
+      ptyId: 'pty-9',
+      api: env.api as never,
+      take: (data) => ({ write: () => written.push(data), drop: () => {} }),
+      fit: (done) => done(),
+      reset: () => {},
+      size: () => {},
+      write: (data, done) => {
+        written.push(data)
+        done()
+      }
+    })
+    stream.setShown(true)
+    expect(env.api.ptyReveal.mock.calls).toEqual([['pty-9', 'none']])
+    env.answer('pty-9', { request: requestOf(0), data: 'all of it', endSeq: 9 })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(written).toEqual(['all of it'])
+    stream.dispose()
   })
 
   it('a keyless helper is delivered while shown and revealed when shown again', async () => {

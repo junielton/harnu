@@ -89,7 +89,7 @@ export interface IPty {
 export type HoldSource = 'renderer' | 'mainModel'
 
 /** `ptyId` names the stream; node-pty's options are the rest. */
-export type RemoteSpawnOptions = PtySpawnOptions & { ptyId?: string }
+export type RemoteSpawnOptions = PtySpawnOptions & { ptyId?: string; background?: boolean }
 
 export type OutputListener = (
   id: string,
@@ -469,7 +469,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
 
   function spawn(file: string, args: string[], options: RemoteSpawnOptions): IPty {
     if (!admitting) return refused()
-    const { ptyId, ...spawnOptions } = options
+    const { ptyId, background, ...spawnOptions } = options
     const id = ptyId ?? `pty-${lastIncarnation + 1}`
     const incarnation = ++lastIncarnation
     const to = { id, incarnation }
@@ -507,7 +507,14 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
     processes.set(incarnation, proc)
     latest.set(id, incarnation)
     released.delete(id)
-    post({ type: 'spawn', ...to, file, args, options: spawnOptions })
+    post({
+      type: 'spawn',
+      ...to,
+      file,
+      args,
+      options: spawnOptions,
+      ...(background ? { background: true } : {})
+    })
 
     return {
       get pid() {
