@@ -570,3 +570,18 @@ describe('the probe build the smoke script reads (AC-44)', () => {
     vi.unstubAllEnvs()
   })
 })
+
+describe('the seam between an answer and the chunks queued behind it (AC-25)', () => {
+  it('a chunk that ends exactly at endSeq is not written again', async () => {
+    const { host, term } = await hiddenS1()
+    vi.useFakeTimers()
+    await host.showInHost('A', 's1')
+    // All arrive before the answer; 'four' ends exactly where the answer ends.
+    env.emit('pty-1', 'three', 11)
+    env.emit('pty-1', 'four', 15)
+    env.emit('pty-1', 'five', 19)
+    env.answer('pty-1', { request: lastRequest(), data: 'twothreefour', endSeq: 15 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(term.written).toEqual(['twothreefour', 'five'])
+  })
+})
