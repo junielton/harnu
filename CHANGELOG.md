@@ -12,6 +12,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-16
 
+### Fixed
+
+- **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
 ### Changed
 
 - The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
