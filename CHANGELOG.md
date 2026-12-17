@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-17
+
+### Added
+
+- **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
+- **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
+
 ## 2026-12-13
 
 ### Added

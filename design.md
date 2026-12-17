@@ -5936,6 +5936,18 @@ surface changed. It fills the pane under the header and owns its scroll; no inne
   Markdown view mode (prose and lesson) is untouched and still goes through `MarkdownRenderer`.
 - **Wrap (D-1).** Prose files (`.md`, `.markdown`, `.mdx`, `.txt`) soft-wrap; code and every
   other extension scroll horizontally (`shouldWrap`).
+- **Image paste and drop (Markdown files only).** Pasting an image, or dropping one on the editor
+  in edit mode, saves it to an `assets/` folder next to the file (`image-<YYYYMMDD>-<HHMMSS>.<ext>`,
+  never overwriting an earlier one) and inserts `![image](assets/<file>)` at the caret, or where
+  it was dropped. The folder inherits the file's git status: a note in `.harnu/notes/` keeps its
+  images in `.harnu/notes/assets/`, which git never sees; a versioned `docs/guide.md` gets
+  `docs/assets/`. A clipboard that also carries text (a spreadsheet range) pastes as text, and
+  every other file type, and view mode, paste as before. Feedback is a toast, no new chrome: a
+  `success` toast "Image saved to {path}" (2.5 s) or a `danger` toast naming the refusal (over
+  2 MB, not a supported image, could not save). The preview shows relative images by reading
+  them through the confined `markdown:read` and using the returned `data:` URL (the CSP allows
+  `img-src data:` only); a missing or refused image shows its alt text. Copy lives in
+  `markdownPane.imageSaved` and `markdownPane.error.image*`.
 - **Search panel.** `Ctrl/⌘+F` opens CodeMirror's search and replace panel docked at the top of
   the editor: find field, next / previous / all, `Match case`, `Regex`, `Whole word`, replace
   field, `Replace`, `Replace all`, and a close `×` (`aria-label` `Close`). Surface

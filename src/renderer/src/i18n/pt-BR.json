@@ -282,6 +282,7 @@
       "discard": "Não salvar",
       "cancel": "Cancelar"
     },
+    "imageSaved": "Imagem salva em {path}",
     "changedOnDisk": {
       "title": "Este arquivo mudou no disco",
       "reload": "Recarregar"
@@ -304,7 +305,10 @@
       "notFound": "Arquivo não encontrado.",
       "readFailed": "Não foi possível ler este arquivo.",
       "writeFailed": "Não foi possível salvar este arquivo.",
-      "symlink": "Este caminho é um symlink — o Harnu não vai segui-lo."
+      "symlink": "Este caminho é um symlink — o Harnu não vai segui-lo.",
+      "imageTooLarge": "Essa imagem é grande demais para colar (máximo de 2 MB).",
+      "imageNotSupported": "O conteúdo da área de transferência não é uma imagem compatível.",
+      "imageFailed": "Não foi possível salvar a imagem colada."
     }
   },
   "diagramPane": {
