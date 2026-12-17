@@ -22,7 +22,7 @@
  * `reader`, since every screen shares it (S-8, D-2); the reads only automations make (notifications,
  * issues, collaborators, `rest`) stay consumer `automations`. A missing `gh`, a signed-out one and a repo
  * without a GitHub remote are statuses it returns, never throws. The GitHub event sources (S-3) feed its
- * demand; the PR stack reads `prs()` since S-8, and the mission facts and the review pane follow.
+ * demand; the PR stack (S-8), the mission facts and the card watch (S-9) read `prs()`; the review pane follows.
  */
 
 import * as path from 'node:path'

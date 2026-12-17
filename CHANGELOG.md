@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-17
 
+### Changed
+
+- **Missions and the board read pull requests through Harnu's shared GitHub reader.** The pull request facts in a mission, and the check that moves a card to Review when its PR opens, now take the read the PR Stack and your automations already made on that repo, from any of its worktrees, so having them open together adds no pull request list reads. What they show is unchanged. CI runs and merge commits are still read separately, and still count as **Missions** in the GitHub budget.
+
 ### Fixed
 
 - **The PR Stack timestamp shows the real age of the pull requests.** When a background refresh took its pull requests from a read Harnu had already made, the time next to **Refresh** started over as if they had just been read, so they could be up to a minute older than it said (two minutes when Harnu follows more than ten repos, five while your GitHub budget runs low). It now counts from the moment GitHub was read.
