@@ -596,9 +596,9 @@ async function worktreeHead(worktreePath: string): Promise<Omit<WorktreePrJoin, 
  * T358 S6 — the one join `mission_get` reads commits and PRs through (design
  * §7): each linked worktree → its branch, head commit and the PRs whose head is
  * that branch; plus bare branches (a card's `executedIn`) and PR numbers (a
- * `pr` link). The same `gh pr list` the canvas runs ({@link fetchPrs}), asked
- * ONCE for the repo, so a mission with many links costs one round trip — and,
- * through {@link fetchPrsCached}, shared by every mission of that repo for a minute or the reader's period.
+ * `pr` link). The PRs come from the shared reader ({@link fetchPrsCached}), asked
+ * ONCE for the repo, so a mission with many links costs at most one read — shared by every mission
+ * of that repo, the card watch, the canvas and the automations for a minute or the reader's period.
  *
  * Degrades like the canvas: `gh` absent or failing is `ghAvailable: false` with
  * empty PR lists, never a throw. `gh` is not called at all when no ref needs it.

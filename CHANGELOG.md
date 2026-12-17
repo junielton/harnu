@@ -17,6 +17,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
 - **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
 
+### Changed
+
+- **Missions and the board read pull requests through Harnu's shared GitHub reader.** The pull request facts in a mission, and the check that moves a card to Review when its PR opens, now take the read the PR Stack and your automations already made on that repo, from any of its worktrees, so having them open together adds no pull request list reads. What they show is unchanged. CI runs and merge commits are still read separately, and still count as **Missions** in the GitHub budget.
+
 ### Fixed
 
 - **A shelved worktree no longer drops out of the sidebar in two rare cases.** When a worktree was shelved inside another one and the outer one was then removed, by Harnu or in a terminal, the shelved one lost its pin and its rows went with the outer one's. The same could happen to a shelved worktree the sidebar knew through a symlink. Both now stay, and the outer one's own rows still go.
