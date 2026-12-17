@@ -73,8 +73,8 @@ const ARCHIVE_SETTLE_MS = 10_000
 /**
  * Archives idle sessions on Harnu's own behalf, as Cleanup does for the session that opened a merged
  * or closed PR (clean-worktree-on-pr-merge, R-3):
- * the same store, and the same refusals decided inside its write, as `archive_session` (working,
- * a parked approval, an open Your move card). Then waits up to {@link ARCHIVE_SETTLE_MS} for each
+ * the same store, and the same refusals decided inside its write, as `archive_session` (working or
+ * waiting for input, an open Your move card). Then waits up to {@link ARCHIVE_SETTLE_MS} for each
  * archived session's process to end. Resolves to the ids archived and no longer running.
  */
 export async function archiveIdleSessions(sessionIds: string[]): Promise<ReadonlySet<string>> {

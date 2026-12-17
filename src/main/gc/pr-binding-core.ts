@@ -134,7 +134,7 @@ function timeOf(iso: string | null | undefined): number | null {
 
 /**
  * The opener to archive, or null. It must be the ONLY session open in the worktree, the one that
- * opened the PR, idle (not working, no parked approval, no open Your move card), and quiet since
+ * opened the PR, idle (not working or waiting for input, no open Your move card), and quiet since
  * the PR merged or closed (`lastActivityAt <= since`). Any doubt spares it.
  */
 export function archivableOpener(
