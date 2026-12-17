@@ -447,6 +447,7 @@ function takeGpu(live: LiveHelper, host: HTMLElement): void {
 
 interface RenderServiceInternals {
   _isPaused?: boolean
+  _pausedResizeTask?: { flush(): void }
   _renderer?: { value?: { renderRows?: (start: number, end: number) => void } }
 }
 
@@ -465,6 +466,9 @@ function setRenderPaused(live: LiveHelper, paused: boolean): void {
   if (!service) return
   service._isPaused = paused
   live.renderPaused = paused
+  // xterm queues a resize while it is paused and applies it when it resumes: resuming by hand must too,
+  // or a DOM renderer keeps the row elements of the size it had before.
+  if (!paused) service._pausedResizeTask?.flush()
 }
 
 /**
