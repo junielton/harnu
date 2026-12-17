@@ -411,4 +411,23 @@ describe('a helper shell draws on the GPU', () => {
     expect(service._isPaused).toBe(false)
     expect(queued).toEqual(['resize'])
   })
+
+  it('a shell that draws on the GPU is fitted without a DOM probe', async () => {
+    const one = await openShell('no-probe')
+    expect(one.term.webgl).toBe(true)
+    // The grid comes from the cell the renderer draws: a probe element appended and measured would force
+    // a layout per shell, which is most of the time a layout flip of many shells takes.
+    const created = vi.spyOn(document, 'createElement')
+    await one.w.setProps({ concealed: true })
+    await settle()
+    await one.w.setProps({ concealed: false })
+    await settle()
+    for (const resized of [...observers]) resized()
+    await settle()
+    const probes = created.mock.calls.filter(([tag]) => tag === 'span').length
+    created.mockRestore()
+    expect(one.term.webgl).toBe(true)
+    expect(grid(one)).toEqual(WEBGL_GRID)
+    expect(probes).toBe(0)
+  })
 })
