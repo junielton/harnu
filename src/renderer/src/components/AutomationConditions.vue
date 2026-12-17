@@ -40,8 +40,18 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const tr = t as (key: string, named?: Record<string, unknown>, n?: number) => string
 
-/** The index (in `modelValue`) of the condition whose small form is open. */
-const openIndex = ref<number | null>(null)
+/**
+ * The kind of the condition whose small form is open. Keyed by kind, not by position: each kind is
+ * there once (the menu lists only kinds not already there), and a condition removed before it, here
+ * or by the dialog (its window of hours), must not move the open form onto another.
+ */
+const openKind = ref<AutomationCondition['kind'] | null>(null)
+/** Where the open condition is in `modelValue` now, or `null` when none is open (or it is gone). */
+const openIndex = computed<number | null>(() => {
+  if (openKind.value === null) return null
+  const i = props.modelValue.findIndex((c) => c.kind === openKind.value)
+  return i < 0 ? null : i
+})
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 
@@ -77,12 +87,12 @@ function remove(index: number): void {
     'update:modelValue',
     props.modelValue.filter((_, i) => i !== index)
   )
-  if (openIndex.value === index) openIndex.value = null
-  else if (openIndex.value !== null && openIndex.value > index) openIndex.value -= 1
+  if (openIndex.value === index) openKind.value = null
 }
 
 function toggleOpen(index: number): void {
-  openIndex.value = openIndex.value === index ? null : index
+  const kind = props.modelValue[index]?.kind ?? null
+  openKind.value = openKind.value === kind ? null : kind
 }
 
 const FRESH: Record<Exclude<OfferedCondition, 'hours'>, () => AutomationCondition> = {
@@ -101,7 +111,7 @@ function add(kind: OfferedCondition): void {
   }
   const next = [...props.modelValue, FRESH[kind]()]
   emit('update:modelValue', next)
-  openIndex.value = kind === 'not-draft' ? null : next.length - 1
+  openKind.value = kind === 'not-draft' ? null : kind
 }
 
 function toggleMenu(): void {
