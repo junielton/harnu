@@ -265,4 +265,52 @@ describe('a helper shell draws on the GPU', () => {
     expect(grid(shells[0])).toEqual(DOM_GRID)
     expect(ptySize(first)).toEqual([DOM_GRID.cols, DOM_GRID.rows])
   })
+
+  it('contexts are returned when a helper shell leaves the screen', async () => {
+    const one = await openShell('back-one')
+    expect(one.term.webgl).toBe(true)
+    await one.w.setProps({ concealed: true })
+    await settle()
+    expect(one.term.webgl).toBe(false)
+    await one.w.setProps({ concealed: false })
+    await settle()
+    expect(one.term.webgl).toBe(true)
+    const shells = [one, ...(await openShells('back', MAX_GPU_CONTEXTS - 1))]
+    const waiting = await openShell('back-waiting')
+    expect(waiting.term.webgl).toBe(false)
+
+    // Its tab is no longer shown: the context goes to the visible shell that had none.
+    await shells[0].w.setProps({ concealed: true })
+    await settle()
+    expect(shells[0].term.webgl).toBe(false)
+    expect(waiting.term.webgl).toBe(true)
+    expect(grid(waiting)).toEqual(WEBGL_GRID)
+
+    // A folder switch unmounts the pane: its context is free for the next one on screen.
+    shells[1].w.unmount()
+    mounted.splice(mounted.indexOf(shells[1].w), 1)
+    await settle()
+    expect(liveGpuContextCount()).toBe(MAX_GPU_CONTEXTS - 1)
+    const next = await openShell('back-next')
+    expect(next.term.webgl).toBe(true)
+
+    // Shown again with every context taken, it draws with DOM, then takes the one a closed shell leaves.
+    await shells[0].w.setProps({ concealed: false })
+    await settle()
+    expect(shells[0].term.webgl).toBe(false)
+    expect(grid(shells[0])).toEqual(DOM_GRID)
+    await next.w.setProps({ concealed: true })
+    await settle()
+    expect(shells[0].term.webgl).toBe(true)
+    expect(grid(shells[0])).toEqual(WEBGL_GRID)
+
+    // A shell mounted off screen takes none.
+    const unseen = await openShell('back-unseen', true)
+    expect(unseen.term.webgl).toBe(false)
+    expect(hoisted.contexts.peak).toBe(MAX_GPU_CONTEXTS)
+
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(liveGpuContextCount()).toBe(0)
+    expect(hoisted.contexts.live).toBe(0)
+  })
 })
