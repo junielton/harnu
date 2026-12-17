@@ -53,6 +53,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   redrawn, with its text and history, but without inline images. If you had scrolled up, you stay at the lines
   you were reading, or at the same distance from the end when Harnu cannot find them at once. Folder terminals
   are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
+- **Side terminals now draw on the GPU, so typing stays fast with many on screen.** Past 14 terminals drawn
+  this way at once, the rest keep the slower drawing until one leaves the screen.
 
 ### Fixed
 
