@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-17
+
+### Fixed
+
+- **The PR Stack timestamp shows the real age of the pull requests.** When a background refresh took its pull requests from a read Harnu had already made, the time next to **Refresh** started over as if they had just been read, so they could be up to a minute older than it said (two minutes when Harnu follows more than ten repos, five while your GitHub budget runs low). It now counts from the moment GitHub was read.
+
 ## 2026-12-15
 
 ### Added
