@@ -67,4 +67,13 @@ describe('removed folders core', () => {
     expect(withoutRemovedFolders(list, ['/link'], P, [WT])).toEqual([])
     expect(withoutRemovedFolders(list, ['/link'], P, [WT], spellings)).toBe(list)
   })
+
+  it('a hollow root is gone, and the rows the shell says to keep stay', () => {
+    const gone = goneRoots([WT], new Map([[WT, 'hollow' as const]]), [], P)
+    expect(gone).toEqual([WT])
+    const list = [WT, `${WT}/api`, `${WT}/y`].map((p) => ({ path: p }))
+    expect(withoutRemovedFolders(list, gone, P, [], undefined, new Set([`${WT}/y`]))).toEqual([
+      { path: `${WT}/y` }
+    ])
+  })
 })
