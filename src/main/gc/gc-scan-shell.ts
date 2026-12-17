@@ -100,11 +100,13 @@ import { isInside } from '../containers/containers-core'
 import { canonicalPathKey, type WorktreeBundle } from './bundle-core'
 import { sessionActivityAt } from './gc-sessions'
 import { shelveCandidate } from './shelve-eligibility-core'
+import { readShelveManifest } from './shelve-manifest-shell'
 import {
   applyPrBindings,
   staleBindings,
   type OpenSession,
   type PrArchive,
+  type PrBindingInput,
   type PrNotice,
   type PrRelease
 } from './pr-binding-core'
@@ -632,6 +634,19 @@ async function openSessionReader(
   }
 }
 
+/** The repos among these whose WORKTREE.md delegates create or remove; unreadable counts as one. */
+async function delegatingRepos(repoPaths: ReadonlySet<string>): Promise<Set<string>> {
+  const out = new Set<string>()
+  for (const repo of repoPaths) {
+    const delegates = await readShelveManifest(repo).then(
+      (m) => m.delegates,
+      () => true
+    )
+    if (delegates) out.add(repo)
+  }
+  return out
+}
+
 /**
  * Applies the PR bindings to the bundles (`pr-binding-core`). A read-only gather only labels the
  * bundles with their PR; a persisting one also decides releases, archives and early shelves, and
@@ -669,7 +684,7 @@ async function applyBindings(
       ctx.persisting && !ctx.activityUnknown
         ? await openSessionReader(ctx.fleet, ctx.sessionCanonical)
         : (): null => null
-    const outcome = applyPrBindings({
+    const input: PrBindingInput = {
       bundles,
       bindings: prefs.prBindings,
       fateInputs: ctx.fateInputs,
@@ -689,7 +704,21 @@ async function applyBindings(
       shelveBlocked: (b) =>
         shelveCandidate(b, { prefs, driftedCwds: ctx.driftedCwds, canonical: ctx.canonical }) !==
         null
-    })
+    }
+    let outcome = applyPrBindings(input)
+    // Shelving refuses every worktree of a repo whose WORKTREE.md delegates create or remove, so the
+    // opener of a closed PR must not be archived for it. The manifest is read only for the repos this
+    // would archive one in, once each, and then the (pure) decision is taken again with the answer.
+    const asked = new Set(
+      outcome.archives.filter((a) => a.why === 'closed').map((a) => a.before.item.repoPath)
+    )
+    const delegating = await delegatingRepos(asked)
+    if (delegating.size > 0) {
+      outcome = applyPrBindings({
+        ...input,
+        shelveBlocked: (b) => delegating.has(b.item.repoPath) || (input.shelveBlocked?.(b) ?? false)
+      })
+    }
     if (!ctx.persisting) return { bundles: outcome.bundles, actions: undefined }
     const bound = Object.values(prefs.prBindings)
     const missing = await missingFolders(bound.map((b) => b.path))

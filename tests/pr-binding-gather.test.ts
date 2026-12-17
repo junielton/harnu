@@ -24,7 +24,10 @@ const h = vi.hoisted(() => ({
   fleet: [] as Array<{ path: string; sessions: Array<{ sessionId: string; fileMtime: number }> }>,
   live: new Set<string>(),
   /** `~/.claude/projects` cannot be listed. */
-  transcriptsUnreadable: false
+  transcriptsUnreadable: false,
+  /** Every repo whose WORKTREE.md was read for shelving, in order. */
+  manifestReads: [] as string[],
+  manifestFails: false
 }))
 
 vi.mock('electron', () => ({
@@ -60,6 +63,17 @@ vi.mock('../src/main/gc/gc-transcripts', async (orig) => ({
     cwdOf: async () => null
   })
 }))
+vi.mock('../src/main/gc/shelve-manifest-shell', async (orig) => {
+  const real = await orig<typeof import('../src/main/gc/shelve-manifest-shell')>()
+  return {
+    ...real,
+    readShelveManifest: async (repoPath: string) => {
+      h.manifestReads.push(repoPath)
+      if (h.manifestFails) throw new Error('EIO')
+      return real.readShelveManifest(repoPath)
+    }
+  }
+})
 vi.mock('../src/main/gc/gc-orphan-shell', () => ({ realOrphanSource: async () => [] }))
 vi.mock('../src/main/gc/gc-exhaust-shell', () => ({
   gatherArchives: async () => undefined,
@@ -217,6 +231,8 @@ beforeEach(() => {
   h.fleet = []
   h.live = new Set()
   h.transcriptsUnreadable = false
+  h.manifestReads = []
+  h.manifestFails = false
   notices = []
   archiveCalls = []
   const d = defaultGcPrefs()
@@ -276,5 +292,60 @@ describe('an unreadable transcripts folder (nothing can say what ran in a worktr
     const open = await gather()
     expect(archiveCalls).toEqual([['opener-1']])
     expect(bundleOf(open).earlyShelve?.prNumber).toBe(48)
+  })
+})
+
+describe('a repo that delegates its worktrees (WORKTREE.md create/remove)', () => {
+  const closeWithIdleOpener = async (): Promise<void> => {
+    const closedAt = Date.now() - HOUR
+    h.prs.set(repo, [closedRow(closedAt)])
+    bind(bindingOf())
+    openIdle(closedAt - HOUR)
+    await scanAll({ force: true })
+  }
+
+  it('keeps the opener of a closed PR: shelving would refuse the worktree anyway', async () => {
+    writeFileSync(path.join(repo, 'WORKTREE.md'), '---\ncreate: bin/worktree new\n---\n')
+    await closeWithIdleOpener()
+    const g = await gather()
+    expect(archiveCalls).toEqual([])
+    expect(bundleOf(g).session).toBe('open-idle')
+  })
+
+  it('keeps the opener when the manifest cannot be read', async () => {
+    await closeWithIdleOpener()
+    h.manifestFails = true
+    await gather()
+    expect(archiveCalls).toEqual([])
+  })
+
+  it('reads the manifest once per repo, and only when an opener would be archived', async () => {
+    // Two closed PRs in one repo, each with its idle opener.
+    const other = path.join(root, 'PROJ-347-wave-2')
+    addWorktree(repo, other, 'PROJ-347-wave-2')
+    const closedAt = Date.now() - HOUR
+    h.prs.set(repo, [
+      closedRow(closedAt),
+      {
+        ...closedRow(closedAt),
+        number: 49,
+        headRefName: 'PROJ-347-wave-2',
+        headRefOid: tipOf(other)
+      }
+    ])
+    bind(bindingOf())
+    bind(bindingOf({ path: other, branch: 'PROJ-347-wave-2', prNumber: 49, sessionId: 'opener-2' }))
+    openIdle(closedAt - HOUR)
+    h.fleet.push({ path: other, sessions: [{ sessionId: 'opener-2', fileMtime: closedAt - HOUR }] })
+    h.live.add('opener-2')
+    await scanAll({ force: true })
+    await gather()
+    expect(archiveCalls.flat().sort()).toEqual(['opener-1', 'opener-2'])
+    expect(h.manifestReads).toEqual([repo])
+
+    // Nobody left to archive: nothing to ask the manifest for.
+    h.manifestReads = []
+    await gather()
+    expect(h.manifestReads).toEqual([])
   })
 })
