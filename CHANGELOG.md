@@ -20,6 +20,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **A shelved worktree no longer drops out of the sidebar in two rare cases.** When a worktree was shelved inside another one and the outer one was then removed, by Harnu or in a terminal, the shelved one lost its pin and its rows went with the outer one's. The same could happen to a shelved worktree the sidebar knew through a symlink. Both now stay, and the outer one's own rows still go.
+- **A removed worktree's rows no longer come back when you restore a shelved worktree that was inside it.** The restore has to make the outer folder again, and Harnu took that for the old worktree being back. The outer folder shows again if you put something of your own in it or run a session there.
+- **A worktree in the middle of a rebase keeps its link to its pull request.** If Cleanup scanned a worktree while a rebase was stopped in it, it forgot which PR the worktree had opened, so the worktree was not cleaned up when that PR merged. The link now goes only when another branch is checked out there.
 
 ## 2026-12-15
 
