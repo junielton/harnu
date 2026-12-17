@@ -250,6 +250,22 @@ describe('event triggers and conditions (S-5)', () => {
     expect((await stored()).find((a) => a.id === created.id)!.mode).toBe('act')
   })
 
+  it('refuses update_worker turning an interval + PR reply automation to Make changes with no people', async () => {
+    const created = await call('create_automation', {
+      name: 'Watch replies',
+      prompt: 'Look.',
+      folders: [gh],
+      triggers: [
+        { kind: 'interval', everyMinutes: 30 },
+        { kind: 'pr', on: 'reply' }
+      ]
+    })
+    expect(created.ok).toBe(true)
+    const r = await drive('update_worker', { id: created.id, set: { mode: 'act' } }, gh)
+    expect(String(r.error)).toContain('TRIGGER_NEEDS_PEOPLE')
+    expect((await stored()).find((a) => a.id === created.id)!.mode).toBe('observe')
+  })
+
   it('refuses update_automation adding a repo with no remote to a PR automation', async () => {
     const created = await call('create_automation', {
       name: 'Watch more',

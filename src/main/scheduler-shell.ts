@@ -396,11 +396,14 @@ function replaceAutomation(
 
 /**
  * Change one worker, on the committed state. `change` returning its argument writes nothing.
- * Answers the changed worker, or `undefined` when `id` names none.
+ * Answers the changed worker, or `undefined` when `id` names none. With `judge`, the automation the
+ * change leaves is held to the automation rules first: one it breaks throws
+ * {@link AutomationRuleError} and nothing is written.
  */
 async function changeWorker(
   id: string,
-  change: (w: Worker) => Worker
+  change: (w: Worker) => Worker,
+  { judge = false }: { judge?: boolean } = {}
 ): Promise<Worker | undefined> {
   let out: Worker | undefined
   await writeAutomations((s) =>
@@ -408,7 +411,11 @@ async function changeWorker(
       const worker = toWorker(a)
       if (!worker) return undefined
       out = change(worker)
-      return out === worker ? undefined : fromWorker(out, a)
+      if (out === worker) return undefined
+      const next = fromWorker(out, a)
+      const refusal = judge ? automationRuleRefusal(next) : undefined
+      if (refusal) throw new AutomationRuleError(refusal)
+      return next
     })
   )
   return out
@@ -1514,7 +1521,9 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
-  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }))
+  // The worker is an interval automation that may carry event triggers too, so `mode: 'act'` is
+  // held to R-10 like `update_automation` holds it.
+  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }), { judge: true })
   if (!updated) throw new WorkerNotFoundError(input.id)
   emitChanged()
 

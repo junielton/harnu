@@ -3166,6 +3166,8 @@ const updateWorkerHandler: Handler = async (args) => {
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
     if (isNotAnInterval(err)) return errorResult((err as Error).message)
     if (isAutomationsReadOnly(err)) return readOnlyError(err)
+    // P5: a rule the changed automation breaks (`TRIGGER_NEEDS_PEOPLE`), as the automation verbs do.
+    if (err instanceof AutomationRuleError) return errorResult(err.message)
     throw err
   }
   const { worker, missingSkills, rejectedSkills, tickInFlight } = result
