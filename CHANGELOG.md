@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-17
+
+### Fixed
+
+- **A token printed in colour is no longer missed by the secret check.** Terminal colour and title codes (such as `ESC[32m` before a token) are now removed whole before the check, so a coloured token in a quoted session message is masked and a note holding one is refused.
+- **A JSON note holding a local URL and an email is no longer refused.** A URL password now stops at a quote, so `{"api":"http://localhost:3000","owner":"a@b.com"}` is not read as `user:password`.
+
 ## 2026-12-08
 
 ### Fixed
