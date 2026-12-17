@@ -257,7 +257,7 @@ describe('Settings → GitHub API (AC-3)', () => {
     expect(missions).toContain('46%')
     expect(missions).toContain('1 min')
     expect(w.get('[data-row="pr-stack"]').text()).toContain('2 min')
-    expect(w.get('[data-row="review"]').text()).toContain('on open')
+    expect(w.get('[data-row="review"]').text()).toContain('on event')
     expect(w.get('[data-row="steward"]').text()).toContain('on event')
     expect(w.get('[data-row="reader"]').text()).toContain(
       'Shared PR read · screens and automations'

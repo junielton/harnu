@@ -282,7 +282,9 @@ export function cadenceFor(consumer: GhConsumer, i: CadenceInputs): CadenceCell 
       return cell(base, i.pausePrStackWhenLow && i.prStackAutoRefresh ? { kind: 'onOpen' } : null)
     }
     case 'review':
-      return cell({ kind: 'onOpen' }, null)
+      // P5 S-10: an open reads the shared PRs (`reader`). What is left here follows a click: read
+      // marks and submitted reviews.
+      return cell({ kind: 'onEvent' }, null)
     case 'cleanup':
       return cell({ kind: 'every', ms: i.cleanupIntervalMs }, null)
     case 'steward':
