@@ -267,4 +267,42 @@ describe('pr-binding (S-1)', () => {
     expect(notInProgress.moves).toEqual([])
     expect(notInProgress.bindings).toHaveLength(1)
   })
+
+  it('keeps the binding of a detached worktree, and of one on its branch but hidden', () => {
+    const bound = { ...expected, path: WT_READY }
+    const judge = (item: Record<string, unknown>) => {
+      const b = bundle(WT_READY, { item })
+      const out = applyPrBindings({
+        bundles: [b],
+        bindings: { [WT_READY]: bound },
+        fateInputs: new Map(),
+        canonical: AS_GIVEN,
+        scanStartedAt: () => AT + 1,
+        now: NOW,
+        persisting: true,
+        switchOn: () => true,
+        autopilotActive: true,
+        shelvingActive: true,
+        released: {},
+        releasedFrom: {},
+        openSessions: () => []
+      })
+      return { b, out }
+    }
+    // A worktree in the middle of a rebase (or a bisect) has no branch, whatever a newer scan says.
+    const detached = judge({ kind: 'detached-worktree', branch: undefined })
+    expect(detached.out).toEqual({
+      bundles: [detached.b],
+      releases: [],
+      archives: [],
+      notices: [],
+      outdated: []
+    })
+    expect(detached.out.bundles[0]).toBe(detached.b)
+    const hidden = judge({ kind: 'hidden-folder', branch: expected.branch })
+    expect(hidden.out.outdated).toEqual([])
+    expect(hidden.out.bundles[0]).toBe(hidden.b)
+    // Another named branch still drops it.
+    expect(judge({ branch: 'feat/something-else' }).out.outdated).toEqual([bound])
+  })
 })

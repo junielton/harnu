@@ -429,6 +429,38 @@ describe('a binding recorded after the last scan', () => {
   })
 })
 
+describe('a worktree in the middle of a rebase', () => {
+  it('keeps its binding while detached, and is released once it is back on its branch', async () => {
+    // `main` and the worktree change the same file, so the rebase stops on a conflict.
+    writeFileSync(path.join(wt, 'base.txt'), 'theirs')
+    git(wt, 'commit', '-q', '-am', 'theirs')
+    git(wt, 'push', '-q')
+    writeFileSync(path.join(repo, 'base.txt'), 'ours')
+    git(repo, 'commit', '-q', '-am', 'ours')
+    git(repo, 'push', '-q')
+    h.prs.set(repo, [mergedRow(Date.now() - HOUR)])
+    const bound = bindingOf()
+    bind(bound)
+
+    expect(() => git(wt, 'rebase', 'main')).toThrow()
+    await scanAll({ force: true })
+    const during = bundleOf(await gather())
+    expect(during.item.kind).toBe('detached-worktree')
+    expect(during.pr).toBeUndefined()
+    expect(during.bucket).not.toBe('ready')
+    expect(prefs.released).toEqual({})
+    expect(notices).toEqual([])
+    expect(prefs.prBindings[wt]).toEqual(bound)
+
+    git(wt, 'rebase', '--abort')
+    await scanAll({ force: true })
+    const after = bundleOf(await gather())
+    expect(after.pr).toEqual({ number: 48, state: 'MERGED' })
+    expect(after.bucket).toBe('ready')
+    expect(Object.keys(prefs.released)).toEqual([after.item.id])
+  })
+})
+
 describe('the binding of a shelved worktree', () => {
   const storeFile = (): string => path.join(h.userData, SHELVED_FILE)
 

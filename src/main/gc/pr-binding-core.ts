@@ -119,8 +119,8 @@ export interface PrBindingOutcome {
   archives: PrArchive[]
   notices: PrNotice[]
   /**
-   * Bindings to drop: a newer scan shows another branch there, or the PR had already ended when the
-   * worktree came back from being shelved.
+   * Bindings to drop: a newer scan shows another named branch there (a detached HEAD is not one), or
+   * the PR had already ended when the worktree came back from being shelved.
    */
   outdated: PrBinding[]
 }
@@ -214,11 +214,14 @@ export function applyPrBindings(input: PrBindingInput): PrBindingOutcome {
       continue
     }
     if (b.item.kind !== 'worktree' || b.item.branch !== binding.branch) {
-      // The folder holds another branch (or a detached HEAD). When the scan that says so began after
-      // the binding was recorded, the binding is about the past; otherwise the scan is, and the next
-      // one tells.
+      // Only another named branch tells that the worktree moved on. A detached HEAD does not: that is
+      // how git lists a worktree in the middle of a rebase or a bisect, and the binding does nothing
+      // until its own branch is back. When the scan that shows the other branch began after the
+      // binding was recorded, the binding is about the past; otherwise the scan is, and the next one
+      // tells.
+      const movedOn = b.item.branch !== undefined && b.item.branch !== binding.branch
       const scannedAt = input.scanStartedAt(b.item.repoPath)
-      if (scannedAt !== null && scannedAt > binding.at) out.outdated.push(binding)
+      if (movedOn && scannedAt !== null && scannedAt > binding.at) out.outdated.push(binding)
       out.bundles.push(b)
       continue
     }
