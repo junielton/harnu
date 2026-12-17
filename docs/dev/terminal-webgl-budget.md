@@ -18,7 +18,7 @@ appeared on the operator's screen. Window 2560x1440. App and script ran under `n
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Most terminals shown at once, live contexts then | **64 terminals** (an 8 x 8 grid of 282 x 173 px groups, then the layout refuses the 65th split) with **14 live contexts**, 14 drawing with WebGL and 50 with DOM. At the 16 terminals where the spec stops the run: 14 live contexts, 14 WebGL, 2 DOM, in 4 of 4 runs.     |
 | Context-loss fallbacks                           | **None**: 0 losses in 4 of 4 runs at 16 terminals and in the run at 64, no console message about a context. Every terminal on DOM was refused by the cap of 14 (the cap working), not dropped by the browser. The detector fires on a planted loss (below). **No action.** |
-| Busiest single renderer task during a reveal     | **174 ms** (122, 174 and 122 ms over the three clean runs; 25 of 45 reveals had a task of 50 ms or more). A reveal's busiest task is over the 50 ms limit (P1). **Follow-up card: "to be created"** (text under "Cards to create").                                        |
+| Busiest single renderer task during a reveal     | **174 ms** (122, 174 and 122 ms over the three clean runs; 25 of 45 reveals had a task of 50 ms or more). A reveal's busiest task is over the 50 ms limit (P1). **Follow-up card: BUG-358** (text under "Cards to create").                                                |
 | `vim`, hidden then revealed, against a fresh one | **No difference**: 80 of 1,447,040 pixels (0.0055 %, the limit is 0.1 %) in 3 of 3 runs, all inside the 8 x 15 px cursor cell (the revealed terminal holds the focus, the reference does not). The same after the terminal settles. **No action.**                         |
 
 The cap against the layout's maximum, kept apart from context loss:
@@ -199,7 +199,7 @@ shells and was reported `NOT HIDDEN`; the app's `/proc/<pid>/environ` showed non
 
 ## Cards to create
 
-The orchestrator creates these; the verdict line above names the first as "to be created".
+The orchestrator created the first as card `BUG-358`; the text below is its record.
 
 1. **Title:** A reveal of a hidden terminal holds the renderer for 50 ms or more (S-7, AC-35).
    **Body:** On the S-6 build (`3dafc3025`) with 16 terminals on screen (14 WebGL, 2 DOM), clicking the tab of a
