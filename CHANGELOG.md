@@ -17,6 +17,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
 - **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
 
+### Changed
+
+- **The macOS download is signed and notarized, starting with the next release.** It is signed with a Developer ID certificate, checked and stapled by Apple, for both Intel and Apple Silicon, so it opens without the Gatekeeper warning and the `xattr` workaround. Releases up to and including 0.3.49 are not signed, so those still need it, and Windows is still unsigned. macOS updates still arrive as an "Update available" toast with a **Download update** button, because the one-click update is not switched on yet.
+
 ### Fixed
 
 - **A shelved worktree no longer drops out of the sidebar in two rare cases.** When a worktree was shelved inside another one and the outer one was then removed, by Harnu or in a terminal, the shelved one lost its pin and its rows went with the outer one's. The same could happen to a shelved worktree the sidebar knew through a symlink. Both now stay, and the outer one's own rows still go.

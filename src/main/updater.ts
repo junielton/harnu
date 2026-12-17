@@ -20,9 +20,11 @@ let installHandlerRegistered = false
  * `updater:*` IPC events; the renderer (U-3.3) pushes a sticky "Update
  * ready" toast with a "Restart now" action that invokes `updater:install`.
  *
- * macOS and Windows builds are unsigned/unnotarized, so Gatekeeper /
- * Squirrel.Mac / Squirrel.Windows refuse to let electron-updater apply a
- * downloaded update silently there. On those platforms (`usesManualUpdateFlow`)
+ * macOS and Windows do not get the silent flow. Windows builds are unsigned,
+ * so Squirrel.Windows refuses to apply a downloaded update silently. macOS
+ * builds are signed and notarized from the release after 0.3.49, but the
+ * build has no `zip` target (the macOS updater needs one) and the updater is
+ * not switched over. On those platforms (`usesManualUpdateFlow`)
  * `autoDownload`/`autoInstallOnAppQuit` are left `false` and an
  * `update-available` instead emits `updater:manualAvailable` with a
  * version-tagged GitHub release-page URL, so the renderer can show a

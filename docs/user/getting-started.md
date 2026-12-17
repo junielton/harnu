@@ -4,7 +4,7 @@ Harnu reads the sessions Claude Code already keeps on your machine (`~/.claude/p
 
 ## Install
 
-Harnu is still in alpha and the binaries aren't signed or notarized on any platform, so the OS will warn you on first launch. That's expected — see the platform note below for how to get past it.
+Harnu is still in alpha. From the next release, the macOS build is signed and notarized by Apple, so it opens without a warning. Releases up to and including 0.3.49 on macOS, and every Windows build, are unsigned, so the OS warns you on first launch of those. That's expected — see the platform note below for how to get past it.
 
 **Linux** — download the `.deb` or `.AppImage` from the release page.
 
@@ -15,7 +15,7 @@ chmod +x Harnu-*.AppImage
 ./Harnu-*.AppImage
 ```
 
-**macOS** — Harnu needs macOS 13 (Ventura) or later. Drag the `.dmg` to Applications. Gatekeeper will refuse to open it on first launch; either run:
+**macOS** — Harnu needs macOS 13 (Ventura) or later. Drag the `.dmg` to Applications. A signed release (the next one and later) opens normally. For 0.3.49 or older, Gatekeeper will refuse to open it on first launch; either run:
 
 ```bash
 xattr -d com.apple.quarantine "/Applications/Harnu.app"

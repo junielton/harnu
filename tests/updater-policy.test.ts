@@ -25,9 +25,9 @@ describe('shouldSurfaceUpdaterError', () => {
 })
 
 /**
- * macOS/Windows builds are unsigned, so electron-updater cannot silently
- * apply a downloaded update there (Gatekeeper/Squirrel refuse it) — those
- * platforms fall back to a manual "Update available" toast instead of the
+ * macOS/Windows do not get the silent flow: the Windows build is unsigned
+ * (Squirrel refuses it) and the macOS build has no `zip` target, with the
+ * updater not switched over — those platforms fall back to a manual "Update available" toast instead of the
  * silent download-and-restart flow Linux (AppImage) keeps.
  */
 describe('usesManualUpdateFlow', () => {

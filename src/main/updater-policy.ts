@@ -26,10 +26,12 @@ export const UPDATER_OWNER = 'junielton'
 export const UPDATER_REPO = 'harnu'
 
 /**
- * macOS and Windows builds are unsigned/unnotarized, so Gatekeeper /
- * Squirrel.Mac / Squirrel.Windows refuse to let electron-updater apply a
- * downloaded update silently on these platforms — an OS-level constraint,
- * not an app bug. These platforms fall back to a manual "Update available"
+ * macOS and Windows do not get the silent flow. Windows builds are unsigned,
+ * which Squirrel.Windows refuses to apply silently — an OS-level constraint,
+ * not an app bug. macOS builds are signed and notarized from the release after
+ * 0.3.49, but they still use this flow: the build has no `zip` target, which
+ * the macOS updater needs, and the updater is not switched over. These
+ * platforms fall back to a manual "Update available"
  * toast linking to the GitHub release page instead of a silent
  * download-and-restart. Linux (AppImage) is unaffected and keeps the
  * existing silent flow.

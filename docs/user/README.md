@@ -31,6 +31,6 @@ Harnu is a desktop app that turns the sprawl of running and idle Claude Code ses
 - [Voice](voice.md) — having Harnu read things to you: your own TTS command, and the opt-in ~119 MB offline neural voice (English only, and why the download includes the code).
 - [Settings](settings.md) — themes, the `settings.json` editor, notifications/push channels, the changelog tab.
 - [Extensions](extensions.md) — user-installable theme + board-template packs from `~/.claude/capy-extensions/`, hot-reloaded, zero code execution.
-- [Troubleshooting](troubleshooting.md) — Gatekeeper/SmartScreen, Wayland/KDE flakiness, the `.deb` not auto-updating, `npm: not found` in fresh worktrees.
+- [Troubleshooting](troubleshooting.md) — Gatekeeper (older macOS builds) and SmartScreen, Wayland/KDE flakiness, the `.deb` not auto-updating, `npm: not found` in fresh worktrees.
 
 Every PR that ships a new user-visible capability must add or update a page here — see the "User docs are mandatory" contract in `CLAUDE.md`.
