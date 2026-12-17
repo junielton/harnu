@@ -2,6 +2,9 @@
  * Automations P5 S-1 — the shared GitHub reader (R-1 of
  * `docs/specs/2026-12-11-automations-p5-events/spec.md`).
  *
+ * Despite its folder, this is the app-wide GitHub PR reader: the GitHub event sources (S-3), the PR stack
+ * (S-8), the mission facts and the card watch (S-9) and the review pane (S-10) all read `prs()` here.
+ *
  * One reader for the app, so ten automations on one repo cost the reads of one (PRD AC-19, D-11):
  *
  *  - `prs(repo, { maxAgeMs })`: per repo root, single flight, served while younger than `maxAgeMs`,
@@ -21,9 +24,8 @@
  * The shared PR read (`prs()`: both lists and the by-number reads) goes through `runGh` as consumer
  * `reader`, since every screen shares it (S-8, D-2); the reads only automations make (notifications,
  * issues, collaborators, `rest`) stay consumer `automations`. A missing `gh`, a signed-out one and a repo
- * without a GitHub remote are statuses it returns, never throws. The GitHub event sources (S-3) feed its
- * demand; the PR stack (S-8), the mission facts and the card watch (S-9) and the review pane (S-10) read
- * `prs()`.
+ * without a GitHub remote are statuses it returns, never throws. The GitHub event sources feed its
+ * demand.
  */
 
 import * as path from 'node:path'
