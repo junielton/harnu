@@ -11,7 +11,7 @@
  */
 
 import * as path from 'node:path'
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { spawnEnvOnce } from './appimage-env'
 import { repoRoot } from './data-dir'
 import {
@@ -30,6 +30,7 @@ import {
   type GithubReader,
   type PrRead
 } from './automations/github-reader'
+import { createPrListFiles, type PrListFiles } from './automations/pr-list-file'
 import { missionCacheTtlMs, prStackBackgroundPaused } from './github-budget-tracker'
 import { isOpenPrViewJson, matchPrLinkToRemote } from './github-remote'
 import { readPrefs, writePrefs, type PrStackPrefs } from './pr-stack-prefs'
@@ -250,9 +251,22 @@ type PrFetch = {
  */
 let prReader: GithubReader = githubReader
 
-/** Test seam: read PRs through `reader` (`null` puts the app's reader back). */
-export function usePrReaderForTest(reader: GithubReader | null): void {
+/** The PR lists kept on disk, for the first open after a launch (T83). */
+const appPrLists = createPrListFiles({
+  dir: () => path.join(app.getPath('userData'), 'pr-lists'),
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms).unref()
+})
+let prLists: PrListFiles = appPrLists
+
+/**
+ * Test seam: read PRs through `reader` (`null` puts the app's reader back), and keep its lists in
+ * `lists` when given.
+ */
+export function usePrReaderForTest(reader: GithubReader | null, lists?: PrListFiles): void {
   prReader = reader ?? githubReader
+  prLists = lists ?? appPrLists
+  if (reader && lists) lists.follow(reader)
 }
 
 /**
@@ -420,13 +434,27 @@ export async function loadPrStack(
     opts.background === true ? prReader.freshMs() : 0
   )
   const topology = buildGraph(prs, defaultBranch)
-  const { placements, width, height } = layoutGraph(topology)
   const [behind, threads] = await Promise.all([behindCounts(repoPath, topology), threadsPending])
-  const graph = withReviewThreads(topology, threads)
+  return snapshotOf(repoPath, withReviewThreads(topology, threads), worktrees, {
+    // The age of the PRs shown: a background reload can take them from an earlier shared read.
+    fetchedAt: at ?? Date.now(),
+    ghAvailable,
+    ghFailure,
+    behind
+  })
+}
 
+/** The canvas payload of one graph: its layout, edges and counts. */
+function snapshotOf(
+  repoPath: string,
+  graph: PrGraph,
+  worktrees: WorktreeNode[],
+  read: Pick<PrStackSnapshot, 'fetchedAt' | 'ghAvailable' | 'ghFailure' | 'behind'>
+): PrStackSnapshot {
+  const { placements, width, height } = layoutGraph(graph)
   return {
     repoPath,
-    defaultBranch,
+    defaultBranch: graph.defaultBranch,
     graph,
     placements,
     edges: graphEdges(graph, worktrees),
@@ -435,11 +463,7 @@ export async function loadPrStack(
     kpis: kpis(graph),
     world: { width, height },
     shape: shapeKey(graph),
-    // The age of the PRs shown: a background reload can take them from an earlier shared read.
-    fetchedAt: at ?? Date.now(),
-    ghAvailable,
-    ghFailure,
-    behind
+    ...read
   }
 }
 
@@ -860,6 +884,37 @@ export async function loadPrStackThrottled(
   return snap
 }
 
+/**
+ * T83: the canvas of what is already known, without asking GitHub; `null` when nothing is. The renderer
+ * asks for it next to the load of an open, paints it at once, and replaces it when the load lands, so
+ * the open costs the same one read. The PRs are the shared reader's last read, whoever asked for it and
+ * whatever its age, else the list saved on disk (the first open after a launch). `fetchedAt` is that
+ * read's own time.
+ *
+ * When that read is the one behind the last canvas served, the whole canvas comes back. Otherwise the
+ * review threads and behind counts are left out, which the cards read as "not known", never as zero:
+ * counting them takes a GitHub call and one `git` per PR.
+ */
+export async function lastPrStack(
+  repoPath: string,
+  worktrees: WorktreeNode[] = []
+): Promise<PrStackSnapshot | null> {
+  const root = repoRoot(repoPath)
+  const known = prReader.lastPrs(root) ?? (await prLists.read(root))
+  if (!known) return null
+  const last = lastSnapshots.get(path.resolve(repoPath))
+  if (last && last.fetchedAt === known.at) {
+    return { ...last, worktrees, edges: graphEdges(last.graph, worktrees) }
+  }
+  const graph = buildGraph(parsePrItems(known.prs), await defaultBranchOf(repoPath))
+  return snapshotOf(repoPath, graph, worktrees, {
+    fetchedAt: known.at,
+    ghAvailable: true,
+    ghFailure: null,
+    behind: {}
+  })
+}
+
 /** A `gh`/`git` round-trip for a link click must not stall the click for long. */
 const LINK_OPTS = { windowsHide: true, timeout: 5_000, maxBuffer: 1 << 20 } as const
 
@@ -896,6 +951,7 @@ async function resolvePrLink(
 
 /** Registers the renderer-facing channels. Called once from `src/main/index.ts`. */
 export function registerPrStack(): void {
+  appPrLists.follow(githubReader)
   ipcMain.handle(
     'pr-stack:load',
     async (
@@ -905,6 +961,11 @@ export function registerPrStack(): void {
       opts?: { background?: boolean }
     ): Promise<PrStackSnapshot> =>
       loadPrStackThrottled(repoPath, Array.isArray(worktrees) ? worktrees : [], opts)
+  )
+  ipcMain.handle(
+    'pr-stack:last',
+    async (_e, repoPath: string, worktrees?: WorktreeNode[]): Promise<PrStackSnapshot | null> =>
+      lastPrStack(repoPath, Array.isArray(worktrees) ? worktrees : [])
   )
   ipcMain.handle('pr-stack:resolveLink', (_e, folderPath: unknown, url: unknown) =>
     resolvePrLink(folderPath, url)

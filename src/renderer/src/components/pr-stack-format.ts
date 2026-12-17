@@ -27,6 +27,20 @@ export function shortAgo(iso: string | null, nowMs: number): string {
   return `${Math.floor(hours / 24)}d`
 }
 
+/**
+ * The wall-clock time of a list that may be old (T83): `10:42`, with the day in front when it is not
+ * today's, so yesterday's list never reads as this morning's.
+ */
+export function asOfTime(ms: number, nowMs: number, locale?: string): string {
+  const today = new Date(ms).toDateString() === new Date(nowMs).toDateString()
+  return new Intl.DateTimeFormat(locale, {
+    ...(today ? {} : { month: 'short', day: 'numeric' }),
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(new Date(ms))
+}
+
 /** What the canvas says when it has no cards to draw. */
 export type PrEmptyStateKind = 'unavailable' | 'failed' | 'empty'
 
