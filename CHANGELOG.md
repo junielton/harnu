@@ -20,10 +20,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+
 ### Changed
 
 - A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
   **I'll check**. You see where to go and what you are looking for before you start the steps.
+
 ## 2026-12-16
 
 ### Fixed
@@ -36,6 +38,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
 - **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
 - **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+
 ### Changed
 
 - The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
@@ -44,6 +47,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+
 ### Fixed
 
 - **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
@@ -70,6 +74,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Turning off "Allow agents to type into terminals" now stops agent typing at once.** An agent's next keystrokes were refused only after the setting had been saved, so a send already waiting its turn could still type in the meantime.
+- **A worktree you remove outside Harnu now leaves the sidebar.** After a `git worktree remove` or an `rm -rf` in a terminal, its folder and session rows stayed in the sidebar until you hid them by hand. Once git no longer lists the worktree and its folder is gone, Harnu un-pins it and hides its rows within a couple of seconds. Transcripts are kept. A worktree with a session or terminal still running in it leaves once that stops. Shelved worktrees, locked worktrees and plain subfolders of the main checkout (or of a submodule, or of a repo inside another one) are left alone, and so are worktrees on an unmounted drive whose folder disappears with it. A worktree inside the main checkout but outside `.claude/worktrees/`, or any worktree of a submodule, that you remove while Harnu is closed stays pinned, so un-pin it by hand.
+- **A folder deleted from disk no longer shows among the active folders after Harnu has started.** Harnu already checked this when it read your sessions, but dropped the result, so a recently used folder that was gone kept its rows.
 - **Hiding a recently unhidden folder moves Focus to the first listed folder.**
 
 ## 2026-12-12

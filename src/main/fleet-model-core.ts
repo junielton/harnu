@@ -424,8 +424,40 @@ function folderActivity(f: FolderEntry): number {
  * requirement, every caller sharing one `state.version` gets the identical
  * memoized array).
  */
-export function deriveFolders(state: FleetState): FolderEntry[] {
-  const folders = buildFolderEntries(state.sessions, state.gitByPath)
+export function deriveFolders(
+  state: FleetState,
+  diskExistsByPath?: ReadonlyMap<string, boolean>
+): FolderEntry[] {
+  const folders = buildFolderEntries(state.sessions, state.gitByPath, diskExistsByPath)
   folders.sort((a, b) => folderActivity(b) - folderActivity(a))
   return folders
+}
+
+/**
+ * The disk-existence each folder of a scan result reported (BUG-56 D5, T24). The scan stamps
+ * `diskExists` on every folder it read; the model keeps it beside its state so the folders it
+ * serves carry it too, and a folder confirmed gone classifies stale in the sidebar instead of
+ * coming back as active on its recent sessions. Folders the scan did not probe are absent.
+ */
+export function diskExistenceOf(folders: readonly FolderEntry[]): Map<string, boolean> {
+  const out = new Map<string, boolean>()
+  for (const f of folders) if (f.diskExists !== undefined) out.set(f.path, f.diskExists)
+  return out
+}
+
+/**
+ * Merge freshly probed existence into the known map. Returns the same map when nothing changed,
+ * so the shell can tell a real change (and only then invalidate and announce) by reference.
+ */
+export function mergeDiskExistence(
+  known: ReadonlyMap<string, boolean>,
+  fresh: ReadonlyMap<string, boolean>
+): ReadonlyMap<string, boolean> {
+  let next: Map<string, boolean> | null = null
+  for (const [p, exists] of fresh) {
+    if (known.get(p) === exists) continue
+    next ??= new Map(known)
+    next.set(p, exists)
+  }
+  return next ?? known
 }

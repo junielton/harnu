@@ -1,4 +1,4 @@
-<!-- harnu-features v181 (2026-12-15) -->
+<!-- harnu-features v183 (2026-12-16) -->
 
 # You are running inside Harnu
 
@@ -1251,8 +1251,14 @@ checkout and branch are rolled back and the ACK is `isError:true` with
 PATH, only on `binary-missing`), `rolledBack` + `branchDeleted` (`rolledBack:false` means the
 checkout may still exist), and `nextActions`. Read these fields, not `message`.
 
-**Ghost folders — `remove_folder` cleans up Harnu's sidebar, never disk.** If a
-folder's directory was already deleted — by Reaper's sweep, by a manual git
+**Ghost folders — `remove_folder` cleans up Harnu's sidebar, never disk.** A git worktree
+removed outside Harnu (`git worktree remove`, `rm -rf`) of a repo the sidebar shows is
+reconciled by Harnu itself within seconds, once git stops listing it (a folder with a live
+session or terminal waits until it ends); don't call the verb for that. Two exceptions stay
+pinned when the worktree was removed while Harnu was closed, because nothing tells them from a
+plain subfolder a branch switch deleted: a worktree inside the main checkout but outside
+`.claude/worktrees/` (a `WORKTREE.md` `dir`), and any worktree of a submodule; call
+`remove_folder` for those. `get_fleet` keeps listing its sessions. If any other folder's directory was already deleted — by Reaper's sweep, by a manual git
 worktree removal, by an `rm -rf` outside Harnu entirely — but its entry lingers in
 the sidebar with a broken session, call `remove_folder({ folder })` to reconcile:
 it unpins/unhides the path and drops it (and its sessions) from the live model, no
