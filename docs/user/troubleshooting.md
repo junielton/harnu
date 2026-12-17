@@ -4,7 +4,7 @@
 
 Harnu is still in alpha. The macOS build is signed and notarized starting with the next release; releases up to and including 0.3.49 are not, and the Windows build is unsigned. So you can see this warning on an older macOS download and on any Windows download:
 
-- **macOS, 0.3.49 and older only** — Gatekeeper refuses to open it. Either run `xattr -d com.apple.quarantine "/Applications/Harnu.app"`, or right-click the app in Finder and choose **Open**, which offers a one-time exception. A signed release does not need this. If a signed release still shows a warning, download it again from the [releases page](https://github.com/junielton/harnu/releases) and check the file wasn't altered on the way.
+- **macOS, 0.3.49 and older only** — Gatekeeper refuses to open it. Either run `xattr -d com.apple.quarantine "/Applications/Harnu.app"`, or right-click the app in Finder and choose **Open**, which offers a one-time exception. A signed release does not need this: macOS no longer blocks it, and may only ask once whether you want to open an app downloaded from the Internet, which is normal. If a signed release says the app is "damaged" or "cannot be verified", download it again from the [releases page](https://github.com/junielton/harnu/releases); if it still says so, report it.
 - **Windows** — SmartScreen shows "Windows protected your PC". Click **More info → Run anyway**. Subsequent launches are clean.
 - **Linux** — no OS warning, but you do need to `sudo dpkg -i` the `.deb` or `chmod +x` the AppImage before it'll run — see [Getting started](getting-started.md#install).
 

@@ -10,21 +10,27 @@
 // So the hook sees a signed, notarized, stapled .app and runs before its installer exists
 // and before anything is uploaded. Throwing here aborts the build for that app. It runs
 // once per architecture. (It does NOT run when no signing happened.)
-const { execFileSync } = require('node:child_process')
+const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 
-/** Runs a tool without a shell. Never throws on a non-zero exit. */
+/**
+ * Runs a tool without a shell and returns BOTH streams, whatever the exit code.
+ * codesign -dv and spctl print their details to stderr even when they succeed, so a runner
+ * that returns only stdout on success (execFileSync) makes every good app look unsigned.
+ * A command that cannot be started, or is killed by a signal, is a failure (status never
+ * null and never 0).
+ */
 function realRun(cmd, args) {
-  try {
-    const stdout = execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    return { status: 0, stdout, stderr: '' }
-  } catch (e) {
-    return {
-      status: typeof e.status === 'number' ? e.status : 1,
-      stdout: String(e.stdout ?? ''),
-      stderr: String(e.stderr ?? e.message ?? '')
-    }
+  const r = spawnSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const stdout = r.stdout == null ? '' : String(r.stdout)
+  const stderr = r.stderr == null ? '' : String(r.stderr)
+  if (r.error) {
+    return { status: 127, stdout, stderr: `${stderr}\n${r.error.message}`.trim() }
   }
+  if (r.status === null) {
+    return { status: 128, stdout, stderr: `${stderr}\nterminated by signal ${r.signal}`.trim() }
+  }
+  return { status: r.status, stdout, stderr }
 }
 
 function createHook(run) {
@@ -44,3 +50,4 @@ function createHook(run) {
 
 module.exports = createHook(realRun)
 module.exports.createHook = createHook
+module.exports.realRun = realRun

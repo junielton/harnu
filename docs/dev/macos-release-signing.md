@@ -76,7 +76,7 @@ gh secret set APPLE_API_KEY_ID --env macos-signing --repo junielton/harnu
 gh secret set APPLE_API_ISSUER --env macos-signing --repo junielton/harnu
 ```
 
-On Linux, use `base64 -w0 DeveloperID.p12` instead of `base64 -i`. Export the `.p12` from Keychain Access with the certificate and its private key selected together, and delete the local copy once the secret is set.
+On Linux, use `base64 -w0 DeveloperID.p12` instead of `base64 -i`. Export the `.p12` from Keychain Access with the certificate and its private key selected together, and keep one encrypted backup of it (in a password manager, say) and delete every other copy once the secret is set. GitHub secrets cannot be read back, so without that backup a lost secret means exporting or issuing a new certificate.
 
 ### The risk, plainly
 

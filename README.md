@@ -50,7 +50,7 @@ chmod +x Harnu-*.AppImage
 
 ### macOS
 
-Drag the `.dmg` to Applications. Releases from the next one on are signed and notarized, so they open normally.
+Drag the `.dmg` to Applications. Releases from the next one on are signed and notarized, so Gatekeeper does not block them and they need no workaround. macOS may still ask you once to confirm that you want to open an app downloaded from the Internet; that is the normal prompt.
 
 Releases up to and including 0.3.49 are not signed. On those, Gatekeeper will refuse to open the app on first launch. Either:
 

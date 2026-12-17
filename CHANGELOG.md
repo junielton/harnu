@@ -19,7 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **The macOS download is signed and notarized, starting with the next release.** It is signed with a Developer ID certificate, checked and stapled by Apple, for both Intel and Apple Silicon, so it opens without the Gatekeeper warning and the `xattr` workaround. Releases up to and including 0.3.49 are not signed, so those still need it, and Windows is still unsigned. macOS updates still arrive as an "Update available" toast with a **Download update** button, because the one-click update is not switched on yet.
+- **The macOS download is signed and notarized, starting with the next release.** It is signed with a Developer ID certificate, checked and stapled by Apple, for both Intel and Apple Silicon, so macOS no longer blocks it and you no longer need the `xattr` workaround. macOS may still ask you once to confirm that you want to open an app downloaded from the Internet; that prompt is normal. Releases up to and including 0.3.49 are not signed, so those still need it, and Windows is still unsigned. macOS updates still arrive as an "Update available" toast with a **Download update** button, because the one-click update is not switched on yet.
 
 ### Fixed
 

@@ -154,6 +154,45 @@ describe('verify-mac-app-hook.cjs (electron-builder afterSign)', () => {
     await expect(hook(ctx())).rejects.toThrow(/stapler/)
   })
 
+  // The runner the hook really uses. codesign -dv and spctl write their details to STDERR even
+  // when they succeed, so a runner that drops stderr on exit 0 makes every good app look bad.
+  describe('realRun (the runner the hook uses for real)', () => {
+    const node = process.execPath
+
+    it('keeps stderr when the command exits 0', () => {
+      const r = mod.realRun(node, [
+        '-e',
+        "console.error('details-on-stderr'); console.log('and-stdout')"
+      ])
+      expect(r.status).toBe(0)
+      expect(r.stderr).toContain('details-on-stderr')
+      expect(r.stdout).toContain('and-stdout')
+    })
+
+    it('keeps both streams and the exit code when the command fails', () => {
+      const r = mod.realRun(node, [
+        '-e',
+        "console.error('bad'); console.log('out'); process.exit(3)"
+      ])
+      expect(r.status).toBe(3)
+      expect(r.stderr).toContain('bad')
+      expect(r.stdout).toContain('out')
+    })
+
+    it('reports a command that cannot be started as a failure, not as success', () => {
+      const r = mod.realRun('/nonexistent/harnu-tool', ['x'])
+      expect(r.status).not.toBe(0)
+      expect(typeof r.status).toBe('number')
+      expect(r.stderr).not.toBe('')
+    })
+
+    it('reports a command killed by a signal as a failure', () => {
+      const r = mod.realRun(node, ['-e', "process.kill(process.pid, 'SIGKILL')"])
+      expect(r.status).not.toBe(0)
+      expect(typeof r.status).toBe('number')
+    })
+  })
+
   it('does nothing for another platform', async () => {
     const hook = mod.createHook(() => {
       throw new Error('must not run')
