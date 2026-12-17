@@ -55,6 +55,7 @@ import {
   type WorktreeNode
 } from './pr-stack-core'
 import { runFile as execFileAsync, type RunFileOptions } from './spawn-runner'
+import { mapLimit } from './map-limit'
 
 /** CI of one commit, as the PR stack and the mission facts report it (`unknown` also covers no checks at all). */
 export type GateCi = 'passing' | 'failing' | 'pending' | 'unknown'
@@ -379,6 +380,9 @@ async function fetchReviewThreads(repoPath: string): Promise<Map<number, PrThrea
   }
 }
 
+/** How many behind counts are read at once. */
+const BEHIND_PARALLEL = 8
+
 /**
  * How many commits each PR branch is behind its base — the "4 behind" chip's
  * magnitude. Best-effort and individually guarded.
@@ -393,22 +397,21 @@ async function fetchReviewThreads(repoPath: string): Promise<Map<number, PrThrea
  */
 async function behindCounts(repoPath: string, graph: PrGraph): Promise<Record<number, number>> {
   const out: Record<number, number> = {}
-  await Promise.all(
-    graph.nodes.map(async (node) => {
-      const base = behindBaseRef(node, graph.defaultBranch)
-      try {
-        const { stdout } = await runFile(
-          'git',
-          ['-C', repoPath, 'rev-list', '--count', `${node.pr.branch}..${base}`],
-          GIT_OPTS
-        )
-        const n = parseBehindCount(stdout)
-        if (n !== null) out[node.pr.number] = n
-      } catch {
-        /* branch not present locally — no count, and that is not an error */
-      }
-    })
-  )
+  // At most BEHIND_PARALLEL `git rev-list` at once: many open PRs must not fork one git per PR.
+  await mapLimit(graph.nodes, BEHIND_PARALLEL, async (node) => {
+    const base = behindBaseRef(node, graph.defaultBranch)
+    try {
+      const { stdout } = await runFile(
+        'git',
+        ['-C', repoPath, 'rev-list', '--count', `${node.pr.branch}..${base}`],
+        GIT_OPTS
+      )
+      const n = parseBehindCount(stdout)
+      if (n !== null) out[node.pr.number] = n
+    } catch {
+      /* branch not present locally — no count, and that is not an error */
+    }
+  })
   return out
 }
 
