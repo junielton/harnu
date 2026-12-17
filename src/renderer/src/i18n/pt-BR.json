@@ -5162,6 +5162,7 @@
       "needPrompt": "Escreva o que ela deve fazer.",
       "needProject": "Escolha pelo menos um projeto.",
       "whenHintEvents": "O Harnu fica de olho nisso sozinho. O Claude só começa quando acontece.",
+      "selfTriggerHint": "As mudanças que uma execução faz num arquivo, card ou etapa vigiados podem iniciá-la de novo, então uma automação de Fazer mudanças não deve vigiar o que edita.",
       "needPeople": "Adicione “Destas pessoas”: outras pessoas podem iniciar isto, e ela faz alterações.",
       "needPeopleList": "Escolha pelo menos uma pessoa.",
       "needGithub": "{name} não está no GitHub. Remova o gatilho do GitHub ou esse projeto.",

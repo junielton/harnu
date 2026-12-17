@@ -80,6 +80,7 @@ Clicking a project's card header opens that **project**: its automations in one 
   - **A check turns red** or **green**: **Only PRs you wrote** narrows it to your own pull requests. Those checks count as yours, so a _Make changes_ automation on them needs no people (see Only if).
   - **GitHub needs a GitHub project.** If one of the automation's projects is not on GitHub (its `origin` is elsewhere, or there is none), the GitHub triggers are greyed out with that reason, and a GitHub trigger already on the automation cannot be saved until you remove it or that project.
   - With an event trigger the dialog does not estimate runs a week: it runs when the event happens. Harnu watches for it by itself and starts Claude only then.
+  - **A run can start its own automation again.** A run's own changes to a watched file, card or mission step count as an event like anyone else's, so they can start the same automation again. Harnu does not stop this yet: a **Make changes** automation should not watch a file, card or step it edits. The dialog says so under **When** while such a trigger is there.
   - **Every few minutes or hours**: the number of minutes, and the days it runs on (all seven by default; a run belongs to the day it starts, in your computer's time zone). See "What a cadence actually costs" below before you set this low.
   - **On days and times**: the days, and 1 to 12 times as `HH:MM`, 24-hour, in your computer's time zone. **Add time** adds one; the × beside a time removes it. A value that is not a time is marked and not saved.
   - One day always stays on: if you try to turn off the last, it says "Pick at least one day."
@@ -89,7 +90,7 @@ Clicking a project's card header opens that **project**: its automations in one 
   - **Not a draft**, **Branch matches** (a glob like `release/*`) and **Has a label** (or does not have it): pull request triggers; labels work on issues too.
   - **Paths match** (globs like `src/**`): file triggers only, and not together with a pull request trigger.
   - If you remove the trigger a condition needs, the condition is marked and the automation cannot be saved until you remove it or add such a trigger.
-  - **Make changes needs people.** An automation that can make changes and that other people can set off (any GitHub trigger except a merge, or a check on your own pull requests) cannot be saved without **From these people**, with at least one person on it. The red note under **Make changes** says why.
+  - **Make changes needs people.** An automation that can make changes and that other people can set off (any GitHub trigger except a merge, and except a check on your own pull requests) cannot be saved without **From these people**, with at least one person on it. The red note under **Make changes** says why.
 - **Do**: the prompt, the only place the job lives. Type `/` to name a skill; see "Naming a skill in the prompt" below.
 - **In**: the projects it runs in, 1 to 20. **Add project** picks from the folders the sidebar knows, or **Choose another folder…** to browse. Each project is the working directory of its own runs and keeps its own last run, failure count and pause, so one broken project never stops the others.
 - **Allowed to**: **Read only** or **Make changes**. Read this section before you pick **Make changes**: "`observe` vs `act`" below.

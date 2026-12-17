@@ -14726,7 +14726,9 @@ small form (`when-editor`, same box as the clock's) under it:
   the check is yours, so Make changes needs no people." (R-10: `mine` makes a check trust `self`).
 
 With any event trigger the When hint reads "Harnu watches for this by itself. Claude only starts when it
-happens." and the footer's estimate is left out (it counts clock runs only). A GitHub trigger in a project
+happens." and the footer's estimate is left out (it counts clock runs only). With a file, card or mission
+trigger a second hint line follows it (`automations.form.selfTriggerHint`): "A run's own changes to a watched
+file, card or step can start it again, so a Make changes automation should not watch what it edits." A GitHub trigger in a project
 not on GitHub refuses Save under When: "{project} is not on GitHub. Remove the GitHub trigger or that
 project."
 
