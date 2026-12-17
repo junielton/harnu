@@ -372,6 +372,26 @@ describe('release on merge (S-2)', () => {
       expect(main).toMatch(/hideRemovedFolders\(chunk\.folders\)/)
       expect(main).toMatch(/hideRemovedFolders\(await requestFullRescan\(\)\)/)
     })
+
+    it('an unreadable shelved list hides nothing', async () => {
+      const wt = path.join(ws, 'PROJ-231-wave-1')
+      const shelved = path.join(ws, 'PROJ-347-wave-2')
+      const listed = [wt, shelved].map((p) => ({ path: p, sessions: [] }))
+      // Both were recorded as removed once; the second came back later and was then shelved.
+      await detachFromSidebar(() => null, wt)
+      await detachFromSidebar(() => null, shelved)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      for (const broken of ['{ "version": 1, "entr', JSON.stringify({ version: 2, entries: [] })]) {
+        await fs.writeFile(path.join(h.userDataDir, SHELVED_FILE), broken)
+        // Nothing can say which missing folder is shelved on purpose, so every row stays.
+        expect((await hideRemovedFolders(listed)).map((f) => f.path)).toEqual([wt, shelved])
+      }
+      expect(warn).toHaveBeenCalled()
+      warn.mockRestore()
+      // With no file at all nothing is shelved, and the removed folders are hidden.
+      await fs.rm(path.join(h.userDataDir, SHELVED_FILE))
+      expect(await hideRemovedFolders(listed)).toEqual([])
+    })
   })
 
   it('switch off is inert', () => {

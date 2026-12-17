@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { candidateRoots, goneRoots, withoutRemovedFolders } from './removed-folders-core'
 import { fsPathExistence, type Existence } from './gc-orphan-existence'
-import { SHELVED_FILE, readShelved, shelvedFolders } from './shelve-store'
+import { SHELVED_FILE, readShelvedForUpdate, shelvedFolders } from './shelve-store'
 
 export const MAX_REMOVED_FOLDERS = 2000
 const FILE = 'removed-folders.json'
@@ -57,7 +57,8 @@ export function recordRemovedFolder(folder: string): Promise<void> {
 /**
  * The sidebar's view of `folders` (T24): the folders Harnu removed, whose folder is still gone and
  * is not shelved, are left out (see `removed-folders-core.ts`). Probes only the recorded roots that
- * hold a listed folder. Never rejects: on any failure the list is returned unchanged.
+ * hold a listed folder. Never rejects: on any failure, a shelved list that is there but cannot be
+ * read included, the folders are returned unchanged.
  */
 export async function hideRemovedFolders<F extends { path: string }>(folders: F[]): Promise<F[]> {
   try {
@@ -72,7 +73,7 @@ export async function hideRemovedFolders<F extends { path: string }>(folders: F[
     const existence = new Map<string, Existence>()
     for (const r of candidates) existence.set(r, await fsPathExistence(r))
     const shelved = shelvedFolders(
-      await readShelved(path.join(app.getPath('userData'), SHELVED_FILE))
+      await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
     )
     return withoutRemovedFolders(
       folders,
