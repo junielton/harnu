@@ -112,20 +112,25 @@ export function measureCells(
   letterSpacing = 0,
   charWidthOverride?: number
 ): CellDims {
-  const cs = getComputedStyle(document.documentElement)
-  const fontFamily = cs.getPropertyValue('--font-mono').trim() || 'monospace'
+  let charWidth = charWidthOverride
+  let charHeight = cellHOverride
+  // Both known (the cell a GPU renderer draws): the probe would force a layout for nothing.
+  if (charWidth === undefined || charHeight === undefined) {
+    const cs = getComputedStyle(document.documentElement)
+    const fontFamily = cs.getPropertyValue('--font-mono').trim() || 'monospace'
 
-  const measureSpan = document.createElement('span')
-  measureSpan.style.cssText =
-    `position:absolute;visibility:hidden;left:-9999px;top:-9999px;` +
-    `font-family:${fontFamily};font-size:${fontSize}px;line-height:${TERMINAL_LINE_HEIGHT};` +
-    `white-space:pre;letter-spacing:0;`
-  measureSpan.textContent = 'M'.repeat(10)
-  el.appendChild(measureSpan)
-  const rect = measureSpan.getBoundingClientRect()
-  const charWidth = charWidthOverride ?? rect.width / 10 + letterSpacing
-  const charHeight = cellHOverride ?? rect.height
-  el.removeChild(measureSpan)
+    const measureSpan = document.createElement('span')
+    measureSpan.style.cssText =
+      `position:absolute;visibility:hidden;left:-9999px;top:-9999px;` +
+      `font-family:${fontFamily};font-size:${fontSize}px;line-height:${TERMINAL_LINE_HEIGHT};` +
+      `white-space:pre;letter-spacing:0;`
+    measureSpan.textContent = 'M'.repeat(10)
+    el.appendChild(measureSpan)
+    const rect = measureSpan.getBoundingClientRect()
+    charWidth ??= rect.width / 10 + letterSpacing
+    charHeight ??= rect.height
+    el.removeChild(measureSpan)
+  }
 
   const elCs = getComputedStyle(el)
   const padX = parseFloat(elCs.paddingLeft) + parseFloat(elCs.paddingRight)
