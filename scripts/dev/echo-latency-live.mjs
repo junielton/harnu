@@ -6,6 +6,11 @@
  *   VITE_HARNU_ECHO_PROBE=1 npm run build:unpack
  *   node scripts/dev/echo-latency-live.mjs [--keys 200] [--streams 10] [--port 9447] [--binary <path>]
  *                                          [--max-load 10] [--width 2560] [--height 1440]
+ *                                          [--layouts hidden,shown] [--runs ac2,quiet,busy] [--trace <file>]
+ *
+ * `--layouts` and `--runs` narrow what is measured (`ac2` always runs). `--trace` records a renderer trace
+ * with CPU samples over the ac2 run, for `echo-trace-split.mjs`; tracing slows the app, so never quote the
+ * latencies of a traced run. With several layouts the file holds the last one.
  *
  * It starts that build as a second instance with its own HOME and user data dir, and with
  * `--inspect` only: `--remote-debugging-port` would force dev mode and turn the GPU off, which is
@@ -93,12 +98,22 @@ const BINARY = path.resolve(option('--binary', path.join(ROOT, 'dist/linux-unpac
 const MAX_LOAD = Number(option('--max-load', 10))
 const WIDTH = Number(option('--width', 2560))
 const HEIGHT = Number(option('--height', 1440))
-/** `--layout hidden|shown` measures one of the two. */
-const LAYOUTS = (STREAMS ? ['hidden', 'shown'] : ['shown']).filter(
-  (kind) => kind === option('--layout', kind)
-)
+/** `--layouts hidden,shown` narrows what is measured; `--layout hidden|shown` measures one of the two. */
+const LAYOUTS = option('--layouts', STREAMS ? 'hidden,shown' : 'shown')
+  .split(',')
+  .filter((kind) => kind === option('--layout', kind))
 /** `--hide-off` runs the app with `HARNU_PTY_HIDE=0`, for a comparison: every PTY is then delivered. */
 const HIDE_OFF = process.argv.includes('--hide-off')
+const RUNS = option('--runs', 'ac2,quiet,busy').split(',')
+const TRACE = option('--trace', '')
+const TRACE_CATEGORIES = [
+  'devtools.timeline',
+  'disabled-by-default-devtools.timeline',
+  'blink.user_timing',
+  'toplevel',
+  'v8.execute',
+  'disabled-by-default-v8.cpu_profiler'
+]
 
 /** The same 20-150 ms intervals on every run. */
 function intervals(count) {
@@ -566,6 +581,19 @@ async function main() {
       busy,
       delays: intervals(KEYS)
     })
+    /**
+     * Over the page's debugger session, which answers with JSON events: `contentTracing` writes the
+     * Perfetto protobuf format. `require` is only in scope before the first `await`.
+     */
+    const startTrace = () =>
+      inMain(
+        `const events = (globalThis.__harnuTrace = []); globalThis.__harnuTraceDone = false; wc.debugger.on('message', (_e, method, params) => { if (method === 'Tracing.dataCollected') for (const e of params.value) events.push(e); if (method === 'Tracing.tracingComplete') globalThis.__harnuTraceDone = true }); await wc.debugger.sendCommand('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: ${JSON.stringify(TRACE_CATEGORIES)} } }); return true`
+      )
+    const stopTrace = (file) =>
+      inMain(
+        `const fs = require('fs'); await wc.debugger.sendCommand('Tracing.end'); while (!globalThis.__harnuTraceDone) await new Promise((r) => setTimeout(r, 200)); const events = globalThis.__harnuTrace; const fd = fs.openSync(${JSON.stringify(file)}, 'w'); fs.writeSync(fd, '['); for (let i = 0; i < events.length; i += 5000) fs.writeSync(fd, (i ? ',' : '') + events.slice(i, i + 5000).map((e) => JSON.stringify(e)).join(',')); fs.writeSync(fd, ']'); fs.closeSync(fd); globalThis.__harnuTrace = null; return true`
+      )
+
     const results = []
     for (const kind of LAYOUTS) {
       await setLayout(kind)
@@ -577,13 +605,15 @@ async function main() {
       const counts = (await probe()).copy
       const written = streamers.pids.map(bytesWritten)
       const began = Date.now()
+      if (TRACE) await startTrace()
       const ac2 = await measure('ac2', {
         drive: typeFromMain,
         driveOne: typeOneFromMain,
         delays: intervals(KEYS)
       })
-      const quiet = await measure('quiet', pageRun(false))
-      const busy = await measure('busy', pageRun(true))
+      if (TRACE) await stopTrace(path.resolve(TRACE))
+      const quiet = RUNS.includes('quiet') ? await measure('quiet', pageRun(false)) : null
+      const busy = RUNS.includes('busy') ? await measure('busy', pageRun(true)) : null
       const after = await state()
       const delivery = checkDelivery(kind, counts, (await probe()).copy)
       if (!before.webgl || !after.webgl) throw new Error('no live WebGL context')
@@ -628,7 +658,7 @@ async function main() {
           ? `streaming shells: ${STREAMS}, each wrote ${rates[0].toFixed(0)} to ${rates[rates.length - 1].toFixed(0)} KiB/s`
           : 'streaming shells: 0'
       )
-      for (const run of [ac2, quiet, busy]) {
+      for (const run of [ac2, quiet, busy].filter(Boolean)) {
         console.log(
           `${run.name}: load average ${run.loadBefore} before, ${run.loadAfter} after, ${run.seconds.toFixed(1)} s`
         )
@@ -637,6 +667,7 @@ async function main() {
         )
         console.log(`${run.name}: gap (ms): ${stats(run.gaps)}`)
       }
+      if (!busy || !quiet) continue
       const delta = busyRunDelta({ gaps: busy.gaps, inStall: busy.inStall, quiet: quiet.gaps })
       const stallMs = busy.stalls.map((s) => s.end - s.start)
       console.log(
@@ -658,7 +689,8 @@ async function main() {
         `too few keys sent inside a stall (at least ${MIN_STALLED_KEYS}): ${short.join(', ')}`
       )
     }
-    console.log(over ? '\nverdict: OVER the rule' : '\nverdict: within the rule')
+    if (RUNS.includes('busy') && RUNS.includes('quiet'))
+      console.log(over ? '\nverdict: OVER the rule' : '\nverdict: within the rule')
     if (over) process.exitCode = 1
   } catch (error) {
     const tail = readFileSync(path.join(scratch, 'app.log'), 'utf8').split('\n').slice(-15)
