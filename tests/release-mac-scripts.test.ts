@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
 
 /**
  * T88 — the thin wrappers around mac-signing-core: the early secret check, the .p8 file
@@ -64,7 +64,7 @@ describe('check-mac-secrets.mjs', () => {
 describe('write-apple-api-key.mjs', () => {
   let dir: string
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-p8-'))
+    dir = mkRealTmp('harnu-p8-')
   })
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
