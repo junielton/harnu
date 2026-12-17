@@ -3158,6 +3158,12 @@ const api = {
     opts?: { background?: boolean }
   ): Promise<PrStackSnapshot> => ipcRenderer.invoke('pr-stack:load', repoPath, worktrees, opts),
   /**
+   * T83: the canvas of what Harnu already knows about the repo, at once and without asking GitHub;
+   * `null` when nothing is known. `fetchedAt` is the age of its pull requests, which can be days.
+   */
+  prStackLast: (repoPath: string, worktrees?: PrStackWorktree[]): Promise<PrStackSnapshot | null> =>
+    ipcRenderer.invoke('pr-stack:last', repoPath, worktrees),
+  /**
    * Option+click on a PR link in a transcript: `{ prNumber }` when `url` is an
    * OPEN pull request of the folder's own repo (checked with `gh`), else `null`.
    */

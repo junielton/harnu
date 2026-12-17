@@ -13594,8 +13594,20 @@ a separator, **Fit**, **zoom −**, the current percentage (`--text-4`,
 tabular-nums, non-interactive), **zoom +**, and — only while ≥1 position
 override exists — a separator and **Re-layout · N**. While a refresh is in
 flight the refresh icon spins (`900ms linear`, killed under
-`prefers-reduced-motion`); the **background job and the manual button share that
-one state**, so the operator never has to wonder which one is running.
+`prefers-reduced-motion`) and takes `--accent`, so it still reads as busy when it
+does not spin; the button carries `aria-busy`. The **background job and the manual
+button share that one state**, so the operator never has to wonder which one is
+running. A refresh never takes the cards off the canvas.
+
+**Opening on the last known list (T83).** An open paints at once what Harnu already
+knows (the shared reader's last read, or the list saved on disk after a restart) and
+asks GitHub at the same time. Until that answer lands, the stamp beside **Refresh**
+reads `$t('prStack.asOf')` — "as of 10:42", or "as of Dec 16, 10:42" when the list is
+not from today (24-hour clock, `tabular-nums`, `--text-4`) — instead of the short age,
+and the refresh icon is in its busy state. The fresh list then replaces it in place:
+no fade, no refit unless the graph changed shape, and the stamp goes back to the short
+age. If the fresh read fails, the "as of" stamp stays inside the warning chip below.
+Only a repo nothing is known about opens on the bare dot grid.
 
 **Stale refresh.** When the last `gh` read failed TRANSIENTLY (timeout,
 buffer overflow, network, rate limit) but a good snapshot is on the canvas, that
