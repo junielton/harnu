@@ -4,7 +4,8 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
 import { removeTabLayouts } from './tab-layouts-store'
-import { SHELVED_FILE, isShelvedFolder, readShelvedForUpdate } from './gc/shelve-store'
+import { SHELVED_FILE, readShelvedForUpdate } from './gc/shelve-store'
+import { shelvedLookup, spellingsOf, stripTrailingSeparator } from './gc/shelve-spellings'
 import type { MemoryLocationConfig } from './mcp/memory-core'
 import { canonicalWorktreeParentRepo } from './worktree-core'
 import { WIP_LIMIT, clampWipLimit } from './roadmap-core'
@@ -306,14 +307,6 @@ export async function normalizePath(input: string): Promise<string> {
   } catch {
     return trimmed
   }
-}
-
-function stripTrailingSeparator(p: string): string {
-  // Don't strip the root: `/` or `C:\` must keep their separator.
-  if (p.length <= 1) return p
-  if (process.platform === 'win32' && /^[A-Za-z]:\\$/.test(p)) return p
-  if (p.endsWith(path.sep) && p !== path.sep) return p.slice(0, -1)
-  return p
 }
 
 function isUserProjectsFile(value: unknown): value is UserProjectsFile {
@@ -1728,13 +1721,13 @@ function dropTabLayouts(paths: readonly string[]): void {
 }
 
 /**
- * Whether a missing folder is a shelved worktree (or inside one): gone on purpose and restored on demand, so its
- * tab layout stays. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
+ * Whether a missing folder is a shelved worktree (or inside one), in any spelling of either path: gone on purpose
+ * and restored on demand, so its row and its tab layout stay. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
  */
 export async function isShelvedOnPurpose(folder: string): Promise<boolean> {
   try {
     const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
-    return isShelvedFolder(file, folder)
+    return await shelvedLookup(file).covers(folder)
   } catch {
     return true
   }
@@ -1818,28 +1811,6 @@ async function reconcileGhost(
   return {
     ok: true,
     removed: { path: normalizedPath, unpinned: wasPinned, sessionsDropped }
-  }
-}
-
-/**
- * Every spelling of a (possibly missing) folder: as given, and with its nearest existing ancestor
- * resolved through symlinks. Rows are stored under either, depending on how the folder was reached.
- */
-async function spellingsOf(rootPath: string): Promise<string[]> {
-  const expanded = rootPath.startsWith('~') ? path.join(os.homedir(), rootPath.slice(1)) : rootPath
-  const given = stripTrailingSeparator(path.normalize(path.resolve(expanded)))
-  const rest: string[] = []
-  let cur = given
-  for (;;) {
-    try {
-      const real = await fs.realpath(cur)
-      return [...new Set([given, stripTrailingSeparator(path.join(real, ...rest))])]
-    } catch {
-      const parent = path.dirname(cur)
-      if (parent === cur) return [given]
-      rest.unshift(path.basename(cur))
-      cur = parent
-    }
   }
 }
 
