@@ -26,6 +26,8 @@
  * It fails unless main's copy of the output shows that only the echo PTY was delivered to the window in the
  * hidden layout and every one of them in the shown layout, and that each streamer kept writing. A helper
  * shell, not a folder terminal, streams because a folder terminal is screen mode, which is never hidden.
+ * `--hide-off` runs with `HARNU_PTY_HIDE=0` and expects every PTY delivered in both layouts;
+ * `--layout hidden|shown` measures one of them.
  *
  * In each layout it types into the echo terminal in three runs of `--keys` keys each, at intervals drawn
  * between 20 and 150 ms:
@@ -96,7 +98,12 @@ const BINARY = path.resolve(option('--binary', path.join(ROOT, 'dist/linux-unpac
 const MAX_LOAD = Number(option('--max-load', 10))
 const WIDTH = Number(option('--width', 2560))
 const HEIGHT = Number(option('--height', 1440))
-const LAYOUTS = option('--layouts', STREAMS ? 'hidden,shown' : 'shown').split(',')
+/** `--layouts hidden,shown` narrows what is measured; `--layout hidden|shown` measures one of the two. */
+const LAYOUTS = option('--layouts', STREAMS ? 'hidden,shown' : 'shown')
+  .split(',')
+  .filter((kind) => kind === option('--layout', kind))
+/** `--hide-off` runs the app with `HARNU_PTY_HIDE=0`, for a comparison: every PTY is then delivered. */
+const HIDE_OFF = process.argv.includes('--hide-off')
 const RUNS = option('--runs', 'ac2,quiet,busy').split(',')
 const TRACE = option('--trace', '')
 const TRACE_CATEGORIES = [
@@ -127,6 +134,7 @@ function isolatedEnv(home) {
       delete env[key]
     }
   }
+  if (HIDE_OFF) env.HARNU_PTY_HIDE = '0'
   env.XAUTHORITY ??= path.join(os.homedir(), '.Xauthority')
   env.PATH = `${path.dirname(process.execPath)}:${env.PATH}`
   return env
@@ -319,10 +327,27 @@ async function main() {
       page(
         `[...document.querySelectorAll('.xterm')].filter((x) => { const b = x.getBoundingClientRect(); return b.width > 0 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1 }).length`
       )
-    /** The echo terminal is the only one outside a helper pane; its key marks then name its PTY. */
+    /**
+     * Focuses the echo terminal by its PTY id: the session tab whose PTY that is names the group, and the
+     * group holds its terminal, the one outside a helper pane.
+     */
     const focusEcho = () =>
       page(
-        `(() => { const boxes = [...document.querySelectorAll('.xterm-helper-textarea')].filter((t) => !t.closest('[data-tab-pane]') && t.closest('.xterm').getBoundingClientRect().width > 0); if (boxes.length !== 1) return boxes.length + ' echo terminals on screen'; boxes[0].focus(); const b = boxes[0].closest('.xterm').getBoundingClientRect(); return document.activeElement === boxes[0] ? 'ok ' + Math.round(b.width) + 'x' + Math.round(b.height) : 'focus refused' })()`
+        `(async () => {
+          const layout = ${PINIA}.get('tabs').layoutOf(${JSON.stringify(folder)})
+          let tab
+          for (const [id, t] of Object.entries(layout.tabs)) {
+            if (t.kind === 'session' && (await window.api.ptyIdForSession(t.target)) === ${JSON.stringify(echoPty)}) tab = id
+          }
+          const group = Object.values(layout.groups).find((g) => g.activeTabId === tab)
+          if (!group) return 'the echo PTY is in front of no group'
+          const boxes = [...document.querySelectorAll('[data-group-id="' + CSS.escape(group.id) + '"] .xterm-helper-textarea')]
+            .filter((t) => !t.closest('[data-tab-pane]') && t.closest('.xterm').getBoundingClientRect().width > 0)
+          if (boxes.length !== 1) return boxes.length + ' terminals of the echo PTY on screen'
+          boxes[0].focus()
+          const b = boxes[0].closest('.xterm').getBoundingClientRect()
+          return document.activeElement === boxes[0] ? 'ok ' + Math.round(b.width) + 'x' + Math.round(b.height) : 'focus refused'
+        })()`
       )
     const setLayout = async (kind) => {
       const tabs = `${PINIA}.get('tabs')`
@@ -522,7 +547,7 @@ async function main() {
       })
       const expected = new Set([
         echoPty,
-        ...(kind === 'shown' ? shells.map((shell) => shell.ptyId) : [])
+        ...(kind === 'shown' || HIDE_OFF ? shells.map((shell) => shell.ptyId) : [])
       ])
       for (const id of Object.keys(after)) {
         const { delivered, hidden } = delta(id)
@@ -617,6 +642,7 @@ async function main() {
       `machine: ${os.cpus().length} x ${os.cpus()[0].model}, ${Math.round(os.totalmem() / 2 ** 30)} GiB, Linux ${os.release()}`
     )
     console.log(`GL renderer: ${renderer}`)
+    console.log(`hiding: ${HIDE_OFF ? 'off (HARNU_PTY_HIDE=0)' : 'on (HARNU_PTY_HIDE unset)'}`)
     console.log(
       'data link: active (every run: a host note with the operator flag per key, no pty:data relayed by main)'
     )

@@ -33,8 +33,8 @@
  *           names. Then the session ends while hidden and is shown: its last line and the exit line.
  *
  * The window appears on screen for the run; nothing is typed on the real keyboard. Every run, passed or
- * failed, ends every process it started, found by this run's scratch directory (see `ofThisRun`); no other
- * process is touched. macOS and Windows are the operator's, by hand (docs/dev/pty-host.md).
+ * failed, ends every process it started, found by a HOME in this run's scratch directory or by the app's
+ * process session (see `ofThisRun`); no other process is touched. macOS and Windows are the operator's, by hand (docs/dev/pty-host.md).
  */
 import { spawn } from 'node:child_process'
 import {
@@ -124,28 +124,25 @@ const cmdline = (pid) => {
 const sessionMembers = (sid) => allPids().filter((pid) => stat(pid)?.session === sid && alive(pid))
 
 /**
- * The live processes a run started, wherever they were re-parented to: each inherited a HOME inside
- * `scratch`, or names it on its command line or as its directory. `scratch` is a new temporary
- * directory, so nothing another run or session started matches.
+ * The live processes a run started, wherever they were re-parented to: each one inherited a HOME inside
+ * `scratch`, or is still in the process session the app leads (`appPid`, spawned detached; a helper of the
+ * app may have overwritten its environment). A process that only names `scratch` on its command line, or
+ * sits in it, is someone else's: a `tail` on a run's log.
  */
-function ofThisRun(scratch) {
-  const inside = `${scratch}${path.sep}`
-  const read = (what) => {
+function ofThisRun(scratch, appPid) {
+  const home = `HOME=${scratch}${path.sep}`
+  const environ = (pid) => {
     try {
-      return what()
+      return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')
     } catch {
-      return ''
+      return []
     }
   }
   return allPids().filter(
     (pid) =>
       pid !== process.pid &&
       alive(pid) &&
-      (read(() => readFileSync(`/proc/${pid}/environ`, 'utf8'))
-        .split('\0')
-        .some((entry) => entry.startsWith(`HOME=${inside}`)) ||
-        cmdline(pid).includes(inside) ||
-        read(() => readlinkSync(`/proc/${pid}/cwd`)).startsWith(inside))
+      (stat(pid)?.session === appPid || environ(pid).some((entry) => entry.startsWith(home)))
   )
 }
 
@@ -153,9 +150,9 @@ function ofThisRun(scratch) {
  * Ends what `ofThisRun` finds. Returns the command lines it ended, and throws if one is still there: the
  * app's own child processes (its usage probe runs the stub `claude`) outlive a SIGKILL on main.
  */
-async function endThisRun(scratch) {
+async function endThisRun(scratch, appPid) {
   const ended = new Map()
-  let left = ofThisRun(scratch)
+  let left = ofThisRun(scratch, appPid)
   for (let i = 0; i < 25 && left.length; i++) {
     for (const pid of left) {
       const line = cmdline(pid).trim().replaceAll(scratch, '<scratch>')
@@ -167,7 +164,7 @@ async function endThisRun(scratch) {
       }
     }
     await sleep(200)
-    left = ofThisRun(scratch)
+    left = ofThisRun(scratch, appPid)
   }
   if (left.length) throw new Error(`still running after the clean-up: ${left.join(', ')}`)
   return [...ended.values()]
@@ -804,7 +801,7 @@ async function run(mode, scratch) {
       }
       for (let i = 0; i < 25 && !exited; i++) await sleep(200)
     }
-    const ended = await endThisRun(scratch)
+    const ended = await endThisRun(scratch, app.pid)
     const cleanedUp = ended.length
       ? `✓ nothing this run started is left (${ended.length} ended here: ${ended.map((line) => line.slice(0, 120)).join(' | ')})`
       : '✓ nothing this run started is left (none had to be ended here)'
