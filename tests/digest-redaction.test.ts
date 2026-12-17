@@ -209,7 +209,7 @@ describe('control characters are removed from quoted transcript text (AC-R6)', (
       lastPrompt: 'run\u0008 it\u0085 again'
     })
     expect(page).toContain('# Fix the login flow')
-    expect(page).toContain('All done[31m red text here.')
+    expect(page).toContain('All done red text here.')
     expect(page).toContain('run it again')
     // eslint-disable-next-line no-control-regex
     const controls = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/
