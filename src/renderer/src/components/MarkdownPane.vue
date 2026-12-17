@@ -532,6 +532,39 @@ async function save(): Promise<boolean> {
   return false
 }
 
+/**
+ * An image was pasted or dropped into the editor: main stores it in `assets/` next to this
+ * file (confined like the writer) and the relative link comes back to insert at the caret.
+ * Only markdown files take images; any other text file pastes as usual.
+ */
+async function attachImage(image: { mime: string; bytes: Uint8Array }): Promise<string | null> {
+  let res: Awaited<ReturnType<typeof window.api.markdownAttachImage>>
+  try {
+    res = await window.api.markdownAttachImage(activeFilePath.value, image.mime, image.bytes)
+  } catch {
+    ui.pushToast({ kind: 'danger', title: t('markdownPane.error.imageFailed') })
+    return null
+  }
+  if (res.ok) {
+    ui.pushToast({
+      kind: 'success',
+      title: t('markdownPane.imageSaved', { path: res.src }),
+      timeoutMs: 2500
+    })
+    return `![image](${res.src})`
+  }
+  const key =
+    res.code === 'not-image'
+      ? 'markdownPane.error.imageNotSupported'
+      : res.code === 'too-large'
+        ? 'markdownPane.error.imageTooLarge'
+        : res.code === 'write-failed'
+          ? 'markdownPane.error.imageFailed'
+          : errorKey(res.code)
+  ui.pushToast({ kind: 'danger', title: t(key) })
+  return null
+}
+
 /** ⌘/Ctrl-S saves from within the editor (preventing the browser Save dialog). */
 function onEditorKeydown(ev: KeyboardEvent): void {
   if ((ev.metaKey || ev.ctrlKey) && (ev.key === 's' || ev.key === 'S')) {
@@ -771,6 +804,7 @@ watch(
       :wrap="shouldWrap(activeFilePath)"
       :file-path="activeFilePath"
       :read-only="mode !== 'edit'"
+      :attach-image="isProseFile ? attachImage : undefined"
       :editor-label="mode === 'edit' ? $t('markdownPane.editMode') : fileName"
       @keydown="onEditorKeydown"
     />

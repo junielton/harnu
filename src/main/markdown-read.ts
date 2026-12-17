@@ -5,7 +5,12 @@ import { isPathAllowed } from './settings'
 import { keybindingsFilePath } from './keybindings'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
-import { isNotesFilePath, isNotesSymlink } from './notes-core'
+import {
+  isNotesAssetPath,
+  isNotesAssetSymlink,
+  isNotesFilePath,
+  isNotesSymlink
+} from './notes-core'
 import {
   MAX_MARKDOWN_BYTES,
   BINARY_SNIFF_BYTES,
@@ -145,6 +150,22 @@ export async function markdownGate(
   return { ok: true }
 }
 
+/**
+ * {@link markdownGate} for READS only: the same gate, plus the images pasted next to a
+ * Quick note (`<main checkout>/.harnu/notes/assets/<image>`), so the preview can show them
+ * when only a worktree of the repo is a known root. Never used by the writer or the watcher.
+ */
+export async function markdownReadGate(
+  resolved: string,
+  allowExact?: string | null
+): ReturnType<typeof markdownGate> {
+  const gate = await markdownGate(resolved, allowExact)
+  if (gate.ok || gate.code !== 'outside-roots') return gate
+  if (!isNotesAssetPath(resolved, await markdownKnownRoots())) return gate
+  if (await isNotesAssetSymlink(resolved)) return { ok: false, code: 'symlink' }
+  return { ok: true }
+}
+
 /** English fallbacks — the renderer keys its own localized copy off `code`. */
 const DENY_MESSAGE: Record<MarkdownDenyCode, string> = {
   'invalid-path': 'invalid path',
@@ -194,7 +215,7 @@ export async function readMarkdownFile(
   const resolved =
     typeof base === 'string' && base.length > 0 ? resolve(base, rawPath) : resolve(rawPath)
 
-  const gate = await markdownGate(resolved, allowExact)
+  const gate = await markdownReadGate(resolved, allowExact)
   if (!gate.ok) return deny(gate.code)
 
   let size: number

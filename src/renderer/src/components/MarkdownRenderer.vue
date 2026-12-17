@@ -23,7 +23,7 @@ function nextInstanceId(): string {
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown } from '../lib/markdown'
 
@@ -41,6 +41,10 @@ import { renderMarkdown } from '../lib/markdown'
  *    We never navigate the app window.
  *  - relative (no scheme) → emit `relativeLink` so the parent can resolve + re-open
  *    it against `linkBase`. WITHOUT a `linkBase` a relative link is inert (§3.5).
+ *
+ * Images: with a `linkBase`, a relative `![](assets/x.png)` is read through the same confined
+ * `markdown:read` and shown from the `data:` URL it returns (the CSP allows `img-src data:`,
+ * not `file:` or the app origin). Without a `linkBase` images are left as the author wrote them.
  */
 interface Props {
   source: string
@@ -67,6 +71,48 @@ const html = computed(() =>
     idPrefix
   )
 )
+
+const root = ref<HTMLElement | null>(null)
+
+/** Resolved image data URLs by `<base>\0<src>` — a re-render of the same document does not re-read them. */
+const IMAGE_CACHE_MAX = 40
+const imageCache = new Map<string, string>()
+
+async function dataUrlFor(base: string, src: string): Promise<string | null> {
+  const key = `${base}\0${src}`
+  const hit = imageCache.get(key)
+  if (hit) return hit
+  const res = await window.api.markdownRead(src, base)
+  if (!res.ok || res.kind !== 'image') return null
+  if (imageCache.size >= IMAGE_CACHE_MAX)
+    imageCache.delete(imageCache.keys().next().value as string)
+  imageCache.set(key, res.content)
+  return res.content
+}
+
+/** Point every relative `<img>` at its file, read from main (confined to the known folders). */
+async function hydrateImages(): Promise<void> {
+  const base = props.linkBase
+  const el = root.value
+  if (!base || !el) return
+  for (const img of Array.from(el.querySelectorAll('img'))) {
+    const raw = img.getAttribute('src') ?? ''
+    // Anything with a scheme (http, data, …) or a protocol-relative URL is not a local file.
+    if (!raw || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(raw)) continue
+    img.removeAttribute('src') // the app origin is not a file server: don't request it
+    let src = raw.split(/[?#]/)[0]
+    try {
+      src = decodeURIComponent(src)
+    } catch {
+      // keep the raw text
+    }
+    const url = await dataUrlFor(base, src).catch(() => null)
+    if (url && el.contains(img)) img.setAttribute('src', url)
+  }
+}
+
+onMounted(() => void hydrateImages())
+watch([html, () => props.linkBase], () => void hydrateImages(), { flush: 'post' })
 
 /** ms the "copied" icon/label stay before reverting to idle (design.md §7 — Copy → copied). */
 const COPIED_RESET_MS = 1500
@@ -158,7 +204,7 @@ function onClick(ev: MouseEvent): void {
        below it. Prose styling is token-mapped via :deep so it reaches the
        injected nodes. -->
   <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown (§3.2) -->
-  <div class="md-prose" @click="onClick" v-html="html"></div>
+  <div ref="root" class="md-prose" @click="onClick" v-html="html"></div>
 </template>
 
 <style scoped>

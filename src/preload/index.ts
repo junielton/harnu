@@ -144,6 +144,7 @@ import type { FolderGitStatus } from '../main/folder-git-status'
 import type { ExplorerListing, ExplorerSearchResult, ResolvedPath } from '../main/explorer-ipc'
 import type { MarkdownReadResult } from '../main/markdown-read'
 import type { MarkdownWriteResult } from '../main/markdown-write'
+import type { MarkdownAttachResult } from '../main/markdown-attach'
 import type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 import type { CanvasReadResult } from '../main/canvas-read'
@@ -338,6 +339,7 @@ export type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/work
 // Confined markdown-WRITE result (T74 phase 2 — editor / New markdown). Same
 // type-only re-export so the renderer never crosses the node boundary directly.
 export type { MarkdownWriteResult } from '../main/markdown-write'
+export type { MarkdownAttachResult } from '../main/markdown-attach'
 // Quick notes wire shapes (type-only; `notes-core.ts` is a node module).
 export type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 // Confined canvas read/write envelopes (T218 U1). `canvas-{read,write}.ts` are
@@ -1815,6 +1817,14 @@ const api = {
   // (or `{ ok:false, code, error }`); a path outside the roots is refused here.
   markdownWrite: (path: string, content: string): Promise<MarkdownWriteResult> =>
     ipcRenderer.invoke('markdown:write', { path, content }),
+  // Paste / drop an image into a markdown file: the bytes land in `assets/` next to the file
+  // (same confinement as the writer) and the relative `src` comes back for the editor to insert.
+  markdownAttachImage: (
+    path: string,
+    mime: string,
+    bytes: Uint8Array
+  ): Promise<MarkdownAttachResult> =>
+    ipcRenderer.invoke('markdown:attachImage', { path, mime, bytes }),
   // Quick notes: list a repo's daily notes (newest first), and resolve one — today's
   // (created with its header on first open) when `date` is omitted, else an existing day.
   notesList: (

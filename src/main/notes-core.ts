@@ -9,6 +9,7 @@
 import { lstat, open, readdir } from 'node:fs/promises'
 import * as path from 'node:path'
 import { DATA_DIR, mkdirDataDir, repoDataDir, repoRoot } from './data-dir'
+import { imageMimeType } from './markdown-core'
 
 export const NOTE_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.md$/
 
@@ -63,6 +64,19 @@ export function isNotesFilePath(resolved: string, roots: readonly string[]): boo
   return roots.some((r) => path.join(repoRoot(r), DATA_DIR, 'notes') === dir)
 }
 
+/**
+ * True iff `resolved` is an image directly inside `assets/` next to the notes (the
+ * main checkout's `.harnu/notes/assets/`), where a pasted image lands. Read-only
+ * admission: it lets the preview show a note's pasted images when only a worktree of
+ * the repo is a known root, exactly as {@link isNotesFilePath} does for the note itself.
+ * Images only, so this never widens what the writer or the text reader may touch.
+ */
+export function isNotesAssetPath(resolved: string, roots: readonly string[]): boolean {
+  if (imageMimeType(resolved) === null) return false
+  const dir = path.dirname(resolved)
+  return roots.some((r) => path.join(repoRoot(r), DATA_DIR, 'notes', 'assets') === dir)
+}
+
 async function anySymlink(paths: readonly string[]): Promise<boolean> {
   for (const p of paths) {
     try {
@@ -78,6 +92,13 @@ async function anySymlink(paths: readonly string[]): Promise<boolean> {
 export async function isNotesSymlink(resolved: string): Promise<boolean> {
   const notesDir = path.dirname(resolved)
   return anySymlink([resolved, notesDir, path.dirname(notesDir)])
+}
+
+/** {@link isNotesSymlink} for a pasted image: the file, `notes/assets`, `notes` or `.harnu` as a link. */
+export async function isNotesAssetSymlink(resolved: string): Promise<boolean> {
+  const assetsDir = path.dirname(resolved)
+  const notesDir = path.dirname(assetsDir)
+  return anySymlink([resolved, assetsDir, notesDir, path.dirname(notesDir)])
 }
 
 /** {@link isNotesSymlink} for the directory alone: the notes dir or the `.harnu` dir above it. */
