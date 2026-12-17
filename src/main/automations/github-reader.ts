@@ -2,13 +2,16 @@
  * Automations P5 S-1 — the shared GitHub reader (R-1 of
  * `docs/specs/2026-12-11-automations-p5-events/spec.md`).
  *
+ * Despite its folder, this is the app-wide GitHub PR reader: the GitHub event sources (S-3), the PR stack
+ * (S-8), the mission facts and the card watch (S-9) and the review pane (S-10) all read `prs()` here.
+ *
  * One reader for the app, so ten automations on one repo cost the reads of one (PRD AC-19, D-11):
  *
  *  - `prs(repo, { maxAgeMs })`: per repo root, single flight, served while younger than `maxAgeMs`,
  *    with the previous read kept so sources can diff. A read is `gh pr list --state open --limit 200`
- *    (every open PR) and `--state all --limit 100` (the newest), merged by number (S-13); a PR that
- *    was open in the last read and is in neither list is read by `gh pr view <n>`, so its merge or
- *    close is not missed.
+ *    (every open PR) and `--state all --limit 100` (the newest), asked together and merged by number
+ *    (S-13, T83); a PR that was open in the last read and is in neither list, or that only the newest
+ *    list calls open, is read by `gh pr view <n>`, so its merge or close is not missed.
  *  - `notifications()`: one app-wide conditional read of `/notifications` since a cursor, never faster
  *    than GitHub's `X-Poll-Interval`; a 304 costs nothing. Filtered to repos with a live PR trigger.
  *  - `issues(repo)`: the same conditional pattern for one repo.
@@ -21,9 +24,8 @@
  * The shared PR read (`prs()`: both lists and the by-number reads) goes through `runGh` as consumer
  * `reader`, since every screen shares it (S-8, D-2); the reads only automations make (notifications,
  * issues, collaborators, `rest`) stay consumer `automations`. A missing `gh`, a signed-out one and a repo
- * without a GitHub remote are statuses it returns, never throws. The GitHub event sources (S-3) feed its
- * demand; the PR stack (S-8), the mission facts and the card watch (S-9) and the review pane (S-10) read
- * `prs()`.
+ * without a GitHub remote are statuses it returns, never throws. The GitHub event sources feed its
+ * demand.
  */
 
 import * as path from 'node:path'
@@ -55,6 +57,7 @@ import {
   parsePrList,
   pollIntervalHeaderMs,
   pollIntervalMs,
+  unconfirmedOpenNumbers,
   type ReaderFailure,
   type ReaderIssue,
   type ReaderNotification,
@@ -254,33 +257,37 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
   }
 
   /**
-   * A PR that was open in the last read and is in neither list now is read by number, so its merge or
-   * close is not missed; the answer is added to `list`. A read that fails (or waits for the budget, or
-   * is past {@link READER_VIEW_MAX}) carries the PR's last record forward, still open, so the next
-   * read asks again. It never fails the read of the other PRs.
+   * Reads by number what the two lists leave open to doubt, and puts the answers in `list`:
+   *
+   *  - a PR that was open in the last read and is in neither list now, so its merge or close is not missed;
+   *  - a PR only the newest list calls open (`unconfirmed`), so one that merged between the two answers
+   *    reads as merged whichever list GitHub answered first.
+   *
+   * A read that fails (or waits for the budget, or is past {@link READER_VIEW_MAX}) leaves the record at
+   * hand, still open, so the next read asks again. It never fails the read of the other PRs.
    */
-  async function readDropped(
+  async function readByNumber(
     cwd: string,
     last: readonly ReaderPr[],
-    list: ReaderPr[]
+    list: ReaderPr[],
+    unconfirmed: readonly number[]
   ): Promise<void> {
-    const byNumber = new Map(last.map((p) => [p.number, p]))
     const dropped = droppedOpenNumbers(last, list)
-    for (const [i, n] of dropped.entries()) {
-      let fresh: ReaderPr | null = null
-      if (i < READER_VIEW_MAX && !deps.readsPaused()) {
-        try {
-          const { stdout } = await deps.runGh(
-            ['pr', 'view', String(n), '--json', READER_PR_FIELDS],
-            { ...GH_PR_LIST_OPTS, cwd, consumer: 'reader', resource: 'graphql' }
-          )
-          const p = parsePr(stdout)
-          fresh = p !== null && p.number === n ? p : null
-        } catch {
-          fresh = null
-        }
+    list.push(...last.filter((p) => dropped.includes(p.number)))
+    for (const n of [...dropped, ...unconfirmed].slice(0, READER_VIEW_MAX)) {
+      if (deps.readsPaused()) return
+      try {
+        const { stdout } = await deps.runGh(['pr', 'view', String(n), '--json', READER_PR_FIELDS], {
+          ...GH_PR_LIST_OPTS,
+          cwd,
+          consumer: 'reader',
+          resource: 'graphql'
+        })
+        const p = parsePr(stdout)
+        if (p?.number === n) list[list.findIndex((x) => x.number === n)] = p
+      } catch {
+        // The record at hand stays.
       }
-      list.push(fresh ?? (byNumber.get(n) as ReaderPr))
     }
   }
 
@@ -303,13 +310,19 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
     if (deps.readsPaused()) return Promise.resolve(served('paused'))
     const read = async (): Promise<PrRead> => {
       try {
-        // Open first, then the newest: a PR merged between the two calls reads as merged.
-        const open = await prList(k, 'open', READER_OPEN_PR_LIMIT)
-        if (open === null) return served('failed')
-        const all = await prList(k, 'all', READER_PR_LIMIT)
-        if (all === null) return served('failed')
+        // Both at once: a read takes as long as the slower list, not as both. Both are waited for, so a
+        // failed read leaves no list running into the next one.
+        const [o, a] = await Promise.allSettled([
+          prList(k, 'open', READER_OPEN_PR_LIMIT),
+          prList(k, 'all', READER_PR_LIMIT)
+        ])
+        if (o.status === 'rejected') throw o.reason
+        if (a.status === 'rejected') throw a.reason
+        const open = o.value
+        const all = a.value
+        if (open === null || all === null) return served('failed')
         const list = mergePrLists(open, all)
-        await readDropped(k, st.current?.prs ?? [], list)
+        await readByNumber(k, st.current?.prs ?? [], list, unconfirmedOpenNumbers(open, all))
         st.previous = st.current
         st.current = { prs: list, at: deps.now() }
         return served('ok')

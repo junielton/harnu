@@ -415,11 +415,25 @@ Two clocks feed the canvas:
   fetch. A change applies right away, even to a canvas sitting open behind the
   dialog.
 
+**Opening does not wait for GitHub.** The canvas draws at once what Harnu already
+knows about the repo: the last pull request list any part of it read, or, after a
+restart, the list it saved on this computer. The time next to **Refresh** then reads
+**as of 10:42** (**as of Dec 16, 10:42** when the list is not from today) and the
+refresh icon is busy. When GitHub answers, the cards change in place and the time goes
+back to a short age such as `now` or `2m`. Unresolved-thread counts and "behind" counts
+can be missing from that first picture; they come with the fresh list. A repo Harnu has
+never read shows an empty canvas until the first answer.
+
+Harnu saves a repo's list at most once every five minutes, so after a restart it can be a
+few minutes older than what you last saw. The lists are in the `pr-lists` folder of
+Harnu's data folder, one per repo for the last 30 repos, and hold what GitHub returned
+about the pull requests (titles, branches, authors, checks).
+
 The **Refresh** button in the floating toolbar, and opening the canvas, always
 read GitHub afresh rather than taking the shared read, and the
 timestamp next to it always tells you how stale you are. The icon spins for both
 the manual and the background fetch, so you never have to wonder which is
-running.
+running. Refresh never takes the cards off the canvas.
 
 **If a refresh fails**, the canvas keeps the last good picture instead of going
 blank. The timestamp beside **Refresh** turns amber with a warning icon and keeps

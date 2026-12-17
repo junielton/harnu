@@ -35,7 +35,13 @@ import PrStackCard from './PrStackCard.vue'
 import PrStackEdges, { type NodeBox } from './PrStackEdges.vue'
 import PrStackFilterBar from './PrStackFilterBar.vue'
 import Button from './ui/Button.vue'
-import { formatBytes, prEmptyStateKind, refreshFailureKeys, shortAgo } from './pr-stack-format'
+import {
+  asOfTime,
+  formatBytes,
+  prEmptyStateKind,
+  refreshFailureKeys,
+  shortAgo
+} from './pr-stack-format'
 import { GHOST_HEIGHT, GHOST_WIDTH, presetActive, type KpiPreset } from './pr-stack-filter'
 import { CARD_WIDTH, type WorktreeNode } from '../../../main/pr-stack-core'
 
@@ -286,6 +292,15 @@ const worldStyle = computed(() => ({
 const zoomLabel = computed(() => `${Math.round(store.scale * 100)}%`)
 const fetchedLabel = computed(() =>
   snapshot.value ? shortAgo(new Date(snapshot.value.fetchedAt).toISOString(), now.value) : ''
+)
+
+/** The stamp beside Refresh: the time of a list shown from before this open (T83), else its short age. */
+const stampLabel = computed(() =>
+  store.awaitingFresh && snapshot.value
+    ? t('prStack.asOf', {
+        time: asOfTime(snapshot.value.fetchedAt, now.value, String(locale.value))
+      })
+    : fetchedLabel.value
 )
 
 // ── Pan (drag the background) and node drag (drag a card) ─────────────────
@@ -572,13 +587,14 @@ onBeforeUnmount(() => {
             :data-dsqa="staleFailure ? 'pr-stack-refresh--stale' : undefined"
             :title="staleFailure ? undefined : t('prStack.refresh')"
             :aria-label="t('prStack.refresh')"
+            :aria-busy="store.refreshing"
             @click="store.load(repoPath, worktrees)"
           >
             <TriangleAlert v-if="staleFailure" :size="13" />
-            <span :class="['tabular-nums', staleFailure ? '' : 'text-text-4']">{{
-              fetchedLabel
+            <span :class="['whitespace-nowrap tabular-nums', staleFailure ? '' : 'text-text-4']">{{
+              stampLabel
             }}</span>
-            <RefreshCw :size="13" :class="store.refreshing ? 'animate-spin' : ''" />
+            <RefreshCw :size="13" :class="store.refreshing ? 'animate-spin text-accent' : ''" />
           </button>
           <!-- Why the age is amber, shown on hover/focus like a tooltip. -->
           <div

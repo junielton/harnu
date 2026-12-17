@@ -4452,6 +4452,7 @@
     "title": "PR Stack",
     "close": "Close",
     "refresh": "Refresh from GitHub",
+    "asOf": "as of {time}",
     "fit": "Fit to view",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
