@@ -966,5 +966,9 @@ async function main() {
   process.exitCode = invalid.length ? 2 : trips.length ? 1 : 0
 }
 
-await main()
+// A run that throws could not measure: status 2, never the 1 that means a threshold tripped.
+await main().catch((error) => {
+  console.error(`INVALID: the run could not measure: ${error?.stack ?? error}`)
+  process.exitCode = 2
+})
 process.exit(process.exitCode ?? 0)
