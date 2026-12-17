@@ -89,6 +89,7 @@ import {
   withDockerDisabled,
   withoutKeep,
   withPrBinding,
+  withWorktreeRestored,
   withShelveAcknowledged,
   withShelveDisabled,
   writeGcPrefs,
@@ -914,7 +915,12 @@ export async function registerGcHandlers(
   ipcMain.handle('gc:shelve:restore', (_e, id: unknown) => service.restoreShelved(id))
   // A worktree came back (a resume, a terminal or the button): the snapshot and every open
   // Cleanup screen follow.
-  onShelvedChanged(() => {
+  onShelvedChanged((entry) => {
+    // Before the gather below: a PR that ended while the worktree was shelved must not act on it now.
+    const next = withWorktreeRestored(prefs, entry.worktreePath, Date.now())
+    if (next !== prefs) {
+      void persist(next).catch((err) => console.error('[gc] restore time not saved', err))
+    }
     void gatherer.fresh().catch((err) => console.error('[gc] refresh after a restore failed', err))
     // T24: the fleet model still holds the folder as gone from disk; without a recheck the next
     // sidebar reload classifies the restored worktree stale and its row vanishes.

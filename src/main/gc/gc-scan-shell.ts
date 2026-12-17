@@ -159,7 +159,7 @@ export interface PrActions {
   releases: PrRelease[]
   archives: PrArchive[]
   notices: PrNotice[]
-  /** Bindings that no longer apply (cleaned, shelved, or another branch now), as they were judged. */
+  /** Bindings that no longer apply (see `staleBindings`), as they were judged. */
   staleBindings: PrBindingRef[]
 }
 
@@ -253,6 +253,19 @@ async function everyKnownFolder(repoPaths: string[], itemPaths: string[]): Promi
   ]
 }
 
+/**
+ * The worktrees Harnu shelved. Null when the list is there but cannot be read, which is not an empty
+ * one: nothing can then say which missing folders are shelved on purpose.
+ */
+async function readShelvedList(): Promise<ShelvedEntry[] | null> {
+  try {
+    return (await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))).entries
+  } catch (err) {
+    console.warn('[gc] could not read the shelved store', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
 /** The tip each release was made at; a mark that recorded none is left out and never applies. */
 function releasedTipsOf(prefs: GcPrefs): Map<string, string> {
   const tips = new Map<string, string>()
@@ -330,14 +343,9 @@ export async function gatherGc(
   // The worktrees Harnu shelved: missing on purpose, so nothing below may read them as removed.
   // A store that is there but unreadable is not an empty one: without it nothing can say which
   // missing folders are shelved on purpose, so no transcript is offered as an orphan this time.
-  let shelved: ShelvedEntry[] = []
-  let shelvedKnown = true
-  try {
-    shelved = (await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))).entries
-  } catch (err) {
-    shelvedKnown = false
-    console.warn('[gc] could not read the shelved store', err instanceof Error ? err.message : err)
-  }
+  const shelvedList = await readShelvedList()
+  const shelvedKnown = shelvedList !== null
+  const shelved = shelvedList ?? []
   // A transcript whose folder cannot be told still tells something: its project slug. It counts
   // for every worktree that slug could belong to, as either spelling of the path.
   const slugCandidates =
@@ -470,6 +478,7 @@ export async function gatherGc(
     driftedCwds: transcripts.drifted,
     activityUnknown: transcripts.rootUnreadable,
     repoScans,
+    shelved: shelvedList,
     scannedRepos: repoPaths
   })
   bundles = pr.bundles
@@ -675,6 +684,8 @@ async function applyBindings(
     activityUnknown: boolean
     /** Each repo's own last scan, as of the snapshot the bundles were built from. */
     repoScans: ReadonlyMap<string, RepoScan>
+    /** The shelved worktrees, as this gather read them; null when the list is unreadable. */
+    shelved: readonly ShelvedEntry[] | null
     scannedRepos: string[]
   }
 ): Promise<{ bundles: WorktreeBundle[]; actions: PrActions | undefined }> {
@@ -711,7 +722,8 @@ async function applyBindings(
       openSessions: reader,
       shelveBlocked: (b) =>
         shelveCandidate(b, { prefs, driftedCwds: ctx.driftedCwds, canonical: ctx.canonical }) !==
-        null
+        null,
+      shelvedPaths: new Set((ctx.shelved ?? []).map((e) => e.worktreePath))
     }
     let outcome = applyPrBindings(input)
     // Shelving refuses every worktree of a repo whose WORKTREE.md delegates create or remove, so the
@@ -730,15 +742,25 @@ async function applyBindings(
     if (!ctx.persisting) return { bundles: outcome.bundles, actions: undefined }
     const bound = Object.values(prefs.prBindings)
     const missing = await missingFolders(bound.map((b) => b.path))
+    // A worktree shelved or restored while this gather ran is on one of two reads, before and after
+    // looking at the folders: an entry is written before its folder goes and forgotten after it is back.
+    const later = missing.size > 0 ? await readShelvedList() : ctx.shelved
+    const shelvedPaths =
+      ctx.shelved && later ? new Set([...ctx.shelved, ...later].map((e) => e.worktreePath)) : null
     return {
       bundles: outcome.bundles,
       actions: {
         releases: outcome.releases,
         archives: outcome.archives,
         notices: outcome.notices,
-        staleBindings: staleBindings(prefs.prBindings, outcome.changedBranch, {
+        staleBindings: staleBindings(prefs.prBindings, outcome.outdated, {
           scannedRepos: new Set(ctx.scannedRepos),
-          missingPaths: missing
+          missingPaths: missing,
+          shelvedPaths,
+          prState: (b) => {
+            const prs = ctx.repoScans.get(b.repoPath)?.prByBranch
+            return [...(prs?.values() ?? [])].find((p) => p.number === b.prNumber)?.state ?? null
+          }
         })
       }
     }

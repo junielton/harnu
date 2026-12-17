@@ -173,6 +173,12 @@ describe('pr-binding (S-1)', () => {
     expect(await handlePrCreateHook(body(), failing.deps)).toBe(true)
     expect(failing.moves).toEqual(['t5'])
 
+    // A malformed optional field costs the field, not the binding.
+    const stored = (over: object): Record<string, PrBinding> =>
+      normalizeGcPrefs({ prBindings: { [WT]: { ...expected, ...over } } }).prBindings
+    expect(stored({ restoredAt: AT })).toEqual({ [WT]: { ...expected, restoredAt: AT } })
+    expect(stored({ restoredAt: 'x' })).toEqual({ [WT]: expected })
+
     // Malformed stored bindings are dropped on read.
     const junk = normalizeGcPrefs({
       prBindings: {
@@ -200,10 +206,20 @@ describe('pr-binding (S-1)', () => {
 
     // A folder gone after a scan of its repo (it was cleaned): dropped. Not scanned: kept.
     expect(
-      staleBindings(bindings, [], { scannedRepos: new Set([MAIN]), missingPaths: new Set([WT]) })
+      staleBindings(bindings, [], {
+        scannedRepos: new Set([MAIN]),
+        missingPaths: new Set([WT]),
+        shelvedPaths: new Set(),
+        prState: () => null
+      })
     ).toEqual([expected])
     expect(
-      staleBindings(bindings, [], { scannedRepos: new Set(), missingPaths: new Set([WT]) })
+      staleBindings(bindings, [], {
+        scannedRepos: new Set(),
+        missingPaths: new Set([WT]),
+        shelvedPaths: new Set(),
+        prState: () => null
+      })
     ).toEqual([])
 
     // The bundle at the folder now holds another branch, by a scan newer than the binding: dropped.
@@ -225,17 +241,19 @@ describe('pr-binding (S-1)', () => {
         openSessions: () => []
       })
     const moved = judge(() => AT + 1)
-    expect(moved.changedBranch).toEqual([movedBinding])
+    expect(moved.outdated).toEqual([movedBinding])
     expect(moved.bundles[0]!.pr).toBeUndefined()
     expect(
-      staleBindings({ [WT_READY]: movedBinding }, moved.changedBranch, {
+      staleBindings({ [WT_READY]: movedBinding }, moved.outdated, {
         scannedRepos: new Set(),
-        missingPaths: new Set()
+        missingPaths: new Set(),
+        shelvedPaths: new Set(),
+        prState: () => null
       })
     ).toEqual([movedBinding])
     // A scan no newer than the binding, or of unknown age, cannot tell: kept.
-    expect(judge(() => AT).changedBranch).toEqual([])
-    expect(judge(() => null).changedBranch).toEqual([])
+    expect(judge(() => AT).outdated).toEqual([])
+    expect(judge(() => null).outdated).toEqual([])
     // Only the binding that was judged goes: one that replaced it meanwhile stays.
     expect(withoutPrBindings(second, [expected]).prBindings).toEqual(second.prBindings)
     expect(withoutPrBindings(second, [second.prBindings[WT]!]).prBindings).toEqual({})

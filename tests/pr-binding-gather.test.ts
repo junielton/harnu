@@ -88,9 +88,15 @@ vi.mock('../src/main/containers/containers-shell', () => ({
 import { gatherGc, type GcGathered } from '../src/main/gc/gc-scan-shell'
 import { createGatherer, type Gatherer } from '../src/main/gc/gc-gatherer'
 import { createCycleState } from '../src/main/gc/gc-cycle'
-import { defaultGcPrefs, type GcPrefs, type PrBinding } from '../src/main/gc/gc-prefs'
+import {
+  defaultGcPrefs,
+  withWorktreeRestored,
+  type GcPrefs,
+  type PrBinding
+} from '../src/main/gc/gc-prefs'
 import type { WorktreeBundle } from '../src/main/gc/bundle-core'
-import { scanAll } from '../src/main/reaper/scanner-shell'
+import { forgetItems, scanAll } from '../src/main/reaper/scanner-shell'
+import { SHELVED_FILE, writeShelved } from '../src/main/gc/shelve-store'
 import { mkRealTmp } from './helpers/tmp'
 
 // Real git processes and real gathers; coverage instrumentation slows them further.
@@ -410,5 +416,130 @@ describe('a binding recorded after the last scan', () => {
     await scanAll({ force: true })
     await gather(() => bind(second))
     expect(prefs.prBindings[wt]).toEqual(second)
+  })
+})
+
+describe('the binding of a shelved worktree', () => {
+  const storeFile = (): string => path.join(h.userData, SHELVED_FILE)
+
+  /** What a shelve leaves: the folder gone, the branch kept, and the worktree on the shelved list. */
+  async function shelve(): Promise<void> {
+    const headSha = tipOf(wt)
+    git(repo, 'worktree', 'remove', '--force', wt)
+    forgetItems(new Set([`${repo}::worktree::${BRANCH}`]))
+    await writeShelved(storeFile(), {
+      version: 1,
+      entries: [
+        {
+          id: `${repo}::worktree::${BRANCH}`,
+          repoPath: repo,
+          worktreePath: wt,
+          branch: BRANCH,
+          headSha,
+          namespace: 'refs/archive/x',
+          shelvedAt: Date.now(),
+          idleDays: 4,
+          reason: 'Shelved',
+          freedBytes: null
+        }
+      ]
+    })
+  }
+
+  let open: Record<string, unknown>
+  beforeEach(async () => {
+    open = prRow()
+    bind(bindingOf())
+    h.prs.set(repo, [open])
+    await scanAll({ force: true })
+    await shelve()
+  })
+
+  it('stays while its PR is open', async () => {
+    await scanAll({ force: true })
+    await gather()
+    expect(prefs.prBindings[wt]?.prNumber).toBe(48)
+  })
+
+  it.each(['CLOSED', 'MERGED'])('goes once the PR is known %s', async (state) => {
+    // Until a scan has read it, the last known state stands.
+    h.prs.set(repo, [{ ...open, state, closedAt: iso(Date.now()) }])
+    await gather()
+    expect(prefs.prBindings[wt]?.prNumber).toBe(48)
+
+    await scanAll({ force: true })
+    await gather()
+    expect(prefs.prBindings).toEqual({})
+  })
+
+  it('stays while nothing says what became of the PR', async () => {
+    h.prs.set(repo, [])
+    await scanAll({ force: true })
+    await gather()
+    expect(prefs.prBindings[wt]?.prNumber).toBe(48)
+  })
+
+  it('stays while the shelved list cannot be read', async () => {
+    writeFileSync(storeFile(), '{ "version": 1, "entr')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await scanAll({ force: true })
+    await gather()
+    warn.mockRestore()
+    expect(prefs.prBindings[wt]?.prNumber).toBe(48)
+  })
+
+  it('goes when the worktree was really cleaned, its PR open or not', async () => {
+    await writeShelved(storeFile(), { version: 1, entries: [] })
+    await scanAll({ force: true })
+    await gather()
+    expect(prefs.prBindings).toEqual({})
+  })
+
+  /** What a restore leaves: the folder back on its branch, the entry forgotten, the time recorded. */
+  async function restore(): Promise<number> {
+    git(repo, 'worktree', 'add', '-q', wt, BRANCH)
+    await writeShelved(storeFile(), { version: 1, entries: [] })
+    const at = Date.now()
+    prefs = withWorktreeRestored(prefs, wt, at)
+    return at
+  }
+
+  it('still releases the restored worktree when its PR merges later', async () => {
+    await scanAll({ force: true })
+    await gather()
+    const restoredAt = await restore()
+    h.prs.set(repo, [mergedRow(restoredAt + 1)])
+    await scanAll({ force: true })
+    expect(bundleOf(await gather()).bucket).toBe('ready')
+    expect(notices.map((n) => n.title)).toEqual([
+      `PR #48 merged: released \`${BRANCH}\` for cleanup.`
+    ])
+  })
+
+  it.each(['CLOSED', 'MERGED'])(
+    'does not act on a PR that became %s while the worktree was shelved',
+    async (state) => {
+      // It ended on GitHub, but no scan had read that when the operator brought the folder back.
+      const ended = Date.now()
+      await restore()
+      h.prs.set(repo, [state === 'CLOSED' ? closedRow(ended) : mergedRow(ended)])
+      await gather()
+      expect(prefs.prBindings[wt]?.prNumber).toBe(48)
+
+      await scanAll({ force: true })
+      const g = await gather()
+      expect(bundleOf(g).earlyShelve).toBeUndefined()
+      expect(prefs.released).toEqual({})
+      expect(notices).toEqual([])
+      expect(prefs.prBindings).toEqual({})
+    }
+  )
+
+  it('does not shelve again a folder brought back by hand, its entry still on the list', async () => {
+    git(repo, 'worktree', 'add', '-q', wt, BRANCH)
+    h.prs.set(repo, [closedRow(Date.now())])
+    await scanAll({ force: true })
+    expect(bundleOf(await gather()).earlyShelve).toBeUndefined()
+    expect(prefs.prBindings).toEqual({})
   })
 })

@@ -120,6 +120,11 @@ export interface FateInput {
 export interface RepoScan {
   /** When the scan of THIS repo began reading it, epoch ms. */
   startedAt: number
+  /**
+   * The PR GitHub reports for each head branch, whether or not a worktree has it checked out; null
+   * when `gh` could not answer. The fate inputs cover only branches with a worktree.
+   */
+  prByBranch: ReadonlyMap<string, PrFacts> | null
 }
 
 export interface ScanOptions {
@@ -819,6 +824,8 @@ async function scanOneRepo(
     protectedBranches: string[]
     /** Receives the facts and local tip each worktree item was judged on (workspace GC). */
     fateSink: Map<string, FateInput>
+    /** Receives the PRs this scan read (workspace GC). */
+    scan: RepoScan
   },
   ghCache: GhCacheFile,
   now: number
@@ -846,6 +853,7 @@ async function scanOneRepo(
     ghCache,
     gapCandidates
   )
+  opts.scan.prByBranch = prByBranch
   const { statusByPath, unpushedByPath } = await probeStatusUnpushed(worktrees, repoPath)
 
   const ancestorByBranch = new Map<string, boolean | null>()
@@ -1088,7 +1096,8 @@ async function runScan(opts: ScanOptions): Promise<ReaperSnapshot> {
     const before = ghCache[target.repoPath]
     const fateSink = new Map<string, FateInput>()
     freshFate.set(target.repoPath, fateSink)
-    freshScans.set(target.repoPath, { startedAt: Date.now() })
+    const scan: RepoScan = { startedAt: Date.now(), prByBranch: null }
+    freshScans.set(target.repoPath, scan)
     const result = await scanOneRepo(
       target.repoPath,
       {
@@ -1098,7 +1107,8 @@ async function runScan(opts: ScanOptions): Promise<ReaperSnapshot> {
         inUseFolders: folderSets.inUse,
         hydrationFile,
         protectedBranches: opts.protectedBranches ?? DEFAULT_PROTECTED_BRANCHES,
-        fateSink
+        fateSink,
+        scan
       },
       ghCache,
       now

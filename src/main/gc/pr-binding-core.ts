@@ -66,6 +66,11 @@ export interface PrBindingInput {
    * Absent: nothing else stops it.
    */
   shelveBlocked?: (b: WorktreeBundle) => boolean
+  /**
+   * Folders on the shelved list. One that also stands on disk was brought back without its entry being
+   * forgotten yet (a restore under way, or `git worktree add` by hand). Absent: none.
+   */
+  shelvedPaths?: ReadonlySet<string>
 }
 
 /** A new release the gather persists, as `release_worktree` would record it. */
@@ -108,8 +113,11 @@ export interface PrBindingOutcome {
   releases: PrRelease[]
   archives: PrArchive[]
   notices: PrNotice[]
-  /** Bindings a newer scan shows another branch for: dropped. */
-  changedBranch: PrBinding[]
+  /**
+   * Bindings to drop: a newer scan shows another branch there, or the PR had already ended when the
+   * worktree came back from being shelved.
+   */
+  outdated: PrBinding[]
 }
 
 const keyOf = (p: string, canonical: CanonicalPath): string[] => {
@@ -135,6 +143,28 @@ function timeOf(iso: string | null | undefined): number | null {
   if (!iso) return null
   const t = Date.parse(iso)
   return Number.isFinite(t) ? t : null
+}
+
+/**
+ * The PR merged or closed while the worktree was shelved. Acting on it now would clean or shelve again
+ * a folder the operator has just brought back, so from here on today's rules apply to it. An end time
+ * GitHub did not give counts as before.
+ */
+function endedBeforeRestore(
+  binding: PrBinding,
+  pr: PrFacts,
+  shelvedPaths: ReadonlySet<string> | undefined
+): boolean {
+  if (pr.state === 'OPEN') return false
+  if (shelvedPaths && includesPath(shelvedPaths, binding.path)) return true
+  if (binding.restoredAt === undefined) return false
+  const endedAt = timeOf(pr.state === 'MERGED' ? pr.mergedAt : pr.closedAt)
+  return endedAt === null || endedAt <= binding.restoredAt
+}
+
+const includesPath = (paths: ReadonlySet<string>, p: string): boolean => {
+  const key = canonicalPathKey(p, process.platform)
+  return [...paths].some((x) => canonicalPathKey(x, process.platform) === key)
 }
 
 /**
@@ -169,7 +199,7 @@ export function applyPrBindings(input: PrBindingInput): PrBindingOutcome {
     releases: [],
     archives: [],
     notices: [],
-    changedBranch: []
+    outdated: []
   }
 
   for (const b of input.bundles) {
@@ -183,13 +213,19 @@ export function applyPrBindings(input: PrBindingInput): PrBindingOutcome {
       // the binding was recorded, the binding is about the past; otherwise the scan is, and the next
       // one tells.
       const scannedAt = input.scanStartedAt(b.item.repoPath)
-      if (scannedAt !== null && scannedAt > binding.at) out.changedBranch.push(binding)
+      if (scannedAt !== null && scannedAt > binding.at) out.outdated.push(binding)
       out.bundles.push(b)
       continue
     }
     const pr = input.fateInputs.get(b.item.id)?.facts.pr ?? null
     const own = pr !== null && pr.number === binding.prNumber ? pr : null
     let next: WorktreeBundle = { ...b, pr: { number: binding.prNumber, state: own?.state ?? null } }
+
+    if (input.persisting && own && endedBeforeRestore(binding, own, input.shelvedPaths)) {
+      out.outdated.push(binding)
+      out.bundles.push(next)
+      continue
+    }
 
     const tip = b.localTip ?? null
     const atTip = own !== null && tip !== null && own.headRefOid !== null && own.headRefOid === tip
@@ -322,26 +358,40 @@ export interface BindingGone {
   scannedRepos: ReadonlySet<string>
   /** Bound folders confirmed absent from disk (a missing file, not an unreadable one). */
   missingPaths: ReadonlySet<string>
+  /** Folders on the shelved list: missing on purpose. Null when the list could not be read. */
+  shelvedPaths: ReadonlySet<string> | null
+  /** The last known state of the bound PR; null when no scan says. */
+  prState: (b: PrBinding) => PrFacts['state'] | null
 }
 
 /**
  * Bindings to drop after a gather, by the rules `staleReleases` applies to a release mark: its
- * folder is gone after a scan of its repo (it was cleaned or shelved), or a scan newer than the
- * binding shows another branch there (`changedBranch`). Absence alone proves nothing.
+ * folder is gone after a scan of its repo (it was cleaned), or the gather found it `outdated`.
+ * Absence alone proves nothing.
+ *
+ * A shelved worktree's folder is gone on purpose and may come back, so its binding stays while the PR
+ * is open or its state is unknown, and goes once the PR is known to have merged or closed: kept, it
+ * would shelve or release the worktree again right after a restore. With the shelved list unreadable
+ * any missing folder may be a shelved one, so none is dropped for being gone.
  */
 export function staleBindings(
   bindings: Readonly<Record<string, PrBinding>>,
-  changedBranch: readonly PrBinding[],
+  outdated: readonly PrBinding[],
   gone: BindingGone
 ): PrBinding[] {
   const platform = process.platform
   const norm = (p: string): string => canonicalPathKey(p, platform)
   const scanned = new Set([...gone.scannedRepos].map(norm))
   const missing = new Set([...gone.missingPaths].map(norm))
-  const changed = new Set(changedBranch.map((b) => b.path))
-  return Object.values(bindings).filter(
-    (b) => changed.has(b.path) || (scanned.has(norm(b.repoPath)) && missing.has(norm(b.path)))
-  )
+  const drop = new Set(outdated.map((b) => b.path))
+  return Object.values(bindings).filter((b) => {
+    if (drop.has(b.path)) return true
+    if (!scanned.has(norm(b.repoPath)) || !missing.has(norm(b.path))) return false
+    if (gone.shelvedPaths === null) return false
+    if (!includesPath(gone.shelvedPaths, b.path)) return true
+    const state = gone.prState(b)
+    return state === 'CLOSED' || state === 'MERGED'
+  })
 }
 
 /** The Activity line for a release: "PR #N merged: released `branch` for cleanup." */

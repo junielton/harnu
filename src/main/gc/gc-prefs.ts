@@ -4,6 +4,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { canonicalPathKey } from './bundle-core'
 
 /**
  * There is no switch for removing volumes (D1, 2026-10-08): worktree cleanup never removes
@@ -181,6 +182,11 @@ export interface PrBinding {
   sessionId: string
   /** When the binding was recorded, epoch ms. */
   at: number
+  /**
+   * When the worktree last came back from being shelved, epoch ms. A PR that had ended by then is not
+   * acted on: the operator brought the folder back after it, whatever the scan knew at the time.
+   */
+  restoredAt?: number
 }
 
 /**
@@ -351,7 +357,16 @@ function normalizePrBinding(raw: unknown): PrBinding | null {
   const n = finite(prNumber)
   const t = finite(at)
   if (n === null || !Number.isInteger(n) || n <= 0 || t === null || t < 0) return null
-  return { path: where, branch, repoPath, prNumber: n, sessionId, at: t }
+  const restored = finite(raw.restoredAt)
+  return {
+    path: where,
+    branch,
+    repoPath,
+    prNumber: n,
+    sessionId,
+    at: t,
+    ...(restored !== null && restored >= 0 ? { restoredAt: restored } : {})
+  }
 }
 
 function normalizeDocker(raw: unknown, d: DockerAutonomyPrefs): DockerAutonomyPrefs {
@@ -506,6 +521,16 @@ export function withPrBinding(prefs: GcPrefs, binding: PrBinding): GcPrefs {
 export function storedPrBinding(prefs: GcPrefs, ref: PrBindingRef): PrBinding | undefined {
   const stored = prefs.prBindings[ref.path]
   return stored?.prNumber === ref.prNumber && stored.at === ref.at ? stored : undefined
+}
+
+/** A shelved worktree came back at `worktreePath`: its binding, if any, remembers when. */
+export function withWorktreeRestored(prefs: GcPrefs, worktreePath: string, at: number): GcPrefs {
+  const key = canonicalPathKey(worktreePath, process.platform)
+  const hit = Object.entries(prefs.prBindings).find(
+    ([p]) => canonicalPathKey(p, process.platform) === key
+  )
+  if (!hit) return prefs
+  return { ...prefs, prBindings: { ...prefs.prBindings, [hit[0]]: { ...hit[1], restoredAt: at } } }
 }
 
 /** Drops these bindings. One replaced since it was judged stays. */
