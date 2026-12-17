@@ -11317,9 +11317,9 @@ zeros when Docker says so.
 (`screens/docker-card.html`). Two blocks **lead** the grid and one full-width block **closes** it; the three existing
 blocks and the leftovers block are unchanged.
 
-- **Docker networks** (`data-testid="docker-slots"`, neutral `--surface` block, a 4px `--radius-full` gauge). Heading
+- **Docker networks** (`data-testid="docker-slots"`, neutral `--surface-2` block, a 4px `--radius-full` gauge). Heading
   "Docker networks" with a badge on the right. _Known:_ "{free} of {total} network slots free" (13px, tabular numbers) over
-  a gauge whose free part is `--green` and used part `--surface-2`, and a caption "Default address pools. Cleanup acts when
+  a gauge whose free part is `--green` and used part `--border-2`, and a caption "Default address pools. Cleanup acts when
   {mark} or fewer are free." (`daemon.json` pools: "Custom address pools. …"). The mark is `prefs.docker.lowWaterSlots`
   (3 by default). _Low_ (free ≤ mark, above 0): the number in `--warning`, the Warning badge **Low**, the free part of the
   gauge `--warning`, caption "At the low-water mark of {mark}. Cleanup is clearing garbage and pausing the longest-idle

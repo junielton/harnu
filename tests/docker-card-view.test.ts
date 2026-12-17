@@ -170,6 +170,20 @@ const orphan = (at: number): Tombstone =>
       }
     ]
   })
+const orphanNoVolumes = (at: number): Tombstone =>
+  line({
+    at,
+    reason: orphanReasonLine('ext-04', []),
+    stacks: [
+      {
+        stack: 'ext-04',
+        name: 'ext-04',
+        path: null,
+        containerIds: [],
+        freed: { ramBytes: 0, ports: [], volumes: [], volumeBytes: 0 }
+      }
+    ]
+  })
 const pause = (at: number): Tombstone =>
   line({
     at,
@@ -201,6 +215,12 @@ const stopBeforeRemoval = (at: number): Tombstone =>
 const operatorStop = (at: number): Tombstone => ({ ...pause(at), actor: 'operator' })
 
 describe('automaticActions', () => {
+  it('lists an orphan removal that kept no volumes', () => {
+    const rows = automaticActions([orphanNoVolumes(10)])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.kind).toBe('orphan')
+  })
+
   it('keeps the five newest of seven, newest first', () => {
     const recent = [
       network(70),

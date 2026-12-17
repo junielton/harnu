@@ -53,6 +53,28 @@ function ownersFrom(journal: readonly Tombstone[]): Map<string, Owner> {
   return owners
 }
 
+/**
+ * The journal line for volumes the operator removed from Cleanup: it voids their owner claim, so a
+ * volume compose recreates empty afterwards is not reported as stale.
+ */
+export function volumeRemovalTombstone(names: readonly string[], at: number): Tombstone {
+  return {
+    at,
+    actor: 'operator',
+    verb: 'remove',
+    stacks: [
+      {
+        stack: 'cleanup-volumes',
+        name: 'cleanup-volumes',
+        path: null,
+        containerIds: [],
+        freed: { ramBytes: 0, ports: [], volumes: [...names], volumeBytes: 0 }
+      }
+    ],
+    restoreHint: null
+  }
+}
+
 /** A stack whose folder still exists: orphans and unattributed stacks are not live projects. */
 const isLive = (s: StackRow): boolean =>
   s.kind === 'compose' && s.verdict !== 'orphan' && s.verdict !== 'unknown'

@@ -114,7 +114,8 @@ export function describeAction(item: {
 /** The journal line's own structure, for a sentence the parser does not know. */
 function structuralKind(t: Tombstone): DockerReportKind | null {
   if (t.stacks.some((s) => s.paused)) return 'pause'
-  if (t.stacks.some((s) => s.keptVolumeOwner)) return 'orphan'
+  // An orphan removal that kept no volume has no owner record, only the writer's own sentence.
+  if (t.stacks.some((s) => s.keptVolumeOwner) || ORPHAN_RE.test(t.reason ?? '')) return 'orphan'
   if (t.verb === 'remove' && t.stacks.length === 0) return 'network'
   return null
 }

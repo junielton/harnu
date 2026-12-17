@@ -122,6 +122,7 @@ import { withCurrentNeverClean } from './autopilot-core'
 import { AS_GIVEN } from './bundle-core'
 import { createDryReprobe, createForcedGcOps } from './gc-forced-ops'
 import { runHousekeeping } from './housekeeping-shell'
+import { volumeRemovalTombstone } from './stale-volume-core'
 import {
   createOpinionCache,
   createOpinionService,
@@ -674,12 +675,21 @@ export async function registerGcHandlers(
           // The same reprobe the remove runs, read-only, on the bundle with the prep's cause assumed fixed.
           dryReprobe: (b, forced) => createDryReprobe(withRun('operator'), forced)(b),
           workStampOf: (p) => workStampOf(reaperExec, p),
-          removeOrphanVolumes: (names) =>
-            runHousekeeping({
+          removeOrphanVolumes: async (names) => {
+            const r = await runHousekeeping({
               builderPruneUntilHours: null,
               danglingImages: false,
               orphanVolumes: names
-            }),
+            })
+            // Journal the removal so a volume compose recreates empty is not reported as stale (U3.7).
+            if (r.errors.length === 0 && names.length > 0) {
+              await appendContainersTombstone(
+                containersJournal,
+                volumeRemovalTombstone(names, Date.now())
+              ).catch(() => undefined)
+            }
+            return r
+          },
           rememberLeftovers: remember,
           queue,
           state,

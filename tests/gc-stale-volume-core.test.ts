@@ -3,7 +3,7 @@
 // once per (volume, removed worktree, mounting worktree).
 
 import { describe, expect, it } from 'vitest'
-import { findStaleVolumes } from '../src/main/gc/stale-volume-core'
+import { findStaleVolumes, volumeRemovalTombstone } from '../src/main/gc/stale-volume-core'
 import type { StackRow, Tombstone, TombstoneStack } from '../src/main/containers/containers-wire'
 import { stackRow, WT, WT2 } from './containers-fixtures'
 
@@ -101,6 +101,11 @@ describe('findStaleVolumes', () => {
   it('a later removal of the volume voids the owner (fresh data, not stale)', () => {
     // Journals read newest first.
     const journal = [volumeRemoval('ext-12_mysql', 2000), orphanRemoval({ at: 1000 })]
+    expect(find(journal, [live('ext-12', ['ext-12_mysql'])]).fresh).toEqual([])
+  })
+
+  it('a Cleanup volume removal journaled by volumeRemovalTombstone voids the owner', () => {
+    const journal = [volumeRemovalTombstone(['ext-12_mysql'], 2000), orphanRemoval({ at: 1000 })]
     expect(find(journal, [live('ext-12', ['ext-12_mysql'])]).fresh).toEqual([])
   })
 
