@@ -430,9 +430,9 @@ few minutes older than what you last saw. The lists are in the `pr-lists` folder
 Harnu's data folder, one per repo for the last 30 repos, and hold what GitHub returned
 about the pull requests (titles, branches, authors, checks).
 
-The **Refresh** button in the floating toolbar, and opening the canvas, always
-read GitHub afresh rather than taking the shared read, and the
-timestamp next to it always tells you how stale you are. The icon spins for both
+The **Refresh** button in the floating toolbar always reads GitHub afresh rather
+than taking the shared read (opening the canvas takes the shared read while it is
+fresh), and the timestamp next to it always tells you how stale you are. The icon spins for both
 the manual and the background fetch, so you never have to wonder which is
 running. Refresh never takes the cards off the canvas.
 

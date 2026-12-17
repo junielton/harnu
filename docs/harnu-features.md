@@ -1,4 +1,4 @@
-<!-- harnu-features v187 (2026-12-17) -->
+<!-- harnu-features v188 (2026-12-17) -->
 
 # You are running inside Harnu
 
@@ -525,7 +525,9 @@ and stops a live tick. ALWAYS confirms (never covered by a mission grant) — no
 **A worker is an automation now — prefer the automation verbs.** `create_worker` still works
 and its ACK carries `deprecated: "use create_automation"`; `list_workers` rows carry
 `kind: 'automation'` and list only interval automations, under their first folder. `update_worker` on an automation with
-no interval trigger is refused `NOT_AN_INTERVAL` (use `update_automation`).
+no interval trigger is refused `NOT_AN_INTERVAL` (use `update_automation`). It is held to the same
+Trust rule as `update_automation`: `mode: 'act'` on one that also has a `pr` trigger others can
+cause, with no `people` condition, is refused `TRIGGER_NEEDS_PEOPLE` and nothing is written.
 
 **Automations — one prompt, many projects, at set times.**
 `create_automation({ name, prompt, folders, triggers, conditions?, mode?, ifMissed?, model?, effort?, timeoutSeconds?, enabled?, runOnBoot?, carryLastResult?, notifyOn?, systemPrompt?, allowNetwork? })`
@@ -541,7 +543,8 @@ born enabled.
   `review-requested`, `updated-after-review`, `reply`, `opened`, `check-red`, `check-green` or
   `merged`; `mine: true` narrows to PRs you wrote), `{ kind: 'issue', on: 'opened' }`,
   `{ kind: 'session', on: 'stopped' | 'needs-input' | 'failed' }`,
-  `{ kind: 'mission', on: 'step-done' }`, `{ kind: 'card', on: 'moved', to? }` and
+  `{ kind: 'mission', on: 'step-done' }`, `{ kind: 'card', on: 'moved', to? }` (`to` is a board column: `backlog`,
+  `ready`, `in-progress`, `review` or `done`, else `BAD_ARGS`) and
   `{ kind: 'file', path }` (relative to the project and inside it, also once links are followed,
   else `BAD_ARGS`). Any other kind is refused `TRIGGER_NOT_AVAILABLE`, naming the kinds that run.
   A `pr` or `issue` trigger in a project whose `origin` is not on github.com is refused
@@ -553,8 +556,8 @@ born enabled.
   the automation offers, `failed-times`, or any other kind is `CONDITION_NOT_AVAILABLE` with the
   reason. Fact conditions apply to event runs only; a clock run checks `hours` alone. A run whose
   condition fails starts nothing.
-- **Trust.** `mode: 'act'` with a trigger other people can cause (every `pr` trigger but
-  `merged`, and `check-red` / `check-green` with `mine: true`; every `issue` trigger) needs a
+- **Trust.** `mode: 'act'` with a trigger other people can cause (every `pr` trigger except
+  `merged`, and except `check-red` / `check-green` with `mine: true`; every `issue` trigger) needs a
   `people` condition naming whose events count, or the call is refused `TRIGGER_NEEDS_PEOPLE`.
   `create_automation` refuses it before any confirm; `update_automation` judges it on the stored
   automation with your `set` over it, so the refusal can follow the operator's confirm.
