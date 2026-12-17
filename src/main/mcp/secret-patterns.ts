@@ -76,9 +76,11 @@ const SCHEME_CHAR = /[A-Za-z0-9+.-]/
 
 /**
  * After `://`: the user, a colon, the password up to the LAST `@` before a space, `/`, `?` or `#`.
- * A URL's userinfo holds none of `/?#` (RFC 3986), so `host:443?email=a@b.com` is a port.
+ * A URL's userinfo holds none of `/?#` (RFC 3986), so `host:443?email=a@b.com` is a port. The
+ * password stops at a quote, angle bracket, backtick or backslash too, so `"api":"http://h:3000",
+ * "owner":"a@b.com"` is JSON, not a credential.
  */
-const URL_CREDENTIALS = /([^\s:/?#@]+:)(?!\[redacted:)([^\s/?#]+)(?=@)/y
+const URL_CREDENTIALS = /([^\s:/?#@]+:)(?!\[redacted:)([^\s"'`<>\\/?#]+)(?=@)/y
 
 /** A password that is a documentation placeholder, not a secret (D-6). */
 const PLACEHOLDER =
@@ -299,9 +301,19 @@ const CONTROL_CHARS =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g
 
-/** `text` without control characters (tab and newline kept), bidi overrides and zero-width spaces. */
+/**
+ * Whole terminal escape sequences, so colour codes do not leave `[32m` glued to a token: OSC
+ * (`ESC ] … BEL` or `… ESC \`), CSI (`ESC [ params final`), nF (`ESC`, intermediates, final, as in
+ * `ESC ( B`) and two-character Fe/Fp/Fs (`ESC` plus one of `0-~`). An unterminated OSC is left to
+ * the lone-ESC strip below, so it cannot swallow the text after it.
+ */
+const ESCAPE_SEQUENCES =
+  // eslint-disable-next-line no-control-regex
+  /\u001B\][^\u0007\u001B]{0,4096}(?:\u0007|\u001B\\)|\u001B\[[0-?]*[ -/]*[@-~]|\u001B[ -/]+[0-~]|\u001B[0-~]/g
+
+/** `text` without escape sequences and control characters (tab and newline kept), bidi overrides and zero-width spaces. */
 export function stripControlChars(text: string): string {
-  return text.replace(CONTROL_CHARS, '')
+  return text.replace(ESCAPE_SEQUENCES, '').replace(CONTROL_CHARS, '')
 }
 
 /**
