@@ -15012,7 +15012,7 @@ them:
    Review, Shared PR read, Automations, Cleanup, Steward), the outside row in `--text-3`. **The rows add
    up to the legend's Harnu figure:** every consumer Harnu counts gets a row, a zero one too. Only the
    `gh` login lookup (one call at most) has none. _Shared PR read_ is the pull request read that PR
-   Stack, missions and automations share; _Automations_ is what only automations read (notifications
+   Stack, Review, missions and automations share; _Review_ is the read marks and the submitted reviews; _Automations_ is what only automations read (notifications
    and issues).
    While low, Missions carries a `slowed` tag; while exhausted every Harnu row reads `--text-4` with a
    `paused` tag. A **note** closes the block in the Throttle-note anatomy: `accent-soft` / `accent-line`
