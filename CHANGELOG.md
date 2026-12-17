@@ -23,6 +23,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **"Restart now" asks first.** When an agent is working or a file has unsaved changes, the update's **Restart now** shows the same question as quitting, worded for a restart, before anything closes. **Cancel** keeps everything open and the update installs the next time you quit. This applies on Linux too.
 - **The macOS download is signed and notarized, starting with the next release.** It is signed with a Developer ID certificate, checked and stapled by Apple, for both Intel and Apple Silicon, so macOS no longer blocks it and you no longer need the `xattr` workaround. macOS may still ask you once to confirm that you want to open an app downloaded from the Internet; that prompt is normal. Releases up to and including 0.3.49 are not signed, so those still need it, and Windows is still unsigned. From that release on, macOS updates install themselves (see Added).
+- **Missions and the board read pull requests through Harnu's shared GitHub reader.** The pull request facts in a mission, and the check that moves a card to Review when its PR opens, now take the read the PR Stack and your automations already made on that repo, from any of its worktrees, so having them open together adds no pull request list reads. What they show is unchanged. CI runs and merge commits are still read separately, and still count as **Missions** in the GitHub budget.
 
 ### Fixed
 
