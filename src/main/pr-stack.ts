@@ -301,8 +301,9 @@ export function prFetchOf(read: PrRead): PrFetch {
 
 /**
  * The repo's PRs from the shared reader, served while the reader's last read is younger than
- * `maxAgeMs`. The canvas' background reload asks with the reader's own age ({@link GithubReader.freshMs}),
- * so it shares the automations' poll; a load on open and the manual refresh ask with `0`, a fresh read.
+ * `maxAgeMs`. The canvas' background reload, and a canvas being shown (S-11), ask with the reader's own
+ * age ({@link GithubReader.freshMs}), so they share the automations' poll; the manual refresh asks with
+ * `0`, a fresh read.
  * The read is charged to consumer `reader` (D-2).
  *
  * It asks by the main checkout, the key the automations ask with, so a canvas or a mission on a linked
@@ -422,7 +423,7 @@ async function behindCounts(repoPath: string, graph: PrGraph): Promise<Record<nu
 export async function loadPrStack(
   repoPath: string,
   worktrees: WorktreeNode[] = [],
-  opts: { background?: boolean } = {}
+  opts: { background?: boolean; opening?: boolean } = {}
 ): Promise<PrStackSnapshot> {
   // Started first and awaited last: the thread query overlaps the branch
   // probe, `gh pr list` and the behind fan-out instead of queueing after them,
@@ -431,12 +432,12 @@ export async function loadPrStack(
   const defaultBranch = await defaultBranchOf(repoPath)
   const { prs, ghAvailable, ghFailure, at } = await fetchPrs(
     repoPath,
-    opts.background === true ? prReader.freshMs() : 0
+    opts.background === true || opts.opening === true ? prReader.freshMs() : 0
   )
   const topology = buildGraph(prs, defaultBranch)
   const [behind, threads] = await Promise.all([behindCounts(repoPath, topology), threadsPending])
   return snapshotOf(repoPath, withReviewThreads(topology, threads), worktrees, {
-    // The age of the PRs shown: a background reload can take them from an earlier shared read.
+    // The age of the PRs shown: a background reload or an open can take them from an earlier shared read.
     fetchedAt: at ?? Date.now(),
     ghAvailable,
     ghFailure,
@@ -867,11 +868,12 @@ const lastSnapshots = new Map<string, PrStackSnapshot>()
  * `{ background: true }`) is skipped while the budget is `low` (when the operator keeps "pause PR
  * Stack when low" on) or `exhausted`: the last snapshot comes back, with the worktrees the caller
  * just sent, and no `gh` call is spent. With nothing to serve yet, the load runs.
+ * `{ opening: true }` (the canvas being shown) runs too, but takes the shared read while it is fresh (S-11).
  */
 export async function loadPrStackThrottled(
   repoPath: string,
   worktrees: WorktreeNode[] = [],
-  opts: { background?: boolean } = {}
+  opts: { background?: boolean; opening?: boolean } = {}
 ): Promise<PrStackSnapshot> {
   const key = path.resolve(repoPath)
   const last = lastSnapshots.get(key)
@@ -958,7 +960,7 @@ export function registerPrStack(): void {
       _e,
       repoPath: string,
       worktrees?: WorktreeNode[],
-      opts?: { background?: boolean }
+      opts?: { background?: boolean; opening?: boolean }
     ): Promise<PrStackSnapshot> =>
       loadPrStackThrottled(repoPath, Array.isArray(worktrees) ? worktrees : [], opts)
   )

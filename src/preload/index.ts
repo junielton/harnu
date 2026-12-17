@@ -3153,9 +3153,10 @@ const api = {
     /**
      * `background: true` marks the canvas' interval refresh: main skips it (and hands back the last
      * snapshot) while the GitHub budget is `low` or `exhausted`. A load on open, and the manual
-     * refresh, never pass it (T611).
+     * refresh, never pass it (T611). `opening: true` marks a canvas being shown: it runs, and takes the
+     * shared pull request read while that is fresh; the manual refresh passes neither and reads GitHub.
      */
-    opts?: { background?: boolean }
+    opts?: { background?: boolean; opening?: boolean }
   ): Promise<PrStackSnapshot> => ipcRenderer.invoke('pr-stack:load', repoPath, worktrees, opts),
   /**
    * T83: the canvas of what Harnu already knows about the repo, at once and without asking GitHub;

@@ -5,7 +5,7 @@
  *  - No `gh pr list` is left in the PR stack's own source: the reader is the only place that lists PRs.
  *  - With the PR stack open (its background reloads) and automations polling the same repo, the repo
  *    gets one PR read per reader period.
- *  - A load on open and the manual refresh force a fresh read.
+ *  - The canvas being shown shares the period's read (S-11); the manual refresh forces a fresh one.
  *  - The PRs the canvas and the mission join see are the reader's, and the read is charged to `reader`.
  *  - Every real read reaches the automations' event sources once, whoever asked for it (PR #607 review).
  *  - The canvas timestamp is the time of the read it shows, not of the reload that showed it.
@@ -175,6 +175,23 @@ describe('one PR read per reader period (AC-19 for the PR stack)', () => {
     }
     expect(prReads()).toBe(11)
     expect(directPrLists()).toEqual([])
+  })
+
+  it('the canvas shown again inside a period shares the read; past it, or on Refresh, it reads (S-11)', async () => {
+    await reader.prs(REPO) // the automations' read
+    expect(prReads()).toBe(1)
+
+    clock += 20_000
+    const snap = await ps.loadPrStackThrottled(REPO, [], { opening: true })
+    expect(prReads()).toBe(1)
+    expect(snap.graph.nodes).toHaveLength(2)
+
+    await ps.loadPrStackThrottled(REPO, []) // Refresh
+    expect(prReads()).toBe(2)
+
+    clock += 59_000
+    await ps.loadPrStackThrottled(REPO, [], { opening: true })
+    expect(prReads()).toBe(3)
   })
 
   it('concurrent asks share one read in flight (single flight), even a manual refresh', async () => {

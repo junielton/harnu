@@ -505,7 +505,8 @@ export const usePrStackStore = defineStore('prStack', () => {
 
   /**
    * `opening: true` (a canvas being shown) paints the last known canvas first; so does any load with no
-   * good canvas on screen. Refresh keeps the cards it has.
+   * good canvas on screen. Refresh keeps the cards it has. An open takes the shared read while it is
+   * fresh (S-11), unless a PR link waits on this canvas: that PR can be newer than the shared list.
    *
    * `background: true` marks the interval refresh: main skips it (and answers with the last snapshot)
    * while the GitHub budget is `low` or `exhausted` (T611). A load on open and the manual refresh
@@ -526,7 +527,9 @@ export const usePrStackStore = defineStore('prStack', () => {
       }
       const next = opts?.background
         ? await window.api.prStackLoad(repoPath, worktrees, { background: true })
-        : await window.api.prStackLoad(repoPath, worktrees)
+        : opts?.opening && pendingFocus.value === null
+          ? await window.api.prStackLoad(repoPath, worktrees, { opening: true })
+          : await window.api.prStackLoad(repoPath, worktrees)
       if (seq !== loadSeq) return
       answeredSeq = seq
       // A transient `gh` failure comes back as an empty graph. Overwriting a

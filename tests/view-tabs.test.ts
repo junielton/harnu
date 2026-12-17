@@ -566,7 +566,7 @@ describe('view tabs (AC-30)', () => {
     store.start(B, [])
     expect(store.snapshot).toBeNull()
     await settle(20)
-    expect(api.prStackLoad).toHaveBeenLastCalledWith(B, [])
+    expect(api.prStackLoad).toHaveBeenLastCalledWith(B, [], { opening: true })
     store.stop()
   })
 })

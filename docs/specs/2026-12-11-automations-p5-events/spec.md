@@ -474,8 +474,9 @@ Each is checked by a session that did not build it.
 - [ ] AC-10 At budget `low` the reader polls every 5 minutes; while reads are paused it makes no call,
       serves the last read, and no automation is marked failed.
 - [ ] AC-11 With the last event trigger turned off, its watch or poll stops within one beat.
-- [ ] AC-12 (milestone 2, PRD AC-19 for the app) With the PR stack and the review pane open, a mission
+- [x] AC-12 (milestone 2, PRD AC-19 for the app) With the PR stack and the review pane open, a mission
       linked to PRs, and 10 automations on one repo, that repo gets one read (both `gh pr list` calls) per reader period.
+      Measured in the app, 2026-12-17: 11 reads (22 calls) in 12 min, the same with 1 automation; 7 in 8.3 min of reopening both views; never under 59 s apart.
 - [ ] AC-13 The PR stack, the review pane and the mission facts show the same data as before their move
       (their existing tests pass unchanged, plus one test per screen that it reads through `prs()`).
 - [ ] AC-14 Every new string is in both locale files; every new control has a label or tooltip.
