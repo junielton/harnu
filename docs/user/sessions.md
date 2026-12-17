@@ -482,8 +482,8 @@ binding saved under the old name still works.) The usage overview is `view.usage
 - A handful of actions are reserved and can't be rebound: quit,
   toggle DevTools, toggle fullscreen, and "Open keybindings.json"
   (`Cmd/Ctrl+Alt+K`). There is no shortcut that reloads the Harnu window
-  (`F5`, `Ctrl/Cmd+R` and `Ctrl/Cmd+Shift+R` never reload it): a reload would end
-  every running session. An old `app.reload` entry in `keybindings.json` is
+  (`F5`, `Ctrl/Cmd+R` and `Ctrl/Cmd+Shift+R` never reload it, inside the DevTools
+  window you open with `F12` included): a reload would end every running session. An old `app.reload` entry in `keybindings.json` is
   ignored with a warning.
 - [Back and forward](#going-back-and-forward) are `nav.back` and `nav.forward`.
   Their default depends on the platform — `Alt+Left` / `Alt+Right` on Linux and
