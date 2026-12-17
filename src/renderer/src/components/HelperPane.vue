@@ -9,6 +9,7 @@
  * module-level singleton shared between the unmounting and remounting instances.
  */
 import { Terminal } from '@xterm/xterm'
+import type { GpuRendererState } from '../lib/terminal-gpu-renderer'
 
 /**
  * Live per-pane state that must outlive a component unmount. The xterm
@@ -17,7 +18,7 @@ import { Terminal } from '@xterm/xterm'
  * torn down on detach and re-installed on re-attach (they bind to the host /
  * `term.element`, which the next mount supplies fresh).
  */
-interface LiveHelper {
+interface LiveHelper extends GpuRendererState {
   term: Terminal
   ptyId: string
   /**
@@ -38,6 +39,10 @@ interface LiveHelper {
   concealed: boolean
   /** The host's grid is being given to xterm: the PTY is not told. */
   sizing: boolean
+  /** On screen as `syncHelperShown` saw it last: a GPU context is taken as a shell comes on screen. */
+  onScreen: boolean
+  /** Its DOM renderer was rebuilt off the screen, where every glyph measures 0 wide (BUG-337). */
+  domUnmeasured: boolean
 }
 
 /**
@@ -94,6 +99,7 @@ import { DEFAULT_TERMINAL_FONT_SIZE, useSettingsStore } from '../stores/settings
 import { useHelpersStore, isAgentTerminalPane, type AnyHelperPane } from '../stores/helpers'
 import { adoptTerminal } from '../lib/adopt-pty'
 import { createPtyStream, forgetPty, hidePty, type PtyStream } from '../lib/pty-delivery'
+import { acquireGpuRenderer, releaseGpuRenderer } from '../lib/terminal-gpu-renderer'
 import { releaseHelperPty } from '../lib/helper-pty-release'
 import { paneRegistry, type HelperPtyKind } from '../lib/pane-registry'
 import { useThemeStore } from '../stores/theme'
@@ -289,8 +295,17 @@ function fitHelper(live: LiveHelper, host: HTMLElement): void {
       // A tab not shown (another tab of its group is) keeps its grid: the host has no room, so measuring it
       // would shrink the PTY to nothing; it refits when it is shown again.
       if (isHiddenTab(host)) return null
+      // Setting an option makes xterm measure its DOM renderer again, now that it is on screen.
+      if (!live.gpu && live.domUnmeasured) {
+        live.domUnmeasured = false
+        live.term.options.theme = themeFromCss()
+      }
       const fs = settings.terminalFontSize
-      return measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
+      // With a GPU context there is no DOM row to measure: the grid comes from the cell it draws.
+      return (
+        measureXtermCells(host, fs, undefined, live.gpu ? live.term : undefined) ??
+        measureCells(host, undefined, fs)
+      )
     },
     (next) => {
       // Not while a reveal is being fetched or written (S-5b): it runs once, after.
@@ -339,10 +354,11 @@ function attachLiveHelper(live: LiveHelper, host: HTMLElement, paneId: string): 
   // pane, so the option may be stale. Measure against the same size.
   const fs = settings.terminalFontSize
   if (live.term.options.fontSize !== fs) live.term.options.fontSize = fs
+  live.concealed = !!props.concealed
+  // Before the fit: it takes the renderer the grid is measured with.
+  syncHelperShown(live)
   // A tab its group does not show has no size: it keeps the grid it has and refits once shown.
   fitHelper(live, host)
-  live.concealed = !!props.concealed
-  syncHelperShown(live)
   attachResizeObserver(live, host)
   if (live.focusCleanup) {
     live.focusCleanup()
@@ -390,12 +406,50 @@ function detachLiveHelper(live: LiveHelper, paneId: string): void {
 
 /**
  * Delivery follows this xterm (S-5b): one that is off the page, on a tab not shown or covered by a
- * view is hidden, and one shown again is revealed.
+ * view is hidden, and one shown again is revealed. So does its GPU context (S-6): only a shell on
+ * screen holds one.
  */
 function syncHelperShown(live: LiveHelper): void {
-  if (!live.stream) return
   const host = live.term.element?.parentElement
-  live.stream.setShown(!!host?.isConnected && !live.concealed && !isHiddenTab(host))
+  const shown = !!host?.isConnected && !live.concealed && !isHiddenTab(host)
+  if (shown !== live.onScreen) {
+    live.onScreen = shown
+    // The renderer before the reveal: the reveal is written at the grid of the one in use.
+    if (shown && host) takeGpu(live, host)
+    else giveGpuBack(live)
+  }
+  live.stream?.setShown(shown)
+}
+
+/**
+ * Draw `live` with WebGL if the renderer is below its context cap, else with DOM until a context is
+ * given back, and size its grid for the one it got. A context lost later is not asked for again
+ * until the shell leaves the screen.
+ */
+function takeGpu(live: LiveHelper, host: HTMLElement): void {
+  acquireGpuRenderer(
+    live.term,
+    live,
+    undefined,
+    () => fitHelper(live, host),
+    () => takeGpu(live, host)
+  )
+  fitHelper(live, host)
+}
+
+function giveGpuBack(live: LiveHelper): void {
+  // A shell with none may be waiting for one: releasing it forgets that too.
+  if (!live.gpu) return releaseGpuRenderer(live)
+  // Off the page before the addon goes (BUG-337): the DOM renderer it puts back draws every row at
+  // once, and on the page each width it measures restyles the whole document.
+  const el = live.term.element
+  const parent = el?.parentNode
+  const focused = !!el?.contains(document.activeElement)
+  if (el && parent) parent.removeChild(el)
+  releaseGpuRenderer(live)
+  live.domUnmeasured = true
+  if (el && parent) parent.appendChild(el)
+  if (focused) live.term.focus()
 }
 
 /**
@@ -560,7 +614,10 @@ async function createLiveHelper(
     focusCleanup: null,
     stream: null,
     concealed: !!props.concealed,
-    sizing: false
+    sizing: false,
+    gpu: null,
+    onScreen: false,
+    domUnmeasured: false
   }
   // Every later fit waits until xterm draws the terminal (S-12 delta 3).
   live.ioDisposers.push(trackShown(term))
@@ -595,6 +652,7 @@ async function createLiveHelper(
     liveHelpers.set(paneId, live)
     attachResizeObserver(live, host)
     live.focusCleanup = installFocusListeners(live, paneId)
+    syncHelperShown(live)
     return live
   }
 
