@@ -1489,7 +1489,11 @@
     "unsavedOne": "1 arquivo tem alterações não salvas",
     "unsavedMany": "{count} arquivos têm alterações não salvas",
     "unsavedDetail": "Sair do {app} agora descarta essas alterações.",
-    "quitWithoutSaving": "Sair sem salvar"
+    "quitWithoutSaving": "Sair sem salvar",
+    "restartDetail": "Reiniciar o {app} agora interrompe esses agentes.",
+    "restartUnsavedDetail": "Reiniciar o {app} agora descarta essas alterações.",
+    "restartAnyway": "Reiniciar mesmo assim",
+    "restartWithoutSaving": "Reiniciar sem salvar"
   },
   "settings": {
     "title": "Configurações",
@@ -2650,10 +2654,14 @@
     "updateManual": {
       "title": "Atualização disponível",
       "description": "Uma nova versão está disponível. Baixe pra instalar manualmente.",
-      "descriptionVersion": "A versão {version} está disponível. Baixe pra instalar manualmente."
+      "descriptionVersion": "A versão {version} está disponível. Baixe pra instalar manualmente.",
+      "move": "Uma nova versão está disponível. Mova o Harnu pra pasta Aplicativos pra ele se atualizar sozinho, ou baixe pra instalar manualmente.",
+      "moveVersion": "A versão {version} está disponível. Mova o Harnu pra pasta Aplicativos pra ele se atualizar sozinho, ou baixe pra instalar manualmente."
     },
     "updateError": {
-      "title": "Falha na atualização"
+      "title": "Falha na atualização",
+      "description": "Não foi possível instalar a atualização. Baixe pra instalar manualmente.",
+      "descriptionVersion": "Não foi possível instalar a versão {version}. Baixe pra instalar manualmente."
     },
     "addFolderFailed": {
       "title": "Falha ao adicionar projeto"

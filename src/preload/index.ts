@@ -2201,23 +2201,32 @@ const api = {
   onUpdateProgress: (cb: (p: unknown) => void): (() => void) => subscribe('updater:progress', cb),
   onUpdateDownloaded: (cb: (info: unknown) => void): (() => void) =>
     subscribe('updater:downloaded', cb),
-  onUpdateError: (cb: (e: { message: string }) => void): (() => void) =>
-    subscribe('updater:error', cb),
+  /**
+   * `version` and `releaseUrl` are set only by the automatic macOS flow, when an update it found
+   * could not be downloaded or installed: the renderer then offers that version's manual download.
+   */
+  onUpdateError: (
+    cb: (e: { message: string; version?: string; releaseUrl?: string }) => void
+  ): (() => void) => subscribe('updater:error', cb),
+  /**
+   * `moveToApplications` is set for a signed Mac build that cannot update itself only because it
+   * runs from a read-only place (the mounted dmg, App Translocation).
+   */
   onUpdateManualAvailable: (
-    cb: (e: { version: string; releaseUrl: string }) => void
+    cb: (e: { version: string; releaseUrl: string; moveToApplications?: boolean }) => void
   ): (() => void) => subscribe('updater:manualAvailable', cb),
 
   /**
-   * Trigger `autoUpdater.quitAndInstall()` in the main process. Wired to the
-   * "Restart now" action of the update-ready toast (see `App.vue`). The
-   * promise resolves as Electron begins its quit sequence — callers should
-   * not expect normal settlement because the process is exiting.
+   * "Restart now" of the update-ready toast (see `App.vue`). The main process first asks like
+   * quitting does when an agent is working or a file has unsaved changes. Resolves `false` when
+   * the operator cancelled (nothing closed, the update installs at the next quit); `true` as
+   * Electron begins its quit sequence, which callers should not expect to settle normally.
    *
    * Safe to call in dev: the main-side handler is registered unconditionally,
    * but `autoUpdater.quitAndInstall()` is a no-op without a staged update,
    * so a stray invocation simply quits the app without restarting.
    */
-  updaterInstallAndRestart: (): Promise<void> => ipcRenderer.invoke('updater:install'),
+  updaterInstallAndRestart: (): Promise<boolean> => ipcRenderer.invoke('updater:install'),
 
   // ---- Settings (terminal font size, JSON-on-disk) -------------------------
   // The renderer store (`stores/settings.ts`) owns the location pointer in

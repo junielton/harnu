@@ -15,7 +15,7 @@ chmod +x Harnu-*.AppImage
 ./Harnu-*.AppImage
 ```
 
-**macOS** — Harnu needs macOS 13 (Ventura) or later. Drag the `.dmg` to Applications. A signed release (the next one and later) needs no workaround; macOS may ask once to confirm the download, which is normal. For 0.3.49 or older, Gatekeeper will refuse to open it on first launch; either run:
+**macOS** — Harnu needs macOS 13 (Ventura) or later. Drag the `.dmg` to Applications, and run Harnu from there: a signed release updates itself only from the Applications folder (run from the dmg or from Downloads, it can only point you to the download page). A signed release (the next one and later) needs no workaround; macOS may ask once to confirm the download, which is normal. For 0.3.49 or older, Gatekeeper will refuse to open it on first launch; either run:
 
 ```bash
 xattr -d com.apple.quarantine "/Applications/Harnu.app"

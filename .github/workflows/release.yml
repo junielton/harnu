@@ -178,7 +178,9 @@ jobs:
       # CSC_LINK is the base64 .p12; electron-builder imports it into a temporary keychain.
       # Signing, notarization and stapling happen inside this one command, then the afterSign
       # hook (scripts/release/verify-mac-app-hook.cjs) checks each app BEFORE its dmg is built
-      # and uploaded. A failed check stops that app's upload.
+      # and uploaded. A failed check stops that app's upload. The artifactBuildCompleted hook
+      # (scripts/release/verify-mac-zip-hook.cjs) then checks the app inside each zip the
+      # updater installs from, before that zip is uploaded.
       # `always` on a tag push, or on a manual run with `publish` ticked; `never` otherwise.
       - name: Build, sign and notarize
         env:
@@ -200,6 +202,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: installers-macos
-          path: dist/*.dmg
+          # The zips and latest-mac.yml are what an installed Harnu updates from (T89).
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/latest-mac.yml
           retention-days: 3
           if-no-files-found: error

@@ -14,6 +14,11 @@ forceCodeSigning: true
 # It checks each app and throws if one is not a notarized, stapled Developer ID build.
 afterSign: ./scripts/release/verify-mac-app-hook.cjs
 
+# T89: the updater installs from the zip, so the app INSIDE each zip is checked the same way,
+# after extracting it. electron-builder awaits this hook before it schedules that file's upload,
+# so a zip that fails stops the build before it reaches the release.
+artifactBuildCompleted: ./scripts/release/verify-mac-zip-hook.cjs
+
 mac:
   # Empty on purpose: it replaces the default's ad-hoc '-'. With no name here, electron-builder
   # takes the Developer ID identity from the certificate it imports from CSC_LINK

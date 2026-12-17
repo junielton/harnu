@@ -270,3 +270,52 @@ describe('normalizeQuitStrings', () => {
     expect(normalizeQuitStrings({ ...old, cancel: 'Cancelar' })).toBe(DEFAULT_QUIT_STRINGS)
   })
 })
+
+/**
+ * T89 — the update's "Restart now" asks the quit question with restart wording
+ * (docs/specs/2026-12-17-mac-auto-update, Decision 5).
+ */
+describe('buildQuitDialogContent in restart mode', () => {
+  it('says restart for working agents', () => {
+    const c = buildQuitDialogContent({
+      appName: 'Harnu',
+      names: ['Fix login'],
+      strings: DEFAULT_QUIT_STRINGS,
+      mode: 'restart'
+    })
+    expect(c.message).toBe('1 agent is still working')
+    expect(c.detail).toBe('• Fix login\n\nRestarting Harnu now interrupts them.')
+    expect(c.buttons).toEqual(['Restart anyway', 'Cancel'])
+    expect(c.cancelId).toBe(1)
+  })
+
+  it('says restart for unsaved files, and for the agents named with them', () => {
+    const c = buildQuitDialogContent({
+      appName: 'Harnu',
+      names: ['a'],
+      unsavedNames: ['notes.md'],
+      strings: DEFAULT_QUIT_STRINGS,
+      mode: 'restart'
+    })
+    expect(c.buttons).toEqual(['Restart without saving', 'Cancel'])
+    expect(c.detail).toContain('Restarting Harnu now discards them.')
+    expect(c.detail).toContain('Restarting Harnu now interrupts them.')
+    expect(c.detail).not.toMatch(/Quitting/)
+    expect(c.checkboxLabel).toBe('')
+  })
+
+  it('leaves the quit wording untouched by default', () => {
+    const c = buildQuitDialogContent({
+      appName: 'Harnu',
+      names: ['a'],
+      strings: DEFAULT_QUIT_STRINGS
+    })
+    expect(c.buttons[0]).toBe('Quit anyway')
+  })
+
+  it('a renderer reply without the restart strings falls back to English wholesale', () => {
+    const partial: Record<string, string> = { ...DEFAULT_QUIT_STRINGS, quitAnyway: 'Sair' }
+    delete partial.restartAnyway
+    expect(normalizeQuitStrings(partial)).toBe(DEFAULT_QUIT_STRINGS)
+  })
+})

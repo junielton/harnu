@@ -1,8 +1,12 @@
 import { autoUpdater } from 'electron-updater'
 import { ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
-import { shouldSurfaceUpdaterError, usesManualUpdateFlow, releaseUrlFor } from './updater-policy'
-import { bypassQuitConfirm } from './quit-confirm'
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import * as path from 'node:path'
+import { judgeUpdateAttempt, type MacUpdateContext, type UpdateAttempt } from './updater-policy'
+import { startUpdaterFlow, type NativeUpdaterLike, type UpdaterFlow } from './updater-flow'
+import { detectMacUpdateContext } from './updater-mac'
+import { bypassQuitConfirm, confirmRestart } from './quit-confirm'
 
 /**
  * Module-level guard preventing `ipcMain.handle('updater:install', ...)`
@@ -14,47 +18,53 @@ import { bypassQuitConfirm } from './quit-confirm'
  */
 let installHandlerRegistered = false
 
+/** The running flow, once started. "Restart now" reads the version it is about to install. */
+let flow: UpdaterFlow | null = null
+
+const ATTEMPT_FILE = 'update-attempt.json'
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- main-only, see registerUpdater
+const electronApp = (): Electron.App => require('electron').app
+
+function attemptPath(): string {
+  return path.join(electronApp().getPath('userData'), ATTEMPT_FILE)
+}
+
 /**
- * Initialize electron-updater. Checks GitHub Releases for newer versions
- * 5 seconds after app ready, then once per hour. Notifies the renderer via
- * `updater:*` IPC events; the renderer (U-3.3) pushes a sticky "Update
- * ready" toast with a "Restart now" action that invokes `updater:install`.
+ * Initialize electron-updater. Checks GitHub Releases for newer versions 5 seconds after app
+ * ready, then once per hour, and notifies the renderer via `updater:*` IPC events. The flow
+ * itself (silent, manual or automatic macOS) lives in `updater-flow.ts`:
  *
- * macOS and Windows do not get the silent flow. Windows builds are unsigned,
- * so Squirrel.Windows refuses to apply a downloaded update silently. macOS
- * builds are signed and notarized from the release after 0.3.49, but the
- * build has no `zip` target (the macOS updater needs one) and the updater is
- * not switched over. On those platforms (`usesManualUpdateFlow`)
- * `autoDownload`/`autoInstallOnAppQuit` are left `false` and an
- * `update-available` instead emits `updater:manualAvailable` with a
- * version-tagged GitHub release-page URL, so the renderer can show a
- * "Download update" toast instead of the silent flow. Linux (AppImage) is
- * unaffected and keeps the existing silent download-and-restart.
+ * - **Linux AppImage**: downloads silently, then the sticky "Update ready" toast with
+ *   "Restart now" (`updater:install`). The `.deb` is owned by apt; electron-updater detects the
+ *   running format and reports no update for it (see `findings/06-electron-packaging.md` §8).
+ * - **macOS, Developer ID signed, on a writable volume**: the same, except that "Update ready"
+ *   waits for Squirrel.Mac to accept the update's signature. Harnu reads its own signature at
+ *   startup (`updater-mac.ts`) before choosing.
+ * - **Manual** — Windows (unsigned), an ad-hoc Mac build, a Mac app on a read-only volume or in
+ *   App Translocation, and the first run after a macOS install that did not happen: nothing is
+ *   downloaded, and `updater:manualAvailable` carries the release page for a "Download update"
+ *   toast.
  *
  * The `updater:install` IPC handler is registered regardless of `isPackaged`
  * so dev sessions can exercise the toast plumbing end-to-end (the handler
  * will just no-op because `autoUpdater` has nothing to install in dev — no
  * pending download was ever staged).
- *
- * Linux distribution caveat (see `findings/06-electron-packaging.md` §8):
- * electron-updater can only auto-update the **AppImage** target — the `.deb`
- * is owned by apt and cannot rewrite itself while running. We do not branch
- * on this at runtime; the updater itself detects the running format and
- * silently surfaces a "not available" path when launched from a `.deb`.
- * Documented in README + CLAUDE.md so the asymmetric Linux experience isn't
- * a surprise.
  */
 export function registerUpdater(getWindow: () => BrowserWindow | null): void {
-  // The install IPC is wired even in dev so the renderer's action handler
-  // can be invoked without a runtime check on `app.isPackaged`. In dev the
-  // call will simply quit-and-restart the unpackaged binary; the toast
-  // itself is only shown in response to `updater:downloaded`, which never
-  // fires in dev because the rest of this function early-returns below.
   if (!installHandlerRegistered) {
-    ipcMain.handle('updater:install', () => {
-      // T579: the operator just clicked "Restart now" — never ask "quit anyway?" on top of it.
+    // "Restart now". It asks first, like quitting, when an agent is working or a file has unsaved
+    // changes (`confirmRestart`); on a no it installs nothing and returns false, so the renderer
+    // keeps the "Update ready" toast (the update still installs at the next quit).
+    ipcMain.handle('updater:install', async (): Promise<boolean> => {
+      const yes = await confirmRestart(getWindow)
+      if (!yes) return false
+      const target = flow?.installTarget() ?? null
+      if (target) writeAttempt({ version: target })
+      // Asked already: the quit that follows must not ask again.
       bypassQuitConfirm('update-install')
       autoUpdater.quitAndInstall()
+      return true
     })
     installHandlerRegistered = true
   }
@@ -63,68 +73,77 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
   // pass (tsc -p tsconfig.node.json) does not pull the electron-updater
   // type graph into the preload bundle — electron-updater is main-process
   // only and resolves at runtime.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- main-only, see note above
-  if (!require('electron').app.isPackaged) return
-
-  // electron-updater builds its AppUpdater lazily on first `autoUpdater` access
-  // and VALIDATES app.version as strict semver in the constructor — an invalid
-  // version (e.g. a stray "0.2.01") throws synchronously here. Because this runs
-  // inside app.whenReady()'s async chain, an uncaught throw becomes an unhandled
-  // promise rejection at startup. Guard the whole setup so a misconfigured
-  // updater degrades to "no auto-update" instead of destabilising boot.
-  const manualFlow = usesManualUpdateFlow(process.platform)
-  try {
-    autoUpdater.autoDownload = !manualFlow
-    autoUpdater.autoInstallOnAppQuit = !manualFlow
-  } catch (err) {
-    console.warn('[updater] disabled — init failed:', String(err))
-    return
-  }
+  const app = electronApp()
+  if (!app.isPackaged) return
 
   const send = (channel: string, payload?: unknown): void => {
     getWindow()?.webContents.send(channel, payload)
   }
 
-  // Tracks whether the current cycle ever found an update. Gates error
-  // surfacing: a failure BEFORE any `update-available` is a benign
-  // background-check failure (first-run 404, offline) and must not alarm the
-  // user; a failure AFTER is a download/install error worth a toast.
-  let updateWasAvailable = false
-
-  autoUpdater.on('update-available', (info) => {
-    updateWasAvailable = true
-    send('updater:available', info)
-    if (manualFlow) {
-      send('updater:manualAvailable', {
-        version: info.version,
-        releaseUrl: releaseUrlFor(info.version)
+  const start = (mac?: MacUpdateContext, failedAttempt?: string | null): void => {
+    // electron-updater builds its AppUpdater lazily on first `autoUpdater` access and VALIDATES
+    // app.version as strict semver in the constructor; an invalid version throws synchronously.
+    // Guard the whole setup so a misconfigured updater degrades to "no auto-update" instead of
+    // destabilising boot.
+    try {
+      flow = startUpdaterFlow({
+        platform: process.platform,
+        updater: autoUpdater,
+        nativeUpdater:
+          process.platform === 'darwin'
+            ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- see above
+              (require('electron').autoUpdater as NativeUpdaterLike)
+            : null,
+        mac,
+        failedAttempt,
+        send,
+        log: (message) => console.warn(message),
+        timers: {
+          setTimeout: (fn, ms) => setTimeout(fn, ms),
+          setInterval: (fn, ms) => setInterval(fn, ms),
+          clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout)
+        }
       })
+    } catch (err) {
+      console.warn('[updater] disabled — init failed:', String(err))
     }
-  })
-  autoUpdater.on('update-not-available', () => send('updater:none'))
-  autoUpdater.on('download-progress', (p) => send('updater:progress', p))
-  autoUpdater.on('update-downloaded', (info) => send('updater:downloaded', info))
-  autoUpdater.on('error', (err) => {
-    if (shouldSurfaceUpdaterError(updateWasAvailable)) {
-      send('updater:error', { message: String(err) })
-    } else {
-      // Benign check-phase failure — log for diagnostics, don't toast.
-      console.warn('[updater] background check failed (suppressed):', String(err))
-    }
-  })
+  }
 
-  // Initial check + hourly poll. `checkForUpdatesAndNotify` is the safe entry
-  // point — it shows the OS-native "Update available" notification if the
-  // renderer hasn't reacted yet. We swallow errors here (no network, GitHub
-  // 404 on the very first release, etc.) so they don't surface as uncaught
-  // promise rejections; the `error` event above is what the UI consumes.
-  setTimeout(() => {
-    autoUpdater.checkForUpdatesAndNotify().catch(() => {})
-  }, 5000)
-  setInterval(
-    () => {
-      autoUpdater.checkForUpdatesAndNotify().catch(() => {})
-    },
-    60 * 60 * 1000
-  )
+  if (process.platform !== 'darwin') {
+    start()
+    return
+  }
+
+  // macOS: settle the last "Restart now" and read the signature before the first check.
+  const failedAttempt = settleAttempt(app.getVersion())
+  void detectMacUpdateContext(app.getPath('exe')).then((mac) => start(mac, failedAttempt))
+}
+
+/**
+ * Judge and delete `<userData>/update-attempt.json`. Squirrel.Mac installs after Harnu quits, so
+ * a failed install is only visible as "still on the old version": then this run uses the manual
+ * flow and shows the failure toast, and the run after it, with the file gone, is automatic again.
+ */
+function settleAttempt(currentVersion: string): string | null {
+  let raw: unknown = null
+  try {
+    raw = JSON.parse(readFileSync(attemptPath(), 'utf8'))
+  } catch {
+    return null // no attempt (or unreadable, which is the same)
+  }
+  try {
+    unlinkSync(attemptPath())
+  } catch (err) {
+    console.warn('[updater] could not delete the update attempt file:', String(err))
+  }
+  const judged = judgeUpdateAttempt(currentVersion, raw)
+  return judged.outcome === 'failed' ? judged.version : null
+}
+
+function writeAttempt(attempt: UpdateAttempt): void {
+  try {
+    writeFileSync(attemptPath(), JSON.stringify(attempt), 'utf8')
+  } catch (err) {
+    console.warn('[updater] could not record the update attempt:', String(err))
+  }
 }

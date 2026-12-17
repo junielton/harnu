@@ -226,6 +226,15 @@ describe('publishing', () => {
     }
   })
 
+  it('a manual macOS run keeps the zips and latest-mac.yml, so the update files can be checked (AC-3)', () => {
+    const up = mac.steps.find((s) => /actions\/upload-artifact@/.test(s.uses ?? ''))!
+    const paths = String(up.with!.path)
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+    expect(paths).toEqual(['dist/*.dmg', 'dist/*.zip', 'dist/latest-mac.yml'])
+  })
+
   it('keeps the Linux test gate and the workflow-level write permission', () => {
     expect(step(unix, /^Test$/).s.if).toBe("runner.os == 'Linux'")
     expect(wf.permissions).toEqual({ contents: 'write' })

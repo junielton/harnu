@@ -7,7 +7,12 @@
  * `quit-confirm.ts`. Everything here is free of `electron` / `fs` imports so it is unit-tested.
  */
 
-/** Why the app is quitting. Only `'user'` (X button, Ctrl+Q, app menu) is ever confirmed. */
+/**
+ * Why the app is quitting. Only `'user'` (X button, Ctrl+Q, app menu) is ever confirmed here.
+ * `'update-install'` is set AFTER "Restart now" has asked its own question (`confirmRestart` in
+ * `quit-confirm.ts`, which runs this decision as a `'user'` quit with the restart wording), so
+ * the quit that follows never asks twice.
+ */
 export type QuitReason = 'user' | 'update-install' | 'system-shutdown'
 
 export interface QuitGuardInput {
@@ -35,8 +40,8 @@ export interface QuitGuardDecision {
 
 /**
  * Should this quit attempt ask first? Only `taskState === 'working'` counts — idle, parked
- * (hibernated), done and errored sessions never do — and an updater restart or an OS
- * shutdown is never blocked, whatever the preference says. Unsaved markdown files always
+ * (hibernated), done and errored sessions never do — and the quit of an updater restart that
+ * was already confirmed, or an OS shutdown, is never blocked, whatever the preference says. Unsaved markdown files always
  * ask on a user quit, even with the preference off, and that prompt also names the working
  * sessions, since quitting interrupts them too.
  */
@@ -114,6 +119,14 @@ export interface QuitDialogStrings {
   /** Appended below the file names. */
   unsavedDetail: string
   quitWithoutSaving: string
+  /** "Restart now" of an update: replaces `detail`. */
+  restartDetail: string
+  /** Replaces `unsavedDetail` for a restart. */
+  restartUnsavedDetail: string
+  /** Replaces `quitAnyway` for a restart. */
+  restartAnyway: string
+  /** Replaces `quitWithoutSaving` for a restart. */
+  restartWithoutSaving: string
 }
 
 export const DEFAULT_QUIT_STRINGS: QuitDialogStrings = {
@@ -127,7 +140,11 @@ export const DEFAULT_QUIT_STRINGS: QuitDialogStrings = {
   unsavedOne: '1 file has unsaved changes',
   unsavedMany: '{count} files have unsaved changes',
   unsavedDetail: 'Quitting {app} now discards them.',
-  quitWithoutSaving: 'Quit without saving'
+  quitWithoutSaving: 'Quit without saving',
+  restartDetail: 'Restarting {app} now interrupts them.',
+  restartUnsavedDetail: 'Restarting {app} now discards them.',
+  restartAnyway: 'Restart anyway',
+  restartWithoutSaving: 'Restart without saving'
 }
 
 /** First 8 characters of a session id — the label of last resort. */
@@ -177,15 +194,27 @@ function bulletLines(names: readonly string[], strings: QuitDialogStrings): stri
 /**
  * Compose the native-dialog content. Names are capped at {@link QUIT_DIALOG_MAX_NAMES}. With
  * unsaved files the dialog leads with them (what a quit loses for good), then adds the working
- * agents, and drops the "Don't ask again" checkbox (`checkboxLabel: ''`).
+ * agents, and drops the "Don't ask again" checkbox (`checkboxLabel: ''`). `mode: 'restart'`
+ * (the update's "Restart now") says restart instead of quit, in the sentences and the buttons.
  */
 export function buildQuitDialogContent(args: {
   appName: string
   names: readonly string[]
   unsavedNames?: readonly string[]
   strings: QuitDialogStrings
+  mode?: 'quit' | 'restart'
 }): QuitDialogContent {
-  const { appName, names, strings } = args
+  const { appName, names } = args
+  const strings: QuitDialogStrings =
+    args.mode === 'restart'
+      ? {
+          ...args.strings,
+          detail: args.strings.restartDetail,
+          unsavedDetail: args.strings.restartUnsavedDetail,
+          quitAnyway: args.strings.restartAnyway,
+          quitWithoutSaving: args.strings.restartWithoutSaving
+        }
+      : args.strings
   const unsavedNames = args.unsavedNames ?? []
   const count = names.length
   const sentence = fill(strings.detail, { app: appName })

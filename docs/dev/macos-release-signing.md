@@ -14,6 +14,7 @@ This page is for the people who maintain the release. It covers the setup, a tes
 | `scripts/release/check-mac-secrets.mjs`   | First step of `release-mac`. Fails, before anything is installed or built, and names every secret that is missing. No ad-hoc fallback.                                                                                |
 | `scripts/release/write-apple-api-key.mjs` | Writes the `.p8` to `$RUNNER_TEMP` with owner-only permissions. The same script with `--remove` deletes it in an `always()` step.                                                                                     |
 | `scripts/release/verify-mac-app-hook.cjs` | The `afterSign` hook. Checks each app: strict `codesign` verification, a Developer ID Application authority with the hardened runtime, `spctl` reporting "Notarized Developer ID", and `stapler validate`.            |
+| `scripts/release/verify-mac-zip-hook.cjs` | The `artifactBuildCompleted` hook. Extracts each finished `.zip` with `ditto -x -k` into a temporary folder and runs the same four checks on the app inside, then deletes the folder. Other files are ignored.        |
 
 ### Why the check runs where it does
 
@@ -30,6 +31,19 @@ Two limits to know:
 
 - x64 and arm64 are packed one after the other, and a finished dmg is uploaded while the next architecture is still being signed. If the arm64 check fails after the x64 dmg went up, the release holds the x64 installer and not the arm64 one. Each uploaded app has passed its own check, but the release can be half there. Delete the incomplete assets and re-run.
 - `release-mac` is a separate job from `release`, with `fail-fast` off for the other two. A failure in the macOS job does not stop Linux and Windows from publishing, so a release can also be missing its macOS installers.
+
+### The zip the updater installs from
+
+The build also makes a zip per architecture (`Harnu-<version>-mac.zip` and `Harnu-<version>-arm64-mac.zip`) and a `latest-mac.yml` that lists both. An installed Harnu updates from these, not from the dmg: electron-updater fails with `ERR_UPDATER_ZIP_FILE_NOT_FOUND` without a zip, and picks the Apple Silicon file by finding "arm64" in its name, so keep the default artifact names. An Apple Silicon Mac running the Intel build gets the arm64 one.
+
+The zip is made from the app the `afterSign` check passed, but what users end up running is what comes out of it, so `verify-mac-zip-hook.cjs` checks that too. In electron-builder 26.18.1, `packager.js` `emitArtifactBuildCompleted` awaits this hook before it emits `artifactCreated`, which is what schedules the upload, so a zip that fails is never uploaded. `latest-mac.yml` is written only after every file is built: if one architecture fails, the release has no `latest-mac.yml`, and installed apps see no update rather than half of one.
+
+### Which builds can update themselves
+
+At startup a packaged Harnu runs `codesign -dv` on itself (`src/main/updater-mac.ts`). It uses the automatic flow only with a Developer ID Application signature and a team, and only when the folder holding the app is not on a read-only volume (`EROFS`) or in App Translocation. Squirrel.Mac, which installs the update, accepts it only if it satisfies the running app's designated requirement: for a Developer ID build that is the app's identifier plus the certificate's team. Two consequences:
+
+- **A release signed by a different Apple team cannot update existing installs.** Everyone would need one manual download. Renewing the certificate within the same team is fine.
+- An ad-hoc build (`npm run build:mac`, 0.3.49 and older) pins its own hash, so no newer build ever satisfies it. Those keep the manual "Download update" flow.
 
 ## The five secrets
 
@@ -130,5 +144,5 @@ The current certificate expires in **January 2028**. Put a reminder in your cale
 
 ## Not covered
 
-- Silent auto-update on macOS. It needs a `zip` target next to the `dmg`, and the updater has not been switched over. macOS keeps the manual "Download update" flow.
+- A signed update run end to end. Testing one needs two signed builds and a local update feed: build two versions with a throwaway config whose `publish` is a `generic` server on `127.0.0.1` (never committed, and never a setting in the shipped app), serve the newer one's `latest-mac.yml`, zips and blockmaps, and run a copy of the older app, preferably in a separate macOS user account (`--user-data-dir` does not move the updater's cache or Squirrel.Mac's files). See `docs/specs/2026-12-17-mac-auto-update/spec.md`, S-5.
 - Windows signing, and any change to the entitlements in `build/entitlements.mac.plist`. A signed arm64 build was launched with them under the hardened runtime. x64 was not tested before the first CI run.

@@ -256,3 +256,61 @@ describe('quit guard shell', () => {
     expect(e.preventDefault).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * T89 — the update's "Restart now" asks the quit question first, with restart wording, then
+ * the quit it triggers never asks again (docs/specs/2026-12-17-mac-auto-update, AC-17).
+ */
+describe('confirmRestart', () => {
+  it('goes ahead at once when nothing is working and nothing is unsaved', async () => {
+    h.states.set('a', 'idle')
+    await expect(m.confirmRestart(noWindow)).resolves.toBe(true)
+    expect(h.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('asks with restart wording when an agent is working; Cancel closes nothing', async () => {
+    h.states.set('11111111-aaaa', 'working')
+    h.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+    await expect(m.confirmRestart(noWindow)).resolves.toBe(false)
+    const opts = h.showMessageBox.mock.calls[0][0]
+    expect(opts.buttons).toEqual(['Restart anyway', 'Cancel'])
+    expect(opts.detail).toContain('Restarting Harnu now interrupts them.')
+    expect(h.quit).not.toHaveBeenCalled()
+  })
+
+  it('a yes resolves true, and the quit after the bypass does not ask again', async () => {
+    h.states.set('11111111-aaaa', 'working')
+    h.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
+    await expect(m.confirmRestart(noWindow)).resolves.toBe(true)
+    expect(h.quit).not.toHaveBeenCalled() // the updater quits, not the dialog
+    m.bypassQuitConfirm('update-install')
+    const e = evt()
+    m.guardQuit(e, noWindow)
+    expect(e.preventDefault).not.toHaveBeenCalled()
+    expect(h.showMessageBox).toHaveBeenCalledOnce()
+  })
+
+  it('always asks for unsaved files, even with "Confirm before quitting" off', async () => {
+    await h.handlers.get('quit-guard:setPrefs')!({}, { version: 1, confirmOnQuit: false })
+    h.unsaved = ['notes.md']
+    h.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
+    await expect(m.confirmRestart(noWindow)).resolves.toBe(true)
+    expect(h.showMessageBox.mock.calls[0][0].buttons).toEqual(['Restart without saving', 'Cancel'])
+  })
+
+  it('follows the preference for working agents', async () => {
+    await h.handlers.get('quit-guard:setPrefs')!({}, { version: 1, confirmOnQuit: false })
+    h.states.set('a', 'working')
+    await expect(m.confirmRestart(noWindow)).resolves.toBe(true)
+    expect(h.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('a dialog that fails keeps the app open', async () => {
+    h.states.set('a', 'working')
+    h.showMessageBox.mockRejectedValue(new Error('no display'))
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await expect(m.confirmRestart(noWindow)).resolves.toBe(false)
+    expect(h.quit).not.toHaveBeenCalled()
+    err.mockRestore()
+  })
+})

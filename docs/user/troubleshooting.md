@@ -24,9 +24,13 @@ What happens when a new version ships depends on how you installed Harnu:
 
 - **AppImage (Linux)**: fully automatic. Harnu checks GitHub Releases periodically, downloads the update silently, and shows a "Update ready — Restart now" toast when it's staged.
 - **`.deb` (Linux)**: not automatic at all — it's managed by `apt`/`dpkg`, not Harnu. Download and `sudo dpkg -i` the new version yourself when one ships.
-- **macOS / Windows**: checked automatically, but not applied automatically. When a new release publishes, Harnu shows an "Update available" toast with a **Download update** button that opens the correct GitHub release page in your browser, so you can grab the right installer and reinstall in one click of navigation — no hunting on GitHub yourself.
+- **macOS**: automatic from the first signed release (the one after 0.3.49), the same way as the AppImage: Harnu downloads the update, macOS checks its signature, and "Update ready — Restart now" appears. Three cases still get the manual "Update available" toast with a **Download update** button instead:
+  - **Harnu is not in the Applications folder.** Run from the mounted dmg, or straight from Downloads (macOS then runs it from a temporary read-only place), it cannot replace itself. A signed build says so in the toast: move Harnu to Applications and it updates itself from then on.
+  - **0.3.49 or older, or a build you made yourself** (`npm run build:mac`). These are not signed with a Developer ID, and macOS only accepts an update signed by the same developer as the running app. Download the new version once; it updates itself after that.
+  - **An update that failed.** If the download, macOS's signature check or the install fails, Harnu shows "Update failed" with **Download update** for that version, and your current version keeps working. If Harnu reopens on the old version after **Restart now**, it shows the same toast once, and tries the automatic update again on the next start.
+- **Windows**: checked automatically, but not applied automatically. When a new release publishes, Harnu shows an "Update available" toast with a **Download update** button that opens the correct GitHub release page in your browser. The Windows build is unsigned, which the OS needs for a silent update.
 
-None of this is a bug; it's the current state of packaging. On Windows the build is unsigned, which the OS needs for a silent update. On macOS the build is now signed and notarized, but the one-click update is not switched on yet: it needs a `zip` build next to the `dmg`, and the updater has not been moved over.
+**Restart now** asks first, like quitting, when an agent is working or a file has unsaved changes. If you cancel, nothing closes, the toast stays, and the update installs the next time you quit Harnu.
 
 ## Creating a worktree fails with "npm: not found" (or similar)
 

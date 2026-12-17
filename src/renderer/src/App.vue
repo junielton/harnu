@@ -1638,31 +1638,30 @@ async function onAddFolderSubmit(payload: { path: string; alias: string }): Prom
 }
 
 /**
- * Auto-update event bridge (U-3.3). Two of the five updater channels surface
- * as toasts; the remaining three (`available`, `none`, `progress`) stay
- * available on `window.api` for a future progress component but are not
- * shown to the user today — there's no UI need to interrupt the user with
- * a "checking for update" prompt every hour.
+ * Auto-update event bridge (U-3.3). Three of the updater channels surface
+ * as toasts; the rest (`available`, `none`, `progress`) stay available on
+ * `window.api` for a future progress component but are not shown to the
+ * user today — there's no UI need to interrupt the user with a "checking
+ * for update" prompt every hour.
  *
  *  - `onUpdateDownloaded`: sticky `success` toast with a "Restart now"
- *    action. `timeoutMs: 0` because the toast is actionable — dismissing it
- *    via auto-timeout would defeat the purpose. The user MUST either click
- *    "Restart now" (which calls `updaterInstallAndRestart` → main-process
- *    `autoUpdater.quitAndInstall()`) or explicitly dismiss with the X.
+ *    action (Linux AppImage, and signed macOS builds once Squirrel.Mac has
+ *    accepted the update). `timeoutMs: 0` because the toast is actionable.
+ *    "Restart now" calls `updaterInstallAndRestart`; the main process asks
+ *    first, like quitting, when an agent is working or a file is unsaved.
+ *    On a Cancel it resolves `false` and the toast is shown again.
  *
- *  - `onUpdateError`: transient `danger` toast (8s) carrying the error
- *    `message` as the description. Kept short rather than sticky because a
- *    failed background update check is not actionable from the renderer and
- *    a persistent error toast would be more annoying than informative — the
- *    user will see another check in an hour anyway.
+ *  - `onUpdateError`: with a `releaseUrl` (the automatic macOS flow could not
+ *    download or install an update it found), a sticky `danger` toast with
+ *    "Download update" for that version's release page. Without one, a
+ *    transient 8 s toast with the error message, as before.
  *
- *  - `onUpdateManualAvailable`: darwin/win32-only (see `updater-policy.ts`'s
- *    `usesManualUpdateFlow`) — the Windows build is unsigned and the macOS
- *    build has no `zip` target (the updater is not switched over), so no
- *    update is applied silently on either, so this is a sticky `info` toast (nothing has been
- *    downloaded yet, unlike the `success` toast above) with a "Download
- *    update" action that opens the GitHub release page in the user's
- *    browser via the existing `shellOpenExternal` IPC.
+ *  - `onUpdateManualAvailable`: the manual flow (see `updater-policy.ts`'s
+ *    `usesManualUpdateFlow`): Windows, which is unsigned, and macOS builds
+ *    that cannot update themselves (ad-hoc, run from a read-only place, or
+ *    right after an install that did not happen). A sticky `info` toast with
+ *    a "Download update" action that opens the GitHub release page; with
+ *    `moveToApplications` it also says to move Harnu to Applications.
  */
 let unsubscribeUpdater: (() => void) | null = null
 let unsubscribeUpdateError: (() => void) | null = null
@@ -1678,21 +1677,43 @@ onMounted(() => {
       typeof info === 'object' && info !== null && 'version' in info
         ? String((info as { version?: unknown }).version ?? '')
         : ''
-    const description = version
-      ? t('toast.updateReady.descriptionVersion', { version })
-      : t('toast.updateReady.description')
-    ui.pushToast({
-      title: t('toast.updateReady.title'),
-      description,
-      kind: 'success',
-      timeoutMs: 0,
-      action: {
-        label: 'toast.actions.restartNow',
-        handler: () => window.api.updaterInstallAndRestart()
-      }
-    })
+    const showReady = (): void => {
+      ui.pushToast({
+        title: t('toast.updateReady.title'),
+        description: version
+          ? t('toast.updateReady.descriptionVersion', { version })
+          : t('toast.updateReady.description'),
+        kind: 'success',
+        timeoutMs: 0,
+        action: {
+          label: 'toast.actions.restartNow',
+          handler: async () => {
+            // Cancelled in the "agents are working / unsaved files" dialog: nothing closed, so
+            // the toast comes back (the action dismisses it once the handler settles).
+            if (!(await window.api.updaterInstallAndRestart())) showReady()
+          }
+        }
+      })
+    }
+    showReady()
   })
   unsubscribeUpdateError = window.api.onUpdateError((e) => {
+    if (e?.releaseUrl) {
+      const releaseUrl = e.releaseUrl
+      ui.pushToast({
+        title: t('toast.updateError.title'),
+        description: e.version
+          ? t('toast.updateError.descriptionVersion', { version: e.version })
+          : t('toast.updateError.description'),
+        kind: 'danger',
+        timeoutMs: 0,
+        action: {
+          label: 'toast.actions.downloadUpdate',
+          handler: () => window.api.shellOpenExternal(releaseUrl)
+        }
+      })
+      return
+    }
     ui.pushToast({
       title: t('toast.updateError.title'),
       description: e?.message ?? '',
@@ -1701,9 +1722,13 @@ onMounted(() => {
     })
   })
   unsubscribeUpdateManualAvailable = window.api.onUpdateManualAvailable((e) => {
-    const description = e.version
-      ? t('toast.updateManual.descriptionVersion', { version: e.version })
-      : t('toast.updateManual.description')
+    const description = e.moveToApplications
+      ? e.version
+        ? t('toast.updateManual.moveVersion', { version: e.version })
+        : t('toast.updateManual.move')
+      : e.version
+        ? t('toast.updateManual.descriptionVersion', { version: e.version })
+        : t('toast.updateManual.description')
     ui.pushToast({
       title: t('toast.updateManual.title'),
       description,
@@ -1738,7 +1763,11 @@ onMounted(() => {
         unsavedOne: t('quitGuard.unsavedOne', literal),
         unsavedMany: t('quitGuard.unsavedMany', literal),
         unsavedDetail: t('quitGuard.unsavedDetail', literal),
-        quitWithoutSaving: t('quitGuard.quitWithoutSaving')
+        quitWithoutSaving: t('quitGuard.quitWithoutSaving'),
+        restartDetail: t('quitGuard.restartDetail', literal),
+        restartUnsavedDetail: t('quitGuard.restartUnsavedDetail', literal),
+        restartAnyway: t('quitGuard.restartAnyway'),
+        restartWithoutSaving: t('quitGuard.restartWithoutSaving')
       }
     })
   })
