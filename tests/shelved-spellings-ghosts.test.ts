@@ -28,6 +28,8 @@ const { createWorktreeGhostReconciler, worktreeGhostDeps } =
   await import('../src/main/gc/worktree-ghosts')
 const { detachFromSidebar, readUserProjects, removeGhostFolder, userProjectsPath } =
   await import('../src/main/user-projects')
+const { hideRemovedFolders, recordRemovedFolder } =
+  await import('../src/main/gc/gc-removed-folders')
 
 let root: string
 let link: string
@@ -184,5 +186,32 @@ describe('a shelved worktree inside a removed one', () => {
     await shelve(outer)
     await detachFromSidebar(getWindow, outer)
     expect(await pins()).toEqual([repo])
+  })
+})
+
+describe('the folder list filter (hideRemovedFolders)', () => {
+  const rows = (...ps: string[]): { path: string }[] => ps.map((p) => ({ path: p }))
+
+  it('hides the removed parent and keeps only the shelved worktree inside it', async () => {
+    const outer = path.join(root, 'www-x')
+    const inner = path.join(outer, '.claude', 'worktrees', 'y')
+    await recordRemovedFolder(outer)
+    await shelve(inner)
+    expect(
+      await hideRemovedFolders(rows(repo, outer, path.join(outer, 'api'), inner, `${inner}/api`))
+    ).toEqual(rows(repo, inner, `${inner}/api`))
+  })
+
+  it('matches a shelved worktree whatever the spelling of the root, the row and the shelved path', async () => {
+    const real = path.join(root, 'www-x')
+    const viaLink = path.join(link, 'www-x')
+    await recordRemovedFolder(real)
+    await recordRemovedFolder(viaLink)
+    await shelve(real)
+    expect(await hideRemovedFolders(rows(real, viaLink))).toEqual(rows(real, viaLink))
+    await shelve(path.join(real, 'wt'))
+    expect(await hideRemovedFolders(rows(viaLink, path.join(viaLink, 'wt', 'api')))).toEqual(
+      rows(path.join(viaLink, 'wt', 'api'))
+    )
   })
 })

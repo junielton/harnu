@@ -45,4 +45,26 @@ describe('removed folders core', () => {
     // darwin folds case, as its default filesystem does.
     expect(withoutRemovedFolders([{ path: '/WS/Trees/X' }], ['/ws/trees/x'], 'darwin')).toEqual([])
   })
+
+  it('a root that only contains a shelved worktree is gone, and only the shelved rows stay', () => {
+    const inner = `${WT}/.claude/worktrees/y`
+    const gone = goneRoots([WT], new Map([[WT, 'missing' as const]]), [inner], P)
+    expect(gone).toEqual([WT])
+    const list = [WT, `${WT}/api`, inner, `${inner}/api`, `${inner}-2`].map((p) => ({ path: p }))
+    expect(withoutRemovedFolders(list, gone, P, [inner]).map((f) => f.path)).toEqual([
+      inner,
+      `${inner}/api`
+    ])
+  })
+
+  it('compares the spellings it is given, for a root and for a row', () => {
+    const viaLink = '/link/PROJ-231-wave-1'
+    const spellings = new Map([[viaLink, [viaLink, WT]]])
+    const ex = new Map([[viaLink, 'missing' as const]])
+    expect(goneRoots([viaLink], ex, [WT], P)).toEqual([viaLink])
+    expect(goneRoots([viaLink], ex, [WT], P, spellings)).toEqual([])
+    const list = [{ path: viaLink }]
+    expect(withoutRemovedFolders(list, ['/link'], P, [WT])).toEqual([])
+    expect(withoutRemovedFolders(list, ['/link'], P, [WT], spellings)).toBe(list)
+  })
 })

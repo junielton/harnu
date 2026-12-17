@@ -9,7 +9,8 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { candidateRoots, goneRoots, withoutRemovedFolders } from './removed-folders-core'
 import { fsPathExistence, type Existence } from './gc-orphan-existence'
-import { SHELVED_FILE, readShelvedForUpdate, shelvedFolders } from './shelve-store'
+import { SHELVED_FILE, readShelvedForUpdate } from './shelve-store'
+import { shelvedLookup, spellingsOf } from './shelve-spellings'
 
 export const MAX_REMOVED_FOLDERS = 2000
 const FILE = 'removed-folders.json'
@@ -55,8 +56,8 @@ export function recordRemovedFolder(folder: string): Promise<void> {
 }
 
 /**
- * The sidebar's view of `folders` (T24): the folders Harnu removed, whose folder is still gone and
- * is not shelved, are left out (see `removed-folders-core.ts`). Probes only the recorded roots that
+ * The sidebar's view of `folders` (T24): the folders Harnu removed, whose folder is still gone, are
+ * left out, except a shelved worktree and the folders in it (see `removed-folders-core.ts`). Probes only the recorded roots that
  * hold a listed folder. Never rejects: on any failure, a shelved list that is there but cannot be
  * read included, the folders are returned unchanged.
  */
@@ -72,14 +73,20 @@ export async function hideRemovedFolders<F extends { path: string }>(folders: F[
     if (candidates.length === 0) return folders
     const existence = new Map<string, Existence>()
     for (const r of candidates) existence.set(r, await fsPathExistence(r))
-    const shelved = shelvedFolders(
-      await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
-    )
-    return withoutRemovedFolders(
-      folders,
-      goneRoots(candidates, existence, shelved, platform),
-      platform
-    )
+    const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
+    const shelved = (await shelvedLookup(file).roots()).flat()
+    // Links are resolved only when something is shelved, and only for paths that could be hidden.
+    const spell = async (paths: string[]): Promise<Map<string, string[]>> =>
+      new Map(
+        shelved.length === 0
+          ? []
+          : await Promise.all(paths.map(async (p) => [p, await spellingsOf(p)] as const))
+      )
+    const missing = candidates.filter((r) => existence.get(r) === 'missing')
+    const gone = goneRoots(candidates, existence, shelved, platform, await spell(missing))
+    const left = new Set(withoutRemovedFolders(folders, gone, platform))
+    const doomed = folders.filter((f) => !left.has(f)).map((f) => f.path)
+    return withoutRemovedFolders(folders, gone, platform, shelved, await spell(doomed))
   } catch (err) {
     console.warn('[gc] could not filter removed folders', err)
     return folders
