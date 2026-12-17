@@ -227,14 +227,14 @@ xterm lets bubble (§7.1).
 
 ### 3.8 App
 
-| Id                                                            | Label (en)                        | Handler / where it lives                                               | Default                                           | Terminal                  | Menu |
-| ------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------- | ------------------------- | ---- |
-| `app.search`                                                  | Open command palette              | `App.vue:503-508` → `ui.openPalette()`                                 | `Cmd+K`                                           | global                    | yes  |
-| `project.switch`                                              | Switch project                    | `App.vue:578-585` → `ui.openPalette()` (`palette: false`)              | `Cmd+Shift+P`                                     | global                    | yes  |
-| `nav.back`                                                    | Back to the previous session      | `App.vue:567-571` → `sessions.goBack()`; `src/main/menu.ts:211-215`    | `Cmd+[` on macOS, `Alt+ArrowLeft` elsewhere (§10) | global (shield off macOS) | yes  |
-| `nav.forward`                                                 | Forward to the next session       | `App.vue:572-577` → `sessions.goForward()`; `src/main/menu.ts:216-220` | `Cmd+]` on macOS, `Alt+ArrowRight` elsewhere      | global (shield off macOS) | yes  |
-| `app.openKeybindings`                                         | Open keybindings.json (reserved)² | `App.vue:509-517` → `keybindings.openInEditor()`                       | `Cmd+Alt+K`                                       | global                    | yes  |
-| `app.reload` / `app.devtools` / `app.quit` / `app.fullscreen` | (reserved)                        | `src/main/menu.ts:306-340`                                             | `F5` / `F12` / `Cmd+Q` / `F11`                    | global                    | yes  |
+| Id                                             | Label (en)                        | Handler / where it lives                                               | Default                                           | Terminal                  | Menu |
+| ---------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------- | ------------------------- | ---- |
+| `app.search`                                   | Open command palette              | `App.vue:503-508` → `ui.openPalette()`                                 | `Cmd+K`                                           | global                    | yes  |
+| `project.switch`                               | Switch project                    | `App.vue:578-585` → `ui.openPalette()` (`palette: false`)              | `Cmd+Shift+P`                                     | global                    | yes  |
+| `nav.back`                                     | Back to the previous session      | `App.vue:567-571` → `sessions.goBack()`; `src/main/menu.ts:211-215`    | `Cmd+[` on macOS, `Alt+ArrowLeft` elsewhere (§10) | global (shield off macOS) | yes  |
+| `nav.forward`                                  | Forward to the next session       | `App.vue:572-577` → `sessions.goForward()`; `src/main/menu.ts:216-220` | `Cmd+]` on macOS, `Alt+ArrowRight` elsewhere      | global (shield off macOS) | yes  |
+| `app.openKeybindings`                          | Open keybindings.json (reserved)² | `App.vue:509-517` → `keybindings.openInEditor()`                       | `Cmd+Alt+K`                                       | global                    | yes  |
+| `app.devtools` / `app.quit` / `app.fullscreen` | (reserved)                        | `src/main/menu.ts:306-340`                                             | `F12` / `Cmd+Q` / `F11`                           | global                    | yes  |
 
 ² Today its label is "Open Keyboard Shortcuts" (`en.json:1184`), which would duplicate
 `view.settings.keybindings`. U4b changes the en and pt-BR labels to "Open
@@ -742,7 +742,7 @@ from the table:
   `session.contextMenu`, `pane.focusNext`, `pane.focusPrev`, `pane.toggleMaximize`,
   `pane.close` (focus-dependent: the palette's focus trap restores focus on close,
   `useFocusTrap`, so "the focused pane" is not knowable at activation), and the
-  main-only reserved ids (`app.reload`, `app.devtools`, `app.quit`, `app.fullscreen`;
+  main-only reserved ids (`app.devtools`, `app.quit`, `app.fullscreen`;
   `app.openKeybindings` stays — it has a renderer handler).
 - **Visible**: only rows whose registration's `enabled()` is true when the palette
   renders (`isShortcutEnabled(id)`, new export of `useShortcuts`).

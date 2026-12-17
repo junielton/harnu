@@ -479,9 +479,12 @@ binding saved under the old name still works.) The usage overview is `view.usage
   `⌘K`-style hints, and the native menu (File, View, …) all re-bind live. A
   malformed file is ignored with a toast and the defaults stay active, so you
   can't lock yourself out.
-- A handful of actions are reserved and can't be rebound: quit, reload,
+- A handful of actions are reserved and can't be rebound: quit,
   toggle DevTools, toggle fullscreen, and "Open keybindings.json"
-  (`Cmd/Ctrl+Alt+K`).
+  (`Cmd/Ctrl+Alt+K`). There is no shortcut that reloads the Harnu window
+  (`F5`, `Ctrl/Cmd+R` and `Ctrl/Cmd+Shift+R` never reload it): a reload would end
+  every running session. An old `app.reload` entry in `keybindings.json` is
+  ignored with a warning.
 - [Back and forward](#going-back-and-forward) are `nav.back` and `nav.forward`.
   Their default depends on the platform — `Alt+Left` / `Alt+Right` on Linux and
   Windows, `Cmd+[` / `Cmd+]` on macOS — and an entry written on one platform

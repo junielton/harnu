@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-17
+
+### Fixed
+
+- **F5 can no longer reload the Harnu window.** Pressing F5 — easy to do by accident while a browser pane is focused — reloaded the whole window, which ended every running session and left the app half-broken. The View menu's Reload item and its F5 shortcut are gone, so no key reloads the window any more. A browser pane still reloads its own page with its reload button and `Ctrl/Cmd+R` while the pane is focused. If your `keybindings.json` still has an `app.reload` entry, Harnu ignores it and shows a warning.
+
 ## 2026-12-15
 
 ### Added
