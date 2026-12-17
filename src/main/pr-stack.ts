@@ -232,8 +232,16 @@ async function defaultBranchOf(repoPath: string): Promise<string> {
   return entry.name
 }
 
-/** One PR read: the PRs, whether `gh` is usable, and why a usable one failed. */
-type PrFetch = { prs: PrEntry[]; ghAvailable: boolean; ghFailure: GhFailure | null }
+/**
+ * One PR read: the PRs, whether `gh` is usable, and why a usable one failed. `at` is when the PRs were
+ * read (epoch-ms), which can be before this ask; a failed read has none.
+ */
+type PrFetch = {
+  prs: PrEntry[]
+  ghAvailable: boolean
+  ghFailure: GhFailure | null
+  at?: number
+}
 
 /**
  * Automations P5 S-8: the PR stack reads pull requests only through the app's shared GitHub reader
@@ -258,7 +266,12 @@ export function usePrReaderForTest(reader: GithubReader | null): void {
 export function prFetchOf(read: PrRead): PrFetch {
   switch (read.status) {
     case 'ok':
-      return { prs: parsePrItems(read.current?.prs ?? []), ghAvailable: true, ghFailure: null }
+      return {
+        prs: parsePrItems(read.current?.prs ?? []),
+        ghAvailable: true,
+        ghFailure: null,
+        at: read.current?.at
+      }
     case 'missing':
     case 'signed-out':
     case 'no-remote':
@@ -402,7 +415,7 @@ export async function loadPrStack(
   // so it costs a refresh no extra wall-clock beyond its own round trip.
   const threadsPending = fetchReviewThreads(repoPath)
   const defaultBranch = await defaultBranchOf(repoPath)
-  const { prs, ghAvailable, ghFailure } = await fetchPrs(
+  const { prs, ghAvailable, ghFailure, at } = await fetchPrs(
     repoPath,
     opts.background === true ? prReader.freshMs() : 0
   )
@@ -422,7 +435,8 @@ export async function loadPrStack(
     kpis: kpis(graph),
     world: { width, height },
     shape: shapeKey(graph),
-    fetchedAt: Date.now(),
+    // The age of the PRs shown: a background reload can take them from an earlier shared read.
+    fetchedAt: at ?? Date.now(),
     ghAvailable,
     ghFailure,
     behind

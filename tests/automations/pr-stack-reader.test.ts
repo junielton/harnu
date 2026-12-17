@@ -8,6 +8,7 @@
  *  - A load on open and the manual refresh force a fresh read.
  *  - The PRs the canvas and the mission join see are the reader's, and the read is charged to `reader`.
  *  - Every real read reaches the automations' event sources once, whoever asked for it (PR #607 review).
+ *  - The canvas timestamp is the time of the read it shows, not of the reload that showed it.
  *  - A linked worktree shares its main checkout's read, and the mission reads follow the reader's period.
  *
  * The reader here is a real `createGithubReader` over a fake `runGh`, swapped in with
@@ -210,6 +211,23 @@ describe('one PR read per reader period (AC-19 for the PR stack)', () => {
   })
 })
 
+describe('the canvas timestamp is the age of the read it shows (PR #607 verification)', () => {
+  it('a background reload served from memory keeps the time of the shared read', async () => {
+    const opened = await ps.loadPrStackThrottled(REPO, [])
+    expect(opened.fetchedAt).toBe(clock)
+    const readAt = clock
+    clock += 55_000
+    const reload = await ps.loadPrStackThrottled(REPO, [], { background: true })
+    expect(prReads()).toBe(1)
+    expect(reload.fetchedAt).toBe(readAt)
+
+    clock += 5_000
+    const next = await ps.loadPrStackThrottled(REPO, [], { background: true })
+    expect(prReads()).toBe(2)
+    expect(next.fetchedAt).toBe(clock)
+  })
+})
+
 describe('the manual refresh forces a read', () => {
   it('a load without background asks with maxAgeMs 0, even right after the poll', async () => {
     reader.setDemand({ prRepos: [REPO], issueRepos: [], notificationRepos: [] })
@@ -344,6 +362,41 @@ describe("a screen's read reaches the automations (PR #607 review)", () => {
     expect(reads).toHaveLength(2)
     await reader.beat()
     expect(reads).toHaveLength(2)
+
+    pr12 = pr(12, { state: 'MERGED' })
+    clock += 61_000
+    await reader.beat()
+    expect(events.map((e) => e.on)).toEqual(['merged'])
+  })
+
+  it('a repo watched again after a pause takes the read made meanwhile as its new baseline', async () => {
+    await watch([{ kind: 'pr', on: 'merged' }])
+    await reader.beat()
+    await sources.reconcile([]) // the automation is switched off
+    clock += 5_000
+    await ps.loadPrStackThrottled(REPO, []) // a screen reads the repo nobody watches
+    await watch([{ kind: 'pr', on: 'merged' }])
+    await reader.beat() // served from memory: handed on again, as the new baseline
+    expect(prReads()).toBe(2)
+
+    pr12 = pr(12, { state: 'MERGED' })
+    clock += 61_000
+    await reader.beat()
+    expect(events.map((e) => e.on)).toEqual(['merged'])
+  })
+
+  it('a failed screen read right after the watch does not stand in for the baseline', async () => {
+    await ps.loadPrStackThrottled(REPO, []) // nobody watches yet
+    await watch([{ kind: 'pr', on: 'merged' }])
+    const good = answer
+    answer = () => {
+      throw new Error('gh exploded')
+    }
+    clock += 1_000
+    await ps.loadPrStackThrottled(REPO, []) // Refresh fails
+    answer = good
+    await reader.beat() // the read in memory is still the baseline to hand on
+    expect(prReads()).toBe(2)
 
     pr12 = pr(12, { state: 'MERGED' })
     clock += 61_000

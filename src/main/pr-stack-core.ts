@@ -998,6 +998,10 @@ export interface PrStackSnapshot {
   kpis: PrStackKpis
   world: { width: number; height: number }
   shape: string
+  /**
+   * Epoch-ms the PRs were read, which can be before this load (a shared read). A failed read has
+   * the load's own time.
+   */
   fetchedAt: number
   /** `gh` missing, unauthenticated, or the remote is not GitHub. */
   ghAvailable: boolean
