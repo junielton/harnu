@@ -7,7 +7,8 @@
 //  - A bound PR that CLOSED unmerged at the local tip marks the bundle for an early shelve: the
 //    shelving cycle lifts its `too-recent` refusal and nothing else (S-4, R-7).
 //  - In both cases the idle session that opened the PR is archived when it is the one thing left in
-//    the way (R-3), at most once per PR. Any other open session, or any sign that the opener is still in use, spares it.
+//    the way (R-3), at most once per PR. Any other open session, or any sign that the opener is still
+//    in use, spares it.
 //
 // Nothing here deletes anything: the clean stays the autopilot's and the shelve the shelving cycle's.
 

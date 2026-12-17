@@ -61,9 +61,12 @@ own `headRefOid` instead. It runs whether or not a card is bound, and only when 
 worktree. A second PR from the same worktree replaces the binding. The card move keeps its current
 behavior. S-1 only records, with no user-visible effect, so its PR carries the `no-changelog` label.
 
-A binding is dropped by the same rules `staleReleases` (`bundle-core.ts`) applies to a `released`
-mark: when its folder is gone after a scan of its repo (it was cleaned), or when the bundle's branch
-no longer matches the binding's branch.
+A binding is dropped when its folder is gone after a scan of its repo (it was cleaned), or when a
+scan of that repo that began after the binding was recorded shows another branch there. An older scan
+proves nothing about a newer binding, and only the binding that was judged is dropped: one that
+replaced it while the gather ran stays. A shelved worktree's folder is gone on purpose, so its binding
+stays while the PR is open or its state is unknown, and goes once the PR is known to have merged or
+closed. A PR that ended before the worktree was restored is never acted on afterwards.
 
 **Release (R-2).** The GC scan already resolves each bundle's PR by branch name
 (`BranchFacts.pr`). The binding matches when `BranchFacts.pr.number` equals the binding's
@@ -81,7 +84,9 @@ activity after the merge), the scan archives it through the `archive_session` pa
 transcript kept). Any other open session in the worktree keeps it in Needs review: Harnu archives
 only the session that opened the PR. "Activity after the merge" is `lastActivityAt > pr.mergedAt`
 on purpose: nothing in `src/main/gc` reads `lastOperatorWriteAt`, and any later activity, operator
-or agent, is a reason to leave the session alone. See D-3.
+or agent, is a reason to leave the session alone. See D-3. Harnu archives the opener at most once per PR: the
+binding records that it did, so an opener the operator restores stays open, and the worktree follows
+today's rules.
 
 **Clean and hide (R-4, R-5).** Nothing new: the next autopilot cycle cleans a `ready` bundle, and
 every removal already ends in `detachFromSidebar` (`user-projects.ts`), which drops the folder and
@@ -119,7 +124,9 @@ opener is archived first under R-3's rules, with "activity after the close" in p
 after the merge". That needs the close time: the scanner's `gh pr list` / `gh pr view` field lists
 (`reaper/scanner-shell.ts`) gain `closedAt`, and `PrFacts` (`reaper/reaper-core.ts`) carries it.
 The work stays restorable as for any shelved worktree: branch and archive refs kept, and Restore
-in Cleanup, `create_session` or `spawn_terminal` brings the folder back. Each shelve posts one
+in Cleanup, `create_session` or `spawn_terminal` brings the folder back. Archiving the opener posts its
+own Activity notice when it happens, since the shelve may come later or be refused: "PR #N closed
+without merging: archived the session that opened it." Each shelve posts one
 Activity notice: "PR #N closed without merging: shelved `branch`." It names the archived session
 too, when there was one. It also obeys shelving's own switch and its report-only first cycle (D-5): with shelving off, or
 before its first report is acknowledged, nothing is shelved early.
@@ -215,3 +222,6 @@ opener nor dropped. The early shelve never calls `detachFromSidebar`.
 | 2026-12-11 | deviation | Release and archive are also inert while the autopilot is off or paused, not only in report-only mode, and the opener is archived only when its last activity is not after the merge (or close) time. A binding is recorded whatever the switches say, and also stores `repoPath`.                                                                                                                                                                                                        | leader   |
 | 2026-12-11 | decision  | The operator approved the spec, with D-1 to D-5 and the amendments above; header set to `status: approved`.                                                                                                                                                                                                                                                                                                                                                                               | operator |
 | 2026-12-13 | deviation | Rebased onto main after native permission interception was removed (`approval-resolver.ts` is gone, and `archive_session` no longer refuses `PENDING_APPROVAL`). AC-8's "parked approval" now means a session waiting on a permission prompt, which reports `needs-input` and already counts as busy; the separate `pendingApproval` input is dropped.                                                                                                                                    | leader   |
+| 2026-12-17 | amendment | PR #555 review: shelving no longer drops the binding of a worktree whose PR is still open (or of unknown state), so a restored worktree still releases on merge. The binding goes once the PR is known to have merged or closed, and stays while the shelved list cannot be read. A restore is recorded on the binding (`restoredAt`): a PR that ended before it neither releases nor shelves the worktree again. The stale-binding text in "Record" was rewritten to match.              | leader   |
+| 2026-12-17 | decision  | PR #555 review: the opener is archived at most once per PR, for a merge and for a close (`openerArchivedAt` on the binding, written only when the archive happened). An opener the operator restores stays open and the bundle stays on today's rules; a new PR from the worktree starts fresh.                                                                                                                                                                                           | operator |
+| 2026-12-17 | amendment | PR #555 review: archiving the opener of a closed PR posts its own Activity notice, since the shelve can be refused, deferred or happen on a later gather. AC-16's one notice per early shelve is unchanged. No opener is archived, and nothing is marked for an early shelve, in a repo whose WORKTREE.md delegates create or remove (archive only) or while the transcripts folder cannot be read.                                                                                       | leader   |

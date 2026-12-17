@@ -255,9 +255,11 @@ Harnu remembers which pull request each worktree opened: when a session in a wor
 
 - **When it merges**, the worktree is released for cleanup at once, as if you had skipped the grace period, and the next autopilot cycle cleans it. This needs GitHub to report the PR merged at the worktree's own commit; a commit added after the merge stops it. It only happens while the autopilot is on, past its first report and not paused.
 - **When it closes without merging**, the worktree is shelved at once instead of after days idle (see Shelving above). This needs shelving on and past its first report. The worktree stays in its repo's Shelved section and comes back the usual way.
-- **The session that opened the PR** is archived first when it is the only session there, is idle and has not been used since the merge or close. Any other session, a session that is working, waiting on an approval or holding a Your move card, keeps the worktree as it would today.
+- **The session that opened the PR** is archived first when it is the only session there, is idle and has not been used since the merge or close. Any other session, a session that is working, waiting on an approval or holding a Your move card, keeps the worktree as it would today. Harnu archives it at most once per pull request: if you restore it, it stays open and the worktree waits for you to close it.
 
-Every other rule still applies: uncommitted or unpushed work, a Keep mark, a nested worktree and the rest still stop it. Each release or early shelve leaves one line in Activity naming the PR, the branch and any session it archived. Agents see the tied PR as `pr` in `list_cleanup`.
+Every other rule still applies: uncommitted or unpushed work, a Keep mark, a nested worktree and the rest still stop it. Each release or early shelve leaves one line in Activity naming the PR, the branch and any session it archived. When a PR closes without merging, archiving its session leaves a line of its own, because the shelve can come later.
+
+If an idle worktree is shelved while its PR is still open, the PR stays tied to it: restore the worktree and it is still released when the PR merges. A PR that merged or closed before you restored the worktree no longer does anything to it, so a folder you bring back is not shelved or cleaned again for that PR. Agents see the tied PR as `pr` in `list_cleanup`.
 
 ### Docker: pausing and garbage
 
