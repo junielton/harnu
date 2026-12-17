@@ -3,7 +3,7 @@
  * shared reader feeds the real GitHub event sources, and `runGh` answers like a repo with more than
  * 100 PRs (AC-1, AC-2 of step stp-15).
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GhRunOptions } from '../../src/main/gh-runner'
 import type { AutomationEvent } from '../../src/main/automations/events-core'
 import { createGithubReader, type GithubReader } from '../../src/main/automations/github-reader'
@@ -43,10 +43,13 @@ let reader: GithubReader
 let clock: number
 let emitted: AutomationEvent[]
 let viewCalls: string[][]
+/** While set, a list waits for the test to answer it (the race of the two lists). */
+let racing: ((state: string) => Promise<string>) | null = null
 
 const runGh = async (args: readonly string[], _opts: GhRunOptions) => {
   if (args[0] === 'pr' && args[1] === 'list') {
     const state = args[args.indexOf('--state') + 1]
+    if (racing) return { stdout: await racing(state), stderr: '' }
     return { stdout: JSON.stringify(state === 'open' ? repo.open : repo.all), stderr: '' }
   }
   if (args[0] === 'pr' && args[1] === 'view') {
@@ -85,6 +88,7 @@ beforeEach(() => {
   clock = Date.parse('2026-12-13T10:00:00Z')
   emitted = []
   viewCalls = []
+  racing = null
   repo = { open: [], all: [], view: new Map() }
   reader = createGithubReader({
     runGh,
@@ -159,5 +163,84 @@ describe('AC-2: a PR that leaves both lists still emits its merge', () => {
     repo.view.set(12, pr(12, { state: 'MERGED' }))
     await poll()
     expect(emitted.map((e) => e.on)).toEqual(['merged'])
+  })
+})
+
+/**
+ * T83 change 3 — the open list and the newest 100 list are asked together, so GitHub may answer either
+ * one first. A PR that merges between the two answers must read as merged, and fire once, either way.
+ */
+describe('a PR that merges between the two lists (T83)', () => {
+  const merged12 = pr(12, {
+    state: 'MERGED',
+    mergedAt: '2026-12-13T10:30:00Z',
+    updatedAt: '2026-12-13T10:30:00Z'
+  })
+
+  /** A poll whose lists GitHub answers in `order`, with `between` happening between the two answers. */
+  async function pollRacing(order: ['open' | 'all', 'open' | 'all'], between: () => void) {
+    const asked = new Map<string, (stdout: string) => void>()
+    racing = (state) => new Promise((resolve) => asked.set(state, resolve))
+    const polled = poll()
+    await vi.waitFor(() => expect([...asked.keys()].sort()).toEqual(['all', 'open']))
+    const answer = (state: 'open' | 'all'): void =>
+      asked.get(state)!(JSON.stringify(state === 'open' ? repo.open : repo.all))
+    answer(order[0])
+    between()
+    answer(order[1])
+    await polled
+    racing = null
+  }
+  const stateOf12 = (): unknown => reader.lastPrs(MAIN)?.prs.find((p) => p.number === 12)?.state
+
+  for (const order of [
+    ['open', 'all'],
+    ['all', 'open']
+  ] as ['open' | 'all', 'open' | 'all'][]) {
+    it(`among the newest 100, with the ${order[0]} list answered first`, async () => {
+      repo.open = [pr(12), pr(13)]
+      repo.all = [pr(13), pr(12)]
+      await startSources([{ kind: 'pr', on: 'merged' }])
+      await poll() // the baseline read
+      await pollRacing(order, () => {
+        repo.open = [pr(13)]
+        repo.all = [pr(13), merged12]
+        repo.view.set(12, merged12)
+      })
+      expect(stateOf12()).toBe('MERGED')
+      await poll()
+      expect(merges()).toHaveLength(1)
+    })
+
+    it(`outside the newest 100, with the ${order[0]} list answered first`, async () => {
+      repo.open = [...newest100, pr(12)]
+      repo.all = newest100
+      await startSources([{ kind: 'pr', on: 'merged' }])
+      await poll()
+      await pollRacing(order, () => {
+        repo.open = newest100
+        repo.view.set(12, merged12)
+      })
+      await poll()
+      expect(merges()).toHaveLength(1)
+    })
+  }
+
+  it('asks by number only for that PR, and keeps its record when the answer fails', async () => {
+    repo.open = [pr(12), pr(13)]
+    repo.all = [pr(13), pr(12)]
+    await startSources([{ kind: 'pr', on: 'merged' }])
+    await poll()
+    expect(viewCalls).toEqual([]) // both lists agree: no extra read
+    await pollRacing(['all', 'open'], () => {
+      repo.open = [pr(13)]
+      repo.all = [pr(13), merged12]
+    })
+    expect(viewCalls.map((c) => c[2])).toEqual(['12'])
+    expect(stateOf12()).toBe('OPEN')
+    expect(reader.lastPrs(MAIN)?.prs).toHaveLength(2)
+    await poll() // the next read has it
+    expect(stateOf12()).toBe('MERGED')
+    expect(merges()).toHaveLength(1)
   })
 })

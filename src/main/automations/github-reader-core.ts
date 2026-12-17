@@ -296,7 +296,7 @@ const updatedMs = (p: ReaderPr): number =>
 
 /**
  * The PRs of the open list and of the newest list, as one list by number. A PR in both lists is one
- * record: the one updated later wins (a PR merged between the two calls reads as merged), and a tie
+ * record: the one updated later wins (a PR merged between the two answers reads as merged), and a tie
  * keeps the open list's. Order: the open list's PRs first, then the others, each as read.
  */
 export function mergePrLists(open: readonly ReaderPr[], all: readonly ReaderPr[]): ReaderPr[] {
@@ -325,6 +325,19 @@ export function droppedOpenNumbers(
     .sort((a, b) => a - b)
 }
 
+/**
+ * The PRs the newest list calls open and the open list does not hold. The two lists are asked together
+ * (T83), so this is a PR that merged, closed or was opened between their answers: which one, only a
+ * read by number tells. Both lists are newest first and the open one is longer, so nothing else is here.
+ */
+export function unconfirmedOpenNumbers(
+  open: readonly ReaderPr[],
+  all: readonly ReaderPr[]
+): number[] {
+  const held = new Set(open.map((p) => p.number))
+  return all.filter((p) => p.state === 'OPEN' && !held.has(p.number)).map((p) => p.number)
+}
+
 /** The PR of a `gh pr view --json` answer, or `null` when it is not one. */
 export function parsePr(stdout: string): ReaderPr | null {
   let v: unknown
@@ -346,7 +359,11 @@ export function parsePrList(stdout: string): ReaderPr[] | null {
   } catch {
     return null
   }
-  if (!Array.isArray(v)) return null
+  return Array.isArray(v) ? parsePrRecords(v) : null
+}
+
+/** The entries of `v` that are PR records. */
+export function parsePrRecords(v: readonly unknown[]): ReaderPr[] {
   return v.filter(
     (p): p is ReaderPr => !!p && typeof p === 'object' && typeof (p as ReaderPr).number === 'number'
   )
