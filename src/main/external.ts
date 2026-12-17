@@ -5,7 +5,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 import { spawnEnvOnce } from './appimage-env'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { pickAttempt, planEditorLaunch } from './editor-launch'
-import { githubPullsUrlFromRemote } from './github-remote'
+import { githubPullsUrlFromRemote, pullsUrlOnGitError } from './github-remote'
 import { readEditorSetting } from './settings'
 
 /**
@@ -83,22 +83,27 @@ export function registerExternal(): void {
   })
 
   // The folder menu's "Pull requests on GitHub": the folder's `origin` mapped to its
-  // github.com `/pulls` page, or `null` (no git, no origin, not GitHub) — the
-  // renderer disables the row on `null`. Never rejects. Opening goes through
-  // the existing `shell:openExternal` allowlist.
-  ipcMain.handle('external:githubPullsUrl', async (_e, p: string): Promise<string | null> => {
-    if (typeof p !== 'string' || p.length === 0 || !isAbsolute(p)) return null
-    try {
-      const { stdout } = await runFile('git', ['-C', p, 'remote', 'get-url', 'origin'], {
-        windowsHide: true,
-        timeout: 5_000,
-        env: await spawnEnvOnce()
-      })
-      return githubPullsUrlFromRemote(stdout)
-    } catch {
-      return null
+  // github.com `/pulls` page; `null` when git answered there is none (no git repo,
+  // no origin, an origin not on GitHub); `undefined` when the read failed (a
+  // timeout, git missing), so the Automations dialog keeps the folder unknown
+  // instead of blocking its GitHub triggers. The folder menu disables its row on
+  // either. Never rejects. Opening goes through the `shell:openExternal` allowlist.
+  ipcMain.handle(
+    'external:githubPullsUrl',
+    async (_e, p: string): Promise<string | null | undefined> => {
+      if (typeof p !== 'string' || p.length === 0 || !isAbsolute(p)) return null
+      try {
+        const { stdout } = await runFile('git', ['-C', p, 'remote', 'get-url', 'origin'], {
+          windowsHide: true,
+          timeout: 5_000,
+          env: await spawnEnvOnce()
+        })
+        return githubPullsUrlFromRemote(stdout)
+      } catch (err) {
+        return pullsUrlOnGitError(err)
+      }
     }
-  })
+  )
 
   ipcMain.handle('external:openInEditor', async (_e, p: string): Promise<OpenInEditorResult> => {
     // Require an absolute path: it can then never start with `-` and be read as a flag.
