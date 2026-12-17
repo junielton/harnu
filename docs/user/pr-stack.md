@@ -411,7 +411,8 @@ Two clocks feed the canvas:
   is made at most once a minute per repo (every five minutes while your GitHub
   budget runs low), whoever asks for it, so a 30s refresh gets new pull requests
   once a minute and an open canvas next to automations on the same repo costs no
-  extra list reads. Turning it off leaves the Refresh button as the only way to
+  extra list reads. Opening the canvas, or coming back to its tab, takes that same
+  read while it is fresh; **Refresh** always asks GitHub again. Turning it off leaves the Refresh button as the only way to
   fetch. A change applies right away, even to a canvas sitting open behind the
   dialog.
 
