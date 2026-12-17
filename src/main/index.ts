@@ -144,6 +144,7 @@ import { registerMarkdownWriteHandlers } from './markdown-write'
 import { registerMarkdownAttachHandlers } from './markdown-attach'
 import { registerNotesHandlers } from './notes'
 import { registerUnsavedDraftsIpc, watchRendererReset } from './unsaved-drafts'
+import { guardDevToolsReload } from './devtools-guard'
 import { registerMarkdownWatchHandlers, closeAllMarkdownWatchers } from './markdown-watch'
 import { registerCanvasAssetHandlers } from './canvas-assets'
 import { registerCanvasReadHandlers } from './canvas-read'
@@ -432,6 +433,8 @@ function createWindow(): void {
   mainWindow.on('close', (event) => guardQuit(event, () => mainWindow))
   // A reloaded / crashed renderer lost its unsaved-drafts registry; drop main's stale copy.
   watchRendererReset(mainWindow.webContents)
+  // F5 / Ctrl+R inside this window's DevTools would reload the whole window and every session in it.
+  guardDevToolsReload(mainWindow.webContents)
   // Windows logoff / shutdown: never hold the session hostage.
   mainWindow.on('session-end', () => bypassQuitConfirm('system-shutdown'))
 

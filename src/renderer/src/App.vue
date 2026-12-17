@@ -399,7 +399,7 @@ function mostRecentSession(): Session | null {
  * or under HMR where the menu briefly detaches.
  *
  * The action IDs match the `ShortcutActionId` union in `keybindings-core.ts`
- * 1:1. `app.reload`, `app.devtools`, `app.fullscreen`, and `app.quit` are NOT
+ * 1:1. `app.devtools`, `app.fullscreen`, and `app.quit` are NOT
  * listed here — they're handled directly in the main process (see menu.ts
  * `click:` blocks) and the renderer has nothing useful to add. `app.openKeybindings`
  * IS listed (T1 P5): it is reserved, but opening a helper pane is renderer work,
@@ -1021,8 +1021,7 @@ useShortcuts(
     {
       id: 'session.rename',
       scope: 'global',
-      // Defensive double-bind: the OS menu owns Cmd+R (and reroutes Electron's
-      // default reload to F5), but we also bind it in the renderer in case a
+      // Defensive double-bind: the OS menu owns Cmd+R, but we also bind it in the renderer in case a
       // webview-controlled element swallows the menu accelerator. The store
       // flips `requestRenameFocus`; the strip that holds the focused session's
       // tab makes its title editable (tabs shell S-10).

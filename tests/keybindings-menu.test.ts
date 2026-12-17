@@ -59,7 +59,7 @@ describe('accel — override-aware menu accelerators', () => {
   it('keeps the default for a reserved id — never present in the resolved map', () => {
     const resolved = resolveKeybindings([{ key: 'Cmd+Shift+N', command: 'session.new' }])
     expect(accel('app.quit', resolved)).toBe('CmdOrCtrl+Q')
-    expect(accel('app.reload', resolved)).toBe('F5')
+    expect(accel('app.devtools', resolved)).toBe('F12')
     expect(accel('app.fullscreen', resolved)).toBe('F11')
   })
 

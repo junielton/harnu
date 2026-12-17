@@ -131,7 +131,6 @@ export type ShortcutActionId =
   | 'sidebar.cursor.right'
   | 'sidebar.cursor.left'
   | 'sidebar.cursor.activate'
-  | 'app.reload'
   | 'app.devtools'
   | 'app.quit'
   | 'app.fullscreen'
@@ -474,7 +473,6 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('terminal.toggle', 'panes', null, { shield: true }),
   // Reserved — un-rebindable. Handled entirely in the main process, so none of
   // them has a renderer handler the palette could run.
-  def('app.reload', 'app', 'F5', { ...MENU, reserved: true, palette: false }),
   def('app.devtools', 'app', 'F12', { ...MENU, reserved: true, palette: false }),
   def('app.quit', 'app', 'Cmd+Q', { ...MENU, reserved: true, palette: false }),
   def('app.fullscreen', 'app', 'F11', { ...MENU, reserved: true, palette: false }),
@@ -1030,7 +1028,7 @@ export interface ResolvedKeybindings {
   /**
    * Keyed by action id. **Partial** on purpose: `list` (and therefore this map)
    * is built from the rebindable rows only, so the reserved ids (`app.quit`,
-   * `app.reload`, `app.devtools`, `app.fullscreen`, `app.openKeybindings`) are
+   * `app.devtools`, `app.fullscreen`, `app.openKeybindings`) are
    * absent at runtime. Every read site guards with `?.` / `if (rb)`; the type
    * now says so instead of an `as` cast that papered over it.
    */

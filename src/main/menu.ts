@@ -15,11 +15,13 @@ import {
  * renderer + the `keybindings.json` layer, T1), `nav.back` / `nav.forward`
  * included since T486 U5a: their platform-split default is `defaultKeysMac`.
  *
- * Two items short-circuit the IPC roundtrip:
- *   - `app.reload` calls `webContents.reload()` directly (special case — the
- *     renderer obviously can't reload itself reliably).
- *   - `app.devtools` toggles devtools on the main window directly for the
- *     same reason — the renderer has no privileged handle to do so.
+ * A few items short-circuit the IPC roundtrip (`app.devtools`, `app.fullscreen`,
+ * `app.quit`): the renderer has no privileged handle to do those itself.
+ *
+ * There is deliberately NO item that reloads the window (no `Reload`, no F5, no
+ * `role: 'reload' | 'forceReload'`): reloading the renderer kills every PTY and
+ * agent session. `tests/no-window-reload.test.ts` keeps it that way. A browser
+ * pane reloads only its own page (`browser.reload`), never the window.
  *
  * Everything else is emitted as `shortcut:fired` so the renderer's
  * `useShortcuts` dispatch table handles it.
@@ -62,11 +64,9 @@ export function accel(
  * Build the application menu template. Each entry that maps to a known
  * action ID emits `shortcut:fired` to the focused window. We intentionally
  * avoid Electron's built-in `role: 'reload' | 'forceReload' | ...` for the
- * actions that the renderer also wants to drive — the only exceptions are
- * `reload` and `toggleDevTools`, which are physically tied to the main
- * process (the renderer can't reload itself reliably) but we still emit
- * the IPC event in case the renderer wants to react (e.g. snapshot scroll
- * position before reload).
+ * actions that the renderer also wants to drive. `reload` and `forceReload`
+ * are never used (see above); `toggleDevTools` is physically tied to the main
+ * process, so the DevTools item is handled here and also emitted over IPC.
  *
  * On macOS we include the standard `editMenu` / `windowMenu` roles so
  * ⌘C/⌘V/⌘X/⌘A/⌘Z work inside `<input>` and `<textarea>` (without these
@@ -195,8 +195,6 @@ export function buildAppMenu(
         {
           label: 'Rename',
           accelerator: a('session.rename'),
-          // The menu accelerator overrides the default Electron `reload`
-          // binding for ⌘R, so we move reload to F5 in the View menu.
           click: (): void => emit('session.rename')
         },
         {
@@ -320,17 +318,6 @@ export function buildAppMenu(
           click: (): void => emit('app.openKeybindings')
         },
         { type: 'separator' },
-        {
-          label: 'Reload',
-          accelerator: a('app.reload'),
-          // Special case: also reload the renderer immediately. The IPC emit
-          // lets the renderer log/snapshot before the actual reload happens.
-          click: (): void => {
-            emit('app.reload')
-            const win = getWindow()
-            win?.webContents.reload()
-          }
-        },
         {
           label: 'Toggle DevTools',
           // Two accelerators historically: F12 (Windows/Linux convention) and

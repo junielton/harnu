@@ -180,7 +180,7 @@ wins. `"key": null` unbinds a default. Chords are written `Cmd+Shift+P` style: `
 means ⌘ on macOS and Ctrl everywhere else, so one file works on both; `Ctrl`, `Alt`,
 `Shift` are literal. Two-chord sequences (`Ctrl+K Ctrl+S`) are not supported. The
 file is watched: a save applies at once, no restart. Reserved actions (`app.quit`,
-`app.reload`, `app.devtools`, `app.fullscreen`, `app.openKeybindings`) and their
+`app.devtools`, `app.fullscreen`, `app.openKeybindings`) and their
 chords cannot be taken; such an entry is ignored. A bad entry never breaks the file —
 it is dropped with a named warning — so call `list_keybindings` again after you save
 and read `warnings` to confirm your change took. The file lives outside the project,
