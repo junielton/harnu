@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   githubPullsUrlFromRemote,
+  pullsUrlOnGitError,
   githubRepoFromRemote,
   parseGithubPrUrl,
   matchPrLinkToRemote,
@@ -160,5 +161,40 @@ describe('isOpenPrViewJson', () => {
     expect(isOpenPrViewJson('nope')).toBe(false)
     expect(isOpenPrViewJson('null')).toBe(false)
     expect(isOpenPrViewJson('')).toBe(false)
+  })
+})
+
+describe('pullsUrlOnGitError: a git answer decides, anything else stays unknown', () => {
+  const failed = (over: Record<string, unknown>): Error =>
+    Object.assign(new Error('git failed'), over)
+
+  it('no origin remote is a definite null', () => {
+    expect(
+      pullsUrlOnGitError(failed({ code: 2, stderr: "error: No such remote 'origin'\n" }))
+    ).toBe(null)
+    expect(pullsUrlOnGitError(failed({ code: 2, stderr: '' }))).toBe(null)
+  })
+
+  it('a folder that is not a git repo is a definite null', () => {
+    expect(
+      pullsUrlOnGitError(
+        failed({
+          code: 128,
+          stderr: 'fatal: not a git repository (or any of the parent directories): .git'
+        })
+      )
+    ).toBe(null)
+  })
+
+  it('a timeout, a missing git or any other failure is unknown', () => {
+    expect(pullsUrlOnGitError(failed({ killed: true, signal: 'SIGTERM', code: null }))).toBe(
+      undefined
+    )
+    expect(pullsUrlOnGitError(failed({ code: 'ENOENT' }))).toBe(undefined)
+    expect(
+      pullsUrlOnGitError(failed({ code: 128, stderr: 'fatal: detected dubious ownership' }))
+    ).toBe(undefined)
+    expect(pullsUrlOnGitError(new Error('helper exited'))).toBe(undefined)
+    expect(pullsUrlOnGitError(undefined)).toBe(undefined)
   })
 })

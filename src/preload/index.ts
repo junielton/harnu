@@ -1595,9 +1595,10 @@ const api = {
     subscribe('walk:changed', cb),
   openInEditor: (path: string): Promise<OpenInEditorResult> =>
     ipcRenderer.invoke('external:openInEditor', path),
-  // The folder's `origin` as its github.com `/pulls` URL, or `null` when there
-  // is no GitHub origin (the folder menu disables its row then). Never rejects.
-  githubPullsUrl: (path: string): Promise<string | null> =>
+  // The folder's `origin` as its github.com `/pulls` URL, `null` when git answered
+  // there is no GitHub origin, or `undefined` when the read failed (a timeout).
+  // The folder menu disables its row on either. Never rejects.
+  githubPullsUrl: (path: string): Promise<string | null | undefined> =>
     ipcRenderer.invoke('external:githubPullsUrl', path),
 
   // ---- Pasted-images gallery -----------------------------------------------

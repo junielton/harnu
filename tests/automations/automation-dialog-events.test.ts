@@ -175,6 +175,17 @@ describe('the trigger list', () => {
     ])
   })
 
+  it('keeps a project whose origin read failed unknown: the GitHub items stay enabled', async () => {
+    installApi({ githubPullsUrl: vi.fn(async () => undefined) })
+    await open([auto({ id: 'a' })], 'a')
+    await click(q('[data-test="add-trigger"]'))
+    const review = byText('[role="menuitem"]', t('automations.trigger.pr.review-requested'))!
+    expect(review.getAttribute('aria-disabled')).not.toBe('true')
+    expect(q('[data-dsqa-part="trigger-picker"]')!.textContent).not.toContain(
+      t('automations.trigger.notOnGithub', { name: 'example-web' })
+    )
+  })
+
   it('refuses Save for a GitHub trigger already there, naming the project', async () => {
     installApi({ githubPullsUrl: vi.fn(async () => null) })
     await open([auto({ id: 'a', triggers: [{ kind: 'issue', on: 'opened' }] })], 'a')
