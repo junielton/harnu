@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { rmSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs'
@@ -145,6 +145,21 @@ describe('verify-mac-app-hook.cjs (electron-builder afterSign)', () => {
     await expect(hook(ctx())).resolves.toBeUndefined()
     expect(seen.every((c) => c[c.length - 1] === '/work/dist/mac-arm64/Harnu.app')).toBe(true)
     expect(seen.length).toBe(4)
+  })
+
+  // context.arch is electron-builder's numeric Arch enum (1 = x64, 3 = arm64); the log names it.
+  it('logs the architecture by name, not by its enum number', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const hook = mod.createHook(okRun)
+      await hook({ ...ctx(), arch: 3 })
+      await hook({ ...ctx(), arch: 1 })
+      const lines = log.mock.calls.map((c) => String(c[0]))
+      expect(lines[0]).toMatch(/Harnu\.app \(arm64\)$/)
+      expect(lines[1]).toMatch(/Harnu\.app \(x64\)$/)
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('throws, naming what failed, so electron-builder stops before the installer and the upload', async () => {

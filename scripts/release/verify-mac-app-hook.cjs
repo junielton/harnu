@@ -44,7 +44,11 @@ function createHook(run) {
         `The signed app failed its release checks, so nothing is uploaded:\n - ${result.failures.join('\n - ')}`
       )
     }
-    console.log(`  • release checks passed for ${path.basename(app)} (${context.arch})`)
+    // context.arch is electron-builder's numeric Arch enum (1 = x64, 3 = arm64); log its name.
+    // Required here, not at the top: the hook only ever runs inside electron-builder.
+    const { Arch } = require('electron-builder')
+    const arch = Arch[context.arch] ?? context.arch
+    console.log(`  • release checks passed for ${path.basename(app)} (${arch})`)
   }
 }
 
