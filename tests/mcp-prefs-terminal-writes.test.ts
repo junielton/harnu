@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -37,5 +37,15 @@ describe('agent terminal writes kill-switch', () => {
     const saving = writeAgentTerminalWrites(true)
     expect(await readAgentTerminalWrites()).toBe(true)
     await saving
+  })
+
+  it('stays off when switching typing back on fails to save', async () => {
+    await writeAgentTerminalWrites(false)
+    // A directory where the prefs file should be makes the save fail on every platform.
+    const prefsFile = join(userDataDir, 'mcp-prefs.json')
+    rmSync(prefsFile)
+    mkdirSync(prefsFile)
+    await expect(writeAgentTerminalWrites(true)).rejects.toThrow()
+    expect(await readAgentTerminalWrites()).toBe(false)
   })
 })
