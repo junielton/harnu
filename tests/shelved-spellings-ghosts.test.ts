@@ -1,6 +1,6 @@
 /**
  * AC-17 past the plain case: a shelved worktree stays in the sidebar when its row is spelled through
- * a symlink. Runs the production ghost deps,
+ * a symlink, and when it sits inside a worktree that was removed. Runs the production ghost deps,
  * the pinned file, the shelved store and the removal ledger on real folders; only electron, the
  * transcript scan and the PTY list are stubbed.
  */
@@ -26,7 +26,8 @@ vi.mock('../src/main/pty', () => ({ livePtyFolders: () => [], onPtyGone: () => (
 
 const { createWorktreeGhostReconciler, worktreeGhostDeps } =
   await import('../src/main/gc/worktree-ghosts')
-const { readUserProjects, userProjectsPath } = await import('../src/main/user-projects')
+const { detachFromSidebar, readUserProjects, removeGhostFolder, userProjectsPath } =
+  await import('../src/main/user-projects')
 
 let root: string
 let link: string
@@ -114,6 +115,74 @@ describe('a shelved worktree reached through a symlink (ghost reconcile)', () =>
     await sidebar([repo, ...rows])
     await shelve(path.join(root, 'www-x'))
     expect((await listing([repo, ...rows])).sort()).toEqual([...rows].sort())
+    expect(await pins()).toEqual([repo])
+  })
+})
+
+describe('a shelved worktree inside a removed one', () => {
+  let outer: string
+  let inner: string
+  let hidden: string
+  let seen: string
+  beforeEach(async () => {
+    outer = path.join(root, 'www-x')
+    inner = path.join(outer, '.claude', 'worktrees', 'y')
+    hidden = path.join(inner, 'web')
+    seen = path.join(inner, 'api')
+    await sidebar([repo, outer, path.join(outer, 'lib'), inner], [hidden])
+    h.known = [seen, path.join(outer, 'api')].map((p) => ({ path: p, sessions: [{}] }))
+  })
+  const kept = async (): Promise<void> => {
+    expect(await pins()).toEqual([repo, inner])
+    expect((await readUserProjects()).hiddenPaths).toEqual([hidden])
+    expect([...new Set(sent)].sort()).toEqual(
+      [outer, path.join(outer, 'api'), path.join(outer, 'lib')].sort()
+    )
+  }
+
+  it('keeps its pinned, hidden and transcript-only rows when the parent was removed outside Harnu', async () => {
+    await shelve(inner)
+    await listing([repo, outer])
+    await kept()
+  })
+
+  it('keeps them when Harnu itself removed the parent', async () => {
+    await shelve(inner)
+    await detachFromSidebar(getWindow, outer)
+    await kept()
+  })
+
+  it('keeps them when the shelved path is spelled through a link', async () => {
+    await shelve(inner.replace(root, link))
+    await detachFromSidebar(getWindow, outer)
+    await kept()
+  })
+
+  it('reconciles only the removed folder itself while the shelved list cannot be read', async () => {
+    await fs.writeFile(storePath(), '{nope')
+    await detachFromSidebar(getWindow, outer)
+    expect(await pins()).toEqual([repo, path.join(outer, 'lib'), inner])
+    expect(sent).toEqual([outer])
+  })
+
+  it('reads the shelved list once per removal', async () => {
+    await shelve(inner)
+    const read = vi.spyOn(fs, 'readFile')
+    await detachFromSidebar(getWindow, outer)
+    const reads = read.mock.calls.filter(([f]) => f === storePath()).length
+    read.mockRestore()
+    expect(reads).toBe(1)
+  })
+
+  it('still lets remove_folder drop a shelved row: that is an explicit request', async () => {
+    await shelve(inner)
+    expect((await removeGhostFolder(getWindow, inner)).ok).toBe(true)
+    expect(await pins()).not.toContain(inner)
+  })
+
+  it('treats a root that is itself shelved as before: its rows go', async () => {
+    await shelve(outer)
+    await detachFromSidebar(getWindow, outer)
     expect(await pins()).toEqual([repo])
   })
 })

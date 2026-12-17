@@ -40,6 +40,14 @@ export async function spellingsOf(rootPath: string): Promise<string[]> {
   }
 }
 
+const key = (p: string): string => canonicalPathKey(p, process.platform)
+
+/** True when any of a folder's spellings is, or lies inside, one of `roots`. */
+export function insideAny(forms: readonly string[], roots: readonly string[]): boolean {
+  const keys = roots.map(key)
+  return forms.some((f) => keys.some((r) => isInside(key(f), r)))
+}
+
 export interface ShelvedLookup {
   /** True when `folder` is a shelved worktree or lies inside one, whatever either is spelled like. */
   covers(folder: string): Promise<boolean>
@@ -57,9 +65,21 @@ export function shelvedLookup(file: ShelvedFile): ShelvedLookup {
     async covers(folder) {
       if (file.entries.length === 0) return false
       if (isShelvedFolder(file, folder)) return true
-      const key = (p: string): string => canonicalPathKey(p, process.platform)
-      const forms = (await spellingsOf(folder)).map(key)
-      return (await roots()).flat().some((r) => forms.some((f) => isInside(f, key(r))))
+      return insideAny(await spellingsOf(folder), (await roots()).flat())
     }
   }
+}
+
+/**
+ * Every spelling of the shelved worktrees that lie strictly inside a folder (`folder`: its own
+ * spellings). One that is the folder itself, or contains it, is left out.
+ */
+export async function shelvedRootsInside(
+  shelved: ShelvedLookup,
+  folder: readonly string[]
+): Promise<string[]> {
+  const own = new Set(folder.map(key))
+  return (await shelved.roots())
+    .filter((forms) => insideAny(forms, folder) && !forms.some((f) => own.has(key(f))))
+    .flat()
 }

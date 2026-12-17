@@ -5,7 +5,14 @@ import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
 import { removeTabLayouts } from './tab-layouts-store'
 import { SHELVED_FILE, readShelvedForUpdate } from './gc/shelve-store'
-import { shelvedLookup, spellingsOf, stripTrailingSeparator } from './gc/shelve-spellings'
+import {
+  insideAny,
+  shelvedLookup,
+  shelvedRootsInside,
+  spellingsOf,
+  stripTrailingSeparator,
+  type ShelvedLookup
+} from './gc/shelve-spellings'
 import type { MemoryLocationConfig } from './mcp/memory-core'
 import { canonicalWorktreeParentRepo } from './worktree-core'
 import { WIP_LIMIT, clampWipLimit } from './roadmap-core'
@@ -1722,16 +1729,28 @@ function dropTabLayouts(paths: readonly string[]): void {
 
 /**
  * Whether a missing folder is a shelved worktree (or inside one), in any spelling of either path: gone on purpose
- * and restored on demand, so its row and its tab layout stay. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
+ * and restored on demand, so its row and its tab layout stay. A shelved list that cannot be read answers yes, so a
+ * damaged file never costs a row or a layout.
  */
 export async function isShelvedOnPurpose(folder: string): Promise<boolean> {
+  return shelvedOrUnreadable(await readShelvedLookup(), folder)
+}
+
+/** One read of the shelved list, or null when it is there but cannot be read. */
+async function readShelvedLookup(): Promise<ShelvedLookup | null> {
   try {
-    const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
-    return await shelvedLookup(file).covers(folder)
+    return shelvedLookup(
+      await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
+    )
   } catch {
-    return true
+    return null
   }
 }
+
+const shelvedOrUnreadable = async (
+  shelved: ShelvedLookup | null,
+  folder: string
+): Promise<boolean> => (shelved ? shelved.covers(folder) : true)
 
 /** Success shape returned by {@link removeGhostFolder}. */
 export interface RemoveGhostFolderSuccess {
@@ -1773,18 +1792,26 @@ export async function removeGhostFolder(
   if (existsSync(normalizedPath)) {
     return { ok: false, error: 'DIRECTORY_STILL_EXISTS' }
   }
-  return reconcileGhost(getWindow, normalizedPath, await readUserProjects(), await scanFolders())
+  return reconcileGhost(
+    getWindow,
+    normalizedPath,
+    await readUserProjects(),
+    await scanFolders(),
+    await readShelvedLookup()
+  )
 }
 
 /**
  * The reconcile of one already-normalized, already-missing path against a snapshot of the pinned
- * file and of the known folders. Split out so a tree of ghosts reads both once, not once per row.
+ * file, of the known folders and of the shelved list (null: unreadable). Split out so a tree of
+ * ghosts reads each once, not once per row.
  */
 async function reconcileGhost(
   getWindow: () => BrowserWindow | null,
   normalizedPath: string,
   file: UserProjectsFile,
-  known: Awaited<ReturnType<typeof scanFolders>>
+  known: Awaited<ReturnType<typeof scanFolders>>,
+  shelved: ShelvedLookup | null
 ): Promise<RemoveGhostFolderResult> {
   const wasPinned = file.projects.some((p) => p.path === normalizedPath)
   const wasHidden = (file.hiddenPaths ?? []).includes(normalizedPath)
@@ -1796,7 +1823,7 @@ async function reconcileGhost(
   }
 
   // Tabs shell S-1: a gone folder's tab layout goes with it, unless it is a shelved worktree.
-  const keepTabLayouts = await isShelvedOnPurpose(normalizedPath)
+  const keepTabLayouts = await shelvedOrUnreadable(shelved, normalizedPath)
   if (wasPinned) await removeUserProject(normalizedPath, { keepTabLayouts })
   if (wasHidden) await unhideUserProject(normalizedPath)
   if (!keepTabLayouts) dropTabLayouts([normalizedPath])
@@ -1854,6 +1881,10 @@ export async function detachFromSidebar(
  * or known only from its transcripts, so reconciling the worktree's own path alone left those as
  * ghost rows. Each candidate goes through {@link removeGhostFolder}, so one that still exists on
  * disk is never touched. Returns what was actually removed; never throws on a refused candidate.
+ *
+ * A shelved worktree inside the removed folder is not gone with it (AC-17): its rows, and those of
+ * folders in it, stay. While the shelved list cannot be read any row under the folder may be one, so
+ * only the folder itself is reconciled.
  */
 export async function removeGhostFoldersUnder(
   getWindow: () => BrowserWindow | null,
@@ -1862,6 +1893,8 @@ export async function removeGhostFoldersUnder(
   const roots = await spellingsOf(rootPath)
   const file = await readUserProjects()
   const known = await scanFolders()
+  const shelved = await readShelvedLookup()
+  const kept = shelved ? await shelvedRootsInside(shelved, roots) : []
   // A row matches when any spelling of it lies under any spelling of the root: a row stored through
   // a link and a root given by its real path (or the other way round) are the same folder.
   const candidates = new Set<string>(roots)
@@ -1872,13 +1905,16 @@ export async function removeGhostFoldersUnder(
   ]
   for (const c of new Set(stored)) {
     const forms = await spellingsOf(c)
-    if (forms.some((f) => roots.some((r) => isPathInside(f, r)))) candidates.add(c)
+    if (!forms.some((f) => roots.some((r) => isPathInside(f, r)))) continue
+    const isRoot = forms.some((f) => roots.includes(f))
+    if (!isRoot && (!shelved || insideAny(forms, kept))) continue
+    candidates.add(c)
   }
   const removed: RemoveGhostFolderSuccess['removed'][] = []
   for (const candidate of candidates) {
     const normalized = await normalizePath(candidate)
     if (existsSync(normalized)) continue
-    const result = await reconcileGhost(getWindow, normalized, file, known)
+    const result = await reconcileGhost(getWindow, normalized, file, known, shelved)
     if (result.ok) removed.push(result.removed)
   }
   return removed
