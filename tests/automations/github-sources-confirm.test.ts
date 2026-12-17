@@ -226,6 +226,29 @@ describe('R-12: a notification is only a hint', () => {
   })
 })
 
+describe('a hint waits for the PR it names to be read', () => {
+  it('holds a confirmed hint whose PR the source has not read yet, then emits with its author', async () => {
+    await sources.start()
+    await sources.reconcile(live([{ kind: 'pr', on: 'review-requested' }]))
+    prsRead(1, pr({ number: 417 })) // the baseline has no #418 yet
+    reader.pages[EVENTS] = ok([request(77, '2026-12-13T10:05:00Z')])
+    notify('review_requested', C0, C1)
+    await flush()
+    expect(emitted).toEqual([])
+    expect(disk.hints).toHaveLength(1)
+
+    prsRead(2, pr()) // #418 is read (its opened event is S-4's to match, not this test's)
+    await flush()
+    notify('review_requested', C1, C1, 'unchanged')
+    await flush()
+    const requests = emitted.filter((e) => e.on === 'review-requested')
+    expect(requests.map((e) => [e.key, e.facts.author])).toEqual([
+      ['pr:org/repo#418:review-requested:77', 'me-dev']
+    ])
+    expect(disk.hints).toEqual([])
+  })
+})
+
 describe('ac-3: a failed confirm read loses no review request', () => {
   it('holds the hint on disk with the cursor, retries it over the same window, then emits', async () => {
     await boot([{ kind: 'pr', on: 'review-requested' }])
