@@ -43,6 +43,8 @@ interface LiveHelper extends GpuRendererState {
   onScreen: boolean
   /** Its DOM renderer was rebuilt off the screen, where every glyph measures 0 wide (BUG-337). */
   domUnmeasured: boolean
+  /** Its render service was paused by hand as it left the screen: shown again, resume it. */
+  renderPaused: boolean
 }
 
 /**
@@ -427,6 +429,10 @@ function syncHelperShown(live: LiveHelper): void {
  * until the shell leaves the screen.
  */
 function takeGpu(live: LiveHelper, host: HTMLElement): void {
+  if (live.renderPaused) {
+    setRenderPaused(live, false)
+    muteDomRenderer(live, false)
+  }
   acquireGpuRenderer(
     live.term,
     live,
@@ -435,6 +441,42 @@ function takeGpu(live: LiveHelper, host: HTMLElement): void {
     () => takeGpu(live, host)
   )
   fitHelper(live, host)
+  // A DOM renderer that waited off screen draws its rows now, where the widths it measures are real.
+  if (!live.gpu && live.onScreen) live.term.refresh(0, live.term.rows - 1)
+}
+
+interface RenderServiceInternals {
+  _isPaused?: boolean
+  _renderer?: { value?: { renderRows?: (start: number, end: number) => void } }
+}
+
+const renderServiceOf = (live: LiveHelper): RenderServiceInternals | undefined =>
+  (live.term as unknown as { _core?: { _renderService?: RenderServiceInternals } })._core
+    ?._renderService
+
+/**
+ * The DOM renderer a released context leaves behind draws every row, and off screen each cell measures
+ * 0 wide, is never cached and costs a forced layout: ten shells leaving together stalled the window for
+ * a minute. xterm pauses a terminal off screen, but an IntersectionObserver says so a task late, so say
+ * it at once; the shell's own show resumes it.
+ */
+function setRenderPaused(live: LiveHelper, paused: boolean): void {
+  const service = renderServiceOf(live)
+  if (!service) return
+  service._isPaused = paused
+  live.renderPaused = paused
+}
+
+/**
+ * The pause is not enough: a frame queued while the shell streamed still fires on the new renderer, and
+ * xterm's selection refresh redraws every row without looking at the pause. Until the shell is shown
+ * again that renderer draws nothing.
+ */
+function muteDomRenderer(live: LiveHelper, muted: boolean): void {
+  const renderer = renderServiceOf(live)?._renderer?.value
+  if (!renderer) return
+  if (muted) renderer.renderRows = (): void => {}
+  else delete renderer.renderRows
 }
 
 function giveGpuBack(live: LiveHelper): void {
@@ -446,7 +488,9 @@ function giveGpuBack(live: LiveHelper): void {
   const parent = el?.parentNode
   const focused = !!el?.contains(document.activeElement)
   if (el && parent) parent.removeChild(el)
+  setRenderPaused(live, true)
   releaseGpuRenderer(live)
+  muteDomRenderer(live, true)
   live.domUnmeasured = true
   if (el && parent) parent.appendChild(el)
   if (focused) live.term.focus()
@@ -617,7 +661,8 @@ async function createLiveHelper(
     sizing: false,
     gpu: null,
     onScreen: false,
-    domUnmeasured: false
+    domUnmeasured: false,
+    renderPaused: false
   }
   // Every later fit waits until xterm draws the terminal (S-12 delta 3).
   live.ioDisposers.push(trackShown(term))

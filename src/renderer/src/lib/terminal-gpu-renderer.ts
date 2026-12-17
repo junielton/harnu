@@ -24,6 +24,20 @@ export const MAX_GPU_CONTEXTS = 14
 /** The slice of `WebglAddon` this module relies on (keeps the logic testable). */
 export interface GpuAddon extends ITerminalAddon {
   onContextLoss: (cb: () => void) => IDisposable
+  /** Hand the GL context back to the browser; called once the addon is disposed. */
+  loseContext?: () => void
+}
+
+/**
+ * Disposing xterm's WebGL addon removes its canvas but leaves the context to the garbage collector, and
+ * Chromium counts it until then: a few layout flips later it warns "Too many active WebGL contexts" and
+ * drops the oldest, a live terminal's. So a released context is handed back at once.
+ */
+class ReleasingWebglAddon extends WebglAddon implements GpuAddon {
+  loseContext(): void {
+    const gl = (this as unknown as { _renderer?: { _gl?: WebGL2RenderingContext } })._renderer?._gl
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  }
 }
 
 interface GpuHandle {
@@ -42,7 +56,7 @@ export interface GpuRendererDeps {
 }
 
 const defaultDeps: GpuRendererDeps = {
-  createAddon: () => new WebglAddon(),
+  createAddon: () => new ReleasingWebglAddon(),
   log: (message, error) => console.warn(message, error)
 }
 
@@ -130,7 +144,7 @@ export function acquireGpuRenderer(
 export function releaseGpuRenderer(state: GpuRendererState): void {
   waiting.delete(state)
   if (!state.gpu) return
-  dropGpuRenderer(state)
+  dropGpuRenderer(state, true)
   // Later, not inside the release: a session switch gives one context back to take it again.
   if (waiting.size) setTimeout(offerRoom, 0)
 }
@@ -143,7 +157,7 @@ function offerRoom(): void {
   }
 }
 
-function dropGpuRenderer(state: GpuRendererState): void {
+function dropGpuRenderer(state: GpuRendererState, handBack = false): void {
   const handle = state.gpu
   if (!handle) return
   state.gpu = null
@@ -155,6 +169,13 @@ function dropGpuRenderer(state: GpuRendererState): void {
   }
   try {
     handle.addon.dispose()
+  } catch {
+    /* ignore */
+  }
+  // One the browser took is already gone: only a release hands a context back.
+  if (!handBack) return
+  try {
+    handle.addon.loseContext?.()
   } catch {
     /* ignore */
   }

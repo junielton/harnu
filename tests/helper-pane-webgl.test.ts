@@ -341,9 +341,15 @@ describe('a helper shell draws on the GPU', () => {
     // A frame queued while the shell streamed still fires on the renderer xterm builds when the context
     // goes, and so does xterm's own selection refresh: neither looks at the pause.
     const drawn = vi.fn()
+    // As in xterm, the draw is a method of the renderer's class, not a property of the instance.
+    class FakeDomRenderer {
+      renderRows(start: number, end: number): void {
+        drawn(start, end)
+      }
+    }
     const drawDom = one.term.drawDom.bind(one.term)
     one.term.drawDom = (): void => {
-      service._renderer = { value: { renderRows: drawn } }
+      service._renderer = { value: new FakeDomRenderer() }
       drawDom()
     }
     const renderer = (): { renderRows(start: number, end: number): void } =>
