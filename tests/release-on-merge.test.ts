@@ -117,7 +117,11 @@ function gathererOver(
   state: { prefs: GcPrefs; persisted: number; notices: { title: string; description: string }[] }
   archiveCalls: string[][]
 } {
-  const state = { prefs: opts.prefs ?? defaultGcPrefs(), persisted: 0, notices: [] as never[] }
+  const state = {
+    prefs: opts.prefs ?? { ...defaultGcPrefs(), prBindings: { ...inp.bindings } },
+    persisted: 0,
+    notices: [] as never[]
+  }
   const archiveCalls: string[][] = []
   const gatherer = createGatherer({
     prefs: () => state.prefs,

@@ -15,6 +15,8 @@ import { applyFailures, pruneFailures } from './autopilot-core'
 import type { CycleState } from './gc-cycle'
 import { pruneLeftovers, toDirMap, type LeftoverFile } from './gc-leftovers'
 import {
+  storedPrBinding,
+  withOpenerArchived,
   withReleased,
   withoutPrBindings,
   withoutReleased,
@@ -134,9 +136,11 @@ export function createGatherer(deps: GathererDeps): Gatherer {
     const acts = g.prActions
     if (!acts) return g
     let sessions: ArchivedSessions = { archived: new Set(), running: new Set() }
-    if (acts.archives.length > 0 && deps.archiveSessions) {
+    // A binding replaced or dropped since it was judged (the session opened another PR) archives nobody.
+    const standing = acts.archives.filter((a) => storedPrBinding(deps.prefs(), a.binding))
+    if (standing.length > 0 && deps.archiveSessions) {
       try {
-        sessions = await deps.archiveSessions(acts.archives.map((a) => a.sessionId))
+        sessions = await deps.archiveSessions(standing.map((a) => a.sessionId))
       } catch (err) {
         console.error('[gc] archiving the PR opener failed', err)
       }
@@ -161,6 +165,9 @@ export function createGatherer(deps: GathererDeps): Gatherer {
     }
     let next = deps.prefs()
     for (const r of acts.releases) next = withReleased(next, r.id, r.at, r.from)
+    for (const a of standing) {
+      if (archived.has(a.sessionId)) next = withOpenerArchived(next, a.binding, deps.now())
+    }
     if (acts.staleBindings.length > 0) next = withoutPrBindings(next, acts.staleBindings)
     if (next !== deps.prefs()) await deps.persistPrefs(next)
     const fresh = new Set(acts.releases.map((r) => r.id))

@@ -177,7 +177,10 @@ describe('pr-binding (S-1)', () => {
     const stored = (over: object): Record<string, PrBinding> =>
       normalizeGcPrefs({ prBindings: { [WT]: { ...expected, ...over } } }).prBindings
     expect(stored({ restoredAt: AT })).toEqual({ [WT]: { ...expected, restoredAt: AT } })
-    expect(stored({ restoredAt: 'x' })).toEqual({ [WT]: expected })
+    expect(stored({ openerArchivedAt: AT })).toEqual({
+      [WT]: { ...expected, openerArchivedAt: AT }
+    })
+    expect(stored({ restoredAt: 'x', openerArchivedAt: -1 })).toEqual({ [WT]: expected })
 
     // Malformed stored bindings are dropped on read.
     const junk = normalizeGcPrefs({

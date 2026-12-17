@@ -7,7 +7,7 @@
 //  - A bound PR that CLOSED unmerged at the local tip marks the bundle for an early shelve: the
 //    shelving cycle lifts its `too-recent` refusal and nothing else (S-4, R-7).
 //  - In both cases the idle session that opened the PR is archived when it is the one thing left in
-//    the way (R-3). Any other open session, or any sign that the opener is still in use, spares it.
+//    the way (R-3), at most once per PR. Any other open session, or any sign that the opener is still in use, spares it.
 //
 // Nothing here deletes anything: the clean stays the autopilot's and the shelve the shelving cycle's.
 
@@ -86,8 +86,8 @@ export interface PrRelease {
 export interface PrArchive {
   id: string
   sessionId: string
-  prNumber: number
-  branch: string
+  /** The binding this was decided on: the archive happens, and is remembered, only while it stands. */
+  binding: PrBinding
   why: 'merged' | 'closed'
   folderPath: string
   /**
@@ -280,9 +280,10 @@ function releaseOnMerge(
   let archived: string | null = null
   if (judged.bucket === 'review' && judged.reason?.code === 'open-idle-session') {
     // Archive only when the opener is the one thing left: with it gone the bundle is ready.
+    // Once per PR: an opener archived before and restored since is one the operator wants open.
     const without = bucketOf({ ...facts, session: 'none' }, input.now, 0)
     const opener =
-      without.bucket === 'ready'
+      without.bucket === 'ready' && binding.openerArchivedAt === undefined
         ? archivableOpener(
             input.openSessions(b.item.path as string),
             binding.sessionId,
@@ -294,8 +295,7 @@ function releaseOnMerge(
       out.archives.push({
         id: b.item.id,
         sessionId: opener.sessionId,
-        prNumber: binding.prNumber,
-        branch: binding.branch,
+        binding,
         why: 'merged',
         folderPath: b.item.path as string,
         before: facts
@@ -333,6 +333,8 @@ function markEarlyShelve(
   // rules as for a merge, with the close time in place of the merge time, and only when nothing
   // else would stop the shelve.
   if (b.session !== 'open-idle') return next
+  // Archived once for this PR already and restored since: the operator wants it open.
+  if (binding.openerArchivedAt !== undefined) return next
   const without: WorktreeBundle = { ...next, session: 'none' }
   if (input.shelveBlocked?.(without) ?? false) return next
   const opener = archivableOpener(
@@ -344,8 +346,7 @@ function markEarlyShelve(
   out.archives.push({
     id: b.item.id,
     sessionId: opener.sessionId,
-    prNumber: binding.prNumber,
-    branch: binding.branch,
+    binding,
     why: 'closed',
     folderPath: b.item.path as string,
     before: next

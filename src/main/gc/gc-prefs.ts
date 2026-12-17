@@ -187,6 +187,11 @@ export interface PrBinding {
    * acted on: the operator brought the folder back after it, whatever the scan knew at the time.
    */
   restoredAt?: number
+  /**
+   * When Cleanup archived the session that opened this PR, epoch ms. It does so at most once per PR:
+   * an operator who restores the session keeps it, and the worktree then waits for it as today.
+   */
+  openerArchivedAt?: number
 }
 
 /**
@@ -357,7 +362,12 @@ function normalizePrBinding(raw: unknown): PrBinding | null {
   const n = finite(prNumber)
   const t = finite(at)
   if (n === null || !Number.isInteger(n) || n <= 0 || t === null || t < 0) return null
-  const restored = finite(raw.restoredAt)
+  const time = (v: unknown): number | undefined => {
+    const n = finite(v)
+    return n !== null && n >= 0 ? n : undefined
+  }
+  const restoredAt = time(raw.restoredAt)
+  const openerArchivedAt = time(raw.openerArchivedAt)
   return {
     path: where,
     branch,
@@ -365,7 +375,8 @@ function normalizePrBinding(raw: unknown): PrBinding | null {
     prNumber: n,
     sessionId,
     at: t,
-    ...(restored !== null && restored >= 0 ? { restoredAt: restored } : {})
+    ...(restoredAt !== undefined ? { restoredAt } : {}),
+    ...(openerArchivedAt !== undefined ? { openerArchivedAt } : {})
   }
 }
 
@@ -512,9 +523,31 @@ export function withoutReleased(prefs: GcPrefs, ids: readonly string[]): GcPrefs
   return { ...prefs, released, releasedFrom }
 }
 
-/** Records (or replaces) the PR a worktree opened; keyed by the worktree path. */
+/**
+ * Records (or replaces) the PR a worktree opened; keyed by the worktree path. The same PR recorded
+ * again (`gh pr create` prints the URL of one that exists) keeps what Cleanup remembers about it.
+ */
 export function withPrBinding(prefs: GcPrefs, binding: PrBinding): GcPrefs {
-  return { ...prefs, prBindings: { ...prefs.prBindings, [binding.path]: binding } }
+  const old = prefs.prBindings[binding.path]
+  const next =
+    old?.prNumber === binding.prNumber
+      ? {
+          ...(old.restoredAt !== undefined ? { restoredAt: old.restoredAt } : {}),
+          ...(old.openerArchivedAt !== undefined ? { openerArchivedAt: old.openerArchivedAt } : {}),
+          ...binding
+        }
+      : binding
+  return { ...prefs, prBindings: { ...prefs.prBindings, [binding.path]: next } }
+}
+
+/** The opener of this binding's PR was archived. A binding replaced or dropped meanwhile is left as it is. */
+export function withOpenerArchived(prefs: GcPrefs, judged: PrBindingRef, at: number): GcPrefs {
+  const stored = storedPrBinding(prefs, judged)
+  if (!stored) return prefs
+  return {
+    ...prefs,
+    prBindings: { ...prefs.prBindings, [stored.path]: { ...stored, openerArchivedAt: at } }
+  }
 }
 
 /** The stored binding, when it is still the one that was judged and not a newer one at its path. */

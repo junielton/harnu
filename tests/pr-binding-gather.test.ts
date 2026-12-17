@@ -90,6 +90,8 @@ import { createGatherer, type Gatherer } from '../src/main/gc/gc-gatherer'
 import { createCycleState } from '../src/main/gc/gc-cycle'
 import {
   defaultGcPrefs,
+  normalizeGcPrefs,
+  withPrBinding,
   withWorktreeRestored,
   type GcPrefs,
   type PrBinding
@@ -114,6 +116,7 @@ let notices: Array<{ title: string; description: string }>
 let archiveCalls: string[][]
 /** Refused at commit, or archived with a process that has not ended yet. */
 let archiving: 'done' | 'refused' | 'lingers'
+let duringArchive: () => void
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
@@ -219,6 +222,7 @@ function makeGatherer(during: () => void = () => undefined): Gatherer {
     // As the real archive does: the session leaves the sidebar and its process ends.
     archiveSessions: async (ids) => {
       archiveCalls.push(ids)
+      duringArchive()
       if (archiving === 'refused') return { archived: new Set(), running: new Set() }
       if (archiving === 'lingers') return { archived: new Set(ids), running: new Set(ids) }
       for (const id of ids) h.live.delete(id)
@@ -246,6 +250,7 @@ beforeEach(() => {
   notices = []
   archiveCalls = []
   archiving = 'done'
+  duringArchive = () => undefined
   const d = defaultGcPrefs()
   prefs = {
     ...d,
@@ -585,5 +590,92 @@ describe('the notice for an archived opener', () => {
     const g = await gather()
     expect(notices.map((n) => n.title)).toEqual([ARCHIVED])
     expect(bundleOf(g).session).toBe('open-idle')
+  })
+})
+
+describe('an opener the operator restored', () => {
+  const endedAt = Date.now() - HOUR
+  const lastUsed = endedAt - HOUR
+
+  async function ended(row: (at: number) => Record<string, unknown>): Promise<void> {
+    h.prs.set(repo, [row(endedAt)])
+    bind(bindingOf())
+    openIdle(lastUsed)
+    await scanAll({ force: true })
+  }
+
+  it.each([
+    ['merged', mergedRow],
+    ['closed', closedRow]
+  ] as const)('is not archived again for the same %s PR', async (_why, row) => {
+    await ended(row)
+    await gather()
+    expect(archiveCalls).toEqual([['opener-1']])
+    expect(notices).toHaveLength(1)
+
+    // Back in the sidebar with its process running, and nothing new in its transcript. The prefs go
+    // through the file, as they do over a restart.
+    prefs = normalizeGcPrefs(JSON.parse(JSON.stringify(prefs)))
+    openIdle(lastUsed)
+    const g = await gather()
+    expect(archiveCalls).toHaveLength(1)
+    expect(notices).toHaveLength(1)
+    // Today's rules: an open idle session keeps the worktree.
+    expect(bundleOf(g).session).toBe('open-idle')
+    expect(bundleOf(g).bucket).not.toBe('ready')
+  })
+
+  it('is tried again when the archive did not happen', async () => {
+    await ended(closedRow)
+    archiving = 'refused'
+    await gather()
+    archiving = 'done'
+    await gather()
+    expect(archiveCalls).toHaveLength(2)
+    expect(notices).toHaveLength(1)
+  })
+
+  it('can be archived for the next PR it opens from the worktree', async () => {
+    await ended(closedRow)
+    await gather()
+    h.prs.set(repo, [{ ...closedRow(endedAt), number: 49 }])
+    prefs = withPrBinding(prefs, bindingOf({ prNumber: 49 }))
+    openIdle(lastUsed)
+    await scanAll({ force: true })
+    await gather()
+    expect(archiveCalls).toHaveLength(2)
+
+    // The same PR recorded again (`gh pr create` prints the URL of the one that exists) is not new.
+    prefs = withPrBinding(prefs, bindingOf({ prNumber: 49, at: Date.now() }))
+    openIdle(lastUsed)
+    await gather()
+    expect(archiveCalls).toHaveLength(2)
+  })
+
+  it('is spared when it opened another PR while the gather ran', async () => {
+    await ended(closedRow)
+    const second = bindingOf({ prNumber: 49, at: Date.now() })
+    const g = await gather(() => bind(second))
+    expect(archiveCalls).toEqual([])
+    expect(notices).toEqual([])
+    expect(bundleOf(g).session).toBe('open-idle')
+    expect(prefs.prBindings[wt]).toEqual(second)
+  })
+
+  it('leaves a binding recorded while the archive ran as it is', async () => {
+    await ended(closedRow)
+    const second = bindingOf({ prNumber: 49, at: Date.now() })
+    duringArchive = () => bind(second)
+    await gather()
+    expect(prefs.prBindings[wt]).toEqual(second)
+  })
+
+  it('does not bring back a binding dropped while the archive ran', async () => {
+    await ended(closedRow)
+    duringArchive = () => {
+      prefs = { ...prefs, prBindings: {} }
+    }
+    await gather()
+    expect(prefs.prBindings).toEqual({})
   })
 })
