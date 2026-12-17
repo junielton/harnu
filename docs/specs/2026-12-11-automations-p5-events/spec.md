@@ -160,7 +160,7 @@ the reason. A later card can add a per-PR files read and a failure count.
 
 - **R-1 The reader** (`src/main/automations/github-reader.ts`). It stays there even though the PR stack,
   the mission facts, the card watch and the review pane all read through it: a move would only change
-  imports (decided in S-8, see the mission log). Per repo root, single flight:
+  imports (decided by the operator on 2026-12-17, see the mission log). Per repo root, single flight:
   - `prs(repo, { maxAgeMs })` returns the last good read when it is younger than `maxAgeMs`, else
     reads. A read is two lists with the same `--json <fields>`: `gh pr list --state open --limit 200`
     (every open PR, so an old one still emits check, merged and updated-after-review events; this repo
