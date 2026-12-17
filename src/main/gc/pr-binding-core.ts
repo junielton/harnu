@@ -97,8 +97,12 @@ export interface PrArchive {
   before: WorktreeBundle
 }
 
-/** One Activity notice per released worktree; an archive made on a later scan gets its own. */
+/**
+ * One Activity notice per released worktree; an archive made on a later scan gets its own. For a
+ * closed PR it tells of the archive alone: the shelve comes later, if at all, with its own notice.
+ */
 export interface PrNotice {
+  why: 'merged' | 'closed'
   /** The bundle the notice is about. */
   id: string
   folderPath: string
@@ -302,6 +306,7 @@ function releaseOnMerge(
   }
   if (!already || archived !== null) {
     out.notices.push({
+      why: 'merged',
       id: b.item.id,
       folderPath: b.item.path as string,
       repoPath: b.item.repoPath,
@@ -344,6 +349,15 @@ function markEarlyShelve(
     why: 'closed',
     folderPath: b.item.path as string,
     before: next
+  })
+  out.notices.push({
+    why: 'closed',
+    id: b.item.id,
+    folderPath: b.item.path as string,
+    repoPath: b.item.repoPath,
+    prNumber: binding.prNumber,
+    branch: binding.branch,
+    archivedSessionId: opener.sessionId
   })
   const archived: WorktreeBundle = {
     ...without,
@@ -403,6 +417,18 @@ export function releaseNotice(n: PrNotice): { title: string; description: string
       : 'Cleanup removes the worktree on its next cycle if nothing else holds it.'
   }
 }
+
+/** The Activity line for the opener of a PR that closed unmerged, archived before any shelve. */
+export function openerArchivedNotice(n: PrNotice): { title: string; description: string } {
+  return {
+    title: `PR #${n.prNumber} closed without merging: archived the session that opened it.`,
+    description: `The session (${n.archivedSessionId}) was idle. Cleanup shelves \`${n.branch}\` next if nothing else holds it. The session can be restored from the sidebar.`
+  }
+}
+
+/** The Activity line for what a gather did about a PR. */
+export const prNotice = (n: PrNotice): { title: string; description: string } =>
+  n.why === 'closed' ? openerArchivedNotice(n) : releaseNotice(n)
 
 /** The Activity line for an early shelve: "PR #N closed without merging: shelved `branch`." */
 export function shelveOnCloseNotice(n: {

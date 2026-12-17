@@ -112,6 +112,8 @@ let wt = ''
 let prefs: GcPrefs
 let notices: Array<{ title: string; description: string }>
 let archiveCalls: string[][]
+/** Refused at commit, or archived with a process that has not ended yet. */
+let archiving: 'done' | 'refused' | 'lingers'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
@@ -217,8 +219,10 @@ function makeGatherer(during: () => void = () => undefined): Gatherer {
     // As the real archive does: the session leaves the sidebar and its process ends.
     archiveSessions: async (ids) => {
       archiveCalls.push(ids)
+      if (archiving === 'refused') return { archived: new Set(), running: new Set() }
+      if (archiving === 'lingers') return { archived: new Set(ids), running: new Set(ids) }
       for (const id of ids) h.live.delete(id)
-      return new Set(ids)
+      return { archived: new Set(ids), running: new Set() }
     },
     activity: (n) => notices.push(n)
   })
@@ -241,6 +245,7 @@ beforeEach(() => {
   h.manifestFails = false
   notices = []
   archiveCalls = []
+  archiving = 'done'
   const d = defaultGcPrefs()
   prefs = {
     ...d,
@@ -541,5 +546,44 @@ describe('the binding of a shelved worktree', () => {
     await scanAll({ force: true })
     expect(bundleOf(await gather()).earlyShelve).toBeUndefined()
     expect(prefs.prBindings).toEqual({})
+  })
+})
+
+describe('the notice for an archived opener', () => {
+  const ARCHIVED = `PR #48 closed without merging: archived the session that opened it.`
+
+  async function closedWithIdleOpener(): Promise<void> {
+    const closedAt = Date.now() - HOUR
+    h.prs.set(repo, [closedRow(closedAt)])
+    bind(bindingOf())
+    openIdle(closedAt - HOUR)
+    await scanAll({ force: true })
+  }
+
+  it('says the opener of a closed PR was archived, whatever becomes of the shelve', async () => {
+    await closedWithIdleOpener()
+    await gather()
+    // No shelving cycle ran here: the archive alone is told, once.
+    expect(notices.map((n) => n.title)).toEqual([ARCHIVED])
+    expect(notices[0]!.description).toContain('opener-1')
+    await gather()
+    expect(notices).toHaveLength(1)
+  })
+
+  it('says nothing when the archive was refused', async () => {
+    await closedWithIdleOpener()
+    archiving = 'refused'
+    const g = await gather()
+    expect(archiveCalls).toHaveLength(1)
+    expect(notices).toEqual([])
+    expect(bundleOf(g).session).toBe('open-idle')
+  })
+
+  it('tells of an archive whose process has not ended, and still counts the session', async () => {
+    await closedWithIdleOpener()
+    archiving = 'lingers'
+    const g = await gather()
+    expect(notices.map((n) => n.title)).toEqual([ARCHIVED])
+    expect(bundleOf(g).session).toBe('open-idle')
   })
 })

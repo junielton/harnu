@@ -10,6 +10,7 @@ import { planArchiveSession } from './mcp/archive-session-core'
 import { getTaskStates } from './hook-bridge'
 import { liveSessionKeys } from './pty'
 import { holdsTarget, yourMoveGuardStore } from './your-move/guard'
+import type { ArchivedSessions } from './gc/gc-gatherer'
 
 /**
  * IPC shell for the main-process archive store (T655). The renderer hydrates its archive
@@ -75,11 +76,11 @@ const ARCHIVE_SETTLE_MS = 10_000
  * or closed PR (clean-worktree-on-pr-merge, R-3):
  * the same store, and the same refusals decided inside its write, as `archive_session` (working or
  * waiting for input, an open Your move card). Then waits up to {@link ARCHIVE_SETTLE_MS} for each
- * archived session's process to end. Resolves to the ids archived and no longer running.
+ * archived session's process to end, and says which ones still run.
  */
-export async function archiveIdleSessions(sessionIds: string[]): Promise<ReadonlySet<string>> {
+export async function archiveIdleSessions(sessionIds: string[]): Promise<ArchivedSessions> {
   const store = getSessionArchive()
-  if (!store || sessionIds.length === 0) return new Set()
+  if (!store || sessionIds.length === 0) return { archived: new Set(), running: new Set() }
   const guard = await yourMoveGuardStore()
   const plan = await store.transact((archived) => {
     const states = getTaskStates()
@@ -111,5 +112,5 @@ export async function archiveIdleSessions(sessionIds: string[]): Promise<Readonl
     await new Promise((r) => setTimeout(r, 250))
   }
   const live = liveSessionKeys()
-  return new Set([...done].filter((id) => !live.has(id)))
+  return { archived: done, running: new Set([...done].filter((id) => live.has(id))) }
 }

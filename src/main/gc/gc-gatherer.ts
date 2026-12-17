@@ -21,11 +21,18 @@ import {
   type GcPrefs,
   type ReleasedFrom
 } from './gc-prefs'
-import { releaseNotice } from './pr-binding-core'
+import { prNotice } from './pr-binding-core'
 import { withoutStaleKeeps } from './gc-keep'
 import type { GcAgentService } from './gc-service-registry'
 import type { GcGathered } from './gc-scan-shell'
 import type { GcSnapshot } from './gc-wire'
+
+export interface ArchivedSessions {
+  /** Archived: out of the sidebar, until the operator restores them. */
+  archived: ReadonlySet<string>
+  /** Those of them whose process had not ended yet: the worktree still has an open session. */
+  running: ReadonlySet<string>
+}
 
 export interface GathererDeps {
   prefs: () => GcPrefs
@@ -52,10 +59,10 @@ export interface GathererDeps {
   now: () => number
   /**
    * Archives the idle sessions that opened a merged or closed PR, through the same store and the
-   * same refusals as `archive_session`, and waits a moment for their processes to end. Resolves to
-   * the ids that were archived and are no longer running. Absent: nothing is archived.
+   * same refusals as `archive_session`, and waits a moment for their processes to end. Absent:
+   * nothing is archived.
    */
-  archiveSessions?: (sessionIds: string[]) => Promise<ReadonlySet<string>>
+  archiveSessions?: (sessionIds: string[]) => Promise<ArchivedSessions>
   /** One Activity line (the operator's history). Absent: nothing is posted. */
   activity?: (n: { folderPath: string; title: string; description: string }) => void
 }
@@ -120,22 +127,25 @@ export function createGatherer(deps: GathererDeps): Gatherer {
   /**
    * What the worktrees' PR bindings lead to (clean-worktree-on-pr-merge), from a persisting gather
    * only: archive the idle openers, record the releases as `release_worktree` would, drop the stale
-   * bindings, then post one Activity line per release or archive. An archive that did not happen
-   * puts its bundle back as it was judged with the session open.
+   * bindings, then post one Activity line per release or archive. An archive that did not happen,
+   * or whose process has not ended yet, puts its bundle back as it was judged with the session open.
    */
   const actOnPrBindings = async (g: GcGathered): Promise<GcGathered> => {
     const acts = g.prActions
     if (!acts) return g
-    let archived: ReadonlySet<string> = new Set()
+    let sessions: ArchivedSessions = { archived: new Set(), running: new Set() }
     if (acts.archives.length > 0 && deps.archiveSessions) {
       try {
-        archived = await deps.archiveSessions(acts.archives.map((a) => a.sessionId))
+        sessions = await deps.archiveSessions(acts.archives.map((a) => a.sessionId))
       } catch (err) {
         console.error('[gc] archiving the PR opener failed', err)
       }
     }
+    const { archived, running } = sessions
     const undone = new Map(
-      acts.archives.filter((a) => !archived.has(a.sessionId)).map((a) => [a.id, a.before])
+      acts.archives
+        .filter((a) => !archived.has(a.sessionId) || running.has(a.sessionId))
+        .map((a) => [a.id, a.before])
     )
     let out = g
     if (undone.size > 0) {
@@ -159,7 +169,7 @@ export function createGatherer(deps: GathererDeps): Gatherer {
       if (!fresh.has(n.id) && !sessionArchived) continue
       deps.activity?.({
         folderPath: n.repoPath,
-        ...releaseNotice({ ...n, archivedSessionId: sessionArchived ? n.archivedSessionId : null })
+        ...prNotice({ ...n, archivedSessionId: sessionArchived ? n.archivedSessionId : null })
       })
     }
     return out

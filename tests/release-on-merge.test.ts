@@ -155,7 +155,10 @@ function gathererOver(
     now: () => NOW,
     archiveSessions: async (ids) => {
       archiveCalls.push(ids)
-      return new Set(ids.filter((id) => (opts.archived ?? ids).includes(id)))
+      return {
+        archived: new Set(ids.filter((id) => (opts.archived ?? ids).includes(id))),
+        running: new Set()
+      }
     },
     activity: (n) => (state.notices as { title: string; description: string }[]).push(n)
   })
@@ -432,6 +435,7 @@ describe('release on merge (S-2)', () => {
       repoPath: MAIN,
       prNumber: 48,
       branch: BRANCH,
+      why: 'merged',
       archivedSessionId: null
     })
     expect(plain.title).toBe(`PR #48 merged: released \`${BRANCH}\` for cleanup.`)
