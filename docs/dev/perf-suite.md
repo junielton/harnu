@@ -314,6 +314,62 @@ What the numbers do not say:
 - Ten visible terminals each printing 800 KiB/s is far above what a person can read, and is the load the spec
   names, not a typical screen.
 
+## Visible side shells on WebGL
+
+The same script, shown layout (`--layout shown`: the echo terminal and ten streaming helper shells, a tab group
+each, all on screen), after S-6 let a visible helper shell draw with WebGL (AC-53, spec
+`docs/specs/2026-12-09-typing-path/spec.md`). Build: Harnu 0.3.49 at `f3ef66f89`, packaged, `is.dev=false`,
+built with `VITE_HARNU_ECHO_PROBE=1`. Machine, display and window as in the sections above (a virtual KWin
+output, 2560x1440, drawn by the real GPU: ANGLE on an NVIDIA GeForce RTX 5070), so nothing appeared on the
+operator's screen. Each run ran under `nice -n 19`, one after the other, on 2026-12-16. Every run had 11 live
+WebGL contexts (the echo terminal and the ten shells), the echo terminal at 519x408 px, 200 of 200 keys typed
+and echoed, every streamer on screen with none of its chunks kept from the window, and each shell writing 788
+to 792 KiB/s of the nominal 800.
+
+| run | load before ac2 (1 min) | ac2 p50 / p95 / max (ms) | quiet p50 / p95 (ms) | in-stall p95 (ms) | in-stall p95 minus quiet p95 (ms) |
+| --- | ----------------------- | ------------------------ | -------------------- | ----------------- | --------------------------------- |
+| 1   | 6.41                    | 12.9 / 27.7 / 39.2       | 3.6 / 21.7           | 4.9               | -16.8                             |
+| 2   | 5.84                    | 13.0 / 25.9 / 43.9       | 4.2 / 18.5           | 4.0               | -14.5                             |
+| 3   | -                       | did not start            | -                    | -                 | -                                 |
+| 3b  | 6.19                    | 11.7 / 19.6 / 51.5       | 5.1 / 20.9           | 4.9               | -16.0                             |
+| 4   | 7.67                    | 12.1 / 30.9 / 45.2       | 4.8 / 18.7           | 5.6               | -13.1                             |
+| 5   | 6.04                    | 12.1 / 22.5 / 31.2       | 4.9 / 18.6           | 5.4               | -13.2                             |
+
+**Result for AC-53: the echo's p95 (ac2) was 27.7, 25.9, 19.6, 30.9 and 22.5 ms in the five runs that
+measured (median 25.9), under the 50 ms budget in each, with the load at 7.7 or less at the start of every
+run.** Before S-6 the same layout gave 81.8 to 196.7 ms (sections above) with the helper shells on DOM.
+
+Run 3 never started: the machine had hit D-Bus's limit of active connections for the user (other applications
+were using them), the app could not open one and the script ended without a measurement. It is listed, not
+dropped; run 3b is the same command taken straight after. Two earlier runs of the same shown layout, on
+`3dc3cac18` (the commit before the fixes below), gave ac2 p95 of 19.4, 16.3, 17.1, 19.4 and 17.0 ms at loads of
+8.5 to 9.9; they are not used for the result.
+
+What the live runs found, and what changed because of it:
+
+- On `3dc3cac18` a layout flip (`setLayout` hidden then shown) took 20 to 80 s, against about 1 s with the
+  shells on DOM. Cause, from a CPU profile of the renderer: the DOM renderer xterm builds when a shell gives its
+  context back drew every row off screen, where each cell measures 0 wide, is never cached and costs a forced
+  layout (`WidthCache._measure`, 99% of the time). A shell that leaves the screen now pauses xterm's render
+  service and mutes that renderer until it is shown again. A flip takes 1.0 to 2.7 s.
+- `WebglAddon.dispose` removes the canvas but leaves the context to the garbage collector, and Chromium counts
+  it: from the first flip on, the console showed "Too many active WebGL contexts. Oldest context will be lost" about
+  once per new context. A released context is now handed back with `WEBGL_lose_context` right after the addon is
+  disposed (a context the browser already took is not). Four flips now leave 11 live contexts and no warning.
+- 16 streaming shells on screen (17 terminals) hold 14 live contexts, the cap, with no warning; the other three
+  draw with DOM, and their grid is 63 columns against the WebGL shells' 71. Maximizing one pane hands 12 of them
+  back (2 left) at once.
+- Screenshots of the contained display: ten shells on WebGL, and 16 past the cap, where a WebGL tile and a DOM
+  tile show the same text, cursor and colours; the grid fills each pane. A selection was checked on a WebGL
+  terminal only (the highlight is cell-aligned); it was not compared with a DOM terminal's.
+
+What the numbers do not say:
+
+- The first terminals to ask get the contexts: past 14 terminals on screen, the one being typed in may be on
+  DOM. The cap is a count of contexts, not a ranking by who is typing.
+- The runs are at a load of 5.8 to 7.7; the before-S-6 runs above were at 6.5 to 9.9, so the two are close but
+  not equal, and the machine was in use by other work in both.
+
 ## Terminal path measurements
 
 The measurements quoted in the typing-path spec's Problem section, kept so they can be rerun. Taken on
