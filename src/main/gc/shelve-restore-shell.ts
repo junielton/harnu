@@ -72,8 +72,8 @@ export interface ShelveRestoreDeps {
   lock<T>(repoPath: string, work: () => Promise<T>): Promise<RepoLockResult<T>>
   sleep(ms: number): Promise<void>
   now(): number
-  /** The shelved set changed (a worktree came back); tells open Cleanup screens to refresh. */
-  changed(): void
+  /** This worktree came back; tells open Cleanup screens to refresh. */
+  changed(entry: ShelvedEntry): void
 }
 
 /** The repo lock is a try-lock; a restore waits a few seconds for a shelve or a clean to finish. */
@@ -120,7 +120,7 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     if (await deps.exists(entry.worktreePath)) {
       if ((await deps.verifyLive(record)).ok) {
         await forgetQuietly(entry)
-        deps.changed()
+        deps.changed(entry)
         return { status: 'present', entry }
       }
       if (await deps.inUse(entry.worktreePath).catch(() => true)) {
@@ -141,7 +141,7 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     const result = await deps.restore(record)
     if (!result.ok) return failed(entry, result.reason, result.message)
     await forgetQuietly(entry)
-    deps.changed()
+    deps.changed(entry)
     return { status: 'restored', entry, attached: result.attached, movedAside }
   }
 
@@ -209,10 +209,10 @@ export function toRestoreAck(outcome: ShelvedRestoreOutcome): ShelveRestoreAck {
 
 // ---- the real dependencies --------------------------------------------------------------------
 
-const listeners = new Set<() => void>()
+const listeners = new Set<(entry: ShelvedEntry) => void>()
 
 /** Subscribes to "a shelved worktree came back". Returns the unsubscribe. */
-export function onShelvedChanged(cb: () => void): () => void {
+export function onShelvedChanged(cb: (entry: ShelvedEntry) => void): () => void {
   listeners.add(cb)
   return () => listeners.delete(cb)
 }
@@ -236,10 +236,10 @@ export function defaultShelveRestoreDeps(over: Partial<ShelveRestoreDeps> = {}):
     lock: (repoPath, work) => withRepoLock(repoPath, work),
     sleep,
     now: () => Date.now(),
-    changed: () => {
+    changed: (entry) => {
       for (const cb of [...listeners]) {
         try {
-          cb()
+          cb(entry)
         } catch (err) {
           console.warn('[gc] shelved-changed listener failed', messageOf(err))
         }

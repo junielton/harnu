@@ -116,6 +116,17 @@ export interface FateInput {
   localTip: string | null
 }
 
+/** One repo's own last scan. `ReaperSnapshot.scannedAt` is global: a scan of any repo moves it. */
+export interface RepoScan {
+  /** When the scan of THIS repo began reading it, epoch ms. */
+  startedAt: number
+  /**
+   * The PR GitHub reports for each head branch, whether or not a worktree has it checked out; null
+   * when `gh` could not answer. The fate inputs cover only branches with a worktree.
+   */
+  prByBranch: ReadonlyMap<string, PrFacts> | null
+}
+
 export interface ScanOptions {
   /** Rescan only these (already-discovered) repo paths; merges into the last full snapshot. */
   repoPaths?: string[]
@@ -316,7 +327,7 @@ async function lookupPrForBranch(repoPath: string, branch: string): Promise<unkn
         '--limit',
         '10',
         '--json',
-        'headRefName,baseRefName,headRefOid,mergeCommit,number,state,mergedAt,reviewDecision,statusCheckRollup'
+        'headRefName,baseRefName,headRefOid,mergeCommit,number,state,mergedAt,closedAt,reviewDecision,statusCheckRollup'
       ],
       { ...GH_OPTS, cwd: repoPath, consumer: 'cleanup', resource: 'graphql' }
     )
@@ -376,7 +387,7 @@ async function fetchPrFacts(
           '--limit',
           String(PR_LIST_LIMIT),
           '--json',
-          'headRefName,baseRefName,headRefOid,mergeCommit,number,state,mergedAt,reviewDecision,statusCheckRollup'
+          'headRefName,baseRefName,headRefOid,mergeCommit,number,state,mergedAt,closedAt,reviewDecision,statusCheckRollup'
         ],
         { ...GH_PR_LIST_OPTS, cwd: repoPath, consumer: 'cleanup', resource: 'graphql' }
       )
@@ -813,6 +824,8 @@ async function scanOneRepo(
     protectedBranches: string[]
     /** Receives the facts and local tip each worktree item was judged on (workspace GC). */
     fateSink: Map<string, FateInput>
+    /** Receives the PRs this scan read (workspace GC). */
+    scan: RepoScan
   },
   ghCache: GhCacheFile,
   now: number
@@ -840,6 +853,7 @@ async function scanOneRepo(
     ghCache,
     gapCandidates
   )
+  opts.scan.prByBranch = prByBranch
   const { statusByPath, unpushedByPath } = await probeStatusUnpushed(worktrees, repoPath)
 
   const ancestorByBranch = new Map<string, boolean | null>()
@@ -1000,6 +1014,8 @@ function deriveInto(
 let cachedSnapshot: ReaperSnapshot | null = null
 /** What each worktree item was judged on, per repo, kept in step with `cachedSnapshot`. */
 let cachedFate = new Map<string, Map<string, FateInput>>()
+/** What the last scan of each repo says about that scan itself, kept in step with `cachedSnapshot`. */
+let cachedRepoScans = new Map<string, RepoScan>()
 let inflight: Promise<ReaperSnapshot> | null = null
 
 /** The last computed snapshot, or `null` before the first scan. */
@@ -1027,6 +1043,14 @@ export function lastFateInputs(): Map<string, FateInput> {
   const out = new Map<string, FateInput>()
   for (const repo of cachedFate.values()) for (const [id, input] of repo) out.set(id, input)
   return out
+}
+
+/**
+ * Each repo's own last scan, by main checkout path. A scoped rescan replaces only the entries of the
+ * repos it read. A copy: a scan that ends later does not change what the caller holds.
+ */
+export function lastRepoScans(): ReadonlyMap<string, RepoScan> {
+  return new Map(cachedRepoScans)
 }
 
 /** Every worktree path of the given repos (main checkout and linked, bare excluded). */
@@ -1066,11 +1090,14 @@ async function runScan(opts: ScanOptions): Promise<ReaperSnapshot> {
   let cacheDirty = false
   const freshRepos: ReaperSnapshot['repos'] = []
   const freshFate = new Map<string, Map<string, FateInput>>()
+  const freshScans = new Map<string, RepoScan>()
   // Serialized: one repo at a time, git commands within a repo sequential.
   for (const target of targets) {
     const before = ghCache[target.repoPath]
     const fateSink = new Map<string, FateInput>()
     freshFate.set(target.repoPath, fateSink)
+    const scan: RepoScan = { startedAt: Date.now(), prByBranch: null }
+    freshScans.set(target.repoPath, scan)
     const result = await scanOneRepo(
       target.repoPath,
       {
@@ -1080,7 +1107,8 @@ async function runScan(opts: ScanOptions): Promise<ReaperSnapshot> {
         inUseFolders: folderSets.inUse,
         hydrationFile,
         protectedBranches: opts.protectedBranches ?? DEFAULT_PROTECTED_BRANCHES,
-        fateSink
+        fateSink,
+        scan
       },
       ghCache,
       now
@@ -1097,9 +1125,11 @@ async function runScan(opts: ScanOptions): Promise<ReaperSnapshot> {
     for (const r of freshRepos) byRepo.set(r.repoPath, r)
     cachedSnapshot = { scannedAt: now, repos: [...byRepo.values()] }
     for (const [repo, sink] of freshFate) cachedFate.set(repo, sink)
+    for (const [repo, scan] of freshScans) cachedRepoScans.set(repo, scan)
   } else {
     cachedSnapshot = { scannedAt: now, repos: freshRepos }
     cachedFate = freshFate
+    cachedRepoScans = freshScans
   }
   return cachedSnapshot
 }

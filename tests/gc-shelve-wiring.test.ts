@@ -78,6 +78,8 @@ describe('the service wires the cycle behind its own switch', () => {
     expect(ipc).toMatch(/restoreShelvedById\(/)
     expect(ipc).toMatch(/onShelvedChanged\(/)
     expect(ipc).toMatch(/send\('gc:shelved:changed'/)
+    // A PR that ended while it was shelved must not act on the worktree that just came back.
+    expect(ipc).toMatch(/withWorktreeRestored\(prefs, entry\.worktreePath, Date\.now\(\)\)/)
   })
 
   it('builds the snapshot with the shelved list', () => {

@@ -16,9 +16,16 @@
  *
  * Both honor the per-repo switch ("Move cards to Review when a PR opens", on by
  * default). Neither ever writes `done`, and a card not In Progress is a no-op.
+ *
+ * The hook has a second, independent step (spec
+ * `docs/specs/2026-12-09-clean-worktree-on-pr-merge/spec.md`, S-1): when the session runs in a
+ * non-main worktree, it records which PR that worktree opened (`prBindings` in the GC prefs),
+ * card or no card, switch or no switch. Recording alone changes nothing; Cleanup reads it.
  */
 
 import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { PrBinding } from './gc/gc-prefs'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { moveCardToReview, resolveRoadmap } from './roadmap-ipc'
 import { scanRoadmapDir } from './roadmap-watcher'
@@ -73,6 +80,63 @@ export interface PrWatchDeps {
   originRemote(folder: string): Promise<string | null>
   resolveAlias(sessionKey: string): string
   notify(notice: ReviewMoveNotice): void
+  /**
+   * The linked worktree `cwd` lies in: its root, its branch and its repo's main checkout. Null for
+   * a main checkout, a detached HEAD, or a folder git does not answer for. Absent: no binding.
+   */
+  worktreeOf?(cwd: string): Promise<WorktreeOfCwd | null>
+  /** Writes the binding into the GC prefs. Absent: no binding. */
+  recordBinding?(binding: PrBinding): Promise<void>
+  now?(): number
+}
+
+/** What {@link PrWatchDeps.worktreeOf} reads from git. */
+export interface WorktreeOfCwd {
+  path: string
+  branch: string
+  repoPath: string
+}
+
+let bindingRecorder: ((binding: PrBinding) => Promise<void>) | null = null
+
+/** How a binding reaches the GC prefs; registered once the GC handlers own them. */
+export function setPrBindingRecorder(fn: ((binding: PrBinding) => Promise<void>) | null): void {
+  bindingRecorder = fn
+}
+
+/**
+ * The linked worktree a folder lies in, read from git in one call. A main checkout (its git dir
+ * IS the common dir), a detached HEAD or any git failure answers null.
+ */
+export async function readWorktreeOf(cwd: string): Promise<WorktreeOfCwd | null> {
+  try {
+    const { stdout } = await runFile(
+      'git',
+      [
+        '-C',
+        cwd,
+        'rev-parse',
+        '--path-format=absolute',
+        '--show-toplevel',
+        '--git-dir',
+        '--git-common-dir',
+        '--abbrev-ref',
+        'HEAD'
+      ],
+      { timeout: 5_000 }
+    )
+    return parseWorktreeOf(stdout)
+  } catch {
+    return null
+  }
+}
+
+/** The pure half of {@link readWorktreeOf}: four lines of `git rev-parse` output. */
+export function parseWorktreeOf(stdout: string): WorktreeOfCwd | null {
+  const [top, gitDir, commonDir, branch] = stdout.split(/\r?\n/).map((l) => l.trim())
+  if (!top || !gitDir || !commonDir || !branch || branch === 'HEAD') return null
+  if (path.resolve(gitDir) === path.resolve(commonDir)) return null // the main checkout
+  return { path: top, branch, repoPath: path.dirname(path.resolve(commonDir)) }
 }
 
 let notifier: ((notice: ReviewMoveNotice) => unknown) | null = null
@@ -123,7 +187,16 @@ export function defaultPrWatchDeps(): PrWatchDeps {
     resolveAlias: resolveSessionAlias,
     notify: (n) => {
       notifier?.(n)
-    }
+    },
+    worktreeOf: readWorktreeOf,
+    recordBinding: async (b) => {
+      if (!bindingRecorder) {
+        console.warn('[roadmap-pr-watch] no binding recorder yet; PR binding not recorded')
+        return
+      }
+      await bindingRecorder(b)
+    },
+    now: () => Date.now()
   }
 }
 
@@ -204,10 +277,12 @@ export async function runPrWatchPass(deps: PrWatchDeps): Promise<number> {
 }
 
 /**
- * The hook fast path: a `PostToolUse` / `Bash` payload. Moves the card bound to
- * the session when the command was `gh pr create`, its output holds a PR URL,
- * and that URL is a PR of the card folder's own `origin` repo. `true` when a
- * card moved. Never throws.
+ * The hook fast path: a `PostToolUse` / `Bash` payload. When the command was `gh pr create`, its
+ * output holds a PR URL, and that URL is a PR of the folder's own `origin` repo, it
+ *  1. records the PR as the worktree's binding when the session runs in a non-main worktree, card
+ *     or no card ({@link recordPrBinding}); and
+ *  2. moves the card bound to the session to Review, behind the Review switch, as before.
+ * `true` when a card moved. Never throws.
  */
 export async function handlePrCreateHook(
   body: Record<string, unknown>,
@@ -219,13 +294,14 @@ export async function handlePrCreateHook(
     const sessionId = typeof body.session_id === 'string' ? body.session_id : ''
     const cwd = typeof body.cwd === 'string' ? body.cwd : ''
     if (!sessionId || !cwd) return false
+    const remote = await deps.originRemote(cwd)
+    const number = remote ? matchPrLinkToRemote(remote, url) : null
+    if (number === null) return false // a PR of another repo is neither bound nor moves a card
+    await recordPrBinding(cwd, sessionId, number, deps)
     const loc = await deps.locate(cwd)
     if (!(await deps.enabled(loc.checkout))) return false
     const card = cardForSession(await deps.scanCards(loc.roadmapDir), sessionId, deps.resolveAlias)
     if (!card || card.status !== 'in-progress') return false
-    const remote = await deps.originRemote(cwd)
-    const number = remote ? matchPrLinkToRemote(remote, url) : null
-    if (number === null) return false // a PR of another repo never moves this card
     const res = await deps.move(loc.checkout, card.slug, prEvidence([number]))
     if (res.ok && res.moved) {
       deps.notify(notice(loc.checkout, card, number))
@@ -235,6 +311,34 @@ export async function handlePrCreateHook(
   } catch (err) {
     console.warn('[roadmap-pr-watch] hook failed (ignored):', err)
     return false
+  }
+}
+
+/**
+ * Step 1 of the hook: the worktree's binding. Only a linked worktree with a branch records one; a
+ * main checkout, a detached HEAD or a folder git does not answer for records nothing. A failure is
+ * logged and never stops the card move.
+ */
+async function recordPrBinding(
+  cwd: string,
+  sessionId: string,
+  prNumber: number,
+  deps: PrWatchDeps
+): Promise<void> {
+  if (!deps.worktreeOf || !deps.recordBinding) return
+  try {
+    const wt = await deps.worktreeOf(cwd)
+    if (!wt) return
+    await deps.recordBinding({
+      path: wt.path,
+      branch: wt.branch,
+      repoPath: wt.repoPath,
+      prNumber,
+      sessionId,
+      at: deps.now?.() ?? Date.now()
+    })
+  } catch (err) {
+    console.warn('[roadmap-pr-watch] PR binding not recorded:', err)
   }
 }
 

@@ -100,7 +100,8 @@ export type ShelveVerdict =
 /**
  * The full decision: the bundle rules, then the probe's. `since` is the newest sign of life among
  * the transcript/session/container clock, the last commit and the newest edited file; the
- * worktree must have been quiet for `shelve.thresholdDays` since then.
+ * worktree must have been quiet for `shelve.thresholdDays` since then, unless its bound PR closed
+ * without merging at the current HEAD (`earlyShelve`), which lifts that wait and no other rule.
  */
 export function shelveVerdict(
   b: WorktreeBundle,
@@ -119,6 +120,18 @@ export function shelveVerdict(
     known(probe.newestMtime) ? probe.newestMtime : 0
   )
   const idleMs = ctx.now - since
-  if (idleMs < ctx.prefs.shelve.thresholdDays * DAY_MS) return no('too-recent')
+  if (idleMs < ctx.prefs.shelve.thresholdDays * DAY_MS && !closedAtTip(b, probe)) {
+    return no('too-recent')
+  }
   return { eligible: true, idleMs, since }
+}
+
+/**
+ * The bound PR closed without merging and HEAD is still the PR's head (spec clean-worktree-on-pr-
+ * merge, S-4): the idle threshold is lifted, and only it. A commit since the close means someone
+ * kept working, so the bundle waits out the normal threshold.
+ */
+function closedAtTip(b: WorktreeBundle, probe: ShelveProbe): boolean {
+  const early = b.earlyShelve
+  return early !== undefined && !!probe.headSha && probe.headSha === early.headRefOid
 }

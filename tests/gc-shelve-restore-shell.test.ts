@@ -118,7 +118,7 @@ describe('createShelveRestorer.ensure', () => {
     const out = await createShelveRestorer(h.deps).ensure('/t/feat-x')
     expect(out).toEqual({ status: 'restored', entry, attached: true, movedAside: null })
     expect(h.calls).toEqual(['lock', 'restore', 'forget'])
-    expect(h.changed).toHaveBeenCalledTimes(1)
+    expect(h.changed.mock.calls).toEqual([[entry]])
   })
 
   it('restores once when two callers ask at the same time (worktree and a subfolder)', async () => {
