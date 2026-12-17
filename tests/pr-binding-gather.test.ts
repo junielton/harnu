@@ -1,0 +1,280 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import * as path from 'node:path'
+
+/**
+ * Clean a worktree when its PR merges: the PR bindings through the real chain, with only the edges
+ * faked (docker, `gh`, the fleet, the PTYs). `scanAll` reads real git repositories, `gatherGc` joins
+ * the scan with the prefs, and the gatherer persists what came out. What is pinned here is what the
+ * pure tests cannot see: which facts reach the binding rules, and how old those facts are.
+ */
+
+interface FakeSession {
+  sessionId: string
+  fileMtime: number
+}
+
+const h = vi.hoisted(() => ({
+  userData: '',
+  /** The repos Harnu has pinned: what a full scan covers. */
+  repos: [] as string[],
+  /** What `gh pr list` answers, by repo. */
+  prs: new Map<string, unknown[]>(),
+  fleet: [] as Array<{ path: string; sessions: Array<{ sessionId: string; fileMtime: number }> }>,
+  live: new Set<string>(),
+  /** `~/.claude/projects` cannot be listed. */
+  transcriptsUnreadable: false
+}))
+
+vi.mock('electron', () => ({
+  app: { getPath: (): string => h.userData, isPackaged: false },
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+vi.mock('../src/main/pty', () => ({ liveSessionKeys: () => h.live }))
+vi.mock('../src/main/hook-bridge', () => ({ getTaskStates: () => new Map() }))
+vi.mock('../src/main/fleet-model', () => ({ getFleetFolders: async () => h.fleet }))
+vi.mock('../src/main/your-move/guard', () => ({
+  holdsTarget: () => true,
+  yourMoveGuardStore: async () => null
+}))
+vi.mock('../src/main/user-projects', () => ({
+  readUserProjects: async () => ({ projects: h.repos.map((p) => ({ path: p })), hiddenPaths: [] }),
+  getUserProjectCleanOnPrMerge: async () => true
+}))
+vi.mock('../src/main/gh-runner', async (orig) => ({
+  ...(await orig<typeof import('../src/main/gh-runner')>()),
+  runGh: async (_args: readonly string[], opts: { cwd: string }) => ({
+    stdout: JSON.stringify(h.prs.get(opts.cwd) ?? [])
+  })
+}))
+vi.mock('../src/main/gc/gc-transcripts', async (orig) => ({
+  ...(await orig<typeof import('../src/main/gc/gc-transcripts')>()),
+  fsTranscriptProbe: () => ({
+    listProjectDirs: async () => {
+      if (h.transcriptsUnreadable) throw new Error('EACCES')
+      return []
+    },
+    readIndex: async () => null,
+    listJsonl: async () => [],
+    cwdOf: async () => null
+  })
+}))
+vi.mock('../src/main/gc/gc-orphan-shell', () => ({ realOrphanSource: async () => [] }))
+vi.mock('../src/main/gc/gc-exhaust-shell', () => ({
+  gatherArchives: async () => undefined,
+  gatherTrash: async () => undefined
+}))
+vi.mock('../src/main/containers/containers-shell', () => ({
+  inspectAll: async () => {
+    throw Object.assign(new Error('docker: command not found'), { code: 'ENOENT' })
+  },
+  runDocker: async () => ({ stdout: '' })
+}))
+import { gatherGc, type GcGathered } from '../src/main/gc/gc-scan-shell'
+import { createGatherer, type Gatherer } from '../src/main/gc/gc-gatherer'
+import { createCycleState } from '../src/main/gc/gc-cycle'
+import { defaultGcPrefs, type GcPrefs, type PrBinding } from '../src/main/gc/gc-prefs'
+import type { WorktreeBundle } from '../src/main/gc/bundle-core'
+import { scanAll } from '../src/main/reaper/scanner-shell'
+import { mkRealTmp } from './helpers/tmp'
+
+// Real git processes and real gathers; coverage instrumentation slows them further.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+const BRANCH = 'feat/PROJ-231-wave-1'
+
+let root = ''
+let repo = ''
+let wt = ''
+let prefs: GcPrefs
+let notices: Array<{ title: string; description: string }>
+let archiveCalls: string[][]
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  }).trim()
+
+/** A repo with a pushed `main`, pinned in Harnu. */
+function makeRepo(name: string): string {
+  const dir = path.join(root, name)
+  const origin = path.join(root, `${name}.git`)
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin])
+  execFileSync('git', ['init', '-q', '-b', 'main', dir])
+  git(dir, 'remote', 'add', 'origin', origin)
+  writeFileSync(path.join(dir, 'base.txt'), 'base')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-q', '-m', 'base')
+  git(dir, 'push', '-q', '-u', 'origin', 'main')
+  h.repos.push(dir)
+  return dir
+}
+
+/** A linked worktree on a new, pushed branch with one commit of its own. */
+function addWorktree(of: string, dir: string, branch: string): void {
+  git(of, 'worktree', 'add', '-q', '-b', branch, dir)
+  commitIn(dir, branch)
+}
+
+function commitIn(dir: string, branch: string): void {
+  writeFileSync(path.join(dir, `${branch.replace(/\W/g, '-')}.txt`), branch)
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-q', '-m', branch)
+  git(dir, 'push', '-q', '-u', 'origin', branch)
+}
+
+const tipOf = (dir: string): string => git(dir, 'rev-parse', 'HEAD')
+const iso = (ms: number): string => new Date(ms).toISOString()
+
+/** A row as `gh pr list` prints it. */
+function prRow(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    number: 48,
+    state: 'OPEN',
+    headRefName: BRANCH,
+    baseRefName: 'main',
+    headRefOid: tipOf(wt),
+    mergeCommit: null,
+    mergedAt: null,
+    closedAt: null,
+    reviewDecision: null,
+    statusCheckRollup: [],
+    ...over
+  }
+}
+
+const mergedRow = (at: number): Record<string, unknown> =>
+  prRow({
+    state: 'MERGED',
+    mergedAt: iso(at),
+    closedAt: iso(at),
+    mergeCommit: { oid: tipOf(repo) }
+  })
+const closedRow = (at: number): Record<string, unknown> =>
+  prRow({ state: 'CLOSED', closedAt: iso(at) })
+
+const bindingOf = (over: Partial<PrBinding> = {}): PrBinding => ({
+  path: wt,
+  branch: BRANCH,
+  repoPath: repo,
+  prNumber: 48,
+  sessionId: 'opener-1',
+  at: Date.now() - DAY,
+  ...over
+})
+
+const bind = (b: PrBinding): void => {
+  prefs = { ...prefs, prBindings: { ...prefs.prBindings, [b.path]: b } }
+}
+
+/** The opener, open in the worktree and idle since `at`. */
+function openIdle(at: number, sessionId = 'opener-1'): void {
+  const session: FakeSession = { sessionId, fileMtime: at }
+  h.fleet = [{ path: wt, sessions: [session] }]
+  h.live.add(sessionId)
+}
+
+/** A gatherer over the real `gatherGc`; `during` runs once the gather has read everything. */
+function makeGatherer(during: () => void = () => undefined): Gatherer {
+  return createGatherer({
+    prefs: () => prefs,
+    persistPrefs: async (next) => {
+      prefs = next
+    },
+    gatherGc: async (...args) => {
+      const g = await gatherGc(...args)
+      during()
+      return g
+    },
+    state: createCycleState(),
+    leftovers: { get: () => ({ version: 1, projects: {} }), set: () => undefined },
+    feed: () => undefined,
+    now: () => Date.now(),
+    // As the real archive does: the session leaves the sidebar and its process ends.
+    archiveSessions: async (ids) => {
+      archiveCalls.push(ids)
+      for (const id of ids) h.live.delete(id)
+      return new Set(ids)
+    },
+    activity: (n) => notices.push(n)
+  })
+}
+
+const gather = (during?: () => void): Promise<GcGathered> => makeGatherer(during).gather()
+
+const bundleOf = (g: GcGathered): WorktreeBundle => g.bundles.find((b) => b.item.path === wt)!
+
+beforeEach(() => {
+  root = mkRealTmp('harnu-pr-binding-')
+  h.userData = path.join(root, 'userdata')
+  mkdirSync(h.userData)
+  h.repos = []
+  h.prs = new Map()
+  h.fleet = []
+  h.live = new Set()
+  h.transcriptsUnreadable = false
+  notices = []
+  archiveCalls = []
+  const d = defaultGcPrefs()
+  prefs = {
+    ...d,
+    autopilot: true,
+    firstReportAcknowledged: true,
+    shelve: { ...d.shelve, enabled: true, firstReportAcknowledged: true }
+  }
+  repo = makeRepo('www')
+  wt = path.join(root, 'PROJ-231-wave-1')
+  addWorktree(repo, wt, BRANCH)
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('an unreadable transcripts folder (nothing can say what ran in a worktree)', () => {
+  it('keeps a merged worktree in review and archives nobody', async () => {
+    const mergedAt = Date.now() - HOUR
+    h.prs.set(repo, [mergedRow(mergedAt)])
+    bind(bindingOf())
+    openIdle(mergedAt - HOUR)
+    await scanAll({ force: true })
+
+    h.transcriptsUnreadable = true
+    const withOpener = await gather()
+    expect(archiveCalls).toEqual([])
+    expect(bundleOf(withOpener).bucket).toBe('review')
+
+    // The same with nobody in there: the release must not lift the hold.
+    h.fleet = []
+    h.live.clear()
+    const alone = await gather()
+    expect(bundleOf(alone).bucket).toBe('review')
+    expect(bundleOf(alone).reason?.detail).toContain('transcripts folder')
+
+    // Once it can be read again, the release does what it promises.
+    h.transcriptsUnreadable = false
+    expect(bundleOf(await gather()).bucket).toBe('ready')
+  })
+
+  it('archives nobody and marks no early shelve for a closed PR', async () => {
+    const closedAt = Date.now() - HOUR
+    h.prs.set(repo, [closedRow(closedAt)])
+    bind(bindingOf())
+    openIdle(closedAt - HOUR)
+    await scanAll({ force: true })
+
+    h.transcriptsUnreadable = true
+    const held = await gather()
+    expect(archiveCalls).toEqual([])
+    expect(bundleOf(held).earlyShelve).toBeUndefined()
+
+    h.transcriptsUnreadable = false
+    const open = await gather()
+    expect(archiveCalls).toEqual([['opener-1']])
+    expect(bundleOf(open).earlyShelve?.prNumber).toBe(48)
+  })
+})

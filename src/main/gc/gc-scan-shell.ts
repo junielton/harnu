@@ -449,8 +449,6 @@ export async function gatherGc(
   // The review reason names the path and says the probe failed; the cause stays in the log.
   for (const [id, cause] of foreign.failed)
     console.warn('[gc] foreign-checkout walk failed', id, cause)
-  // An unreadable transcripts root says nothing about recent activity: nothing is ready.
-  if (transcripts.rootUnreadable) bundles = withGraceUnknown(bundles)
   // A daemon that was down at this scan says nothing about the stacks: no bundle was judged on them.
   if (blind) bundles = withDockerBlind(bundles)
 
@@ -464,9 +462,13 @@ export async function gatherGc(
     fleet,
     sessionCanonical,
     driftedCwds: transcripts.drifted,
+    activityUnknown: transcripts.rootUnreadable,
     scannedRepos: repoPaths
   })
   bundles = pr.bundles
+  // An unreadable transcripts root says nothing about recent activity: nothing is ready. After the
+  // bindings, since a release judges its bucket again.
+  if (transcripts.rootUnreadable) bundles = withGraceUnknown(bundles)
 
   // A release is dropped only when its bundle is in this gather and no longer strongly merged,
   // so a branch that reopens does not come back pre-released. A gather that cannot see the
@@ -646,6 +648,11 @@ async function applyBindings(
     fleet: Awaited<ReturnType<typeof getFleetFolders>>
     sessionCanonical: CanonicalPath
     driftedCwds: string[]
+    /**
+     * The transcripts root could not be read, so nothing can say what ran in a worktree lately: no
+     * opener is archived and nothing is marked for an early shelve.
+     */
+    activityUnknown: boolean
     scannedRepos: string[]
   }
 ): Promise<{ bundles: WorktreeBundle[]; actions: PrActions | undefined }> {
@@ -658,9 +665,10 @@ async function applyBindings(
       for (const r of repos)
         switches.set(r, await getUserProjectCleanOnPrMerge(r).catch(() => false))
     }
-    const reader = ctx.persisting
-      ? await openSessionReader(ctx.fleet, ctx.sessionCanonical)
-      : (): null => null
+    const reader =
+      ctx.persisting && !ctx.activityUnknown
+        ? await openSessionReader(ctx.fleet, ctx.sessionCanonical)
+        : (): null => null
     const outcome = applyPrBindings({
       bundles,
       bindings: prefs.prBindings,
@@ -671,7 +679,10 @@ async function applyBindings(
       switchOn: (repo) => switches.get(repo) === true,
       autopilotActive: prefs.autopilot && prefs.firstReportAcknowledged && !prefs.pauseAutonomous,
       shelvingActive:
-        prefs.shelve.enabled && prefs.shelve.firstReportAcknowledged && !prefs.pauseAutonomous,
+        prefs.shelve.enabled &&
+        prefs.shelve.firstReportAcknowledged &&
+        !prefs.pauseAutonomous &&
+        !ctx.activityUnknown,
       released: prefs.released,
       releasedFrom: prefs.releasedFrom,
       openSessions: reader,
