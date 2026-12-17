@@ -303,6 +303,8 @@ describe('event triggers and conditions (S-5)', () => {
       { triggers: [{ kind: 'pr', on: 'opened', mine: 'yes' }] },
       { triggers: [{ kind: 'session', on: 'exited' }] },
       { triggers: [{ kind: 'card', on: 'moved', to: '' }] },
+      { triggers: [{ kind: 'card', on: 'moved', to: 'shipped' }] },
+      { triggers: [{ kind: 'card', on: 'moved', to: 'Review' }] },
       { triggers: [opened], conditions: [{ kind: 'people', logins: [] }] },
       { triggers: [opened], conditions: [{ kind: 'people', logins: ['not a login'] }] },
       { triggers: [opened], conditions: [{ kind: 'label', name: 'x' }] }

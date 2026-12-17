@@ -19,6 +19,15 @@ import type { AutomationRun, AutomationView, NeedsAction, NeedsRow } from '../..
 import { folderHue, type FolderHue } from './folder-hue'
 
 /** vue-i18n's `t`, as far as these sentences use it. */
+/** The board's columns, the ones `automations.trigger.column.*` names; any other reads raw. */
+const BOARD_COLUMNS: ReadonlySet<string> = new Set([
+  'backlog',
+  'ready',
+  'in-progress',
+  'review',
+  'done'
+])
+
 export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
 
 /** `rule`: _The rule_ and the dialog's preview. `row`: a list row, where a list would not fit. */
@@ -135,7 +144,9 @@ export function describeTrigger(
     case 'card':
       return trigger.to
         ? t('automations.trigger.cardTo', {
-            column: t(`automations.trigger.column.${trigger.to}`)
+            column: BOARD_COLUMNS.has(trigger.to)
+              ? t(`automations.trigger.column.${trigger.to}`)
+              : trigger.to
           })
         : t('automations.trigger.card')
     case 'file':

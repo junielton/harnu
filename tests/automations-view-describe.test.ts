@@ -11,6 +11,7 @@ import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import {
   describeAutomation,
+  describeTrigger,
   describeWhen,
   type ClockTrigger
 } from '../src/renderer/src/lib/automations-view'
@@ -81,6 +82,20 @@ describe('the times shapes share the day words', () => {
     expect(describeWhen(three, t, 'row')).toBe('Weekdays, 3 times a day')
     expect(describeWhen(times([0, 1, 2, 3, 4, 5, 6], ['08:00', '12:00', '16:00']), t, 'row')).toBe(
       '3 times a day'
+    )
+  })
+})
+
+describe('a card trigger names its column', () => {
+  it('names a board column by its label', () => {
+    expect(describeTrigger({ kind: 'card', on: 'moved', to: 'in-progress' } as never, t)).toBe(
+      'A card moves to In progress'
+    )
+  })
+
+  it('names a column it has no label for by its raw name, not by an i18n key path', () => {
+    expect(describeTrigger({ kind: 'card', on: 'moved', to: 'shipped' } as never, t)).toBe(
+      'A card moves to shipped'
     )
   })
 })
