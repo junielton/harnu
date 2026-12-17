@@ -197,4 +197,28 @@ describe('terminal GPU renderer', () => {
     expect(goneRoom).not.toHaveBeenCalled()
     vi.useRealTimers()
   })
+
+  it('S-6: a released context is handed back to the browser once the addon is gone, a lost one is not', () => {
+    const { deps, term, state, created } = setup()
+    const order: string[] = []
+    deps.createAddon = () => {
+      const a = fakeAddon()
+      a.loseContext = vi.fn(() =>
+        order.push(a.disposed ? 'lost after dispose' : 'lost before dispose')
+      )
+      created.push(a)
+      return a
+    }
+    acquireGpuRenderer(term, state, deps)
+    releaseGpuRenderer(state)
+    releaseGpuRenderer(state)
+    expect(order).toEqual(['lost after dispose'])
+
+    // The browser took this one: there is nothing left to hand back.
+    const lostOne = setup()
+    lostOne.deps.createAddon = deps.createAddon
+    acquireGpuRenderer(lostOne.term, lostOne.state, lostOne.deps)
+    created[created.length - 1].fireContextLoss()
+    expect(order).toEqual(['lost after dispose'])
+  })
 })
