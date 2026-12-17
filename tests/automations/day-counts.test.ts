@@ -512,10 +512,16 @@ describe('persist and rebuild', () => {
       })
     }
 
-    /** Delete `folder` and run once, so its project pauses and a folder-gone row appears. */
+    /**
+     * Delete `folder` and run it once, so its project pauses and a folder-gone row appears. A run is
+     * counted before its tick has ended, and Run now skips a project that is still busy: ask again
+     * until it names the folder among those it will run.
+     */
     async function goneRow(id: string, folder: string): Promise<string> {
       await fs.rm(folder, { recursive: true, force: true })
-      await call('automations:runNow', id)
+      await vi.waitFor(async () => {
+        expect(await call<string[]>('automations:runNow', id, folder)).toContain(folder)
+      })
       const rowId = `folder-gone:${folder}`
       await vi.waitFor(async () => {
         const rows = await call<Array<{ id: string }>>('automations:needs')
