@@ -20,6 +20,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Missions and the board read pull requests through Harnu's shared GitHub reader.** The pull request facts in a mission, and the check that moves a card to Review when its PR opens, now take the read the PR Stack and your automations already made on that repo, from any of its worktrees, so having them open together adds no pull request list reads. What they show is unchanged. CI runs and merge commits are still read separately, and still count as **Missions** in the GitHub budget.
+- **Review reads pull requests through Harnu's shared GitHub reader.** Opening a review right after PR Stack or an automation read the same repo, from any of its worktrees, makes no pull request list read of its own. The pull request's state, review decision and checks are now at most about a minute old when you open the pane (five minutes while your GitHub budget runs low), where they could be up to 30 minutes old before. Refresh still reads GitHub afresh. If GitHub does not answer, the pane opens with the last facts it has. Submitting a review checks the pull request's base against the same read, so a base that changed while the pane sat open is refused.
 
 ### Fixed
 

@@ -22,7 +22,8 @@
  * `reader`, since every screen shares it (S-8, D-2); the reads only automations make (notifications,
  * issues, collaborators, `rest`) stay consumer `automations`. A missing `gh`, a signed-out one and a repo
  * without a GitHub remote are statuses it returns, never throws. The GitHub event sources (S-3) feed its
- * demand; the PR stack (S-8), the mission facts and the card watch (S-9) read `prs()`; the review pane follows.
+ * demand; the PR stack (S-8), the mission facts and the card watch (S-9) and the review pane (S-10) read
+ * `prs()`.
  */
 
 import * as path from 'node:path'
@@ -135,6 +136,8 @@ export type ReaderEvent =
 
 export interface GithubReader {
   prs(repo: string, opts?: { maxAgeMs?: number }): Promise<PrRead>
+  /** The last good PR read of `repo`, whatever its age and without asking GitHub; `null` before one. */
+  lastPrs(repo: string): PrSnapshot | null
   /**
    * The age a screen asks `prs()` with to share the poll: a little under the current poll period, the
    * same age the beat asks with, so a screen and the poll read once a period between them (S-8).
@@ -587,6 +590,7 @@ export function createGithubReader(deps: ReaderDeps): GithubReader {
 
   return {
     prs,
+    lastPrs: (repo) => prState.get(key(repo))?.current ?? null,
     freshMs,
     notifications,
     issues,
