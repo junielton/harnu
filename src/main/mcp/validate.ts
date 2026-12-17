@@ -33,6 +33,7 @@ import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-op
 import { isDayList } from '../automations/times-core'
 import { isProjectPath } from '../automations/events-core'
 import { GITHUB_LOGIN_RE } from '../automations/github-reader-core'
+import { COLUMN_ORDER } from '../roadmap-core'
 import {
   EVALUATED_CONDITION_KINDS,
   RUNNABLE_TRIGGER_KINDS,
@@ -1408,7 +1409,7 @@ const AutomationTriggerSchema = z
       if (!isText(raw.path, 512) || !isProjectPath(raw.path)) {
         issue('a file trigger takes path, relative to the project and inside it')
       }
-    } else if (t.kind in TRIGGER_ON) {
+    } else if (Object.hasOwn(TRIGGER_ON, t.kind)) {
       const ons = TRIGGER_ON[t.kind]
       if (typeof raw.on !== 'string' || !ons.includes(raw.on)) {
         issue(`a ${t.kind} trigger takes on, one of ${ons.join(', ')}`)
@@ -1416,8 +1417,12 @@ const AutomationTriggerSchema = z
       if (t.kind === 'pr' && raw.mine !== undefined && typeof raw.mine !== 'boolean') {
         issue('a pr trigger takes mine as true or false')
       }
-      if (t.kind === 'card' && raw.to !== undefined && !isText(raw.to, 64)) {
-        issue('a card trigger takes to, a column name of 1 to 64 characters')
+      if (
+        t.kind === 'card' &&
+        raw.to !== undefined &&
+        !(COLUMN_ORDER as readonly unknown[]).includes(raw.to)
+      ) {
+        issue(`a card trigger takes to, one of the board columns ${COLUMN_ORDER.join(', ')}`)
       }
     }
   })

@@ -131,6 +131,18 @@ describe('the handlers refuse a kind that is not available, by name (T25-3)', ()
     expect(text(res)).toContain('times')
   })
 
+  it('create_automation refuses an inherited-property kind TRIGGER_NOT_AVAILABLE instead of throwing', async () => {
+    for (const kind of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      const res = await drive(
+        'create_automation',
+        { ...base, triggers: [{ kind, on: 'x' }] },
+        folder
+      )
+      expect(res.isError, kind).toBe(true)
+      expect(text(res), kind).toContain('TRIGGER_NOT_AVAILABLE')
+    }
+  })
+
   it('update_automation refuses a trigger kind that does not run the same way', async () => {
     const res = await drive(
       'update_automation',
