@@ -370,6 +370,37 @@ What the numbers do not say:
 - The runs are at a load of 5.8 to 7.7; the before-S-6 runs above were at 6.5 to 9.9, so the two are close but
   not equal, and the machine was in use by other work in both.
 
+### Delta 1: what hidden to shown costs (24 shells)
+
+The verifier measured flipping 24 shells from hidden back to shown at 3.3 s against 1.7 s on the base build
+(16 shells: 2.1 and 2.5 s). Measured again on the contained display, 24 streaming shells (14 on WebGL, 10 on
+DOM), time from the show to every tab group drawn, the load between 4.2 and 6.4:
+
+| build                                        | flips | show times (ms)                    | median |
+| -------------------------------------------- | ----- | ---------------------------------- | ------ |
+| base (no WebGL for side shells)              | 9     | 1047 to 2197                       | 1565   |
+| before delta 1 (`f3ef66f89`)                 | 3     | 2017, 2040, 3906                   | 2040   |
+| the resize flush only                        | 9     | 1522 to 4264                       | 2598   |
+| delta 1 (flush and no probe for a GPU shell) | 6     | 1202, 1870, 2448, 2570, 2611, 2622 | 2509   |
+
+The spread inside one build is as large as the gap between builds (the base alone runs 1.0 to 2.2 s), so the
+samples support one reading: the flip costs about 0.9 s more than the base and the delta 1 change did not move it.
+Where it goes, from a CPU profile of the show on the delta 1 build (2.5 s) against the base (2.2 s):
+
+- About 1.0 s in `measureCells`, a span probe and a forced layout per DOM shell, on both builds. A GPU shell no
+  longer pays it (`6d3b92e88`, `26a678e24`; a test pins that no probe is created), but the 10 shells past the cap
+  still do, as on the base.
+- About 0.4 s in `WidthCache._measure`, from the theme reassignment that makes a DOM renderer built off page
+  measure its cells again on show. The base has none of it: its DOM renderer never left the page. It is the
+  price of handing a context back, and a shell that gives one back needs it to draw a correct grid.
+- About 0.1 s in `getContext`, creating the contexts of the shells that take one on show.
+
+Not fixed in this slice. I found no way to skip the remeasure without building the DOM renderer with the cell size
+of the one it replaces, and did not try to patch xterm for it; the order of the cap is card T948. Delta 1's slowest
+show was 2.6 s in 6 flips (the earlier builds reached 3.9 and 4.3 s). It is a one-off at a layout change, not a
+typing cost: the echo p95 of the five runs above is measured with the shells already shown. Profiles are one per
+build, so the three shares above are an order of magnitude, not a split to the millisecond.
+
 ## Terminal path measurements
 
 The measurements quoted in the typing-path spec's Problem section, kept so they can be rerun. Taken on
