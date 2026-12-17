@@ -32,10 +32,10 @@ const linesBelow = (term: Terminal): number =>
   term.buffer.active.length - term.rows - term.buffer.active.viewportY
 
 /**
- * `term` on a clock that moves only when a line is read, 2 µs each (xterm in Node reads one in 0.6 to
- * 2 µs), so that what a search costs does not depend on this machine.
+ * `term` on a clock that moves only when a line is read, so that what a search costs does not depend on
+ * this machine. xterm in Node reads one in 0.6 to 2 µs; the slow end is the default.
  */
-function onLineClock(term: Terminal) {
+function onLineClock(term: Terminal, msPerLine = 0.002) {
   let now = 0
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   return {
@@ -52,7 +52,7 @@ function onLineClock(term: Terminal) {
             baseY: buf.baseY,
             length: buf.length,
             getLine: (i: number) => {
-              now += 0.002
+              now += msPerLine
               return buf.getLine(i)
             }
           }
@@ -98,6 +98,20 @@ describe('resetKeepingPlace', () => {
     // This is the typing path: the search may not hold the renderer thread.
     expect(clock.now() - began).toBeLessThanOrEqual(5)
     expect(linesBelow(term)).toBe(below)
+  })
+
+  it('finds text that history trimmed away while hidden moved 3,000 lines up', async () => {
+    const term = await terminal(10_000)
+    await write(term, `\r\n${lines(101, 10_010)}`)
+    term.scrollLines(-4000)
+    const bottom = onScreen(term).at(-1)!
+    const clock = onLineClock(term, 0.001)
+    const restore = resetKeepingPlace(clock.term)
+    await write(term, lines(1, 13_010))
+    const began = clock.now()
+    restore()
+    expect(onScreen(term).at(-1)).toBe(bottom)
+    expect(clock.now() - began).toBeLessThanOrEqual(5)
   })
 
   it('leaves a view that follows the output at the end', async () => {

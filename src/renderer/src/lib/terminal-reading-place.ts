@@ -25,20 +25,22 @@ function textEndingAt(term: Readable, last: number): string {
 }
 
 /**
- * The line nearest to `from` where `text` ends, `bottom` being its last line. Undefined when it is not
- * there, or not found within `SEARCH_BUDGET_MS`.
+ * The line where `text` ends, `bottom` being its last line: the nearest at or above `from`, else the
+ * nearest below it. History is trimmed from the top, so text that moved while hidden moved up. Undefined
+ * when it is not there, or not found within `SEARCH_BUDGET_MS`.
  */
 function findPlace(term: Readable, from: number, bottom: string, text: string): number | undefined {
   const end = term.buffer.active.length - 1
   const deadline = performance.now() + SEARCH_BUDGET_MS
-  // Nearest first: the same text can be on screen more than once.
-  for (let away = 0; away <= Math.max(from, end - from); away++) {
-    for (const line of [from - away, from + away]) {
-      if (line < 0 || line > end) continue
+  for (const [first, step] of [
+    [from, -1],
+    [from + 1, 1]
+  ]) {
+    for (let line = first; line >= 0 && line <= end; line += step) {
       // One line is compared before the others are read.
       if (lineText(term, line) === bottom && textEndingAt(term, line) === text) return line
+      if (performance.now() >= deadline) return undefined
     }
-    if (performance.now() >= deadline) return undefined
   }
   return undefined
 }

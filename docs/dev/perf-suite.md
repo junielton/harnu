@@ -298,9 +298,9 @@ With hiding off, the hidden layout did not finish: the run (`--hide-off --layout
 570 s with no result. With hiding on the whole script, both layouts, takes under three minutes.
 
 In the shown layout every streamer is on screen, so hiding keeps nothing from the window in either run. The two
-shown rows are one run each, and the three runs above with hiding on span 142.5 to 196.7 ms, so the gap between
-them is not evidence that hiding changes this layout. With hiding on, p95 stays at 50 ms or more, so D-6 is
-unchanged: S-6 is dispatched.
+shown rows are one run each, and the four shown runs with hiding on (the three above and this one) span 81.8 to
+196.7 ms, so one run with hiding off is not evidence that hiding changes this layout. With hiding on, every run's
+p95 is at 50 ms or more, so D-6 is unchanged: S-6 is dispatched.
 
 What the numbers do not say:
 
