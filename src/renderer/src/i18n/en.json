@@ -282,6 +282,7 @@
       "discard": "Don't save",
       "cancel": "Cancel"
     },
+    "imageSaved": "Image saved to {path}",
     "changedOnDisk": {
       "title": "This file changed on disk",
       "reload": "Reload"
@@ -304,7 +305,10 @@
       "notFound": "File not found.",
       "readFailed": "Couldn't read this file.",
       "writeFailed": "Couldn't save this file.",
-      "symlink": "This path is a symlink — Harnu won't follow it."
+      "symlink": "This path is a symlink — Harnu won't follow it.",
+      "imageTooLarge": "That image is too large to paste (2 MB max).",
+      "imageNotSupported": "That clipboard data isn't a supported image.",
+      "imageFailed": "Couldn't save the pasted image."
     }
   },
   "diagramPane": {

@@ -18,6 +18,7 @@ import {
   setReadOnly,
   setWrap
 } from '../lib/code-editor'
+import { imagePasteExtension, type AttachImage } from '../lib/code-editor/image-paste'
 
 const props = defineProps<{
   /** The buffer (v-model). */
@@ -30,6 +31,8 @@ const props = defineProps<{
   readOnly?: boolean
   /** The file being edited: picks the language, and decides line numbers, folding, auto-close. */
   filePath?: string
+  /** Stores a pasted or dropped image and returns the text to insert. Absent ⇒ images are not handled. */
+  attachImage?: AttachImage
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -74,6 +77,7 @@ onMounted(() => {
           readOnly: props.readOnly,
           filePath: props.filePath
         }),
+        imagePasteExtension(() => props.attachImage),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) emit('update:modelValue', update.state.doc.toString())
         })

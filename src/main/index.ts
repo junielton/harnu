@@ -141,6 +141,7 @@ import { registerFolderGitStatusHandlers } from './folder-git-status'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
 import { registerMarkdownWriteHandlers } from './markdown-write'
+import { registerMarkdownAttachHandlers } from './markdown-attach'
 import { registerNotesHandlers } from './notes'
 import { registerUnsavedDraftsIpc, watchRendererReset } from './unsaved-drafts'
 import { registerMarkdownWatchHandlers, closeAllMarkdownWatchers } from './markdown-watch'
@@ -688,6 +689,7 @@ app.whenReady().then(async () => {
   // Same known-folder containment + extension allowlist + size cap as the reader
   // (atomic tmp+rename); never writes outside the known roots.
   registerMarkdownWriteHandlers()
+  registerMarkdownAttachHandlers()
   // Quick notes: one scratch markdown note per repo per day, resolved (and created on
   // first open) in the repo's main checkout; the renderer opens the file as a markdown pane.
   registerNotesHandlers()

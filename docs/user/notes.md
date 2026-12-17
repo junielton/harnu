@@ -26,6 +26,21 @@ Edit mode is a code editor with the keys you know from VS Code, for every text f
 
 Text you type goes to every cursor at once. `Tab` indents inside the editor, so use `F6` to move focus to the next pane. Markdown and `.txt` files wrap long lines; other files scroll sideways. On Linux your desktop may use `Ctrl+Alt+↓` / `↑` to switch workspaces; `Ctrl+Shift+↓` / `↑` does the same job in the editor.
 
+### Pasting images
+
+In edit mode, an image on the clipboard pastes into a Markdown file, and an image file dropped on the editor lands where you drop it. Harnu saves the image in an `assets/` folder next to the file and writes the link at the cursor:
+
+```
+![image](assets/image-20261217-143005.png)
+```
+
+- Copy a screenshot or an image from a browser, then press `Cmd/Ctrl+V`. A toast tells you where the file went.
+- The folder follows the file. A daily note keeps its images in `.harnu/notes/assets/`, next to the notes, so git never sees them. A file in your project, such as `docs/guide.md`, gets `docs/assets/`, which shows up in `git status` like any new file, so you can commit the images with the document.
+- If the clipboard also holds text (copying a range in a spreadsheet does), Harnu pastes the text and leaves the image alone.
+- Only Markdown files take images, and only in edit mode. Pasting into any other file, or in the preview, works as before.
+- An image can be up to 2 MB. A larger one is refused with a message and nothing is saved.
+- The preview shows the image. If you move a file, move its `assets/` folder with it, because the link is relative.
+
 ### Colors and code files
 
 The editor colors a file by its extension: Markdown, JavaScript and TypeScript (including JSX and TSX), Vue, PHP, JSON, CSS and SCSS, HTML, Python, SQL, YAML and Rust. A Vue file colors its template, script and style each in their own language, and a PHP file colors both the HTML and the PHP. Any other extension opens as plain text, and every editing key still works. The colors come from your theme and change with it.

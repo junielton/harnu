@@ -12,6 +12,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-17
 
+### Added
+
+- **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
+- **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
+
 ### Fixed
 
 - **F5 can no longer reload the Harnu window.** Pressing F5 — easy to do by accident while a browser pane is focused — reloaded the whole window, which ended every running session and left the app half-broken. The View menu's Reload item and its F5 shortcut are gone, so no key reloads the window any more. A browser pane still reloads its own page with its reload button and `Ctrl/Cmd+R` while the pane is focused. If your `keybindings.json` still has an `app.reload` entry, Harnu ignores it and shows a warning.
