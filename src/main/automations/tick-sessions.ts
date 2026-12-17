@@ -1,0 +1,315 @@
+/**
+ * Automations P5 S-2 and S-12, spec R-7: the Claude session ids of every session an automation run
+ * started, so the session source never lets a run trigger an automation.
+ *
+ * Two records, one set:
+ *
+ * - **Run ids**: the run's own session. The engine mints it and notes it before the spawn (S-2); a
+ *   tick's companion owner holds a worker id and a random run id, so the companion host's hello for a
+ *   `tick` binding (and a later re-key after a `/clear`) feeds it too. Capped at
+ *   {@link TICK_SESSIONS_CAP}, oldest out: Harnu never resumes a run's own session.
+ * - **Withheld records** (S-12): sessions a _Make changes_ run started on its own credential, through
+ *   `create_session` or a card its manifest stamped. Such a session gets no `harnu.mcp.json`, at its
+ *   first spawn and at every resume, so it cannot start a third. Never evicted by count; a record
+ *   leaves only when its transcript is gone (checked when the store loads), since nothing can resume
+ *   that session any more.
+ *
+ * Beside the set: the note `pty:create` takes to know a spawn is a run's ({@link noteRunSpawn}), and the
+ * mark a run's `message_session` leaves on its recipient's next turn ({@link markMessagedTurn}).
+ *
+ * In memory first; persisted (0600, `<userData>/automation-run-sessions.json`) once the store is
+ * configured. A broken file reads as empty and never breaks a spawn.
+ */
+
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { CompanionHostFacade } from '../companion/host-core'
+import type { BindingView } from '../companion/session-table'
+import { atomicWriteFile } from '../mcp/atomic-write'
+
+/** Enough for a day of busy automations; the oldest run id leaves first. */
+export const TICK_SESSIONS_CAP = 1_000
+
+/** How long a message mark waits for its turn to start (S-12, "my call" in the spec). */
+export const MESSAGE_MARK_TTL_MS = 10 * 60_000
+
+const STORE_FILE = 'automation-run-sessions.json'
+const STORE_MODE = 0o600
+
+const runIds = new Set<string>()
+const withheld = new Map<string, number>()
+/** The union of both records: what the session source reads. */
+const all = new Set<string>()
+
+let storeDir: string | undefined
+let loaded: Promise<void> | undefined
+let writing: Promise<void> = Promise.resolve()
+
+function persist(): Promise<void> {
+  const dir = storeDir
+  if (!dir) return Promise.resolve()
+  const body =
+    JSON.stringify({ runIds: [...runIds], withheld: Object.fromEntries(withheld) }, null, 2) + '\n'
+  writing = writing
+    .then(async () => {
+      await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+      await atomicWriteFile(path.join(dir, STORE_FILE), body, STORE_MODE)
+    })
+    .catch((err) => console.warn('[automations] could not persist the run sessions:', err))
+  return writing
+}
+
+function addRunId(sid: string): void {
+  runIds.add(sid)
+  all.add(sid)
+  if (runIds.size > TICK_SESSIONS_CAP) {
+    const oldest = runIds.values().next().value
+    if (oldest !== undefined) {
+      runIds.delete(oldest)
+      if (!withheld.has(oldest)) all.delete(oldest)
+    }
+  }
+}
+
+/** The run's own session id (S-2): capped, oldest out. */
+export function noteTickSession(sid: string): void {
+  if (!sid || runIds.has(sid)) return
+  addRunId(sid)
+  void persist()
+}
+
+/**
+ * A session a run started on its own credential (S-12): in the set for good, and its config withheld
+ * at every spawn. Resolves once the record is on disk (when the store is configured).
+ */
+export async function noteRunSpawnedSession(sid: string, now = Date.now()): Promise<void> {
+  if (!sid) return
+  await (loaded ?? Promise.resolve())
+  if (withheld.has(sid)) return
+  withheld.set(sid, now)
+  all.add(sid)
+  await persist()
+}
+
+/** Resolves once what an earlier run of the app left in the store is read back. */
+export function tickSessionsReady(): Promise<void> {
+  return loaded ?? Promise.resolve()
+}
+
+export function isTickSession(sid: string): boolean {
+  return all.has(sid)
+}
+
+/** Whether `sid` is a session a run started, whose `harnu.mcp.json` is withheld at every spawn. */
+export function isWithheldSession(sid: string): boolean {
+  return withheld.has(sid)
+}
+
+/** Every session id a run started or was: what the session source drops. */
+export function tickSessions(): ReadonlySet<string> {
+  return all
+}
+
+/** What the store asks the disk: whether a session's transcript is gone for certain. */
+export interface TickSessionStoreDeps {
+  transcriptGone(sid: string): Promise<boolean>
+}
+
+async function load(dir: string, deps: TickSessionStoreDeps): Promise<void> {
+  let raw: string
+  try {
+    raw = await fs.readFile(path.join(dir, STORE_FILE), 'utf8')
+  } catch {
+    return
+  }
+  let parsed: { runIds?: unknown; withheld?: unknown }
+  try {
+    parsed = JSON.parse(raw) as typeof parsed
+  } catch {
+    return
+  }
+  if (Array.isArray(parsed.runIds)) {
+    for (const sid of parsed.runIds) if (typeof sid === 'string' && sid) addRunId(sid)
+  }
+  let dropped = false
+  if (parsed.withheld && typeof parsed.withheld === 'object') {
+    for (const [sid, at] of Object.entries(parsed.withheld as Record<string, unknown>)) {
+      if (!sid || withheld.has(sid)) continue
+      if (await deps.transcriptGone(sid).catch(() => false)) {
+        dropped = true
+        continue
+      }
+      withheld.set(sid, typeof at === 'number' && Number.isFinite(at) ? at : 0)
+      all.add(sid)
+    }
+  }
+  if (dropped) void persist()
+}
+
+/** Persist to `<dir>/automation-run-sessions.json`, reading what an earlier run of the app left there. */
+export function configureTickSessionStore(dir: string, deps: TickSessionStoreDeps): Promise<void> {
+  storeDir = dir
+  loaded = load(dir, deps)
+  return loaded
+}
+
+// ---- A spawn a run asked for -------------------------------------------------------------------
+
+const NOTE_TTL_MS = 120_000
+/** A card's note is left by the drain right before its spawn, but a boot can queue. */
+const CARD_NOTE_TTL_MS = 30 * 60_000
+
+interface RunNote {
+  run: string
+  expires: number
+  folder?: string
+  prompt?: string
+  agentOnly?: boolean
+}
+
+let notes: RunNote[] = []
+const keyOf = (folder: string): string => path.resolve(folder)
+const liveNotes = (now: number): RunNote[] => (notes = notes.filter((n) => n.expires > now))
+
+/**
+ * Leave the note `pty:create` takes for a spawn a run asked for: `create_session`'s is keyed by its
+ * folder (`agentOnly`: only the agent-controlled spawn takes it), a drained card's by its boot prompt.
+ * Returns the function that takes the note back.
+ */
+export function noteRunSpawn(
+  note: { run: string; folder?: string; prompt?: string; agentOnly?: boolean },
+  now = Date.now()
+): () => void {
+  const prompt = note.prompt?.trim()
+  const folder = note.folder === undefined ? undefined : keyOf(note.folder)
+  notes = liveNotes(now).filter((n) =>
+    prompt ? n.prompt !== prompt : n.folder !== folder || n.prompt !== undefined
+  )
+  const added: RunNote = {
+    run: note.run,
+    expires: now + (prompt ? CARD_NOTE_TTL_MS : NOTE_TTL_MS),
+    ...(folder !== undefined ? { folder } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(note.agentOnly ? { agentOnly: true } : {})
+  }
+  notes.push(added)
+  return () => {
+    notes = notes.filter((n) => n !== added)
+  }
+}
+
+/**
+ * Take (and forget) the note for a spawn in `folder`: the run it belongs to, or `undefined`. An
+ * agent-controlled spawn (`create_session`) takes a folder note; any other agent spawn (a card the
+ * drain dispatches) takes the note of its boot prompt.
+ */
+export function takeRunSpawn(
+  folder: string,
+  now = Date.now(),
+  claim: { agentControlled?: boolean; prompt?: string } = {}
+): string | undefined {
+  const key = keyOf(folder)
+  const waiting = liveNotes(now)
+  const prompt = claim.prompt?.trim()
+  const found = claim.agentControlled
+    ? waiting.find((n) => n.folder === key && n.prompt === undefined)
+    : prompt
+      ? waiting.find((n) => n.prompt === prompt)
+      : undefined
+  if (found) notes = notes.filter((n) => n !== found)
+  return found?.run
+}
+
+/** Forget a `create_session` note of `folder` whose spawn never happened. */
+export function dropRunSpawn(folder: string): void {
+  const key = keyOf(folder)
+  notes = notes.filter((n) => n.folder !== key || n.prompt !== undefined)
+}
+
+// ---- The turn a run's message causes ----------------------------------------------------------
+
+interface Mark {
+  sentAt: number
+  started: boolean
+}
+
+const marks = new Map<string, Mark>()
+
+/** A run's `message_session` was sent to `sid`: its next turn fires no session event. */
+export function markMessagedTurn(sid: string, now = Date.now()): void {
+  if (sid) marks.set(sid, { sentAt: now, started: false })
+}
+
+/** The send failed: the recipient takes no turn from it. */
+export function unmarkMessagedTurn(sid: string): void {
+  marks.delete(sid)
+}
+
+/** One folded task-state event, as the session source sees it. */
+export interface TurnEvent {
+  sessionId: string
+  event: string
+  prev?: string
+  next: string
+  ts: number
+}
+
+const turnStarts = (ev: TurnEvent): boolean =>
+  ev.event === 'UserPromptSubmit' ||
+  (ev.next === 'working' && ev.prev !== 'working' && ev.prev !== 'needs-input')
+
+const turnEnds = (ev: TurnEvent): boolean =>
+  ev.event === 'Stop' ||
+  ev.event === 'SessionEnd' ||
+  ev.next === 'failed' ||
+  ev.next === 'stopped' ||
+  ev.next === 'completed'
+
+/**
+ * Whether the session source drops `ev` because it belongs to the turn a run's message caused (S-12,
+ * D-4): every event of the first turn that starts after the send, the `needs-input` and `failed`
+ * inside it and the stop that ends it. A mark whose turn has not started lapses after
+ * {@link MESSAGE_MARK_TTL_MS}; a started one lasts until its turn ends, however long it runs. Call it
+ * for every event of the session, in order: it is what moves the mark along.
+ */
+export function heldByMessagedTurn(ev: TurnEvent, now = Date.now()): boolean {
+  const mark = marks.get(ev.sessionId)
+  if (!mark) return false
+  if (!mark.started) {
+    if (now - mark.sentAt > MESSAGE_MARK_TTL_MS) {
+      marks.delete(ev.sessionId)
+      return false
+    }
+    if (ev.ts < mark.sentAt || !turnStarts(ev)) return false
+    mark.started = true
+    return true
+  }
+  if (turnEnds(ev)) marks.delete(ev.sessionId)
+  return true
+}
+
+// ---- Tests and the companion ------------------------------------------------------------------
+
+export function resetTickSessionsForTests(): void {
+  runIds.clear()
+  withheld.clear()
+  all.clear()
+  marks.clear()
+  notes = []
+  storeDir = undefined
+  loaded = undefined
+  writing = Promise.resolve()
+}
+
+const isTick = (b: BindingView): boolean => b.trust === 'tick' || b.owner?.kind === 'tick'
+
+/** Feed the set from the companion host. Returns the unsubscribe. */
+export function watchTickSessions(
+  host: Pick<CompanionHostFacade, 'bus' | 'onBindingChange'>
+): () => void {
+  const note = (b: BindingView): void => {
+    if (isTick(b)) noteTickSession(b.sid)
+  }
+  const offs = [host.bus.on('hello', note), host.onBindingChange(note)]
+  return () => offs.forEach((off) => off())
+}

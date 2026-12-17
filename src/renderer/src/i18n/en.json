@@ -4464,6 +4464,7 @@
     "title": "PR Stack",
     "close": "Close",
     "refresh": "Refresh from GitHub",
+    "asOf": "as of {time}",
     "fit": "Fit to view",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
@@ -5014,7 +5015,7 @@
     "findLabel": "Find",
     "new": "New",
     "newHere": "New here",
-    "caption": "Runs on the clock. Events come later.",
+    "caption": "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.",
     "needs": {
       "title": "Needs you",
       "signIn": "{service} sign-in expired, so {name} is paused",
@@ -5029,6 +5030,9 @@
       "usageLimitMany": "Usage limit reached, so {n} automations wait until {time}",
       "unmigrated": "{n} old entry could not be moved to Automations | {n} old entries could not be moved to Automations",
       "unmigratedWhy": "Kept as they were; nothing runs from them",
+      "manyEvents": "{n} PRs at once. Run all, or only the newest 5?",
+      "runAll": "Run all",
+      "onlyNewest": "Only the newest 5",
       "showFile": "Show file",
       "remove": "Remove",
       "source": "Automation in 1 project · {ago} | Automation in {n} projects · {ago}",
@@ -5096,7 +5100,9 @@
       "signInStrip": "{service} sign-in expired, so this is paused.",
       "signInStripHint": "Run the command in a terminal. It resumes by itself.",
       "inProjects": "In 1 project | In {n} projects",
-      "thisWeek": "{n} this week"
+      "thisWeek": "{n} this week",
+      "ranOnEvent": "{line}, at {time}",
+      "joined": "{n} more event joined it | {n} more events joined it"
     },
     "project": {
       "count": "1 automation | {n} automations",
@@ -5154,13 +5160,60 @@
       "needName": "Give it a name.",
       "needTrigger": "Pick what starts it.",
       "needPrompt": "Write what it should do.",
-      "needProject": "Pick at least one project."
+      "needProject": "Pick at least one project.",
+      "whenHintEvents": "Harnu watches for this by itself. Claude only starts when it happens.",
+      "needPeople": "Add “From these people”: other people can start this, and it makes changes.",
+      "needPeopleList": "Pick at least one person.",
+      "needGithub": "{name} is not on GitHub. Remove the GitHub trigger or that project.",
+      "actNeedsPeople": "“From these people” is required here, because other people write what wakes it.",
+      "needConditionDetail": "Fill in {name}, or remove it."
     },
     "trigger": {
       "label": "Pick what starts it",
       "time": "Time",
       "interval": "Every few minutes or hours",
-      "times": "On days and times"
+      "times": "On days and times",
+      "sessions": "Sessions",
+      "board": "Missions and board",
+      "files": "Files",
+      "github": "GitHub",
+      "githubCaption": "GitHub is checked every minute.",
+      "notOnGithub": "{name} is not on GitHub, so GitHub cannot start it.",
+      "session": {
+        "stopped": "A session stops",
+        "needs-input": "A session needs you",
+        "failed": "A session fails"
+      },
+      "mission": "A mission step is done",
+      "card": "A card moves",
+      "cardTo": "A card moves to {column}",
+      "file": "A file changes",
+      "fileAt": "{path} changes",
+      "pr": {
+        "review-requested": "A review is requested from you",
+        "updated-after-review": "New commits land on a PR you reviewed",
+        "reply": "Someone replies to you on a PR",
+        "opened": "A PR is opened",
+        "check-red": "A check turns red",
+        "check-green": "A check turns green",
+        "merged": "A PR merges"
+      },
+      "mine": "{what} on a PR you wrote",
+      "issue": "An issue is opened",
+      "column": {
+        "backlog": "Backlog",
+        "ready": "Ready",
+        "in-progress": "In progress",
+        "review": "Review",
+        "done": "Done"
+      },
+      "anyColumn": "Any column",
+      "to": "To",
+      "path": "Path",
+      "pathHint": "Relative to the project. A folder counts every file under it.",
+      "pathBad": "Write a path inside the project, like docs/plan.md.",
+      "mineLabel": "Only PRs you wrote",
+      "mineHint": "Then the check is yours, so Make changes needs no people."
     },
     "rule": {
       "row": "{when} · {where}",
@@ -5241,6 +5294,47 @@
       "missionsClosed": "all missions closed",
       "loading": "Reading the watchdogs…",
       "failed": "That did not finish. Check the Automations list, then try again."
+    },
+    "cond": {
+      "menu": "Pick a condition",
+      "hours": "Only between these hours",
+      "people": "From these people",
+      "peopleChip": "From {n} person | From {n} people",
+      "not-draft": "Not a draft",
+      "label": "Has a label",
+      "labelChip": "Has the label {name}",
+      "labelNotChip": "Without the label {name}",
+      "labelName": "Label",
+      "labelHas": "Has it",
+      "labelHasNot": "Does not have it",
+      "branch": "Branch matches",
+      "branchChip": "Branch {glob}",
+      "branchGlob": "Branch",
+      "branchHint": "A glob, like release/*.",
+      "paths": "Paths match",
+      "pathsChip": "Paths {globs}",
+      "pathsGlobs": "Paths",
+      "pathsHint": "Globs, comma separated, like src/**.",
+      "edit": "Edit {name}",
+      "remove": "Remove {name}",
+      "notOffered": "{name} needs a trigger that carries it. Remove it, or add such a trigger."
+    },
+    "people": {
+      "label": "People",
+      "hint": "The PR's author must be on the list too. You always count as the author.",
+      "add": "Add a GitHub login",
+      "addButton": "Add",
+      "loading": "Reading who can push…",
+      "none": "No one else can push here. Type a login.",
+      "badLogin": "That is not a GitHub login.",
+      "remove": "Remove {login}",
+      "unavailable": {
+        "no-remote": "This project is not on GitHub, so no one is listed. Type a login.",
+        "missing": "gh is not installed, so no one is listed. Type a login.",
+        "signed-out": "gh is signed out, so no one is listed. Type a login.",
+        "paused": "GitHub reads are paused, so no one is listed. Type a login.",
+        "failed": "Could not read who can push. Type a login."
+      }
     }
   },
   "scheduler": {
@@ -5707,6 +5801,8 @@
       "missions": "Missions · PR and CI",
       "prStack": "PR Stack",
       "review": "Review",
+      "reader": "Shared PR read",
+      "automations": "Automations",
       "cleanup": "Cleanup",
       "steward": "Steward",
       "outside": "Outside Harnu"
@@ -5723,6 +5819,8 @@
       "missions": "Missions · PR and CI gates",
       "prStack": "PR Stack",
       "review": "Review",
+      "reader": "Shared PR read · screens and automations",
+      "automations": "Automations · notifications and issues",
       "cleanup": "Cleanup · merge checks",
       "steward": "Steward",
       "delivered": "{n} delivered mission | {n} delivered missions",

@@ -441,6 +441,13 @@ export const OBSERVE_MCP_DENY: readonly string[] = underAllServerNames(
   CATALOG_VERBS.filter((verb) => !OBSERVE_ALLOW_VERBS.includes(verb))
 )
 
+/**
+ * Automations P5 S-12 (R-7): what a _Make changes_ run may not use. The native `SendMessage` names no
+ * run, so a message it sent could not be told from the operator's, and the turn it caused would trigger
+ * session automations; a run reaches another session through `message_session` on its own credential.
+ */
+export const ACT_TOOLS_DENY: readonly string[] = ['SendMessage']
+
 export interface TickContext {
   /**
    * T389: the staged companion mod directory, when the mod is on for this tick. Emitted BEFORE
@@ -470,7 +477,23 @@ export interface TickContext {
    * to the system prompt. Only the automation engine passes it; Cleanup's advisor does not.
    */
   askResult?: boolean
+  /**
+   * Automations P5 S-2 (R-7): the session id the run is born with (`--session-id`), minted by the
+   * shell and noted as a tick session before the spawn, so the session source drops this run's
+   * events whether or not the companion is on. The tick never resumes or continues, so nothing
+   * else on the line competes with it.
+   */
+  sessionId?: string
+  /**
+   * Automations P5 S-4 (R-6): the event run's `Trigger:` line, put before the prompt. Built only from
+   * enum values and ids (`events-core.ts`); anything that is not one line starting `Trigger: ` is
+   * dropped here too.
+   */
+  triggerLine?: string
 }
+
+/** The one shape a trigger line may have: one line, `Trigger: ` first (R-6). */
+const TRIGGER_LINE_RE = /^Trigger: [^\r\n\u2028\u2029]{1,300}$/
 
 /**
  * Automations P4 (PRD §5.1): the line every automation run is asked to end with. Appended with
@@ -511,10 +534,14 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
  */
 export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   const workerPrompt = migrateLegacySkillMentions(worker.prompt)
-  const prompt =
+  const carried =
     worker.carryLastResult && ctx.lastResult
       ? `Last run: ${ctx.lastResult}\n\n${workerPrompt}`
       : workerPrompt
+  const prompt =
+    ctx.triggerLine && TRIGGER_LINE_RE.test(ctx.triggerLine)
+      ? `${ctx.triggerLine}\n\n${carried}`
+      : carried
 
   const flags: string[] = []
 
@@ -527,6 +554,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   if (ctx.mcpConfigPath) flags.push(...headlessFlag.mcpConfig(ctx.mcpConfigPath))
   flags.push(...headlessFlag.settingSources(''))
   flags.push(...headlessFlag.noSessionPersistence())
+  if (ctx.sessionId) flags.push(...headlessFlag.sessionId(ctx.sessionId))
   // Always `json` (BUG-115). The alternative branch selected `stream-json` for
   // a `keepTranscript` field nothing ever consumed — no transcript was written
   // anywhere — while `runFromResult` parses the LAST line of stdout as the
@@ -537,6 +565,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   if (worker.mode === 'act') {
     flags.push(...headlessFlag.permissionMode('bypassPermissions'))
     if (ctx.mcpConfigPath) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
+    flags.push(...headlessFlag.disallowedTools(ACT_TOOLS_DENY))
   } else {
     // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
     // Only the literal `true` opts in to the network (BUG-166).

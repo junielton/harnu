@@ -69,6 +69,14 @@ const poll = (graphqlRemaining: number, resetInSec = 3600): void =>
 const goLow = (): void => poll(500) // 10 % of 5000 — under the 15 % default
 const goExhausted = (resetInSec = 600): void => poll(0, resetInSec)
 const ghCount = (verb: string): number => gh.calls.filter((a) => a[0] === verb).length
+/**
+ * Automations P5 S-8: PRs are read through the shared GitHub reader, and one read is two `gh pr list`
+ * calls (every open PR, then the newest of any state). A read is counted by its first call.
+ */
+const prReads = (): number =>
+  gh.calls.filter((a) => a[0] === 'pr' && a[1] === 'list' && a.includes('open')).length
+/** The GraphQL review-threads query, which the canvas still sends itself on every load. */
+const threadQueries = (): number => gh.calls.filter((a) => a[0] === 'api').length
 const advance = (ms: number): void => {
   vi.setSystemTime(new Date(Date.now() + ms))
 }
@@ -88,15 +96,15 @@ const join = (repo: string): ReturnType<PrStack['findPrsForWorktrees']> =>
   ps.findPrsForWorktrees(repo, { worktrees: [], branches: [], numbers: [7] })
 
 describe('mission PR cache TTL (AC-5)', () => {
-  it('normal: one `gh pr list` serves a repo for 60 s', async () => {
+  it('normal: one PR read serves a repo for 60 s', async () => {
     const repo = freshRepo()
     await join(repo)
     advance(59_000)
     await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
     advance(2_000)
     await join(repo)
-    expect(ghCount('pr')).toBe(2)
+    expect(prReads()).toBe(2)
   })
 
   it('low: the same cache stretches to 5 minutes', async () => {
@@ -106,10 +114,10 @@ describe('mission PR cache TTL (AC-5)', () => {
     await join(repo)
     advance(4 * 60_000)
     await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
     advance(61_000)
     await join(repo)
-    expect(ghCount('pr')).toBe(2)
+    expect(prReads()).toBe(2)
   })
 
   it('low: a pending main-CI verdict stretches from 60 s to 5 minutes too', async () => {
@@ -195,13 +203,13 @@ describe('exhausted: last known value, then resume (AC-6)', () => {
   it('serves the cached PR list however old it is, with no gh call', async () => {
     const repo = freshRepo()
     await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
     goExhausted()
     advance(30 * 60_000 - 1) // far past any TTL, still before nothing resets it
     // keep the budget exhausted for the window we are testing
     goExhausted(3600)
     const again = await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
     expect(again.ghAvailable).toBe(true) // the cached answer, not a failure
   })
 
@@ -238,7 +246,7 @@ describe('exhausted: last known value, then resume (AC-6)', () => {
     advance(601_000) // no poll in between: the clock alone releases the throttle
     expect(t.githubBudget.state()).toBe('normal')
     await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
   })
 })
 
@@ -246,15 +254,15 @@ describe('secondary-limit pause (AC-9 amended)', () => {
   it('serves the cached PR list while paused, with no gh call, then resumes', async () => {
     const repo = freshRepo()
     await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
     t.githubBudget.markRateLimited() // budget is fine; GitHub said slow down
     advance(5 * 60_000 - 1 - 60_000) // past the 60 s cache, still inside nothing else
     t.githubBudget.markRateLimited() // keep the pause alive for the read below
     await join(repo)
-    expect(ghCount('pr')).toBe(1)
+    expect(prReads()).toBe(1)
     advance(61_000)
     await join(repo)
-    expect(ghCount('pr')).toBe(2)
+    expect(prReads()).toBe(2)
   })
 
   it('pauses the PR Stack background refresh, but a load on open still reads', async () => {
@@ -270,14 +278,18 @@ describe('secondary-limit pause (AC-9 amended)', () => {
 describe('PR Stack background refresh (AC-5)', () => {
   const load = (repo: string, opts?: { background?: boolean }, wt: never[] = []) =>
     ps.loadPrStackThrottled(repo, wt, opts)
-  /** `gh pr list` + the thread query = what one full load spends. */
-  const SPEND = 2
+  /** One PR read (two `gh pr list` calls) + the thread query = what one full load spends. */
+  const SPEND = 3
 
-  it('normal: background and open loads both run', async () => {
+  it('normal: a load on open reads; a background load inside the reader period shares that read (S-8)', async () => {
     const repo = freshRepo()
     await load(repo)
     await load(repo, { background: true })
-    expect(gh.calls.length).toBe(SPEND * 2)
+    expect(prReads()).toBe(1)
+    expect(threadQueries()).toBe(2)
+    advance(60_000)
+    await load(repo, { background: true })
+    expect(prReads()).toBe(2)
   })
 
   it('low: the background refresh is skipped, the last snapshot comes back, a load on open runs', async () => {
@@ -288,18 +300,21 @@ describe('PR Stack background refresh (AC-5)', () => {
     const bg = await load(repo, { background: true })
     expect(gh.calls.length).toBe(before)
     expect(bg.fetchedAt).toBe(first.fetchedAt)
-    await load(repo) // open / manual refresh: never skipped
+    await load(repo) // open / manual refresh: never skipped, and a fresh PR read
     expect(gh.calls.length).toBe(before + SPEND)
   })
 
-  it('low with "pause PR Stack when low" off: the background refresh still runs', async () => {
+  it('low with "pause PR Stack when low" off: the background refresh runs at the reader\'s low period', async () => {
     const repo = freshRepo()
     await load(repo)
     t.githubBudget.setPrefs({ ...t.githubBudget.getPrefs(), pausePrStackWhenLow: false })
     goLow()
-    const before = gh.calls.length
     await load(repo, { background: true })
-    expect(gh.calls.length).toBe(before + SPEND)
+    expect(threadQueries()).toBe(2)
+    expect(prReads()).toBe(1)
+    advance(5 * 60_000)
+    await load(repo, { background: true })
+    expect(prReads()).toBe(2)
   })
 
   it('exhausted: the background refresh is skipped whatever the pref says', async () => {

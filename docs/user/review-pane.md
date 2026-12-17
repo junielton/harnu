@@ -63,7 +63,16 @@ What happens depends on whether that PR's branch is already checked out here:
 opens instantly and shows you what is already on disk. The first time you open a
 PR you have not fetched, you get an explicit **"This head has not been fetched
 yet"** panel with a **Fetch this head** button. That button — and the ↻ in the
-header — are the only things here that touch the network.
+header — are the only things here that fetch code.
+
+**The pull request facts come from Harnu's shared GitHub read**: the number,
+state, review decision and checks in the receipts. [PR Stack](pr-stack.md) and
+your [automations](automations.md) use the same read, so opening a review right
+after either of them asks GitHub nothing. When that read is more than about a
+minute old (two when Harnu follows more than ten repos, five while your GitHub
+budget runs low), opening the pane reads the pull requests anew. The ↻ always
+does. If GitHub does not answer, the pane opens with the last facts it has, or
+with the git evidence alone.
 
 > **"Not fetched yet" is deliberately its own state, and it matters.** A branch
 > with nothing on it and a branch Harnu has never fetched produce exactly the

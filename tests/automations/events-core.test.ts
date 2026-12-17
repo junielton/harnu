@@ -129,7 +129,12 @@ describe('trust', () => {
     [{ kind: 'pr', on: 'opened' }, 'others'],
     [{ kind: 'pr', on: 'check-red' }, 'others'],
     [{ kind: 'pr', on: 'check-green' }, 'others'],
-    [{ kind: 'pr', on: 'check-red', mine: true }, 'others'],
+    // R-10: a check on your own PR is written by you; `mine` on any other PR trigger is not.
+    [{ kind: 'pr', on: 'check-red', mine: true }, 'self'],
+    [{ kind: 'pr', on: 'check-green', mine: true }, 'self'],
+    [{ kind: 'pr', on: 'check-red', mine: false }, 'others'],
+    [{ kind: 'pr', on: 'reply', mine: true }, 'others'],
+    [{ kind: 'pr', on: 'updated-after-review', mine: true }, 'others'],
     [{ kind: 'pr', on: 'merged' }, 'self'],
     [{ kind: 'issue', on: 'opened' }, 'others'],
     [{ kind: 'session', on: 'stopped' }, 'self'],
@@ -162,7 +167,9 @@ describe('trust', () => {
     ['act', [mine], [], false],
     ['act', [], [], false],
     ['observe', [theirs], [], false],
-    ['observe', [mine, theirs], [draft], false]
+    ['observe', [mine, theirs], [draft], false],
+    ['act', [{ kind: 'pr', on: 'check-red', mine: true }], [], false],
+    ['act', [{ kind: 'pr', on: 'check-red' }], [], true]
   ])('needsPeople: %s with %o and %o is %s', (mode, triggers, conditions, needs) => {
     expect(needsPeople({ mode, triggers, conditions })).toBe(needs)
   })

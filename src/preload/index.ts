@@ -67,6 +67,7 @@ import type {
   NeedsActResult
 } from '../main/automations/ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
@@ -3152,10 +3153,17 @@ const api = {
     /**
      * `background: true` marks the canvas' interval refresh: main skips it (and hands back the last
      * snapshot) while the GitHub budget is `low` or `exhausted`. A load on open, and the manual
-     * refresh, never pass it (T611).
+     * refresh, never pass it (T611). `opening: true` marks a canvas being shown: it runs, and takes the
+     * shared pull request read while that is fresh; the manual refresh passes neither and reads GitHub.
      */
-    opts?: { background?: boolean }
+    opts?: { background?: boolean; opening?: boolean }
   ): Promise<PrStackSnapshot> => ipcRenderer.invoke('pr-stack:load', repoPath, worktrees, opts),
+  /**
+   * T83: the canvas of what Harnu already knows about the repo, at once and without asking GitHub;
+   * `null` when nothing is known. `fetchedAt` is the age of its pull requests, which can be days.
+   */
+  prStackLast: (repoPath: string, worktrees?: PrStackWorktree[]): Promise<PrStackSnapshot | null> =>
+    ipcRenderer.invoke('pr-stack:last', repoPath, worktrees),
   /**
    * Option+click on a PR link in a transcript: `{ prNumber }` when `url` is an
    * OPEN pull request of the folder's own repo (checked with `gh`), else `null`.
@@ -3605,6 +3613,9 @@ const api = {
   /** One Needs you button; `folder` is Choose folder's pick. */
   automationsNeedsAct: (req: NeedsActRequest): Promise<NeedsActResult> =>
     ipcRenderer.invoke('automations:needsAct', req),
+  /** Automations P5 S-5 (D-12): the project's collaborators with push, for the people picker. */
+  automationsCollaborators: (folder: string): Promise<CollaboratorsRead> =>
+    ipcRenderer.invoke('automations:collaborators', folder),
   /** At most one every 250 ms, with every row, when they changed. */
   onAutomationsNeedsChanged: (cb: (rows: NeedsRow[]) => void): (() => void) =>
     subscribe('automations:needsChanged', cb),

@@ -56,6 +56,13 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...real, execFile }
 })
 
+/**
+ * Automations P5 S-8: PRs are read through the shared GitHub reader, and one read is two `gh pr list`
+ * calls (every open PR, then the newest of any state). A read is counted by its first call.
+ */
+const prReads = (): number =>
+  gh.log.filter((a) => a[0] === 'pr' && a[1] === 'list' && a.includes('open')).length
+
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
 
@@ -226,14 +233,14 @@ describe('findPrsForWorktrees', () => {
     })
   })
 
-  it('joins bare branches and PR numbers from ONE gh call', async () => {
+  it('joins bare branches and PR numbers from ONE PR read', async () => {
     const { findPrsForWorktrees } = await import('../src/main/pr-stack')
     const j = await findPrsForWorktrees(repo, {
       worktrees: [wt],
       branches: ['feat/other'],
       numbers: [8, 404]
     })
-    expect(gh.calls).toBe(1)
+    expect(prReads()).toBe(1)
     expect(j.branches['feat/other'].map((p) => p.number)).toEqual([8])
     expect(j.numbers[8]?.state).toBe('MERGED')
     expect(j.numbers[404]).toBeNull()
@@ -267,14 +274,14 @@ describe('findPrsForWorktrees', () => {
 describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
   const refs = { worktrees: [] as string[], branches: ['feat/other'], numbers: [7] }
 
-  it('is single-flight per repo root: two concurrent joins call gh once', async () => {
+  it('is single-flight per repo root: two concurrent joins read once', async () => {
     gh.delayMs = 50
     const { findPrsForWorktrees } = await import('../src/main/pr-stack')
     const [a, b] = await Promise.all([
       findPrsForWorktrees(repo, refs),
       findPrsForWorktrees(repo, { worktrees: [wt], branches: [], numbers: [8] })
     ])
-    expect(gh.calls).toBe(1)
+    expect(prReads()).toBe(1)
     expect(a.numbers[7]?.state).toBe('OPEN')
     expect(b.numbers[8]?.state).toBe('MERGED')
     expect(b.worktrees[wt].prs.map((p) => p.number).sort()).toEqual([7, 9])
@@ -284,7 +291,7 @@ describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
     const { findPrsForWorktrees } = await import('../src/main/pr-stack')
     await findPrsForWorktrees(repo, refs)
     await findPrsForWorktrees(repo, refs)
-    expect(gh.calls).toBe(1)
+    expect(prReads()).toBe(1)
     const real = Date.now()
     const spy = vi.spyOn(Date, 'now').mockReturnValue(real + 60_001)
     try {
@@ -292,7 +299,7 @@ describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
     } finally {
       spy.mockRestore()
     }
-    expect(gh.calls).toBe(2)
+    expect(prReads()).toBe(2)
   })
 
   it('does not cache a failure: the next call retries gh', async () => {
@@ -301,7 +308,7 @@ describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
     expect((await findPrsForWorktrees(repo, refs)).ghAvailable).toBe(false)
     gh.mode = 'ok'
     const j = await findPrsForWorktrees(repo, refs)
-    expect(gh.calls).toBe(2)
+    expect(prReads()).toBe(2)
     expect(j.ghAvailable).toBe(true)
     expect(j.numbers[7]?.state).toBe('OPEN')
   })
@@ -312,7 +319,7 @@ describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
     await findPrsForWorktrees(repo, refs)
     await findPrsForWorktrees(other, refs)
     await findPrsForWorktrees(repo, refs)
-    expect(gh.calls).toBe(2)
+    expect(prReads()).toBe(2)
   })
 
   it('a wait budget answers ghAvailable false in time, while the fetch lands in the cache', async () => {
@@ -323,11 +330,12 @@ describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
     expect(Date.now() - t0).toBeLessThan(250)
     expect(late.ghAvailable).toBe(false)
     expect(late.numbers[7]).toBeNull()
-    await new Promise((r) => setTimeout(r, 350))
+    // One read is two `gh pr list` calls in a row, 300 ms each.
+    await new Promise((r) => setTimeout(r, 750))
     const warm = await findPrsForWorktrees(repo, refs, { waitMs: 20 })
     expect(warm.ghAvailable).toBe(true)
     expect(warm.numbers[7]?.state).toBe('OPEN')
-    expect(gh.calls).toBe(1)
+    expect(prReads()).toBe(1)
   })
 })
 

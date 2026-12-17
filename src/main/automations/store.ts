@@ -12,7 +12,14 @@ import { dirname } from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { normalizePause } from '../scheduler-failure-core'
 import type { NetworkLossNotice } from '../scheduler-store'
-import type { Automation, AutomationsFile, FolderState, UnmigratedEntry } from './types'
+import type {
+  Automation,
+  AutomationsFile,
+  FolderState,
+  QueuedRun,
+  SeenKey,
+  UnmigratedEntry
+} from './types'
 
 /** What the file holds beyond the PRD type: the retired field a migrated worker may still carry. */
 export type StoredAutomation = Automation & { extraReadCommands?: string[] }
@@ -49,13 +56,50 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
+const isSeenKey = (v: unknown): v is SeenKey =>
+  isObject(v) && typeof v.key === 'string' && Number.isFinite(v.at)
+
+const isStrings = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string')
+
+/** The well-formed queued runs, one per subject, the first kept (P5 S-4, R-8). */
+function readQueue(raw: unknown): QueuedRun[] {
+  if (!Array.isArray(raw)) return []
+  const out: QueuedRun[] = []
+  for (const q of raw) {
+    if (
+      !isObject(q) ||
+      typeof q.subject !== 'string' ||
+      typeof q.key !== 'string' ||
+      typeof q.line !== 'string' ||
+      !isStrings(q.also) ||
+      !Number.isFinite(q.at) ||
+      !Number.isFinite(q.closesAt) ||
+      out.some((x) => x.subject === q.subject)
+    ) {
+      continue
+    }
+    out.push({
+      subject: q.subject,
+      key: q.key,
+      line: q.line,
+      also: q.also,
+      at: q.at as number,
+      closesAt: q.closesAt as number,
+      ...(q.held === true ? { held: true as const } : {})
+    })
+  }
+  return out
+}
+
 function readFolderState(raw: unknown): FolderState {
   const o = isObject(raw) ? raw : {}
   const paused = normalizePause(o.paused)
   const state: FolderState = {
     ...(o as Partial<FolderState>),
     failureStreak: typeof o.failureStreak === 'number' ? o.failureStreak : 0,
-    seenKeys: Array.isArray(o.seenKeys) ? (o.seenKeys as string[]) : []
+    // Phase 3 declared string keys and never wrote one; only `{ key, at }` reads (P5 S-4, R-3).
+    seenKeys: Array.isArray(o.seenKeys) ? o.seenKeys.filter(isSeenKey) : []
   }
   if (paused) state.paused = paused
   else delete state.paused
@@ -65,6 +109,17 @@ function readFolderState(raw: unknown): FolderState {
   if (!isObject(pending) || typeof pending.key !== 'string' || !Number.isFinite(pending.at)) {
     delete state.pending
   }
+  const queue = readQueue(o.queue)
+  if (queue.length > 0) state.queue = queue
+  else delete state.queue
+  // P5 S-5 (R-11): a mark that is not one is dropped; an answer that is not Run all is no answer.
+  const many: unknown = o.manyEvents
+  if (isObject(many) && Number.isFinite(many.since)) {
+    state.manyEvents = {
+      since: many.since as number,
+      ...(many.answer === 'all' ? { answer: 'all' as const } : {})
+    }
+  } else delete state.manyEvents
   const missing: unknown = state.missingSkills
   if (
     !Array.isArray(missing) ||

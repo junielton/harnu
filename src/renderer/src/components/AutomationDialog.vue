@@ -11,6 +11,13 @@
  * does not draw (run on boot, the system prompt, a trigger kind phase 4 cannot edit) are kept as
  * stored. Saving is refused, with the reason under the field, for no name, no trigger, a time or
  * hours field that does not read as HH:MM, no prompt or no project.
+ *
+ * P5 S-6: every trigger kind gets a row (`describeTrigger`); one with a detail (a clock, a file path,
+ * a card column, a check's "yours") opens its small form in place. While a project is not on GitHub
+ * (its origin read with `githubPullsUrl`, no `gh` call) the trigger list's GitHub items are disabled
+ * and a GitHub trigger refuses Save. _Only if_ adds the event conditions and the people picker
+ * (`AutomationConditions.vue`), and Save is refused for Make changes on a trigger others can cause
+ * without people (R-10), naming why.
  */
 import { computed, ref, watch, type WritableComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -21,14 +28,22 @@ import SegmentedControl from './ui/SegmentedControl.vue'
 import FolderCombobox from './ui/FolderCombobox.vue'
 import SchedulerPromptField from './SchedulerPromptField.vue'
 import TriggerPicker from './TriggerPicker.vue'
+import AutomationConditions from './AutomationConditions.vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
 import {
+  CARD_COLUMNS,
+  conditionName,
   draftFrom,
   draftToSave,
   effortOptions,
+  filePathOk,
   MAX_TRIGGERS,
+  readsGithub,
   refusals,
+  triggerHasDetail,
+  triggerTrustOf,
+  unofferedConditions,
   runsPerWeek,
   toggleDay,
   triggerDays,
@@ -37,7 +52,7 @@ import {
   type Refusal
 } from '../lib/automation-form'
 import {
-  describeWhen,
+  describeTrigger,
   SUBJECTS,
   type Translate,
   DEFAULT_HOURS,
@@ -116,7 +131,8 @@ const title = computed(() =>
 /** A red time or hours field refuses Save too (it says why under the field already). */
 const pending = computed(() => ({
   badTime: timeDrafts.value.some(isBadTime),
-  badHours: !!hours.value && hoursProblem.value !== null
+  badHours: !!hours.value && hoursProblem.value !== null,
+  notOnGithub: notOnGithub.value
 }))
 const shownRefusals = computed<Refusal[]>(() =>
   attempted.value && draft.value ? refusals(draft.value, pending.value) : []
@@ -127,9 +143,15 @@ const refused = (field: Refusal): boolean => shownRefusals.value.includes(field)
 const isClock = (tr: AutomationTrigger): tr is ClockTrigger =>
   tr.kind === 'interval' || tr.kind === 'times'
 
-const clockRows = computed(() =>
-  (draft.value?.triggers ?? []).flatMap((tr, index) => (isClock(tr) ? [{ tr, index }] : []))
+const triggerRows = computed(() =>
+  (draft.value?.triggers ?? []).map((tr, index) => ({ tr, index }))
 )
+/** The open row's trigger, of any kind. */
+const openAny = computed<AutomationTrigger | null>(() => {
+  const i = openRow.value
+  return i === null ? null : (draft.value?.triggers[i] ?? null)
+})
+const hasEventTrigger = computed(() => (draft.value?.triggers ?? []).some((tr) => !isClock(tr)))
 const openTrigger = computed<ClockTrigger | null>(() => {
   const i = openRow.value
   const tr = i === null ? undefined : draft.value?.triggers[i]
@@ -161,16 +183,92 @@ function removeRow(index: number): void {
 
 const canAddTrigger = computed(() => (draft.value?.triggers.length ?? 0) < MAX_TRIGGERS)
 
-function addTrigger(kind: ClockTrigger['kind']): void {
+function addTrigger(picked: AutomationTrigger): void {
   pickerOpen.value = false
   if (!draft.value || !canAddTrigger.value) return
-  const fresh: ClockTrigger =
-    kind === 'times'
+  const fresh: AutomationTrigger =
+    picked.kind === 'times'
       ? { ...DEFAULT_TIMES, days: [...DEFAULT_TIMES.days], at: [...DEFAULT_TIMES.at] }
-      : { ...DEFAULT_INTERVAL }
+      : picked.kind === 'interval'
+        ? { ...DEFAULT_INTERVAL }
+        : { ...picked }
   draft.value.triggers = [...draft.value.triggers, fresh]
-  editRow(draft.value.triggers.length - 1)
+  if (triggerHasDetail(fresh)) editRow(draft.value.triggers.length - 1)
 }
+
+// ── Event triggers' small forms (P5 S-6) ───────────────────────────────────────────────────────
+function onFilePath(e: Event): void {
+  const tr = openAny.value
+  if (openRow.value === null || tr?.kind !== 'file') return
+  setTrigger(openRow.value, { ...tr, path: (e.target as HTMLInputElement).value.trim() })
+}
+
+function onCardColumn(to: string | null): void {
+  const tr = openAny.value
+  if (openRow.value === null || tr?.kind !== 'card') return
+  const { to: _old, ...rest } = tr
+  void _old
+  setTrigger(openRow.value, to ? { ...rest, to } : rest)
+}
+
+function onMine(e: Event): void {
+  const tr = openAny.value
+  if (openRow.value === null || tr?.kind !== 'pr') return
+  const { mine: _old, ...rest } = tr
+  void _old
+  setTrigger(openRow.value, (e.target as HTMLInputElement).checked ? { ...rest, mine: true } : rest)
+}
+
+/** A row's file path refuses Save only once Save was pressed, or once something was typed. */
+const pathBad = (tr: AutomationTrigger): boolean =>
+  tr.kind === 'file' && !filePathOk(tr.path) && (attempted.value || tr.path !== '')
+
+// ── GitHub (P5 S-6, PRD §10) ─────────────────────────────────────────────────────────────────
+/** Each project's origin, read once: `true` on GitHub, `false` not, absent while unknown. */
+const onGithub = ref<Record<string, boolean>>({})
+watch(
+  () => draft.value?.folders.join('\n') ?? '',
+  () => {
+    for (const folder of draft.value?.folders ?? []) {
+      if (folder in onGithub.value) continue
+      void Promise.resolve()
+        .then(() => window.api.githubPullsUrl(folder))
+        .then((url: unknown) => {
+          // Only a read that answered decides; a missing answer leaves it unknown.
+          if (url === null || typeof url === 'string') {
+            onGithub.value = { ...onGithub.value, [folder]: typeof url === 'string' }
+          }
+        })
+        .catch(() => undefined)
+    }
+  },
+  { immediate: true }
+)
+const notOnGithub = computed(() =>
+  (draft.value?.folders ?? []).filter((f) => onGithub.value[f] === false)
+)
+const githubBlocked = computed(() =>
+  notOnGithub.value.length > 0
+    ? t('automations.trigger.notOnGithub', { name: folderAlias(notOnGithub.value[0]) })
+    : null
+)
+/** Make changes on a trigger other people can cause: the red note says people are required. */
+const othersCanStart = computed(() =>
+  (draft.value?.triggers ?? []).some((tr) => triggerTrustOf(tr) === 'others')
+)
+const unofferedNames = computed(() =>
+  draft.value ? unofferedConditions(draft.value).map((c) => conditionName(c.kind, t)) : []
+)
+const detailMissingNames = computed(() =>
+  (draft.value?.conditions ?? [])
+    .filter(
+      (c) =>
+        (c.kind === 'label' && c.name.trim() === '') ||
+        (c.kind === 'branch' && c.glob.trim() === '') ||
+        (c.kind === 'paths' && c.globs.length === 0)
+    )
+    .map((c) => conditionName(c.kind, t))
+)
 
 /** What each kind last held, per row, so switching back and forth loses nothing. */
 const remembered = new Map<number, { interval?: IntervalTrigger; times?: TimesTrigger }>()
@@ -411,6 +509,7 @@ const notifyModel = choice('notifyOn')
 const missedModel = choice('ifMissed')
 
 // ── Footer ───────────────────────────────────────────────────────────────
+/** The estimate counts clock runs only, so it is left out once an event can start it. */
 const estimate = computed(() => {
   const n = draft.value ? runsPerWeek(draft.value) : 0
   return t('automations.form.estimate', { n }, n)
@@ -519,11 +618,16 @@ const SMALL_BUTTON =
       >
         <span :class="LABEL">{{ t('automations.form.when') }}</span>
         <div class="flex min-w-0 flex-col gap-1.5">
-          <template v-for="row in clockRows" :key="row.index">
+          <template v-for="row in triggerRows" :key="row.index">
             <div
               data-test="trigger-row"
               data-dsqa-part="trigger-row"
-              class="flex min-h-8 items-center gap-2 rounded-[5px] border border-border-2 bg-bg px-2.5"
+              class="flex min-h-8 items-center gap-2 rounded-[5px] border bg-bg px-2.5"
+              :class="
+                pathBad(row.tr) || (refused('github') && readsGithub(row.tr))
+                  ? 'border-red-line'
+                  : 'border-border-2'
+              "
             >
               <Zap
                 :size="14"
@@ -532,9 +636,10 @@ const SMALL_BUTTON =
                 aria-hidden="true"
               />
               <span class="min-w-0 flex-1 truncate text-[12.5px] text-text">{{
-                describeWhen(row.tr, translate)
+                describeTrigger(row.tr, translate)
               }}</span>
               <button
+                v-if="triggerHasDetail(row.tr)"
                 type="button"
                 data-test="trigger-edit"
                 :class="ICON_BUTTON"
@@ -702,6 +807,90 @@ const SMALL_BUTTON =
                 </div>
               </div>
             </div>
+
+            <!-- An event trigger's small form (P5 S-6) -->
+            <div
+              v-else-if="openRow === row.index && openAny && triggerHasDetail(openAny)"
+              data-dsqa-part="when-editor"
+              class="flex flex-col gap-2 rounded-[5px] border border-border bg-surface-2 p-3"
+            >
+              <div
+                v-if="openAny.kind === 'file'"
+                class="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3"
+              >
+                <label
+                  :for="`automation-path-${row.index}`"
+                  class="pt-1.5 text-[12px] text-text-2"
+                  >{{ t('automations.trigger.path') }}</label
+                >
+                <div class="min-w-0">
+                  <input
+                    :id="`automation-path-${row.index}`"
+                    type="text"
+                    data-test="file-path"
+                    class="w-full font-mono"
+                    :class="[INPUT, inputBorder(pathBad(openAny))]"
+                    :value="openAny.path"
+                    :aria-invalid="pathBad(openAny) ? 'true' : undefined"
+                    placeholder="docs/plan.md"
+                    @change="onFilePath"
+                  />
+                  <p v-if="pathBad(openAny)" data-refusal="path" :class="REFUSAL">
+                    {{ t('automations.trigger.pathBad') }}
+                  </p>
+                  <p v-else :class="HINT">{{ t('automations.trigger.pathHint') }}</p>
+                </div>
+              </div>
+
+              <div
+                v-else-if="openAny.kind === 'card'"
+                class="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3"
+              >
+                <span class="pt-1.5 text-[12px] text-text-2">{{
+                  t('automations.trigger.to')
+                }}</span>
+                <div
+                  data-test="card-column"
+                  class="flex flex-wrap gap-1"
+                  role="group"
+                  :aria-label="t('automations.trigger.to')"
+                >
+                  <button
+                    v-for="col in [null, ...CARD_COLUMNS]"
+                    :key="col ?? 'any'"
+                    type="button"
+                    :aria-pressed="(openAny.to ?? null) === col"
+                    class="h-7 rounded-[5px] border px-2.5 text-[12px] transition-colors duration-(--dur-fast) ease-(--ease)"
+                    :class="
+                      (openAny.to ?? null) === col
+                        ? 'border-accent-line bg-accent-soft text-accent'
+                        : 'border-border bg-surface text-text-3 hover:bg-surface-2'
+                    "
+                    @click="onCardColumn(col)"
+                  >
+                    {{
+                      col
+                        ? t(`automations.trigger.column.${col}`)
+                        : t('automations.trigger.anyColumn')
+                    }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-else-if="openAny.kind === 'pr'">
+                <label class="flex h-[34px] items-center gap-2 text-[12.5px] text-text">
+                  <input
+                    type="checkbox"
+                    data-test="trigger-mine"
+                    class="size-3.5 accent-(--color-accent)"
+                    :checked="openAny.mine === true"
+                    @change="onMine"
+                  />
+                  {{ t('automations.trigger.mineLabel') }}
+                </label>
+                <p :class="HINT" class="mt-0">{{ t('automations.trigger.mineHint') }}</p>
+              </div>
+            </div>
           </template>
 
           <div class="relative">
@@ -718,14 +907,27 @@ const SMALL_BUTTON =
             </button>
             <TriggerPicker
               v-if="pickerOpen"
+              :github-blocked="githubBlocked"
               class="absolute top-full right-0 left-0 z-20 mt-1"
               @pick="addTrigger"
               @close="pickerOpen = false"
             />
           </div>
-          <span :class="HINT">{{ t('automations.form.whenHint') }}</span>
+          <span :class="HINT">{{
+            hasEventTrigger ? t('automations.form.whenHintEvents') : t('automations.form.whenHint')
+          }}</span>
           <p v-if="refused('trigger')" data-refusal="trigger" :class="REFUSAL">
             {{ t('automations.form.needTrigger') }}
+          </p>
+          <p
+            v-if="refused('path') && !triggerRows.some((r) => openRow === r.index && pathBad(r.tr))"
+            data-refusal="path"
+            :class="REFUSAL"
+          >
+            {{ t('automations.trigger.pathBad') }}
+          </p>
+          <p v-if="refused('github')" data-refusal="github" :class="REFUSAL">
+            {{ t('automations.form.needGithub', { name: folderAlias(notOnGithub[0] ?? '') }) }}
           </p>
         </div>
       </div>
@@ -767,10 +969,14 @@ const SMALL_BUTTON =
               <X :size="13" :stroke-width="1.7" aria-hidden="true" />
             </button>
           </div>
-          <button v-else type="button" :class="SMALL_BUTTON" class="mt-1.5" @click="setHours(true)">
-            <Plus :size="11" :stroke-width="1.7" aria-hidden="true" />
-            {{ t('automations.form.addCondition') }}
-          </button>
+          <AutomationConditions
+            v-model="draft.conditions"
+            :class="hours ? 'mt-1.5' : ''"
+            :triggers="draft.triggers"
+            :folders="draft.folders"
+            :has-hours="!!hours"
+            @add-hours="setHours(true)"
+          />
           <p v-if="hours && hoursProblem === 'same'" data-refusal="hours" :class="REFUSAL">
             {{ t('scheduler.settings.hoursSame') }}
           </p>
@@ -779,6 +985,28 @@ const SMALL_BUTTON =
           </p>
           <p v-else-if="crossesMidnight" :class="HINT">
             {{ t('scheduler.settings.hoursMidnight') }}
+          </p>
+          <p
+            v-for="name in refused('condition') ? unofferedNames : []"
+            :key="`unoffered-${name}`"
+            data-refusal="condition"
+            :class="REFUSAL"
+          >
+            {{ t('automations.cond.notOffered', { name }) }}
+          </p>
+          <p
+            v-for="name in refused('conditionDetail') ? detailMissingNames : []"
+            :key="`detail-${name}`"
+            data-refusal="conditionDetail"
+            :class="REFUSAL"
+          >
+            {{ t('automations.form.needConditionDetail', { name }) }}
+          </p>
+          <p v-if="refused('people')" data-refusal="people" :class="REFUSAL">
+            {{ t('automations.form.needPeople') }}
+          </p>
+          <p v-if="refused('peopleEmpty')" data-refusal="peopleEmpty" :class="REFUSAL">
+            {{ t('automations.form.needPeopleList') }}
           </p>
         </div>
       </div>
@@ -869,7 +1097,10 @@ const SMALL_BUTTON =
             />
             <span
               ><b class="font-semibold text-text">{{ t('automations.form.actWarnLead') }}</b>
-              {{ t('automations.form.actWarn') }}</span
+              {{ t('automations.form.actWarn') }}
+              <template v-if="othersCanStart">{{
+                t('automations.form.actNeedsPeople')
+              }}</template></span
             >
           </div>
         </div>
@@ -990,7 +1221,12 @@ const SMALL_BUTTON =
     </div>
 
     <template #meta>
-      <span data-test="estimate" class="text-[11px] leading-4 text-text-3">{{ estimate }}</span>
+      <span
+        v-if="!hasEventTrigger"
+        data-test="estimate"
+        class="text-[11px] leading-4 text-text-3"
+        >{{ estimate }}</span
+      >
     </template>
     <template #footer>
       <Button variant="ghost" size="sm" data-test="cancel" @click="store.closeDialog()">

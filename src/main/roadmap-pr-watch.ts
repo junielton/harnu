@@ -6,10 +6,12 @@
  *
  * 1. The PR poll (any agent, PRs opened by hand). Per repo with an In Progress
  *    `worktree` card that has an `executedIn` branch (a branch Harnu cut for
- *    that card; A-13), it asks the
- *    PR Stack's cached `gh pr list` join (`findPrsForWorktrees`) for those
- *    branches and moves each card whose branch has an open PR. No candidate
- *    card means no `gh` call; the cadence follows the GitHub budget.
+ *    that card; A-13), it asks the mission facts' PR join (`findPrsForWorktrees`)
+ *    for those branches and moves each card whose branch has an open PR. The join
+ *    reads the app's shared GitHub reader (Automations P5 S-9), so a pass costs
+ *    nothing while a mission, the PR Stack or an automation has just read the repo;
+ *    alone, it costs one shared read (two `gh pr list` calls). No candidate card
+ *    means no `gh` call; the cadence follows the GitHub budget.
  * 2. The hook fast path (Claude Code only). The bridge hands a `PostToolUse` /
  *    `Bash` payload to {@link handlePrCreateHook}; a `gh pr create` that printed
  *    a PR URL of the card's own repo moves the card bound to that session.

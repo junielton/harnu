@@ -37,6 +37,16 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => null }))
+const reader = vi.hoisted(() => ({ asked: [] as string[] }))
+vi.mock('../../src/main/automations/github-reader', async (orig) => ({
+  ...(await orig<object>()),
+  githubReader: {
+    collaborators: async (repo: string) => {
+      reader.asked.push(repo)
+      return { status: 'ok', logins: ['octocat', 'hubot'] }
+    }
+  }
+}))
 
 let stop: (() => void) | null = null
 let pushes: AutomationsChange[] = []
@@ -199,6 +209,49 @@ describe('automations channels', () => {
     await expect(call('automations:save', times(twelve))).resolves.toMatchObject({
       triggers: [{ kind: 'times', at: twelve }]
     })
+  })
+
+  it('refuses a file trigger whose path is not a relative path inside the project', async () => {
+    const file = (p: unknown): Record<string, unknown> =>
+      draft('file', { triggers: [{ kind: 'file', path: p }] })
+    for (const p of [undefined, 42, '/abs/docs', 'C:\\repo', '../x', 'a/../../x']) {
+      await expect(call('automations:save', file(p)), JSON.stringify(p)).rejects.toMatchObject({
+        code: 'AUTOMATION_INVALID'
+      })
+    }
+    await expect(onDisk()).rejects.toThrow()
+
+    await expect(call('automations:save', file('docs'))).resolves.toMatchObject({
+      triggers: [{ kind: 'file', path: 'docs' }]
+    })
+  })
+
+  it('refuses Make changes with a PR trigger and no people (R-10, AC-9)', async () => {
+    const pr = (conditions: unknown[]): Record<string, unknown> =>
+      draft('trust', { mode: 'act', triggers: [{ kind: 'pr', on: 'opened' }], conditions })
+    await expect(call('automations:save', pr([]))).rejects.toMatchObject({
+      code: 'AUTOMATION_INVALID',
+      message: expect.stringContaining('TRIGGER_NEEDS_PEOPLE')
+    })
+    await expect(onDisk()).rejects.toThrow()
+
+    await expect(
+      call('automations:save', pr([{ kind: 'people', logins: ['octocat'] }]))
+    ).resolves.toMatchObject({ mode: 'act' })
+  })
+
+  it('reads the people picker from the shared reader, per project (R-10, D-12)', async () => {
+    reader.asked = []
+    await expect(call('automations:collaborators', folder)).resolves.toEqual({
+      status: 'ok',
+      logins: ['octocat', 'hubot']
+    })
+    expect(reader.asked).toEqual([folder])
+    await expect(call('automations:collaborators', 42)).resolves.toEqual({
+      status: 'failed',
+      logins: []
+    })
+    expect(reader.asked).toEqual([folder])
   })
 
   it('refuses days a times trigger cannot hold: none, out of 0 to 6, or repeated', async () => {

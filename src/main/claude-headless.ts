@@ -41,6 +41,7 @@ export const CLAUDE_HEADLESS_FLAG = {
   mcpConfig: '--mcp-config',
   settingSources: '--setting-sources',
   noSessionPersistence: '--no-session-persistence',
+  sessionId: '--session-id',
   outputFormat: '--output-format',
   disableSlashCommands: '--disable-slash-commands',
   tools: '--tools',
@@ -64,6 +65,8 @@ export const headlessFlag = {
   /** `''` loads no settings file at all. */
   settingSources: (sources: string): string[] => [F.settingSources, sources],
   noSessionPersistence: (): string[] => [F.noSessionPersistence],
+  /** The run's session id, chosen by the caller (a UUID). Never with `--resume` or `--continue`. */
+  sessionId: (id: string): string[] => [F.sessionId, id],
   outputFormat: (format: 'json'): string[] => [F.outputFormat, format],
   disableSlashCommands: (): string[] => [F.disableSlashCommands],
   /** The built-in tools the CLI loads at all: an allowlist. An empty list loads none. */

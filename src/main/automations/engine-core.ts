@@ -7,11 +7,21 @@
  * Everything counts due instants, never beats: an interval's instants are `lastRunAt + k · period`
  * that fall on one of its days, a `times` trigger's are its slots, and each is consumed once per
  * project by moving that project's `lastRunAt`. Pure: no Electron, no fs, no clock of its own.
+ *
+ * Automations P5 S-4 adds events (spec R-2 to R-6, R-8): a look may carry the events that just
+ * arrived. Each one that matches a project (R-2) and is new (R-3) and whose fact conditions hold (R-5)
+ * is written to that project's per-subject queue (R-4, R-8); a queued run starts once its 30 s join
+ * has closed and a slot is free. Runs are keyed per subject, so two PRs can run at once.
  */
 
 import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
 import { pauseGate } from '../scheduler-failure-core'
-import { evaluateConditions } from './events-core'
+import {
+  evaluateConditions,
+  needsPeople,
+  type AutomationEvent,
+  type ConditionContext
+} from './events-core'
 import {
   missedTime,
   nextIntervalDayStart,
@@ -20,13 +30,13 @@ import {
   shouldCatchUp
 } from './times-core'
 import type { StoredAutomation } from './store'
-import type { Automation, FolderState, Trigger } from './types'
+import type { Automation, Condition, FolderState, QueuedRun, SeenKey, Trigger } from './types'
 
 /**
- * What asked: the 30-second beat, the computer waking, the app starting, or a run ending (which only
- * serves what waits).
+ * What asked: the 30-second beat, the computer waking, the app starting, a run ending (which only
+ * serves what waits), or events arriving or a join closing (which admit them and serve what waits).
  */
-export type PlanReason = 'beat' | 'resume' | 'boot' | 'tick-end'
+export type PlanReason = 'beat' | 'resume' | 'boot' | 'tick-end' | 'event'
 
 export interface EngineState {
   reason: PlanReason
@@ -36,6 +46,8 @@ export interface EngineState {
   lookedAt?: number
   /** The store cannot be written, so no slot can be consumed and nothing may start. */
   readOnly?: boolean
+  /** Automations P5 S-4: the events that arrived since the last look, oldest first. */
+  events?: readonly AutomationEvent[]
 }
 
 export interface ProjectRef {
@@ -43,10 +55,23 @@ export interface ProjectRef {
   folder: string
 }
 
-export type PlannedSkip = ProjectRef & { skipReason: 'condition' | 'queued' }
+/** What an event run stands for (`Run.trigger`, R-6). `also` only when other events joined it. */
+export interface RunTrigger {
+  key: string
+  line: string
+  also?: string[]
+}
+
+/** A run to start. An event run names its subject and trigger; a clock run has neither. */
+export type PlannedStart = ProjectRef & { subject?: string; trigger?: RunTrigger }
+
+export type PlannedSkip = ProjectRef & {
+  skipReason: 'condition' | 'queued'
+  trigger?: RunTrigger
+}
 
 export interface Plan {
-  start: ProjectRef[]
+  start: PlannedStart[]
   skip: PlannedSkip[]
   /** Due runs that stay waiting for a free slot. */
   pending: ProjectRef[]
@@ -62,6 +87,31 @@ const ON_TIME_MS = 60_000
 
 export const projectKey = (automationId: string, folder: string): string =>
   `${automationId}\n${folder}`
+
+/** The subject of a clock run (a due time, a run on boot, Run now): one slot per project (R-8). */
+export const CLOCK_SUBJECT = 'clock'
+
+/**
+ * What one live run is keyed by: its project for a clock run, its project and subject for an event
+ * run, so one PR never runs twice at once and two PRs can (D-1).
+ */
+export const runKey = (automationId: string, folder: string, subject?: string): string =>
+  subject === undefined || subject === CLOCK_SUBJECT
+    ? projectKey(automationId, folder)
+    : `${projectKey(automationId, folder)}\n${subject}`
+
+/** Events on one subject inside this of the first become one run (R-4). */
+export const JOIN_MS = 30_000
+/** A seen key is kept this long (R-3). */
+export const SEEN_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
+/** And at most this many per automation and project, the oldest out first (R-3). */
+export const SEEN_MAX = 2_000
+/** At most this many joined keys ride one queued run; the oldest leave first. */
+export const ALSO_MAX = 100
+/** Over this many queued runs in one project, the many-events row stands (R-8, R-11). */
+export const MANY_EVENTS_AFTER = 20
+/** While it stands, only this many of the newest queued runs may start. */
+export const MANY_EVENTS_KEEP = 5
 
 const emptyState = (): FolderState => ({ failureStreak: 0, seenKeys: [] })
 
@@ -233,12 +283,232 @@ interface Candidate {
   keep?: NonNullable<FolderState['pending']>
   /** A run on boot: it starts also past the cap. */
   boot?: boolean
+  /** An event run whose join has closed (R-4). */
+  event?: QueuedRun
 }
 
 function withoutPending(s: FolderState): FolderState {
   const { pending: _pending, ...rest } = s
   void _pending
   return rest
+}
+
+/** `s` with `queue` as its queue; an empty queue is no field at all. */
+function withQueue(s: FolderState, queue: readonly QueuedRun[]): FolderState {
+  const { queue: _queue, ...rest } = s
+  void _queue
+  return queue.length > 0 ? { ...rest, queue: [...queue] } : rest
+}
+
+// ---- Automations P5 S-4: events -------------------------------------------------------------
+
+const isHours = (c: Condition): boolean => c.kind === 'hours'
+
+/**
+ * The fact conditions (everything but `hours`) against one event's own facts (R-5). They apply to
+ * event runs only (D-5).
+ */
+function factsHold(conditions: readonly Condition[], facts: ConditionContext): boolean {
+  return evaluateConditions(
+    conditions.filter((c) => !isHours(c)),
+    facts
+  )
+}
+
+/** `hours` alone: what a clock run checks (D-5), and what an event run checks when its join closes. */
+function hoursHold(conditions: readonly Condition[], now: number, tz: string): boolean {
+  return evaluateConditions(conditions.filter(isHours), { now, timeZone: tz })
+}
+
+const runnableOf = (a: Pick<Automation, 'do'>): boolean =>
+  a.do.kind === 'prompt' && a.do.prompt.trim().length > 0
+
+/** Whether `trigger` listens to `ev` (R-2): same kind and `on`, and `to`, `path` and `mine`. */
+export function triggerMatches(trigger: Trigger, ev: AutomationEvent): boolean {
+  if (trigger.kind !== ev.kind) return false
+  switch (trigger.kind) {
+    case 'interval':
+    case 'times':
+      return false
+    case 'file':
+      return ev.on === 'changed' && ev.path === trigger.path
+    case 'card':
+      return trigger.on === ev.on && (trigger.to === undefined || trigger.to === ev.to)
+    case 'pr':
+      return trigger.on === ev.on && (trigger.mine !== true || ev.mine === true)
+    default:
+      return trigger.on === ev.on
+  }
+}
+
+/**
+ * Whether `trigger` may start `a` at all (R-10): a trigger others can cause on a Make changes
+ * automation with no people condition starts nothing. The verbs and the form refuse to save one; this
+ * holds for a store edited by hand.
+ */
+const trusted = (a: StoredAutomation, trigger: Trigger): boolean =>
+  !needsPeople({ mode: a.mode, triggers: [trigger], conditions: a.conditions })
+
+function matchesIn(
+  a: StoredAutomation,
+  folder: string,
+  state: FolderState | undefined,
+  ev: AutomationEvent
+): boolean {
+  return (
+    a.enabled &&
+    runnableOf(a) &&
+    ev.folder === folder &&
+    a.folders.includes(folder) &&
+    !state?.paused &&
+    a.triggers.some((t) => triggerMatches(t, ev) && trusted(a, t))
+  )
+}
+
+/**
+ * R-2: `ev` matches automation `a` in `folder` when the automation is on and has something to run,
+ * the event belongs to that project, the project is not paused there, and a trigger listens to it.
+ */
+export function eventMatches(a: StoredAutomation, folder: string, ev: AutomationEvent): boolean {
+  return matchesIn(a, folder, a.perFolder[folder], ev)
+}
+
+/**
+ * `seen` with `keys` added at `now` (R-3): a key seen again moves to the end, a key older than 14
+ * days leaves, and at most 2,000 stay, the oldest out first.
+ */
+export function markSeen(
+  seen: readonly SeenKey[],
+  keys: readonly string[],
+  now: number
+): SeenKey[] {
+  const fresh = new Set(keys)
+  const kept = seen.filter((k) => now - k.at <= SEEN_MAX_AGE_MS && !fresh.has(k.key))
+  return [...kept, ...[...fresh].map((key) => ({ key, at: now }))].slice(-SEEN_MAX)
+}
+
+const triggerOf = (q: Pick<QueuedRun, 'key' | 'line' | 'also'>): RunTrigger =>
+  q.also.length > 0 ? { key: q.key, line: q.line, also: [...q.also] } : { key: q.key, line: q.line }
+
+/**
+ * One matching event into one project's state (R-3, R-5, R-4, R-8): a key already seen or already
+ * queued changes nothing; one whose fact conditions fail is marked seen at once and answers the skip;
+ * anything else joins its subject's queued run, or opens one that closes `JOIN_MS` from now.
+ */
+function admitEvent(
+  state: FolderState,
+  conditions: readonly Condition[],
+  ev: AutomationEvent,
+  now: number
+): { state: FolderState; skip?: RunTrigger } {
+  if (state.seenKeys.some((k) => k.key === ev.key)) return { state }
+  const queue = state.queue ?? []
+  if (queue.some((q) => q.key === ev.key || q.also.includes(ev.key))) return { state }
+  if (!factsHold(conditions, ev.facts)) {
+    return {
+      state: { ...state, seenKeys: markSeen(state.seenKeys, [ev.key], now) },
+      skip: { key: ev.key, line: ev.line }
+    }
+  }
+  const i = queue.findIndex((q) => q.subject === ev.subject)
+  const next =
+    i >= 0
+      ? queue.map((q, j) =>
+          j === i
+            ? { ...q, key: ev.key, line: ev.line, also: [...q.also, q.key].slice(-ALSO_MAX) }
+            : q
+        )
+      : [
+          ...queue,
+          {
+            subject: ev.subject,
+            key: ev.key,
+            line: ev.line,
+            also: [],
+            at: now,
+            closesAt: now + JOIN_MS
+          }
+        ]
+  return { state: withQueue(state, next) }
+}
+
+function withoutMany(s: FolderState): FolderState {
+  const { manyEvents: _many, ...rest } = s
+  void _many
+  return rest
+}
+
+function unheld(q: QueuedRun): QueuedRun {
+  const { held: _held, ...rest } = q
+  void _held
+  return rest
+}
+
+/**
+ * R-8, R-11: after events joined `state`'s queue. Over 20 queued runs with no answer, the
+ * many-events mark stands and every run but the 5 newest is held; judged again on every arrival, so
+ * a burst spread over several looks is held too, and runs that start never let the next ones loose.
+ * Run all's answer holds nothing, and is forgotten once the queue is 20 or fewer.
+ */
+function holdMany(state: FolderState, now: number): FolderState {
+  const queue = state.queue ?? []
+  const mark = state.manyEvents
+  if (mark?.answer === 'all' || (!mark && queue.length <= MANY_EVENTS_AFTER)) return state
+  // Newest first by arrival; within one look, the later in the queue is the newer.
+  const newest = new Set(
+    queue
+      .map((q, i) => ({ q, i }))
+      .sort((x, y) => y.q.at - x.q.at || y.i - x.i)
+      .slice(0, MANY_EVENTS_KEEP)
+      .map((x) => x.q.subject)
+  )
+  const next = queue.map((q) => (newest.has(q.subject) ? unheld(q) : { ...q, held: true as const }))
+  return { ...withQueue(state, next), manyEvents: mark ?? { since: now } }
+}
+
+/**
+ * A project's many-events mark that no longer holds anything: the queue is empty, or Run all's
+ * answer has seen it fall to 20 or fewer.
+ */
+function settleMany(state: FolderState): FolderState {
+  const mark = state.manyEvents
+  if (!mark) return state
+  const n = (state.queue ?? []).length
+  if (n === 0 || (mark.answer === 'all' && n <= MANY_EVENTS_AFTER)) return withoutMany(state)
+  return state
+}
+
+/**
+ * The operator's answer on the many-events row (R-11) for one project. `all` (Run all) releases every
+ * held run; `newest` (Only the newest 5) drops them and marks their keys seen, so they never fire
+ * again. Either one clears the row.
+ */
+export function answerManyEvents(
+  state: FolderState,
+  answer: 'all' | 'newest',
+  now: number
+): FolderState {
+  const queue = state.queue ?? []
+  if (answer === 'all') {
+    const released = withQueue(state, queue.map(unheld))
+    return settleMany({
+      ...released,
+      manyEvents: { since: state.manyEvents?.since ?? now, answer }
+    })
+  }
+  const dropped = queue.filter((q) => q.held)
+  const kept = withQueue(
+    state,
+    queue.filter((q) => !q.held)
+  )
+  return withoutMany({
+    ...kept,
+    seenKeys: markSeen(
+      kept.seenKeys,
+      dropped.flatMap((q) => [q.key, ...q.also]),
+      now
+    )
+  })
 }
 
 export function plan(
@@ -256,8 +526,8 @@ export function plan(
   }
   const looked: Array<{ project: ProjectRef; prev: FolderState; state: FolderState }> = []
   const candidates: Candidate[] = []
-  const holds = (a: StoredAutomation): boolean =>
-    evaluateConditions(a.conditions, { now, timeZone: tz })
+  // D-5: a clock run checks `hours` alone; the fact conditions apply to event runs only.
+  const holds = (a: StoredAutomation): boolean => hoursHold(a.conditions, now, tz)
 
   for (const a of automations) {
     const runnable = a.do.kind === 'prompt' && a.do.prompt.trim().length > 0
@@ -290,8 +560,29 @@ export function plan(
       if (waiting && (!runnable || !wanted || outlived)) {
         entry.state = withoutPending(entry.state)
       }
+      // Event runs wait across a restart (AC-6), but not for an automation that is off: nothing
+      // started them, so none of their keys is seen.
+      if (entry.state.queue && (!runnable || !a.enabled)) entry.state = withQueue(entry.state, [])
+      entry.state = settleMany(entry.state)
       const gate = pauseGate(entry.state.paused, now)
       if (!runnable || gate.blocked) continue
+
+      // R-2 to R-5: the events of this look, written to the queue before anything starts (R-4).
+      let arrived = false
+      for (const ev of state.events ?? []) {
+        if (!matchesIn(a, folder, entry.state, ev)) continue
+        const admitted = admitEvent(entry.state, a.conditions, ev, now)
+        arrived ||= admitted.state.queue !== entry.state.queue && !admitted.skip
+        entry.state = admitted.state
+        if (admitted.skip)
+          out.skip.push({ ...project, skipReason: 'condition', trigger: admitted.skip })
+      }
+      if (arrived) entry.state = holdMany(entry.state, now)
+      // A join that has closed may start, also at boot (R-4); a held one waits for the answer (R-11).
+      for (const q of entry.state.queue ?? []) {
+        if (q.closesAt <= now && !q.held)
+          candidates.push({ a, project, state: entry.state, waiting: true, event: q })
+      }
 
       // A project that runs on boot is not checked again by If missed, so one boot starts one run.
       if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
@@ -306,7 +597,8 @@ export function plan(
         queued = { a, project, state: entry.state, waiting: true }
         candidates.push(queued)
       }
-      if (!a.enabled || state.reason === 'tick-end') continue
+      // A run ending or an event serves what waits; only the clock's own looks evaluate triggers.
+      if (!a.enabled || state.reason === 'tick-end' || state.reason === 'event') continue
 
       if (gate.due) {
         // A transient retry whose time has come runs even when no trigger is due.
@@ -339,12 +631,42 @@ export function plan(
   // Runs on boot, then the oldest waiting run, then what became due now, in list order.
   const age = (c: Candidate): number => {
     if (c.boot) return -Infinity
+    if (c.event) return c.event.at
     return c.waiting ? c.state.pending!.at : Infinity
   }
   const ordered = [...candidates].sort((x, y) => age(x) - age(y) || 0)
   let free = MAX_CONCURRENT_TICKS - running.length
   for (const c of ordered) {
     const entry = looked.find((l) => l.project === c.project)!
+    if (c.event) {
+      const q = c.event
+      const trigger = triggerOf(q)
+      const served = (): void => {
+        entry.state = withQueue(
+          entry.state,
+          (entry.state.queue ?? []).filter((x) => x.subject !== q.subject)
+        )
+        // Every key the run stands for, its own and the joined ones, and never earlier (R-5).
+        entry.state = {
+          ...entry.state,
+          seenKeys: markSeen(entry.state.seenKeys, [q.key, ...q.also], now)
+        }
+      }
+      if (!hoursHold(c.a.conditions, now, tz)) {
+        served()
+        out.skip.push({ ...c.project, skipReason: 'condition', trigger })
+      } else if (
+        free > 0 &&
+        !running.includes(runKey(c.project.automationId, c.project.folder, q.subject))
+      ) {
+        served()
+        out.start.push({ ...c.project, subject: q.subject, trigger })
+        free--
+      } else {
+        out.pending.push(c.project)
+      }
+      continue
+    }
     const key = projectKey(c.project.automationId, c.project.folder)
     if ((free > 0 || c.boot) && !running.includes(key)) {
       const manual = entry.state.pending?.key === 'manual'
@@ -370,7 +692,9 @@ export function plan(
     }
   }
 
-  for (const { project, prev, state: next } of looked) {
+  for (const entry of looked) {
+    entry.state = settleMany(entry.state)
+    const { project, prev, state: next } = entry
     if (next !== prev) out.update.push({ ...project, state: next })
   }
   return out

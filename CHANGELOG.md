@@ -17,29 +17,27 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
 - **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
 
+### Changed
+
+- **Harnu reads each repository's pull requests from GitHub once, however many screens and automations watch it.** The PR Stack, Review, missions and every automation with a pull request trigger share one read about once a minute (every two minutes when Harnu follows more than ten repos, every five while your GitHub budget runs low), so adding another automation on the same repo costs no more pull request list reads. Opening the PR Stack, or coming back to its tab, now takes that shared read too while it is fresh; before, it always asked GitHub again. **Refresh**, and a pull request link that opens a card Harnu has not seen yet, still ask at once. Cleanup keeps its own, much rarer read.
+- **The PR Stack opens at once.** It draws the pull requests Harnu already knows about, from your last visit, an automation or a mission, and from before a restart, then updates them in place when GitHub answers. Until then the time next to **Refresh** reads **as of 10:42** (with the day when the list is not from today), so an old list never looks current. Review thread counts and how far a branch is behind can appear a moment later, with the fresh list. Only a repository Harnu has never read still waits for GitHub.
+- **Reading pull requests from GitHub takes about half as long.** Harnu now asks for the open and the newest pull requests at the same time instead of one after the other, for the PR Stack, missions, Review and automations. It is the same number of list reads.
+- **Missions and the board read pull requests through Harnu's shared GitHub reader.** The pull request facts in a mission, and the check that moves a card to Review when its PR opens, now take the read the PR Stack and your automations already made on that repo, from any of its worktrees, so having them open together adds no pull request list reads. What they show is unchanged. CI runs and merge commits are still read separately, and still count as **Missions** in the GitHub budget.
+- **Review reads pull requests through Harnu's shared GitHub reader.** Opening a review right after PR Stack or an automation read the same repo, from any of its worktrees, makes no pull request list read of its own. The pull request's state, review decision and checks are now at most about a minute old when you open the pane (five minutes while your GitHub budget runs low), where they could be up to 30 minutes old before. Refresh still reads GitHub afresh. If GitHub does not answer, the pane opens with the last facts it has. Submitting a review checks the pull request's base against the same read, so a base that changed while the pane sat open is refused.
+
 ### Fixed
 
 - **A shelved worktree no longer drops out of the sidebar in two rare cases.** When a worktree was shelved inside another one and the outer one was then removed, by Harnu or in a terminal, the shelved one lost its pin and its rows went with the outer one's. The same could happen to a shelved worktree the sidebar knew through a symlink. Both now stay, and the outer one's own rows still go.
 - **A removed worktree's rows no longer come back when you restore a shelved worktree that was inside it.** The restore has to make the outer folder again, and Harnu took that for the old worktree being back. The outer folder shows again if you put something of your own in it or run a session there.
 - **A worktree in the middle of a rebase keeps its link to its pull request.** If Cleanup scanned a worktree while a rebase was stopped in it, it forgot which PR the worktree had opened, so the worktree was not cleaned up when that PR merged. The link now goes only when another branch is checked out there.
-
-## 2026-12-15
-
-### Added
-
-- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
-
-### Changed
-
-- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
-- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
-
-### Changed
-
-- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
-  **I'll check**. You see where to go and what you are looking for before you start the steps.
+- **The PR Stack timestamp shows the real age of the pull requests.** When a background refresh took its pull requests from a read Harnu had already made, the time next to **Refresh** started over as if they had just been read, so they could be up to a minute older than it said (two minutes when Harnu follows more than ten repos, five while your GitHub budget runs low). It now counts from the moment GitHub was read.
 
 ## 2026-12-16
+
+### Changed
+
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
 
 ### Fixed
 
@@ -51,24 +49,37 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
 - **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
 - **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+
+## 2026-12-15
+
+### Added
+
+- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
 
 ### Changed
 
-- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
-  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
-
-### Fixed
-
-- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
-
-### Fixed
-
-- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
+- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
+  **I'll check**. You see where to go and what you are looking for before you start the steps.
 
 ## 2026-12-14
 
+### Added
+
+- **Set up event triggers in the automation dialog.** **Add another** now lists every trigger in groups: Time, Sessions, Missions and board, Files and GitHub. A file trigger asks for its path inside the project, a card trigger for the column it moves to, and a check trigger can be narrowed to pull requests you wrote. GitHub triggers are greyed out, with the reason, when a project is not on GitHub. **Only if** offers only the conditions your triggers can answer: From these people, Not a draft, Has a label, Branch matches and Paths match, beside the window of hours. **From these people** lists everyone who can push to the project and also takes a typed login. An automation that makes changes and that other people can set off cannot be saved without it, and the dialog says why. An open run in an automation's history now says which event started it.
+
+### Changed
+
+- **The PR Stack reads pull requests through Harnu's shared GitHub reader.** The canvas, your automations and the mission facts on the same repo now share one pull request read, made at most once a minute (every five minutes while your GitHub budget runs low), so an open PR Stack next to automations on one repo no longer adds list reads of its own. Opening the canvas and the **Refresh** button still read GitHub afresh. The canvas also shows every open pull request, up to 200, not only those among the newest 100. The canvas of a linked worktree shares the read of its main checkout. The GitHub budget popover and **Settings → GitHub API** show that shared read in a row of its own, **Shared PR read**, and what only automations read in a row called **Automations**, so the rows add up to Harnu's total again. In `github_budget` the shared read is counted as `reader`.
+- **The Automations screen no longer says events come later.** Its bottom line now reads "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed."
+
 ### Fixed
 
+- **A card trigger now fires in a project that had no cards yet.** If an automation listened for card moves before the project's board existed, the first card written there was never watched, so no move started a run until Harnu restarted. A card that goes back into the same column later, such as Review, then Ready, then Review again, now starts a new run each time. Before, the second move was taken for the first one.
+- **The people picker mentions the PR's author only when it applies.** "The PR's author must be on the list too" now shows only with a review-requested or reply trigger, the two kinds where Harnu checks the author. With an issue or another pull request trigger, the picker no longer shows it.
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
 - **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
 
@@ -76,9 +87,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Sessions can create automations that start when something happens, and Make changes needs to know whose events count.** `create_automation` and `update_automation` now take pull request, issue, session, mission, card and file triggers, and the people, label, branch, not-draft and paths conditions, each only where its fact exists. A pull request or issue trigger in a project with no GitHub remote is refused, naming the project. An automation that can make changes and that other people can set off is refused `TRIGGER_NEEDS_PEOPLE` until it names whose events count; checks on your own pull requests count as yours. When more than 20 event runs wait in one project, the automation keeps running the 5 newest and asks once, in Needs you and as a Your move card: **Run all**, or **Only the newest 5**. `list_automations` shows the waiting runs and the `Trigger:` line of the last run.
+- **Automations read GitHub once per repo, and read every open pull request.** Harnu now has one shared GitHub reader for automations: it reads a repo's pull requests, notifications and issues once however many automations watch them, never faster than GitHub allows, and holds back while the GitHub budget is low or spent. Its calls count as `automations` in `github_budget`. A pull request read is the open list (up to 200) plus the newest 100 of any state, so an old open pull request that 100 newer ones pushed out of the list still reports its checks, and a pull request that dropped out of both lists is read by number, so its merge or close is not missed. Nothing in the app starts a run from these reads yet.
 - **New session is back on the folder menu.** Right-click a folder, a checkout or a repository header and choose **New session**, the first row: it opens the usual New session dialog for that folder, whatever you are looking at (a repository header starts it in the main checkout). The tab strip's `+` still offers it too. Known issue: when that folder is not the one on screen, the new session is listed but may not open; select any other session, then click the **New session** row.
 - **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
 - **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
+- **Automations can now start a run when something happens, not only on the clock.** When a pull request, session, mission step, card or file event matches one of an automation's triggers, Harnu saves it straight away. A restart therefore keeps the run, and so does a run waiting for a free slot. Events on the same pull request, or the same subject, that arrive within 30 seconds become one run. Events on different pull requests are separate runs, two at a time. The run's prompt starts with a one-line `Trigger:` line built only from ids, such as `Trigger: review requested · org/repo#418 · 4be1c02`. The same line is stored in the run's history. An event Harnu already ran is never run again, after a restart either. Conditions about who or what caused the event are checked against that event alone, and a clock run now checks only its hours. The form and the session verbs cannot set event triggers yet.
+- **Automations now notice local events.** While an automation listens for them, Harnu watches for a session that stops, fails or needs input, a mission step that is done, a card that moves on the board and a file that changes in the project. The sessions automation runs start never count, whether or not the companion mod is on. Starting a run from one of these events comes next. (Automations phase 5, S-2.)
 - **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual**. Each move offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
 - **Cleanup can clean up a worktree as soon as its pull request merges.** When a session opens a PR with `gh pr create`, Harnu remembers which worktree it came from. Once GitHub reports the PR merged at the worktree's own commit, Cleanup releases that worktree at once instead of waiting out the grace period, and the next autopilot cycle cleans it. If the session that opened the PR is the only one there and has sat idle since the merge, it is archived first, once per pull request: restore it and it stays open. Every other cleanup rule still holds (uncommitted or unpushed work, Keep, a running session, a nested worktree). You get one Activity notice per release. It is off by default: turn it on per repo in **Settings → Cleanup → When a PR merges or closes**. It does nothing while the autopilot is off, paused or still in its report-only first cycle.
 - **A worktree whose pull request closed without merging is shelved at once** when the same per-repo switch is on, instead of after days idle. Its branch and changes are archived as for any shelve, and it stays in its repo's Shelved section. Shelving's own switch and its report-only first cycle still apply. One Activity notice names the PR, the branch and any session archived, and archiving the session that opened the PR posts its own. Once you restore a worktree, a PR that had already closed or merged no longer acts on it. One that was shelved for being idle while its PR was open keeps the link: restore it, and it is still cleaned up when the PR merges.
@@ -86,7 +101,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Automations check a review request or a reply with GitHub before they run.** A GitHub notification is now only a hint: Harnu reads the pull request once to confirm it, so asking for your review again on the same commit starts a new run, and every new comment or review body is its own event, so a bot's comment after a teammate's reply no longer hides the reply. If GitHub can't be read, Harnu keeps the hint and tries again on the next check for up to 24 hours, so a review request is not lost. With **From these people**, a review request or a reply must come from someone on the list on a pull request written by someone on the list or by you.
 - **Folder headers leave more room for names.** Open `+N` on narrow sidebars to see folded signals.
+- **Each _Make changes_ run now connects to Harnu with a key of its own.** It can still do everything it could before, but Harnu now knows which sessions, cards and messages a run caused. A session a run starts, directly or through a card it sends to the board, gets no Harnu tools of its own, even when it is resumed later, so it cannot start another. That session, and the turn a run's message causes in another session, never start an automation that listens for sessions. _Make changes_ runs no longer get Claude's own `SendMessage` tool: a run messages another session through Harnu instead. (Automations phase 5, S-12.)
 
 ### Fixed
 

@@ -159,6 +159,10 @@ import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
 import { registerAutomationsIpc } from './automations/ipc'
+import { startAutomationEventSources } from './automations/event-sources-wiring'
+import { configureTickSessionStore } from './automations/tick-sessions'
+import { fleetTranscriptLocator } from './fleet-index'
+import { startGithubEventSources } from './automations/github-sources-wiring'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
 import { registerPushHandlers } from './push'
@@ -354,6 +358,9 @@ function isAllowedExternalProtocol(url: string): boolean {
 let mainWindow: BrowserWindow | null = null
 /** Stops the mission observer's cadence (Missions v4 S-3); `null` until it starts. */
 let stopMissionObserver: (() => void) | null = null
+/** Automations P5 S-2: stops the local event sources. */
+let stopAutomationEvents: (() => void) | null = null
+let stopGithubEvents: (() => void) | null = null
 
 /**
  * Singleton watcher handle, lazily started on the first `folders:load` call.
@@ -636,6 +643,11 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  // Automations P5 S-12 (R-7): the sessions automation runs started, read back before any spawn is
+  // judged (a resume of a run's child must not get `harnu.mcp.json`). `pty:create` awaits the load.
+  void configureTickSessionStore(app.getPath('userData'), {
+    transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
+  })
   registerPtyHandlers(() => mainWindow)
   // T564 U1: the browser pane's view host + IPC (bounds, freeze, navigate, Disconnect/Pause).
   registerBrowserIpc(() => mainWindow)
@@ -927,6 +939,10 @@ app.whenReady().then(async () => {
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
   registerAutomationsIpc(() => mainWindow)
+  // Automations P5 S-2: session, mission, card and file events, live only while a trigger needs them.
+  stopAutomationEvents = startAutomationEventSources()
+  // Automations P5 S-3: PR and issue events from the shared GitHub reader, polled only for live triggers.
+  stopGithubEvents = startGithubEventSources()
   // Automations phase 2, S-5: offer once to review the old delivery watchdogs; removes nothing alone.
   registerWatchdogReview()
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
@@ -1450,6 +1466,8 @@ app.on('before-quit', async (event) => {
   stopHibernationSweep()
   // Below the guard: a cancelled quit keeps every service alive, and the observer is never restarted.
   stopMissionObserver?.()
+  stopAutomationEvents?.()
+  stopGithubEvents?.()
   closeYourMove()
   killAllPtys()
   killAllSpeech()

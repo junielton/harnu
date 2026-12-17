@@ -218,6 +218,31 @@ describe('sync', () => {
     expect(twice.cards).toHaveLength(3)
   })
 
+  it('files a decide card for the many-events row, carrying both answers (R-11)', () => {
+    const queue = Array.from({ length: 21 }, (_, i) => ({
+      subject: `pr:org/repo#${i}`,
+      key: `k${i}`,
+      line: 'Trigger: PR opened',
+      also: [],
+      at: T,
+      closesAt: T,
+      ...(i < 16 ? { held: true as const } : {})
+    }))
+    const crowded = auto('m', ['/w/www'], {
+      perFolder: { '/w/www': { failureStreak: 0, seenKeys: [], queue, manyEvents: { since: T } } }
+    })
+    const rows = needsRows({ automations: [crowded] })
+    const [card] = open(syncAutomationCards(emptyState(), rows, ctx()))
+    expect(card).toMatchObject({
+      folder: '/w/www',
+      kind: 'decide',
+      sourceKey: `many-events:m@${T}`,
+      askKey: { key: 'automations.needs.manyEvents', params: { n: '21' } },
+      ask: '21 PRs at once. Run all, or only the newest 5?',
+      needs: { rowId: 'many-events:m', action: 'onlyNewest', also: ['runAll'] }
+    })
+  })
+
   it('leaves phase 2’s watchdogs card untouched', () => {
     const rows = needsRows({ automations: [], watchdogs: WATCHDOGS })
     const before = withWatchdogCard(emptyState())
