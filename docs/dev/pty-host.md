@@ -57,7 +57,7 @@ S-3b-2. The variable is read once, when main starts. `window.api` does not chang
   what is queued first). It sends `disconnectWindow` and `pty:linkDown`, ignores later messages of that
   link and keeps relaying over IPC. It never kills or restarts the host. The preload shows the port output it
   buffered only where that output continues what the page already has (main's copy, relayed over IPC,
-  carries every byte in order and fills any gap, and a chunk at or below the last offset shown is dropped),
+  carries every byte in order and fills any gap, unless `HARNU_PTY_HIDE=1` is on: then a hidden PTY's chunks are skipped there too and its gap is made good only by a reveal (suffix or snapshot), and a chunk at or below the last offset shown is dropped),
   repeats its pauses on IPC (and a resume the page asked for while the link was cutting over, so main's own
   pause flag matches what the page wants), sends held input on IPC in order and stays on IPC until the next
   reload or host restart. A new link closing an old port shows what that port buffered the same way. Input it still held goes on IPC in order, since neither port can take it. A
@@ -89,7 +89,7 @@ query. Without the switch the page sends no set and no reveal, and adoption is t
 - **Who is delivered.** A PTY whose terminal is attached, shown and not covered; one in screen mode; one
   whose prompt is being injected or submitted; one a pane is adopting. Everything else is hidden, a live PTY
   nothing shows after a reload included (the page lists them with `pty:ids`). A terminal Harnu starts for an
-  agent is born hidden. `src/renderer/src/lib/pty-delivery.ts` keeps this.
+  agent is born hidden once the window has sent its first set (until then it is delivered). `src/renderer/src/lib/pty-delivery.ts` keeps this.
 - **The set.** `pty:setDelivery` carries the document's whole hidden list with a revision, on the route in
   use. Only a reveal turns a PTY on again. A new document is sent everything until its first set.
 - **A reveal.** The pane fits first, then asks for what came after the offset it has. The answer is a
