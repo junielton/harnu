@@ -176,6 +176,16 @@ describe('in the app: events start runs', () => {
     expect((await app.state()).queue).toBeUndefined()
   })
 
+  it('a store this Harnu may not write does not keep an event: the bus answers false', async () => {
+    await fs.writeFile(
+      file(),
+      JSON.stringify({ version: 2, automations: [automation({ folders: [folder] })] })
+    )
+    const app = await bootApp(T0)
+    expect(await app.publish(prEv(folder, 418, '4be1c02'))).toBe(false)
+    expect(h.spawn).not.toHaveBeenCalled()
+  })
+
   it('AC-6: an event waiting for a slot is not lost across a restart', async () => {
     const app = await bootApp(T0, [automation({ folders: [folder] }), ...busy()])
     await app.beat()

@@ -220,56 +220,138 @@ describe('the PR diff', () => {
     await sources.reconcile([automation([{ kind: 'pr', on: 'opened' }], [MAIN, TREE])])
   })
 
-  it('the first read is a baseline; a newer read emits once per project', () => {
+  it('the first read is a baseline; a newer read emits once per project', async () => {
     reader.push(prsRead(snap(1, pr(417))))
+    await flush()
     expect(emitted).toEqual([])
     reader.push(prsRead(snap(2, pr(418), pr(417))))
+    await flush()
     expect(emitted.map((e) => [e.folder, e.key])).toEqual([
       [MAIN, 'pr:Org/Repo#418:opened:4be1c02'],
       [TREE, 'pr:Org/Repo#418:opened:4be1c02']
     ])
   })
 
-  it('finding 3: a read not newer than the last seen emits nothing, and read.previous is never the base', () => {
+  it('finding 3: a read not newer than the last seen emits nothing, and read.previous is never the base', async () => {
     reader.push(prsRead(snap(1, pr(417))))
+    await flush()
     reader.push(prsRead(snap(2, pr(418), pr(417)), snap(1, pr(417))))
+    await flush()
     emitted.length = 0
     // A cache hit hands back the same pair: nothing again.
     reader.push(prsRead(snap(2, pr(418), pr(417)), snap(1, pr(417))))
+    await flush()
     expect(emitted).toEqual([])
     // Two screen reads landed between beats (419 at 3, then 420 at 4): the beat sees 4 with previous
     // 3. The source diffs 2 → 4, so 419 is not lost.
     reader.push(prsRead(snap(4, pr(420), pr(419), pr(418)), snap(3, pr(419), pr(418))))
+    await flush()
     expect(emitted.filter((e) => e.folder === MAIN).map((e) => e.subject)).toEqual([
       'pr:Org/Repo#420',
       'pr:Org/Repo#419'
     ])
   })
 
-  it('a failed or paused read emits nothing and keeps the base', () => {
+  it('a failed or paused read emits nothing and keeps the base', async () => {
     reader.push(prsRead(snap(1, pr(417))))
+    await flush()
     reader.push({
       kind: 'prs',
       repo: resolve(MAIN),
       read: { status: 'paused', current: snap(1, pr(417)), previous: null }
     })
     reader.push(prsRead(snap(5, pr(418), pr(417))))
+    await flush()
     expect(emitted.filter((e) => e.folder === MAIN)).toHaveLength(1)
   })
 
   it('a repo dropped from demand forgets its read, so adding it back sets a new baseline', async () => {
     reader.push(prsRead(snap(1, pr(417))))
+    await flush()
     await sources.reconcile([])
     await sources.reconcile([automation([{ kind: 'pr', on: 'opened' }], [MAIN])])
     reader.push(prsRead(snap(2, pr(418), pr(417))))
+    await flush()
     expect(emitted).toEqual([])
   })
 
-  it('mine follows the budget login', () => {
+  it('mine follows the budget login', async () => {
     viewer = 'octo-cat'
     reader.push(prsRead(snap(1, pr(417))))
+    await flush()
     reader.push(prsRead(snap(2, pr(418), pr(417))))
+    await flush()
     expect(emitted[0].mine).toBe(true)
+  })
+})
+
+describe('the PR diff waits for the engine and the login', () => {
+  /** Sources whose `emit` answers `kept()` for every event. */
+  async function withEmit(kept: () => boolean | Promise<boolean>): Promise<void> {
+    sources = createGithubSources({
+      reader,
+      emit: (ev) => {
+        emitted.push(ev)
+        return Promise.resolve(kept())
+      },
+      now: () => 9_000,
+      mainCheckout: (f) => f,
+      repoName: async () => 'Org/Repo',
+      viewer: () => viewer,
+      loadState: async () => ({ cursor: null, hints: [] }),
+      saveState: async () => undefined
+    })
+    await sources.start()
+    await sources.reconcile([automation([{ kind: 'pr', on: 'opened' }], [MAIN])])
+  }
+
+  it('holds the baseline while the login is not known, then diffs from it', async () => {
+    await withEmit(() => true)
+    viewer = null
+    reader.push(prsRead(snap(1, pr(417))))
+    await flush()
+    reader.push(prsRead(snap(2, pr(418), pr(417))))
+    await flush()
+    expect(emitted).toEqual([])
+    viewer = 'me-dev'
+    reader.push(prsRead(snap(3, pr(419), pr(418), pr(417))))
+    await flush()
+    expect(emitted.map((e) => e.subject)).toEqual(['pr:Org/Repo#419', 'pr:Org/Repo#418'])
+  })
+
+  it('a read whose events were not kept is diffed again from the same base on the next read', async () => {
+    let answer = false
+    await withEmit(() => answer)
+    reader.push(prsRead(snap(1, pr(417))))
+    await flush()
+    reader.push(prsRead(snap(2, pr(418), pr(417))))
+    await flush()
+    expect(emitted.map((e) => e.subject)).toEqual(['pr:Org/Repo#418'])
+    answer = true
+    emitted.length = 0
+    reader.push(prsRead(snap(3, pr(419), pr(418), pr(417))))
+    await flush()
+    expect(emitted.map((e) => e.subject)).toEqual(['pr:Org/Repo#419', 'pr:Org/Repo#418'])
+    // Kept now: the base moved, so the same read again emits nothing.
+    emitted.length = 0
+    reader.push(prsRead(snap(4, pr(419), pr(418), pr(417))))
+    await flush()
+    expect(emitted).toEqual([])
+  })
+
+  it('a read arriving while one is being kept waits for it, and only the newest is diffed', async () => {
+    const answers: Array<(kept: boolean) => void> = []
+    await withEmit(() => new Promise<boolean>((r) => answers.push(r)))
+    reader.push(prsRead(snap(1, pr(417))))
+    await flush()
+    reader.push(prsRead(snap(2, pr(418), pr(417))))
+    reader.push(prsRead(snap(3, pr(419), pr(418), pr(417))))
+    reader.push(prsRead(snap(4, pr(420), pr(419), pr(418), pr(417))))
+    await flush()
+    expect(emitted.map((e) => e.subject)).toEqual(['pr:Org/Repo#418'])
+    answers[0](true)
+    await flush()
+    expect(emitted.slice(1).map((e) => e.subject)).toEqual(['pr:Org/Repo#420', 'pr:Org/Repo#419'])
   })
 })
 
@@ -345,6 +427,7 @@ describe('R-4 with R-1: the cursor waits for the engine', () => {
     })
     await s.start()
     await s.reconcile([automation([{ kind: 'pr', on: 'review-requested' }], [MAIN])])
+    reader.push(prsRead(snap(1, pr(418)))) // the PR the hints name, read first
     return answers
   }
   let hintsSaved: number[]

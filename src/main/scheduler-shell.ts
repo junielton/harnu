@@ -1030,6 +1030,11 @@ async function engineStep(
   const now = Date.now()
   const zone = timeZone()
   const readOnly = store.readOnly !== undefined
+  // A store this Harnu may not write cannot queue an event, so it is not kept: the rejection reaches
+  // the source, which holds its cursor or hint and offers the event again later (R-4).
+  if (readOnly && events && events.length > 0) {
+    throw new AutomationsReadOnlyError(store.readOnly as string)
+  }
   const engine = { reason, missing, lookedAt, readOnly, ...(events ? { events } : {}) }
   // A run ending or an event is no look at the clock: after a wake it must not hide the sleep.
   if (reason !== 'tick-end' && reason !== 'event') lookedAt = now

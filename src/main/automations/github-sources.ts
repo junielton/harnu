@@ -87,8 +87,13 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
   let issueProjects: Project[] = []
   /** Folder to the notification `on`s its live automations listen to (R-12: only those are read). */
   let listening = new Map<string, Set<HintOn>>()
-  /** Repo key to the last PR read this source diffed. */
+  /** Repo key to the last PR read this source diffed and whose events were all kept. */
   const seen = new Map<string, PrSnapshot>()
+  /**
+   * Repo key to the PR read waiting while one of that repo is being diffed (`null`: none waits). Only
+   * the newest waits: it is diffed from the same base, so the ones it replaced lose nothing.
+   */
+  const diffing = new Map<string, PrSnapshot | null>()
   let savedCursor: string | null = null
   /** The unconfirmed hints (R-12), as last stored beside the cursor. */
   let held: Hint[] = []
@@ -159,8 +164,12 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
     if (projects.length === 0) return true
     const found = await confirmHint(deps.reader, hint, me)
     if (!found.ok) return false
-    const events = projects.flatMap((p) => {
-      const pr = seen.get(p.repoKey)?.prs.find((x) => x.number === hint.number)
+    const prs = projects.map((p) => seen.get(p.repoKey)?.prs.find((x) => x.number === hint.number))
+    // The PR the hint names is not in this source's read yet: no event may go out with no author
+    // (D-6), so the hint stays held until a read has it, or until it expires.
+    if (prs.some((pr) => pr === undefined)) return false
+    const events = projects.flatMap((p, i) => {
+      const pr = prs[i]
       const w = where(p)
       if ('request' in found) {
         return found.request ? [reviewRequestedEvent(pr, hint.number, found.request, w)] : []
@@ -219,18 +228,52 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
     }
   }
 
+  /** One PR read of `repo`: diffed now, or after the one being diffed (then only the newest). */
+  function takePrs(repo: string, current: PrSnapshot): void {
+    if (diffing.has(repo)) {
+      const waiting = diffing.get(repo)
+      if (!waiting || current.at > waiting.at) diffing.set(repo, current)
+      return
+    }
+    diffing.set(repo, null)
+    void diffPrs(repo, current)
+      .catch((err) => console.warn('[automations] a PR read failed to settle', err))
+      .finally(() => {
+        const next = diffing.get(repo)
+        diffing.delete(repo)
+        if (next && !disposed) takePrs(repo, next)
+      })
+  }
+
+  /**
+   * Diff one PR read against this source's own last-seen read. The first read is the baseline (R-9).
+   * The base moves only once every project's events were kept (R-4), and not while the login is
+   * unknown (`mine` would be wrong): a read that was not kept is diffed again from the same base
+   * next time, and S-4's dedupe drops what was already kept.
+   */
+  async function diffPrs(repo: string, current: PrSnapshot): Promise<void> {
+    const projects = prProjects.filter((p) => p.repoKey === repo)
+    if (projects.length === 0) return
+    const last = seen.get(repo)
+    if (last && current.at <= last.at) return
+    if (!last) {
+      seen.set(repo, current)
+      return
+    }
+    if (deps.viewer() === null) return
+    const kept = await Promise.all(
+      projects.map((p) => emitAll(prDiffEvents(last.prs, current.prs, where(p))))
+    )
+    // Not moved when a reconcile dropped the repo meanwhile (its next read is a new baseline).
+    if (!disposed && kept.every(Boolean) && seen.get(repo) === last) seen.set(repo, current)
+  }
+
   function onRead(e: ReaderEvent): void {
     if (disposed) return
     if (e.kind === 'prs') {
       const current = e.read.current
       if (e.read.status !== 'ok' || !current) return
-      const projects = prProjects.filter((p) => p.repoKey === e.repo)
-      if (projects.length === 0) return
-      const last = seen.get(e.repo)
-      if (last && current.at <= last.at) return
-      seen.set(e.repo, current)
-      if (!last) return // the first read is the baseline (R-9)
-      for (const p of projects) void emitAll(prDiffEvents(last.prs, current.prs, where(p)))
+      takePrs(e.repo, current)
     } else if (e.kind === 'issues') {
       if (e.read.status !== 'ok') return
       for (const p of issueProjects) {
@@ -291,6 +334,7 @@ export function createGithubSources(deps: GithubSourceDeps): GithubSources {
       off = null
       deps.reader.stop()
       seen.clear()
+      diffing.clear()
     }
   }
 }
