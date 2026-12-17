@@ -158,10 +158,24 @@ export async function readAgentTerminalWrites(): Promise<boolean> {
   return value
 }
 
-/** Persist the typing kill-switch (read-merge-write; preserves the rest). */
+/**
+ * Persist the typing kill-switch (read-merge-write; preserves the rest).
+ *
+ * The in-memory value flips BEFORE the disk write, not after it: the gate reads the cache, so
+ * flipping it last left the switch reading "on" for the length of the write, and a send queued
+ * behind another (or the next piece of an Esc send) could still type after the operator turned
+ * typing off. If the write throws, the previous value is restored so memory never claims a
+ * setting the file does not hold.
+ */
 export async function writeAgentTerminalWrites(enabled: boolean): Promise<void> {
-  await mergePrefs({ agentTerminalWrites: enabled })
+  const previous = terminalWritesCache
   terminalWritesCache = { file: mcpPrefsPath(), value: enabled }
+  try {
+    await mergePrefs({ agentTerminalWrites: enabled })
+  } catch (err) {
+    terminalWritesCache = previous
+    throw err
+  }
 }
 
 /**

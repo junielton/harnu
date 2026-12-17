@@ -738,7 +738,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="border border-border bg-surface text-text transition hover:bg-surface-2 disabled:opacity-50"
-            style="padding: 6px 14px; font-size: 12px; border-radius: 5px; height: 30px"
+            style="padding: 0 14px; font-size: 12px; border-radius: 5px; height: 30px"
             :disabled="chatLoading || !chatQuestion.trim()"
             @click="askChat()"
           >

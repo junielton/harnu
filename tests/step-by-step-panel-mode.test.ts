@@ -362,6 +362,14 @@ const RED_FLAGS: { rows: string; thought: string }[] = [
   { rows: 'M-71', thought: "I'll add the criteria as we go" }
 ]
 
+/** Rows the walk contract added after the union above was merged (T924): one-instruction and mode rules. */
+const T924_FLAGS = [
+  '"Click New Map Entry, set make, type, value" in one line',
+  "I'll have them run the tinker line and see",
+  "They'll learn it better if I explain in a guide",
+  'I\'ll ask which kind of walk" (after "teach me")'
+]
+
 /** The five rows of the bundled copy's own table: the chat copy keeps them. */
 const CHAT_FLAGS = [
   "They said done, I'll mark the criterion",
@@ -402,8 +410,9 @@ describe('step-by-step: the contract in both modes', () => {
       (f) => `[${f.rows}] ${f.thought}`
     )
     expect(missing).toEqual([])
-    // one row per flag, not more: the union is the 17 thoughts, each once
-    expect((table.match(/\| "/g) ?? []).length).toBe(RED_FLAGS.length)
+    // one row per flag, not more: the union is the 17 thoughts, each once, plus the T924 rows
+    for (const f of T924_FLAGS) expect(table, f).toContain(f.replace(/^"|"$/g, ''))
+    expect((table.match(/\| "/g) ?? []).length).toBe(RED_FLAGS.length + T924_FLAGS.length)
 
     const chat = CHAT()
     expect(CHAT_FLAGS.filter((t) => !chat.includes(t))).toEqual([])

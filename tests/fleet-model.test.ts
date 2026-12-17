@@ -10,6 +10,7 @@ import {
   onFleetChanged,
   requestFullRescan,
   openFoldersStream,
+  recheckDiskExistence,
   type FleetChange,
   __fleetScanStatsForTests,
   __setRootDirForTests,
@@ -448,6 +449,49 @@ describe('fleet-model — central in-memory fleet (T123 §5.1 W1)', () => {
     off()
     expect(seen).toHaveLength(1)
     expect(folderFor(await getFleetFolders(), '/w/D')).toBeDefined()
+  })
+
+  it('T24: the folders the model serves carry disk existence, and a recheck sees a folder deleted outside Harnu', async () => {
+    const work = await fs.mkdtemp(join(realTmpdir(), 'harnu-fleet-disk-'))
+    const kept = join(work, 'kept')
+    const doomed = join(work, 'doomed')
+    await fs.mkdir(kept)
+    await fs.mkdir(doomed)
+    const slugDir = join(root, 'slug-a')
+    await fs.mkdir(slugDir, { recursive: true })
+    await fs.writeFile(
+      join(slugDir, 'k.jsonl'),
+      userLine({ sessionId: 'k', cwd: kept, content: 'hi' }) + '\n'
+    )
+    await fs.writeFile(
+      join(slugDir, 'd.jsonl'),
+      userLine({ sessionId: 'd', cwd: doomed, content: 'hi' }) + '\n'
+    )
+    try {
+      const boot = await getFleetFolders()
+      expect(folderFor(boot, kept)?.diskExists).toBe(true)
+      expect(folderFor(boot, doomed)?.diskExists).toBe(true)
+
+      const changes: FleetChange[] = []
+      onFleetChanged((c) => changes.push(c))
+      // Deleted outside Harnu: no transcript moves, so no scan would notice.
+      await fs.rm(doomed, { recursive: true })
+      expect(await recheckDiskExistence([doomed])).toEqual([doomed])
+      const after = await getFleetFolders()
+      expect(after).not.toBe(boot)
+      expect(folderFor(after, doomed)?.diskExists).toBe(false)
+      expect(folderFor(after, kept)?.diskExists).toBe(true)
+      expect(changes).toHaveLength(1)
+      expect(changes[0]).toMatchObject({ slugs: [], full: false })
+
+      // Nothing new: no change, no push, the same memoized array.
+      expect(await recheckDiskExistence()).toEqual([])
+      expect(changes).toHaveLength(1)
+      expect(await getFleetFolders()).toBe(after)
+      expect(__fleetScanStatsForTests().fullScans).toBe(1)
+    } finally {
+      await fs.rm(work, { recursive: true, force: true })
+    }
   })
 
   it('AC-26: requestFullRescan runs exactly one full scan and resolves with the refreshed model', async () => {

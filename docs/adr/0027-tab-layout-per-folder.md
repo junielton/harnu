@@ -35,10 +35,10 @@ Facts that constrain the choice, read on `rc/sidebar-redesign`:
 
 ## Alternatives
 
-- **Main owns the layout**, as Orca is moving towards. It pays off with several windows or a phone
+- **Main owns the layout**, as other tab-based desktop apps are moving towards. It pays off with several windows or a phone
   client. Harnu has one window, and the move would put every verb through a new round trip.
 - **Version 2 of `helpers.json`.** An older build would replace it with an empty version 1.
-- **Every pane in a flat layer above the tree**, placed over its group (Orca). Harnu already moves a live
+- **Every pane in a flat layer above the tree**, placed over its group. Harnu already moves a live
   terminal between hosts without losing it, and a browser page only needs new bounds.
 - **A docking library.** The ones surveyed are built for React or bring their own look; the tree is small.
 

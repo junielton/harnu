@@ -14,6 +14,7 @@ import { watch, promises as fsp } from 'node:fs'
 import {
   createWorktreeTracker,
   type TrackedRepo,
+  type TrackedWorktree,
   type WorktreeTrackerDeps
 } from './worktree-tracker'
 import { listWorktrees } from './worktree-ipc'
@@ -75,13 +76,32 @@ function sanitizeRepos(input: unknown): TrackedRepo[] {
  * to whatever window `getWindow` returns at send time, so a recreated window is
  * served. Returns the close function for the quit path.
  */
-export function registerWorktreeTracker(getWindow: () => PushTarget | null): () => void {
+export function registerWorktreeTracker(
+  getWindow: () => PushTarget | null,
+  /**
+   * Hears every listing the tracker emits, with the repo's member folders as last tracked (T24: a
+   * member git stopped listing may be a worktree removed outside Harnu). Runs after the push.
+   */
+  onListing?: (repoId: string, memberPaths: string[], entries: TrackedWorktree[]) => void
+): () => void {
+  const membersByRepo = new Map<string, string[]>()
   const tracker = createWorktreeTracker(productionWorktreeTrackerDeps(), (repoId, entries) => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send('worktrees:changed', { repoId, entries })
+    const members = membersByRepo.get(repoId)
+    if (onListing && members) {
+      try {
+        onListing(repoId, members, entries)
+      } catch (err) {
+        console.warn('[worktree-tracker] listing listener threw', err)
+      }
+    }
   })
   ipcMain.handle('worktrees:track', (_e, repos: unknown, options?: { replay?: unknown }) => {
-    tracker.track(sanitizeRepos(repos), { replay: options?.replay === true })
+    const clean = sanitizeRepos(repos)
+    membersByRepo.clear()
+    for (const r of clean) membersByRepo.set(r.repoId, r.memberPaths)
+    tracker.track(clean, { replay: options?.replay === true })
   })
   return () => tracker.close()
 }

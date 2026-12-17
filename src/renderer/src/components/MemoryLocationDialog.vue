@@ -8,6 +8,7 @@ import { basename } from './folder-alias'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
 import type { FolderMemoryLocation, MemoryLocationConfig } from '../../../preload'
+import Button from './ui/Button.vue'
 
 /**
  * "Store this project's memory in…" dialog (T89): the per-project override that
@@ -384,36 +385,18 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-end border-t border-border"
           style="padding: 12px 18px; gap: 8px"
         >
-          <button
-            class="border border-border bg-transparent text-text-2 transition hover:text-text"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              height: 28px;
-            "
-            @click="close()"
-          >
+          <Button variant="ghost" size="sm" @click="close()">
             {{ pendingMove ? t('memoryLocation.close') : t('actions.cancel') }}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
             v-if="!pendingMove"
-            class="bg-accent text-accent-ink transition"
-            style="
-              padding: 7px 14px;
-              font-size: 12.5px;
-              font-weight: 500;
-              border-radius: 5px;
-              border: none;
-              height: 28px;
-            "
-            :style="{ opacity: canSave ? 1 : 0.4, cursor: canSave ? 'pointer' : 'not-allowed' }"
             :disabled="!canSave"
             @click="save()"
           >
             {{ saving ? t('memoryLocation.saving') : t('memoryLocation.save') }}
-          </button>
+          </Button>
         </footer>
       </div>
     </div>

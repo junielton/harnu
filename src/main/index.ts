@@ -106,6 +106,11 @@ import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
 import { startClaudeWatcher, type WatcherHandle } from './claude-watcher'
 import { registerWorktreeTracker } from './worktree-tracker-wiring'
+import {
+  createWorktreeGhostReconciler,
+  subscribePtyGone,
+  worktreeGhostDeps
+} from './gc/worktree-ghosts'
 import { registerAppMenu, rebuildAppMenu } from './menu'
 import { registerKeybindings, closeKeybindingsWatcher, getResolvedKeybindings } from './keybindings'
 import { registerUpdater } from './updater'
@@ -646,7 +651,23 @@ app.whenReady().then(async () => {
   // T388 (sidebar-liveness U4b): one worktree tracker for the repos the sidebar
   // shows — `worktrees:track` sets the repo set, `worktrees:changed` pushes each
   // repo's `git worktree list` whenever `<common-dir>/worktrees` changes.
-  closeWorktreeTracker = registerWorktreeTracker(() => mainWindow)
+  // T24: a member folder that git stops listing, gone from disk and not shelved, was removed outside
+  // Harnu (`git worktree remove`, `rm -rf`): reconcile its ghost row like `remove_folder` would.
+  // A folder left because a session or terminal still ran in it is retried when that PTY ends.
+  const ghosts = createWorktreeGhostReconciler(
+    worktreeGhostDeps(() => mainWindow),
+    subscribePtyGone
+  )
+  closeWorktreeTracker = registerWorktreeTracker(
+    () => mainWindow,
+    (repoId, members, entries) =>
+      void ghosts.onListing(
+        repoId,
+        members,
+        entries.map((e) => e.path),
+        entries.find((e) => e.isMainWorktree)?.path
+      )
+  )
   // T52: hover-triggered per-folder git status (dirty count + ahead/behind) for
   // the FolderPreview card. Throttled + cached, outside the folder-scan hot path.
   registerFolderGitStatusHandlers()

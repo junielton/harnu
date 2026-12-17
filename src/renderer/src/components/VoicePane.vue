@@ -66,6 +66,7 @@ import type { SpeechBackendId } from '../lib/speech-backend'
 // The per-voice size is main's number (one embedding file), not a figure typed
 // into the UI — the pane must never quote a size the downloader disagrees with.
 import { KOKORO_VOICE_BYTES } from '../../../main/speech-kokoro-plan'
+import Button from './ui/Button.vue'
 
 const { t } = useI18n()
 const voice = useVoiceStore()
@@ -570,24 +571,15 @@ const LIST_MAX_HEIGHT = '280px'
             {{ voice.directory }}
           </div>
           <div class="flex justify-end" style="margin-top: 12px">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
               data-testid="voice-download"
-              class="flex items-center bg-accent text-accent-ink transition"
-              style="
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-                border-radius: 5px;
-                height: 28px;
-                border: none;
-                gap: 6px;
-              "
               @click="voice.install()"
             >
               <Download :size="13" :stroke-width="2" />
               {{ $t('voice.download.start') }}
-            </button>
+            </Button>
           </div>
         </template>
 

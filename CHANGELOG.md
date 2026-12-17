@@ -17,10 +17,60 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
 - **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
 
+## 2026-12-15
+
+### Added
+
+- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
+
+### Changed
+
+- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
+- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+
+### Changed
+
+- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
+  **I'll check**. You see where to go and what you are looking for before you start the steps.
+
+## 2026-12-16
+
+### Fixed
+
+- The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
+  110% it sat slightly to one side of the orbiting arc while a session was working.
+- **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
+- **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
+- **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.
+- **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
+- **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
+- **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+
+### Changed
+
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
+
+### Fixed
+
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+
+### Fixed
+
+- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+
+## 2026-12-14
+
+### Fixed
+
+- **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
+- **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
+
 ## 2026-12-13
 
 ### Added
 
+- **New session is back on the folder menu.** Right-click a folder, a checkout or a repository header and choose **New session**, the first row: it opens the usual New session dialog for that folder, whatever you are looking at (a repository header starts it in the main checkout). The tab strip's `+` still offers it too. Known issue: when that folder is not the one on screen, the new session is listed but may not open; select any other session, then click the **New session** row.
 - **Focus mode follows the folder you select.** Turn it on with the target in the sidebar toolbar to see one folder at a time. Choose **All folders** to browse and pick another folder, or turn Focus mode off to keep the full list. Harnu remembers your choice across restarts. The toolbar target replaces the folder menu action. If a folder was already focused before you upgraded, Focus mode starts on. The shortcut also works from the terminal.
 - **Colour tags in the sidebar.** Right-click a folder, checkout, or session to choose a palette colour or make your own. Tags stay with their rows after you restart Harnu.
 - **Arrange sidebar folders in your own order.** Drag a folder by the grip at its left edge or focus its name and press Alt+Up or Alt+Down. The first move to a new position switches the folder sort to **Manual**. Each move offers **Undo**. Switch between Manual, Recent activity and Name in **Settings → Sidebar**. Harnu remembers your manual order across windows and adds new folders at the end.
@@ -31,6 +81,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Turning off "Allow agents to type into terminals" now stops agent typing at once.** An agent's next keystrokes were refused only after the setting had been saved, so a send already waiting its turn could still type in the meantime.
+- **A worktree you remove outside Harnu now leaves the sidebar.** After a `git worktree remove` or an `rm -rf` in a terminal, its folder and session rows stayed in the sidebar until you hid them by hand. Once git no longer lists the worktree and its folder is gone, Harnu un-pins it and hides its rows within a couple of seconds. Transcripts are kept. A worktree with a session or terminal still running in it leaves once that stops. Shelved worktrees, locked worktrees and plain subfolders of the main checkout (or of a submodule, or of a repo inside another one) are left alone, and so are worktrees on an unmounted drive whose folder disappears with it. A worktree inside the main checkout but outside `.claude/worktrees/`, or any worktree of a submodule, that you remove while Harnu is closed stays pinned, so un-pin it by hand.
+- **A folder deleted from disk no longer shows among the active folders after Harnu has started.** Harnu already checked this when it read your sessions, but dropped the result, so a recently used folder that was gone kept its rows.
 - **Hiding a recently unhidden folder moves Focus to the first listed folder.**
 
 ## 2026-12-12

@@ -9,8 +9,9 @@ import TabStrip from '../src/renderer/src/components/TabStrip.vue'
 import type { Tab, TabGroup } from '../src/renderer/src/lib/tab-layout'
 
 /**
- * Tabs shell S-10 (d): the active tab is scrolled into view when it becomes active, when its group gets narrower and
- * after a reload (the strip's first layout); a scroll the operator did by hand stays until one of those happens.
+ * Tabs shell S-10 (d): the active tab is scrolled into view when it becomes active, when its group gets narrower, after
+ * a reload (the strip's first layout) and when it grows while still partly in view; a scroll the operator did by hand
+ * stays until one of those happens.
  *
  * jsdom has no layout, so the strip's geometry is drawn here: every tab is 100px wide, side by side from 0, the list is
  * `width` px wide, and `scrollLeft` is clamped the way a browser clamps it. Before `laidOut` nothing has a size yet
@@ -31,33 +32,43 @@ const groupAt = (active: string, order = IDS): TabGroup => ({
 let laidOut = true
 let width = 300
 let scroll = 0
-const observers: Array<() => void> = []
+/** How much wider the active tab is than the others (it keeps its whole title; the others shrink). */
+let activeGrow = 0
+const observers: Array<{ cb: () => void; target: Element }> = []
 
 class FakeResizeObserver {
+  private mine: Array<{ cb: () => void; target: Element }> = []
   constructor(private readonly cb: () => void) {}
-  observe(): void {
-    observers.push(this.cb)
+  observe(target: Element): void {
+    const entry = { cb: this.cb, target }
+    this.mine.push(entry)
+    observers.push(entry)
   }
   unobserve(): void {
     // Nothing is observed per element here.
   }
   disconnect(): void {
-    const at = observers.indexOf(this.cb)
-    if (at >= 0) observers.splice(at, 1)
+    for (const entry of this.mine) {
+      const at = observers.indexOf(entry)
+      if (at >= 0) observers.splice(at, 1)
+    }
+    this.mine = []
   }
 }
 
-/** The list's width changes and the browser tells the observers. */
+/** The list's width changes and the browser tells the observers of the list (a tab keeps its own size here). */
 async function resize(to: number): Promise<void> {
   width = to
   scroll = Math.min(scroll, Math.max(0, maxScroll()))
-  for (const cb of [...observers]) cb()
+  for (const { cb, target } of [...observers]) {
+    if (target.getAttribute('role') === 'tablist') cb()
+  }
   await nextTick()
   await nextTick()
 }
 
 const tabCount = (): number => document.querySelectorAll('[data-tab-id]').length
-const maxScroll = (): number => (laidOut ? tabCount() * 100 - width : 0)
+const maxScroll = (): number => (laidOut ? tabCount() * 100 + activeGrow - width : 0)
 
 function tabIndex(el: HTMLElement): number {
   return [...document.querySelectorAll<HTMLElement>('[data-tab-id]')].indexOf(el)
@@ -68,9 +79,11 @@ beforeEach(() => {
   laidOut = true
   width = 300
   scroll = 0
+  activeGrow = 0
   observers.length = 0
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
   const isTab = (el: HTMLElement): boolean => el.hasAttribute('data-tab-id')
+  const isActive = (el: HTMLElement): boolean => el.getAttribute('aria-selected') === 'true'
   const isList = (el: HTMLElement): boolean => el.getAttribute('role') === 'tablist'
   vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (
     this: HTMLElement
@@ -80,7 +93,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
     this: HTMLElement
   ) {
-    return laidOut && isTab(this) ? 100 : 0
+    return laidOut && isTab(this) ? 100 + (isActive(this) ? activeGrow : 0) : 0
   })
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
     this: HTMLElement
@@ -90,7 +103,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
     this: HTMLElement
   ) {
-    return laidOut && isList(this) ? tabCount() * 100 : 0
+    return laidOut && isList(this) ? tabCount() * 100 + activeGrow : 0
   })
   vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(function (this: Element) {
     return this.getAttribute('role') === 'tablist' ? scroll : 0
@@ -147,6 +160,32 @@ describe('the active tab is scrolled into view', () => {
     expect(scroll).toBe(0)
     await resize(300)
     expect(scroll).toBe(600 - 300)
+  })
+})
+
+describe('the active tab grows after it was revealed', () => {
+  it('is brought into view again at its full width', async () => {
+    const w = await strip('t-0')
+    await w.setProps({ group: groupAt('t-9') })
+    await nextTick()
+    expect(scroll).toBe(1000 - 300)
+    // The tab takes the width of its whole title a frame after it became active, and its own observer says so.
+    activeGrow = 47
+    for (const { cb, target } of [...observers]) {
+      if (target.getAttribute('data-tab-id') === 't-9') cb()
+    }
+    expect(scroll).toBe(1047 - 300)
+  })
+
+  it('leaves a hand scroll alone when the tab grows wholly out of view (a new title, the agent chip)', async () => {
+    await strip('t-0')
+    // The operator scrolls the active tab out of sight.
+    scroll = 500
+    activeGrow = 30
+    for (const { cb, target } of [...observers]) {
+      if (target.getAttribute('data-tab-id') === 't-0') cb()
+    }
+    expect(scroll).toBe(500)
   })
 })
 

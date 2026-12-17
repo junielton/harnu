@@ -107,6 +107,7 @@ import { probeShelve } from './shelve-probe-shell'
 import { dockerLockPath, withLockFile, withRepoLock } from './repo-lock-shell'
 import { SHELVED_FILE, readShelvedForUpdate } from './shelve-store'
 import { onShelvedChanged, restoreShelvedById, toRestoreAck } from './shelve-restore-shell'
+import { recheckDiskExistence } from '../fleet-model'
 import { parseOptions } from './gc-options'
 import type {
   GcCleanAck,
@@ -859,6 +860,11 @@ export async function registerGcHandlers(
   // Cleanup screen follow.
   onShelvedChanged(() => {
     void gatherer.fresh().catch((err) => console.error('[gc] refresh after a restore failed', err))
+    // T24: the fleet model still holds the folder as gone from disk; without a recheck the next
+    // sidebar reload classifies the restored worktree stale and its row vanishes.
+    void recheckDiskExistence().catch((err) =>
+      console.error('[gc] disk recheck after a restore failed', err)
+    )
     send('gc:shelved:changed', undefined)
   })
   ipcMain.handle('gc:jobs', () => service.jobs())

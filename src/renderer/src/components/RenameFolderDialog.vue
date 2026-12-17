@@ -6,6 +6,7 @@ import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import Dialog from './ui/Dialog.vue'
 import { basename } from './folder-alias'
+import Button from './ui/Button.vue'
 
 /**
  * "Rename folder" dialog (T52 Slice 1). Renames a folder's sidebar label by
@@ -106,56 +107,18 @@ watch(isOpen, (open) => {
     </p>
 
     <template #meta>
-      <button
-        v-if="hasCustomAlias"
-        class="flex items-center border border-border bg-transparent text-text-2 transition hover:text-text"
-        style="
-          padding: 7px 12px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          height: 28px;
-          gap: 6px;
-        "
-        @click="reset()"
-      >
+      <Button variant="ghost" size="sm" v-if="hasCustomAlias" @click="reset()">
         <RotateCcw :size="12" :stroke-width="1.7" />
         {{ $t('renameFolder.reset') }}
-      </button>
+      </Button>
     </template>
     <template #footer>
-      <button
-        class="border border-border bg-transparent text-text-2 transition hover:text-text"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          height: 28px;
-        "
-        @click="close()"
-      >
+      <Button variant="ghost" size="sm" @click="close()">
         {{ $t('actions.cancel') }}
-      </button>
-      <button
-        class="bg-accent text-accent-ink transition"
-        style="
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 500;
-          border-radius: 5px;
-          border: none;
-          height: 28px;
-        "
-        :style="{
-          opacity: canSubmit ? 1 : 0.4,
-          cursor: canSubmit ? 'pointer' : 'not-allowed'
-        }"
-        :disabled="!canSubmit"
-        @click="save()"
-      >
+      </Button>
+      <Button variant="primary" size="sm" :disabled="!canSubmit" @click="save()">
         {{ $t('renameFolder.save') }}
-      </button>
+      </Button>
     </template>
   </Dialog>
 </template>
