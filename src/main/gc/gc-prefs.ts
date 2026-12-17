@@ -183,6 +183,12 @@ export interface PrBinding {
   at: number
 }
 
+/**
+ * Which binding was judged. The path alone does not say: a second PR from the same worktree replaces
+ * the entry at the same key while a gather runs.
+ */
+export type PrBindingRef = Pick<PrBinding, 'path' | 'prNumber' | 'at'>
+
 export const PREFS_FILE = 'gc-prefs.json'
 
 export const MIN_INTERVAL_MS = 1_800_000
@@ -496,10 +502,18 @@ export function withPrBinding(prefs: GcPrefs, binding: PrBinding): GcPrefs {
   return { ...prefs, prBindings: { ...prefs.prBindings, [binding.path]: binding } }
 }
 
-/** Drops the bindings of these worktree paths. */
-export function withoutPrBindings(prefs: GcPrefs, paths: readonly string[]): GcPrefs {
+/** The stored binding, when it is still the one that was judged and not a newer one at its path. */
+export function storedPrBinding(prefs: GcPrefs, ref: PrBindingRef): PrBinding | undefined {
+  const stored = prefs.prBindings[ref.path]
+  return stored?.prNumber === ref.prNumber && stored.at === ref.at ? stored : undefined
+}
+
+/** Drops these bindings. One replaced since it was judged stays. */
+export function withoutPrBindings(prefs: GcPrefs, judged: readonly PrBindingRef[]): GcPrefs {
+  const drop = judged.filter((ref) => storedPrBinding(prefs, ref))
+  if (drop.length === 0) return prefs
   const prBindings = { ...prefs.prBindings }
-  for (const p of paths) delete prBindings[p]
+  for (const { path: p } of drop) delete prBindings[p]
   return { ...prefs, prBindings }
 }
 

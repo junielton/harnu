@@ -94,6 +94,7 @@ function input(over: Partial<PrBindingInput> & { prFacts?: PrFacts | null } = {}
     bindings: { [WT_READY]: binding },
     fateInputs: new Map([[ID, { facts, localTip: TIP }]]),
     canonical: AS_GIVEN,
+    scanStartedAt: () => NOW,
     now: NOW,
     persisting: true,
     switchOn: () => true,

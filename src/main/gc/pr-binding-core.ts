@@ -38,6 +38,11 @@ export interface PrBindingInput {
   /** The facts each bundle's fate was judged on, by item id (the Reaper's last scan). */
   fateInputs: ReadonlyMap<string, { facts: BranchFacts; localTip: string | null }>
   canonical: CanonicalPath
+  /**
+   * When the last scan of this repo (main checkout) began, epoch ms; null when unknown. A binding
+   * recorded since is newer than the branch its bundle shows, so it is never judged on it.
+   */
+  scanStartedAt: (repoPath: string) => number | null
   now: number
   /**
    * False for an agent's read-only gather: the PR field is still filled in, but nothing is
@@ -103,8 +108,8 @@ export interface PrBindingOutcome {
   releases: PrRelease[]
   archives: PrArchive[]
   notices: PrNotice[]
-  /** Bindings whose bundle is in this gather but checked out another branch since: dropped. */
-  changedBranch: string[]
+  /** Bindings a newer scan shows another branch for: dropped. */
+  changedBranch: PrBinding[]
 }
 
 const keyOf = (p: string, canonical: CanonicalPath): string[] => {
@@ -174,8 +179,11 @@ export function applyPrBindings(input: PrBindingInput): PrBindingOutcome {
       continue
     }
     if (b.item.kind !== 'worktree' || b.item.branch !== binding.branch) {
-      // The folder now holds another branch (or a detached HEAD): this binding is about the past.
-      out.changedBranch.push(binding.path)
+      // The folder holds another branch (or a detached HEAD). When the scan that says so began after
+      // the binding was recorded, the binding is about the past; otherwise the scan is, and the next
+      // one tells.
+      const scannedAt = input.scanStartedAt(b.item.repoPath)
+      if (scannedAt !== null && scannedAt > binding.at) out.changedBranch.push(binding)
       out.bundles.push(b)
       continue
     }
@@ -318,24 +326,22 @@ export interface BindingGone {
 
 /**
  * Bindings to drop after a gather, by the rules `staleReleases` applies to a release mark: its
- * folder is gone after a scan of its repo (it was cleaned or shelved), or its bundle is in this
- * gather on another branch (`changedBranch`). Absence alone proves nothing.
+ * folder is gone after a scan of its repo (it was cleaned or shelved), or a scan newer than the
+ * binding shows another branch there (`changedBranch`). Absence alone proves nothing.
  */
 export function staleBindings(
   bindings: Readonly<Record<string, PrBinding>>,
-  changedBranch: readonly string[],
+  changedBranch: readonly PrBinding[],
   gone: BindingGone
-): string[] {
+): PrBinding[] {
   const platform = process.platform
   const norm = (p: string): string => canonicalPathKey(p, platform)
   const scanned = new Set([...gone.scannedRepos].map(norm))
   const missing = new Set([...gone.missingPaths].map(norm))
-  const changed = new Set(changedBranch)
-  return Object.values(bindings)
-    .filter(
-      (b) => changed.has(b.path) || (scanned.has(norm(b.repoPath)) && missing.has(norm(b.path)))
-    )
-    .map((b) => b.path)
+  const changed = new Set(changedBranch.map((b) => b.path))
+  return Object.values(bindings).filter(
+    (b) => changed.has(b.path) || (scanned.has(norm(b.repoPath)) && missing.has(norm(b.path)))
+  )
 }
 
 /** The Activity line for a release: "PR #N merged: released `branch` for cleanup." */

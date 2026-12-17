@@ -81,6 +81,7 @@ function input(over: Partial<PrBindingInput> & { prFacts?: PrFacts } = {}): PrBi
     bindings: { [WT]: binding },
     fateInputs: new Map([[ID, { facts, localTip: HEAD }]]),
     canonical: AS_GIVEN,
+    scanStartedAt: () => NOW,
     now: NOW,
     persisting: true,
     switchOn: () => true,

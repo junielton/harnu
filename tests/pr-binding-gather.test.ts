@@ -349,3 +349,66 @@ describe('a repo that delegates its worktrees (WORKTREE.md create/remove)', () =
     expect(h.manifestReads).toEqual([])
   })
 })
+
+describe('a binding recorded after the last scan', () => {
+  const NEXT = 'feat/PROJ-231-wave-2'
+  /** The session starts a second branch in the same worktree and opens its PR: the hook records it. */
+  const secondPr = (): PrBinding => {
+    git(wt, 'switch', '-q', '-c', NEXT)
+    commitIn(wt, NEXT)
+    return bindingOf({ branch: NEXT, prNumber: 49, at: Date.now() })
+  }
+  /** Past the millisecond of the last `Date.now()`, so "newer" is never a tie. */
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 5))
+
+  it('survives a gather on the older scan, and is read once a scan sees its branch', async () => {
+    await scanAll({ force: true })
+    await tick()
+    const second = secondPr()
+    bind(second)
+    await gather()
+    expect(prefs.prBindings[wt]).toEqual(second)
+
+    h.prs.set(repo, [prRow({ number: 49, headRefName: NEXT })])
+    await tick()
+    await scanAll({ force: true })
+    expect(bundleOf(await gather()).pr).toEqual({ number: 49, state: 'OPEN' })
+    expect(prefs.prBindings[wt]).toEqual(second)
+  })
+
+  it('is dropped by a newer scan that still shows another branch', async () => {
+    bind(secondPr())
+    git(wt, 'switch', '-q', BRANCH)
+    await tick()
+    await scanAll({ force: true })
+    await gather()
+    expect(prefs.prBindings).toEqual({})
+  })
+
+  it('is not dropped by a later rescan of another repo', async () => {
+    const other = makeRepo('api-gateway')
+    await scanAll({ force: true })
+    await tick()
+    const second = secondPr()
+    bind(second)
+    await tick()
+    await scanAll({ force: true, repoPaths: [other] })
+    await gather()
+    expect(prefs.prBindings[wt]).toEqual(second)
+
+    // The same scoped rescan, of its own repo: this one did look, and by then the branch is back.
+    git(wt, 'switch', '-q', BRANCH)
+    await scanAll({ force: true, repoPaths: [repo] })
+    await gather()
+    expect(prefs.prBindings).toEqual({})
+  })
+
+  it('is not deleted in the place of the one a running gather judged', async () => {
+    // The first binding is outdated: the worktree moved to another branch before the scan.
+    bind(bindingOf())
+    const second = secondPr()
+    await scanAll({ force: true })
+    await gather(() => bind(second))
+    expect(prefs.prBindings[wt]).toEqual(second)
+  })
+})

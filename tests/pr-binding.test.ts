@@ -201,35 +201,44 @@ describe('pr-binding (S-1)', () => {
     // A folder gone after a scan of its repo (it was cleaned): dropped. Not scanned: kept.
     expect(
       staleBindings(bindings, [], { scannedRepos: new Set([MAIN]), missingPaths: new Set([WT]) })
-    ).toEqual([WT])
+    ).toEqual([expected])
     expect(
       staleBindings(bindings, [], { scannedRepos: new Set(), missingPaths: new Set([WT]) })
     ).toEqual([])
 
-    // The bundle at the folder now holds another branch: dropped.
-    const moved = applyPrBindings({
-      bundles: [bundle(WT_READY, { item: { branch: 'feat/something-else' } })],
-      bindings: { [WT_READY]: { ...expected, path: WT_READY } },
-      fateInputs: new Map(),
-      canonical: AS_GIVEN,
-      now: NOW,
-      persisting: true,
-      switchOn: () => true,
-      autopilotActive: true,
-      shelvingActive: true,
-      released: {},
-      releasedFrom: {},
-      openSessions: () => []
-    })
-    expect(moved.changedBranch).toEqual([WT_READY])
+    // The bundle at the folder now holds another branch, by a scan newer than the binding: dropped.
+    const movedBinding = { ...expected, path: WT_READY }
+    const judge = (scanStartedAt: () => number | null) =>
+      applyPrBindings({
+        bundles: [bundle(WT_READY, { item: { branch: 'feat/something-else' } })],
+        bindings: { [WT_READY]: movedBinding },
+        fateInputs: new Map(),
+        canonical: AS_GIVEN,
+        scanStartedAt,
+        now: NOW,
+        persisting: true,
+        switchOn: () => true,
+        autopilotActive: true,
+        shelvingActive: true,
+        released: {},
+        releasedFrom: {},
+        openSessions: () => []
+      })
+    const moved = judge(() => AT + 1)
+    expect(moved.changedBranch).toEqual([movedBinding])
     expect(moved.bundles[0]!.pr).toBeUndefined()
     expect(
-      staleBindings({ [WT_READY]: { ...expected, path: WT_READY } }, moved.changedBranch, {
+      staleBindings({ [WT_READY]: movedBinding }, moved.changedBranch, {
         scannedRepos: new Set(),
         missingPaths: new Set()
       })
-    ).toEqual([WT_READY])
-    expect(Object.keys(withoutPrBindings(second, [WT]).prBindings)).toEqual([])
+    ).toEqual([movedBinding])
+    // A scan no newer than the binding, or of unknown age, cannot tell: kept.
+    expect(judge(() => AT).changedBranch).toEqual([])
+    expect(judge(() => null).changedBranch).toEqual([])
+    // Only the binding that was judged goes: one that replaced it meanwhile stays.
+    expect(withoutPrBindings(second, [expected]).prBindings).toEqual(second.prBindings)
+    expect(withoutPrBindings(second, [second.prBindings[WT]!]).prBindings).toEqual({})
 
     // The card move to Review behaves as before: a card that is not In Progress does not move.
     const notInProgress = makeDeps({ cards: [inProgress('t5', { status: 'review' })] })

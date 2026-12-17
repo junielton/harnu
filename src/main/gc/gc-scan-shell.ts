@@ -13,9 +13,11 @@ import { readUserProjects } from '../user-projects'
 import {
   computeFolderSets,
   lastFateInputs,
+  lastRepoScans,
   lastSnapshot,
   listAllWorktreePaths,
-  listLockedWorktreePaths
+  listLockedWorktreePaths,
+  type RepoScan
 } from '../reaper/scanner-shell'
 import { inspectAll, runDocker } from '../containers/containers-shell'
 import { journalFile, readJournal as readContainersJournal } from '../containers/containers-journal'
@@ -91,7 +93,7 @@ import {
   shelvedFolders,
   type ShelvedEntry
 } from './shelve-store'
-import type { GcPrefs } from './gc-prefs'
+import type { GcPrefs, PrBindingRef } from './gc-prefs'
 import { getUserProjectCleanOnPrMerge } from '../user-projects'
 import { getTaskStates } from '../hook-bridge'
 import { liveSessionKeys } from '../pty'
@@ -157,8 +159,8 @@ export interface PrActions {
   releases: PrRelease[]
   archives: PrArchive[]
   notices: PrNotice[]
-  /** Worktree paths whose binding no longer applies (cleaned, shelved, or another branch now). */
-  staleBindings: string[]
+  /** Bindings that no longer apply (cleaned, shelved, or another branch now), as they were judged. */
+  staleBindings: PrBindingRef[]
 }
 
 const COMPOSE_FILES = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml']
@@ -297,6 +299,8 @@ export async function gatherGc(
   orphanSource: OrphanSource = realOrphanSource
 ): Promise<GcGathered> {
   const snap = lastSnapshot()
+  // Read with the snapshot: a scan that ends while this gather runs says nothing about these items.
+  const repoScans = lastRepoScans()
   const listed = snap?.repos.flatMap((r) => r.items) ?? []
   // The last scan can still list a worktree that is gone (a clean job just removed it, or
   // someone deleted it by hand). A folder that is not there is not a bundle: left in, it only
@@ -465,6 +469,7 @@ export async function gatherGc(
     sessionCanonical,
     driftedCwds: transcripts.drifted,
     activityUnknown: transcripts.rootUnreadable,
+    repoScans,
     scannedRepos: repoPaths
   })
   bundles = pr.bundles
@@ -668,6 +673,8 @@ async function applyBindings(
      * opener is archived and nothing is marked for an early shelve.
      */
     activityUnknown: boolean
+    /** Each repo's own last scan, as of the snapshot the bundles were built from. */
+    repoScans: ReadonlyMap<string, RepoScan>
     scannedRepos: string[]
   }
 ): Promise<{ bundles: WorktreeBundle[]; actions: PrActions | undefined }> {
@@ -689,6 +696,7 @@ async function applyBindings(
       bindings: prefs.prBindings,
       fateInputs: ctx.fateInputs,
       canonical: ctx.canonical,
+      scanStartedAt: (repo) => ctx.repoScans.get(repo)?.startedAt ?? null,
       now: ctx.now,
       persisting: ctx.persisting,
       switchOn: (repo) => switches.get(repo) === true,
