@@ -22,6 +22,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A shelved worktree no longer drops out of the sidebar in two rare cases.** When a worktree was shelved inside another one and the outer one was then removed, by Harnu or in a terminal, the shelved one lost its pin and its rows went with the outer one's. The same could happen to a shelved worktree the sidebar knew through a symlink. Both now stay, and the outer one's own rows still go.
 - **A removed worktree's rows no longer come back when you restore a shelved worktree that was inside it.** The restore has to make the outer folder again, and Harnu took that for the old worktree being back. The outer folder shows again if you put something of your own in it or run a session there.
 - **A worktree in the middle of a rebase keeps its link to its pull request.** If Cleanup scanned a worktree while a rebase was stopped in it, it forgot which PR the worktree had opened, so the worktree was not cleaned up when that PR merged. The link now goes only when another branch is checked out there.
+- **The PR Stack timestamp shows the real age of the pull requests.** When a background refresh took its pull requests from a read Harnu had already made, the time next to **Refresh** started over as if they had just been read, so they could be up to a minute older than it said (two minutes when Harnu follows more than ten repos, five while your GitHub budget runs low). It now counts from the moment GitHub was read.
 
 ## 2026-12-15
 
