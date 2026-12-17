@@ -14,11 +14,27 @@
 import { applyFailures, pruneFailures } from './autopilot-core'
 import type { CycleState } from './gc-cycle'
 import { pruneLeftovers, toDirMap, type LeftoverFile } from './gc-leftovers'
-import { withReleased, withoutReleased, type GcPrefs, type ReleasedFrom } from './gc-prefs'
+import {
+  storedPrBinding,
+  withOpenerArchived,
+  withReleased,
+  withoutPrBindings,
+  withoutReleased,
+  type GcPrefs,
+  type ReleasedFrom
+} from './gc-prefs'
+import { prNotice } from './pr-binding-core'
 import { withoutStaleKeeps } from './gc-keep'
 import type { GcAgentService } from './gc-service-registry'
 import type { GcGathered } from './gc-scan-shell'
 import type { GcSnapshot } from './gc-wire'
+
+export interface ArchivedSessions {
+  /** Archived: out of the sidebar, until the operator restores them. */
+  archived: ReadonlySet<string>
+  /** Those of them whose process had not ended yet: the worktree still has an open session. */
+  running: ReadonlySet<string>
+}
 
 export interface GathererDeps {
   prefs: () => GcPrefs
@@ -43,6 +59,14 @@ export interface GathererDeps {
   /** Hands the bundles' buckets to the Containers view. */
   feed: (g: GcGathered) => void
   now: () => number
+  /**
+   * Archives the idle sessions that opened a merged or closed PR, through the same store and the
+   * same refusals as `archive_session`, and waits a moment for their processes to end. Absent:
+   * nothing is archived.
+   */
+  archiveSessions?: (sessionIds: string[]) => Promise<ArchivedSessions>
+  /** One Activity line (the operator's history). Absent: nothing is posted. */
+  activity?: (n: { folderPath: string; title: string; description: string }) => void
 }
 
 export interface Gatherer {
@@ -102,6 +126,62 @@ export function createGatherer(deps: GathererDeps): Gatherer {
     }
   }
 
+  /**
+   * What the worktrees' PR bindings lead to (clean-worktree-on-pr-merge), from a persisting gather
+   * only: archive the idle openers, record the releases as `release_worktree` would, drop the stale
+   * bindings, then post one Activity line per release or archive. An archive that did not happen,
+   * or whose process has not ended yet, puts its bundle back as it was judged with the session open.
+   */
+  const actOnPrBindings = async (g: GcGathered): Promise<GcGathered> => {
+    const acts = g.prActions
+    if (!acts) return g
+    let sessions: ArchivedSessions = { archived: new Set(), running: new Set() }
+    // A binding replaced or dropped since it was judged (the session opened another PR) archives nobody.
+    const standing = acts.archives.filter((a) => storedPrBinding(deps.prefs(), a.binding))
+    if (standing.length > 0 && deps.archiveSessions) {
+      try {
+        sessions = await deps.archiveSessions(standing.map((a) => a.sessionId))
+      } catch (err) {
+        console.error('[gc] archiving the PR opener failed', err)
+      }
+    }
+    const { archived, running } = sessions
+    const undone = new Map(
+      acts.archives
+        .filter((a) => !archived.has(a.sessionId) || running.has(a.sessionId))
+        .map((a) => [a.id, a.before])
+    )
+    let out = g
+    if (undone.size > 0) {
+      const now = deps.now()
+      const gone = new Set(g.goneItemIds)
+      out = {
+        ...g,
+        bundles: g.bundles.map((b) => {
+          const before = undone.get(b.item.id)
+          return before ? (applyFailures([before], deps.state.failures, now, gone)[0] ?? b) : b
+        })
+      }
+    }
+    let next = deps.prefs()
+    for (const r of acts.releases) next = withReleased(next, r.id, r.at, r.from)
+    for (const a of standing) {
+      if (archived.has(a.sessionId)) next = withOpenerArchived(next, a.binding, deps.now())
+    }
+    if (acts.staleBindings.length > 0) next = withoutPrBindings(next, acts.staleBindings)
+    if (next !== deps.prefs()) await deps.persistPrefs(next)
+    const fresh = new Set(acts.releases.map((r) => r.id))
+    for (const n of acts.notices) {
+      const sessionArchived = n.archivedSessionId !== null && archived.has(n.archivedSessionId)
+      if (!fresh.has(n.id) && !sessionArchived) continue
+      deps.activity?.({
+        folderPath: n.repoPath,
+        ...prNotice({ ...n, archivedSessionId: sessionArchived ? n.archivedSessionId : null })
+      })
+    }
+    return out
+  }
+
   /** The generation the gather now in flight began under. */
   let startedUnder = 0
 
@@ -136,9 +216,10 @@ export function createGatherer(deps: GathererDeps): Gatherer {
           // mark, and must survive the verdict on the one it replaced (as a Keep does).
           const startedAt = deps.now()
           const judgedReleases = { ...deps.prefs().released }
-          const g = await read(true, () => mine === generation)
+          let g = await read(true, () => mine === generation)
           // Invalidated while it ran: its callers get the answer, nothing else does.
           if (mine !== generation) return g
+          g = await actOnPrBindings(g)
           // A project with no volume left in Docker has nothing to review. Only judged when
           // docker answered: an outage says nothing about what exists.
           if (g.dockerAvailable) {

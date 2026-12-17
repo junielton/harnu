@@ -30,6 +30,7 @@ vi.mock('../src/main/reaper/scanner-shell', async () => {
   return {
     computeFolderSets: async () => ({ live: new Set(), inUse: new Set() }),
     lastFateInputs: () => h.fateInputs,
+    lastRepoScans: () => new Map(),
     lastSnapshot: () => h.snapshot,
     listAllWorktreePaths: async (repos: string[]) =>
       repos.flatMap((r) =>

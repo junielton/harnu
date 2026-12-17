@@ -80,6 +80,12 @@ export interface PrFacts {
   ci: 'passing' | 'failing' | 'pending' | 'unknown'
   mergedAt: string | null
   /**
+   * When the PR was closed (merged or not), as GitHub reports it; null when it is open or gh did
+   * not supply it, and absent on an entry cached before it was asked for. Read only to tell
+   * whether the session that opened a PR closed without merging was active after the close.
+   */
+  closedAt?: string | null
+  /**
    * The PR head commit as GitHub reports it, or null when gh did not supply one
    * (an entry cached before BUG-93, most often). Only ever read to corroborate a
    * PR resolved through a shared upstream — see {@link PrProvenance}.

@@ -174,6 +174,19 @@ export interface WorktreeBundle extends BundleFacts {
    * run, before it runs) or has just fixed. The reprobe and the recheck skip exactly that one check, so
    * the dry run judges everything else; any other refusal still refuses.
    */
+  /**
+   * The PR a Harnu-spawned session opened from this worktree (its binding, `pr-binding-core.ts`),
+   * with the PR's last scanned state, null before a scan read it. Set by a gather, never by the
+   * bucket rules. Absent when the worktree has no binding.
+   */
+  pr?: { number: number; state: 'OPEN' | 'MERGED' | 'CLOSED' | null }
+  /**
+   * Set by a persisting gather when the bound PR closed without merging at the local tip, and the
+   * per-repo switch and shelving are both on and acknowledged: the shelving cycle lifts its
+   * `too-recent` refusal for this bundle (and nothing else) while HEAD is still `headRefOid`.
+   * `archivedSessionId` names the opener the gather archived first, if it did.
+   */
+  earlyShelve?: { prNumber: number; headRefOid: string; archivedSessionId?: string }
   assume?: {
     /** The worktree's git lock is the cause being fixed. */
     unlock?: boolean

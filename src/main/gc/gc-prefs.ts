@@ -4,6 +4,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { canonicalPathKey } from './bundle-core'
 
 /**
  * There is no switch for removing volumes (D1, 2026-10-08): worktree cleanup never removes
@@ -48,6 +49,14 @@ export interface GcPrefs {
    * carry the folder. A mark without an entry here is never dropped for being cleaned.
    */
   releasedFrom: Record<string, ReleasedFrom>
+  /**
+   * Worktree path → the PR a Harnu-spawned session opened from it (`gh pr create`, read by the
+   * `PostToolUse` hook). A gather resolves it to a bundle by path and branch: when that PR merges
+   * the worktree is released as `release_worktree` would, and when it closes unmerged it may be
+   * shelved early, both behind the per-repo "Clean up worktrees when their PR merges or closes"
+   * switch. A second PR from the same worktree replaces the entry. Nothing here deletes anything.
+   */
+  prBindings: Record<string, PrBinding>
   /**
    * Shelving (autonomous cleanup U2.2): an idle worktree whose branch is not proven merged is
    * preserved, verified and removed from disk, and its branch is kept. It has its OWN switch and
@@ -160,6 +169,37 @@ export interface ReleasedFrom {
   localTip?: string
 }
 
+/** The PR a session opened from a worktree (see {@link GcPrefs.prBindings}). */
+export interface PrBinding {
+  /** The worktree's root folder, as the hook resolved it. Also the map key. */
+  path: string
+  /** The branch the worktree had checked out when the PR was opened. */
+  branch: string
+  /** The repo's main checkout, so a later gather can tell the worktree was cleaned. */
+  repoPath: string
+  prNumber: number
+  /** The Claude session that ran `gh pr create`. */
+  sessionId: string
+  /** When the binding was recorded, epoch ms. */
+  at: number
+  /**
+   * When the worktree last came back from being shelved, epoch ms. A PR that had ended by then is not
+   * acted on: the operator brought the folder back after it, whatever the scan knew at the time.
+   */
+  restoredAt?: number
+  /**
+   * When Cleanup archived the session that opened this PR, epoch ms. It does so at most once per PR:
+   * an operator who restores the session keeps it, and the worktree then waits for it as today.
+   */
+  openerArchivedAt?: number
+}
+
+/**
+ * Which binding was judged. The path alone does not say: a second PR from the same worktree replaces
+ * the entry at the same key while a gather runs.
+ */
+export type PrBindingRef = Pick<PrBinding, 'path' | 'prNumber' | 'at'>
+
 export const PREFS_FILE = 'gc-prefs.json'
 
 export const MIN_INTERVAL_MS = 1_800_000
@@ -190,6 +230,7 @@ export function defaultGcPrefs(): GcPrefs {
     keep: {},
     released: {},
     releasedFrom: {},
+    prBindings: {},
     shelve: defaultShelvePrefs(),
     docker: defaultDockerPrefs(),
     pauseAutonomous: false
@@ -272,6 +313,14 @@ export function normalizeGcPrefs(
     }
   }
 
+  const prBindings: Record<string, PrBinding> = {}
+  if (isRecord(r.prBindings)) {
+    for (const [key, raw] of Object.entries(r.prBindings)) {
+      const b = normalizePrBinding(raw)
+      if (key && b && b.path === key) prBindings[key] = b
+    }
+  }
+
   return {
     version: 1,
     autopilot: bool(r.autopilot) ?? d.autopilot,
@@ -297,9 +346,37 @@ export function normalizeGcPrefs(
     keep,
     released,
     releasedFrom,
+    prBindings,
     shelve: normalizeShelve(r.shelve, d.shelve),
     docker: normalizeDocker(r.docker, d.docker),
     pauseAutonomous: bool(r.pauseAutonomous) ?? d.pauseAutonomous
+  }
+}
+
+/** One stored binding, or null when any field is missing or of the wrong type. */
+function normalizePrBinding(raw: unknown): PrBinding | null {
+  if (!isRecord(raw)) return null
+  const { path: where, branch, repoPath, prNumber, sessionId, at } = raw
+  const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+  if (!str(where) || !str(branch) || !str(repoPath) || !str(sessionId)) return null
+  const n = finite(prNumber)
+  const t = finite(at)
+  if (n === null || !Number.isInteger(n) || n <= 0 || t === null || t < 0) return null
+  const time = (v: unknown): number | undefined => {
+    const n = finite(v)
+    return n !== null && n >= 0 ? n : undefined
+  }
+  const restoredAt = time(raw.restoredAt)
+  const openerArchivedAt = time(raw.openerArchivedAt)
+  return {
+    path: where,
+    branch,
+    repoPath,
+    prNumber: n,
+    sessionId,
+    at: t,
+    ...(restoredAt !== undefined ? { restoredAt } : {}),
+    ...(openerArchivedAt !== undefined ? { openerArchivedAt } : {})
   }
 }
 
@@ -365,8 +442,8 @@ export async function writeGcPrefs(file: string, prefs: GcPrefs): Promise<void> 
 // ---- reducers behind the IPC channels ------------------------------------------------------
 
 /**
- * A write from the renderer, whole or partial: it changes only what it names. `keep`, `released`
- * and the acknowledgement have their own channels, so a stale settings form can neither wipe the
+ * A write from the renderer, whole or partial: it changes only what it names. `keep`, `released`,
+ * `prBindings` and the acknowledgement have their own channels, so a stale settings form can neither wipe the
  * operator's Keep marks or an agent's releases nor acknowledge a report it never showed. Turning
  * the autopilot on (off to on) resets the acknowledgement.
  */
@@ -391,6 +468,8 @@ export function mergeIncomingPrefs(current: GcPrefs, raw: unknown): GcPrefs {
     keep: current.keep,
     released: current.released,
     releasedFrom: current.releasedFrom,
+    // Only the hook writes a binding and only a gather drops one: a settings form never does.
+    prBindings: current.prBindings,
     // Turning the autopilot ON starts a new promise: its first cycle only reports. A write
     // cannot acknowledge (see above), but it can take the acknowledgement away, so an operator
     // who dismissed the banner, or ran the autopilot before, is never cleaned for on a stale ack.
@@ -442,6 +521,58 @@ export function withoutReleased(prefs: GcPrefs, ids: readonly string[]): GcPrefs
     delete releasedFrom[id]
   }
   return { ...prefs, released, releasedFrom }
+}
+
+/**
+ * Records (or replaces) the PR a worktree opened; keyed by the worktree path. The same PR recorded
+ * again (`gh pr create` prints the URL of one that exists) keeps what Cleanup remembers about it.
+ */
+export function withPrBinding(prefs: GcPrefs, binding: PrBinding): GcPrefs {
+  const old = prefs.prBindings[binding.path]
+  const next =
+    old?.prNumber === binding.prNumber
+      ? {
+          ...(old.restoredAt !== undefined ? { restoredAt: old.restoredAt } : {}),
+          ...(old.openerArchivedAt !== undefined ? { openerArchivedAt: old.openerArchivedAt } : {}),
+          ...binding
+        }
+      : binding
+  return { ...prefs, prBindings: { ...prefs.prBindings, [binding.path]: next } }
+}
+
+/** The opener of this binding's PR was archived. A binding replaced or dropped meanwhile is left as it is. */
+export function withOpenerArchived(prefs: GcPrefs, judged: PrBindingRef, at: number): GcPrefs {
+  const stored = storedPrBinding(prefs, judged)
+  if (!stored) return prefs
+  return {
+    ...prefs,
+    prBindings: { ...prefs.prBindings, [stored.path]: { ...stored, openerArchivedAt: at } }
+  }
+}
+
+/** The stored binding, when it is still the one that was judged and not a newer one at its path. */
+export function storedPrBinding(prefs: GcPrefs, ref: PrBindingRef): PrBinding | undefined {
+  const stored = prefs.prBindings[ref.path]
+  return stored?.prNumber === ref.prNumber && stored.at === ref.at ? stored : undefined
+}
+
+/** A shelved worktree came back at `worktreePath`: its binding, if any, remembers when. */
+export function withWorktreeRestored(prefs: GcPrefs, worktreePath: string, at: number): GcPrefs {
+  const key = canonicalPathKey(worktreePath, process.platform)
+  const hit = Object.entries(prefs.prBindings).find(
+    ([p]) => canonicalPathKey(p, process.platform) === key
+  )
+  if (!hit) return prefs
+  return { ...prefs, prBindings: { ...prefs.prBindings, [hit[0]]: { ...hit[1], restoredAt: at } } }
+}
+
+/** Drops these bindings. One replaced since it was judged stays. */
+export function withoutPrBindings(prefs: GcPrefs, judged: readonly PrBindingRef[]): GcPrefs {
+  const drop = judged.filter((ref) => storedPrBinding(prefs, ref))
+  if (drop.length === 0) return prefs
+  const prBindings = { ...prefs.prBindings }
+  for (const { path: p } of drop) delete prBindings[p]
+  return { ...prefs, prBindings }
 }
 
 export function withAcknowledged(prefs: GcPrefs): GcPrefs {

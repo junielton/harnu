@@ -4,7 +4,15 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
 import { removeTabLayouts } from './tab-layouts-store'
-import { SHELVED_FILE, isShelvedFolder, readShelvedForUpdate } from './gc/shelve-store'
+import { SHELVED_FILE, readShelvedForUpdate } from './gc/shelve-store'
+import {
+  insideAny,
+  shelvedLookup,
+  shelvedRootsInside,
+  spellingsOf,
+  stripTrailingSeparator,
+  type ShelvedLookup
+} from './gc/shelve-spellings'
 import type { MemoryLocationConfig } from './mcp/memory-core'
 import { canonicalWorktreeParentRepo } from './worktree-core'
 import { WIP_LIMIT, clampWipLimit } from './roadmap-core'
@@ -141,6 +149,13 @@ export interface UserProject {
    * Per repo like {@link wipLimit}: a canonical worktree shares its parent's.
    */
   reviewOnPrOpen?: boolean
+  /**
+   * "Clean up worktrees when their PR merges or closes" (spec clean-worktree-on-pr-merge): whether
+   * Cleanup releases a worktree whose bound PR merged (and archives its idle opener), and shelves
+   * one whose bound PR closed unmerged, without waiting. Absent = OFF. Per repo like
+   * {@link reviewOnPrOpen}: read from the folder's own record, then its main checkout's.
+   */
+  cleanOnPrMerge?: boolean
   /**
    * T191: the folder whose session asked for this worktree to be cut — the
    * orchestrator. Absolute, normalized path. Optional + fail-safe: absent means
@@ -299,14 +314,6 @@ export async function normalizePath(input: string): Promise<string> {
   } catch {
     return trimmed
   }
-}
-
-function stripTrailingSeparator(p: string): string {
-  // Don't strip the root: `/` or `C:\` must keep their separator.
-  if (p.length <= 1) return p
-  if (process.platform === 'win32' && /^[A-Za-z]:\\$/.test(p)) return p
-  if (p.endsWith(path.sep) && p !== path.sep) return p.slice(0, -1)
-  return p
 }
 
 function isUserProjectsFile(value: unknown): value is UserProjectsFile {
@@ -909,6 +916,69 @@ export async function setUserProjectReviewOnPrOpen(
     const next: UserProjectsFile = {
       version: 1,
       projects: file.projects.map((p, i) => (i === idx ? { ...p, reviewOnPrOpen: enabled } : p)),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
+ * Whether Cleanup acts on a worktree's bound PR in `targetPath`'s repo: its own explicit value,
+ * else its parent repo's (canonical worktree), else OFF.
+ */
+export async function getUserProjectCleanOnPrMerge(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (typeof own?.cleanOnPrMerge === 'boolean') return own.cleanOnPrMerge
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (typeof main?.cleanOnPrMerge === 'boolean') return main.cleanOnPrMerge
+  }
+  return false
+}
+
+/**
+ * Set the per-repo "Clean up worktrees when their PR merges or closes" switch. Like
+ * {@link setUserProjectReviewOnPrOpen}, a canonical worktree writes its PARENT's record. Off is the
+ * default, so switching off with no record writes nothing; only an on creates one. Never touches
+ * `hiddenPaths`. Idempotent.
+ */
+export async function setUserProjectCleanOnPrMerge(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1) {
+      if (!enabled) return file // off is the default: nothing to store
+      const created: UserProject = {
+        path: normalizedPath,
+        alias: path.basename(normalizedPath),
+        addedAt: new Date().toISOString(),
+        worktrees: [],
+        cleanOnPrMerge: enabled
+      }
+      const next: UserProjectsFile = {
+        version: 1,
+        projects: [...file.projects, created],
+        hiddenPaths: file.hiddenPaths ?? []
+      }
+      await writeUserProjects(next)
+      return next
+    }
+    if (file.projects[idx].cleanOnPrMerge === enabled) return file // unchanged
+    const next: UserProjectsFile = {
+      version: 1,
+      projects: file.projects.map((p, i) => (i === idx ? { ...p, cleanOnPrMerge: enabled } : p)),
       hiddenPaths: file.hiddenPaths ?? []
     }
     await writeUserProjects(next)
@@ -1658,17 +1728,29 @@ function dropTabLayouts(paths: readonly string[]): void {
 }
 
 /**
- * Whether a missing folder is a shelved worktree (or inside one): gone on purpose and restored on demand, so its
- * tab layout stays. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
+ * Whether a missing folder is a shelved worktree (or inside one), in any spelling of either path: gone on purpose
+ * and restored on demand, so its row and its tab layout stay. A shelved list that cannot be read answers yes, so a
+ * damaged file never costs a row or a layout.
  */
 export async function isShelvedOnPurpose(folder: string): Promise<boolean> {
+  return shelvedOrUnreadable(await readShelvedLookup(), folder)
+}
+
+/** One read of the shelved list, or null when it is there but cannot be read. */
+async function readShelvedLookup(): Promise<ShelvedLookup | null> {
   try {
-    const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
-    return isShelvedFolder(file, folder)
+    return shelvedLookup(
+      await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
+    )
   } catch {
-    return true
+    return null
   }
 }
+
+const shelvedOrUnreadable = async (
+  shelved: ShelvedLookup | null,
+  folder: string
+): Promise<boolean> => (shelved ? shelved.covers(folder) : true)
 
 /** Success shape returned by {@link removeGhostFolder}. */
 export interface RemoveGhostFolderSuccess {
@@ -1710,18 +1792,26 @@ export async function removeGhostFolder(
   if (existsSync(normalizedPath)) {
     return { ok: false, error: 'DIRECTORY_STILL_EXISTS' }
   }
-  return reconcileGhost(getWindow, normalizedPath, await readUserProjects(), await scanFolders())
+  return reconcileGhost(
+    getWindow,
+    normalizedPath,
+    await readUserProjects(),
+    await scanFolders(),
+    await readShelvedLookup()
+  )
 }
 
 /**
  * The reconcile of one already-normalized, already-missing path against a snapshot of the pinned
- * file and of the known folders. Split out so a tree of ghosts reads both once, not once per row.
+ * file, of the known folders and of the shelved list (null: unreadable). Split out so a tree of
+ * ghosts reads each once, not once per row.
  */
 async function reconcileGhost(
   getWindow: () => BrowserWindow | null,
   normalizedPath: string,
   file: UserProjectsFile,
-  known: Awaited<ReturnType<typeof scanFolders>>
+  known: Awaited<ReturnType<typeof scanFolders>>,
+  shelved: ShelvedLookup | null
 ): Promise<RemoveGhostFolderResult> {
   const wasPinned = file.projects.some((p) => p.path === normalizedPath)
   const wasHidden = (file.hiddenPaths ?? []).includes(normalizedPath)
@@ -1733,7 +1823,7 @@ async function reconcileGhost(
   }
 
   // Tabs shell S-1: a gone folder's tab layout goes with it, unless it is a shelved worktree.
-  const keepTabLayouts = await isShelvedOnPurpose(normalizedPath)
+  const keepTabLayouts = await shelvedOrUnreadable(shelved, normalizedPath)
   if (wasPinned) await removeUserProject(normalizedPath, { keepTabLayouts })
   if (wasHidden) await unhideUserProject(normalizedPath)
   if (!keepTabLayouts) dropTabLayouts([normalizedPath])
@@ -1748,28 +1838,6 @@ async function reconcileGhost(
   return {
     ok: true,
     removed: { path: normalizedPath, unpinned: wasPinned, sessionsDropped }
-  }
-}
-
-/**
- * Every spelling of a (possibly missing) folder: as given, and with its nearest existing ancestor
- * resolved through symlinks. Rows are stored under either, depending on how the folder was reached.
- */
-async function spellingsOf(rootPath: string): Promise<string[]> {
-  const expanded = rootPath.startsWith('~') ? path.join(os.homedir(), rootPath.slice(1)) : rootPath
-  const given = stripTrailingSeparator(path.normalize(path.resolve(expanded)))
-  const rest: string[] = []
-  let cur = given
-  for (;;) {
-    try {
-      const real = await fs.realpath(cur)
-      return [...new Set([given, stripTrailingSeparator(path.join(real, ...rest))])]
-    } catch {
-      const parent = path.dirname(cur)
-      if (parent === cur) return [given]
-      rest.unshift(path.basename(cur))
-      cur = parent
-    }
   }
 }
 
@@ -1813,6 +1881,10 @@ export async function detachFromSidebar(
  * or known only from its transcripts, so reconciling the worktree's own path alone left those as
  * ghost rows. Each candidate goes through {@link removeGhostFolder}, so one that still exists on
  * disk is never touched. Returns what was actually removed; never throws on a refused candidate.
+ *
+ * A shelved worktree inside the removed folder is not gone with it (AC-17): its rows, and those of
+ * folders in it, stay. While the shelved list cannot be read any row under the folder may be one, so
+ * only the folder itself is reconciled.
  */
 export async function removeGhostFoldersUnder(
   getWindow: () => BrowserWindow | null,
@@ -1821,6 +1893,8 @@ export async function removeGhostFoldersUnder(
   const roots = await spellingsOf(rootPath)
   const file = await readUserProjects()
   const known = await scanFolders()
+  const shelved = await readShelvedLookup()
+  const kept = shelved ? await shelvedRootsInside(shelved, roots) : []
   // A row matches when any spelling of it lies under any spelling of the root: a row stored through
   // a link and a root given by its real path (or the other way round) are the same folder.
   const candidates = new Set<string>(roots)
@@ -1831,13 +1905,16 @@ export async function removeGhostFoldersUnder(
   ]
   for (const c of new Set(stored)) {
     const forms = await spellingsOf(c)
-    if (forms.some((f) => roots.some((r) => isPathInside(f, r)))) candidates.add(c)
+    if (!forms.some((f) => roots.some((r) => isPathInside(f, r)))) continue
+    const isRoot = forms.some((f) => roots.includes(f))
+    if (!isRoot && (!shelved || insideAny(forms, kept))) continue
+    candidates.add(c)
   }
   const removed: RemoveGhostFolderSuccess['removed'][] = []
   for (const candidate of candidates) {
     const normalized = await normalizePath(candidate)
     if (existsSync(normalized)) continue
-    const result = await reconcileGhost(getWindow, normalized, file, known)
+    const result = await reconcileGhost(getWindow, normalized, file, known, shelved)
     if (result.ok) removed.push(result.removed)
   }
   return removed
