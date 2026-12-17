@@ -313,4 +313,25 @@ describe('a helper shell draws on the GPU', () => {
     expect(liveGpuContextCount()).toBe(0)
     expect(hoisted.contexts.live).toBe(0)
   })
+
+  it('a helper shell that gives its context back does not draw its rows while off screen', async () => {
+    const one = await openShell('quiet-one')
+    expect(one.term.webgl).toBe(true)
+    // xterm's render service knows a terminal on screen is not paused. When the GPU renderer goes,
+    // xterm builds a DOM renderer and draws every row at once: off screen each cell measures 0 wide,
+    // is never cached and costs a forced layout, so ten shells leaving together stalled the window.
+    const service = one.term._core._renderService as { _isPaused?: boolean }
+    service._isPaused = false
+    const pausedWhenDomCameBack: boolean[] = []
+    const drawDom = one.term.drawDom.bind(one.term)
+    one.term.drawDom = (): void => {
+      pausedWhenDomCameBack.push(service._isPaused === true)
+      drawDom()
+    }
+
+    await one.w.setProps({ concealed: true })
+    await settle()
+    expect(one.term.webgl).toBe(false)
+    expect(pausedWhenDomCameBack).toEqual([true])
+  })
 })
