@@ -334,4 +334,33 @@ describe('a helper shell draws on the GPU', () => {
     expect(one.term.webgl).toBe(false)
     expect(pausedWhenDomCameBack).toEqual([true])
   })
+
+  it('the DOM renderer a shell leaves behind draws nothing until the shell is shown again', async () => {
+    const one = await openShell('mute-one')
+    const service = one.term._core._renderService as { _renderer?: { value?: unknown } }
+    // A frame queued while the shell streamed still fires on the renderer xterm builds when the context
+    // goes, and so does xterm's own selection refresh: neither looks at the pause.
+    const drawn = vi.fn()
+    const drawDom = one.term.drawDom.bind(one.term)
+    one.term.drawDom = (): void => {
+      service._renderer = { value: { renderRows: drawn } }
+      drawDom()
+    }
+    const renderer = (): { renderRows(start: number, end: number): void } =>
+      (service._renderer as { value: { renderRows(start: number, end: number): void } }).value
+
+    await one.w.setProps({ concealed: true })
+    await settle()
+    renderer().renderRows(0, 23)
+    expect(drawn).not.toHaveBeenCalled()
+
+    // Shown again with every context taken, it draws with DOM, and draws its rows.
+    const others = await openShells('mute-fill', MAX_GPU_CONTEXTS)
+    expect(others.every((shell) => shell.term.webgl)).toBe(true)
+    await one.w.setProps({ concealed: false })
+    await settle()
+    expect(one.term.webgl).toBe(false)
+    renderer().renderRows(0, 23)
+    expect(drawn).toHaveBeenCalledTimes(1)
+  })
 })
