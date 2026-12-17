@@ -91,6 +91,9 @@ D-6 number stops at the parse.
 
 In the one-stream runs the terminal is large (1088x1360 px); in the others each is about 519x408 px.
 
+Another session ran the same script on the machine for about ten minutes, over run 2 of each condition and
+the DOM A trace; those runs sit inside the ranges of the others.
+
 One more DOM run, on an intermediate build of the same day, read 149.2 ms and is not in the table. The DOM numbers vary a lot between runs (p95 29.6 to 280.1 ms) at the same load. The main thread is close to
 full (89 to 97 % busy in the traces), where a queue's waiting time swings widely.
 
