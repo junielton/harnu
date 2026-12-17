@@ -369,4 +369,46 @@ describe('a helper shell draws on the GPU', () => {
     renderer().renderRows(0, 23)
     expect(drawn).toHaveBeenCalledTimes(1)
   })
+
+  it('a lost context refits the grid to the DOM renderer with no resize of the pane', async () => {
+    const one = await openShell('loss-refit')
+    expect(one.term.webgl).toBe(true)
+    expect(grid(one)).toEqual(WEBGL_GRID)
+
+    // No observer fires: only the refit the loss itself asks for can move the grid.
+    hoisted.addons.find((addon) => addon.term === one.term)?.loss?.()
+    await settle()
+    expect(one.term.webgl).toBe(false)
+    expect(grid(one)).toEqual(DOM_GRID)
+  })
+
+  it('a resize xterm queued while the shell was off screen is applied when it is shown again', async () => {
+    const one = await openShell('paused-resize')
+    // xterm queues a resize while its render service is paused and applies it when it resumes.
+    const queued: string[] = []
+    let pending: (() => void) | null = null
+    const service = one.term._core._renderService as {
+      _isPaused?: boolean
+      _pausedResizeTask?: { set(task: () => void): void; flush(): void }
+    }
+    service._pausedResizeTask = {
+      set: (task) => (pending = task),
+      flush: () => {
+        const task = pending
+        pending = null
+        task?.()
+      }
+    }
+
+    await one.w.setProps({ concealed: true })
+    await settle()
+    expect(service._isPaused).toBe(true)
+    service._pausedResizeTask.set(() => queued.push('resize'))
+    expect(queued).toEqual([])
+
+    await one.w.setProps({ concealed: false })
+    await settle()
+    expect(service._isPaused).toBe(false)
+    expect(queued).toEqual(['resize'])
+  })
 })
