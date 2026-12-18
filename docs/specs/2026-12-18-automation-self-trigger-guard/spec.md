@@ -97,7 +97,7 @@ while a run of A in P is live. Held events are persisted in the queue like any o
 `FILE_DEBOUNCE_MS + 1 s` and then judges every held entry against the ledger:
 
 - an entry that is the run's own is marked seen and recorded as a skipped run with `skipReason:
-  'own-run'`;
+'own-run'`;
 - every other entry loses its hold and goes on as an ordinary queued run (subject joins, the 20-event
   rule, slots).
 
@@ -164,27 +164,27 @@ for it, whatever `notifyOn` says.
 
 ## Acceptance criteria
 
-| id    | statement                                                                                                                                                         | proof                                                                         | refines/inherits | covers   |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------- | -------- |
-| AC-1  | A file tool write from a run session, or from its subagent or a session it started, adds a ledger entry naming that run's automation, project, path and mtime. | test:tests/automations/run-ledger.test.ts::records file tool writes           | —                | R-1      |
-| AC-2  | A shell call from a run session adds an interval from its PreToolUse to its PostToolUse, or to the run's end when it never closes.                             | test:tests/automations/run-ledger.test.ts::records shell intervals            | —                | R-1      |
-| AC-3  | A card or mission verb called on a run credential records its write, or the criterion it settled, under that run's automation.                                  | test:tests/automations/run-ledger.test.ts::records verb writes                | —                | R-2      |
-| AC-4  | A file event whose path and mtime match a ledger entry of its own automation starts no run and is recorded as a skip with reason `own-run`.                     | test:tests/automations/engine-core.test.ts::own file write is skipped         | AC-1             | R-1, R-4 |
-| AC-5  | A card moved, or a step made done, by a run of the automation that watches it starts no run of that automation.                                                  | test:tests/automations/engine-core.test.ts::own card and step are skipped     | AC-3             | R-2      |
-| AC-6  | An event that arrives while its automation's run is live in that project is held, never started, until that run ends and the tail passes.                       | test:tests/automations/engine-core.test.ts::holds events during own run       | —                | R-1      |
-| AC-7  | An operator's write to the same file after the run's write (another mtime) still starts the automation, and so does a write by another automation's run.       | test:tests/automations/engine-core.test.ts::other writers still start it      | AC-4             | R-3      |
-| AC-8  | A step that moves into done from a fact Harnu read (a PR merged) still starts the automation while one of its runs is live.                                     | test:tests/automations/engine-core.test.ts::fact step-done still starts       | AC-5             | R-3      |
-| AC-9  | The project history shows an own-run skip with its Trigger line and "Its own run made this change", in en and pt-BR, and sends no notification.               | capture:automations/project@own-run-skip                                      | AC-4             | R-4      |
-| AC-10 | The selfTriggerHint key, its design.md paragraph and the user-docs bullet are gone, and the user docs say a run's own changes do not restart its automation.   | script:! grep -rq selfTriggerHint src design.md docs/user                     | —                | R-5      |
-| AC-11 | CHANGELOG has an entry for the guard and harnu-features.md says a run's own changes do not restart its automation, with its marker bumped.                       | record:changelog                                                              | —                | R-5      |
+| id    | statement                                                                                                                                                      | proof                                                                     | refines/inherits | covers   |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------- | -------- |
+| AC-1  | A file tool write from a run session, or from its subagent or a session it started, adds a ledger entry naming that run's automation, project, path and mtime. | test:tests/automations/run-ledger.test.ts::records file tool writes       | —                | R-1      |
+| AC-2  | A shell call from a run session adds an interval from its PreToolUse to its PostToolUse, or to the run's end when it never closes.                             | test:tests/automations/run-ledger.test.ts::records shell intervals        | —                | R-1      |
+| AC-3  | A card or mission verb called on a run credential records its write, or the criterion it settled, under that run's automation.                                 | test:tests/automations/run-ledger.test.ts::records verb writes            | —                | R-2      |
+| AC-4  | A file event whose path and mtime match a ledger entry of its own automation starts no run and is recorded as a skip with reason `own-run`.                    | test:tests/automations/engine-core.test.ts::own file write is skipped     | AC-1             | R-1, R-4 |
+| AC-5  | A card moved, or a step made done, by a run of the automation that watches it starts no run of that automation.                                                | test:tests/automations/engine-core.test.ts::own card and step are skipped | AC-3             | R-2      |
+| AC-6  | An event that arrives while its automation's run is live in that project is held, never started, until that run ends and the tail passes.                      | test:tests/automations/engine-core.test.ts::holds events during own run   | —                | R-1      |
+| AC-7  | An operator's write to the same file after the run's write (another mtime) still starts the automation, and so does a write by another automation's run.       | test:tests/automations/engine-core.test.ts::other writers still start it  | AC-4             | R-3      |
+| AC-8  | A step that moves into done from a fact Harnu read (a PR merged) still starts the automation while one of its runs is live.                                    | test:tests/automations/engine-core.test.ts::fact step-done still starts   | AC-5             | R-3      |
+| AC-9  | The project history shows an own-run skip with its Trigger line and "Its own run made this change", in en and pt-BR, and sends no notification.                | capture:automations/project@own-run-skip                                  | AC-4             | R-4      |
+| AC-10 | The selfTriggerHint key, its design.md paragraph and the user-docs bullet are gone, and the user docs say a run's own changes do not restart its automation.   | script:! grep -rq selfTriggerHint src design.md docs/user                 | —                | R-5      |
+| AC-11 | CHANGELOG has an entry for the guard and harnu-features.md says a run's own changes do not restart its automation, with its marker bumped.                     | record:changelog                                                          | —                | R-5      |
 
 ## Open decisions
 
-| id  | question                                                                                                                                                       | options                                                 | default                 | status |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ----------------------- | ------ |
-| D-1 | Are files changed during a run's shell call attributed to the run? An operator edit in the same seconds would then be swallowed too (R-1, R-3).           | shell intervals; file tools and verbs only              | shell intervals         | open   |
-| D-2 | Is the tail after a run's end `FILE_DEBOUNCE_MS + 1 s` (3 s), or longer for slow disks (R-1)?                                                                | 3 s; 10 s                                               | 3 s                     | open   |
-| D-3 | Should a later card guard against cycles across automations (A starts B starts A)? (NG-1)                                                                   | follow-up card; never                                   | follow-up card          | open   |
+| id  | question                                                                                                                                        | options                                    | default         | status                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------- | ----------------------------------------- |
+| D-1 | Are files changed during a run's shell call attributed to the run? An operator edit in the same seconds would then be swallowed too (R-1, R-3). | shell intervals; file tools and verbs only | shell intervals | resolved: shell intervals (2026-12-18)    |
+| D-2 | Is the tail after a run's end `FILE_DEBOUNCE_MS + 1 s` (3 s), or longer for slow disks (R-1)?                                                   | 3 s; 10 s                                  | 3 s             | resolved: 3 s (2026-12-18)                |
+| D-3 | Should a later card guard against cycles across automations (A starts B starts A)? (NG-1)                                                       | follow-up card; never                      | follow-up card  | resolved: follow-up card T93 (2026-12-18) |
 
 ## Assumptions
 
@@ -198,11 +198,8 @@ for it, whatever `notifyOn` says.
   at `278e8809` (`events-core.ts`, `event-sources.ts`, `engine-core.ts` `admitEvent`/`plan`,
   `tick-sessions.ts`), not from `main`. The PR targets that branch unless it has merged into main by
   then.
-- **Hooks reach Harnu for run sessions.** The Hook Bridge receives `PreToolUse`/`PostToolUse` with
-  `tool_input.file_path` from the sessions a run starts, as it does for operator sessions. Phase 5's
-  R-7 guard already reads run sessions' state events, which suggests it does, but no one has checked
-  the tool hooks. S-1 must confirm this first; if they do not arrive, only the verb attribution and the
-  hold (with no ledger) remain, and the spec needs an amendment.
+- **Hooks reach Harnu for run sessions: amended, see A-1.** The draft assumed they did. They do
+  not: see Amendments.
 - **mtime is the identity of a write.** File and card events already carry `mtimeMs` and key on it.
   Two writes with the same mtime to one path (two writes in the same millisecond, one the run's, one
   the operator's) count as one. I take that risk.
@@ -218,3 +215,19 @@ for it, whatever `notifyOn` says.
 - **A skip is not a failure.** An own-run skip never counts toward the third-failure pause and never
   notifies.
 - **Session events are out of scope.** The session source keeps its R-7 guard unchanged.
+
+## Amendments
+
+- **A-1 (2026-12-18) · Run sessions carry their own tool hooks.** Checked before S-1: a run session
+  spawns with `--setting-sources ''`, so the global install (with its `PreToolUse '*'`) never loads,
+  and the inline blob it gets (`hook-settings-blob.ts`) holds only `PostToolUse` for `Bash`, tagged
+  `pr_create`. No `PreToolUse` and no file-tool `PostToolUse` reaches the Hook Bridge from a run.
+  Decision (operator, 2026-12-18): Harnu adds a run-only hook set, `PreToolUse` for `Bash` and
+  `PostToolUse` for `Edit|Write|MultiEdit|NotebookEdit|Bash`, to the blob of an automation run's own
+  session and of every session a run started (the withheld sessions, spawned through `pty.ts`).
+  Operator sessions keep the narrow blob, so their hook traffic does not change. S-1's
+  files-may-touch gains `src/main/hook-settings-blob.ts`, `src/main/scheduler-core.ts`,
+  `src/main/scheduler-shell.ts` and `src/main/pty.ts` (only to pick the run blob).
+- **A-2 (2026-12-18) · A step-done event cannot loop.** Its key is `<subject>:step-done:done`, with no
+  version, so one step fires at most once. The mission attribution (AC-5) still stops that one run,
+  but it guards one extra run, not a loop.
