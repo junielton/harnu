@@ -15,6 +15,7 @@ import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { DATA_DIR } from '../shared/data-dir'
 import { runFile } from './spawn-runner'
+import { withOwner } from './monitor/stall-owner'
 
 export { DATA_DIR }
 
@@ -70,7 +71,15 @@ export function dataDir(folder: string): string {
  * - `<dir>/.git` is a file (`gitdir: <common>/worktrees/<name>`) → follow the gitdir's
  *   `commondir` back to `<common>`, whose parent is the main checkout.
  */
+/**
+ * The main checkout of `folder`. Named as the stall owner `data-dir:mainCheckoutRoot` (T893): a cache miss
+ * walks the tree synchronously, and that walk is the stall, not the callers.
+ */
 export function mainCheckoutRoot(folder: string): string | null {
+  return withOwner('data-dir:mainCheckoutRoot', 'job', () => mainCheckoutRootBody(folder))
+}
+
+function mainCheckoutRootBody(folder: string): string | null {
   const dir = path.resolve(folder)
   const hit = rootCache.get(dir)
   if (hit) {
@@ -173,7 +182,7 @@ async function walkAsync(start: string): Promise<{ root: string | null; walked: 
 function revalidateRoot(dir: string): void {
   if (revalidating.has(dir)) return
   revalidating.add(dir)
-  void walkAsync(dir)
+  void withOwner('data-dir:revalidateRoot', 'job', () => walkAsync(dir))
     .then(({ root, walked }) => {
       const at = Date.now()
       for (const d of walked) rootCache.set(d, { root, at })

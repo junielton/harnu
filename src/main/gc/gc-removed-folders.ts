@@ -18,6 +18,7 @@ import { canonicalPathKey } from './bundle-core'
 import { fsPathExistence } from './gc-orphan-existence'
 import { SHELVED_FILE, readShelvedForUpdate } from './shelve-store'
 import { shelvedLookup, spellingsOf } from './shelve-spellings'
+import { withOwner } from '../monitor/stall-owner'
 
 export const MAX_REMOVED_FOLDERS = 2000
 const FILE = 'removed-folders.json'
@@ -139,7 +140,13 @@ async function inUseUnder(
  * Probes only the recorded roots that hold a listed folder. Never rejects: on any failure, a shelved
  * list that is there but cannot be read included, the folders are returned unchanged.
  */
-export async function hideRemovedFolders<F extends ListedFolder>(folders: F[]): Promise<F[]> {
+export function hideRemovedFolders<F extends ListedFolder>(folders: F[]): Promise<F[]> {
+  // Named as the stall owner `gc:hideRemovedFolders` (T893): the canonical-path helpers it calls
+  // (`canonicalPathKey`, `inside`, `isShelved`) are only ever its share, so they are not named alone.
+  return withOwner('gc:hideRemovedFolders', 'job', () => hideRemovedFoldersBody(folders))
+}
+
+async function hideRemovedFoldersBody<F extends ListedFolder>(folders: F[]): Promise<F[]> {
   try {
     const platform = process.platform
     const ledger = await readRemovedFolders()
