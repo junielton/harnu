@@ -297,7 +297,7 @@ export async function runBuild(args) {
     existing: { exitCode: existing.exitCode },
     assumptions,
     diffstat,
-    usage: sumUsage(transcripts),
+    usage: sumUsage(transcripts, true),
     wallMs: Date.now() - started
   })
 }

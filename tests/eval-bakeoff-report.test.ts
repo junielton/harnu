@@ -21,7 +21,7 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { assignLabels } from '../scripts/eval/bakeoff/anonymize.mjs'
 import { contentHash } from '../scripts/eval/bakeoff/corpus.mjs'
 import { realTmpdir } from './helpers/tmp'
@@ -50,6 +50,7 @@ const MEASURE_KEYS = [
   'assumptions',
   'builderGuesses',
   'contradictions',
+  'costUsd',
   'coverage',
   'decisionsLeft',
   'executableShare',
@@ -408,14 +409,20 @@ function fixtureRound(id: string, f: RoundFixture): void {
       {
         problem,
         contestant: 'harnu-spec',
-        values: key === 'hiddenPassRate' ? (f.runs?.[problem] ?? []) : [],
+        values:
+          key === 'hiddenPassRate'
+            ? (f.runs?.[problem] ?? [])
+            : key === 'costUsd'
+              ? Array.from({ length: f.repeats ?? 2 }, () => values[problem]?.[0] ?? null)
+              : [],
         mean: values[problem]?.[0] ?? null,
         spread: values[problem]?.[1] ?? null
       },
       {
         problem,
         contestant: 'superpowers',
-        values: [],
+        values:
+          key === 'costUsd' ? Array.from({ length: f.repeats ?? 2 }, () => controlOf(key)) : [],
         mean: controlOf(key),
         spread: CONTROL[1]
       }
@@ -582,6 +589,77 @@ function writeRunFiles(unitDir: string, run: RunFixture): void {
 }
 
 type RunsFixture = Record<string, Record<string, RunFixture[]>>
+
+function transcript(
+  dir: string,
+  path: string,
+  id: string,
+  model: string,
+  usage: Record<string, unknown>
+): void {
+  const file = join(dir, 'transcripts', path)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify({ type: 'assistant', message: { id, model, usage } }) + '\n')
+}
+
+it('prices a mixed-model run once per message, including its cache-write TTLs', async () => {
+  const id = 'priced'
+  fixtureUnits(id, 'dev', { p: { 'harnu-spec': [plainRun(100)] } })
+  const dir = join(devUnits(id), 'p', 'harnu-spec', 'r1')
+  const opus = 'claude-opus-5-5'
+  const sonnet = 'claude-sonnet-5-5'
+  const haiku = 'claude-haiku-5-5'
+  const authorUsage = {
+    input_tokens: 100,
+    output_tokens: 10,
+    cache_creation_input_tokens: 20,
+    cache_creation: { ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 16 }
+  }
+  transcript(dir, 'contestant/author.jsonl', 'author', opus, authorUsage)
+  transcript(dir, 'contestant/session/subagents/duplicate.jsonl', 'author', opus, authorUsage)
+  transcript(dir, 'contestant/session/subagents/new.jsonl', 'sub', sonnet, {
+    cache_read_input_tokens: 100,
+    output_tokens: 2
+  })
+  transcript(dir, 'operator/answer.jsonl', 'operator', haiku, {
+    input_tokens: 50,
+    output_tokens: 5,
+    cache_creation_input_tokens: 10,
+    cache_read_input_tokens: 20
+  })
+  transcript(dir, 'builder/build.jsonl', 'build', sonnet, { input_tokens: 30, output_tokens: 3 })
+  transcript(dir, 'judge-1/ignore.jsonl', 'judge', 'unknown', { output_tokens: 200 })
+  transcript(join(dir, 'discarded', '1'), 'contestant/ignore.jsonl', 'old', 'unknown', {
+    output_tokens: 200
+  })
+  const { sumUsage } = await import('../scripts/eval/bakeoff/usage.mjs')
+  const contestant = readJson(join(dir, 'contestant.json'))
+  contestant.usage.contestant = sumUsage(join(dir, 'transcripts/contestant'))
+  contestant.usage.operator = sumUsage(join(dir, 'transcripts/operator'), true)
+  writeJson(join(dir, 'contestant.json'), contestant)
+  rmSync(join(dir, 'transcripts/operator/answer.jsonl'))
+  const reported = await cli(['report', id])
+  expect(reported.code, reported.output).toBe(0)
+  const report = reportJson(id)
+  // Opus (748), Sonnet sub-agent (30), Haiku (8.95), Sonnet build (90), in millionths of a dollar.
+  expect(ROW(report, 'costUsd', 'p', 'harnu-spec').mean).toBeCloseTo(0.00087695, 12)
+  expect(ROW(report, 'costUsd', 'p', 'harnu-spec').spread).toBe(0)
+  expect(report.measures.costUsd.assumptions).toEqual(['cache-write-5m', 'haiku-cache-read'])
+  expect(read(join(roundDir(id), 'report.md'))).toContain(
+    'Estimated cost per run, USD (spec and build)'
+  )
+  expect(read(join(roundDir(id), 'report.md'))).toContain('0.000877')
+
+  transcript(dir, 'builder/build.jsonl', 'build', 'unknown', {
+    input_tokens: 30,
+    output_tokens: 3
+  })
+  const unknown = await cli(['report', id])
+  expect(unknown.code, unknown.output).toBe(2)
+  expect(unknown.output).toContain('UNKNOWN_PRICE')
+  expect(reportJson(id).measures.costUsd.error.code).toBe('UNKNOWN_PRICE')
+  expect(ROW(reportJson(id), 'tokensTotal', 'p', 'harnu-spec').mean).toBe(350)
+})
 
 const plainRun = (passed: number): RunFixture => ({
   passed,
@@ -1505,6 +1583,7 @@ it(
 /* ---- a control goal: judged against a contestant of the same round ---- */
 
 const CONTROL_GOAL = { kind: 'control', control: 'superpowers', ratio: 1.5, minPassRate: 70 }
+const COST_GOAL = { ...CONTROL_GOAL, metric: 'cost' }
 /** The control contestant's tokens, in every round of these tests. */
 const CONTROL_TOKENS = 1000
 
@@ -1534,6 +1613,60 @@ const verdictLine = (result: Cli, verdict: string, code: number): void => {
   expect(result.code, result.output).toBe(code)
   expect(result.output).toContain(`verdict: ${verdict}`)
 }
+
+it.each([
+  [1.5, 70, 'accepted', 0],
+  [1.51, 70, 'rejected', 1],
+  [1.5, 69.9, 'rejected', 1]
+])('a cost goal at ratio %s and lowest run %s is %s', async (cost, lowest, verdict, code) => {
+  fixtureRound('cost-base', controlBase())
+  fixtureRound(
+    'cost-candidate',
+    controlled(
+      { costUsd: [cost, 0], tokensTotal: [2000, 0] },
+      { goal: COST_GOAL, runs: { p: [100, lowest] }, control: { costUsd: 1, decisionsLeft: 1 } }
+    )
+  )
+  verdictLine(await compare('cost-base', 'cost-candidate'), verdict, code)
+  expect(readJson(join(roundDir('cost-candidate'), 'compare.json'))).toMatchObject({
+    goal: COST_GOAL,
+    observed: { costRatio: cost, lowestRunPassRate: lowest, met: code === 0 }
+  })
+})
+
+it('a cost goal recovers old usage read-only and refuses when evidence is missing', async () => {
+  const id = 'old-usage'
+  const candidate = controlled({}, { goal: COST_GOAL, repeats: 1, runs: { p: [90] } })
+  fixtureRound(id, candidate)
+  for (const method of CONTESTANTS) {
+    const dir = join(devUnits(id), 'p', method, 'r1')
+    writeRunFiles(dir, plainRun(90))
+    const saved = readJson(join(dir, 'build.json'))
+    saved.usage.cost = null
+    writeJson(join(dir, 'build.json'), saved)
+    for (const [role, input, output] of [
+      ['contestant', 100, 10],
+      ['operator', 50, 5],
+      ['builder', 30, 3]
+    ] as const) {
+      transcript(dir, `${role}/session.jsonl`, role, 'claude-opus-5-5', {
+        input_tokens: input,
+        output_tokens: output
+      })
+    }
+  }
+  const oldReport = read(join(roundDir(id), 'report.json'))
+  fixtureRound('cost-base-one', { ...controlBase(), repeats: 1 })
+  verdictLine(await compare('cost-base-one', id), 'accepted', 0)
+  expect(readJson(join(roundDir(id), 'compare.json')).observed.costRatio).toBe(1)
+  expect(read(join(roundDir(id), 'report.json'))).toBe(oldReport)
+  rmSync(join(roundDir(id), 'compare.json'))
+  rmSync(join(devUnits(id), 'p/harnu-spec/r1/transcripts/contestant/session.jsonl'))
+  const missing = await compare('cost-base-one', id)
+  expect(missing.code, missing.output).toBe(2)
+  expect(missing.output).toContain('COST_USAGE_MISSING')
+  expect(existsSync(join(roundDir(id), 'compare.json'))).toBe(false)
+})
 
 it(
   'a control goal needs the token ratio and the broken-build floor, and names both',
