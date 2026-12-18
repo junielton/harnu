@@ -24,23 +24,21 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A removed worktree's rows no longer come back when you restore a shelved worktree that was inside it.** The restore has to make the outer folder again, and Harnu took that for the old worktree being back. The outer folder shows again if you put something of your own in it or run a session there.
 - **A worktree in the middle of a rebase keeps its link to its pull request.** If Cleanup scanned a worktree while a rebase was stopped in it, it forgot which PR the worktree had opened, so the worktree was not cleaned up when that PR merged. The link now goes only when another branch is checked out there.
 
-## 2026-12-15
-
-### Added
-
-- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
-
-### Changed
-
-- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
-- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
-
-### Changed
-
-- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
-  **I'll check**. You see where to go and what you are looking for before you start the steps.
-
 ## 2026-12-16
+
+### Changed
+
+- **Terminals you are not looking at stay out of your typing's way.** While a session's or a side shell's
+  terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
+  up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
+  A terminal that was resized while hidden, or that printed more than about 1 MB while hidden, comes back
+  redrawn, with its text and history, but without inline images. If you had scrolled up, you stay at the lines
+  you were reading, or at the same distance from the end when Harnu cannot find them at once. Folder terminals
+  are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
+- **Side terminals now draw on the GPU, so typing stays fast with many on screen.** Past 14 terminals drawn
+  this way at once, the rest keep the slower drawing until one leaves the screen.
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
 
 ### Fixed
 
@@ -52,21 +50,36 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
 - **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
 - **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+
+## 2026-12-15
+
+### Added
+
+- **Typing can skip the app's main thread.** The window gets a direct channel to the terminal process, so keystrokes and what a terminal prints no longer wait behind whatever Harnu is busy with. Start Harnu with `HARNU_PTY_PORT=0`, or with `HARNU_PTY_HOST=0`, and terminals behave as before. If the channel ever fails to start, Harnu drops it and the terminals keep working the old way.
+- **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
 
 ### Changed
 
-- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
-  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
-
-### Fixed
-
-- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
-
-### Fixed
-
-- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+- **Busy terminals no longer hold back your typing.** The process that runs your terminals now reads their screens on a thread of its own, so a key's echo no longer waits while it works through a long or fast-printing terminal. Nothing should look different.
+- **A key's echo no longer waits for the main process.** The direct channel between the window and the terminal process is now on by default, so a keystroke's echo no longer waits behind work Harnu is doing elsewhere. `HARNU_PTY_PORT=0` turns it off.
+- **The terminal process now answers what a program asks its terminal.** When a CLI asks for the terminal's size, colours or features, the reply comes from the process that runs it, so it no longer waits for the window to be free. Nothing should look different. Each open terminal uses about 20 MB more memory when its history is full.
+- **Terminals now run in their own process, and quitting Harnu leaves no shell behind.** Quitting stops every terminal's processes, including background jobs a shell started, within three seconds, and no helper process is left running. If Harnu itself is killed, the shells still get the hangup; a job that ignores it can survive. Set `HARNU_PTY_HOST=0` to keep terminals inside the main process for one more release.
+- **Walks put one instruction on each line.** Where a step used to say "click New Map Entry, set make Winnebago, type fixed, value 150,000", the walk now gives a line for each, so you keep your place when you switch screens.
+- **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
+- A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
+  **I'll check**. You see where to go and what you are looking for before you start the steps.
 
 ## 2026-12-14
+
+### Added
+
+- **Terminals can run in their own process (opt-in: start Harnu with `HARNU_PTY_HOST=1`).** If that process crashes, Harnu restarts it, ends the sessions it held the normal way (a Claude session can be resumed, a terminal keeps its text and says the terminal process restarted) and tells you once. After four crashes in a minute it stops and says so instead of looping, and an agent's request for a session or a terminal fails at once. A process that goes quiet while terminals are running is never killed for it. Without the variable, nothing changes
+
+### Changed
+
+- **Typing echoes sooner while terminals are busy.** For a tenth of a second after you press a key in a terminal, its output is shown as soon as it arrives instead of waiting for the next 16 ms batch, so what you type no longer lags a frame behind. A paste does not start it, and what may skip the batch is capped (32 KiB and 16 sends each time), so a program flooding the screen or a held key stays within fixed limits
 
 ### Fixed
 

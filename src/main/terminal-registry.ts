@@ -61,6 +61,8 @@ export interface TerminalExit {
   code: number | null
   at: number
   reason: TerminalExitReason
+  /** The terminal process was lost, and this shell with it. */
+  hostRestart?: true
 }
 
 export interface TerminalRecord {
@@ -102,6 +104,8 @@ export interface TerminalRecord {
    * Raw stream, not a resolved screen: unit B3 replaces it with the headless model's snapshot.
    */
   finalSnapshot?: string
+  /** The size an exited PTY really had; `size` stays the one asked for. */
+  appliedSize?: { cols: number; rows: number }
 }
 
 export interface RegisterTerminalInput {
@@ -370,15 +374,23 @@ export class TerminalRegistry {
   }
 
   /** The PTY ended. Keeps the record as a tombstone, with `snapshot` as its last output. */
-  markExited(ptyId: string, code: number | null, snapshot?: string): TerminalRecord | undefined {
+  markExited(
+    ptyId: string,
+    code: number | null,
+    snapshot?: string,
+    hostRestart?: true,
+    applied?: { cols: number; rows: number }
+  ): TerminalRecord | undefined {
     const rec = this.getByPtyId(ptyId)
     if (!rec || rec.state === 'exited') return rec
     rec.state = 'exited'
     if (snapshot !== undefined) rec.finalSnapshot = snapshot
+    if (applied) rec.appliedSize = { ...applied }
     rec.exit = {
       code,
       at: this.now(),
-      reason: this.closing.has(ptyId) ? 'closed' : 'natural'
+      reason: this.closing.has(ptyId) ? 'closed' : 'natural',
+      ...(hostRestart ? { hostRestart } : {})
     }
     this.closing.delete(ptyId)
     this.oscCarry.delete(ptyId)
@@ -495,10 +507,11 @@ export class TerminalRegistry {
    * payload is wholly a terminal reply (the pane's xterm answering a query is not the
    * operator typing). Returns whether it stamped. A no-op for an unregistered PTY.
    */
-  noteOperatorWrite(ptyId: string, data: string): boolean {
+  noteOperatorWrite(ptyId: string, data: string, at?: number): boolean {
     const rec = this.getByPtyId(ptyId)
     if (!rec || isTerminalReply(data)) return false
-    rec.lastOperatorWriteAt = this.now()
+    // `at`: when the PTY host accepted a write that went on the data port.
+    rec.lastOperatorWriteAt = at ?? this.now()
     return true
   }
 

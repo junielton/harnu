@@ -127,8 +127,11 @@ type Listener<T> = (v: T) => void
 function fakeApi() {
   let n = 0
   const dataSubs = new Map<string, Set<(data: string, seq: number) => void>>()
-  const exitSubs = new Map<string, Set<Listener<{ exitCode: number; reason?: string }>>>()
-  let hibernated: Listener<{ sessionKey: string }> | null = null
+  const exitSubs = new Map<
+    string,
+    Set<Listener<{ exitCode: number; reason?: string; hostRestart?: boolean }>>
+  >()
+  let hibernated: Listener<{ sessionKey: string; ptyId?: string }> | null = null
   const sub = <T>(map: Map<string, Set<T>>, id: string, cb: T): (() => void) => {
     if (!map.has(id)) map.set(id, new Set())
     map.get(id)!.add(cb)
@@ -137,9 +140,11 @@ function fakeApi() {
   const api = {
     ptyCreate: vi.fn(async () => `pty-${++n}`),
     onPtyData: (id: string, cb: (data: string, seq: number) => void) => sub(dataSubs, id, cb),
-    onPtyExit: (id: string, cb: Listener<{ exitCode: number; reason?: string }>) =>
-      sub(exitSubs, id, cb),
-    onPtyHibernated: (cb: Listener<{ sessionKey: string }>) => {
+    onPtyExit: (
+      id: string,
+      cb: Listener<{ exitCode: number; reason?: string; hostRestart?: boolean }>
+    ) => sub(exitSubs, id, cb),
+    onPtyHibernated: (cb: Listener<{ sessionKey: string; ptyId?: string }>) => {
       hibernated = cb
       return () => {}
     },
@@ -162,12 +167,20 @@ function fakeApi() {
   return {
     api,
     /** Main sends output for a PTY. */
-    emit(ptyId: string, data: string): void {
-      for (const cb of dataSubs.get(ptyId) ?? []) cb(data, 0)
+    emit(ptyId: string, data: string, seq = 0): void {
+      for (const cb of dataSubs.get(ptyId) ?? []) cb(data, seq)
+    },
+    /** Main says a PTY ended. */
+    exit(ptyId: string, evt: { exitCode: number; reason?: string; hostRestart?: boolean }): void {
+      for (const cb of exitSubs.get(ptyId) ?? []) cb(evt)
     },
     /** Main parked a session. */
     park(sessionKey: string): void {
       hibernated?.({ sessionKey })
+    },
+    /** Main parked the terminal `ptyId` of a session. */
+    parkPty(sessionKey: string, ptyId: string): void {
+      hibernated?.({ sessionKey, ptyId })
     }
   }
 }
@@ -235,7 +248,7 @@ function termOf(ptyId: string): InstanceType<typeof fakes.FakeTerminal> {
 
 describe('session host (AC-5)', () => {
   it('two hosts share the live terminals', async () => {
-    const { host } = await load()
+    const { host, sessions } = await load()
     const elA = hostEl(100, 30)
     const elB = hostEl(60, 20)
     host.registerHost('A', elA, { focusRegionId: 'main', primary: true })
@@ -263,8 +276,11 @@ describe('session host (AC-5)', () => {
     // Both take typing, each into its own PTY.
     t1.type('a')
     t2.type('b')
-    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-1', 'a')
-    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'b')
+    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-1', 'a', true)
+    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'b', true)
+    // A write of the app's own (a dropped file's path) is no keystroke: it carries no flag.
+    sessions.injectPathIntoSession('s1', '/work/acme/a.txt')
+    expect(env.api.ptyWrite).toHaveBeenLastCalledWith('pty-1', '/work/acme/a.txt ')
 
     // Each fits its own host, and a resize of one host refits only its terminal.
     expect([t1.cols, t1.rows]).toEqual([100, 30])
@@ -548,5 +564,63 @@ describe('coming back to a terminal (BUG-337)', () => {
     expect(themeSetOnPage.mock.invocationCallOrder[0]).toBeLessThan(
       env.api.ptyResize.mock.invocationCallOrder[0]
     )
+  })
+})
+
+describe('an exit while a re-adopted terminal waits for its replay', () => {
+  it('an exit during a pending replay prints after the queued output', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    let answer: (replay: { data: string; seq: number }) => void = () => {}
+    env.api.ptyListLive.mockResolvedValueOnce([
+      { sessionKey: 's1', ptyId: 'pty-live', cols: 80, rows: 24 }
+    ])
+    env.api.ptyReplay.mockImplementationOnce(
+      () => new Promise<{ data: string; seq: number }>((resolve) => (answer = resolve))
+    )
+    const readopted = host.ensureReadopted()
+    await vi.waitFor(() => expect(env.api.ptyReplay).toHaveBeenCalled())
+
+    // Output and the exit both arrive while the replay is in flight.
+    env.emit('pty-live', 'queued output\r\n', 20)
+    env.exit('pty-live', { exitCode: 0, reason: 'natural' })
+    answer({ data: 'scrollback\r\n', seq: 10 })
+    await readopted
+
+    const written = fakes.FakeTerminal.all[0]!.written
+    expect(written.slice(0, 2)).toEqual(['scrollback\r\n', 'queued output\r\n'])
+    expect(written.at(-1)).toContain('[session ended]')
+    expect(written.filter((chunk) => chunk.includes('[session ended]'))).toHaveLength(1)
+  })
+
+  it('a late chunk below the replay offset is dropped, one above it is written', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyListLive.mockResolvedValueOnce([
+      { sessionKey: 's1', ptyId: 'pty-live', cols: 80, rows: 24 }
+    ])
+    env.api.ptyReplay.mockResolvedValueOnce({ data: 'scrollback\r\n', seq: 10 })
+    await host.ensureReadopted()
+
+    // The data port is not ordered with the replay's reply: a chunk the replay already holds can still
+    // arrive after the queue drained, and must not be painted twice.
+    env.emit('pty-live', 'inside the replay\r\n', 10)
+    env.emit('pty-live', 'older still\r\n', 4)
+    env.emit('pty-live', 'after the replay\r\n', 30)
+    const written = fakes.FakeTerminal.all[0]!.written
+    expect(written).toContain('after the replay\r\n')
+    expect(written).not.toContain('inside the replay\r\n')
+    expect(written).not.toContain('older still\r\n')
+  })
+
+  it('a late park of an older terminal leaves the one woken since', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    const t = termOf('pty-1')
+    env.parkPty('s1', 'pty-old')
+    expect(t.disposed).toBe(false)
+    env.parkPty('s1', 'pty-1')
+    expect(t.disposed).toBe(true)
   })
 })

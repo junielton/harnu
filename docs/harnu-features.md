@@ -1,4 +1,4 @@
-<!-- harnu-features v184 (2026-12-17) -->
+<!-- harnu-features v185 (2026-12-17) -->
 
 # You are running inside Harnu
 
@@ -89,6 +89,18 @@ transcript lands. **Do not retry `create_session` into the same folder while it'
 unresolved** — that is refused `SESSION_ALREADY_IN_FLIGHT`; poll `get_session`/`get_fleet`
 instead. The reservation releases once the spawn is seen on disk or after the 60-minute
 in-flight backstop. You never need to poll `~/.claude/projects/` yourself.
+
+**A spawn known to have failed does not wait.** `create_session` answers with that error (the
+terminal's own, or `pty.hostDown`), the folder is free again and the budget unit is refunded, so
+you may retry once.
+
+**`pty.hostDown`: no terminal can be opened right now.** Only where the operator runs terminals in
+their own process (`HARNU_PTY_HOST=1`, opt-in): it is restarting, did not answer the start in
+time, or is down after repeated crashes. `create_session` and `spawn_terminal` start nothing. Wait
+a minute and call again once; if the process is down, that call tries one restart. If it still
+fails, tell the operator that restarting Harnu fixes it. When that process restarts, every terminal
+it held ends (`exit.hostRestart: true`, no exit code); a Claude session can be resumed, a shell has
+to be opened again.
 
 **Other reads see a dispatch immediately.** From the moment Harnu accepts it,
 `get_session`/`get_fleet` from any session show the new session with **`inflight: true`**
@@ -743,7 +755,7 @@ as `ownerSessionId` (attribution, not authorization; an unknown id is `SESSION_N
 still-spawning `synthetic-…` id is accepted). Never replayed from the 10-minute idempotency
 window: two calls open two terminals. At most **4** live agent terminals per folder; the 5th
 is `TERMINAL_LIMIT` (reuse one from `list_terminals`). If the pane cannot be shown, the shell
-is killed.
+is killed. A shell that ended while its pane opened is answered `state: 'exited'` with its `exit`.
 
 `list_terminals({ folder?, ownerSessionId? })`: `terminalId`, `label`, `folderAlias`, `origin`
 (`agent`/`operator`), `ownerSessionId`, `disconnected`, `state` (`running`/`exited`, + `exit`),

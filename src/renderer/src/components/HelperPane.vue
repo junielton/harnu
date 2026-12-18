@@ -9,6 +9,7 @@
  * module-level singleton shared between the unmounting and remounting instances.
  */
 import { Terminal } from '@xterm/xterm'
+import type { GpuRendererState } from '../lib/terminal-gpu-renderer'
 
 /**
  * Live per-pane state that must outlive a component unmount. The xterm
@@ -17,7 +18,7 @@ import { Terminal } from '@xterm/xterm'
  * torn down on detach and re-installed on re-attach (they bind to the host /
  * `term.element`, which the next mount supplies fresh).
  */
-interface LiveHelper {
+interface LiveHelper extends GpuRendererState {
   term: Terminal
   ptyId: string
   /**
@@ -32,6 +33,18 @@ interface LiveHelper {
   /** T628: cancels the observer's pending trailing refit (see `createReflowGate`). */
   reflowCancel?: () => void
   focusCleanup: (() => void) | null
+  /** S-5b: how this xterm gets output when it can be hidden; null when it cannot. */
+  stream: PtyStream | null
+  /** The pane is not on screen, as the tab layer told it last. */
+  concealed: boolean
+  /** The host's grid is being given to xterm: the PTY is not told. */
+  sizing: boolean
+  /** On screen as `syncHelperShown` saw it last: a GPU context is taken as a shell comes on screen. */
+  onScreen: boolean
+  /** Its DOM renderer was rebuilt off the screen, where every glyph measures 0 wide (BUG-337). */
+  domUnmeasured: boolean
+  /** Its render service was paused by hand as it left the screen: shown again, resume it. */
+  renderPaused: boolean
 }
 
 /**
@@ -87,6 +100,8 @@ import { useUiStore } from '../stores/ui'
 import { DEFAULT_TERMINAL_FONT_SIZE, useSettingsStore } from '../stores/settings'
 import { useHelpersStore, isAgentTerminalPane, type AnyHelperPane } from '../stores/helpers'
 import { adoptTerminal } from '../lib/adopt-pty'
+import { createPtyStream, forgetPty, hidePty, type PtyStream } from '../lib/pty-delivery'
+import { acquireGpuRenderer, releaseGpuRenderer } from '../lib/terminal-gpu-renderer'
 import { releaseHelperPty } from '../lib/helper-pty-release'
 import { paneRegistry, type HelperPtyKind } from '../lib/pane-registry'
 import { useThemeStore } from '../stores/theme'
@@ -95,13 +110,16 @@ import { ensureTerminalFontLoaded, measureCells, measureXtermCells } from '../li
 import { TERMINAL_LINE_HEIGHT } from '../lib/terminal-line-height'
 import { terminalInsetStyle } from '../lib/terminal-inset'
 import { AGENT_TERMINAL_SIZE } from '../../../main/terminal-registry'
-import { themeFromCss } from '../lib/terminalTheme'
+import { publishTerminalLooks, themeFromCss } from '../lib/terminalTheme'
+import { silenceTerminalQueries } from '../lib/terminal-query-silencer'
 import { installTerminalKeymap } from '../lib/terminalKeymap'
+import { createKeyProvenance } from '../lib/key-provenance'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import TerminalPane from './TerminalPane.vue'
-import { focusHost } from '../lib/session-host'
-import { resizeWhenShown, trackShown } from '../lib/terminal-shown'
+import { focusHost, spawnFailureText } from '../lib/session-host'
+import { resizeWhenShown, trackShown, whenFitted } from '../lib/terminal-shown'
+import { resetKeepingPlace } from '../lib/terminal-reading-place'
 
 /**
  * Per-helper xterm host. One instance per pane in the right-side split
@@ -279,10 +297,21 @@ function fitHelper(live: LiveHelper, host: HTMLElement): void {
       // A tab not shown (another tab of its group is) keeps its grid: the host has no room, so measuring it
       // would shrink the PTY to nothing; it refits when it is shown again.
       if (isHiddenTab(host)) return null
+      // Setting an option makes xterm measure its DOM renderer again, now that it is on screen.
+      if (!live.gpu && live.domUnmeasured) {
+        live.domUnmeasured = false
+        live.term.options.theme = themeFromCss()
+      }
       const fs = settings.terminalFontSize
-      return measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
+      // With a GPU context there is no DOM row to measure: the grid comes from the cell it draws.
+      return (
+        measureXtermCells(host, fs, undefined, live.gpu ? live.term : undefined) ??
+        measureCells(host, undefined, fs)
+      )
     },
     (next) => {
+      // Not while a reveal is being fetched or written (S-5b): it runs once, after.
+      if (live.stream?.deferFit()) return
       live.term.resize(next.cols, next.rows)
       window.api.ptyResize(live.ptyId, next.cols, next.rows)
     }
@@ -306,7 +335,10 @@ function attachResizeObserver(live: LiveHelper, host: HTMLElement): void {
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
   })
   live.reflowCancel = gate.cancel
-  const ro = new ResizeObserver(() => gate.observe())
+  const ro = new ResizeObserver(() => {
+    syncHelperShown(live)
+    gate.observe()
+  })
   ro.observe(host)
   live.resizeObserver = ro
 }
@@ -324,6 +356,9 @@ function attachLiveHelper(live: LiveHelper, host: HTMLElement, paneId: string): 
   // pane, so the option may be stale. Measure against the same size.
   const fs = settings.terminalFontSize
   if (live.term.options.fontSize !== fs) live.term.options.fontSize = fs
+  live.concealed = !!props.concealed
+  // Before the fit: it takes the renderer the grid is measured with.
+  syncHelperShown(live)
   // A tab its group does not show has no size: it keeps the grid it has and refits once shown.
   fitHelper(live, host)
   attachResizeObserver(live, host)
@@ -368,6 +403,101 @@ function detachLiveHelper(live: LiveHelper, paneId: string): void {
   unregisterFocusedPane(paneId)
   const el = live.term.element
   if (el && el.parentNode) el.parentNode.removeChild(el)
+  syncHelperShown(live)
+}
+
+/**
+ * Delivery follows this xterm (S-5b): one that is off the page, on a tab not shown or covered by a
+ * view is hidden, and one shown again is revealed. So does its GPU context (S-6): only a shell on
+ * screen holds one.
+ */
+function syncHelperShown(live: LiveHelper): void {
+  const host = live.term.element?.parentElement
+  const shown = !!host?.isConnected && !live.concealed && !isHiddenTab(host)
+  if (shown !== live.onScreen) {
+    live.onScreen = shown
+    // The renderer before the reveal: the reveal is written at the grid of the one in use.
+    if (shown && host) takeGpu(live, host)
+    else giveGpuBack(live)
+  }
+  live.stream?.setShown(shown)
+}
+
+/**
+ * Draw `live` with WebGL if the renderer is below its context cap, else with DOM until a context is
+ * given back, and size its grid for the one it got. A context lost later is not asked for again
+ * until the shell leaves the screen.
+ */
+function takeGpu(live: LiveHelper, host: HTMLElement): void {
+  if (live.renderPaused) {
+    setRenderPaused(live, false)
+    muteDomRenderer(live, false)
+  }
+  acquireGpuRenderer(
+    live.term,
+    live,
+    undefined,
+    () => fitHelper(live, host),
+    () => takeGpu(live, host)
+  )
+  fitHelper(live, host)
+  // A DOM renderer that waited off screen draws its rows now, where the widths it measures are real.
+  if (!live.gpu && live.onScreen) live.term.refresh(0, live.term.rows - 1)
+}
+
+interface RenderServiceInternals {
+  _isPaused?: boolean
+  _pausedResizeTask?: { flush(): void }
+  _renderer?: { value?: { renderRows?: (start: number, end: number) => void } }
+}
+
+const renderServiceOf = (live: LiveHelper): RenderServiceInternals | undefined =>
+  (live.term as unknown as { _core?: { _renderService?: RenderServiceInternals } })._core
+    ?._renderService
+
+/**
+ * The DOM renderer a released context leaves behind draws every row, and off screen each cell measures
+ * 0 wide, is never cached and costs a forced layout: ten shells leaving together stalled the window for
+ * a minute. xterm pauses a terminal off screen, but an IntersectionObserver says so a task late, so say
+ * it at once; the shell's own show resumes it.
+ */
+function setRenderPaused(live: LiveHelper, paused: boolean): void {
+  const service = renderServiceOf(live)
+  if (!service) return
+  service._isPaused = paused
+  live.renderPaused = paused
+  // xterm queues a resize while it is paused and applies it when it resumes: resuming by hand must too,
+  // or a DOM renderer keeps the row elements of the size it had before.
+  if (!paused) service._pausedResizeTask?.flush()
+}
+
+/**
+ * The pause is not enough: a frame queued while the shell streamed still fires on the new renderer, and
+ * xterm's selection refresh redraws every row without looking at the pause. Until the shell is shown
+ * again that renderer draws nothing.
+ */
+function muteDomRenderer(live: LiveHelper, muted: boolean): void {
+  const renderer = renderServiceOf(live)?._renderer?.value
+  if (!renderer) return
+  if (muted) renderer.renderRows = (): void => {}
+  else delete renderer.renderRows
+}
+
+function giveGpuBack(live: LiveHelper): void {
+  // A shell with none may be waiting for one: releasing it forgets that too.
+  if (!live.gpu) return releaseGpuRenderer(live)
+  // Off the page before the addon goes (BUG-337): the DOM renderer it puts back draws every row at
+  // once, and on the page each width it measures restyles the whole document.
+  const el = live.term.element
+  const parent = el?.parentNode
+  const focused = !!el?.contains(document.activeElement)
+  if (el && parent) parent.removeChild(el)
+  setRenderPaused(live, true)
+  releaseGpuRenderer(live)
+  muteDomRenderer(live, true)
+  live.domUnmeasured = true
+  if (el && parent) parent.appendChild(el)
+  if (focused) live.term.focus()
 }
 
 /**
@@ -389,6 +519,11 @@ function disposeLiveHelper(live: LiveHelper, paneId: string): void {
     releaseHelperPty(live, window.api)
   } catch {
     /* already dead */
+  }
+  // An agent terminal's PTY lives on with no xterm; every other one is gone.
+  if (live.stream) {
+    if (live.terminalId !== undefined) hidePty(window.api, live.ptyId)
+    else forgetPty(live.ptyId)
   }
   try {
     live.term.dispose()
@@ -445,6 +580,8 @@ async function createLiveHelper(
   })
   term.loadAddon(new WebLinksAddon(openTerminalLink))
   term.loadAddon(new ImageAddon())
+  // After the addons: the PTY host answers every query, this terminal none.
+  silenceTerminalQueries(term)
   term.open(host)
   await nextTick()
 
@@ -480,6 +617,9 @@ async function createLiveHelper(
   // pane adopts it instead of creating one — a second PTY here would orphan the first.
   const agentTerminal = isAgentTerminalPane(props.pane) ? props.pane : undefined
 
+  // Before the PTY exists, so its host model can answer the program's first query.
+  publishTerminalLooks(term)
+
   let ptyId: string
   try {
     ptyId = agentTerminal
@@ -504,11 +644,10 @@ async function createLiveHelper(
           ...(props.pane.type === 'shell' ? { terminal: { terminalId: props.pane.id } } : {})
         })
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
     ui.pushToast({
       kind: 'danger',
       title: i18n('helperPane.spawnFailed'),
-      description: message
+      description: spawnFailureText(e)
     })
     term.dispose()
     return undefined
@@ -520,7 +659,14 @@ async function createLiveHelper(
     ...(agentTerminal ? { terminalId: agentTerminal.terminalId } : {}),
     ioDisposers: [],
     resizeObserver: null,
-    focusCleanup: null
+    focusCleanup: null,
+    stream: null,
+    concealed: !!props.concealed,
+    sizing: false,
+    gpu: null,
+    onScreen: false,
+    domUnmeasured: false,
+    renderPaused: false
   }
   // Every later fit waits until xterm draws the terminal (S-12 delta 3).
   live.ioDisposers.push(trackShown(term))
@@ -540,27 +686,76 @@ async function createLiveHelper(
     })
   )
 
+  const hostRestartedLine = (): string => `\r\n\x1b[2m${i18n('terminal.hostRestarted')}\x1b[0m\r\n`
+
   if (agentTerminal?.exited) {
     // The PTY ended before the operator ever looked (T474 §8 case 5): there is nothing to adopt.
     // Paint what it last printed and say it ended, then leave the pane for the operator to read
     // and close. The stale toast was already raised when the exit happened.
     if (agentTerminal.exited.snapshot) term.write(agentTerminal.exited.snapshot)
-    term.write(`\r\n\x1b[2m[${i18n('helperPane.processExited')}]\x1b[0m\r\n`)
+    term.write(
+      agentTerminal.exited.hostRestart
+        ? hostRestartedLine()
+        : `\r\n\x1b[2m[${i18n('helperPane.processExited')}]\x1b[0m\r\n`
+    )
     liveHelpers.set(paneId, live)
     attachResizeObserver(live, host)
     live.focusCleanup = installFocusListeners(live, paneId)
+    syncHelperShown(live)
     return live
   }
+
+  // Which writes are the operator's keys (`key-provenance.ts`): main sends their echo at once.
+  const provenance = createKeyProvenance(term)
+  live.ioDisposers.push(() => provenance.dispose())
 
   // Data wiring — single-channel pty:data multiplexer is in preload; the
   // returned disposer removes our callback from the per-id Set. Kept on
   // `ioDisposers` so it survives detach (the PTY keeps filling the buffer).
-  if (agentTerminal) {
+  // S-5b: with hiding on, output comes through a stream that can reveal it, and an agent
+  // terminal's adoption is that reveal.
+  const stream =
+    window.api.ptyHideEnabled === true
+      ? createPtyStream({
+          ptyId,
+          api: window.api,
+          adopt: !!agentTerminal,
+          take: (data) => ({ write: (done) => term.write(data, done), drop: () => {} }),
+          fit: (done) => {
+            const at = term.element?.parentElement
+            if (!at?.isConnected) return done()
+            fitHelper(live, at)
+            whenFitted(term, done)
+          },
+          reset: () => resetKeepingPlace(term),
+          size: (cols, rows) => {
+            live.sizing = true
+            term.resize(cols, rows)
+            live.sizing = false
+          },
+          write: (data, done) => term.write(data, done)
+        })
+      : null
+  live.stream = stream
+
+  if (stream) {
+    live.ioDisposers.push(window.api.onPtyData(ptyId, (data, seq) => stream.data(data, seq)))
+    live.ioDisposers.push(() => stream.dispose())
+    if (agentTerminal) {
+      const input = term.onData((data) =>
+        window.api.ptyWrite(ptyId, data, provenance.isOperatorKey(data))
+      )
+      live.ioDisposers.push(() => input.dispose())
+      if (!hidden) window.api.ptyResize(ptyId, term.cols, term.rows)
+    } else {
+      live.ioDisposers.push(helpers.watchPaneForExit(props.worktreePath, paneId, ptyId))
+    }
+  } else if (agentTerminal) {
     // Adopt: subscribe first, replay, dedupe (see `adoptTerminal`). The store armed this
     // terminal's exit watch when its pane landed, so none is wired here. `adoptTerminal` also
     // wires the pane's input and keeps its xterm's query replies out of the PTY while the
     // replay parses (main's screen model already answered those, spec §5.4).
-    live.ioDisposers.push(await adoptTerminal(window.api, ptyId, term))
+    live.ioDisposers.push(await adoptTerminal(window.api, ptyId, term, provenance.isOperatorKey))
     // Main spawned it at 120x30; tell it the size this pane really has (a hidden tab has none yet:
     // it keeps main's size until it is shown and refits).
     if (!hidden) window.api.ptyResize(ptyId, term.cols, term.rows)
@@ -578,14 +773,29 @@ async function createLiveHelper(
     live.ioDisposers.push(helpers.watchPaneForExit(props.worktreePath, paneId, ptyId))
   }
 
+  // A lost terminal process: the pane stays (see `watchPaneForExit`) and says why. Subscribed
+  // after the adoption above, so the line follows the replayed scrollback.
+  live.ioDisposers.push(
+    window.api.onPtyExit(ptyId, (evt) => {
+      const line = evt.hostRestart ? hostRestartedLine() : undefined
+      if (stream) stream.end(line)
+      else if (line) term.write(line)
+    })
+  )
+
   // Match TerminalPane's call style: positional args, not an object payload.
-  if (!agentTerminal) term.onData((data) => window.api.ptyWrite(ptyId, data))
-  term.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
+  if (!agentTerminal) {
+    term.onData((data) => window.api.ptyWrite(ptyId, data, provenance.isOperatorKey(data)))
+  }
+  term.onResize(({ cols, rows }) => {
+    if (!live.sizing) window.api.ptyResize(ptyId, cols, rows)
+  })
 
   // Clipboard, word/char-delete, and font-size chords (design.md §6) — same
   // keymap the main pane uses, so the split behaves identically.
   installTerminalKeymap(term, {
-    write: (data) => window.api.ptyWrite(ptyId, data),
+    write: (data) => window.api.ptyWrite(ptyId, data, true),
+    pasting: provenance.pasting,
     fontStep: (delta) => settings.setFontSize(settings.terminalFontSize + delta),
     fontReset: () => settings.setFontSize(DEFAULT_TERMINAL_FONT_SIZE)
   })
@@ -593,6 +803,7 @@ async function createLiveHelper(
   liveHelpers.set(paneId, live)
   attachResizeObserver(live, host)
   live.focusCleanup = installFocusListeners(live, paneId)
+  syncHelperShown(live)
   // An agent's terminal never takes the keyboard from the operator (tabs shell S-6: it opens unfocused, even when it
   // lands as the shown tab of an empty group).
   if (!agentTerminal) term.focus()
@@ -667,6 +878,18 @@ onBeforeUnmount(() => {
   const live = liveHelpers.get(props.pane.id)
   if (live) detachLiveHelper(live, props.pane.id)
 })
+
+// S-5b: a pane off screen or covered is not sent its output. After the DOM shows the change.
+watch(
+  () => props.concealed,
+  (concealed) => {
+    const live = liveHelpers.get(props.pane.id)
+    if (!live) return
+    live.concealed = !!concealed
+    syncHelperShown(live)
+  },
+  { flush: 'post' }
+)
 
 /**
  * Terminal font-size broadcast (terminal-font-settings spec §7). Mirrors the

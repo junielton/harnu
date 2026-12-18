@@ -30,6 +30,10 @@ export interface CreateSessionDeps {
   dispatchCreate: (payload: Record<string, unknown>) => Promise<unknown>
   /** Wait up to `timeoutMs` for `syntheticId` to materialize; `null` on timeout. */
   awaitMaterialization: (syntheticId: string, timeoutMs: number) => Promise<Materialization | null>
+  /** Why the spawn of `syntheticId` failed, when it is known to have. */
+  materializationFailure?: (syntheticId: string) => string | undefined
+  /** Runs for a spawn known to have failed, before its error is answered. */
+  onSpawnFailed?: (syntheticId: string) => void
   /** Claim single occupancy for `folder`; `false` if already occupied. */
   tryReserve: (folder: string) => boolean
   /** Record the syntheticId the reserved folder's dispatch resolved to (AC5 lookup). */
@@ -121,6 +125,12 @@ export async function runCreateSession(
     deps.attachSyntheticId(folder, syntheticId)
     const mat = await deps.awaitMaterialization(syntheticId, deadlineMs)
     if (!mat) {
+      // S-3b: a spawn known to have failed is not a slow boot. The folder is released below.
+      const failure = deps.materializationFailure?.(syntheticId)
+      if (failure !== undefined) {
+        deps.onSpawnFailed?.(syntheticId)
+        return steerError(failure, folder, syntheticId)
+      }
       // BUG-58: the dispatched session is NOT torn down — the field has
       // observed a ~14-minute materialization tail, and killing a spawn that
       // is merely slow throws away healthy work. Hold the folder's reservation

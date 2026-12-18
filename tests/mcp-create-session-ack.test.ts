@@ -1,4 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { realTmpdir } from './helpers/tmp'
 import {
   runCreateSession,
   MATERIALIZE_DEADLINE_MS,
@@ -12,6 +16,108 @@ import {
   releaseIfCurrentHolder,
   _resetInFlightRegistry
 } from '../src/main/mcp/agent-inflight-registry'
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  open: '',
+  spawnThrows: false,
+  procs: [] as Array<{ exit(evt: { exitCode: number }): void }>,
+  /** What the folder scan finds: a pane is only routed to a folder it knows. */
+  scanned: [] as Array<{ path: string; sessions: unknown[] }>,
+  handlers: new Map<string, (...args: unknown[]) => unknown>()
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  Notification: class {},
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.handlers.set(channel, fn)
+    }
+  }
+}))
+vi.mock('node-pty', () => ({
+  spawn: (): unknown => {
+    if (h.spawnThrows) throw new Error('spawn claude ENOENT')
+    const proc = {
+      pid: 4000 + h.procs.length,
+      exit: (_evt: { exitCode: number }): void => {},
+      onData: (): void => {},
+      onExit: (cb: (evt: { exitCode: number }) => void): void => {
+        proc.exit = cb
+      },
+      write: (): void => {},
+      resize: (): void => {},
+      kill: (): void => {},
+      pause: (): void => {},
+      resume: (): void => {}
+    }
+    h.procs.push(proc)
+    return proc
+  }
+}))
+// The environment probes around a Claude spawn, as in `pty-session-ended-routing.test.ts`.
+vi.mock('../src/main/claude-cli', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+}))
+vi.mock('../src/main/claude-config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudeBootArgs: async (
+    _cwd: string | undefined,
+    base: string[]
+  ): Promise<{ args: string[]; env: Record<string, string> }> => ({ args: [...base], env: {} }),
+  getResolvedConfig: async (): Promise<Record<string, unknown>> => ({})
+}))
+vi.mock('../src/main/claude-reader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scanFolders: async (): Promise<unknown[]> => h.scanned
+}))
+vi.mock('../src/main/user-projects', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readUserProjects: async (): Promise<unknown> => ({ projects: [{ path: h.open }] }),
+  getUserProjectAutoOrganize: async (): Promise<boolean> => false,
+  getUserProjectOrchestratorDefault: async (): Promise<boolean> => false
+}))
+vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isArmed: async (): Promise<boolean> => false,
+  arm: async (): Promise<void> => {},
+  shouldArmAtSpawn: (): boolean => false
+}))
+vi.mock('../src/main/extensions/extensions-loader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveModeContract: async (): Promise<string> => ''
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<null> => null
+}))
+
+import { registerCommandBridge } from '../src/main/command-bridge-ipc'
+import { handleToolCall, registerMcpServer } from '../src/main/mcp/server'
+import { releaseResolvedInflightReservations, WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { writeMcpAsk } from '../src/main/mcp/prefs'
+import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
+import {
+  _resetInflightRegistry,
+  evictObservedSessions,
+  listInflightSessions,
+  INFLIGHT_TTL_MS
+} from '../src/main/mcp/inflight-session-registry'
+import { isInFlight } from '../src/main/mcp/agent-inflight-registry'
+import * as pty from '../src/main/pty'
 
 /**
  * ADR-0003 / this card: `create_session`'s `ok:true` must mean the session
@@ -289,5 +395,309 @@ describe('runCreateSession — the proactive hint (Missions v4 S-34)', () => {
     const { deps } = harness({ hint })
     await runCreateSession('/home/u/repo', { folder: '/home/u/repo' }, {}, deps)
     expect(hint).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * The whole path in main (spec 2026-12-09 typing path, S-3b-1; AC-11): the real verb, the real
+ * command bridge and the real `pty:create`, with a fake window that opens the PTY as the renderer
+ * does. A spawn that is known to have failed frees the folder; one that only timed out does not.
+ */
+describe('create_session over a spawn that did not work', () => {
+  const create = WIRED_TOOLS.find((t) => t.op === 'create_session')!
+  let bridge: ReturnType<typeof registerCommandBridge>
+  /** What the fake window does when it is asked for a session. */
+  let opensPty: 'before the ack' | 'never'
+  const keys: string[] = []
+
+  function fakeWindow(): unknown {
+    const send = (channel: string, message: { requestId: string; command: string }): void => {
+      if (channel !== 'renderer:command' || message.command !== 'session.create') return
+      const key = `synthetic-${keys.length + 1}-${Math.random().toString(36).slice(2, 8)}`
+      keys.push(key)
+      void (async () => {
+        // An answer over IPC never arrives inside the send.
+        await new Promise((resolve) => setImmediate(resolve))
+        if (opensPty === 'before the ack') {
+          await (
+            h.handlers.get('pty:create')!(
+              {},
+              { kind: 'claude-new', sessionKey: key, cwd: h.open, cols: 80, rows: 24 }
+            ) as Promise<string>
+          ).catch(() => {})
+        }
+        h.handlers.get('renderer:command:ack')!(
+          {},
+          { requestId: message.requestId, result: { syntheticId: key } }
+        )
+      })()
+    }
+    return { isDestroyed: (): boolean => false, webContents: { send } }
+  }
+
+  const call = async (): Promise<Record<string, unknown>> => {
+    const res: CallToolResult = await handleToolCall(create, { folder: h.open })
+    const text = (res.content[0] as { text: string }).text
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { error: text }
+    }
+  }
+
+  const reserved = (): boolean => isInFlight(h.open)
+
+  beforeAll(async () => {
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-ud-'))
+    h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-open-'))
+    pty.registerPtyHandlers(() => null)
+  })
+
+  beforeEach(async () => {
+    h.spawnThrows = false
+    h.procs.length = 0
+    keys.length = 0
+    opensPty = 'before the ack'
+    _resetInFlightRegistry()
+    _resetInflightRegistry()
+    _resetIdempotencyRegistry()
+    const window = fakeWindow()
+    bridge = registerCommandBridge(() => window as never)
+    bridge.markReady()
+    pty.onSpawnFailures(bridge.spawnFailures)
+    await registerMcpServer(() => null, {
+      bridge: bridge.bridge,
+      confirm: createConfirmCore({
+        send: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        now: () => Date.now()
+      })
+    })
+    await writeMcpAsk(false)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a failed spawn releases the folder at once', async () => {
+    h.spawnThrows = true
+    const answer = await call()
+    expect(JSON.stringify(answer)).toContain('spawn claude ENOENT')
+    expect(JSON.stringify(answer)).not.toContain('SPAWN_NOT_MATERIALIZED')
+    expect(reserved()).toBe(false)
+    expect(listInflightSessions()).toEqual([])
+  })
+
+  /** Runs the verb to its 60 s answer, with the window never reporting a transcript. */
+  async function timesOut(): Promise<Record<string, unknown>> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const answer = call()
+    await vi.waitFor(() => expect(listInflightSessions()).toHaveLength(1))
+    // Past the sideload retry window too, if one is running.
+    await vi.advanceTimersByTimeAsync(MATERIALIZE_DEADLINE_MS)
+    return answer
+  }
+
+  it('a failed spawn releases the folder at once, when the verb had already timed out', async () => {
+    opensPty = 'never'
+    expect(JSON.stringify(await timesOut())).toContain('SPAWN_NOT_MATERIALIZED')
+    expect(reserved()).toBe(true)
+
+    bridge.spawnFailures.failed(keys[0], 'pty.hostDown')
+
+    expect(reserved()).toBe(false)
+    expect(listInflightSessions()).toEqual([])
+  })
+
+  it('a sideload retry that is still booting keeps the folder reserved', async () => {
+    pty.setCompanionSpawnProvider(async () => ({
+      pluginDir: path.join(h.open, 'companion'),
+      mintToken: () => 'token'
+    }))
+    try {
+      const failed = vi.spyOn(bridge.spawnFailures, 'failed')
+      const answered = timesOut()
+      await vi.waitFor(() => expect(h.procs).toHaveLength(1))
+      // Dies at once without the mod saying hello: the retry takes its place.
+      h.procs[0].exit({ exitCode: 1 })
+      await vi.waitFor(() => expect(h.procs).toHaveLength(2))
+      expect(JSON.stringify(await answered)).toContain('SPAWN_NOT_MATERIALIZED')
+      expect(failed).not.toHaveBeenCalled()
+      expect(reserved()).toBe(true)
+    } finally {
+      pty.setCompanionSpawnProvider(async () => null)
+    }
+  })
+
+  it('an unconfirmed spawn keeps its folder past the reservation ttl', async () => {
+    opensPty = 'never'
+    await timesOut()
+    bridge.spawnFailures.unconfirmed(keys[0])
+
+    const later = Date.now() + INFLIGHT_TTL_MS + 60_000
+    releaseResolvedInflightReservations(evictObservedSessions([], later))
+    expect(reserved()).toBe(true)
+    expect(listInflightSessions({ now: later }).map((e) => e.syntheticId)).toEqual([keys[0]])
+
+    bridge.spawnFailures.failed(keys[0], 'pty.hostDown')
+    expect(reserved()).toBe(false)
+    expect(listInflightSessions()).toEqual([])
+  })
+})
+
+describe('both verbs while the terminal process is down (AC-11)', () => {
+  // The real verbs over the real supervisor. The switch is read at import, so each case has a
+  // module graph of its own.
+  let forks = 0
+  let hostStarts = false
+  let skew = 0
+  let asked: string[] = []
+  let stop: () => void = () => {}
+  let call: (op: string) => Promise<string>
+  let reservedFolder: () => boolean
+
+  beforeAll(async () => {
+    h.userDataDir ||= await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-ud-'))
+    h.open ||= await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ack-open-'))
+  })
+
+  beforeEach(async () => {
+    forks = 0
+    hostStarts = false
+    skew = 0
+    asked = []
+    h.scanned = [{ path: h.open, sessions: [] }]
+    h.spawnThrows = false
+    h.procs.length = 0
+    const real = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + skew)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubEnv('HARNU_PTY_HOST', '1')
+    vi.resetModules()
+    const [ptyModule, client, protocol, entry, server, handlers, bridgeIpc, prefs, confirm, held] =
+      await Promise.all([
+        import('../src/main/pty'),
+        import('../src/main/pty-host/client'),
+        import('../src/main/pty-host/protocol'),
+        import('../src/main/pty-host/entry'),
+        import('../src/main/mcp/server'),
+        import('../src/main/mcp/tool-handlers'),
+        import('../src/main/command-bridge-ipc'),
+        import('../src/main/mcp/prefs'),
+        import('../src/main/mcp/confirm-core'),
+        import('../src/main/mcp/agent-inflight-registry')
+      ])
+    // Four forks that throw: the host is down before the first call.
+    client.startPtyHost({
+      fork: () => {
+        forks++
+        if (!hostStarts) throw new Error('no host')
+        // Answers on a later turn, as a process of its own always does.
+        const pair = protocol.createPortPair((deliver) => void setImmediate(deliver))
+        return {
+          postMessage: (message): void => pair.main.postMessage(message),
+          onMessage: (listener): void => {
+            pair.main.onMessage(listener)
+            entry.runPtyHost(pair.host, { loopDelayMs: () => 0 })
+          },
+          onExit: (): void => {},
+          kill: (): void => {}
+        }
+      }
+    })
+    stop = client.stopPtyHost
+
+    const send = (channel: string, message: { requestId: string; command: string }): void => {
+      if (channel !== 'renderer:command') return
+      asked.push(message.command)
+      void (async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+        if (message.command === 'session.create') {
+          await (
+            h.handlers.get('pty:create')!(
+              {},
+              { kind: 'claude-new', sessionKey: 'synthetic-down', cwd: h.open, cols: 80, rows: 24 }
+            ) as Promise<string>
+          ).catch(() => {})
+        }
+        h.handlers.get('renderer:command:ack')!(
+          {},
+          { requestId: message.requestId, result: { syntheticId: 'synthetic-down' } }
+        )
+      })()
+    }
+    const window = { isDestroyed: (): boolean => false, webContents: { send } }
+    ptyModule.registerPtyHandlers(() => window as never)
+    const bridge = bridgeIpc.registerCommandBridge(() => window as never)
+    bridge.markReady()
+    ptyModule.onSpawnFailures(bridge.spawnFailures)
+    await server.registerMcpServer(() => null, {
+      bridge: bridge.bridge,
+      confirm: confirm.createConfirmCore({
+        send: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        now: () => Date.now()
+      })
+    })
+    await prefs.writeMcpAsk(false)
+    call = async (op) => {
+      const tool = handlers.WIRED_TOOLS.find((t) => t.op === op)!
+      const res: CallToolResult = await server.handleToolCall(tool, { folder: h.open })
+      return (res.content[0] as { text: string }).text
+    }
+    reservedFolder = () => held.isInFlight(h.open)
+  })
+
+  afterEach(() => {
+    h.scanned = []
+    stop()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  const RETRY_HINT = 'Wait a minute, then call again, once.'
+
+  it.each(['create_session', 'spawn_terminal'])(
+    '%s is refused at once with what to do, and starts nothing',
+    async (op) => {
+      expect(forks).toBe(4)
+
+      const answer = await call(op)
+
+      expect(answer).toContain('pty.hostDown')
+      expect(answer).toContain(RETRY_HINT)
+      // The window was never asked, no shell started and no other host was tried.
+      expect(asked).toEqual([])
+      expect(h.procs).toHaveLength(0)
+      expect(forks).toBe(4)
+      expect(reservedFolder()).toBe(false)
+    }
+  )
+
+  it('spawn_terminal a minute later restarts the host and opens the terminal', async () => {
+    skew = 61_000
+    hostStarts = true
+
+    const answer = JSON.parse(await call('spawn_terminal'))
+
+    expect(answer).toMatchObject({ ok: true, op: 'spawn_terminal', state: 'running' })
+    expect(forks).toBe(5)
+    expect(h.procs).toHaveLength(1)
+  })
+
+  it('create_session a minute later tries one restart, and a failed one refuses the next at once', async () => {
+    skew = 61_000
+
+    expect(await call('create_session')).toContain('pty.hostDown')
+    expect(forks).toBe(5)
+    expect(asked).toEqual(['session.create'])
+    expect(reservedFolder()).toBe(false)
+
+    expect(await call('create_session')).toContain(RETRY_HINT)
+    expect(forks).toBe(5)
+    expect(asked).toEqual(['session.create'])
   })
 })

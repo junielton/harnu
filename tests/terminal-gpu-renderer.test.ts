@@ -4,6 +4,7 @@ import {
   releaseGpuRenderer,
   liveGpuContextCount,
   resetGpuRendererForTests,
+  MAX_GPU_CONTEXTS,
   type GpuAddon,
   type GpuRendererDeps,
   type GpuRendererState
@@ -153,5 +154,71 @@ describe('terminal GPU renderer', () => {
     expect(created[0].disposed).toBe(true)
     expect(liveGpuContextCount()).toBe(0)
     expect(log).toHaveBeenCalledTimes(1)
+  })
+
+  it('S-6: never holds more than the cap, and a released context can be taken again', () => {
+    const held = Array.from({ length: MAX_GPU_CONTEXTS }, () => setup())
+    for (const s of held) expect(acquireGpuRenderer(s.term, s.state, s.deps)).toBe(true)
+
+    const past = setup()
+    expect(acquireGpuRenderer(past.term, past.state, past.deps)).toBe(false)
+    expect(past.created).toHaveLength(0)
+    expect(past.log).not.toHaveBeenCalled()
+    expect(liveGpuContextCount()).toBe(MAX_GPU_CONTEXTS)
+
+    releaseGpuRenderer(held[0].state)
+    expect(acquireGpuRenderer(past.term, past.state, past.deps)).toBe(true)
+    expect(liveGpuContextCount()).toBe(MAX_GPU_CONTEXTS)
+  })
+
+  it('S-6: a refused terminal that asked hears of room on a later task, and only of a release', () => {
+    vi.useFakeTimers()
+    const held = Array.from({ length: MAX_GPU_CONTEXTS }, () => setup())
+    for (const s of held) acquireGpuRenderer(s.term, s.state, s.deps)
+    const refused = setup()
+    const gone = setup()
+    const room = vi.fn()
+    const goneRoom = vi.fn()
+    acquireGpuRenderer(refused.term, refused.state, refused.deps, undefined, room)
+    acquireGpuRenderer(gone.term, gone.state, gone.deps, undefined, goneRoom)
+    // It left the screen before any room came.
+    releaseGpuRenderer(gone.state)
+
+    held[0].created[0].fireContextLoss()
+    vi.runAllTimers()
+    expect(room).not.toHaveBeenCalled()
+
+    releaseGpuRenderer(held[1].state)
+    expect(room).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    releaseGpuRenderer(held[2].state)
+    vi.runAllTimers()
+    expect(room).toHaveBeenCalledTimes(1)
+    expect(goneRoom).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it('S-6: a released context is handed back to the browser once the addon is gone, a lost one is not', () => {
+    const { deps, term, state, created } = setup()
+    const order: string[] = []
+    deps.createAddon = () => {
+      const a = fakeAddon()
+      a.loseContext = vi.fn(() =>
+        order.push(a.disposed ? 'lost after dispose' : 'lost before dispose')
+      )
+      created.push(a)
+      return a
+    }
+    acquireGpuRenderer(term, state, deps)
+    releaseGpuRenderer(state)
+    releaseGpuRenderer(state)
+    expect(order).toEqual(['lost after dispose'])
+
+    // The browser took this one: there is nothing left to hand back.
+    const lostOne = setup()
+    lostOne.deps.createAddon = deps.createAddon
+    acquireGpuRenderer(lostOne.term, lostOne.state, lostOne.deps)
+    created[created.length - 1].fireContextLoss()
+    expect(order).toEqual(['lost after dispose'])
   })
 })

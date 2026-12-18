@@ -16,8 +16,11 @@ export function isOperatorKeystroke(data: string): boolean {
   if (data === '') return false
   /* eslint-disable no-control-regex */
   // Focus in/out reports, cursor position reports, device attributes / status replies, OSC replies.
-  if (/^\x1b\[(?:[IO]|\d+;\d+R|[?>=][\d;]*c|\d+(?:;\d+)*c|[?]?\d+(?:;\d+)*n)$/.test(data))
+  if (/^\x1b\[(?:[IO]|\??\d+;\d+R|[?>=][\d;]*c|\d+(?:;\d+)*c|[?]?\d+(?:;\d+)*n)$/.test(data))
     return false
+  // DECRQM replies (`CSI ? Pm $ y`, `CSI Pm $ y`) and the kitty keyboard flags reply (`CSI ? u`). A key
+  // the kitty protocol encodes as `CSI … u` has no `?`.
+  if (/^\x1b\[(?:\??[\d;]*\$y|\?[\d;]*u)$/.test(data)) return false
   if (/^\x1b\](?:.|\n)*?(?:\x07|\x1b\\)$/.test(data)) return false
   if (/^\x1bP(?:.|\n)*?\x1b\\$/.test(data)) return false
   // Mouse reports (xterm mouse tracking): SGR `ESC [ < b ; x ; y M|m` and the legacy `ESC [ M b x y`. Moving or
@@ -30,8 +33,11 @@ export function isOperatorKeystroke(data: string): boolean {
 
 /** A timestamp of the operator's last keystroke, across every terminal the process owns. */
 export interface TypingSignal {
-  /** Stamp the time when `data` is a keystroke; terminal replies, focus and mouse reports stamp nothing. */
-  note(data: string): void
+  /**
+   * Stamp the time when `data` is a keystroke; terminal replies, focus and mouse reports stamp nothing.
+   * `at`: the time the write was accepted, when that was not here and now (a write on the data port).
+   */
+  note(data: string, at?: number): void
   /** Epoch ms of the last keystroke, or `null` when none has been seen. */
   lastAt(): number | null
   /** True when no keystroke arrived within `windowMs`. */
@@ -46,8 +52,8 @@ export function createTypingSignal(now: () => number): TypingSignal {
   const remaining = (windowMs: number): number =>
     last === null ? 0 : Math.max(0, windowMs - (now() - last))
   return {
-    note(data) {
-      if (isOperatorKeystroke(data)) last = now()
+    note(data, at) {
+      if (isOperatorKeystroke(data)) last = at ?? now()
     },
     lastAt: () => last,
     isQuiet: (windowMs = OPERATOR_TYPING_WINDOW_MS) => remaining(windowMs) === 0,

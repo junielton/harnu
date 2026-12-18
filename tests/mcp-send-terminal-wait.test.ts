@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   denied: [] as string[],
   optedIn: [] as string[],
   open: '',
+  /** While on, the host's coalesce timer never fires: output waits for a `flush`. */
+  holdOutput: false,
   ipc: new Map<string, (e: unknown, ...a: unknown[]) => unknown>(),
   procs: [] as Array<{
     writes: Array<{ data: string; at: number }>
@@ -28,6 +30,18 @@ const h = vi.hoisted(() => ({
     killed: boolean
   }>
 }))
+
+vi.mock('../src/main/pty-flush', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/pty-flush')>()
+  return {
+    ...real,
+    createPtyFlusher: (deps: Parameters<typeof real.createPtyFlusher>[0]) =>
+      real.createPtyFlusher({
+        ...deps,
+        setTimer: (fn, ms) => deps.setTimer(() => void (h.holdOutput || fn()), ms)
+      })
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -158,6 +172,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   h.procs.length = 0
   h.optedIn = []
+  h.holdOutput = false
   clearAuditLog()
   _resetIdempotencyRegistry()
   _resetInflightRegistry()
@@ -712,5 +727,35 @@ describe('F3 — wait.match is scrubbed in its line, not alone (pipeline)', () =
     expect(JSON.stringify(out)).not.toContain(secret)
     expect(waitObj(out).match).toBe('<redacted>')
     expect(String(out.output)).toContain('<redacted>')
+  })
+})
+
+describe('typing path S-3a — a wait sees what the host still holds (F-286)', () => {
+  it.each([
+    ['timeout', { pattern: 'PASSED', timeoutMs: 200 }],
+    ['idle', { pattern: 'PASSED', idleMs: 100, timeoutMs: 5000 }]
+  ])('output held in the host still matches when the wait would end as %s', async (_, waitFor) => {
+    const { id, proc } = await spawnAgent()
+    answer(proc, '3 PASSED\r\n$ ')
+    h.holdOutput = true
+    const out = body(await send({ terminalId: id, input: 'npm test', keys: ['Enter'], waitFor }))
+    expect(waitObj(out)).toMatchObject({ reason: 'pattern', match: 'PASSED' })
+    expect(out.output).toContain('3 PASSED')
+  })
+
+  it('output held in the host that does not match leaves the reason as it was', async () => {
+    const { id, proc } = await spawnAgent()
+    answer(proc, 'still going\r\n')
+    h.holdOutput = true
+    const out = body(
+      await send({
+        terminalId: id,
+        input: 'sleep 60',
+        keys: ['Enter'],
+        waitFor: { pattern: 'PASSED', timeoutMs: 200 }
+      })
+    )
+    expect(waitObj(out)).toMatchObject({ reason: 'timeout' })
+    expect(out.output).toContain('still going')
   })
 })

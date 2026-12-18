@@ -1861,6 +1861,11 @@
     }
   },
   "notifications": {
+    "ptyHost": {
+      "restarted": "The terminal process restarted. {count} session ended. | The terminal process restarted. {count} sessions ended.",
+      "down": "The terminal process keeps crashing. Try opening a terminal again in a minute, or restart Harnu.",
+      "silent": "The terminal process stopped answering. Your terminals keep running; restart Harnu if they stay frozen."
+    },
     "needsInput": {
       "title": "Needs your input"
     },
@@ -6147,5 +6152,11 @@
     "tabHint": "Unmanaged: no state, no approvals",
     "rowLabel": "{client} · {n}",
     "otherClient": "Other CLI"
+  },
+  "terminal": {
+    "hostRestarted": "The terminal process restarted. This session ended."
+  },
+  "pty": {
+    "hostDown": "Terminals are unavailable right now. Try again in a minute, or restart Harnu."
   }
 }

@@ -131,13 +131,15 @@ export function evictById(
 export function reconcile(
   state: InflightRegistryState,
   observedIds: readonly string[],
-  now: number
+  now: number,
+  held: ReadonlySet<string> = new Set()
 ): { state: InflightRegistryState; evicted: InflightEntry[] } {
   const observed = new Set(observedIds)
   const cutoff = now - INFLIGHT_TTL_MS
   const evicted: InflightEntry[] = []
   const next = state.filter((e) => {
-    if (observed.has(e.syntheticId) || e.createdAt <= cutoff) {
+    const expired = e.createdAt <= cutoff && !held.has(e.syntheticId)
+    if (observed.has(e.syntheticId) || expired) {
       evicted.push(e)
       return false
     }
@@ -150,6 +152,8 @@ export function reconcile(
 export interface ListOptions {
   now: number
   folderPath?: string
+  /** Entries that do not age out. */
+  held?: ReadonlySet<string>
 }
 
 /**
@@ -161,13 +165,24 @@ export function list(state: InflightRegistryState, opts: ListOptions): InflightE
   const cutoff = opts.now - INFLIGHT_TTL_MS
   return state.filter(
     (e) =>
-      e.createdAt > cutoff && (opts.folderPath === undefined || e.folderPath === opts.folderPath)
+      (e.createdAt > cutoff || opts.held?.has(e.syntheticId) === true) &&
+      (opts.folderPath === undefined || e.folderPath === opts.folderPath)
   )
 }
 
 // ---- module shell — the single mutable instance the MCP handlers use ---------
 
 let store: InflightRegistryState = emptyRegistry()
+/**
+ * Spawns that timed out and may still be alive (S-3b): their entry holds its folder until it is
+ * known which way they went, however long that takes.
+ */
+const held = new Set<string>()
+
+/** Keep `syntheticId` past the TTL. It may be said before the entry is registered. */
+export function holdInflightSession(syntheticId: string): void {
+  held.add(syntheticId)
+}
 
 /** Register a successful `create_session` dispatch (D3 — never call this on failure). */
 export function registerInflightSession(entry: {
@@ -184,7 +199,7 @@ export function listInflightSessions(opts?: {
   folderPath?: string
   now?: number
 }): InflightEntry[] {
-  return list(store, { now: opts?.now ?? Date.now(), folderPath: opts?.folderPath })
+  return list(store, { now: opts?.now ?? Date.now(), folderPath: opts?.folderPath, held })
 }
 
 /**
@@ -197,8 +212,9 @@ export function evictObservedSessions(
   observedIds: readonly string[],
   now: number = Date.now()
 ): InflightEntry[] {
-  const { state, evicted } = reconcile(store, observedIds, now)
+  const { state, evicted } = reconcile(store, observedIds, now, held)
   store = state
+  for (const entry of evicted) held.delete(entry.syntheticId)
   return evicted
 }
 
@@ -214,10 +230,12 @@ export function evictObservedSessions(
 export function evictInflightSessionById(syntheticId: string): InflightEntry | null {
   const { state, evicted } = evictById(store, syntheticId)
   store = state
+  held.delete(syntheticId)
   return evicted
 }
 
 /** Test-only reset. */
 export function _resetInflightRegistry(): void {
   store = emptyRegistry()
+  held.clear()
 }

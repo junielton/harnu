@@ -14,6 +14,7 @@ import { realTmpdir } from './helpers/tmp'
 interface FakeProc {
   write: ReturnType<typeof vi.fn>
   kill: ReturnType<typeof vi.fn>
+  resize: ReturnType<typeof vi.fn>
   emitData: (d: string) => void
   emitExit: (code: number) => void
 }
@@ -74,7 +75,6 @@ let pty: typeof import('../src/main/pty')
 let registry: typeof import('../src/main/terminal-registry').terminalRegistry
 const deps = (): Parameters<typeof import('../src/main/pty').createPty>[1] => ({
   getWindow: () => ({ webContents: { send: vi.fn() } }) as never,
-  flushNow: vi.fn(),
   runPolicy: vi.fn(() => [] as string[])
 })
 
@@ -259,5 +259,40 @@ describe('pty:create (IPC) cannot register an AGENT terminal', () => {
     expect(rec.ownerSessionId).toBeNull()
     expect(registry.liveAgentTerminals()).toEqual([])
     expect(registry.liveAgentCount(cwd)).toBe(0)
+  })
+})
+
+describe('the screen of an exited terminal takes the size the process had (S-3b-1)', () => {
+  /** The size of the screen built for `h-a` after its PTY is gone. */
+  async function lateScreen(): Promise<{ cols: number; rows: number }> {
+    const { dropScreenModel } = await import('../src/main/terminal-screen')
+    dropScreenModel('h-a')
+    const model = pty.ensureTerminalScreenModel('h-a')!
+    return (await model.read({ mode: 'screen' })).size
+  }
+
+  /** A resize that reaches a process already gone: asked for, never applied. */
+  async function resizeTooLate(ptyId: string): Promise<void> {
+    lastProc().resize.mockImplementation(() => {
+      throw new Error('ESRCH')
+    })
+    h.listeners.get('pty:resize')!({}, ptyId, 100, 40)
+  }
+
+  it("a resize the host never applied does not size an exited terminal's screen", async () => {
+    const ptyId = await spawnTerminal()
+    await resizeTooLate(ptyId)
+    lastProc().emitData('done\r\n')
+    lastProc().emitExit(0)
+    expect(await lateScreen()).toEqual({ cols: 120, rows: 30 })
+    // What agents are told stays the size asked for.
+    expect(registry.get('h-a')?.size).toEqual({ cols: 100, rows: 40 })
+  })
+
+  it('nor the screen of one main closed', async () => {
+    const ptyId = await spawnTerminal()
+    await resizeTooLate(ptyId)
+    expect(pty.closeTerminalPty('h-a')).toBe(true)
+    expect(await lateScreen()).toEqual({ cols: 120, rows: 30 })
   })
 })

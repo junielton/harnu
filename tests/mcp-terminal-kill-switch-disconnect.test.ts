@@ -682,6 +682,29 @@ describe('T487 F2 — the output of a cut wait is the screen at the instant, eve
   )
 })
 
+// S-3a: output reaches the model in coalesced batches, so a short chunk is still in the host when
+// the Disconnect lands. It must be in the snapshot; what is printed afterwards must not.
+describe('typing path S-3a — the Disconnect snapshot flushes the host first', () => {
+  it.each([
+    ['while it waits', { pattern: 'never', idleMs: 5000, timeoutMs: 5000 }],
+    ['without waitFor', undefined]
+  ])('a short chunk below the watermark is in the cut output, %s', async (_, waitFor) => {
+    const { id, proc } = await spawnAgent()
+    proc.respond = () => null
+    const p = send({ terminalId: id, input: 'run', keys: ['Enter'], waitFor })
+    await firstWrite(proc)
+    await sleep(30)
+    proc.emitData('BEFORE-DISCONNECT\r\n')
+    disconnectTerminal(id)
+    // Past the watermark, so the host delivers it at once; the colour resets add no lines.
+    proc.emitData('AFTER-DISCONNECT\r\n' + '\x1b[0m'.repeat(70_000))
+    const out = body(await p)
+    expect(out).toMatchObject({ ok: true, wait: { reason: 'disconnected' } })
+    expect(out.output).toContain('BEFORE-DISCONNECT')
+    expect(out.output).not.toContain('AFTER-DISCONNECT')
+  })
+})
+
 describe('T487 — kill-switch re-checks the tests above did not cover', () => {
   it('a send queued behind another gets TERMINAL_WRITES_DISABLED after its wait, with zero bytes', async () => {
     const { id, proc } = await spawnAgent()
