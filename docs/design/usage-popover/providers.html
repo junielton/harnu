@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Usage popover - per-provider state catalog</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          12px/1.35 system-ui,
+          sans-serif;
+        background: var(--color-bg);
+        color: var(--color-text);
+        padding: 20px 24px 40px;
+      }
+      h1 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      h1 + p {
+        margin: 0 0 16px;
+        color: var(--color-text-3);
+        font-size: 11px;
+        max-width: 900px;
+      }
+      .band {
+        border-top: 1px solid var(--color-border);
+        padding: 16px 0 8px;
+      }
+      .band > h2 {
+        margin: 0 0 12px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--color-text-3);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .band > h2 em {
+        font-style: normal;
+        color: var(--color-warning);
+        margin-left: 8px;
+        text-transform: none;
+      }
+      .grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: flex-start;
+      }
+      .col {
+        width: 300px;
+        flex: none;
+      }
+      .cap {
+        font-size: 11px;
+        color: var(--color-text-3);
+        margin: 0 0 8px;
+        min-height: 44px;
+      }
+      .cap b {
+        color: var(--color-text);
+        font-weight: 500;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 10.5px;
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-sm);
+        padding: 0 4px;
+        margin-left: 4px;
+        color: var(--color-text-3);
+      }
+      .tag.h {
+        color: var(--color-green);
+        border-color: var(--color-green);
+      }
+      .pop {
+        background: var(--color-surface-2);
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-lg);
+        padding: 12px;
+        box-shadow: 0 8px 24px color-mix(in oklab, var(--color-bg) 60%, black);
+      }
+      .m {
+        font-size: 11px;
+        color: var(--color-text-4);
+      }
+      .n {
+        font-variant-numeric: tabular-nums;
+      }
+      .nt {
+        font-size: 11px;
+        color: var(--color-text-3);
+        margin: 4px 0;
+      }
+      .rw {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      .hero {
+        display: flex;
+        align-items: baseline;
+        gap: 4px;
+      }
+      .hero b {
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1;
+      }
+      .bar {
+        position: relative;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--color-border);
+      }
+      .bar > i {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 2px;
+        background: var(--color-green);
+      }
+      .bar > u {
+        position: absolute;
+        top: -3px;
+        width: 2px;
+        height: 10px;
+        margin-left: -1px;
+        background: var(--color-text-2);
+        border-radius: 1px;
+      }
+      .bar.warn > i {
+        background: var(--color-warning);
+      }
+      .bar.bad > i {
+        background: var(--color-red);
+      }
+      .bar.mute > i {
+        background: var(--color-text-4);
+      }
+      .ft {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+      }
+      .lnk {
+        color: var(--color-accent);
+        font-size: 11px;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+      .ok {
+        color: var(--color-green);
+      }
+      .warnt {
+        color: var(--color-warning);
+      }
+      .neu {
+        color: var(--color-text-3);
+      }
+      svg {
+        display: block;
+        overflow: visible;
+      }
+      .axis {
+        display: flex;
+        justify-content: space-between;
+        font-size: 10.5px;
+        color: var(--color-text-4);
+        margin-top: 4px;
+      }
+      .axis .now {
+        color: var(--color-text);
+      }
+      .hh {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 8px;
+      }
+      .hh .nm {
+        color: var(--color-text-2);
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .ph {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin: 8px 0 4px;
+      }
+      .ph:first-child {
+        margin-top: 0;
+      }
+      .ph .nm {
+        color: var(--color-text-2);
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .ph .st {
+        font-size: 11px;
+      }
+      .st.warn {
+        color: var(--color-warning);
+      }
+      .st.bad {
+        color: var(--color-red);
+      }
+      .st.mute {
+        color: var(--color-text-3);
+      }
+      .sub {
+        font-size: 10.5px;
+        color: var(--color-text-4);
+        margin: 4px 0 0;
+      }
+      .mr {
+        display: grid;
+        grid-template-columns: 60px 1fr 52px 44px;
+        gap: 8px;
+        align-items: center;
+        min-height: 20px;
+      }
+      .mr .l {
+        color: var(--color-text-2);
+        white-space: nowrap;
+      }
+      .mr .v {
+        text-align: right;
+        color: var(--color-text);
+      }
+      .mr .v.mu {
+        color: var(--color-text-3);
+      }
+      .mr .r {
+        text-align: right;
+        font-size: 11px;
+        color: var(--color-text-4);
+        white-space: nowrap;
+      }
+      .sep {
+        border-top: 1px solid var(--color-border);
+        margin: 8px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>
+      Plan usage popover: per-provider state catalog
+      <a class="lnk" href="index.html" style="margin-left: 8px">&larr; back to variations</a>
+    </h1>
+    <p>
+      Each card is one provider section as it renders in the popover (header = provider + status
+      text; compact rows: label, bar, value, reset). Cards that can own the hero show the hero block
+      above the section. Verdict color: warning only at 5 pts or more ahead of pace, else neutral.
+      Source: .harnu/out/provider-usage-matrix.md. Sample data is invented.
+    </p>
+    <div id="out"></div>
+    <script>
+      const W = 276,
+        H = 56,
+        Y = (v) => H - (v / 100) * H
+      const G = 'var(--color-green)',
+        GS = 'var(--color-green-soft)',
+        WN = 'var(--color-warning)',
+        WS = 'var(--color-warning-soft)'
+      const mid = (s, n = 9) =>
+        s.length <= n
+          ? s
+          : s.slice(0, Math.ceil((n - 1) / 2)) + '…' + s.slice(-Math.floor((n - 1) / 2))
+      /* row: label (middle ellipsis + title), bar slot (always reserved), value, reset/expiry */
+      const row = (l, pct, v, r, o = {}) =>
+        `<div class="mr n"><span class="l" title="${l}">${mid(l)}</span>${pct == null ? '<span></span>' : `<div class="bar ${o.cls || ''}"><i style="width:${Math.min(pct, 100)}%"></i>${o.tick != null ? `<u style="left:${o.tick}%"></u>` : ''}</div>`}<span class="v ${o.vm ? 'mu' : ''}">${v}</span><span class="r">${r || ''}</span></div>`
+      const sub = (t) => `<div class="sub">${t}</div>`
+      const note = (t, c) => `<div class="nt ${c || ''}">${t}</div>`
+      const sec = (nm, st, body, cls) =>
+        `<div class="ph"><span class="nm">${nm}</span><span class="st ${cls || ''}">${st || ''}</span></div>${body || ''}`
+      const ln = (pts) =>
+        pts
+          .map((p, i) => (i ? 'L' : 'M') + (p[0] * W).toFixed(1) + ' ' + Y(p[1]).toFixed(1))
+          .join('')
+      const M7 = ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+        H5 = ['0', '1h', '2h', '3h', '4h', '5h'],
+        MO = ['1', '8', '15', '23', '31']
+      /* hero block. kind: 5h | 7d | wk | mo. used/now in 0..1 of the window; pace is derived from the kind. */
+      function hb(c) {
+        const lab = { '5h': H5, '7d': M7, wk: M7, mo: MO }[c.kind]
+        const ideal =
+          c.kind === '7d'
+            ? [
+                [0, 0],
+                [4.6 / 7, 100],
+                [1, 100]
+              ]
+            : [
+                [0, 0],
+                [1, 100]
+              ]
+        const pace = c.kind === '7d' ? Math.min(100, ((c.now * 7) / 4.6) * 100) : c.now * 100
+        const d = Math.round(c.used - pace),
+          ahead = d >= 5
+        const col = ahead ? WN : G,
+          soft = ahead ? WS : GS
+        const verdict = ahead
+          ? [`${d} pts ahead of pace`, 'warnt']
+          : d <= -5
+            ? [`${-d} pts under pace`, 'ok']
+            : ['on pace', 'neu']
+        const act = [
+          [0, 0],
+          [c.now * 0.45, c.used * 0.35],
+          [c.now * 0.75, c.used * 0.7],
+          [c.now, c.used]
+        ]
+        const proj =
+          c.end[0] >= 1
+            ? [
+                [c.now, c.used],
+                [1, c.end[1]]
+              ]
+            : [[c.now, c.used], c.end]
+        const ni = Math.min(lab.length - 1, Math.round(c.now * (lab.length - 1)))
+        return `<div class="hh"><span class="nm">${c.t}</span><span class="m n">${c.rs}</span></div>
+          <div class="rw" style="margin-bottom:8px"><div class="hero"><b class="n">${c.val}</b><span class="m">${c.sub || 'used'}</span></div><span class="${verdict[1]} n">${verdict[0]}</span></div>
+          <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.t}: ${c.val}, ${verdict[0]}">
+            <line x1="0" x2="${W}" y1="0.5" y2="0.5" stroke="var(--color-border-2)"/>
+            <path d="${ln(ideal)}" fill="none" stroke="var(--color-text-4)" stroke-dasharray="3 3"/>
+            <path d="${ln(proj)}" fill="none" stroke="${col}" stroke-dasharray="2 3" opacity=".8"/>
+            <path d="${ln(act)} L${c.now * W} ${H} L0 ${H}Z" fill="${soft}"/>
+            <path d="${ln(act)}" fill="none" stroke="${col}" stroke-width="1.5"/>
+            <circle cx="${c.now * W}" cy="${Y(c.used)}" r="3" fill="${col}"/></svg>
+          <div class="axis">${lab.map((x, i) => `<span class="${i === ni ? 'now' : ''}">${x}</span>`).join('')}</div>
+          <div class="m n" style="margin-top:8px"><span class="${ahead ? 'warnt' : 'neu'}">${c.proj}</span></div><div class="sep"></div>`
+      }
+      const card = (title, cap, tag, body, extra) =>
+        `<div class="col"><p class="cap"><b>${title}</b><span class="tag ${tag === 'can be hero' ? 'h' : ''}">${tag}</span><br>${cap}</p><div class="pop">${body}${extra || ''}</div></div>`
+      const band = (name, cards, flag) =>
+        `<section class="band"><h2>${name} <span class="m">· ${cards.length} states</span>${flag ? `<em>${flag}</em>` : ''}</h2><div class="grid">${cards.join('')}</div></section>`
+      const CH = 'can be hero',
+        NH = 'never hero'
+      const foot = `<div class="ft"><span class="m n">est. cost $1291.06 · 16 tabs</span><span class="lnk">Open dashboard ↗</span></div>`
+
+      /* ---------- Claude ---------- */
+      const claude = [
+        card(
+          'Normal: 5h + 7d',
+          'Pro / Max / Team seat. Hero = tighter meter (7d here); other window is a row; Today budget under 7d.',
+          CH,
+          hb({
+            t: 'Claude · 7d window',
+            rs: 'resets in 4d 23h',
+            kind: '7d',
+            now: 2.07 / 7,
+            used: 39,
+            val: '39%',
+            end: [4.6 / 7, 87],
+            proj: '~87% at reset'
+          }) +
+            sec(
+              'Claude',
+              '',
+              row('5h', 12, '12%', '4h 10m', { tick: 18 }) + row('Today', 41, '7 / 17%', '')
+            )
+        ),
+        card(
+          '7d only (Ultra)',
+          'Ultra has no 5h window. Row set is read from the windows present, never hardcoded.',
+          CH,
+          hb({
+            t: 'Claude · 7d window',
+            rs: 'resets in 4d 23h',
+            kind: '7d',
+            now: 2.07 / 7,
+            used: 39,
+            val: '39%',
+            end: [4.6 / 7, 87],
+            proj: '~87% at reset'
+          }) + sec('Claude', '', row('Today', 41, '7 / 17%', ''))
+        ),
+        card(
+          '7d + per-model bucket',
+          'Per-model weekly bucket is just another window row. Bucket can win the hero if it is tighter.',
+          CH,
+          hb({
+            t: 'Claude · Opus 7d bucket',
+            rs: 'resets in 4d 23h',
+            kind: '7d',
+            now: 2.07 / 7,
+            used: 61,
+            val: '61%',
+            end: [3.6 / 7, 100],
+            proj: '100% in ~1d 12h at this rate'
+          }) +
+            sec(
+              'Claude',
+              '',
+              row('5h', 12, '12%', '4h 10m') +
+                row('7d', 39, '39%', '4d 23h', { tick: 45 }) +
+                row('Today', 41, '7 / 17%', '')
+            )
+        ),
+        card(
+          'Over 100%, credits on',
+          'Usage credits continue past the cap. Status, not blocked. Over-100 meters are never hero.',
+          NH,
+          sec(
+            'Claude',
+            'on credits',
+            row('7d', 100, '104%', '3d 1h', { cls: 'warn' }) +
+              row('Credits', null, '$12.40', 'spent'),
+            'warn'
+          ) + note('Billing past the plan limit. Cost is an estimate.')
+        ),
+        card(
+          '100%, credits off',
+          'Blocked until the reset. Show the reset time as text, not just a countdown.',
+          NH,
+          sec('Claude', 'limit reached', row('7d', 100, '100%', '1d 6h', { cls: 'bad' }), 'bad') +
+            note('Back on Sat 14:00. Enable usage credits in Claude settings to continue.')
+        ),
+        card(
+          'Gateway spend limit',
+          'Admin limit with a period (daily / weekly / monthly): % plus $. It is a pool.',
+          CH,
+          hb({
+            t: 'Claude gateway · weekly spend',
+            rs: 'resets in 3d',
+            kind: 'wk',
+            now: 4 / 7,
+            used: 62,
+            val: '$31.00',
+            sub: 'of $50',
+            end: [1, 100],
+            proj: '~100% at reset'
+          }) + sec('Claude', 'weekly limit', row('Spend', 62, '62%', '3d'))
+        ),
+        card(
+          'Gateway, over the limit',
+          'Spend can exceed 100. Show the overshoot in $; blocked vs warned follows the admin policy.',
+          NH,
+          sec(
+            'Claude',
+            'over limit',
+            row('Spend', 100, '112%', '3d', { cls: 'bad' }) +
+              row('Spent', null, '$56.00', 'of $50'),
+            'bad'
+          ) + note('Admin policy: warn only. Calls still go through.')
+        ),
+        card(
+          'API key / Bedrock / Vertex',
+          'No windows. Only the local cost estimate; it resets on /clear. Label it as an estimate.',
+          NH,
+          sec('Claude · API key', '', row('Session', null, '$4.82', 'est.')) +
+            note('No plan limits on API keys. Estimate, not your bill.')
+        ),
+        card(
+          'Stale: no response yet',
+          'New session before the first API response: slots stay reserved with em dashes, so nothing shifts when data lands.',
+          NH,
+          sec(
+            'Claude',
+            'waiting for first reply',
+            row('5h', 0, '—', '', { vm: 1 }) + row('7d', 0, '—', '', { vm: 1 }),
+            'mute'
+          )
+        ),
+        card(
+          'Stale: 5h dropped after reset',
+          'The status line drops a window after its reset. Keep the row, show "idle", and the 7d hero is unaffected.',
+          CH,
+          hb({
+            t: 'Claude · 7d window',
+            rs: 'resets in 4d 23h',
+            kind: '7d',
+            now: 2.07 / 7,
+            used: 39,
+            val: '39%',
+            end: [4.6 / 7, 87],
+            proj: '~87% at reset'
+          }) +
+            sec(
+              'Claude',
+              '',
+              row('5h', 0, '—', 'idle', { vm: 1 }) + row('Today', 41, '7 / 17%', '')
+            )
+        ),
+        card(
+          'Not signed in',
+          'Unavailable with a reason and one action. Not an error banner.',
+          NH,
+          sec('Claude', 'not signed in', '', 'mute') +
+            `<div class="rw"><span class="nt">Sign in to read plan limits</span><span class="lnk">Sign in</span></div>`
+        )
+      ]
+
+      /* ---------- Codex ---------- */
+      const codex = [
+        card(
+          '5h + weekly',
+          'Primary / secondary labelled from window_minutes (300 = 5h, 10080 = weekly), not by position.',
+          CH,
+          hb({
+            t: 'Codex · 5h window',
+            rs: 'resets in 2h 00m',
+            kind: '5h',
+            now: 0.6,
+            used: 71,
+            val: '71%',
+            end: [0.77, 100],
+            proj: '100% in ~50m at the recent rate'
+          }) + sec('Codex', '', row('Weekly', 22, '22%', '5d 2h', { tick: 25 }))
+        ),
+        card(
+          'Pro: weekly only',
+          'No 5h window on Pro. One window, hero or a single row.',
+          CH,
+          hb({
+            t: 'Codex · weekly',
+            rs: 'resets in 5d 2h',
+            kind: 'wk',
+            now: 2 / 7,
+            used: 31,
+            val: '31%',
+            end: [1, 100],
+            proj: '~100% at reset'
+          }) + sec('Codex', '', '')
+        ),
+        card(
+          'Over 100%, credits balance',
+          'Can exceed 100. The turn may finish; credits are bought. Balance is a number-only row.',
+          NH,
+          sec(
+            'Codex',
+            'on credits',
+            row('Weekly', 100, '108%', '2d 4h', { cls: 'warn' }) +
+              row('Credits', null, '$23.50', 'left'),
+            'warn'
+          )
+        ),
+        card(
+          'Enterprise flexible',
+          'No windows. Credits or USD against individual_limit. Hero only if the pool has a reset date.',
+          CH,
+          sec('Codex', 'workspace credits', row('Limit', 20, '$41', 'of $200')) +
+            note('Monthly reset date is not exposed: bar only, no pace chart.')
+        ),
+        card(
+          'Spend control reached',
+          'Blocked by admin. Own state, red, with who can lift it.',
+          NH,
+          sec(
+            'Codex',
+            'blocked by admin',
+            row('Limit', 100, '$200', 'of $200', { cls: 'bad' }),
+            'bad'
+          ) + note('Workspace spend control reached. Ask an admin to raise it.')
+        ),
+        card(
+          'API key',
+          'No windows or credits. Estimate only, same shape as the Claude API-key card.',
+          NH,
+          sec('Codex · API key', '', row('Session', null, '$2.10', 'est.')) +
+            note('No plan limits on API keys. Estimate, not your bill.')
+        ),
+        card(
+          'Stale (idle session)',
+          'Limits come from the last rollout line. Show the age; mute values, keep geometry.',
+          NH,
+          sec(
+            'Codex',
+            'last read 38m ago',
+            row('5h', 40, '40%', '1h 20m', { vm: 1, cls: 'mute' }) +
+              row('Weekly', 22, '22%', '5d 2h', { vm: 1, cls: 'mute' }),
+            'mute'
+          ) + note('Usage moves with web and desktop use. Open a Codex tab to refresh.')
+        ),
+        card(
+          'Banked reset moved the week',
+          'resets_at can move. Always read it, never compute. Say so once so the new date is not read as a bug.',
+          CH,
+          hb({
+            t: 'Codex · weekly',
+            rs: 'resets in 6d 1h',
+            kind: 'wk',
+            now: 0.5 / 7,
+            used: 4,
+            val: '4%',
+            end: [1, 40],
+            proj: '~40% at reset'
+          }) +
+            sec('Codex', '', row('5h', 9, '9%', '4h 40m')) +
+            note('Reset moved (was 5d 2h) by a banked reset.')
+        )
+      ]
+
+      /* ---------- Antigravity ---------- */
+      const agy = [
+        card(
+          'Free / AI Plus: weekly per group',
+          'One weekly meter per model group, opaque %. Opaque % never gets a pace chart.',
+          NH,
+          sec(
+            'Antigravity',
+            '',
+            row('Gemini', 34, '34%', '5d') + row('Claude+GPT', 71, '71%', '5d')
+          )
+        ),
+        card(
+          'Pro / Ultra: 5h + weekly per group',
+          'Two windows per group: a small group sub-header keeps rows scannable. Still opaque, no chart.',
+          NH,
+          sec(
+            'Antigravity',
+            '',
+            sub('Gemini') +
+              row('5h', 18, '18%', '3h 10m') +
+              row('7d', 34, '34%', '5d') +
+              sub('Claude+GPT') +
+              row('5h', 62, '62%', '3h 10m') +
+              row('7d', 71, '71%', '5d')
+          )
+        ),
+        card(
+          'Weekly cap blocks the 5h refill',
+          'The 5h bar refills but the weekly cap still gates it: say "paused", not "ready".',
+          NH,
+          sec(
+            'Antigravity',
+            'weekly cap reached',
+            sub('Gemini') +
+              row('5h', 0, 'paused', '', { vm: 1 }) +
+              row('7d', 100, '100%', '2d 4h', { cls: 'bad' }),
+            'bad'
+          ) + note('5h refills resume when the weekly window resets.')
+        ),
+        card(
+          'One group empty, the other has room',
+          'Per-group state: the empty group is red, the status line names it.',
+          NH,
+          sec(
+            'Antigravity',
+            'Gemini empty',
+            row('Gemini', 100, '100%', '2d 4h', { cls: 'bad' }) +
+              row('Claude+GPT', 22, '22%', '2d 4h'),
+            'bad'
+          )
+        ),
+        card(
+          'Credit overage "Always"',
+          'Past the cap the plan keeps going on credits: status "on credits" plus the balance, not blocked.',
+          NH,
+          sec(
+            'Antigravity',
+            'on credits',
+            row('Gemini', 100, '100%', '2d 4h', { cls: 'warn' }) +
+              row('Credits', null, '1,240', 'left'),
+            'warn'
+          )
+        ),
+        card(
+          'Workspace / API key: managed',
+          'Unknown limits are a valid state, not an error. One quiet line.',
+          NH,
+          sec('Antigravity', 'managed by your org', '', 'mute') +
+            note('Limits are set by your workspace and are not exposed here.')
+        ),
+        card(
+          'Legacy Gemini CLI: daily count',
+          'Requests/day, no reset time published: bar only, never hero. Name the Pro to Flash fallback.',
+          NH,
+          sec(
+            'Gemini CLI (legacy)',
+            '',
+            row('Requests', 41, '412', 'of 1000') + row('Per min', 20, '3', 'of 15')
+          ) + note('Falls back from Pro to Flash at the cap. No reset time is published.')
+        )
+      ]
+
+      /* ---------- Copilot ---------- */
+      const copilot = [
+        card(
+          'Monthly AI-credit pool ($)',
+          'Base + flex credits, 1 credit = $0.01, resets the 1st 00:00 UTC. Pool: hero candidate with day ticks.',
+          CH,
+          hb({
+            t: 'Copilot · monthly credits',
+            rs: 'resets in 22d · 1st UTC',
+            kind: 'mo',
+            now: 0.29,
+            used: 76,
+            val: '$38.20',
+            sub: 'of $50',
+            end: [0.38, 100],
+            proj: 'Pool empty in ~3d'
+          }) +
+            sec(
+              'Copilot',
+              '',
+              row('Base', 83, '$25', 'of $30') + row('Flex', 66, '$13.20', 'of $20')
+            )
+        ),
+        card(
+          'Past the pool: paid budget',
+          'Pool is spent and an admin budget lets it continue. Status "on budget" with the budget bar.',
+          NH,
+          sec(
+            'Copilot',
+            'on budget',
+            row('Pool', 100, '$50', 'spent', { cls: 'warn' }) +
+              row('Budget', 32, '$6.40', 'of $20', { cls: 'warn' }),
+            'warn'
+          )
+        ),
+        card(
+          'Blocked by admin ($0 budget)',
+          'Hard stop until the 1st. Red status, reset date as text.',
+          NH,
+          sec(
+            'Copilot',
+            'blocked by admin',
+            row('Pool', 100, '$50', '22d', { cls: 'bad' }),
+            'bad'
+          ) + note('Admin budget is $0. Back on the 1st, 00:00 UTC.')
+        ),
+        card(
+          'Org-pooled (Business / Enterprise)',
+          'No personal allowance: credits are shared. Say so; do not invent a %.',
+          NH,
+          sec('Copilot', 'shared by your org', '', 'mute') +
+            note('Credits are pooled across your org. No personal limit to show.')
+        ),
+        card(
+          'Legacy premium requests (count)',
+          'Older plans count requests per month (300 / 1500). Count with a reset: bar only, no pace.',
+          NH,
+          sec('Copilot', '', row('Premium', 71, '212', 'of 300') + row('Resets', null, '22d', ''))
+        ),
+        card(
+          "No local data (likely today's default)",
+          'No confirmed local or API read exists. A quiet row with a link out, not an error.',
+          NH,
+          sec('Copilot', 'no local data', '', 'mute') +
+            `<div class="rw"><span class="nt">Usage is shown on GitHub only</span><span class="lnk">View on GitHub ↗</span></div>`
+        )
+      ]
+
+      /* ---------- Cursor ---------- */
+      const cursor = [
+        card(
+          'Weekly pool + prepaid balance',
+          'New plans: weekly pool (hero candidate) plus a prepaid balance whose reset column carries the expiry.',
+          CH,
+          hb({
+            t: 'Cursor · weekly pool',
+            rs: 'resets in 3d 5h',
+            kind: 'wk',
+            now: 4 / 7,
+            used: 46,
+            val: '46%',
+            end: [1, 80],
+            proj: '~80% at reset'
+          }) + sec('Cursor', '', row('Balance', null, '$14.00', 'exp 12d'))
+        ),
+        card(
+          'Legacy monthly $ pools',
+          'First-party and third-party pools in $, plus on-demand spend as a number row.',
+          NH,
+          sec(
+            'Cursor',
+            '',
+            row('1st-party', 64, '$12.80', 'of $20') +
+              row('3rd-party', 20, '$4', 'of $20') +
+              row('On-demand', null, '$3.20', 'this mo')
+          )
+        ),
+        card(
+          'Teams: admin-managed',
+          'Limits are set by the team admin; nothing readable locally.',
+          NH,
+          sec('Cursor', 'managed by admin', '', 'mute') + note('Team limits are not exposed here.')
+        )
+      ]
+
+      /* ---------- Cross-provider ---------- */
+      const cross = [
+        card(
+          'Provider-neutral footer',
+          'Always last, always the same: estimated fleet cost, tabs, link. Provider-neutral, labelled an estimate.',
+          'footer',
+          `<div class="m" style="margin-bottom:8px">(footer only)</div>` +
+            foot.replace('margin-top:8px', 'margin-top:0')
+        ),
+        card(
+          'Folded providers line',
+          'Providers with no live tab collapse to one line. Click expands in place, nothing above moves.',
+          'footer',
+          hb({
+            t: 'Claude · 7d window',
+            rs: 'resets in 4d 23h',
+            kind: '7d',
+            now: 2.07 / 7,
+            used: 39,
+            val: '39%',
+            end: [4.6 / 7, 87],
+            proj: '~87% at reset'
+          }) +
+            sec('Claude', '', row('5h', 12, '12%', '4h 10m') + row('Today', 41, '7 / 17%', '')) +
+            `<div class="rw" style="margin-top:8px"><span class="nt" style="margin:0">Folded: Codex · Antigravity · Cursor</span><span class="m">3</span></div>` +
+            foot
+        )
+      ]
+
+      document.getElementById('out').innerHTML =
+        band('Claude', claude) +
+        band('Codex', codex) +
+        band('Antigravity (agy) and legacy Gemini CLI', agy) +
+        band('Copilot', copilot) +
+        band('Cursor', cursor, 'unverified sources') +
+        band('Cross-provider', cross)
+    </script>
+  </body>
+</html>
