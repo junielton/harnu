@@ -109,7 +109,26 @@ function summaryHandler(port: number, token: string): Handler {
  * so the spawned session never rings its own terminal bell — Harnu owns the single
  * notification surface (sound + OS attention), fed from these very hook events.
  */
-export function buildHookSettingsBlob(port: number, token: string): HookSettingsBlob {
+/**
+ * T90 (A-1): the tools the run ledger listens to. A `Bash` call is an interval (`PreToolUse` to
+ * `PostToolUse` or `PostToolUseFailure`); a file tool's `PostToolUse` names the file it wrote.
+ */
+export const RUN_TOOL_TAG = 'run_tool'
+const RUN_FILE_TOOLS_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit|Bash'
+
+export interface HookSettingsBlobOptions {
+  /**
+   * T90 (A-1): add the run-only tool hooks. Only for an automation run's own session and the sessions
+   * a run started: operator sessions keep the narrow set, so their hook traffic does not change.
+   */
+  runTools?: boolean
+}
+
+export function buildHookSettingsBlob(
+  port: number,
+  token: string,
+  opts: HookSettingsBlobOptions = {}
+): HookSettingsBlob {
   const hooks: Record<string, MatcherEntry[]> = {
     UserPromptSubmit: [{ hooks: [httpHandler(port, token, 'UserPromptSubmit', '_')] }],
     Stop: [{ hooks: [httpHandler(port, token, 'Stop', '_')] }],
@@ -129,14 +148,34 @@ export function buildHookSettingsBlob(port: number, token: string): HookSettings
       { matcher: 'Bash', hooks: [httpHandler(port, token, 'PostToolUse', 'pr_create')] }
     ]
   }
+  if (opts.runTools) {
+    // Observers only: the bridge answers `{}` at once, so a `PreToolUse` here never decides anything.
+    hooks.PreToolUse = [
+      { matcher: 'Bash', hooks: [httpHandler(port, token, 'PreToolUse', RUN_TOOL_TAG)] }
+    ]
+    hooks.PostToolUse = [
+      ...(hooks.PostToolUse ?? []),
+      {
+        matcher: RUN_FILE_TOOLS_MATCHER,
+        hooks: [httpHandler(port, token, 'PostToolUse', RUN_TOOL_TAG)]
+      }
+    ]
+    hooks.PostToolUseFailure = [
+      { matcher: 'Bash', hooks: [httpHandler(port, token, 'PostToolUseFailure', RUN_TOOL_TAG)] }
+    ]
+  }
   return { hooks, preferredNotifChannel: 'notifications_disabled' }
 }
 
 /** Serialize the blob to the single argv token `--settings` receives. Compact
  *  (no indentation) — it is one process arg, spawned WITHOUT a shell, so no
  *  quoting/escaping is needed. */
-export function buildHookSettingsBlobJson(port: number, token: string): string {
-  return JSON.stringify(buildHookSettingsBlob(port, token))
+export function buildHookSettingsBlobJson(
+  port: number,
+  token: string,
+  opts: HookSettingsBlobOptions = {}
+): string {
+  return JSON.stringify(buildHookSettingsBlob(port, token, opts))
 }
 
 // ─── Merge with a user-provided --settings ────────────────────────────────────

@@ -1,4 +1,4 @@
-<!-- harnu-features v188 (2026-12-17) -->
+<!-- harnu-features v189 (2026-12-18) -->
 
 # You are running inside Harnu
 
@@ -561,6 +561,12 @@ born enabled.
   `people` condition naming whose events count, or the call is refused `TRIGGER_NEEDS_PEOPLE`.
   `create_automation` refuses it before any confirm; `update_automation` judges it on the stored
   automation with your `set` over it, so the refusal can follow the operator's confirm.
+- **A run's own changes never start its own automation again.** A file a run (or a session it
+  started) writes, a card it moves or a step its sessions close is skipped for that automation, with
+  `skipReason: 'own-run'` on the run line; events that arrive while its run is live wait until it
+  ends. A file tool, a shell call and a board or memory verb on the run's credential all count.
+  Anyone else's change, and another automation's run, still start it; a step a fact closed does too.
+  So an automation may watch what it edits.
 - `ifMissed`: `run-once` (default with a `times` trigger: a time the computer slept through
   runs once when Harnu opens, if under 12 hours late) or `skip` (default for an interval).
 - Gates are the worker's: observe runs free; `mode: 'act'`, `allowNetwork: true` or a

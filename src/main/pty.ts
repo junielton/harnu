@@ -40,7 +40,7 @@ import {
   withReviewCorrective,
   type ReviewCorrective
 } from './review-corrective'
-import { injectHookSettings } from './hook-settings-blob'
+import { injectHookSettings, type HookSettingsBlobOptions } from './hook-settings-blob'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
 import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
@@ -51,6 +51,7 @@ import {
   takeRunSpawn,
   tickSessionsReady
 } from './automations/tick-sessions'
+import { linkRunSession } from './automations/run-ledger'
 import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
@@ -691,10 +692,15 @@ export function setHarnuPreambleProvider(fn: () => string): void {
  * NEVER applied to `shell` kind. The blob carries the bridge token —
  * never log its value.
  */
-let hookSettingsProvider: () => string | null = () => null
+let hookSettingsProvider: (opts?: HookSettingsBlobOptions) => string | null = () => null
 
-/** Wire the per-session hook-settings provider (called once by the integrator). */
-export function setHookSettingsProvider(fn: () => string | null): void {
+/**
+ * Wire the per-session hook-settings provider (called once by the integrator). T90 (A-1): a session an
+ * automation run started asks for `runTools`, the run ledger's tool hooks.
+ */
+export function setHookSettingsProvider(
+  fn: (opts?: HookSettingsBlobOptions) => string | null
+): void {
   hookSettingsProvider = fn
 }
 
@@ -1766,6 +1772,8 @@ async function createPtyUnguarded(
           effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
           if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
           await noteRunSpawnedSession(effectiveClaudeSessionId)
+          // T90: its writes are the run's own.
+          linkRunSession(effectiveClaudeSessionId, run)
         }
       }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
@@ -1961,7 +1969,8 @@ async function createPtyUnguarded(
       // lifecycle to the Hook Bridge (event-driven fleet state) and Harnu owns
       // notifications. Composes with any user `--settings` without clobbering it.
       // Applied to agent + non-agent spawns alike; a `null` provider is a no-op.
-      const hookBlob = hookSettingsProvider()
+      // T90 (A-1): a session a run started also reports its tool calls, for the run ledger.
+      const hookBlob = hookSettingsProvider(runWithheld ? { runTools: true } : undefined)
       if (hookBlob) out = injectHookSettings(out, hookBlob)
       // T217: emit `--plugin-dir <staged>` for the bundled skills this FOLDER has
       // switched on. A skill that is off is never staged, so it is absent from the

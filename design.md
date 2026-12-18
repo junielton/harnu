@@ -14569,17 +14569,18 @@ project, the subject's By subject). A day with nothing (or only runs from before
 `AutomationDetail.vue`, inside the takeover's own state (`{ view, id }`); the header shows the back
 crumb. States drawn: `default`, `run-open`, `failing`, `off`, `edit`, `delete`.
 
-| Part                            | Spec                                                                                                                                                                                                 |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Header actions                  | Run now (`ghost` `xs`) · Edit (`ghost` `xs`) · delete (22, `trash-2` 13, icon-only) · `ToggleSwitch` 34 × 20 · close. 8 between                                                                      |
-| Strip (only when paused or off) | Min 44, radius `--radius` (7), padding 7 / 8 / 7 / 14: icon 14 · bold fact and what to do · one button. Paused: `--color-red-soft` on `--color-red-line`; Off: `--color-sidebar` on `--color-border` |
-| Title block                     | Avatar 44, radius 10 · name (Title) · what it does, one line (Body) · figure (Figure) over "useful runs this week" · bars 109 × 32                                                                   |
-| Columns                         | 1fr and 340, gap 16, aligned to the top; one column at 1000 and under                                                                                                                                |
-| **What it did**                 | Days (Eyebrow: Today, Yesterday, then the date), rows 34 high: time 40 wide · avatar 18 · project 84 wide (wide) · what it did · chevron                                                             |
-| Last line of each day           | `automations.detail.quiet` ("Checked {n} times, found nothing new."): one line, however many quiet runs there were                                                                                   |
-| Open row                        | Block 50 px from the left, radius 7, `--color-surface`, padding 10 / 12: the result, then why it ran, model and time. One open at a time                                                             |
-| **The rule**                    | Pairs of icon 14, caption and sentence, 8 above and below, 1 px line: When · Only if · Do · Allowed to · Tells you · Runs on                                                                         |
-| **In {n} projects**             | Rows 34: avatar 18 · name · "{n} this week" (or Paused in `--color-red`)                                                                                                                             |
+| Part                            | Spec                                                                                                                                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header actions                  | Run now (`ghost` `xs`) · Edit (`ghost` `xs`) · delete (22, `trash-2` 13, icon-only) · `ToggleSwitch` 34 × 20 · close. 8 between                                                                               |
+| Strip (only when paused or off) | Min 44, radius `--radius` (7), padding 7 / 8 / 7 / 14: icon 14 · bold fact and what to do · one button. Paused: `--color-red-soft` on `--color-red-line`; Off: `--color-sidebar` on `--color-border`          |
+| Title block                     | Avatar 44, radius 10 · name (Title) · what it does, one line (Body) · figure (Figure) over "useful runs this week" · bars 109 × 32                                                                            |
+| Columns                         | 1fr and 340, gap 16, aligned to the top; one column at 1000 and under                                                                                                                                         |
+| **What it did**                 | Days (Eyebrow: Today, Yesterday, then the date), rows 34 high: time 40 wide · avatar 18 · project 84 wide (wide) · what it did · chevron                                                                      |
+| Last line of each day           | `automations.detail.quiet` ("Checked {n} times, found nothing new."): one line, however many quiet runs there were                                                                                            |
+| Own-run skip row                | A row like a run's, in `--color-text-3` (neither useful nor failed): `automations.detail.ownRunSkip` ("Its own run made this change."). Its open row's last line is the event's trigger line. No notification |
+| Open row                        | Block 50 px from the left, radius 7, `--color-surface`, padding 10 / 12: the result, then why it ran, model and time. One open at a time                                                                      |
+| **The rule**                    | Pairs of icon 14, caption and sentence, 8 above and below, 1 px line: When · Only if · Do · Allowed to · Tells you · Runs on                                                                                  |
+| **In {n} projects**             | Rows 34: avatar 18 · name · "{n} this week" (or Paused in `--color-red`)                                                                                                                                      |
 
 The strip shows the same cause as its Needs-you row and its button is that row's solving action
 (Copy command, Try again, Choose folder); for an automation that is only off, **Turn on**. A run in
@@ -14726,9 +14727,9 @@ small form (`when-editor`, same box as the clock's) under it:
   the check is yours, so Make changes needs no people." (R-10: `mine` makes a check trust `self`).
 
 With any event trigger the When hint reads "Harnu watches for this by itself. Claude only starts when it
-happens." and the footer's estimate is left out (it counts clock runs only). With a file, card or mission
-trigger a second hint line follows it (`automations.form.selfTriggerHint`): "A run's own changes to a watched
-file, card or step can start it again, so a Make changes automation should not watch what it edits." A GitHub trigger in a project
+happens." and the footer's estimate is left out (it counts clock runs only). A run's own changes to a watched
+file, card or step never start its own automation again (T90: the run ledger), so no hint warns about them. A
+GitHub trigger in a project
 not on GitHub refuses Save under When: "{project} is not on GitHub. Remove the GitHub trigger or that
 project."
 
@@ -14769,6 +14770,11 @@ required here, because other people write what wakes it."
 **The open run row** (detail, _What it did_): an event run's last line starts with its stored trigger line,
 "{line}, at {time}", then "{n} more events joined it" when its join held others, then the model and the
 duration; a clock run keeps "Ran on the clock at {time}".
+
+**An own-run skip** (T90, detail _What it did_ and the project's _What happened here_): an event its own
+automation's run caused (a file it wrote, a card it moved, a step it closed) starts nothing. It is one row,
+"Its own run made this change.", in `--color-text-3`, and its open row says the event's trigger line as an
+event run's does. It counts as a skip in the bars, never as a run or a failure, and never notifies.
 
 Fields the dialog does not draw (run on boot, the system prompt) are kept as stored and saved unchanged.
 

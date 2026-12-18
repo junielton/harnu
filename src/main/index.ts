@@ -161,6 +161,7 @@ import { registerWatchdogReview } from './scheduler-ipc'
 import { registerAutomationsIpc } from './automations/ipc'
 import { startAutomationEventSources } from './automations/event-sources-wiring'
 import { configureTickSessionStore } from './automations/tick-sessions'
+import { handleRunToolHook } from './automations/run-ledger'
 import { fleetTranscriptLocator } from './fleet-index'
 import { startGithubEventSources } from './automations/github-sources-wiring'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
@@ -171,6 +172,7 @@ import { registerUsageHandlers, closeUsagePoller } from './usage'
 import {
   registerHookBridge,
   setPrCreateHandler,
+  setRunToolHandler,
   closeHookBridge,
   hookSettingsBlobJson,
   getHookBridgeEndpoint,
@@ -818,6 +820,8 @@ app.whenReady().then(async () => {
       setMissionSummaryHandler(answerMissionSummaryHook)
       // T5: a `gh pr create` in a dispatched session moves its card to Review at once.
       setPrCreateHandler((body) => handlePrCreateHook(body, defaultPrWatchDeps()))
+      // T90: a run session's tool hooks feed the run ledger, so its own writes never restart it.
+      setRunToolHandler((event, body) => handleRunToolHook(event, body))
     })
     .catch((err) => console.error('[hook-bridge] register failed', err))
   // Harnu mod host (T389). Dark by default: it only listens when the developer mode file asks for
@@ -835,7 +839,7 @@ app.whenReady().then(async () => {
   // every Harnu-spawned `claude` POSTs its lifecycle to the bridge above (event-driven
   // fleet state, zero user-config edits). Returns null until the bridge is listening
   // or when injection is opted out — a safe no-op for early spawns.
-  setHookSettingsProvider(() => hookSettingsBlobJson())
+  setHookSettingsProvider((opts) => hookSettingsBlobJson(opts))
   // T217 (bundled skills): register the Settings → Skills IPC, then hand the PTY
   // spawn path the provider that stages this FOLDER's enabled bundled skills and
   // appends `--plugin-dir <staged>`. Nothing is enabled on a fresh install, so the

@@ -152,12 +152,6 @@ const openAny = computed<AutomationTrigger | null>(() => {
   return i === null ? null : (draft.value?.triggers[i] ?? null)
 })
 const hasEventTrigger = computed(() => (draft.value?.triggers ?? []).some((tr) => !isClock(tr)))
-/** A file, card or mission trigger: a run's own edits can start it again (no guard yet). */
-const watchesOwnWork = computed(() =>
-  (draft.value?.triggers ?? []).some(
-    (tr) => tr.kind === 'file' || tr.kind === 'card' || tr.kind === 'mission'
-  )
-)
 const openTrigger = computed<ClockTrigger | null>(() => {
   const i = openRow.value
   const tr = i === null ? undefined : draft.value?.triggers[i]
@@ -921,9 +915,6 @@ const SMALL_BUTTON =
           </div>
           <span :class="HINT">{{
             hasEventTrigger ? t('automations.form.whenHintEvents') : t('automations.form.whenHint')
-          }}</span>
-          <span v-if="watchesOwnWork" data-test="self-trigger-hint" :class="HINT">{{
-            t('automations.form.selfTriggerHint')
           }}</span>
           <p v-if="refused('trigger')" data-refusal="trigger" :class="REFUSAL">
             {{ t('automations.form.needTrigger') }}

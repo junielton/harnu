@@ -39,6 +39,7 @@ import {
   doText,
   lastRunAt,
   pausedIn,
+  isOwnRunSkip,
   runDays,
   runWhat,
   SUBJECT_HUE,
@@ -143,6 +144,12 @@ function runFolder(r: AutomationRun): string | undefined {
     r.folder ?? (props.automation.folders.length === 1 ? props.automation.folders[0] : undefined)
   )
 }
+
+/** A row's sentence: the run's own, or (T90) the own-run skip's. */
+const rowText = (r: AutomationRun): string =>
+  isOwnRunSkip(r) ? t('automations.detail.ownRunSkip') : runWhat(r)
+const rowClass = (r: AutomationRun): string =>
+  r.status === 'ok' ? 'text-text-2' : isOwnRunSkip(r) ? 'text-text-3' : 'text-red'
 
 function toggle(r: AutomationRun): void {
   const key = keyOf(r)
@@ -330,7 +337,7 @@ const projects = computed(() =>
             <button
               type="button"
               data-dsqa-part="run-row"
-              :data-kind="r.status === 'ok' ? 'useful' : 'failed'"
+              :data-kind="r.status === 'ok' ? 'useful' : isOwnRunSkip(r) ? 'own-run' : 'failed'"
               :aria-expanded="openKey === keyOf(r) ? 'true' : 'false'"
               class="run-row flex min-h-[34px] w-full min-w-0 items-center gap-2.5 text-left"
               @click="toggle(r)"
@@ -353,9 +360,9 @@ const projects = computed(() =>
               >
               <span
                 class="run-what min-w-0 flex-1 truncate text-[12.5px] leading-[18px]"
-                :class="r.status === 'ok' ? 'text-text-2' : 'text-red'"
-                :title="runWhat(r)"
-                >{{ runWhat(r) }}</span
+                :class="rowClass(r)"
+                :title="rowText(r)"
+                >{{ rowText(r) }}</span
               >
               <component
                 :is="openKey === keyOf(r) ? ChevronDown : ChevronRight"

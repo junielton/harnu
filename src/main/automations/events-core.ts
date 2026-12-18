@@ -9,7 +9,7 @@ import { globToRegExp, matchesGlob } from '../review-core'
 import type { TaskState } from '../hook-state'
 import { checkState } from '../pr-stack-core'
 import { GITHUB_LOGIN_RE, type ReaderIssue, type ReaderPr } from './github-reader-core'
-import type { Automation, Condition, Trigger, Trust } from './types'
+import type { Automation, Condition, OwnProbe, Trigger, Trust } from './types'
 
 /**
  * The facts conditions are checked against. Every field is optional: a clock run knows only `now`
@@ -184,6 +184,11 @@ export interface AutomationEvent {
   path?: string
   /** A PR event: whether the PR's author is the operator (R-2 matches a trigger's `mine` on it). */
   mine?: boolean
+  /**
+   * T90: what the run ledger judges whether a run of the automation made this change by. Only a file,
+   * a card and a step-done event carry any; none means no run can own it.
+   */
+  probes?: OwnProbe[]
 }
 
 /**
@@ -248,7 +253,12 @@ export function sessionEvent(
 export function stepDoneEvents(
   prev: Readonly<Record<string, string>> | undefined,
   current: Readonly<Record<string, string>>,
-  where: { folder: string; missionId: string; at: number }
+  where: { folder: string; missionId: string; at: number },
+  /**
+   * T90: per step, the session whose stored settle closed it, for the run ledger. Only for a step with
+   * no fact criterion: a fact has no time, so a step one of them closed is no run's own.
+   */
+  closers: Readonly<Record<string, string>> = {}
 ): AutomationEvent[] {
   const missionId = safeToken(where.missionId)
   if (!prev || !missionId) return []
@@ -266,8 +276,34 @@ export function stepDoneEvents(
       key: `${subject}:step-done:done`,
       line: `Trigger: step done · ${missionId} · ${step}`,
       facts: {},
-      at: where.at
+      at: where.at,
+      ...(closers[stepId] ? { probes: [{ kind: 'settle' as const, by: closers[stepId] }] } : {})
     })
+  }
+  return out
+}
+
+/**
+ * T90: per step, the session whose stored settle was the latest, for the run ledger: the step-done
+ * event of a step closed by settles alone names who closed it. A step with a fact criterion names no
+ * one (a fact has no time, so a fact may have closed it), nor does one with an unsettled criterion.
+ */
+export function stepClosers(
+  steps: readonly {
+    id: string
+    acs: readonly { by: string; settled?: { at: string; by: string } }[]
+  }[]
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const step of steps) {
+    if (step.acs.length === 0 || step.acs.some((c) => c.by === 'fact' || !c.settled)) continue
+    let latest: { at: number; by: string } | undefined
+    for (const c of step.acs) {
+      const at = Date.parse(c.settled!.at)
+      if (!Number.isFinite(at)) continue
+      if (!latest || at >= latest.at) latest = { at, by: c.settled!.by }
+    }
+    if (latest && latest.by && latest.by !== 'operator') out[step.id] = latest.by
   }
   return out
 }
@@ -287,7 +323,7 @@ function hashOf(text: string): string {
  */
 export function cardMovedEvent(
   prev: { status: string } | undefined,
-  card: { id: string; slug: string; status: string; mtimeMs?: number },
+  card: { id: string; slug: string; status: string; mtimeMs?: number; file?: string },
   folder: string,
   at: number
 ): AutomationEvent | null {
@@ -310,7 +346,11 @@ export function cardMovedEvent(
     facts: {},
     from,
     to,
-    at
+    at,
+    // T90: the card file as it was read, for the run ledger.
+    ...(card.file && card.mtimeMs !== undefined && Number.isFinite(card.mtimeMs)
+      ? { probes: [{ kind: 'write' as const, file: card.file, mtimeMs: card.mtimeMs }] }
+      : {})
   }
 }
 
@@ -360,6 +400,8 @@ export function fileChangedEvent(input: {
   changed: string | readonly string[]
   mtimeMs: number
   at: number
+  /** T90: each changed file, absolute, with the last mtime the watch saw, for the run ledger. */
+  writes?: readonly { file: string; mtimeMs: number }[]
 }): AutomationEvent {
   const path = input.triggerPath
   const shown = safeToken(normalPath(path))
@@ -379,7 +421,10 @@ export function fileChangedEvent(input: {
       ].slice(0, FILE_FACT_PATHS)
     },
     path,
-    at: input.at
+    at: input.at,
+    ...(input.writes && input.writes.length > 0
+      ? { probes: input.writes.map((w) => ({ kind: 'write' as const, ...w })) }
+      : {})
   }
 }
 
