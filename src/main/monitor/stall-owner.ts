@@ -17,26 +17,60 @@ import { createSpanRing, type OwnerKind } from './stall-core'
 /** The one ring every wrapper writes to and the stall monitor reads. */
 export const spans = createSpanRing()
 
-/**
- * Runs `fn`, records how long its synchronous part took under `owner`. An async function's
- * continuation after its first `await` is not covered: the sampled stack names those.
- */
-export function withOwner<T>(owner: string, kind: OwnerKind, fn: () => T): T {
-  const start = performance.now()
-  const outerChildMs = childMs
-  childMs = 0
-  try {
-    return fn()
-  } finally {
-    const end = performance.now()
-    const total = end - start
-    spans.record(owner, kind, start, end, Math.max(0, total - childMs))
-    childMs = outerChildMs + total
-  }
+/** The owner whose synchronous segment is running right now, or `null`. Read by the async layer at resource creation. */
+let activeOwner: string | null = null
+
+/** Owner of the segment running right now, so a promise or timer created here inherits it. */
+export function currentOwner(): string | null {
+  return activeOwner
 }
 
 /** Time spent in owners nested inside the one currently running, so an outer owner counts only its own share. */
 let childMs = 0
+
+/** An open owned segment: opened by `beginSegment`, closed by `endSegment` with the same token. */
+export interface OwnedSegment {
+  owner: string
+  start: number
+  outerChildMs: number
+  prevOwner: string | null
+}
+
+/** Opens an owned segment. Pair it with `endSegment` in a `finally`. */
+export function beginSegment(owner: string): OwnedSegment {
+  const seg: OwnedSegment = {
+    owner,
+    start: performance.now(),
+    outerChildMs: childMs,
+    prevOwner: activeOwner
+  }
+  childMs = 0
+  activeOwner = owner
+  return seg
+}
+
+/** Closes an owned segment: records its own share (total minus nested owners) under `kind`. */
+export function endSegment(seg: OwnedSegment, kind: OwnerKind): void {
+  const end = performance.now()
+  const total = end - seg.start
+  spans.record(seg.owner, kind, seg.start, end, Math.max(0, total - childMs))
+  childMs = seg.outerChildMs + total
+  activeOwner = seg.prevOwner
+}
+
+/**
+ * Runs `fn`, records how long its synchronous part took under `owner`. Promises and timers created
+ * inside `fn` inherit `owner` through the async layer (`stall-async.ts`), so their later
+ * continuations are named too.
+ */
+export function withOwner<T>(owner: string, kind: OwnerKind, fn: () => T): T {
+  const seg = beginSegment(owner)
+  try {
+    return fn()
+  } finally {
+    endSegment(seg, kind)
+  }
+}
 
 // ---- ipcMain -------------------------------------------------------------------------------
 

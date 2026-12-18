@@ -26,6 +26,7 @@ import {
 import { PROBE_PERIOD_MS, startLoopProbe, type LoopProbe } from './loop-probe'
 import { createStallLog, type StallLog } from './stall-log'
 import { patchSetInterval, spans, withOwner, wrapIpcMain, type IpcMainLike } from './stall-owner'
+import { installAsyncOwners } from './stall-async'
 import { startStallWatchdog, type StallWatchdog } from './stall-watchdog'
 
 export interface StallMonitor {
@@ -56,6 +57,8 @@ export interface StallMonitorOptions {
   patchTimers?: boolean
   /** Stack sampling of unowned stalls. Default true. */
   watchdog?: boolean
+  /** Carry owners across promise and timer continuations (`stall-async.ts`). Default true. */
+  asyncOwners?: boolean
 }
 
 /** The renderer may report this many records per second; the rest are dropped. */
@@ -75,12 +78,17 @@ function threadCpuMs(): number | null {
 export const isStallMonitorDisabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
   env.HARNU_STALL_MONITOR === 'off'
 
+/** `HARNU_STALL_ASYNC_OWNERS=off` leaves only the sync owners, for overhead comparison. */
+export const isAsyncOwnersDisabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.HARNU_STALL_ASYNC_OWNERS === 'off'
+
 export function startStallMonitor(opts: StallMonitorOptions): StallMonitor {
   const aggregator = createStallAggregator()
   const log: StallLog = createStallLog(opts.logDir)
   const undo: Array<() => void> = []
   if (opts.ipcMain) undo.push(wrapIpcMain(opts.ipcMain))
   if (opts.patchTimers !== false) undo.push(patchSetInterval(globalThis as never))
+  if (opts.asyncOwners !== false && !isAsyncOwnersDisabled()) undo.push(installAsyncOwners())
 
   const watchdog: StallWatchdog | null =
     opts.watchdog === false
