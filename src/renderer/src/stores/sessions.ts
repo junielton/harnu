@@ -1496,6 +1496,19 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
+   * Told a session is being put away (archived), while it is still the selection: `lib/tab-sync.ts` closes its tab
+   * there. Injected like the close handlers, because tab-sync imports this store.
+   */
+  const putAwayHandlers = new Set<(sessionId: string) => void>()
+
+  function registerPutAwayHandler(fn: (sessionId: string) => void): () => void {
+    putAwayHandlers.add(fn)
+    return () => {
+      putAwayHandlers.delete(fn)
+    }
+  }
+
+  /**
    * Migrate-handlers fired by `reconcileSessionAdded` when a synthetic
    * session's local id is replaced by the real uuid Claude wrote to disk.
    * Each pane re-keys its own `liveTerminals` map; the underlying PTY does
@@ -3835,8 +3848,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
-   * Put-away semantics: stop the live terminal (same teardown as closeSession) and drop the
-   * selection, but DON'T splice the row — it stays in the model for Unarchive.
+   * Put-away semantics: stop the live terminal (same teardown as closeSession) and close the
+   * session's tab, but DON'T splice the row — it stays in the model for Unarchive.
    */
   function putAway(sessionId: string): void {
     for (const fn of closeHandlers) {
@@ -3847,7 +3860,19 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     unregisterLiveSession(sessionId)
-    if (selectedId.value === sessionId) selectedId.value = null
+    for (const fn of putAwayHandlers) {
+      try {
+        fn(sessionId)
+      } catch {
+        /* swallow — never let a layout error block archiving */
+      }
+    }
+    // No tab moved the selection on (none was open, or the layout is not read yet): stay on the
+    // session's folder, as closeSession does, never on the global EmptyState.
+    if (selectedId.value === sessionId) {
+      selectedId.value = null
+      selectedFolderPath.value = findFolderBySessionId(sessionId)?.path ?? null
+    }
   }
 
   /**
@@ -7501,6 +7526,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     activateSession,
     newSessionInCurrentContext,
     registerCloseHandler,
+    registerPutAwayHandler,
     registerMigrateHandler,
     registerReloadHandler,
     markSessionExited,

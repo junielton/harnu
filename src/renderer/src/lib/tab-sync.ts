@@ -115,6 +115,7 @@ export function installTabSync(): void {
   const sessions = useSessionsStore()
   if (installed?.store === sessions) return
   installed?.scope.stop()
+  sessions.registerPutAwayHandler(closeArchivedSessionTab)
   const scope = effectScope(true)
   installed = { store: sessions, scope }
   scope.run(() => {
@@ -124,6 +125,24 @@ export function installTabSync(): void {
       { immediate: true }
     )
   })
+}
+
+/**
+ * An archived session's tab closes, and what comes up follows the one rule after a close. Not `closeTabOf`: archiving
+ * ends the terminal, so its "still running" hint would be wrong. A layout not read yet is read first, or the saved tab
+ * would come back the next time its folder shows.
+ */
+function closeArchivedSessionTab(sessionId: string): void {
+  const sessions = useSessionsStore()
+  const tabs = useTabsStore()
+  const folder = folderOfSession(sessions, sessionId)
+  if (!folder) return
+  const close = (): void => {
+    const tab = sessionTabOf(tabs.layoutOf(folder), sessionId)
+    if (tab) tabs.update(folder, (l) => closeTab(l, tab.id))
+  }
+  if (tabs.layouts[folder]) close()
+  else void tabs.load(folder).then(close, () => {})
 }
 
 /**
@@ -214,6 +233,8 @@ function afterTabsGone(
 ): void {
   const sessions = useSessionsStore()
   if (folderOnScreen(sessions) !== folder) return
+  // A Folder View held over agent tabs (S-7) shows none of them: one that goes away moves nothing.
+  if (useTabsStore().isFolderViewHeld(folder)) return
   const selected = sessions.selectedId
   const front = before.groups[before.activeGroupId]?.activeTabId
   // The tab the operator was on went: what comes up takes the keyboard, whether a session was focused or not.
