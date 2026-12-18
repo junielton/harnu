@@ -1308,6 +1308,12 @@
     "forkFailed": "Falha ao fazer fork da sessão",
     "forkFailedRace": "A sessão de origem não está mais disponível. Pode ter sido excluída entre o right-click e o click.",
     "restarted": "Sessão reiniciada",
+    "restartConfirm": {
+      "title": "Reiniciar esta sessão?",
+      "body": "Ela ainda está trabalhando. Reiniciar interrompe o turno atual e os agentes em execução; a conversa é mantida.",
+      "confirm": "Reiniciar",
+      "cancel": "Cancelar"
+    },
     "bootRetried": "Tentando iniciar de novo…",
     "promptRetried": "Tentando entregar o prompt de novo…",
     "copyFailed": "Não foi possível copiar pra área de transferência",

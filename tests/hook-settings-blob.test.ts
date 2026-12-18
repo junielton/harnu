@@ -39,6 +39,9 @@ describe('buildHookSettingsBlob', () => {
         'SessionStart',
         'Stop',
         'StopFailure',
+        'SubagentStart',
+        'SubagentStop',
+        'TeammateIdle',
         'UserPromptSubmit'
       ].sort()
     )

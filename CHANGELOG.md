@@ -59,6 +59,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Restart session asks first when the session is busy.** If it is working, waiting for your input, or has an agent still running (a subagent, a workflow or a working teammate, even one that has gone quiet during a long command), Restart (from the Session menu or its keyboard shortcut) now asks before it stops anything. An idle or ended session restarts right away, as before.
 - The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
   scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
 

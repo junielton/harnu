@@ -55,7 +55,11 @@ const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string 
   { event: 'PermissionRequest', tag: '_' },
   // Memory U1 S-2: a compaction digests the session. No matcher, so a manual and an
   // automatic compaction both post; the fold leaves the task state unchanged.
-  { event: 'PreCompact', tag: '_' }
+  { event: 'PreCompact', tag: '_' },
+  // T936: which background agents are still running. The bridge never folds these into task state.
+  { event: 'SubagentStart', tag: 'agent' },
+  { event: 'SubagentStop', tag: 'agent' },
+  { event: 'TeammateIdle', tag: 'agent' }
 ]
 
 function makeHandler(

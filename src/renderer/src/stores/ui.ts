@@ -24,6 +24,7 @@ export type DialogId =
   | 'trustedHosts'
   | 'renameRepo'
   | 'memoryLocation'
+  | 'restartSession'
   | null
 
 /**
@@ -435,6 +436,9 @@ export const useUiStore = defineStore('ui', () => {
   // `removeWorktreeTarget`. `repoId` keys the persisted per-repo alias; `derivedLabel`
   // is the basename-derived fallback shown as the subtitle + used on reset.
   const renameRepoTarget = ref<{ groupKey: string; derivedLabel: string } | null>(null)
+  // The busy session the "Restart this session?" confirm targets (T936). Read by
+  // `RestartSessionDialog.vue` when `dialog === 'restartSession'`.
+  const restartSessionId = ref<string | null>(null)
   const menu = ref<MenuState>({ open: false, sessionId: null, x: 0, y: 0 })
   const folderMenu = ref<FolderMenuState>({ open: false, projectPath: null, x: 0, y: 0 })
   const preview = ref<PreviewState>({ open: false, sessionId: null, folderPath: null, rect: null })
@@ -718,6 +722,12 @@ export const useUiStore = defineStore('ui', () => {
   function openSettings(tab?: SettingsTabId): void {
     settingsTab.value = tab ?? null
     openDialog('settings')
+  }
+
+  /** Ask before restarting `sessionId`, which is busy. */
+  function openRestartSession(sessionId: string): void {
+    restartSessionId.value = sessionId
+    openDialog('restartSession')
   }
 
   /** Open the per-folder Claude Boot dialog for `folderPath`. */
@@ -1296,6 +1306,7 @@ export const useUiStore = defineStore('ui', () => {
     newWorktreePath,
     folderActionPath,
     renameRepoTarget,
+    restartSessionId,
     menu,
     folderMenu,
     preview,
@@ -1323,6 +1334,7 @@ export const useUiStore = defineStore('ui', () => {
     toasts,
     requestRenameFocus,
     openDialog,
+    openRestartSession,
     openSettings,
     openClaudeBoot,
     openNewSession,
