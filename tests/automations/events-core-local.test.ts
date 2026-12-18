@@ -5,6 +5,7 @@ import {
   fileTriggerMatches,
   safeToken,
   sessionEvent,
+  stepClosers,
   stepDoneEvents,
   isProjectPath,
   wantedSources
@@ -335,5 +336,76 @@ describe('wantedSources and bad file paths', () => {
       ])
     ])
     expect([...(w.files.get(FOLDER) ?? [])]).toEqual(['docs'])
+  })
+})
+
+describe('T90: probes for the run ledger', () => {
+  it('a file event carries each changed file with its mtime; a card event its file', () => {
+    const ev = fileChangedEvent({
+      folder: '/w',
+      triggerPath: 'docs',
+      changed: ['docs/a.md', 'docs/b.md'],
+      mtimeMs: 20,
+      at: 30,
+      writes: [
+        { file: '/w/docs/a.md', mtimeMs: 10 },
+        { file: '/w/docs/b.md', mtimeMs: 20 }
+      ]
+    })
+    expect(ev.probes).toEqual([
+      { kind: 'write', file: '/w/docs/a.md', mtimeMs: 10 },
+      { kind: 'write', file: '/w/docs/b.md', mtimeMs: 20 }
+    ])
+    expect(
+      cardMovedEvent(
+        { status: 'ready' },
+        { id: 'T1', slug: 'T1-x', status: 'review', mtimeMs: 5, file: '/w/r/T1-x.md' },
+        '/w',
+        6
+      )?.probes
+    ).toEqual([{ kind: 'write', file: '/w/r/T1-x.md', mtimeMs: 5 }])
+    // A card read with no mtime has nothing to judge by.
+    expect(
+      cardMovedEvent({ status: 'ready' }, { id: 'T1', slug: 'T1-x', status: 'review' }, '/w', 6)
+        ?.probes
+    ).toBeUndefined()
+  })
+
+  it('stepClosers names the latest settle of a step closed by settles alone', () => {
+    const at = (n: number): string => new Date(Date.UTC(2026, 11, 18, 10, n)).toISOString()
+    expect(
+      stepClosers([
+        {
+          id: 'stp-1',
+          acs: [
+            { by: 'session', settled: { at: at(1), by: 's-early' } },
+            { by: 'session', settled: { at: at(5), by: 's-late' } }
+          ]
+        },
+        // A fact criterion: no one.
+        { id: 'stp-2', acs: [{ by: 'session', settled: { at: at(1), by: 's' } }, { by: 'fact' }] },
+        // Not all settled yet: no one.
+        { id: 'stp-3', acs: [{ by: 'session' }] },
+        // The operator's own mark is no run's.
+        { id: 'stp-4', acs: [{ by: 'operator', settled: { at: at(1), by: 'operator' } }] },
+        { id: 'stp-5', acs: [] }
+      ])
+    ).toEqual({ 'stp-1': 's-late' })
+  })
+
+  it('a step-done event carries its closer as a settle probe', () => {
+    const [ev] = stepDoneEvents(
+      { 'stp-1': 'running' },
+      { 'stp-1': 'done' },
+      { folder: '/w', missionId: 'mnt-0a1b2c3d', at: 1 },
+      { 'stp-1': 'sess' }
+    )
+    expect(ev.probes).toEqual([{ kind: 'settle', by: 'sess' }])
+    const [bare] = stepDoneEvents(
+      { 'stp-1': 'running' },
+      { 'stp-1': 'done' },
+      { folder: '/w', missionId: 'mnt-0a1b2c3d', at: 1 }
+    )
+    expect(bare.probes).toBeUndefined()
   })
 })

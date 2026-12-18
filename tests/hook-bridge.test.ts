@@ -26,6 +26,7 @@ import {
   handleBridgeEvent,
   registerHookBridge,
   startHookServer,
+  setRunToolHandler,
   type BridgeEvent
 } from '../src/main/hook-bridge'
 import { readUserProjects } from '../src/main/user-projects'
@@ -133,6 +134,29 @@ describe('hook bridge server', () => {
     expect(events[0].agentId).toBe('agent-9')
     expect(events[1].agentId).toBeUndefined()
     expect(events[2].agentId).toBeUndefined()
+  })
+
+  it('T90: answers a run tool hook {} at once, hands it to the run ledger, never to the fold', async () => {
+    const events: BridgeEvent[] = []
+    const seen: Array<[string, Record<string, unknown>]> = []
+    setRunToolHandler(async (event, body) => {
+      seen.push([event, body])
+    })
+    try {
+      const started = await startHookServer((e) => events.push(e), 'tok')
+      close = started.close
+      const res = await post(started.port, '/hook/tok/PreToolUse/run_tool', {
+        session_id: 'S7',
+        tool_name: 'Bash'
+      })
+      expect(res.status).toBe(200)
+      expect(res.text).toBe('{}')
+      await new Promise((r) => setTimeout(r, 10))
+      expect(seen).toEqual([['PreToolUse', { session_id: 'S7', tool_name: 'Bash' }]])
+      expect(events).toEqual([])
+    } finally {
+      setRunToolHandler(null)
+    }
   })
 
   it('rejects a wrong token with 403 and emits nothing', async () => {

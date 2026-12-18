@@ -82,6 +82,7 @@ import {
 export type MissionHandOffReply = HandOffReply
 import { defaultSummaryRouteDeps, summaryRoute } from './missions/summary-route'
 import { getTelemetryPayload } from './telemetry-store'
+import { stepClosers } from './automations/events-core'
 
 /** What the retired v3 end dialog warned about. Warnings, never refusals. */
 export interface CloseWarning {
@@ -799,7 +800,9 @@ export type StepStatesObserver = (
   root: string,
   missionId: string,
   states: Readonly<Record<string, StepState>>,
-  now: number
+  now: number,
+  /** T90: per step closed by settles alone, the session of its latest settle (`stepClosers`). */
+  closers?: Readonly<Record<string, string>>
 ) => void
 const stepStatesObservers = new Set<StepStatesObserver>()
 
@@ -829,9 +832,10 @@ async function watchOne(
     stepStates[step.id] = derived.state
     if (derived.blockers.some(silencesStall)) blockedStepIds.push(step.id)
   }
+  const closers = stepClosers(record.steps)
   for (const fn of stepStatesObservers) {
     try {
-      fn(root, record.id, stepStates, now)
+      fn(root, record.id, stepStates, now, closers)
     } catch (err) {
       console.warn('[mission-observer] a step-states observer threw', err)
     }

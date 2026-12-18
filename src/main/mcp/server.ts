@@ -172,6 +172,7 @@ import { shapeDenial } from './deny-hint'
 import { isFolderDenied } from './permission-core'
 import { previewWorktreeCommands, worktreeInheritOfferForTarget } from '../worktree-ipc'
 import { writeWorktreeInheritControl } from './worktree-inherit-prefs'
+import { withRunInterval } from '../automations/run-ledger'
 
 /** The side-effecting collaborators the integrator wires into the server. */
 export interface McpServerDeps {
@@ -1195,8 +1196,14 @@ export async function handleToolCall(
   const browserPaneId = QUEUED_BROWSER_OPS.has(def.op) ? strField(args, 'paneId') : undefined
   if (browserPaneId) browserWriteQueue.reserve(args, browserPaneId)
   try {
+    // T90: a board or memory write on a run credential is the run's own, so it never restarts the
+    // automation that ran it: the call runs inside an interval of that run in the run ledger.
+    const run =
+      caller?.kind === 'run' && RUN_LEDGER_VERBS.has(def.op)
+        ? `run:${caller.scope.sessionId}`
+        : undefined
     return await (caller
-      ? callerOfCall.run(caller, () => runToolCall(def, args))
+      ? callerOfCall.run(caller, () => withRunInterval(run, () => runToolCall(def, args)))
       : runToolCall(def, args))
   } finally {
     browserWriteQueue.drop(args)
@@ -1205,6 +1212,16 @@ export async function handleToolCall(
     terminalWriteQueue.drop(args)
   }
 }
+
+/** T90: the verbs that write a card or memory file, which a card or file trigger can see. */
+const RUN_LEDGER_VERBS: ReadonlySet<string> = new Set([
+  'create_card',
+  'update_card',
+  'move_card',
+  'archive_card',
+  'memory_append',
+  'submit_manifest'
+])
 
 async function runToolCall(
   def: McpToolDef,

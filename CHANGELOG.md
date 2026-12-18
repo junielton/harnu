@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-18
+
+### Changed
+
+- **An automation's own run no longer starts it again.** A **Make changes** run that edits a file its automation watches, moves a card it watches or closes a mission step it watches used to start the same automation again, over and over. Harnu now records what each run writes (its file edits, the files that change while one of its commands runs, and the cards it moves) and skips its own changes. The history shows **Its own run made this change.** for each one, and no notification fires. A change made by someone else, or by another automation, still starts it. The warning under **When** in the automation dialog is gone.
+
 ## 2026-12-17
 
 ### Added

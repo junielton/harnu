@@ -30,7 +30,16 @@ import {
   shouldCatchUp
 } from './times-core'
 import type { StoredAutomation } from './store'
-import type { Automation, Condition, FolderState, QueuedRun, SeenKey, Trigger } from './types'
+import type {
+  Automation,
+  Condition,
+  FolderState,
+  OwnProbe,
+  QueuedRun,
+  SeenKey,
+  SkipReason,
+  Trigger
+} from './types'
 
 /**
  * What asked: the 30-second beat, the computer waking, the app starting, a run ending (which only
@@ -48,6 +57,18 @@ export interface EngineState {
   readOnly?: boolean
   /** Automations P5 S-4: the events that arrived since the last look, oldest first. */
   events?: readonly AutomationEvent[]
+  /** T90: the run ledger's answers. Without it no event is held or judged the run's own. */
+  guard?: OwnRunGuard
+}
+
+/**
+ * T90: what the run ledger answers the engine (`run-ledger.ts`), so this module stays pure. `busy`:
+ * a run of the automation is live in the project, or ended less than the tail ago. `own`: every probe
+ * is a write or a settle of one of that automation's runs in that project.
+ */
+export interface OwnRunGuard {
+  busy(automationId: string, folder: string): boolean
+  own(automationId: string, folder: string, probes: readonly OwnProbe[]): boolean
 }
 
 export interface ProjectRef {
@@ -66,7 +87,7 @@ export interface RunTrigger {
 export type PlannedStart = ProjectRef & { subject?: string; trigger?: RunTrigger }
 
 export type PlannedSkip = ProjectRef & {
-  skipReason: 'condition' | 'queued'
+  skipReason: SkipReason
   trigger?: RunTrigger
 }
 
@@ -399,25 +420,47 @@ function admitEvent(
   state: FolderState,
   conditions: readonly Condition[],
   ev: AutomationEvent,
-  now: number
-): { state: FolderState; skip?: RunTrigger } {
+  now: number,
+  ownRun?: { busy: boolean; own: (probes: readonly OwnProbe[]) => boolean }
+): { state: FolderState; skip?: RunTrigger; skipReason?: SkipReason } {
   if (state.seenKeys.some((k) => k.key === ev.key)) return { state }
   const queue = state.queue ?? []
   if (queue.some((q) => q.key === ev.key || q.also.includes(ev.key))) return { state }
+  const probes = ev.probes ?? []
+  // T90: an event that is the change of a run of this automation, judged when it arrives after that
+  // run and its tail. One that arrives during them is held below and judged when they end.
+  if (ownRun && probes.length > 0 && !ownRun.busy && ownRun.own(probes)) {
+    return {
+      state: { ...state, seenKeys: markSeen(state.seenKeys, [ev.key], now) },
+      skip: { key: ev.key, line: ev.line },
+      skipReason: 'own-run'
+    }
+  }
   if (!factsHold(conditions, ev.facts)) {
     return {
       state: { ...state, seenKeys: markSeen(state.seenKeys, [ev.key], now) },
-      skip: { key: ev.key, line: ev.line }
+      skip: { key: ev.key, line: ev.line },
+      skipReason: 'condition'
     }
   }
+  const hold = ownRun?.busy === true && probes.length > 0
   const i = queue.findIndex((q) => q.subject === ev.subject)
   const next =
     i >= 0
-      ? queue.map((q, j) =>
-          j === i
-            ? { ...q, key: ev.key, line: ev.line, also: [...q.also, q.key].slice(-ALSO_MAX) }
-            : q
-        )
+      ? queue.map((q, j) => {
+          if (j !== i) return q
+          const joined = {
+            ...q,
+            key: ev.key,
+            line: ev.line,
+            also: [...q.also, q.key].slice(-ALSO_MAX)
+          }
+          // A held entry stays held only while everything joining it is held too: an event no run
+          // can own (another writer, no probes) makes the subject's run due as it always was.
+          return hold && q.ownHold
+            ? { ...joined, ownHold: { probes: [...q.ownHold.probes, ...probes] } }
+            : withoutOwnHold(joined)
+        })
       : [
           ...queue,
           {
@@ -426,10 +469,46 @@ function admitEvent(
             line: ev.line,
             also: [],
             at: now,
-            closesAt: now + JOIN_MS
+            closesAt: now + JOIN_MS,
+            ...(hold ? { ownHold: { probes: [...probes] } } : {})
           }
         ]
   return { state: withQueue(state, next) }
+}
+
+function withoutOwnHold(q: QueuedRun): QueuedRun {
+  const { ownHold: _hold, ...rest } = q
+  void _hold
+  return rest
+}
+
+/**
+ * T90: once the automation's run and its tail are over in this project, judge every held entry: all
+ * its probes the run's own and it is an own-run skip, its keys seen; else it loses its hold and waits
+ * like any other entry. Nothing happens while the project is still busy.
+ */
+function releaseOwnHolds(
+  state: FolderState,
+  ownRun: { busy: boolean; own: (probes: readonly OwnProbe[]) => boolean },
+  now: number
+): { state: FolderState; skipped: RunTrigger[] } {
+  const queue = state.queue ?? []
+  if (ownRun.busy || !queue.some((q) => q.ownHold)) return { state, skipped: [] }
+  const skipped: RunTrigger[] = []
+  const seen: string[] = []
+  const kept: QueuedRun[] = []
+  for (const q of queue) {
+    if (!q.ownHold) kept.push(q)
+    else if (ownRun.own(q.ownHold.probes)) {
+      skipped.push(triggerOf(q))
+      seen.push(q.key, ...q.also)
+    } else kept.push(withoutOwnHold(q))
+  }
+  const next = withQueue(state, kept)
+  return {
+    state: seen.length > 0 ? { ...next, seenKeys: markSeen(next.seenKeys, seen, now) } : next,
+    skipped
+  }
 }
 
 function withoutMany(s: FolderState): FolderState {
@@ -567,20 +646,37 @@ export function plan(
       const gate = pauseGate(entry.state.paused, now)
       if (!runnable || gate.blocked) continue
 
+      // T90: the run ledger's answers for this automation in this project, read once per look.
+      const guard = state.guard
+      const ownRun = guard && {
+        busy: guard.busy(a.id, folder),
+        own: (probes: readonly OwnProbe[]): boolean => guard.own(a.id, folder, probes)
+      }
       // R-2 to R-5: the events of this look, written to the queue before anything starts (R-4).
       let arrived = false
       for (const ev of state.events ?? []) {
         if (!matchesIn(a, folder, entry.state, ev)) continue
-        const admitted = admitEvent(entry.state, a.conditions, ev, now)
+        const admitted = admitEvent(entry.state, a.conditions, ev, now, ownRun)
         arrived ||= admitted.state.queue !== entry.state.queue && !admitted.skip
         entry.state = admitted.state
         if (admitted.skip)
-          out.skip.push({ ...project, skipReason: 'condition', trigger: admitted.skip })
+          out.skip.push({
+            ...project,
+            skipReason: admitted.skipReason ?? 'condition',
+            trigger: admitted.skip
+          })
       }
       if (arrived) entry.state = holdMany(entry.state, now)
-      // A join that has closed may start, also at boot (R-4); a held one waits for the answer (R-11).
+      if (ownRun) {
+        const released = releaseOwnHolds(entry.state, ownRun, now)
+        entry.state = released.state
+        for (const trigger of released.skipped)
+          out.skip.push({ ...project, skipReason: 'own-run', trigger })
+      }
+      // A join that has closed may start, also at boot (R-4); a held one waits for the answer (R-11),
+      // and one held for its own run waits for that run's tail (T90).
       for (const q of entry.state.queue ?? []) {
-        if (q.closesAt <= now && !q.held)
+        if (q.closesAt <= now && !q.held && !q.ownHold)
           candidates.push({ a, project, state: entry.state, waiting: true, event: q })
       }
 

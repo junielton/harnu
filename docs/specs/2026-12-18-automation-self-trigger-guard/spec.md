@@ -231,3 +231,13 @@ for it, whatever `notifyOn` says.
 - **A-2 (2026-12-18) · A step-done event cannot loop.** Its key is `<subject>:step-done:done`, with no
   version, so one step fires at most once. The mission attribution (AC-5) still stops that one run,
   but it guards one extra run, not a loop.
+- **A-3 (2026-12-18) · A step-done event names its closer.** The mission record stamps each settled
+  criterion `settled: { at, by }`. A step whose criteria are all settled, with no fact criterion, carries
+  the session of its latest settle (`stepClosers`) as a `settle` probe; the ledger counts it as the run's
+  own when that session is the run's or one the run started. A step with a fact criterion carries no
+  probe, because a fact has no time: it is never held and always starts the run (AC-8 holds by
+  construction). The verb `mission_settle_ac` is not hooked: the record already says who settled.
+- **A-4 (2026-12-18) · Verbs record an interval, not a file.** A board or memory verb called on a run
+  credential (`create_card`, `update_card`, `move_card`, `archive_card`, `memory_append`,
+  `submit_manifest`) runs inside an interval of that run, judged like a shell interval, so no verb
+  handler needs to know which file it wrote. Wrapped once in `mcp/server.ts`, not per handler.

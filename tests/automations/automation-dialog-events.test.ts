@@ -186,15 +186,8 @@ describe('the trigger list', () => {
     )
   })
 
-  it('says a run can start itself again only beside a file, card or mission trigger', async () => {
+  it('T90: warns about no self-trigger beside a file, card or mission trigger (the guard holds)', async () => {
     await open([auto({ id: 'a', triggers: [{ kind: 'card', on: 'moved' }] })], 'a')
-    expect(q('[data-test="self-trigger-hint"]')?.textContent?.trim()).toBe(
-      t('automations.form.selfTriggerHint')
-    )
-  })
-
-  it('shows no self-trigger hint beside a session trigger', async () => {
-    await open([auto({ id: 'a', triggers: [{ kind: 'session', on: 'stopped' }] })], 'a')
     expect(q('[data-test="self-trigger-hint"]')).toBeNull()
   })
 

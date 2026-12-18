@@ -623,6 +623,11 @@ export function runKindOf(run: {
   return run.useful === true ? 'useful' : 'nothing'
 }
 
+/** T90: a skip because the automation's own run made the change: a row of its own, never red. */
+export function isOwnRunSkip(run: Pick<AutomationRun, 'status' | 'skipReason'>): boolean {
+  return run.status === 'skipped' && run.skipReason === 'own-run'
+}
+
 /** One day of _What it did_ (or _What happened here_), newest first. */
 export interface RunDay {
   /** The local day, `YYYY-MM-DD`. */
@@ -647,15 +652,16 @@ const midnight = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0)
 /**
  * The runs by local day, newest day first. A useful run and a failed run are a row each; the
  * runs that found nothing and the ones a condition skipped are one quiet line per day, however
- * many (PRD §5.1 step 4). A queued skip, a stopped run and a run from before the update (unknown)
- * get neither: they are not something it did, and not a check that found nothing.
+ * many (PRD §5.1 step 4). An own-run skip (T90) is a row too, so the operator sees the guard work. A
+ * queued skip, a stopped run and a run from before the update (unknown) get neither: they are not
+ * something it did, and not a check that found nothing.
  */
 export function runDays(runs: readonly AutomationRun[]): RunDay[] {
   const days = new Map<string, RunDay>()
   const sorted = [...runs].sort((x, y) => y.startedAt - x.startedAt)
   for (const r of sorted) {
     const kind = runKindOf(r)
-    const row = kind === 'useful' || kind === 'failed'
+    const row = kind === 'useful' || kind === 'failed' || isOwnRunSkip(r)
     const quiet = kind === 'nothing' || (r.status === 'skipped' && r.skipReason === 'condition')
     if (!row && !quiet) continue
     const date = localDay(r.startedAt)

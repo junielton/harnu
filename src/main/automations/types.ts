@@ -92,7 +92,21 @@ export interface QueuedRun {
    * its subject, but never starts until the operator answers.
    */
   held?: true
+  /**
+   * T90: it arrived while a run of its own automation was live in the project, so it never starts
+   * until that run has ended and its tail has passed. Then the run ledger judges `probes`: all the
+   * run's own and the entry is an own-run skip, else it loses this field and waits like any other.
+   */
+  ownHold?: { probes: OwnProbe[] }
 }
+
+/**
+ * T90: what the run ledger judges an event by. `write` is a file the event saw change (a watched
+ * file, a card file), absolute, with the mtime it saw. `settle` is the session that made the stored
+ * settle closing a step that has no fact criterion.
+ */
+export type OwnProbe =
+  { kind: 'write'; file: string; mtimeMs: number } | { kind: 'settle'; by: string }
 
 /** A dedupe key already used (R-3), and when. */
 export interface SeenKey {
@@ -175,12 +189,18 @@ export interface AutomationsFile {
   pendingNetworkNotice?: NetworkLossNotice[]
 }
 
+/** Why a run was skipped. `own-run` (T90): the event was a change its own automation's run made. */
+export type SkipReason = 'condition' | 'queued' | 'own-run'
+
 /** One line of a run history: today's fields plus optional ones, so old lines still read. */
 export interface Run extends SchedulerRun {
   folder?: string
   trigger?: { key: string; line: string; also?: string[] }
-  /** Only on a `skipped` run: a condition did not hold, or one run was already waiting. */
-  skipReason?: 'condition' | 'queued'
+  /**
+   * Only on a `skipped` run: a condition did not hold, one run was already waiting, or (T90) the
+   * automation's own run made the change.
+   */
+  skipReason?: SkipReason
   /** Automations P4: the run was asked for the `result:` line. Absent on runs from before. */
   asked?: boolean
   /** Only on an asked run: it did or found something (`runKind`, `scheduler-core.ts`). */
