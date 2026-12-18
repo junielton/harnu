@@ -14,6 +14,7 @@ import {
   slugOfPath,
   type FleetState
 } from '../src/main/fleet-model-core'
+import { slugFallbackRepoId } from '../src/main/git-probe'
 
 /** Minimal `SessionEntry` factory, mirrors `folder-model.test.ts`'s `makeSession`. */
 function makeSession(overrides: Partial<SessionEntry> = {}): SessionEntry {
@@ -429,5 +430,153 @@ describe('membershipSignature (D1)', () => {
         replaceAllSessions(a, [s('1', '/w/a')], new Map([['/w/a', { repoId: '/r/.git' }]]))
       )
     )
+  })
+})
+
+type GitState = 'known' | 'not-a-repo' | 'unknown'
+
+const meta = (repoId: string): GitMeta => ({ repoId, isMainWorktree: false })
+
+const row = (path: string, slug = 'slug-a'): SessionEntry =>
+  makeSession({ sessionId: path, projectPath: path, fullPath: `${ROOT}/${slug}${path}.jsonl` })
+
+interface Answer {
+  state: GitState
+  meta?: GitMeta
+}
+
+/** What a scan hands the reducers for the folders it read. */
+function scanOf(
+  answers: Record<string, Answer>
+): [Map<string, GitMeta>, Map<string, GitState>, ReturnType<typeof stamped>] {
+  const metas = new Map<string, GitMeta>()
+  const states = new Map<string, GitState>()
+  for (const [path, answer] of Object.entries(answers)) {
+    states.set(path, answer.state)
+    if (answer.meta) metas.set(path, answer.meta)
+  }
+  return [metas, states, stamped(Object.keys(answers))]
+}
+
+function stamped(paths: string[]): Array<SessionEntry & { provider: 'claude' }> {
+  return paths.map((path) => ({ ...row(path), provider: 'claude' as const }))
+}
+
+type Apply = (prior: FleetState, answers: Record<string, Answer>) => FleetState
+
+const fullRescan: Apply = (prior, answers) => {
+  const [metas, states, sessions] = scanOf(answers)
+  return replaceAllSessions(prior, sessions, metas, states)
+}
+
+const slugRefresh: Apply = (prior, answers) => {
+  const [metas, states, sessions] = scanOf(answers)
+  return mergeSlugSessions(prior, ROOT, ['slug-a'], sessions, metas, undefined, states)
+}
+
+const holding = (path: string, repoId: string): FleetState =>
+  fullRescan(EMPTY_FLEET_STATE, { [path]: { state: 'known', meta: meta(repoId) } })
+
+describe('git meta merges by state on rescan and slug refresh', () => {
+  it('flattenFolders returns a state per folder, known when the entry has none', () => {
+    const { gitStateByPath } = flattenFolders([
+      { path: '/a', alias: 'a', sessions: [], gitState: 'unknown' },
+      { path: '/b', alias: 'b', sessions: [] }
+    ])
+
+    expect([...gitStateByPath]).toEqual([
+      ['/a', 'unknown'],
+      ['/b', 'known']
+    ])
+  })
+
+  describe.each([
+    ['a full rescan', fullRescan],
+    ['a slug refresh', slugRefresh]
+  ])('%s', (_name, apply) => {
+    it('keeps the prior entry on unknown, over the incoming meta', () => {
+      const next = apply(holding('/w', '/held/.git'), {
+        '/w': { state: 'unknown', meta: meta('/path-derived/.git') }
+      })
+      expect(next.gitByPath.get('/w')).toEqual(meta('/held/.git'))
+    })
+
+    it('sets the incoming repoId on unknown with no prior entry, and nothing without one', () => {
+      const next = apply(EMPTY_FLEET_STATE, {
+        '/w': { state: 'unknown', meta: meta('/path-derived/.git') },
+        '/x': { state: 'unknown', meta: {} }
+      })
+      expect(next.gitByPath.get('/w')).toEqual(meta('/path-derived/.git'))
+      expect(next.gitByPath.has('/x')).toBe(false)
+    })
+
+    it('deletes the entry on not-a-repo', () => {
+      const next = apply(holding('/w', '/held/.git'), { '/w': { state: 'not-a-repo' } })
+      expect(next.gitByPath.has('/w')).toBe(false)
+    })
+
+    it('replaces the entry on known, including with another repo', () => {
+      const next = apply(holding('/w', '/held/.git'), {
+        '/w': { state: 'known', meta: meta('/other/.git') }
+      })
+      expect(next.gitByPath.get('/w')).toEqual(meta('/other/.git'))
+    })
+  })
+
+  it('a full rescan drops a path it did not read, with its meta', () => {
+    const next = fullRescan(holding('/w', '/held/.git'), { '/x': { state: 'unknown' } })
+    expect(next.gitByPath.has('/w')).toBe(false)
+  })
+
+  it('a slug refresh touches only the paths it read', () => {
+    const prior = fullRescan(EMPTY_FLEET_STATE, {
+      '/w': { state: 'known', meta: meta('/held/.git') }
+    })
+    const withOther: FleetState = {
+      ...prior,
+      gitByPath: new Map([...prior.gitByPath, ['/other', meta('/o/.git')]])
+    }
+    const next = slugRefresh(withOther, { '/w': { state: 'not-a-repo' } })
+    expect([...next.gitByPath]).toEqual([['/other', meta('/o/.git')]])
+  })
+
+  it('a slug refresh whose only change is a not-a-repo deletion is applied', () => {
+    const prior = holding('/w', '/held/.git')
+
+    const next = slugRefresh(prior, { '/w': { state: 'not-a-repo' } })
+
+    expect(next.version).toBe(prior.version + 1)
+    expect(next.gitByPath.has('/w')).toBe(false)
+  })
+
+  it('a slug refresh that changes nothing returns the same state', () => {
+    const prior = holding('/w', '/held/.git')
+
+    expect(slugRefresh(prior, { '/w': { state: 'unknown' } })).toBe(prior)
+  })
+})
+
+describe('unknown keeps meta until a definite answer', () => {
+  it('holds it through any number of rescans, then takes the answer', () => {
+    let state = holding('/w', '/held/.git')
+    for (let i = 0; i < 100; i++) state = fullRescan(state, { '/w': { state: 'unknown' } })
+    expect(state.gitByPath.get('/w')).toEqual(meta('/held/.git'))
+
+    state = fullRescan(state, { '/w': { state: 'known', meta: meta('/moved/.git') } })
+    state = slugRefresh(state, { '/w': { state: 'unknown' } })
+    expect(state.gitByPath.get('/w')).toEqual(meta('/moved/.git'))
+
+    state = slugRefresh(state, { '/w': { state: 'not-a-repo' } })
+    state = fullRescan(state, { '/w': { state: 'unknown' } })
+    expect(state.gitByPath.has('/w')).toBe(false)
+  })
+
+  it('gives a claude worktree with nothing held the repoId from its path', () => {
+    const path = '/repo/.claude/worktrees/login'
+    const fallback = meta(slugFallbackRepoId(path) as string)
+
+    const next = fullRescan(EMPTY_FLEET_STATE, { [path]: { state: 'unknown', meta: fallback } })
+
+    expect(next.gitByPath.get(path)).toEqual(meta('/repo/.git'))
   })
 })

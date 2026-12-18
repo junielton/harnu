@@ -13,11 +13,53 @@ import { runFile } from './spawn-runner'
  *                       worktrees of the same repo.
  *   - `isMainWorktree`— whether this folder owns the common-dir.
  *
- * One combined `git -C <path> rev-parse --abbrev-ref HEAD --git-common-dir`
- * call per unique folder (branch + common-dir in two lines). Hardened like
- * `worktree.ts`: 60 s TTL cache, short timeout, `windowsHide`, graceful
- * degradation (no fields, or a slug-based `repoId` fallback) on any failure.
+ * Identity is read from the files git itself writes (`.git`, `commondir`, `HEAD`), with no process. Only the
+ * git-fallback cases (see {@link readGitIdentity}) run `git -C <path> rev-parse --abbrev-ref HEAD
+ * --git-common-dir`. A lookup that fails answers `unknown`, which is not `not-a-repo`: the fleet model keeps
+ * what it already knows about an unknown folder.
  */
+
+export type GitState = 'known' | 'not-a-repo' | 'unknown'
+
+export type ProbeFailure =
+  | 'timeout'
+  | 'path-missing'
+  | 'gitdir-missing'
+  | 'git-missing'
+  | 'exit-128'
+  | 'helper-error'
+  | 'read-error'
+
+export interface GitProbe {
+  state: GitState
+  /** `{}` unless known, except an unknown `.claude/worktrees/` folder ({@link slugFallbackRepoId}). */
+  meta: GitMeta
+  reason?: ProbeFailure
+}
+
+/** What the files say about a folder, before any git process. */
+export type GitIdentity =
+  | {
+      kind: 'repo'
+      /** Real path of the common dir. */
+      repoId: string
+      /** Real path of the probed folder. */
+      folder: string
+      /** As `--abbrev-ref` words it: the branch name, or `HEAD` when detached. */
+      branch: string
+    }
+  | { kind: 'not-a-repo' }
+  | { kind: 'git-fallback'; dotGitFound: boolean }
+  | { kind: 'unknown'; reason: ProbeFailure }
+
+/** What the probes did since the last batch started (logged once per full rescan). */
+export interface GitProbeCounters {
+  folders: number
+  fileReads: number
+  gitFallbacks: number
+  spawns: number
+  unknown: number
+}
 
 // 60 s (perf spec 2026-06-22 §5.1c): a full re-scan probes ~one git per folder;
 // at the old 5 s TTL, back-to-back reloads re-shelled every folder. Branch/
@@ -27,8 +69,18 @@ import { runFile } from './spawn-runner'
 const CACHE_TTL_MS = 60_000
 const PROBE_TIMEOUT_MS = 500
 const MAX_CONCURRENCY = 8
+const MAX_LOGGED_FAILURES = 1000
+/** With any of these set, git's discovery is not the walk below, so git answers. */
+const FALLBACK_ENV = ['GIT_DIR', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM']
 
-const cache = new Map<string, { at: number; value: GitMeta }>()
+const cache = new Map<string, { at: number; value: GitProbe }>()
+const loggedFailures = new Set<string>()
+let logFullReported = false
+
+function emptyCounters(folders = 0): GitProbeCounters {
+  return { folders, fileReads: 0, gitFallbacks: 0, spawns: 0, unknown: 0 }
+}
+let counters = emptyCounters()
 
 /** Split the two `rev-parse` output lines into `{ branch, commonDir }`. */
 export function parseRevParse(stdout: string): { branch: string; commonDir: string } {
@@ -77,54 +129,157 @@ async function realpath(p: string): Promise<string> {
 }
 
 /**
- * Probe one folder. Never throws. On git failure, returns a slug-based
- * `repoId` fallback when the path is a Claude worktree, otherwise `{}`.
- * Results are cached for 5 s keyed by the input folder path.
+ * The path a `.git` file points at. git writes `gitdir: <path>`, relative to the directory holding the
+ * file or absolute. `''` when the content is not that. `pathApi` picks the platform rules.
  */
-export async function probeGitMeta(folderPath: string): Promise<GitMeta> {
-  const cached = cache.get(folderPath)
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value
+export function resolveGitdir(
+  dotGitContent: string,
+  dotGitDir: string,
+  pathApi: typeof path.posix | typeof path.win32
+): string {
+  const match = /^gitdir: (.+?)[\r\n]*$/.exec(dotGitContent)
+  return match ? pathApi.resolve(dotGitDir, match[1]) : ''
+}
 
-  const value = await probeUncached(folderPath)
-  cache.set(folderPath, { at: Date.now(), value })
+/** `core.worktree` of a git config, or `undefined`. A value read wrongly only costs a git call. */
+function coreWorktreeOf(config: string): string | undefined {
+  let inCore = false
+  let value: string | undefined
+  for (const raw of config.split(/\r?\n/)) {
+    let line = raw.trim()
+    const section = /^\[([^\]]*)\]\s*(.*)$/.exec(line)
+    if (section) {
+      inCore = section[1].trim().toLowerCase() === 'core'
+      line = section[2]
+    }
+    const entry = inCore ? /^worktree\s*=\s*(.*)$/i.exec(line) : null
+    if (!entry) continue
+    const quoted = /^"((?:\\.|[^"\\])*)"/.exec(entry[1])
+    value = quoted ? quoted[1].replace(/\\(.)/g, '$1') : entry[1].replace(/\s*[#;].*$/, '')
+  }
   return value
 }
 
-/**
- * True only when the path is definitively absent (`ENOENT`, or `ENOTDIR` when a
- * parent segment is a file). Any other stat failure (permissions, I/O) is "unknown"
- * and still goes through git, so a folder we merely cannot stat is never skipped.
- */
-async function isGone(folderPath: string): Promise<boolean> {
+/** Every `fs` call the reader makes goes through here, so it is counted. */
+function counted<T>(call: Promise<T>): Promise<T> {
+  counters.fileReads++
+  return call
+}
+
+function isAbsent(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException).code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
+/** `null` when the path is absent; any other failure is thrown. */
+async function orAbsent<T>(call: Promise<T>): Promise<T | null> {
   try {
-    await fs.stat(folderPath)
-    return false
+    return await counted(call)
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    return code === 'ENOENT' || code === 'ENOTDIR'
+    if (isAbsent(err)) return null
+    throw err
   }
 }
 
-async function probeUncached(folderPath: string): Promise<GitMeta> {
-  // A deleted folder makes `git -C` fail, and the catch below answers `fallback()`.
-  // Answer it directly instead of paying a spawn to learn the same thing (on a cold
-  // boot most session cwds are long gone).
-  if (await isGone(folderPath)) return fallback(folderPath)
-  try {
-    const { stdout } = await runFile(
-      'git',
-      ['-C', folderPath, 'rev-parse', '--abbrev-ref', 'HEAD', '--git-common-dir'],
-      { timeout: PROBE_TIMEOUT_MS, windowsHide: true, maxBuffer: 1 << 20 }
-    )
-    const { branch, commonDir } = parseRevParse(stdout)
-    if (!commonDir) return fallback(folderPath)
-    const realFolderPath = await realpath(folderPath)
-    const realRepoId = await realpath(path.resolve(folderPath, commonDir))
-    return buildGitMeta(branch, realRepoId, realFolderPath)
-  } catch {
-    // ENOENT (no git), exit 128 (not a repo), or timeout — degrade gracefully.
-    return fallback(folderPath)
+/** A bare repo, or the inside of a `.git`: `HEAD` plus `objects/` and `refs/`. */
+async function isGitDirectory(dir: string): Promise<boolean> {
+  if (!(await orAbsent(fs.stat(path.join(dir, 'HEAD'))))?.isFile()) return false
+  for (const name of ['objects', 'refs']) {
+    if (!(await orAbsent(fs.stat(path.join(dir, name))))?.isDirectory()) return false
   }
+  return true
+}
+
+/** Identity from the `.git` found in `dir`, on the way up from `folder`. */
+async function readDotGit(
+  folder: string,
+  dir: string,
+  dotGit: string,
+  isDirectory: boolean
+): Promise<GitIdentity> {
+  let gitDir = dotGit
+  if (!isDirectory) {
+    gitDir = resolveGitdir(await counted(fs.readFile(dotGit, 'utf8')), dir, path)
+    if (!gitDir || !(await orAbsent(fs.stat(gitDir)))) {
+      return { kind: 'unknown', reason: 'gitdir-missing' }
+    }
+  }
+  const commondir = await orAbsent(fs.readFile(path.join(gitDir, 'commondir'), 'utf8'))
+  const commonDir =
+    commondir === null ? gitDir : path.resolve(gitDir, commondir.replace(/[\r\n]+$/, ''))
+  const head = await counted(fs.readFile(path.join(gitDir, 'HEAD'), 'utf8'))
+  const repoId = await counted(fs.realpath(commonDir))
+
+  // git writes `core.worktree` into every submodule, pointing back at its own folder; only one that
+  // points elsewhere makes the files and git disagree.
+  const config = await orAbsent(fs.readFile(path.join(repoId, 'config'), 'utf8'))
+  const workTree = config === null ? undefined : coreWorktreeOf(config)
+  if (workTree !== undefined) {
+    const target = await orAbsent(fs.realpath(path.resolve(repoId, workTree)))
+    if (target !== dir) return { kind: 'git-fallback', dotGitFound: true }
+  }
+
+  const branch = /^ref: refs\/heads\/(.+?)\s*$/.exec(head)?.[1] ?? 'HEAD'
+  return { kind: 'repo', repoId, folder, branch }
+}
+
+/** git's discovery, from the folder up one directory at a time, stopping at a filesystem boundary. */
+async function walk(folderPath: string): Promise<GitIdentity> {
+  // The real path first: git discovers from where a symlink lands, not from where it sits.
+  const folder = await orAbsent(fs.realpath(folderPath))
+  const stats = folder === null ? null : await orAbsent(fs.stat(folder))
+  if (folder === null || !stats?.isDirectory()) return { kind: 'unknown', reason: 'path-missing' }
+
+  const envFallback = FALLBACK_ENV.some((name) => process.env[name] !== undefined)
+  let dir = folder
+  for (;;) {
+    const dotGit = path.join(dir, '.git')
+    const found = await orAbsent(fs.stat(dotGit))
+    if (found) {
+      if (envFallback) return { kind: 'git-fallback', dotGitFound: true }
+      return readDotGit(folder, dir, dotGit, found.isDirectory())
+    }
+    if (await isGitDirectory(dir)) return { kind: 'git-fallback', dotGitFound: false }
+    const parent = path.dirname(dir)
+    if (parent === dir || (await counted(fs.stat(parent))).dev !== stats.dev) break
+    dir = parent
+  }
+  return envFallback ? { kind: 'git-fallback', dotGitFound: false } : { kind: 'not-a-repo' }
+}
+
+/**
+ * Which repo `folderPath` belongs to, read from files. Never throws, starts no process.
+ *
+ * `git-fallback` when only git can say: `GIT_DIR`, `GIT_CEILING_DIRECTORIES` or
+ * `GIT_DISCOVERY_ACROSS_FILESYSTEM` is set, a directory on the walk is itself a git directory, or
+ * `core.worktree` points somewhere else. It reads identity only, so a repo git would refuse for dubious
+ * ownership still reads as known, on purpose.
+ */
+export async function readGitIdentity(folderPath: string): Promise<GitIdentity> {
+  try {
+    return await walk(folderPath)
+  } catch {
+    return { kind: 'unknown', reason: 'read-error' }
+  }
+}
+
+/** Once per path and reason per app run; bounded, since a machine can hold many dead folders. */
+function logFailure(reason: ProbeFailure, folderPath: string): void {
+  const key = `${reason}\0${folderPath}`
+  if (loggedFailures.has(key)) return
+  if (loggedFailures.size < MAX_LOGGED_FAILURES) {
+    loggedFailures.add(key)
+    console.warn('[git-probe]', reason, folderPath)
+  } else if (!logFullReported) {
+    logFullReported = true
+    console.warn('[git-probe] failure log full')
+  }
+}
+
+async function unknownProbe(folderPath: string, reason: ProbeFailure): Promise<GitProbe> {
+  counters.unknown++
+  logFailure(reason, folderPath)
+  return { state: 'unknown', meta: await fallback(folderPath), reason }
 }
 
 async function fallback(folderPath: string): Promise<GitMeta> {
@@ -133,27 +288,103 @@ async function fallback(folderPath: string): Promise<GitMeta> {
   return { repoId: await realpath(repoId), isMainWorktree: false }
 }
 
+/** The git-fallback cases: one `rev-parse`, its failure mapped to a state. */
+async function askGit(folderPath: string, dotGitFound: boolean): Promise<GitProbe> {
+  try {
+    counters.spawns++
+    const { stdout } = await runFile(
+      'git',
+      ['-C', folderPath, 'rev-parse', '--abbrev-ref', 'HEAD', '--git-common-dir'],
+      { timeout: PROBE_TIMEOUT_MS, windowsHide: true, maxBuffer: 1 << 20 }
+    )
+    const { branch, commonDir } = parseRevParse(stdout)
+    if (!commonDir) return unknownProbe(folderPath, 'helper-error')
+    const realFolderPath = await realpath(folderPath)
+    const realRepoId = await realpath(path.resolve(folderPath, commonDir))
+    return { state: 'known', meta: buildGitMeta(branch, realRepoId, realFolderPath) }
+  } catch (err) {
+    const { killed, code } = err as { killed?: boolean; code?: unknown }
+    if (killed) return unknownProbe(folderPath, 'timeout')
+    if (code === 'ENOENT') return unknownProbe(folderPath, 'git-missing')
+    if (code !== 128) return unknownProbe(folderPath, 'helper-error')
+    if (dotGitFound) return unknownProbe(folderPath, 'exit-128')
+    return { state: 'not-a-repo', meta: {} }
+  }
+}
+
+async function probeUncached(folderPath: string): Promise<GitProbe> {
+  const identity = await readGitIdentity(folderPath)
+  switch (identity.kind) {
+    case 'repo':
+      return {
+        state: 'known',
+        meta: buildGitMeta(identity.branch, identity.repoId, identity.folder)
+      }
+    case 'not-a-repo':
+      return { state: 'not-a-repo', meta: {} }
+    case 'unknown':
+      return unknownProbe(folderPath, identity.reason)
+    case 'git-fallback':
+      counters.gitFallbacks++
+      return askGit(folderPath, identity.dotGitFound)
+  }
+}
+
 /**
- * Probe many folders with bounded concurrency. Returns a `Map<path, GitMeta>`
- * for every unique input path. Order-independent; safe on hundreds of folders.
+ * Probe one folder. Never throws. Known and not-a-repo are cached for 60 s by input path; unknown is
+ * never cached, so the next call asks again.
  */
-export async function probeGitMetaBatch(paths: string[]): Promise<Map<string, GitMeta>> {
-  const unique = [...new Set(paths)]
-  const out = new Map<string, GitMeta>()
+export async function probeGitIdentity(folderPath: string): Promise<GitProbe> {
+  const cached = cache.get(folderPath)
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value
+
+  const value = await probeUncached(folderPath)
+  if (value.state !== 'unknown') cache.set(folderPath, { at: Date.now(), value })
+  return value
+}
+
+/** The meta alone, for callers that have nothing to keep from an earlier answer. */
+export async function probeGitMeta(folderPath: string): Promise<GitMeta> {
+  return (await probeGitIdentity(folderPath)).meta
+}
+
+/** Every unique path probed with bounded concurrency. */
+async function probeAll(unique: string[]): Promise<Map<string, GitProbe>> {
+  const out = new Map<string, GitProbe>()
   // Sliding pool: each worker takes the next path the moment its previous probe
   // settles, so one slow git never holds back the other seven slots.
   let next = 0
   const worker = async (): Promise<void> => {
     while (next < unique.length) {
       const p = unique[next++]
-      out.set(p, await probeGitMeta(p))
+      out.set(p, await probeGitIdentity(p))
     }
   }
   await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENCY, unique.length) }, worker))
   return out
 }
 
-/** Forces the next probe of every path to re-shell out. */
+/**
+ * Probe many folders. Returns a `Map<path, GitProbe>` for every unique input path and restarts the
+ * {@link gitProbeCounters}. Order-independent; safe on hundreds of folders.
+ */
+export async function probeGitIdentityBatch(paths: string[]): Promise<Map<string, GitProbe>> {
+  const unique = [...new Set(paths)]
+  counters = emptyCounters(unique.length)
+  return probeAll(unique)
+}
+
+/** {@link probeGitIdentityBatch} for the meta alone; leaves the scan counters running. */
+export async function probeGitMetaBatch(paths: string[]): Promise<Map<string, GitMeta>> {
+  const probes = await probeAll([...new Set(paths)])
+  return new Map([...probes].map(([p, probe]) => [p, probe.meta]))
+}
+
+export function gitProbeCounters(): GitProbeCounters {
+  return { ...counters }
+}
+
+/** Forces the next probe of every path to look again. */
 export function clearGitProbeCache(): void {
   cache.clear()
 }

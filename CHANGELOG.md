@@ -74,6 +74,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Worktrees stay in their repo group when a git lookup fails.** Under load, many worktrees could show up loose in the sidebar, away from their repo, until a later refresh put them back. Harnu now reads which repo a folder belongs to from git's own files, and a lookup that fails no longer erases what it already knows.
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
 - **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
 
