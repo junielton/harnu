@@ -25,9 +25,9 @@ See the [user guide](docs/user/README.md) for how to use all of this — start w
 
 ## Status
 
-**Still in alpha — no signing, no notarization.** The binaries are unsigned on every platform. Expect Gatekeeper (macOS) and SmartScreen (Windows) to block the first launch. See the platform notes below for the bypass per OS.
+**Still in alpha.** From the next release, the macOS builds are signed with a Developer ID certificate, notarized by Apple and stapled, so they open without a Gatekeeper warning. Releases up to and including 0.3.49 are not signed, and the Windows builds are still unsigned, so SmartScreen blocks their first launch. See the platform notes below for each OS.
 
-The data plane, terminal pipeline, shortcuts, and command palette are wired. Auto-update applies silently on AppImage; unsigned macOS/Windows builds get an in-app "Update available" toast linking to the release page instead (the OS won't let an unsigned build apply an update silently). The `.deb` doesn't auto-update at all.
+The data plane, terminal pipeline, shortcuts, and command palette are wired. Auto-update applies silently on AppImage. macOS and Windows get an in-app "Update available" toast linking to the release page instead: the Windows build is unsigned, and on macOS the updater is not switched over yet (the build has no `zip` target, which the macOS updater needs). The `.deb` doesn't auto-update at all.
 
 ## Requirements
 
@@ -50,7 +50,9 @@ chmod +x Harnu-*.AppImage
 
 ### macOS
 
-Drag the `.dmg` to Applications. On first launch Gatekeeper will refuse to open it. Either:
+Drag the `.dmg` to Applications. Releases from the next one on are signed and notarized, so Gatekeeper does not block them and they need no workaround. macOS may still ask you once to confirm that you want to open an app downloaded from the Internet; that is the normal prompt.
+
+Releases up to and including 0.3.49 are not signed. On those, Gatekeeper will refuse to open the app on first launch. Either:
 
 ```bash
 xattr -d com.apple.quarantine "/Applications/Harnu.app"

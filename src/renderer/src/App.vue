@@ -1657,8 +1657,9 @@ async function onAddFolderSubmit(payload: { path: string; alias: string }): Prom
  *    user will see another check in an hour anyway.
  *
  *  - `onUpdateManualAvailable`: darwin/win32-only (see `updater-policy.ts`'s
- *    `usesManualUpdateFlow`) — unsigned builds can't have an update silently
- *    applied by the OS, so this is a sticky `info` toast (nothing has been
+ *    `usesManualUpdateFlow`) — the Windows build is unsigned and the macOS
+ *    build has no `zip` target (the updater is not switched over), so no
+ *    update is applied silently on either, so this is a sticky `info` toast (nothing has been
  *    downloaded yet, unlike the `success` toast above) with a "Download
  *    update" action that opens the GitHub release page in the user's
  *    browser via the existing `shellOpenExternal` IPC.

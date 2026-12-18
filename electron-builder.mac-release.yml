@@ -1,0 +1,26 @@
+# The macOS release config used by CI (.github/workflows/release.yml, job release-mac).
+# It extends electron-builder.yml, so everything not named here stays the same: targets,
+# entitlements, hardened runtime, files, publish. Docs: docs/dev/macos-release-signing.md.
+#
+# electron-builder.yml keeps ad-hoc signing and no notarization as the default, so a
+# contributor with no certificate can still run `npm run build:mac`. Only this file turns
+# on Developer ID signing, and it needs the Apple secrets in the environment.
+extends: electron-builder.yml
+
+# Fail the build when the app ends up unsigned, instead of shipping it unsigned.
+forceCodeSigning: true
+
+# Runs after signing, notarization and stapling, before the dmg exists and before any upload.
+# It checks each app and throws if one is not a notarized, stapled Developer ID build.
+afterSign: ./scripts/release/verify-mac-app-hook.cjs
+
+mac:
+  # Empty on purpose: it replaces the default's ad-hoc '-'. With no name here, electron-builder
+  # takes the Developer ID identity from the certificate it imports from CSC_LINK
+  # into a temporary keychain. No person's name or team id is committed. The workflow must NOT
+  # set CSC_IDENTITY_AUTO_DISCOVERY=false for this job, or no identity is found.
+  identity: ''
+  # A boolean in the file. `-c.mac.notarize=true` on the command line is NOT coerced, so it
+  # would arrive as the string "true" and fail the schema. The credentials come from
+  # APPLE_API_KEY (a path to the .p8), APPLE_API_KEY_ID and APPLE_API_ISSUER.
+  notarize: true
