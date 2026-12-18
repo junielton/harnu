@@ -2329,6 +2329,8 @@ async function createPtyUnguarded(
     const r = ptys.get(id)
     release(id)
     ptys.delete(id)
+    // T24: the PTY has left the live set; tell whoever waits for that (a worktree retried once its
+    // session's PTY ends). A listener never blocks or breaks an exit.
     for (const fn of ptyGoneListeners) {
       try {
         fn()

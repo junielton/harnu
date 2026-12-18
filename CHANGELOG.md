@@ -24,6 +24,35 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A removed worktree's rows no longer come back when you restore a shelved worktree that was inside it.** The restore has to make the outer folder again, and Harnu took that for the old worktree being back. The outer folder shows again if you put something of your own in it or run a session there.
 - **A worktree in the middle of a rebase keeps its link to its pull request.** If Cleanup scanned a worktree while a rebase was stopped in it, it forgot which PR the worktree had opened, so the worktree was not cleaned up when that PR merged. The link now goes only when another branch is checked out there.
 
+## 2026-12-16
+
+### Changed
+
+- **Terminals you are not looking at stay out of your typing's way.** While a session's or a side shell's
+  terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
+  up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
+  A terminal that was resized while hidden, or that printed more than about 1 MB while hidden, comes back
+  redrawn, with its text and history, but without inline images. If you had scrolled up, you stay at the lines
+  you were reading, or at the same distance from the end when Harnu cannot find them at once. Folder terminals
+  are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
+- **Side terminals now draw on the GPU, so typing stays fast with many on screen.** Past 14 terminals drawn
+  this way at once, the rest keep the slower drawing until one leaves the screen.
+- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
+  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
+
+### Fixed
+
+- The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
+  110% it sat slightly to one side of the orbiting arc while a session was working.
+- **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
+- **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
+- **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.
+- **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
+- **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
+- **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
+- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
+- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
+
 ## 2026-12-15
 
 ### Added
@@ -41,49 +70,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
 - A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
   **I'll check**. You see where to go and what you are looking for before you start the steps.
-
-## 2026-12-16
-
-### Changed
-
-- **Terminals you are not looking at stay out of your typing's way.** While a session's or a side shell's
-  terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
-  up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
-  A terminal that was resized while hidden, or that printed more than about 1 MB while hidden, comes back
-  redrawn, with its text and history, but without inline images. If you had scrolled up, you stay at the lines
-  you were reading, or at the same distance from the end when Harnu cannot find them at once. Folder terminals
-  are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
-- **Side terminals now draw on the GPU, so typing stays fast with many on screen.** Past 14 terminals drawn
-  this way at once, the rest keep the slower drawing until one leaves the screen.
-
-### Fixed
-
-- The dot inside the state ring next to each folder name now stays centred at every UI zoom. At 90% and
-  110% it sat slightly to one side of the orbiting arc while a session was working.
-- **Focus mode: All folders now closes every folder.** The folder you were in no longer stays open, so the next one is a single click away.
-- **Focus mode: a folder opens the same way every time.** Its `main` checkout is open and its worktrees are collapsed, whatever you had left open before. The checkout holding the session you picked stays open.
-- **Focus mode: one Collapse sessions click closes the worktrees too.** The Worktrees group, the idle worktrees list and the Shelved section close along with the sessions.
-- **Focus mode: the collapse button has its three levels.** After folding the sessions, the next click folds the folder down to its header, and the one after opens everything again, as in the full list. Focus mode stays on.
-- **Add folder is the same height as Return here.** The box at the bottom of the sidebar was taller than the ones above it; Add folder, Return here and Needs you now share one height.
-- **The "Rescan folders" icon now spins until every rescan you asked for has finished.** If you started a second rescan while one was running (another click, or a shortcut you bound to it), the icon could stop as soon as the first one ended, although Harnu was still rescanning.
-
-### Changed
-
-- The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
-  scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
-- **Terminals you are not looking at stay out of your typing's way.** While a session's or a side shell's
-  terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
-  up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
-  A terminal that was resized while hidden comes back redrawn, with its text and history but without inline
-  images. Folder terminals are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
-
-### Fixed
-
-- The Fleet panel's filter popover no longer runs off the bottom of the window when the panel is short.
-
-### Fixed
-
-- **Dialog button labels are centred.** In dialogs such as Unsaved changes, New worktree and Settings, and in several settings panes, the text of buttons like Save and Cancel sat a few pixels below the middle of the button. Those buttons now use the app's shared button, so some of their colours changed slightly: the Dehydrate confirm button is now solid accent, and the Remove and Sweep confirm buttons are outlined in red.
 
 ## 2026-12-14
 
