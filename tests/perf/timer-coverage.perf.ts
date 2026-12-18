@@ -27,6 +27,8 @@ const FOLLOW_UP = 'not measured yet: needs its own case (job-registry follow-up)
 /** file → [timer count, why it has no case]. */
 const UNCOVERED: Record<string, [number, string]> = {
   'updater.ts': [1, NO_FLEET_INPUT],
+  // 3 matches: the update check, the macOS auto-update check, and the UpdaterTimers.setInterval signature.
+  'updater-flow.ts': [3, NO_FLEET_INPUT],
   'usage.ts': [1, NO_FLEET_INPUT],
   'claude-status.ts': [1, NO_FLEET_INPUT],
   'claude-changelog.ts': [1, NO_FLEET_INPUT],

@@ -14,12 +14,15 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Signed macOS builds update themselves.** From the release after 0.3.49, Harnu on macOS downloads a new version by itself, macOS checks that it is signed by the same developer, and an "Update ready — Restart now" toast appears, as on the Linux AppImage. It works only when Harnu runs from the Applications folder: run from the dmg or from Downloads, the "Update available" toast tells you to move it there. If an update cannot be downloaded or installed, an "Update failed" toast offers the manual download and your current version keeps working. **If you are on 0.3.49 or older, you need one more manual download** to get a version that can update itself.
+
 - **Paste an image into a Markdown file.** In edit mode, press `Ctrl/Cmd+V` with an image on the clipboard (a screenshot, an image copied from a browser) or drop an image file on the editor. Harnu saves it to an `assets/` folder next to the file and inserts `![image](assets/image-….png)` at the caret. A daily note keeps its images in `.harnu/notes/assets/`, which git never tracks. A file in your project, like `docs/guide.md`, gets `docs/assets/`, so you commit the images with it. Images are limited to 2 MB.
 - **The Markdown preview shows images that sit next to the file.** A relative link such as `![](assets/shot.png)` now renders instead of a broken image, for notes and for any Markdown file inside a folder Harnu knows.
 
 ### Changed
 
-- **The macOS download is signed and notarized, starting with the next release.** It is signed with a Developer ID certificate, checked and stapled by Apple, for both Intel and Apple Silicon, so macOS no longer blocks it and you no longer need the `xattr` workaround. macOS may still ask you once to confirm that you want to open an app downloaded from the Internet; that prompt is normal. Releases up to and including 0.3.49 are not signed, so those still need it, and Windows is still unsigned. macOS updates still arrive as an "Update available" toast with a **Download update** button, because the one-click update is not switched on yet.
+- **"Restart now" asks first.** When an agent is working or a file has unsaved changes, the update's **Restart now** shows the same question as quitting, worded for a restart, before anything closes. **Cancel** keeps everything open and the update installs the next time you quit. This applies on Linux too.
+- **The macOS download is signed and notarized, starting with the next release.** It is signed with a Developer ID certificate, checked and stapled by Apple, for both Intel and Apple Silicon, so macOS no longer blocks it and you no longer need the `xattr` workaround. macOS may still ask you once to confirm that you want to open an app downloaded from the Internet; that prompt is normal. Releases up to and including 0.3.49 are not signed, so those still need it, and Windows is still unsigned. From that release on, macOS updates install themselves (see Added).
 
 ### Fixed
 

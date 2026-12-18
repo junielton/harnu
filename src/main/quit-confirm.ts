@@ -12,6 +12,7 @@ import {
   normalizeQuitStrings,
   resolveSessionNames,
   type QuitDialogStrings,
+  type QuitGuardDecision,
   type QuitGuardPrefs,
   type QuitReason
 } from './quit-guard'
@@ -31,7 +32,7 @@ const RENDERER_REPLY_TIMEOUT_MS = 400
 const UPDATE_BYPASS_TTL_MS = 30_000
 
 let prefs: QuitGuardPrefs = normalizeQuitGuardPrefs(null)
-/** Set by the updater's "Restart now" / the OS shutdown signal: this quit is never confirmed. */
+/** Set after the updater's "Restart now" was confirmed, or by the OS shutdown signal: this quit never asks. */
 let bypassReason: Exclude<QuitReason, 'user'> | null = null
 /** The operator chose "Quit anyway" — every later close / before-quit of this quit passes. */
 let approved = false
@@ -51,8 +52,9 @@ function persistPrefs(next: QuitGuardPrefs): void {
 }
 
 /**
- * The quit that follows is not a user quit (updater restart, OS shutdown) and must never be
- * blocked. Call BEFORE `autoUpdater.quitAndInstall()`.
+ * The quit that follows is not a user quit (an updater restart already confirmed by
+ * `confirmRestart`, an OS shutdown) and must never be blocked. Call BEFORE
+ * `autoUpdater.quitAndInstall()`.
  */
 export function bypassQuitConfirm(reason: Exclude<QuitReason, 'user'>): void {
   bypassReason = reason
@@ -87,7 +89,7 @@ export function guardQuit(
     event.preventDefault()
     if (dialogOpen) return
     dialogOpen = true
-    promptAndQuit(decision.sessionIds, decision.unsavedFiles, decision.allowDontAsk, getWindow())
+    promptAndQuit(decision, getWindow())
       .catch((err) => {
         // The dialog itself failed: the operator asked to quit and must not be stuck in the app.
         console.error('[quit-guard] dialog failed — quitting without asking', err)
@@ -102,18 +104,59 @@ export function guardQuit(
   }
 }
 
+/**
+ * The update's "Restart now" asks the same question as quitting, with restart wording, before
+ * anything closes: when an agent is working and "Confirm before quitting" is on, and whenever a
+ * file has unsaved changes. Resolves `true` to go ahead (nothing to ask, or the operator said
+ * yes), `false` to keep the app as it is. The caller then sets the `'update-install'` bypass, so
+ * the quit itself does not ask again. Never rejects: a dialog that fails keeps the app open (the
+ * update still installs at the next quit), and a dialog already on screen answers `false`.
+ */
+export async function confirmRestart(getWindow: () => BrowserWindow | null): Promise<boolean> {
+  try {
+    if (dialogOpen) return false
+    const decision = decideQuitConfirm({
+      taskStates: getTaskStates(),
+      confirmEnabled: prefs.confirmOnQuit,
+      reason: 'user',
+      unsavedFiles: getUnsavedFiles()
+    })
+    if (!decision.confirm) return true
+    dialogOpen = true
+    try {
+      return await askToClose(decision, getWindow(), 'restart')
+    } finally {
+      dialogOpen = false
+    }
+  } catch (err) {
+    console.error('[quit-guard] restart dialog failed — not restarting', err)
+    return false
+  }
+}
+
 async function promptAndQuit(
-  sessionIds: string[],
-  unsavedFiles: string[],
-  allowDontAsk: boolean,
+  decision: QuitGuardDecision,
   win: BrowserWindow | null
 ): Promise<void> {
+  if (!(await askToClose(decision, win, 'quit'))) return // Cancel: keep the app, window and PTYs alive
+  approved = true
+  app.quit()
+}
+
+/** Show the native dialog; `true` when the operator chose to go ahead. Persists "Don't ask again". */
+async function askToClose(
+  decision: QuitGuardDecision,
+  win: BrowserWindow | null,
+  mode: 'quit' | 'restart'
+): Promise<boolean> {
+  const { sessionIds, unsavedFiles, allowDontAsk } = decision
   const { labels, strings } = await askRenderer(win, sessionIds)
   const content = buildQuitDialogContent({
     appName: app.name,
     names: resolveSessionNames(sessionIds, labels),
     unsavedNames: unsavedFiles,
-    strings
+    strings,
+    mode
   })
   const options = {
     type: 'warning' as const,
@@ -133,10 +176,9 @@ async function promptAndQuit(
     win && !win.isDestroyed()
       ? await dialog.showMessageBox(win, options)
       : await dialog.showMessageBox(options)
-  if (result.response === content.cancelId) return // Cancel: keep the app, window and PTYs alive
+  if (result.response === content.cancelId) return false
   if (allowDontAsk && result.checkboxChecked) persistPrefs({ ...prefs, confirmOnQuit: false })
-  approved = true
-  app.quit()
+  return true
 }
 
 /**

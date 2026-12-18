@@ -74,6 +74,7 @@ describe('electron-builder.mac-release.yml (CI: Developer ID + notarization)', (
     expect(c.mac.target).toEqual(base.mac.target)
     expect(c.mac.target[0].target).toBe('dmg')
     expect(c.mac.target[0].arch).toEqual(['x64', 'arm64'])
+    expect(c.mac.target[1].target).toBe('zip')
     expect(c.publish).toEqual(base.publish)
     expect(c.appId).toBe(base.appId)
   })
@@ -97,5 +98,53 @@ describe('electron-builder.mac-release.yml (CI: Developer ID + notarization)', (
     expect(c.linux).toEqual(base.linux)
     expect(c.win).toEqual(base.win)
     expect(c.nsis).toEqual(base.nsis)
+  })
+})
+
+/**
+ * T89 — the macOS updater installs from a zip (it fails with ERR_UPDATER_ZIP_FILE_NOT_FOUND
+ * without one), and picks the Apple Silicon file by finding "arm64" in its name (AC-1).
+ */
+describe('the zip the macOS updater installs from', () => {
+  it('builds a zip for x64 and arm64 after the dmg, in both configs', async () => {
+    for (const file of [BASE, RELEASE]) {
+      const c = await load(file)
+      expect(c.mac.target.map((t: Cfg) => t.target)).toEqual(['dmg', 'zip'])
+      expect(c.mac.target[1].arch).toEqual(['x64', 'arm64'])
+    }
+  })
+
+  it('keeps electron-builder’s default names, so only the arm64 zip says "arm64"', async () => {
+    // ArchiveTarget's default is ${productName}-${version}[-${arch} unless x64]-${os}.${ext}:
+    // Harnu-<v>-mac.zip and Harnu-<v>-arm64-mac.zip. An artifactName anywhere would replace it.
+    for (const file of [BASE, RELEASE]) {
+      const c = await load(file)
+      expect(c.artifactName).toBeUndefined()
+      expect(c.mac.artifactName).toBeUndefined()
+      expect(c.zip?.artifactName).toBeUndefined()
+      for (const t of c.mac.target) expect(t.artifactName).toBeUndefined()
+    }
+    const src = readFileSync(
+      require_.resolve('app-builder-lib/out/targets/ArchiveTarget.js'),
+      'utf8'
+    )
+    expect(src).toContain(
+      '"${productName}-${version}" + (arch === defaultArch ? "" : "-${arch}") + "-${os}.${ext}"'
+    )
+  })
+
+  it('checks the app inside each zip, with a hook electron-builder loads as a function', async () => {
+    const { resolveFunction } = require_('app-builder-lib/out/util/resolve')
+    const c = await load(RELEASE)
+    expect(c.artifactBuildCompleted).toBe('./scripts/release/verify-mac-zip-hook.cjs')
+    const fn = await resolveFunction(
+      'commonjs',
+      c.artifactBuildCompleted,
+      'artifactBuildCompleted',
+      ROOT
+    )
+    expect(typeof fn).toBe('function')
+    const base = await load(BASE)
+    expect(base.artifactBuildCompleted).toBeUndefined()
   })
 })

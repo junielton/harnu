@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { rmSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs'
+import { rmSync, readFileSync, statSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -213,5 +213,97 @@ describe('verify-mac-app-hook.cjs (electron-builder afterSign)', () => {
       throw new Error('must not run')
     })
     await expect(hook(ctx('linux'))).resolves.toBeUndefined()
+  })
+})
+
+/**
+ * T89 — the updater installs from the zip, so the app inside each zip gets the same release
+ * checks, after extraction, before electron-builder schedules that zip's upload (AC-2).
+ */
+describe('verify-mac-zip-hook.cjs (electron-builder artifactBuildCompleted)', () => {
+  const require_ = createRequire(import.meta.url)
+  const mod = require_(join(ROOT, 'scripts/release/verify-mac-zip-hook.cjs'))
+
+  /** A fake runner: `ditto -x -k <zip> <dir>` "extracts" by creating `<dir>/Harnu.app`. */
+  const fakeRun =
+    (fail?: (cmd: string, args: string[]) => boolean, apps = ['Harnu.app']) =>
+    (seen: string[][]) =>
+    (cmd: string, args: string[]) => {
+      seen.push([cmd, ...args])
+      if (fail?.(cmd, args)) return { status: 1, stdout: '', stderr: `${cmd} said no` }
+      if (cmd === 'ditto') {
+        for (const a of apps) mkdirSync(join(args[3], a), { recursive: true })
+        return { status: 0, stdout: '', stderr: '' }
+      }
+      if (cmd === 'codesign' && args[0] === '-dv') {
+        return {
+          status: 0,
+          stdout: '',
+          stderr:
+            'CodeDirectory v=1 flags=0x10000(runtime)\nAuthority=Developer ID Application: X (T)\n'
+        }
+      }
+      if (cmd === 'spctl')
+        return { status: 0, stdout: '', stderr: 'accepted\nsource=Notarized Developer ID\n' }
+      return { status: 0, stdout: '', stderr: '' }
+    }
+
+  it('is a function electron-builder can call', () => {
+    expect(typeof mod).toBe('function')
+    expect(typeof mod.createZipHook).toBe('function')
+  })
+
+  it('extracts the zip with ditto, checks the app inside, and removes the folder', async () => {
+    const seen: string[][] = []
+    const hook = mod.createZipHook(fakeRun()(seen))
+    await expect(hook({ file: '/work/dist/Harnu-0.3.91-arm64-mac.zip' })).resolves.toBeUndefined()
+    expect(seen[0].slice(0, 4)).toEqual([
+      'ditto',
+      '-x',
+      '-k',
+      '/work/dist/Harnu-0.3.91-arm64-mac.zip'
+    ])
+    const dir = seen[0][4]
+    const checked = seen.slice(1)
+    expect(checked).toHaveLength(4)
+    expect(checked.every((c) => c[c.length - 1] === join(dir, 'Harnu.app'))).toBe(true)
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it.each([
+    ['codesign --verify', (c: string, a: string[]) => c === 'codesign' && a[0] === '--verify'],
+    ['spctl', (c: string) => c === 'spctl'],
+    ['stapler', (c: string) => c === 'xcrun']
+  ])('throws when the extracted app fails %s, and still cleans up', async (_n, fail) => {
+    const seen: string[][] = []
+    const hook = mod.createZipHook(fakeRun(fail)(seen))
+    await expect(hook({ file: '/work/dist/Harnu-0.3.91-mac.zip' })).rejects.toThrow(
+      /failed its release checks/
+    )
+    expect(existsSync(seen[0][4])).toBe(false)
+  })
+
+  it('throws when the zip cannot be extracted', async () => {
+    const hook = mod.createZipHook(fakeRun((c) => c === 'ditto')([]))
+    await expect(hook({ file: '/work/dist/Harnu-0.3.91-mac.zip' })).rejects.toThrow(/extract/)
+  })
+
+  it('throws when the zip does not hold exactly one app', async () => {
+    const hook = mod.createZipHook(fakeRun(undefined, ['Harnu.app', 'Other.app'])([]))
+    await expect(hook({ file: '/work/dist/Harnu-0.3.91-mac.zip' })).rejects.toThrow(/2 apps/)
+  })
+
+  it('ignores every other artifact', async () => {
+    const hook = mod.createZipHook(() => {
+      throw new Error('must not run')
+    })
+    for (const file of [
+      '/work/dist/Harnu-0.3.91-arm64.dmg',
+      '/work/dist/Harnu-0.3.91-mac.zip.blockmap',
+      '/work/dist/latest-mac.yml'
+    ]) {
+      await expect(hook({ file })).resolves.toBeUndefined()
+    }
+    await expect(hook({})).resolves.toBeUndefined()
   })
 })

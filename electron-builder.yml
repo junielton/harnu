@@ -83,6 +83,14 @@ mac:
       arch:
         - x64
         - arm64
+    # T89: the macOS updater (electron-updater's MacUpdater, then Squirrel.Mac) installs from a
+    # zip and fails with ERR_UPDATER_ZIP_FILE_NOT_FOUND without one. Keep the default artifact
+    # names: only the arm64 zip has "arm64" in its name, which is how electron-updater picks the
+    # file for an Apple Silicon Mac. latest-mac.yml lists both zips.
+    - target: zip
+      arch:
+        - x64
+        - arm64
   # The DEFAULT is an ad-hoc signature ('-') and no notarization, so a contributor with no
   # certificate can still run `npm run build:mac`. Releases do not use this: CI builds with
   # electron-builder.mac-release.yml, which extends this file, takes the Developer ID identity

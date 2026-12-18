@@ -1489,7 +1489,11 @@
     "unsavedOne": "1 file has unsaved changes",
     "unsavedMany": "{count} files have unsaved changes",
     "unsavedDetail": "Quitting {app} now discards them.",
-    "quitWithoutSaving": "Quit without saving"
+    "quitWithoutSaving": "Quit without saving",
+    "restartDetail": "Restarting {app} now interrupts them.",
+    "restartUnsavedDetail": "Restarting {app} now discards them.",
+    "restartAnyway": "Restart anyway",
+    "restartWithoutSaving": "Restart without saving"
   },
   "settings": {
     "title": "Settings",
@@ -2650,10 +2654,14 @@
     "updateManual": {
       "title": "Update available",
       "description": "A new version is available. Download it to install manually.",
-      "descriptionVersion": "Version {version} is available. Download it to install manually."
+      "descriptionVersion": "Version {version} is available. Download it to install manually.",
+      "move": "A new version is available. Move Harnu to the Applications folder so it can update itself, or download it to install manually.",
+      "moveVersion": "Version {version} is available. Move Harnu to the Applications folder so it can update itself, or download it to install manually."
     },
     "updateError": {
-      "title": "Update failed"
+      "title": "Update failed",
+      "description": "The update could not be installed. Download it to install manually.",
+      "descriptionVersion": "Version {version} could not be installed. Download it to install manually."
     },
     "addFolderFailed": {
       "title": "Failed to add project"
