@@ -301,6 +301,36 @@ describe('P5 S-4 queue and seen keys', () => {
     expect('queue' in (await read({ queue: 'x' }))).toBe(false)
   })
 
+  // T90: a held entry that lost its hold on a read started the run it was holding back.
+  it('keeps an own-run hold with its probes, and drops a malformed one', async () => {
+    const q = {
+      subject: 'file:notes.md',
+      key: 'k',
+      line: 'Trigger: x',
+      also: [],
+      at: 1,
+      closesAt: 2
+    }
+    const probes = [
+      { kind: 'write', file: '/www/notes.md', mtimeMs: 5 },
+      { kind: 'settle', by: 'sid-1' }
+    ]
+    const s = await read({
+      queue: [
+        { ...q, ownHold: { probes } },
+        { ...q, subject: 'file:a', ownHold: { probes: [{ kind: 'write', file: 3 }] } },
+        { ...q, subject: 'file:b', ownHold: { probes: [] } },
+        { ...q, subject: 'file:c', ownHold: 'yes' }
+      ]
+    })
+    expect(s.queue).toEqual([
+      { ...q, ownHold: { probes } },
+      { ...q, subject: 'file:a' },
+      { ...q, subject: 'file:b' },
+      { ...q, subject: 'file:c' }
+    ])
+  })
+
   // P5 S-5 (R-11)
   it('keeps a held run and the many-events mark, and drops a malformed one', async () => {
     const q = { subject: 'pr:o/r#1', key: 'k', line: 'Trigger: x', also: [], at: 1, closesAt: 2 }

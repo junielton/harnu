@@ -16,6 +16,7 @@ import type {
   Automation,
   AutomationsFile,
   FolderState,
+  OwnProbe,
   QueuedRun,
   SeenKey,
   UnmigratedEntry
@@ -62,6 +63,18 @@ const isSeenKey = (v: unknown): v is SeenKey =>
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string')
 
+const isOwnProbe = (v: unknown): v is OwnProbe =>
+  isObject(v) &&
+  ((v.kind === 'write' && typeof v.file === 'string' && Number.isFinite(v.mtimeMs)) ||
+    (v.kind === 'settle' && typeof v.by === 'string'))
+
+/** T90: a held entry's probes, kept whole; one that is not well formed loses its hold. */
+function readOwnHold(raw: unknown): { probes: OwnProbe[] } | undefined {
+  if (!isObject(raw) || !Array.isArray(raw.probes) || raw.probes.length === 0) return undefined
+  if (!raw.probes.every(isOwnProbe)) return undefined
+  return { probes: raw.probes.map((p) => ({ ...p })) }
+}
+
 /** The well-formed queued runs, one per subject, the first kept (P5 S-4, R-8). */
 function readQueue(raw: unknown): QueuedRun[] {
   if (!Array.isArray(raw)) return []
@@ -86,11 +99,16 @@ function readQueue(raw: unknown): QueuedRun[] {
       also: q.also,
       at: q.at as number,
       closesAt: q.closesAt as number,
-      ...(q.held === true ? { held: true as const } : {})
+      ...(q.held === true ? { held: true as const } : {}),
+      ...withOwnHold(readOwnHold(q.ownHold))
     })
   }
   return out
 }
+
+const withOwnHold = (
+  h: { probes: OwnProbe[] } | undefined
+): { ownHold?: { probes: OwnProbe[] } } => (h ? { ownHold: h } : {})
 
 function readFolderState(raw: unknown): FolderState {
   const o = isObject(raw) ? raw : {}
