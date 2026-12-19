@@ -195,9 +195,13 @@ function watchPath(
   }
 }
 
-/** T90: each project folder with its links resolved, read once. */
+/**
+ * T90: a watched file's absolute path with its links resolved, the way the run ledger keys a
+ * run's writes (realpath of the whole file), so a link or a linked subfolder still matches. Each
+ * project folder is resolved once; a file that is gone keeps its joined path.
+ */
 const realFolders = new Map<string, string>()
-function absPath(folder: string, rel: string): string {
+export function absPath(folder: string, rel: string): string {
   let real = realFolders.get(folder)
   if (real === undefined) {
     try {
@@ -207,7 +211,12 @@ function absPath(folder: string, rel: string): string {
     }
     realFolders.set(folder, real)
   }
-  return path.join(real, ...rel.split('/'))
+  const joined = path.join(real, ...rel.split('/'))
+  try {
+    return realpathSync.native(joined)
+  } catch {
+    return joined
+  }
 }
 
 export const realEventSourceDeps: EventSourceDeps = {
