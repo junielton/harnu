@@ -25,10 +25,20 @@
  */
 
 import { powerMonitor, type BrowserWindow } from 'electron'
-import { promises as fs, existsSync } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { noteTickSession } from './automations/tick-sessions'
+import {
+  beginRun,
+  endRun,
+  isBusy as runIsBusy,
+  isOwn as runIsOwn,
+  OWN_RUN_TAIL_MS
+} from './automations/run-ledger'
+import { onAutomationEvent } from './automations/event-sources'
+import type { AutomationEvent } from './automations/events-core'
 import type { CommandBridge } from './command-bridge'
 import { resolveClaudePath } from './claude-cli'
 import { stageSkillsForTick } from './bundled-skills'
@@ -65,6 +75,8 @@ import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './sch
 import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
 import type { LeftSteward } from './automations/migrate'
 import { skillsNotFound, withMissingSkills } from './automations/skills-core'
+import { AutomationRuleError, automationRuleRefusal } from './automations/rules-core'
+import { projectRefusal } from './automations/project-checks'
 import {
   openDayCounts,
   summarizeDays,
@@ -83,16 +95,20 @@ import {
   nextRunAt,
   plan,
   projectKey,
+  runKey,
   settleEdit,
   type Plan,
   type PlanReason,
-  type ProjectRef
+  type ProjectRef,
+  type RunTrigger
 } from './automations/engine-core'
 import type {
   Automation,
   Condition,
   FolderState,
+  OwnProbe,
   Run as ProjectRun,
+  SkipReason,
   Trigger,
   UnmigratedEntry
 } from './automations/types'
@@ -229,6 +245,10 @@ function runForOutcome(
 
 interface LiveTick {
   worker: Worker
+  /** Its key in `liveTicks`: the project, plus the subject for an event run (`runKey`). */
+  key: string
+  /** Automations P5 S-4: the event that started it, written on its run line (R-6). */
+  trigger?: RunTrigger
   child: SpawnedChild
   startedAt: number
   stdout: string
@@ -240,6 +260,8 @@ interface LiveTick {
   companionOwner?: SpawnOwner
   /** BUG-169: mentions the stager refused for this tick, shown in the run's denials. */
   skillRejections: string[]
+  /** T90: the run's own session id, its key in the run ledger. */
+  runSessionId?: string
 }
 
 /**
@@ -254,6 +276,21 @@ export function setSchedulerCompanionProvider(fn: CompanionSpawnProvider): void 
 
 function releaseTickSpawn(live: LiveTick): void {
   if (live.companionOwner) releaseCompanionSpawn(live.companionOwner, 'tick-done')
+  // T90: the run is over. Its automation's events held meanwhile are judged once the tail passes.
+  if (live.runSessionId) {
+    endRun(live.runSessionId)
+    scheduleOwnRunRelease()
+  }
+}
+
+/** T90: a look right after a run's tail, so the events held for it are judged then, not at a beat. */
+let ownRunTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleOwnRunRelease(): void {
+  if (ownRunTimer) clearTimeout(ownRunTimer)
+  ownRunTimer = setTimeout(() => {
+    ownRunTimer = null
+    if (tickerHandle) void runEngine('event').catch(() => {})
+  }, OWN_RUN_TAIL_MS + JOIN_SLACK_MS)
 }
 
 /** Automations P3: `automations.json`, the only store the Scheduler writes. */
@@ -264,9 +301,9 @@ let dayCounts: DayCountsStore | null = null
 let workersCache: Worker[] = []
 /** The stewards this boot's migration set aside, until their leftovers are removed. */
 let leftStewards: LeftSteward[] = []
-/** Keyed by automation and project (`projectKey`). */
+/** Keyed by automation and project, plus the subject for an event run (`runKey`). */
 const liveTicks = new Map<string, LiveTick>()
-/** Projects between "start it" and their process: they hold a slot too. */
+/** Runs between "start it" and their process, by the same key: they hold a slot too. */
 const starting = new Set<string>()
 let bridgeRef: CommandBridge | null = null
 let tickerHandle: ReturnType<typeof setInterval> | null = null
@@ -385,11 +422,14 @@ function replaceAutomation(
 
 /**
  * Change one worker, on the committed state. `change` returning its argument writes nothing.
- * Answers the changed worker, or `undefined` when `id` names none.
+ * Answers the changed worker, or `undefined` when `id` names none. With `judge`, the automation the
+ * change leaves is held to the automation rules first: one it breaks throws
+ * {@link AutomationRuleError} and nothing is written.
  */
 async function changeWorker(
   id: string,
-  change: (w: Worker) => Worker
+  change: (w: Worker) => Worker,
+  { judge = false }: { judge?: boolean } = {}
 ): Promise<Worker | undefined> {
   let out: Worker | undefined
   await writeAutomations((s) =>
@@ -397,7 +437,11 @@ async function changeWorker(
       const worker = toWorker(a)
       if (!worker) return undefined
       out = change(worker)
-      return out === worker ? undefined : fromWorker(out, a)
+      if (out === worker) return undefined
+      const next = fromWorker(out, a)
+      const refusal = judge ? automationRuleRefusal(next) : undefined
+      if (refusal) throw new AutomationRuleError(refusal)
+      return next
     })
   )
   return out
@@ -483,19 +527,6 @@ export function isSchedulerNotReady(err: unknown): boolean {
   return (err as { code?: unknown } | null)?.code === 'SCHEDULER_NOT_READY'
 }
 
-/**
- * `<userData>/harnu.mcp.json` — the same path `mcp/server.ts` writes (T93).
- * That module doesn't export a getter for its running state, so a tick's MCP
- * wiring is best-effort here: the file's mere presence is treated as "the
- * control server is up", the same TOCTOU-narrowing (not eliminating) posture
- * `shouldInjectMcpConfig`'s doc describes — never point `claude` at a file
- * that doesn't exist right now.
- */
-function mcpConfigPathIfPresent(): string | undefined {
-  const p = join(app.getPath('userData'), 'harnu.mcp.json')
-  return existsSync(p) ? p : undefined
-}
-
 function stageModeOf(mode: WorkerMode): 'observe' | 'act' {
   return mode === 'act' ? 'act' : 'observe'
 }
@@ -578,7 +609,9 @@ function failureNoticeText(notice: FailureNotice, service: SignInService | undef
 function serveQueue(): void {
   const waiting = automationsStore
     ?.state()
-    .automations.some((a) => a.folders.some((f) => a.perFolder[f]?.pending))
+    .automations.some((a) =>
+      a.folders.some((f) => a.perFolder[f]?.pending || a.perFolder[f]?.queue)
+    )
   if (waiting) void runEngine('tick-end').catch(() => {})
 }
 
@@ -652,10 +685,11 @@ async function lastResultFor(worker: Worker): Promise<string | undefined> {
 async function completeTick(
   worker: Worker,
   run: ProjectRun,
+  tick: { key: string; trigger?: RunTrigger },
   skillRejections: readonly string[] = [],
   rawOutput?: string
 ): Promise<void> {
-  liveTicks.delete(projectKey(worker.id, worker.folder))
+  liveTicks.delete(tick.key)
   // BUG-108 / BUG-164: `observe` has no shell, so an extra read command never reaches
   // the allowlist. Record it alongside the tick's own permission denials so the
   // Runs tab shows the refusal instead of the operator wondering why their rule
@@ -670,7 +704,11 @@ async function completeTick(
   if (skillRejections.length > 0) {
     run = { ...run, denials: [...skillRejections, ...run.denials] }
   }
-  const line: ProjectRun = { ...run, folder: worker.folder }
+  const line: ProjectRun = {
+    ...run,
+    folder: worker.folder,
+    ...(tick.trigger ? { trigger: tick.trigger } : {})
+  }
   await recordRunLine(line)
 
   // Automations P1: the failure class decides what this tick means (scheduler-failure-core.ts).
@@ -732,7 +770,7 @@ function finishLiveTick(key: string, exitCode: number | null): void {
     run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, { asked: true })
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
-  void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000)).then(
+  void completeTick(live.worker, run, live, live.skillRejections, live.stdout.slice(-20_000)).then(
     serveQueue
   )
 }
@@ -741,16 +779,22 @@ function finishLiveTick(key: string, exitCode: number | null): void {
  * Start one tick for `worker` (one project of an automation). Never called for a project already
  * running or starting — the callers check, so this function can stay a straight line.
  */
-async function startTick(worker: Worker): Promise<void> {
+async function startTick(worker: Worker, run: EventRun = {}): Promise<void> {
   // A store this Harnu may not write could not record the outcome, so nothing runs from it.
   if (automationsStore?.readOnly) return
-  const key = projectKey(worker.id, worker.folder)
+  const key = runKey(worker.id, worker.folder, run.subject)
   starting.add(key)
   try {
-    await spawnTick(worker, key)
+    await spawnTick(worker, key, run.trigger)
   } finally {
     starting.delete(key)
   }
+}
+
+/** What an event run adds to a start: its subject (its slot) and its trigger (R-6). */
+interface EventRun {
+  subject?: string
+  trigger?: RunTrigger
 }
 
 /**
@@ -770,7 +814,7 @@ async function startManual(worker: Worker): Promise<void> {
   await startTick(worker)
 }
 
-async function spawnTick(worker: Worker, key: string): Promise<void> {
+async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Promise<void> {
   // The vanished-folder rule: check BEFORE spawning, never spawn into a dead cwd. That project
   // waits for its folder; the others keep running.
   if (!(await folderExists(worker.folder))) {
@@ -796,7 +840,8 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
         Date.now(),
         'error',
         'Could not find the `claude` CLI on PATH.'
-      )
+      ),
+      { key, ...(trigger ? { trigger } : {}) }
     )
     return
   }
@@ -828,26 +873,37 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     }
   }
   const lastResult = worker.carryLastResult ? await lastResultFor(worker) : undefined
-  const mcpConfigPath = await tickMcpConfigFor(worker)
+
+  // Automations P5 S-2 (R-7): the run's session id is chosen here and noted before the spawn, so
+  // its own Stop can never trigger an automation, with or without the companion. The companion
+  // still feeds the set when a `/clear` re-keys the binding. S-12: it is minted before the MCP
+  // config too, since a Make changes run's credential names it.
+  const sessionId = randomUUID()
+  noteTickSession(sessionId)
+  const mcpConfigPath = await tickMcpConfigFor(worker, sessionId)
 
   // BUG-111: a tick runs with `--setting-sources ''`, so the globally-installed
   // Harnu hooks never load. Inject them the same way the PTY path does, from the
   // same provider — `null` when the bridge is down or injection is opted out,
   // in which case the tick simply spawns without them, as it always did.
-  const hookSettingsJson = hookSettingsBlobJson()
+  // T90 (A-1): with the run ledger's tool hooks, which only run sessions get.
+  const hookSettingsJson = hookSettingsBlobJson({ runTools: true })
 
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
   const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
 
   const ctx: TickContext = {
+    sessionId,
     ...(companionPlan ? { companionPluginDir: companionPlan.pluginDir } : {}),
     ...(staged ? { pluginDir: staged.dir } : {}),
     ...(mcpConfigPath ? { mcpConfigPath } : {}),
     ...(lastResult ? { lastResult } : {}),
     ...(hookSettingsJson ? { hookSettingsJson } : {}),
     // Automations P4: every automation run ends with a `result:` line (PRD §5.1).
-    askResult: true
+    askResult: true,
+    // Automations P5 S-4 (R-6): an event run reads its trigger first.
+    ...(trigger ? { triggerLine: trigger.line } : {})
   }
 
   const argv = tickArgv(worker, ctx)
@@ -863,6 +919,10 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
   })
+  // T90: what this run writes is its own, so it never restarts its own automation. Begun only
+  // once the spawn returned, so a spawn that throws leaves no open run; still the same
+  // synchronous step, so no hook of the run can arrive before it.
+  beginRun(sessionId, { automationId: worker.id, folder: worker.folder })
 
   const timeoutHandle = setTimeout(() => {
     const l = liveTicks.get(key)
@@ -873,6 +933,8 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
 
   const live: LiveTick = {
     worker,
+    key,
+    ...(trigger ? { trigger } : {}),
     child,
     startedAt,
     stdout: '',
@@ -880,6 +942,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     settled: false,
     timeoutHandle,
     skillRejections: skillRejected.map(skillRejectionText),
+    runSessionId: sessionId,
     ...(companionOwner ? { companionOwner } : {})
   }
   liveTicks.set(key, live)
@@ -891,7 +954,13 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
   child.stderr?.on('data', (d: Buffer) => {
     live.stdout += d.toString()
   })
+  // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
+  const dropRunConfig = (): void => {
+    if (worker.mode === 'act' && mcpConfigPath)
+      void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
+  }
   child.on('error', (err) => {
+    dropRunConfig()
     const l = liveTicks.get(key)
     if (!l || l.settled) return
     l.settled = true
@@ -900,10 +969,12 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     void completeTick(
       worker,
       runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
+      l,
       l.skillRejections
     ).then(serveQueue)
   })
   child.on('exit', (code) => {
+    dropRunConfig()
     finishLiveTick(key, code)
   })
 }
@@ -953,8 +1024,11 @@ export async function runEngine(reason: PlanReason): Promise<void> {
 }
 
 /** Queue one look. Resolves once it is decided and written, with what it is still starting. */
-function decide(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
-  const job = (): Promise<{ launched: Promise<unknown> }> => engineStep(reason)
+function decide(
+  reason: PlanReason,
+  events?: readonly AutomationEvent[]
+): Promise<{ launched: Promise<unknown> }> {
+  const job = (): Promise<{ launched: Promise<unknown> }> => engineStep(reason, events)
   const step = engineQueue.then(job, job)
   engineQueue = step.catch((err) => console.warn('[automations] the engine failed', err))
   return step
@@ -962,14 +1036,25 @@ function decide(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
 
 /** Nothing is looked at before the boot look, so a run on boot is never also a due run. */
 let booted = false
+let resolveBooted: () => void = () => {}
+/** Resolves at the boot look: an event that arrives before it waits for it (R-9, R-4). */
+const bootLooked: Promise<void> = new Promise<void>((resolve) => {
+  resolveBooted = resolve
+})
 /** When the engine looked last: a long gap since then is a computer that slept. */
 let lookedAt: number | undefined
 
-async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
+async function engineStep(
+  reason: PlanReason,
+  events?: readonly AutomationEvent[]
+): Promise<{ launched: Promise<unknown> }> {
   const store = automationsStore
   const nothing = { launched: Promise.resolve() }
   if (!storeLoaded || !store) return nothing
-  if (reason === 'boot') booted = true
+  if (reason === 'boot') {
+    booted = true
+    resolveBooted()
+  }
   if (!booted) return nothing
   const folders = [...new Set(store.state().automations.flatMap((a) => a.folders))]
   const there = await Promise.all(folders.map(folderExists))
@@ -977,9 +1062,26 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
   const now = Date.now()
   const zone = timeZone()
   const readOnly = store.readOnly !== undefined
-  const engine = { reason, missing, lookedAt, readOnly }
-  // A run ending is no look at the clock: after a wake it must not hide the sleep from the beat.
-  if (reason !== 'tick-end') lookedAt = now
+  // A store this Harnu may not write cannot queue an event, so it is not kept: the rejection reaches
+  // the source, which holds its cursor or hint and offers the event again later (R-4).
+  if (readOnly && events && events.length > 0) {
+    throw new AutomationsReadOnlyError(store.readOnly as string)
+  }
+  const engine = {
+    reason,
+    missing,
+    lookedAt,
+    readOnly,
+    ...(events ? { events } : {}),
+    // T90: a run's own changes never restart its automation.
+    guard: {
+      busy: (automationId: string, folder: string) => runIsBusy(automationId, folder, now),
+      own: (automationId: string, folder: string, probes: readonly OwnProbe[]) =>
+        runIsOwn(automationId, folder, probes, now)
+    }
+  }
+  // A run ending or an event is no look at the clock: after a wake it must not hide the sleep.
+  if (reason !== 'tick-end' && reason !== 'event') lookedAt = now
   const look = (s: AutomationsState): Plan =>
     plan(s.automations, engine, now, zone, [...liveTicks.keys(), ...starting])
   // Decided and written in one step: a slot is on disk as consumed before its run starts. A store
@@ -994,8 +1096,8 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
       })
   workersCache = project(store.state())
 
-  for (const { automationId, folder, skipReason } of planned.skip) {
-    await recordRunLine(skippedRun(automationId, folder, skipReason, now))
+  for (const { automationId, folder, skipReason, trigger } of planned.skip) {
+    await recordRunLine(skippedRun(automationId, folder, skipReason, now, trigger))
   }
   const workerFor = ({ automationId, folder }: ProjectRef): Worker | undefined => {
     const a = findAutomation(automationId)
@@ -1008,23 +1110,80 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
     }),
     ...planned.start.map((p, i) => {
       const worker = workerFor(p)
-      return worker && (reason === 'boot' ? startStaggered(worker, i) : startTick(worker))
+      const run: EventRun = { subject: p.subject, trigger: p.trigger }
+      return worker && (reason === 'boot' ? startStaggered(worker, i, run) : startTick(worker, run))
     })
   ])
   if (planned.update.length > 0 || planned.skip.length > 0) emitChanged()
+  scheduleJoinClose(store.state(), now)
   return { launched }
+}
+
+// ---------------------------------------------------------------------------
+// Automations P5 S-4: events reach the engine
+// ---------------------------------------------------------------------------
+
+/** The events of one burst, decided in one look. */
+let eventBatch: { events: AutomationEvent[]; kept: Promise<void> } | null = null
+
+/**
+ * Hand one event to the engine. Events published in the same burst share one look, which waits for
+ * the boot look. Resolves once the look is written: the event is in the pending queue on disk, or was
+ * dropped or skipped for good (R-4), so a source may forget it. Rejects when it could not be written.
+ */
+function takeEvent(ev: AutomationEvent): Promise<void> {
+  if (!eventBatch) {
+    const events: AutomationEvent[] = []
+    const kept = Promise.resolve().then(async () => {
+      eventBatch = null
+      await bootLooked
+      const { launched } = await decide('event', events)
+      void launched.catch((err) => console.warn('[automations] an event run failed to start', err))
+    })
+    eventBatch = { events, kept }
+  }
+  eventBatch.events.push(ev)
+  return eventBatch.kept
+}
+
+let stopTakingEvents: (() => void) | null = null
+let joinTimer: ReturnType<typeof setTimeout> | null = null
+/** A join closes a little after its time, so the look that serves it sees it closed. */
+const JOIN_SLACK_MS = 50
+
+/** One timer for the earliest join still open: when it closes, its run may start (R-4). */
+function scheduleJoinClose(s: AutomationsState, now: number): void {
+  if (joinTimer) clearTimeout(joinTimer)
+  joinTimer = null
+  if (!tickerHandle) return // stopped: nothing may start
+  let next = Infinity
+  for (const a of s.automations) {
+    for (const f of a.folders) {
+      for (const q of a.perFolder[f]?.queue ?? []) {
+        if (q.closesAt > now) next = Math.min(next, q.closesAt)
+      }
+    }
+  }
+  if (!Number.isFinite(next)) return
+  joinTimer = setTimeout(
+    () => {
+      joinTimer = null
+      void runEngine('event').catch(() => {})
+    },
+    next - now + JOIN_SLACK_MS
+  )
 }
 
 /** §4.6: what starts at boot is staggered, so no two runs land in the same second. */
 const bootTimers = new Set<ReturnType<typeof setTimeout>>()
 
-function startStaggered(worker: Worker, index: number): Promise<void> {
+function startStaggered(worker: Worker, index: number, run: EventRun = {}): Promise<void> {
   // It holds its slot from the decision on, not from the moment its timer fires.
-  starting.add(projectKey(worker.id, worker.folder))
+  starting.add(runKey(worker.id, worker.folder, run.subject))
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       bootTimers.delete(timer)
-      void startTick(worker).then(resolve)
+      void startTick(worker, run).then(resolve)
     }, index * BOOT_STAGGER_MS)
     bootTimers.add(timer)
   })
@@ -1034,12 +1193,14 @@ function startStaggered(worker: Worker, index: number): Promise<void> {
 function skippedRun(
   workerId: string,
   folder: string,
-  skipReason: 'condition' | 'queued',
-  now: number
+  skipReason: SkipReason,
+  now: number,
+  trigger?: RunTrigger
 ): ProjectRun {
   return {
     workerId,
     folder,
+    ...(trigger ? { trigger } : {}),
     startedAt: now,
     endedAt: now,
     durationMs: 0,
@@ -1409,7 +1570,9 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
-  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }))
+  // The worker is an interval automation that may carry event triggers too, so `mode: 'act'` is
+  // held to R-10 like `update_automation` holds it.
+  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }), { judge: true })
   if (!updated) throw new WorkerNotFoundError(input.id)
   emitChanged()
 
@@ -1555,6 +1718,17 @@ function withAgentFields(
   return next
 }
 
+/**
+ * Automations P5 S-5: what an agent's automation must be before it is written: the kinds, each
+ * condition where its fact exists and R-10 (`rules-core.ts`), then, when `projects`, what each project
+ * must be for its triggers (a GitHub remote, a file path that stays inside). Throws
+ * {@link AutomationRuleError}, which the verbs answer with its code.
+ */
+async function judgeForAgent(a: StoredAutomation, projects: boolean): Promise<void> {
+  const refusal = automationRuleRefusal(a) ?? (projects ? await projectRefusal(a) : undefined)
+  if (refusal) throw new AutomationRuleError(refusal)
+}
+
 /** Result of {@link createAutomationForAgent} and {@link updateAutomationForAgent}. */
 export interface AutomationAgentResult {
   automation: StoredAutomation
@@ -1600,6 +1774,7 @@ export async function createAutomationForAgent(
     },
     input
   )
+  await judgeForAgent(automation, true)
   await writeAutomations((s) => ({ ...s, automations: [...s.automations, automation] }))
   emitChanged()
   const stored = findAutomation(automation.id) ?? automation
@@ -1619,13 +1794,21 @@ export async function updateAutomationForAgent(input: {
 }): Promise<AutomationAgentResult & { tickInFlight: boolean }> {
   await ready
   writableStore()
-  if (!findAutomation(input.id)) throw new WorkerNotFoundError(input.id)
+  const before = findAutomation(input.id)
+  if (!before) throw new WorkerNotFoundError(input.id)
+  // The projects are read before the write (git, the file system), and only when the set moves them.
+  const moves = input.set.triggers !== undefined || input.set.folders !== undefined
+  await judgeForAgent(withAgentFields(before, input.set), moves)
   const tickInFlight = liveTicksOf(input.id).length > 0
   let found = false
   await writeAutomations((s) =>
     replaceAutomation(s, input.id, (a) => {
       found = true
-      return withAgentFields(a, input.set)
+      const next = withAgentFields(a, input.set)
+      // Judged again on what is really stored now, so a write that landed meanwhile cannot slip by.
+      const refusal = automationRuleRefusal(next)
+      if (refusal) throw new AutomationRuleError(refusal)
+      return next
     })
   )
   if (!found) throw new WorkerNotFoundError(input.id)
@@ -1710,7 +1893,9 @@ export function automationProjectState(
   const next = automationsStore?.readOnly ? undefined : nextRunAt(a, folder, Date.now(), timeZone())
   return {
     ...(next !== undefined ? { nextRunAt: next } : {}),
-    running: liveTicks.has(projectKey(a.id, folder))
+    running: [...liveTicks.keys()].some(
+      (k) => k === projectKey(a.id, folder) || k.startsWith(`${projectKey(a.id, folder)}\n`)
+    )
   }
 }
 
@@ -1837,20 +2022,30 @@ export function setObserverMcpConfigWriter(
 
 /**
  * The `--mcp-config` a tick presents. An observe worker has the OBSERVER credential for its folder
- * (the observe allowlist's read verbs, bound to that folder), and when the control server cannot
- * write one (or is not up yet) it gets NO config, never the main one; an `act` worker keeps the
- * main config. `undefined` is "no Harnu verbs for this tick".
+ * (the observe allowlist's read verbs, bound to that folder). A _Make changes_ run has a RUN
+ * credential of its own (Automations P5 S-12, R-7): every verb, naming the automation, the project
+ * and `sessionId`, the run's session id, so what the run starts or messages is known to be its. When
+ * the control server cannot write a credential (or is not up yet) the tick gets NO config, never the
+ * main one. `undefined` is "no Harnu verbs for this tick".
  */
-export async function tickMcpConfigFor(worker: Worker): Promise<string | undefined> {
+export async function tickMcpConfigFor(
+  worker: Worker,
+  sessionId?: string
+): Promise<string | undefined> {
   if (worker.category === 'steward') return undefined
+  // No writer yet (the Scheduler registers before the control server, and a `runOnBoot` worker starts
+  // at once) is the same as no credential: the tick runs WITHOUT Harnu verbs, never on the main config.
+  if (!observerConfigWriter) return undefined
   if (worker.mode === 'observe') {
-    // No writer yet (the Scheduler registers before the control server, and a `runOnBoot` worker starts
-    // at once) is the same as no credential: the tick runs WITHOUT Harnu verbs, never on the main config.
-    return observerConfigWriter
-      ? observerConfigWriter({ role: 'observer', folder: worker.folder })
-      : undefined
+    return observerConfigWriter({ role: 'observer', folder: worker.folder })
   }
-  return mcpConfigPathIfPresent()
+  if (!sessionId) return undefined
+  return observerConfigWriter({
+    role: 'run',
+    automationId: worker.id,
+    folder: worker.folder,
+    sessionId
+  })
 }
 
 /** The MCP config file a steward tick used to write; retiring a steward deletes a leftover one. */
@@ -2106,6 +2301,9 @@ export function registerScheduler(
   tickerHandle = setInterval(() => {
     void runEngine('beat').catch(() => {})
   }, TICK_INTERVAL_MS)
+  // Automations P5 S-4: the sources' events (`event-sources.ts`, `github-sources.ts`).
+  stopTakingEvents?.()
+  stopTakingEvents = onAutomationEvent(takeEvent)
   listenForResume(true)
   signInHandle = setInterval(() => {
     void checkSignInPauses()
@@ -2237,6 +2435,10 @@ export function stopSchedulerTicker(): void {
   bootTimers.clear()
   if (tickerHandle) clearInterval(tickerHandle)
   tickerHandle = null
+  stopTakingEvents?.()
+  stopTakingEvents = null
+  if (joinTimer) clearTimeout(joinTimer)
+  joinTimer = null
   if (signInHandle) clearInterval(signInHandle)
   signInHandle = null
   dayCounts?.close()

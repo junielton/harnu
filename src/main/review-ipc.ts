@@ -30,9 +30,9 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { spawnEnvOnce } from './appimage-env'
 import { folderKey } from './claude-config'
-import { isGhThrottled, runGh } from './gh-runner'
-import { githubReadsPaused } from './github-budget-tracker'
-import { ghCacheFresh } from './reaper/scan-core'
+import { repoRoot } from './data-dir'
+import { runGh } from './gh-runner'
+import { githubReader } from './automations/github-reader'
 import { parsePrList } from './pr-stack-core'
 import {
   annotateWordDiffs,
@@ -100,30 +100,6 @@ const DEFAULT_MAX_ROWS = 60_000
 /** Rows past which word-level annotation is skipped (see `annotateWordDiffs`). */
 const WORD_DIFF_ROW_BUDGET = 20_000
 
-/** Fields the evidence header needs; a subset of what the PR Stack asks for. */
-const GH_FIELDS = [
-  'number',
-  // T243 — the PR's GraphQL NODE id, which is what every mutation on a pull
-  // request takes (`markFileAsViewed`'s `pullRequestId` is not the number).
-  // It rides this same already-cached call, so having it costs nothing.
-  'id',
-  'title',
-  'headRefName',
-  // T246 — the PR's current head SHA. Rides the SAME already-cached call, so
-  // "is what I am reading still the head?" costs nothing extra and is answered
-  // as a boolean instead of as an age.
-  'headRefOid',
-  'baseRefName',
-  'state',
-  'isDraft',
-  'mergeable',
-  'reviewDecision',
-  'statusCheckRollup',
-  'url',
-  'author',
-  'updatedAt'
-].join(',')
-
 /** Run a git command in `cwd`; returns stdout, or `null` on ANY failure. */
 async function runGit(cwd: string, args: readonly string[]): Promise<string | null> {
   try {
@@ -174,52 +150,49 @@ async function runGhStdin(
   }
 }
 
-// ── gh cache (TTL reused from the Reaper) ──────────────────────────────────
-
-interface GhCacheEntry {
-  fetchedAt: number
-  /** `null` = gh is absent/unauthenticated, which is itself a cacheable fact. */
-  json: string | null
-}
-
-const ghCache = new Map<string, GhCacheEntry>()
+// ── Pull requests (the shared GitHub reader) ───────────────────────────────
 
 /**
- * `gh pr list` for a repo, behind the Reaper's cache TTL ({@link ghCacheFresh})
- * so opening the pane repeatedly doesn't hammer the API. A failure is cached
- * too: on a machine with no `gh` the answer will not change in 30 minutes, and
- * re-paying a process spawn to learn that again is pure latency.
+ * The repo's PRs as `gh pr list` JSON, or `null` when `gh` cannot answer here
+ * (absent, signed out, not a GitHub remote), which is not an error (AC4).
+ *
+ * Automations P5 S-10: they come from the app's one GitHub reader, so the pane,
+ * the PR stack and the automations on a repo share one read. It asks by the main
+ * checkout, the key the others ask with. An open is served what the reader holds
+ * while that is younger than the reader's own period; `force` (Refresh) always
+ * reads.
+ *
+ * A read the budget held back serves the last known PRs, however old (T611). So
+ * does an open whose read failed or is still running after {@link GH_TIMEOUT_MS}
+ * (the reader allows a slow list longer, and its answer is there for the next
+ * open). A Refresh that failed says so instead.
+ *
+ * Newest first, as one `gh pr list` gives them: the reader puts the open PRs
+ * first, and every lookup by branch takes the first match, so a branch with two
+ * PRs would otherwise change which one it binds to.
  */
 async function fetchPrJson(repoPath: string, force: boolean): Promise<string | null> {
-  const key = folderKey(repoPath)
-  const cached = ghCache.get(key)
-  // T611: while the GitHub budget is spent the last known list is served however old it is.
-  if (!force && cached && (ghCacheFresh(cached.fetchedAt, Date.now()) || githubReadsPaused())) {
-    return cached.json
-  }
-  let json: string | null = null
+  const root = repoRoot(repoPath)
+  const read = await withinGhTimeout(
+    githubReader.prs(root, { maxAgeMs: force ? 0 : githubReader.freshMs() })
+  )
+  const status = read?.status ?? 'failed'
+  const usable = status === 'ok' || status === 'paused' || (status === 'failed' && !force)
+  const held = usable ? githubReader.lastPrs(root) : null
+  return held && JSON.stringify([...held.prs].sort((a, b) => b.number - a.number))
+}
+
+/** `pending`, or `null` once {@link GH_TIMEOUT_MS} passes; the read itself runs on. */
+async function withinGhTimeout<T>(pending: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), GH_TIMEOUT_MS)
+  })
   try {
-    const { stdout } = await runGh(
-      ['pr', 'list', '--state', 'all', '--limit', '100', '--json', GH_FIELDS],
-      {
-        cwd: repoPath,
-        timeout: GH_TIMEOUT_MS,
-        windowsHide: true,
-        maxBuffer: GH_MAX_BUFFER,
-        consumer: 'review',
-        resource: 'graphql'
-      }
-    )
-    json = stdout
-  } catch (err) {
-    // T611: a throttled read is "not asked", not "gh is absent" — never cache it as that fact,
-    // and serve the last known list while the budget is spent.
-    if (isGhThrottled(err)) return cached?.json ?? null
-    // `gh` absent, not on PATH, or unauthenticated. Not an error here (AC4).
-    json = null
+    return await Promise.race([pending, late])
+  } finally {
+    clearTimeout(timer)
   }
-  ghCache.set(key, { fetchedAt: Date.now(), json })
-  return json
 }
 
 // ── Base resolution ────────────────────────────────────────────────────────
@@ -480,7 +453,7 @@ export interface ReviewLoadArgs {
   fetch?: boolean
   /** The bound session's end state, when the caller knows one. */
   session?: SessionEndState | null
-  /** Bypass the gh cache. */
+  /** Read the PRs anew instead of taking the shared read while it is fresh. */
   force?: boolean
   maxRows?: number
 }
@@ -765,9 +738,9 @@ export async function submitReview(args: ReviewSubmitArgs): Promise<ReviewSubmit
     return { ok: false, refusal: 'no-pr', detail: null, error: null }
   }
 
-  // The PR's own base, from the SAME cached `gh pr list` the snapshot read, so
-  // the guard compares the diff against the record it was built from rather
-  // than against a fresher one the operator never saw.
+  // The PR's own base, from the shared read: the one the snapshot was built from
+  // while that is fresh, a new one when the pane sat open longer. A PR that moved
+  // to another base meanwhile is refused as a base mismatch.
   const prs = parsePrList((await fetchPrJson(folder, false)) ?? '')
   const pr = prs.find((p) => p.number === prNumber) ?? null
 

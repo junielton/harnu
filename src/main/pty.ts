@@ -40,11 +40,18 @@ import {
   withReviewCorrective,
   type ReviewCorrective
 } from './review-corrective'
-import { injectHookSettings } from './hook-settings-blob'
+import { injectHookSettings, type HookSettingsBlobOptions } from './hook-settings-blob'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
 import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
 import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
+import {
+  isWithheldSession,
+  noteRunSpawnedSession,
+  takeRunSpawn,
+  tickSessionsReady
+} from './automations/tick-sessions'
+import { linkRunSession } from './automations/run-ledger'
 import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
@@ -685,10 +692,15 @@ export function setHarnuPreambleProvider(fn: () => string): void {
  * NEVER applied to `shell` kind. The blob carries the bridge token —
  * never log its value.
  */
-let hookSettingsProvider: () => string | null = () => null
+let hookSettingsProvider: (opts?: HookSettingsBlobOptions) => string | null = () => null
 
-/** Wire the per-session hook-settings provider (called once by the integrator). */
-export function setHookSettingsProvider(fn: () => string | null): void {
+/**
+ * Wire the per-session hook-settings provider (called once by the integrator). T90 (A-1): a session an
+ * automation run started asks for `runTools`, the run ledger's tool hooks.
+ */
+export function setHookSettingsProvider(
+  fn: (opts?: HookSettingsBlobOptions) => string | null
+): void {
   hookSettingsProvider = fn
 }
 
@@ -1724,6 +1736,12 @@ async function createPtyUnguarded(
     let scopedSpawn: PendingSpawn | undefined
     /** The folder a resumed step session's credential was bound to (its first spawn's). */
     let scopedFolder: string | undefined
+    /**
+     * Automations P5 S-12 (R-7): a session a Make changes run started (its `create_session`, or a card
+     * its manifest stamped) gets no `harnu.mcp.json`, at its first spawn and at every resume, so it
+     * cannot start a third; a step card keeps its step credential (no verb of it starts a session).
+     */
+    let runWithheld = false
     if (kind === 'claude-new') {
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
@@ -1741,6 +1759,23 @@ async function createPtyUnguarded(
         // (a park, a usage-limit pause, an app restart) is given the same scope again.
         await rememberScopedSession(effectiveClaudeSessionId, scopedSpawn, opts.cwd ?? '')
       }
+      // S-12: a spawn a run asked for left a note (`create_session` by folder, a drained card by its
+      // boot prompt). Its id is minted here and in the run set before the process starts, so not even
+      // its first event can trigger an automation.
+      if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
+        const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
+          agentControlled: !!opts.agentControlled,
+          prompt: opts.bootOverride?.prePrompt
+        })
+        if (run) {
+          runWithheld = true
+          effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+          if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+          await noteRunSpawnedSession(effectiveClaudeSessionId)
+          // T90: its writes are the run's own.
+          linkRunSession(effectiveClaudeSessionId, run)
+        }
+      }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
       // BUG-6: a session Harnu started for a step comes back as a plain resume, whoever resumes it. It
       // keeps the credential of its step (minted afresh), never the full server and never none at all.
@@ -1748,6 +1783,8 @@ async function createPtyUnguarded(
       const known = await scopedSessionFor(opts.claudeSessionId)
       scopedSpawn = known?.spawn
       scopedFolder = known?.folder
+      await tickSessionsReady()
+      runWithheld = isWithheldSession(opts.claudeSessionId)
     }
     if (kind === 'claude-new') {
       // A caller-minted uuid (T245) is emitted as `--session-id`; without one
@@ -1904,7 +1941,8 @@ async function createPtyUnguarded(
     } else {
       // Prepend Harnu's app-managed --mcp-config (when the MCP server is enabled)
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
-      args = orderMcpArgs(mcpArgsProvider(), spawnCfg.args)
+      // S-12: never for a session a run started, whoever spawns or resumes it.
+      args = orderMcpArgs(runWithheld ? [] : mcpArgsProvider(), spawnCfg.args)
     }
     // Every argv injector runs INSIDE `withOptionArgs`, which hands them only the
     // OPTION portion and re-appends the bare `--` + positional pre-prompt tail
@@ -1931,7 +1969,8 @@ async function createPtyUnguarded(
       // lifecycle to the Hook Bridge (event-driven fleet state) and Harnu owns
       // notifications. Composes with any user `--settings` without clobbering it.
       // Applied to agent + non-agent spawns alike; a `null` provider is a no-op.
-      const hookBlob = hookSettingsProvider()
+      // T90 (A-1): a session a run started also reports its tool calls, for the run ledger.
+      const hookBlob = hookSettingsProvider(runWithheld ? { runTools: true } : undefined)
       if (hookBlob) out = injectHookSettings(out, hookBlob)
       // T217: emit `--plugin-dir <staged>` for the bundled skills this FOLDER has
       // switched on. A skill that is off is never staged, so it is absent from the

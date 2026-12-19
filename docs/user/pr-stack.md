@@ -405,16 +405,36 @@ Two clocks feed the canvas:
 - A **faster refresh while the canvas is open**, because readiness rots quickly:
   an hour is fine for "is this worktree still needed" and far too slow for "is
   this PR green right now". Set it in **Settings → PR Stack**: 30s, 90s
-  (default), 5min, 10min, or off. Each tick is two `gh` calls per open repo
-  (the PR list and one review-thread query), so shorter keeps CI honest and
-  costs more traffic. Turning it off leaves the
-  Refresh button as the only way to fetch. A change applies right away, even to
-  a canvas sitting open behind the dialog.
+  (default), 5min, 10min, or off. Each tick asks one review-thread query of its
+  own, and takes the pull requests from Harnu's shared GitHub reader: the same
+  read your [automations](./automations.md) and the other screens use. That read
+  is made at most once a minute per repo (every five minutes while your GitHub
+  budget runs low), whoever asks for it, so a 30s refresh gets new pull requests
+  once a minute and an open canvas next to automations on the same repo costs no
+  extra list reads. Opening the canvas, or coming back to its tab, takes that same
+  read while it is fresh; **Refresh** always asks GitHub again. Turning it off leaves the Refresh button as the only way to
+  fetch. A change applies right away, even to a canvas sitting open behind the
+  dialog.
 
-The **Refresh** button in the floating toolbar fetches on demand, and the
-timestamp next to it always tells you how stale you are. The icon spins for both
+**Opening does not wait for GitHub.** The canvas draws at once what Harnu already
+knows about the repo: the last pull request list any part of it read, or, after a
+restart, the list it saved on this computer. The time next to **Refresh** then reads
+**as of 10:42** (**as of Dec 16, 10:42** when the list is not from today) and the
+refresh icon is busy. When GitHub answers, the cards change in place and the time goes
+back to a short age such as `now` or `2m`. Unresolved-thread counts and "behind" counts
+can be missing from that first picture; they come with the fresh list. A repo Harnu has
+never read shows an empty canvas until the first answer.
+
+Harnu saves a repo's list at most once every five minutes, so after a restart it can be a
+few minutes older than what you last saw. The lists are in the `pr-lists` folder of
+Harnu's data folder, one per repo for the last 30 repos, and hold what GitHub returned
+about the pull requests (titles, branches, authors, checks).
+
+The **Refresh** button in the floating toolbar always reads GitHub afresh rather
+than taking the shared read (opening the canvas takes the shared read while it is
+fresh), and the timestamp next to it always tells you how stale you are. The icon spins for both
 the manual and the background fetch, so you never have to wonder which is
-running.
+running. Refresh never takes the cards off the canvas.
 
 **If a refresh fails**, the canvas keeps the last good picture instead of going
 blank. The timestamp beside **Refresh** turns amber with a warning icon and keeps
@@ -450,7 +470,9 @@ is missing or not authenticated, the canvas says so and stays empty rather than
 guessing — run `gh auth login` and refresh. A slow or failed answer from a working
 `gh` is a different thing: it never shows this message, and never wipes a canvas
 that already has pull requests on it (see "If a refresh fails" above). The PR
-list gets up to two minutes to answer, the same budget the Cleanup scan uses.
+list gets up to two minutes to answer, the same budget the Cleanup scan uses. It
+holds every open pull request (up to 200) and the newest 100 of any state, so an
+old open PR is on the canvas too.
 
 Scope is **one repo at a time**, matching the Roadmap board. That is structural,
 not a limitation for its own sake: the whole arrangement rests on every chain

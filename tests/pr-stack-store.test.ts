@@ -391,8 +391,8 @@ describe('background refresh (T611)', () => {
     store.start(REPO)
     await vi.advanceTimersByTimeAsync(0)
     expect(prStackLoad).toHaveBeenCalledTimes(1)
-    // The load on open: no options at all.
-    expect(prStackLoad.mock.calls[0]).toEqual([REPO, []])
+    // The load on open: never `background`, so it runs whatever the budget.
+    expect(prStackLoad.mock.calls[0]).toEqual([REPO, [], { opening: true }])
 
     await vi.advanceTimersByTimeAsync(5_000)
     expect(prStackLoad).toHaveBeenCalledTimes(2)
@@ -400,6 +400,44 @@ describe('background refresh (T611)', () => {
 
     // A manual refresh goes through `load` without the flag, whatever the timer is doing.
     await store.load(REPO)
+    expect(prStackLoad.mock.calls[2]).toEqual([REPO, []])
+    store.stop()
+  })
+
+  // P5 S-11: the canvas shown again (a tab or group switch, another pane closing) is not a Refresh.
+  it('marks a canvas shown again as opening, and asks afresh when a PR link waits on it', async () => {
+    vi.useFakeTimers()
+    const prStackLoad = vi.fn(async () => snapshot())
+    vi.stubGlobal(
+      'window',
+      Object.assign(globalThis.window, {
+        api: {
+          prStackLoad,
+          prStackPrefs: vi.fn(async () => ({
+            autoRefresh: false,
+            intervalMs: 5_000,
+            showLabels: false,
+            openPrLinksInCanvas: false
+          }))
+        }
+      })
+    )
+    const store = usePrStackStore()
+    store.start(REPO)
+    await vi.advanceTimersByTimeAsync(0)
+
+    store.stop()
+    await vi.advanceTimersByTimeAsync(6_000)
+    store.start(REPO)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(prStackLoad.mock.calls[1]).toEqual([REPO, [], { opening: true }])
+
+    // The linked PR can be newer than the shared list, so this open reads GitHub.
+    store.stop()
+    await vi.advanceTimersByTimeAsync(6_000)
+    store.focusPr(987_654, REPO)
+    store.start(REPO)
+    await vi.advanceTimersByTimeAsync(0)
     expect(prStackLoad.mock.calls[2]).toEqual([REPO, []])
     store.stop()
   })

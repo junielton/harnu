@@ -31,6 +31,16 @@ import { SPEAK_MAX_CHARS } from '../speech-text'
 import { MEMORY_ENTRY_MAX_CHARS, parseMemoryPage, validateEntry } from './memory-core'
 import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-ops'
 import { isDayList } from '../automations/times-core'
+import { isProjectPath } from '../automations/events-core'
+import { GITHUB_LOGIN_RE } from '../automations/github-reader-core'
+import { COLUMN_ORDER } from '../roadmap-core'
+import {
+  EVALUATED_CONDITION_KINDS,
+  RUNNABLE_TRIGGER_KINDS,
+  automationRuleRefusal,
+  kindRefusal
+} from '../automations/rules-core'
+import type { Condition, Trigger } from '../automations/types'
 import {
   CARD_BODY_MAX_CHARS,
   CARD_COMPLEXITIES,
@@ -1331,15 +1341,38 @@ export function parseDeleteWorker(input: unknown): ParseResult<DeleteWorkerArgs>
 
 // ---- Automations P3 S-6: the automation verbs ---------------------------------
 
-/** The trigger and condition kinds phase 3 runs. Any other stored kind is refused by name. */
-export const AUTOMATION_TRIGGER_KINDS = ['interval', 'times'] as const
-export const AUTOMATION_CONDITION_KINDS = ['hours'] as const
+/**
+ * The trigger and condition kinds the verbs take (P5 S-5). Any other stored kind is refused by name
+ * (`automations/rules-core.ts`).
+ */
+export const AUTOMATION_TRIGGER_KINDS = RUNNABLE_TRIGGER_KINDS
+export const AUTOMATION_CONDITION_KINDS = EVALUATED_CONDITION_KINDS
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 const hhmmSchema = z.string().regex(HHMM, 'a time is written HH:MM (00:00 to 23:59)')
 
+/** The `on` each event trigger kind takes (spec § Sources). */
+const TRIGGER_ON: Readonly<Record<string, readonly string[]>> = {
+  pr: [
+    'review-requested',
+    'updated-after-review',
+    'reply',
+    'opened',
+    'check-red',
+    'check-green',
+    'merged'
+  ],
+  issue: ['opened'],
+  session: ['stopped', 'needs-input', 'failed'],
+  mission: ['step-done'],
+  card: ['moved']
+}
+
+const isText = (v: unknown, max: number): v is string =>
+  typeof v === 'string' && v.trim().length > 0 && v.length <= max
+
 /**
- * A trigger: `interval` (with its optional `days`) and `times` are checked in full; any other kind passes the shape check so
+ * A trigger: each kind the verbs take is checked in full; any other kind passes the shape check so
  * the plan can refuse it as `TRIGGER_NOT_AVAILABLE`, naming the kinds that run.
  */
 const AutomationTriggerSchema = z
@@ -1347,17 +1380,18 @@ const AutomationTriggerSchema = z
   .passthrough()
   .superRefine((t, ctx) => {
     const issue = (message: string): void => ctx.addIssue({ code: 'custom', message })
+    const raw = t as Record<string, unknown>
     if (t.kind === 'interval') {
-      const n = (t as { everyMinutes?: unknown }).everyMinutes
+      const n = raw.everyMinutes
       if (!Number.isInteger(n) || (n as number) < 1) {
         issue('an interval trigger takes everyMinutes, a whole number of 1 or more')
       }
-      const days = (t as { days?: unknown }).days
+      const days = raw.days
       if (days !== undefined && !isDayList(days)) {
         issue('an interval trigger takes days, 1 to 7 distinct numbers from 0 (Sunday) to 6')
       }
     } else if (t.kind === 'times') {
-      const { days, at } = t as { days?: unknown; at?: unknown }
+      const { days, at } = raw
       const daysOk =
         Array.isArray(days) &&
         days.length > 0 &&
@@ -1371,18 +1405,64 @@ const AutomationTriggerSchema = z
       } else if (new Set(at).size !== at.length) {
         issue('each time once')
       }
+    } else if (t.kind === 'file') {
+      if (!isText(raw.path, 512) || !isProjectPath(raw.path)) {
+        issue('a file trigger takes path, relative to the project and inside it')
+      }
+    } else if (Object.hasOwn(TRIGGER_ON, t.kind)) {
+      const ons = TRIGGER_ON[t.kind]
+      if (typeof raw.on !== 'string' || !ons.includes(raw.on)) {
+        issue(`a ${t.kind} trigger takes on, one of ${ons.join(', ')}`)
+      }
+      if (t.kind === 'pr' && raw.mine !== undefined && typeof raw.mine !== 'boolean') {
+        issue('a pr trigger takes mine as true or false')
+      }
+      if (
+        t.kind === 'card' &&
+        raw.to !== undefined &&
+        !(COLUMN_ORDER as readonly unknown[]).includes(raw.to)
+      ) {
+        issue(`a card trigger takes to, one of the board columns ${COLUMN_ORDER.join(', ')}`)
+      }
     }
   })
 
-/** A condition: `hours` is checked in full; any other kind is left for `CONDITION_NOT_AVAILABLE`. */
+/**
+ * A condition: each kind the verbs take is checked in full; any other kind is left for
+ * `CONDITION_NOT_AVAILABLE`.
+ */
 const AutomationConditionSchema = z
   .object({ kind: z.string().min(1) })
   .passthrough()
   .superRefine((c, ctx) => {
-    if (c.kind !== 'hours') return
-    const { from, to } = c as { from?: unknown; to?: unknown }
-    if (!hhmmSchema.safeParse(from).success || !hhmmSchema.safeParse(to).success) {
-      ctx.addIssue({ code: 'custom', message: 'an hours condition takes from and to as HH:MM' })
+    const issue = (message: string): void => ctx.addIssue({ code: 'custom', message })
+    const raw = c as Record<string, unknown>
+    if (c.kind === 'hours') {
+      if (!hhmmSchema.safeParse(raw.from).success || !hhmmSchema.safeParse(raw.to).success) {
+        issue('an hours condition takes from and to as HH:MM')
+      }
+    } else if (c.kind === 'people') {
+      const logins = raw.logins
+      const ok =
+        Array.isArray(logins) &&
+        logins.length >= 1 &&
+        logins.length <= 100 &&
+        logins.every((l) => typeof l === 'string' && GITHUB_LOGIN_RE.test(l))
+      if (!ok) issue('a people condition takes logins, 1 to 100 GitHub logins')
+    } else if (c.kind === 'label') {
+      if (!isText(raw.name, 100) || typeof raw.has !== 'boolean') {
+        issue('a label condition takes name (1 to 100 characters) and has (true or false)')
+      }
+    } else if (c.kind === 'branch') {
+      if (!isText(raw.glob, 200)) issue('a branch condition takes glob, 1 to 200 characters')
+    } else if (c.kind === 'paths') {
+      const globs = raw.globs
+      const ok =
+        Array.isArray(globs) &&
+        globs.length >= 1 &&
+        globs.length <= 20 &&
+        globs.every((g) => isText(g, 200))
+      if (!ok) issue('a paths condition takes globs, 1 to 20 patterns')
     }
   })
 
@@ -1533,28 +1613,25 @@ export type DeleteAutomationArgs = DeleteWorkerArgs
 export const parseDeleteAutomation = parseDeleteWorker
 
 /**
- * The refusal for a trigger or condition kind phase 3 does not run (spec "For sessions"), or
- * `undefined`. Judged on validated `create_automation` / `update_automation` args, before any
- * confirm, so the agent reads the code and the kinds that do run.
+ * The refusal for what the verb's own arguments already break (P5 S-5), or `undefined`. Judged on
+ * validated args before any confirm, so the agent reads the code and why. A create holds the whole
+ * automation, so every rule is judged: kinds, conditions and R-10. An update's `set` is judged on the
+ * kinds alone; the rest needs the stored automation and is judged when it is written.
  */
 export function automationKindRefusal(value: {
+  mode?: string
   triggers?: readonly { kind: string }[]
   conditions?: readonly { kind: string }[]
   set?: { triggers?: readonly { kind: string }[]; conditions?: readonly { kind: string }[] }
 }): string | undefined {
-  const triggers = value.triggers ?? value.set?.triggers ?? []
-  const conditions = value.conditions ?? value.set?.conditions ?? []
-  const runs = AUTOMATION_TRIGGER_KINDS as readonly string[]
-  const holds = AUTOMATION_CONDITION_KINDS as readonly string[]
-  const trigger = triggers.find((t) => !runs.includes(t.kind))
-  if (trigger) {
-    return `TRIGGER_NOT_AVAILABLE: "${trigger.kind}" does not run in this version; the trigger kinds that run are ${runs.join(', ')}`
+  if (value.set) {
+    return kindRefusal(value.set.triggers ?? [], value.set.conditions ?? [])?.message
   }
-  const condition = conditions.find((c) => !holds.includes(c.kind))
-  if (condition) {
-    return `CONDITION_NOT_AVAILABLE: "${condition.kind}" is not evaluated in this version; the condition kinds that are: ${holds.join(', ')}`
-  }
-  return undefined
+  return automationRuleRefusal({
+    mode: value.mode === 'act' ? 'act' : 'observe',
+    triggers: (value.triggers ?? []) as Trigger[],
+    conditions: (value.conditions ?? []) as Condition[]
+  })?.message
 }
 
 /** Validated args for the `orchestrator_arm` / `orchestrator_disarm` tools (T309). */

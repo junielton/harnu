@@ -119,10 +119,10 @@ describe('automation verbs on a read-only store (T25-2)', () => {
 describe('the handlers refuse a kind that is not available, by name (T25-3)', () => {
   const base = { name: 'n', prompt: 'p', folders: ['/org/www'], triggers: [weekdays] }
 
-  it('create_automation refuses an event trigger TRIGGER_NOT_AVAILABLE, naming what is available', async () => {
+  it('create_automation refuses a trigger kind that does not run TRIGGER_NOT_AVAILABLE, naming what is available', async () => {
     const res = await drive(
       'create_automation',
-      { ...base, triggers: [{ kind: 'pr', on: 'opened' }] },
+      { ...base, triggers: [{ kind: 'webhook' }] },
       folder
     )
     expect(res.isError).toBe(true)
@@ -131,20 +131,32 @@ describe('the handlers refuse a kind that is not available, by name (T25-3)', ()
     expect(text(res)).toContain('times')
   })
 
-  it('update_automation refuses an event trigger the same way', async () => {
+  it('create_automation refuses an inherited-property kind TRIGGER_NOT_AVAILABLE instead of throwing', async () => {
+    for (const kind of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      const res = await drive(
+        'create_automation',
+        { ...base, triggers: [{ kind, on: 'x' }] },
+        folder
+      )
+      expect(res.isError, kind).toBe(true)
+      expect(text(res), kind).toContain('TRIGGER_NOT_AVAILABLE')
+    }
+  })
+
+  it('update_automation refuses a trigger kind that does not run the same way', async () => {
     const res = await drive(
       'update_automation',
-      { id: existing.id, set: { triggers: [{ kind: 'issue', on: 'opened' }] } },
+      { id: existing.id, set: { triggers: [{ kind: 'webhook' }] } },
       folder
     )
     expect(res.isError).toBe(true)
     expect(text(res)).toContain('TRIGGER_NOT_AVAILABLE')
   })
 
-  it('create_automation refuses a condition that is not hours CONDITION_NOT_AVAILABLE', async () => {
+  it('create_automation refuses a condition kind it does not evaluate CONDITION_NOT_AVAILABLE', async () => {
     const res = await drive(
       'create_automation',
-      { ...base, conditions: [{ kind: 'branch', glob: 'main' }] },
+      { ...base, conditions: [{ kind: 'weather' }] },
       folder
     )
     expect(res.isError).toBe(true)

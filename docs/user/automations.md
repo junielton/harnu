@@ -74,11 +74,23 @@ Clicking a project's card header opens that **project**: its automations in one 
 ### The fields
 
 - **Name**: whatever helps you tell them apart.
-- **When**: what starts it. **Add another** opens the list of triggers; this version has two, both under Time. The edit button on a trigger opens its small form in place.
+- **When**: what starts it, 1 to 5 triggers, any one of which starts a run. **Add another** opens the list of triggers in two columns: **Time**, **Sessions** (a session stops, needs you, or fails), **Missions and board** (a mission step is done, a card moves), **Files** (a file changes) and **GitHub** (a review is requested from you, new commits land on a PR you reviewed, someone replies to you on a PR, a PR is opened, a check turns red or green, a PR merges, an issue is opened). GitHub is checked every minute. The edit button on a trigger opens its small form in place; a trigger with nothing to fill in has no edit button.
+  - **A file changes**: the path, relative to the project. A folder counts every file under it. A path that is absolute or climbs out of the project is marked and not saved.
+  - **A card moves**: the column it moves to, or any column.
+  - **A check turns red** or **green**: **Only PRs you wrote** narrows it to your own pull requests. Those checks count as yours, so a _Make changes_ automation on them needs no people (see Only if).
+  - **GitHub needs a GitHub project.** If one of the automation's projects is not on GitHub (its `origin` is elsewhere, or there is none), the GitHub triggers are greyed out with that reason, and a GitHub trigger already on the automation cannot be saved until you remove it or that project.
+  - With an event trigger the dialog does not estimate runs a week: it runs when the event happens. Harnu watches for it by itself and starts Claude only then.
+  - **A run's own changes do not restart its automation.** When a run edits a file its automation watches, moves a card it watches or closes a mission step it watches, Harnu does not start that automation again for it. The history shows one line, **Its own run made this change.**, in place of a run. Harnu knows which changes are the run's because it records what the run writes: its file edits, the files that change while one of its commands runs, and the cards it moves. An edit someone else makes and a change by another automation still start it, with one exception: a file that changes while one of the run's commands runs, give or take a second, counts as the run's own, whoever wrote it. Events that arrive while the run is working wait until it ends, then a few seconds more. One limit: after Harnu restarts it no longer knows what a run that was working wrote, so it may start the automation once more.
   - **Every few minutes or hours**: the number of minutes, and the days it runs on (all seven by default; a run belongs to the day it starts, in your computer's time zone). See "What a cadence actually costs" below before you set this low.
   - **On days and times**: the days, and 1 to 12 times as `HH:MM`, 24-hour, in your computer's time zone. **Add time** adds one; the × beside a time removes it. A value that is not a time is marked and not saved.
   - One day always stays on: if you try to turn off the last, it says "Pick at least one day."
-- **Only if**: **Add a condition** limits it to a window of the day (09:00 to 18:00 to start with). A run that comes due outside it does not start and is recorded as `skipped`. The start time is inside the window and the end time is not; a window like 22:00 to 06:00 crosses midnight. **Run now** ignores it.
+- **Only if**: **Add a condition** lists only the conditions your triggers can answer. All of them must hold.
+  - **Only between these hours** limits it to a window of the day (09:00 to 18:00 to start with). A run that comes due outside it does not start and is recorded as `skipped`. The start time is inside the window and the end time is not; a window like 22:00 to 06:00 crosses midnight. **Run now** ignores it.
+  - **From these people** (pull request and issue triggers): who must have caused the event. It lists everyone who can push to the projects; click a name to pick it, or type any GitHub login and press **Add**. If Harnu cannot read that list (the project is not on GitHub, `gh` is missing or signed out, reads are paused), it says so and you can still type logins. For a review request or a reply, the pull request's author must be on the list too, except that you always count as the author.
+  - **Not a draft**, **Branch matches** (a glob like `release/*`) and **Has a label** (or does not have it): pull request triggers; labels work on issues too.
+  - **Paths match** (globs like `src/**`): file triggers only, and not together with a pull request trigger.
+  - If you remove the trigger a condition needs, the condition is marked and the automation cannot be saved until you remove it or add such a trigger.
+  - **Make changes needs people.** An automation that can make changes and that other people can set off (any GitHub trigger except a merge, and except a check on your own pull requests) cannot be saved without **From these people**, with at least one person on it. The red note under **Make changes** says why.
 - **Do**: the prompt, the only place the job lives. Type `/` to name a skill; see "Naming a skill in the prompt" below.
 - **In**: the projects it runs in, 1 to 20. **Add project** picks from the folders the sidebar knows, or **Choose another folder…** to browse. Each project is the working directory of its own runs and keeps its own last run, failure count and pause, so one broken project never stops the others.
 - **Allowed to**: **Read only** or **Make changes**. Read this section before you pick **Make changes**: "`observe` vs `act`" below.
@@ -90,7 +102,7 @@ Clicking a project's card header opens that **project**: its automations in one 
   - **Tells you**: **Never**, **Only when it cannot work**, **When it finds something** or **Every run**. See "Deciding how much you want to hear" below.
   - **Extras**: **Start from its last result** gives each run the previous run's result to start from; it costs a few tokens and is the cheapest way to stop an automation repeating itself. **Read pages on the web** turns on network access, for a read-only automation only; see "Network access is opt-in" below.
 
-The footer of the dialog estimates how many runs a week it will make. **Run on boot** and a custom system prompt are not in this dialog; an automation that has them (an agent can set both) keeps them when you save.
+The footer of the dialog estimates how many runs a week it will make (clock triggers only). **Run on boot** and a custom system prompt are not in this dialog; an automation that has them (an agent can set both) keeps them when you save.
 
 **Delete** asks first, then stops it, removes it from every project and deletes its run history and its day counts. Nothing else is touched: no board card, no session, no file in your repo changes because an automation was deleted.
 
@@ -118,7 +130,14 @@ In the dialog these are **Read only** (`observe`) and **Make changes** (`act`).
 
 **Read only** is enforced by an allowlist, not by the prompt being polite. A run can use `Read`, `Grep`, `Glob` and `Skill`, and **no shell at all**. It has no network either, unless you tick **Read pages on the web**. Harnu starts it with exactly those built-in tools, so tools that run commands or change things never load: not `Bash`, `Monitor`, the worktree tools, scheduled-task and workflow tools, `SendMessage` or `ToolSearch`; `Edit`, `Write`, `NotebookEdit` and subagents are denied by name on top of that. It gets git and pull-request facts from Harnu's own read tools (the worktree list, the fleet, a mission's progress), because a command that looks read-only can still write a file. A handful of Harnu's tools are reachable (reading memory, the fleet or a mission, creating or updating a roadmap card, sending a notification); anything that would start a session, open a worktree or dispatch cards is refused. It can raise a card and tell you; it cannot act on its own conclusion.
 
-**Make changes is full, unattended write access.** It runs with permissions bypassed and the whole Harnu toolset: editing files, committing, pushing, dispatching sessions. The dialog shows a red note while it is chosen.
+**Make changes is full, unattended write access.** It runs with permissions bypassed and every tool but Claude's own `SendMessage`, with the whole Harnu toolset: editing files, committing, pushing, dispatching sessions. The dialog shows a red note while it is chosen.
+
+Each **Make changes** run connects to Harnu with a key of its own, so Harnu knows what the run caused:
+
+- A session the run starts, directly or through a card it sends to the board, gets no Harnu tools (a mission step's session keeps the few its step needs), the first time and every time it is resumed. It can do the work it was given, but it cannot start another session.
+- That session never starts an automation that listens for sessions stopping, failing or needing input, even after many later runs or a restart. Neither does the turn a run's message causes in another session, however long that turn runs. A message that has not started a turn within 10 minutes stops counting.
+- A run reaches another session through Harnu's `message_session` rather than `SendMessage`, which is why it does not get `SendMessage`.
+- A card the run sent stays marked as the run's until someone else sends it to the board again; then it starts like any other card.
 
 **The one fact to remember: an automation that may make changes does not stop at the Approval Inbox.** The Inbox exists to hold a tool call until you click Allow or Deny; bypassing permissions skips it. If the prompt is ambiguous or the model has a bad turn, whatever it decides happens, with nobody there to say no.
 
@@ -173,6 +192,8 @@ Older versions let a read-only automation carry **Extra read commands** (your ow
 **What it did** is the history: every run of every project, grouped by day, newest first. Harnu keeps the most recent 200 runs per automation; older ones roll off. A run's stored result is cut at 4000 characters.
 
 **Every run is asked to end with a result line**: `result: nothing` when it found nothing and did nothing, or `result: <one sentence>` saying what it found or did. That line is how Harnu tells a **useful run** from a quiet one: the bars, "useful runs this week", and the right slot of a row all count useful runs. Harnu removes the line from the result it stores. A run that leaves it out still counts as useful when it finished `ok` with something to say. Runs from before this version were never asked, so they count as neither.
+
+**Open a run to see why it ran.** A run on the clock says "Ran on the clock at" its time. A run an event started says its trigger line instead, such as `Trigger: review requested · org/repo#418 · 4be1c02, at 09:12`, and how many more events on the same subject joined it. The line holds only ids, never a title or a comment.
 
 **A run that is waiting leaves no row.** `skipped` means a time was dropped without starting Claude: another run of the same automation was already waiting, or **Only if** did not hold.
 

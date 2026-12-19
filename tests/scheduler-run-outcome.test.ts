@@ -339,6 +339,92 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     expect(runs[0].status).toBe('timeout')
   })
 
+  // Automations P5 S-2, R-7 / ac-1: the tick set must not depend on the companion. With no
+  // companion plan (mode off, a CLI newer than verified, sideload blocked) the run still carries
+  // Harnu's hooks, so its Stop reaches the session source with the automation's own folder.
+  it('a tick spawned without the companion lands in the tick set, and its Stop emits no event', async () => {
+    const child = new FakeChild()
+    h.spawn.mockReturnValue(child)
+    h.hookBlob = '{"hooks":{}}'
+    const [worker] = await save(baseDraft(h.userDataDir))
+    await runNow(worker.id)
+    await vi.waitFor(() => {
+      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
+    })
+
+    const argv = h.spawn.mock.calls[0][1] as string[]
+    const at = argv.indexOf('--session-id')
+    expect(at).toBeGreaterThan(0)
+    expect(at).toBeLessThan(argv.indexOf('--'))
+    const sid = argv[at + 1]
+    expect(sid).toMatch(/^[0-9a-f-]{36}$/)
+
+    const { isTickSession, tickSessions } = await import('../src/main/automations/tick-sessions')
+    const { sessionEvent } = await import('../src/main/automations/events-core')
+    expect(isTickSession(sid)).toBe(true)
+    const stop = { folder: h.userDataDir, prev: 'working', next: 'idle', event: 'Stop', ts: 1 }
+    expect(sessionEvent({ sessionId: sid, ...stop } as never, tickSessions())).toBeNull()
+    // The control: the same Stop from a session no run started does emit.
+    expect(
+      sessionEvent({ sessionId: 'op-session', ...stop } as never, tickSessions())
+    ).not.toBeNull()
+
+    child.emit('exit', 0)
+    await vi.waitFor(async () => {
+      if ((await runsFor(worker.id)).length < 1) throw new Error('run not recorded yet')
+    })
+  })
+
+  // S-2's verifier found the order unpinned: the run's session id must already be in the set at the
+  // moment the child is spawned, or an event of the run's first instant could trigger an automation.
+  it("notes the run's session id before it spawns the run", async () => {
+    const { isTickSession } = await import('../src/main/automations/tick-sessions')
+    const child = new FakeChild()
+    const seenAtSpawn: boolean[] = []
+    h.spawn.mockImplementation((_cmd: string, argv: string[]) => {
+      seenAtSpawn.push(isTickSession(argv[argv.indexOf('--session-id') + 1]))
+      return child
+    })
+    const [worker] = await save(baseDraft(h.userDataDir))
+    await runNow(worker.id)
+    await vi.waitFor(() => {
+      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
+    })
+    expect(seenAtSpawn).toEqual([true])
+    child.emit('exit', 0)
+    await vi.waitFor(async () => {
+      if ((await runsFor(worker.id)).length < 1) throw new Error('run not recorded yet')
+    })
+  })
+
+  it('every tick gets its own session id', async () => {
+    const a = new FakeChild()
+    const b = new FakeChild()
+    h.spawn.mockReturnValueOnce(a).mockReturnValueOnce(b)
+    const [worker] = await save(baseDraft(h.userDataDir))
+    await runNow(worker.id)
+    await vi.waitFor(() => {
+      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
+    })
+    a.emit('exit', 0)
+    await vi.waitFor(async () => {
+      if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
+    })
+    await runNow(worker.id)
+    await vi.waitFor(() => {
+      if (h.spawn.mock.calls.length < 2) throw new Error('second not spawned yet')
+    })
+    const sidOf = (i: number): string => {
+      const argv = h.spawn.mock.calls[i][1] as string[]
+      return argv[argv.indexOf('--session-id') + 1]
+    }
+    expect(sidOf(0)).not.toBe(sidOf(1))
+    b.emit('exit', 0)
+    await vi.waitFor(async () => {
+      if ((await runsFor(worker.id)).length < 2) throw new Error('run not recorded yet')
+    })
+  })
+
   it('stop() kills a live tick and records `stopped`', async () => {
     const child = new FakeChild()
     h.spawn.mockReturnValue(child)

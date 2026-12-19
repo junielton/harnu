@@ -39,6 +39,7 @@ import {
   doText,
   lastRunAt,
   pausedIn,
+  isOwnRunSkip,
   runDays,
   runWhat,
   SUBJECT_HUE,
@@ -144,18 +145,32 @@ function runFolder(r: AutomationRun): string | undefined {
   )
 }
 
+/** A row's sentence: the run's own, or (T90) the own-run skip's. */
+const rowText = (r: AutomationRun): string =>
+  isOwnRunSkip(r) ? t('automations.detail.ownRunSkip') : runWhat(r)
+const rowClass = (r: AutomationRun): string =>
+  r.status === 'ok' ? 'text-text-2' : isOwnRunSkip(r) ? 'text-text-3' : 'text-red'
+
 function toggle(r: AutomationRun): void {
   const key = keyOf(r)
   openKey.value = openKey.value === key ? null : key
 }
 
-/** Why it ran, the model and how long: the open row's last line. */
+/**
+ * Why it ran, the model and how long: the open row's last line. An event run says its stored
+ * trigger line (R-6: ids, enum values and short shas only, never a title) and how many events joined
+ * it; a clock run says when it ran.
+ */
 function meta(r: AutomationRun): string {
-  return [
-    t('automations.detail.ranOnClock', { time: clockTime(r.startedAt) }),
-    props.automation.model,
-    formatDuration(r.durationMs)
-  ].join(' · ')
+  const time = clockTime(r.startedAt)
+  const joined = r.trigger?.also?.length ?? 0
+  const why = r.trigger?.line
+    ? [
+        t('automations.detail.ranOnEvent', { line: r.trigger.line, time }),
+        ...(joined > 0 ? [t('automations.detail.joined', { n: joined }, joined)] : [])
+      ]
+    : [t('automations.detail.ranOnClock', { time })]
+  return [...why, props.automation.model, formatDuration(r.durationMs)].join(' · ')
 }
 
 // ── The rule and the projects ───────────────────────────────────────────────────────────────
@@ -322,7 +337,7 @@ const projects = computed(() =>
             <button
               type="button"
               data-dsqa-part="run-row"
-              :data-kind="r.status === 'ok' ? 'useful' : 'failed'"
+              :data-kind="r.status === 'ok' ? 'useful' : isOwnRunSkip(r) ? 'own-run' : 'failed'"
               :aria-expanded="openKey === keyOf(r) ? 'true' : 'false'"
               class="run-row flex min-h-[34px] w-full min-w-0 items-center gap-2.5 text-left"
               @click="toggle(r)"
@@ -345,9 +360,9 @@ const projects = computed(() =>
               >
               <span
                 class="run-what min-w-0 flex-1 truncate text-[12.5px] leading-[18px]"
-                :class="r.status === 'ok' ? 'text-text-2' : 'text-red'"
-                :title="runWhat(r)"
-                >{{ runWhat(r) }}</span
+                :class="rowClass(r)"
+                :title="rowText(r)"
+                >{{ rowText(r) }}</span
               >
               <component
                 :is="openKey === keyOf(r) ? ChevronDown : ChevronRight"

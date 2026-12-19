@@ -247,9 +247,17 @@ import {
   dropPendingSpawn,
   registerPendingSpawn,
   type PendingSpawn,
-  type Scope
+  type NarrowScope,
+  type RunScope
 } from './scope'
 import { pokeManifestDrain } from '../manifest-drain'
+import {
+  dropRunSpawn,
+  markMessagedTurn,
+  noteRunSpawn,
+  noteRunSpawnedSession,
+  unmarkMessagedTurn
+} from '../automations/tick-sessions'
 import { isFolderDenied, isWithinRoot, normalizePath, resolveKnownFolder } from './permission-core'
 import { scanFolders } from '../claude-reader'
 import { createGrant } from './grant-registry'
@@ -325,8 +333,9 @@ import {
 } from '../scheduler-shell'
 import type { StoredAutomation } from '../automations/store'
 import { loadRuns } from '../scheduler-store'
-import type { Condition, Trigger } from '../automations/types'
+import type { Condition, Run as AutomationRun, Trigger } from '../automations/types'
 import { storedInterval } from '../automations/times-core'
+import { AutomationRuleError } from '../automations/rules-core'
 import {
   automationKindRefusal,
   parseCreateAutomation,
@@ -356,7 +365,13 @@ import { planHideFolder, summarizeHide } from './hide-folder-core'
  * was started for) or the observe worker of a folder (a scoped bearer, Missions v4 S-25). Absent = an ordinary MCP
  * client (the main bearer).
  */
-export type HandlerCaller = { kind: 'scoped'; scope: Scope }
+export type HandlerCaller =
+  | { kind: 'scoped'; scope: NarrowScope }
+  /**
+   * Automations P5 S-12: a _Make changes_ run on its own credential. It holds every verb, so no check
+   * narrows it; the verbs that start or reach a session read it to note what the run caused.
+   */
+  | { kind: 'run'; scope: RunScope }
 
 /** Everything a handler may need beyond its own validated `input`. */
 export interface ToolHandlerCtx {
@@ -804,7 +819,7 @@ function cardSetErrorMessage(err: Exclude<ReturnType<typeof planCardSet>, { ok: 
     case 'CARD_CLOSED':
       return 'CARD_CLOSED: this card is done — Done is immutable by verb; ask the operator to reopen it on the board if it needs more work.'
     case 'CONTROLLED_FIELD':
-      return `CONTROLLED_FIELD: update_card cannot write ${err.fields.join(', ')} — status changes go through move_card (backlog|ready|review only); session/evidence/provenance/approved/approvedBodyHash are Harnu/human-owned channels (the last two are written ONLY by the manifest go — submit_manifest).`
+      return `CONTROLLED_FIELD: update_card cannot write ${err.fields.join(', ')} — status changes go through move_card (backlog|ready|review only); session/evidence/provenance/approved/approvedBodyHash/dispatchedBy are Harnu/human-owned channels (the last three are written ONLY by the manifest go — submit_manifest).`
     case 'UNKNOWN_FIELD':
       return `BAD_ARGS: unknown set field(s) ${err.fields.join(', ')} — editable fields are title/kind/complexity/parent/deps/substrate/priority/spec/prd/adr.`
     case 'SUBSTRATE_LOCKED':
@@ -1149,6 +1164,7 @@ const createSessionHandler: Handler = async (args, ctx) => {
   // is minted when the spawn reaches `pty:create` (that is where the session id is fixed).
   const stepSpawn = await stepSpawnOf(args, folder)
   if (stepSpawn && 'error' in stepSpawn) return errorResult(stepSpawn.error)
+  const run = runOf(ctx)
   const payload: Record<string, unknown> = { folder }
   const prePrompt = strField(args, 'prePrompt')
   if (prePrompt) payload.prePrompt = prePrompt
@@ -1180,11 +1196,19 @@ const createSessionHandler: Handler = async (args, ctx) => {
       // Noted only once the folder's single-occupancy reservation is held (this runs after it), so a
       // refused duplicate never replaces the note of the spawn that is really in flight.
       if (stepSpawn) registerPendingSpawn(folder, stepSpawn, Date.now(), { agentOnly: true })
+      // Automations P5 S-12 (R-7): a run's child. `pty:create` takes this note, withholds the config
+      // and puts the id it mints in the run set before the process starts.
+      if (run) noteRunSpawn({ run, folder, agentOnly: true })
       let result = await bridge.dispatch('session.create', p)
       if (asRecord(result).error === 'FOLDER_NOT_FOUND') {
         result = await ensureFolderThenRetryCreate(folder, p, bridge)
       }
       if (stepSpawn && !dispatchSucceeded(result)) dropPendingSpawn(folder)
+      if (run && !dispatchSucceeded(result)) dropRunSpawn(folder)
+      if (run && dispatchSucceeded(result)) {
+        const syntheticId = strField(asRecord(result), 'syntheticId')
+        if (syntheticId) await noteRunSpawnedSession(syntheticId)
+      }
       // BUG-30 D3: register ONLY on a successful dispatch — a failed one must
       // register nothing, or the registry re-creates the ok:true-but-no-session
       // lie. Registering here (as soon as the syntheticId is known, before
@@ -1251,10 +1275,17 @@ const createSessionHandler: Handler = async (args, ctx) => {
   )
   // Campaign spec §3.2: the dispatch is a ledger event — written here, once, on success.
   const sessionId = createdSessionId(res)
+  // S-12: the real id, once it materialized (`pty:create` noted it already; this is belt and braces).
+  if (run && sessionId) await noteRunSpawnedSession(sessionId)
   if (sessionId) {
     await recordLedgerEvent(folder, { folder }, { kind: 'dispatched', ref: sessionId, sessionId })
   }
   return res
+}
+
+/** Automations P5 S-12: the run a caller's credential names (`run:<sid>`), or `undefined`. */
+function runOf(ctx: ToolHandlerCtx): string | undefined {
+  return ctx.caller?.kind === 'run' ? `run:${ctx.caller.scope.sessionId}` : undefined
 }
 
 /** The session id a successful `create_session` ACK names (materialized, else synthetic). */
@@ -2512,6 +2543,8 @@ async function stampManifestAndAck(
   selectedSlugs: readonly string[],
   substrateOverrides: Readonly<Record<string, string>>,
   approvalSource: string,
+  /** Automations P5 S-12: who submitted it, so a run's stamp records the run (`dispatchedBy`). */
+  caller: HandlerCaller | undefined,
   /** Fields the ACK gains, decided once the stamped cards are known (the proactive hint, S-34). */
   extra?: (stamped: readonly string[]) => Promise<Record<string, unknown>>
 ): Promise<CallToolResult> {
@@ -2520,7 +2553,8 @@ async function stampManifestAndAck(
     resolved,
     selectedSlugs,
     Date.now(),
-    substrateOverrides
+    substrateOverrides,
+    caller?.kind === 'run' ? `run:${caller.scope.sessionId}` : null
   )
   const skipped = resolved.map((r) => r.slug).filter((slug) => !selectedSlugs.includes(slug))
   // Campaign spec §3.2: each stamped card drains into a dispatch — one ledger row per card.
@@ -2642,7 +2676,14 @@ const submitManifestHandler: Handler = async (args, ctx) => {
     if (refusedStep) return errorResult(refusedStep)
     // Partial-go (§2.2): unchecked cards are UNTOUCHED, not denied — including
     // the all-unchecked case, which is a legal no-op Allow, never an error.
-    return stampManifestAndAck(folder, resolved, selectedSlugs, substrateOverrides, 'manifest go')
+    return stampManifestAndAck(
+      folder,
+      resolved,
+      selectedSlugs,
+      substrateOverrides,
+      'manifest go',
+      ctx.caller
+    )
   }
 
   // T187: the silently-allowed path — reached with "Ask before agent actions"
@@ -2678,6 +2719,7 @@ const submitManifestHandler: Handler = async (args, ctx) => {
     selectedSlugs,
     substrateOverrides,
     'manifest self-approved (agent, ask off)',
+    ctx.caller,
     (stamped) =>
       // Missions v4 S-34 (AC-82): each stamped card drains into one session. The operator's own Allow
       // (above) is never hinted: the operator is not a session that should lead a mission.
@@ -2845,8 +2887,15 @@ const messageSessionHandler: Handler = async (args, ctx) => {
     if (!address) return steerError('PEER_NO_SOCKET', ctx.folder)
   }
 
+  // Automations P5 S-12 (R-7, D-4): the turn a run's message causes triggers no automation. Marked
+  // before the send, so a turn that starts the instant the message lands is already covered.
+  const byRun = ctx.caller?.kind === 'run'
+  if (byRun) markMessagedTurn(sessionId)
   const sent = await sendPeerMessage(sessionId, message)
-  if (!sent.ok) return steerError(sent.code, ctx.folder)
+  if (!sent.ok) {
+    if (byRun) unmarkMessagedTurn(sessionId)
+    return steerError(sent.code, ctx.folder)
+  }
 
   // The audit row `handleToolCall` already wrote for this call carries only the
   // coarse gate summary. Add the one that names the RECIPIENT, the pid, the
@@ -3117,6 +3166,8 @@ const updateWorkerHandler: Handler = async (args) => {
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
     if (isNotAnInterval(err)) return errorResult((err as Error).message)
     if (isAutomationsReadOnly(err)) return readOnlyError(err)
+    // P5: a rule the changed automation breaks (`TRIGGER_NEEDS_PEOPLE`), as the automation verbs do.
+    if (err instanceof AutomationRuleError) return errorResult(err.message)
     throw err
   }
   const { worker, missingSkills, rejectedSkills, tickInFlight } = result
@@ -3162,6 +3213,8 @@ function readOnlyError(err: unknown): CallToolResult {
 
 /** The refusals every automation write shares, or `undefined` for an error to rethrow. */
 function automationRefusal(err: unknown): CallToolResult | undefined {
+  // P5 S-5: a rule the automation breaks (`TRIGGER_NEEDS_PEOPLE`, a project with no GitHub remote).
+  if (err instanceof AutomationRuleError) return errorResult(err.message)
   if (isSchedulerNotReady(err) || isWorkerNotFound(err)) {
     return errorResult((err as Error).message)
   }
@@ -3171,20 +3224,48 @@ function automationRefusal(err: unknown): CallToolResult | undefined {
 
 /** A validated trigger, reduced to the fields its kind stores. Other kinds never get this far. */
 function cleanTrigger(t: AutomationTriggerArg): Trigger {
-  if (t.kind === 'interval') {
-    const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
-    return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+  switch (t.kind) {
+    case 'interval': {
+      const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
+      return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+    }
+    case 'times': {
+      const days = [...(t.days as number[])].sort((x, y) => x - y)
+      return { kind: 'times', days, at: [...(t.at as string[])] }
+    }
+    case 'pr': {
+      const on = t.on as Extract<Trigger, { kind: 'pr' }>['on']
+      return typeof t.mine === 'boolean' ? { kind: 'pr', on, mine: t.mine } : { kind: 'pr', on }
+    }
+    case 'card':
+      return typeof t.to === 'string'
+        ? { kind: 'card', on: 'moved', to: t.to }
+        : { kind: 'card', on: 'moved' }
+    case 'file':
+      return { kind: 'file', path: String(t.path) }
+    default:
+      // `issue`, `session` and `mission` store their `on` alone.
+      return { kind: t.kind, on: t.on } as Trigger
   }
-  const days = [...(t.days as number[])].sort((x, y) => x - y)
-  return { kind: 'times', days, at: [...(t.at as string[])] }
 }
 
-/** A validated `hours` condition, reduced to its fields. */
-const cleanCondition = (c: AutomationTriggerArg): Condition => ({
-  kind: 'hours',
-  from: String(c.from),
-  to: String(c.to)
-})
+/** A validated condition, reduced to the fields its kind stores. */
+function cleanCondition(c: AutomationTriggerArg): Condition {
+  switch (c.kind) {
+    case 'people':
+      return { kind: 'people', logins: [...(c.logins as string[])] }
+    case 'label':
+      return { kind: 'label', name: String(c.name), has: c.has === true }
+    case 'branch':
+      return { kind: 'branch', glob: String(c.glob) }
+    case 'not-draft':
+      return { kind: 'not-draft' }
+    case 'paths':
+      return { kind: 'paths', globs: [...(c.globs as string[])] }
+    default:
+      return { kind: 'hours', from: String(c.from), to: String(c.to) }
+  }
+}
 
 /** The verb's validated fields as the shell takes them. */
 function agentFields(v: Record<string, unknown>): Partial<AutomationAgentFields> {
@@ -3258,7 +3339,17 @@ const listAutomationsHandler: Handler = async (args, ctx) => {
             ...automationProjectState(a, f),
             ...(state?.lastRunAt !== undefined ? { lastRunAt: state.lastRunAt } : {}),
             ...(state?.paused ? { paused: state.paused } : {}),
-            ...(state?.pending ? { pending: { at: state.pending.at } } : {})
+            ...(state?.pending ? { pending: { at: state.pending.at } } : {}),
+            // P5 S-5: event runs waiting (R-8), and the many-events row while it stands (R-11).
+            ...(state?.queue?.length ? { queued: state.queue.length } : {}),
+            ...(state?.manyEvents && state.manyEvents.answer === undefined
+              ? {
+                  manyEvents: {
+                    since: state.manyEvents.since,
+                    held: (state.queue ?? []).filter((q) => q.held).length
+                  }
+                }
+              : {})
           }
         })
         const interval = a.triggers.find((t) => t.kind === 'interval')
@@ -3274,7 +3365,19 @@ const listAutomationsHandler: Handler = async (args, ctx) => {
           ifMissed: a.ifMissed,
           agentControllable: projects.every((p) => p.agentControllable),
           projects,
-          ...(last ? { lastRun: { status: last.status, startedAt: last.startedAt } } : {})
+          ...(last
+            ? {
+                lastRun: {
+                  status: last.status,
+                  startedAt: last.startedAt,
+                  // P5 S-5: the event that started it (R-6), ids and enum values only. The history
+                  // file holds automation runs, which carry it.
+                  ...((last as AutomationRun).trigger?.line
+                    ? { trigger: (last as AutomationRun).trigger!.line }
+                    : {})
+                }
+              }
+            : {})
         }
       })
   )

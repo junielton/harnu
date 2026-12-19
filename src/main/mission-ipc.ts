@@ -82,6 +82,7 @@ import {
 export type MissionHandOffReply = HandOffReply
 import { defaultSummaryRouteDeps, summaryRoute } from './missions/summary-route'
 import { getTelemetryPayload } from './telemetry-store'
+import { stepClosers } from './automations/events-core'
 
 /** What the retired v3 end dialog warned about. Warnings, never refusals. */
 export interface CloseWarning {
@@ -792,6 +793,26 @@ function withPrLinks(
 }
 
 /**
+ * Automations P5 S-2: told, on every observer pass, the state of each step of each open record it read,
+ * so the mission source can see a step move into done. An observer that throws never breaks the pass.
+ */
+export type StepStatesObserver = (
+  root: string,
+  missionId: string,
+  states: Readonly<Record<string, StepState>>,
+  now: number,
+  /** T90: per step closed by settles alone, the session of its latest settle (`stepClosers`). */
+  closers?: Readonly<Record<string, string>>
+) => void
+const stepStatesObservers = new Set<StepStatesObserver>()
+
+/** Subscribe to the step states of every observer pass. Returns the unsubscribe. */
+export function addStepStatesObserver(fn: StepStatesObserver): () => void {
+  stepStatesObservers.add(fn)
+  return () => stepStatesObservers.delete(fn)
+}
+
+/**
  * Run the watch rules on one open mission: read its linked sessions and probe the worktrees of the steps
  * that could be parked (not done, no `pr` link), hold the findings and record each new key once. Returns
  * the findings said for the first time.
@@ -810,6 +831,14 @@ async function watchOne(
     const derived = deriveStepState(step, inputs[step.id])
     stepStates[step.id] = derived.state
     if (derived.blockers.some(silencesStall)) blockedStepIds.push(step.id)
+  }
+  const closers = stepClosers(record.steps)
+  for (const fn of stepStatesObservers) {
+    try {
+      fn(root, record.id, stepStates, now, closers)
+    } catch (err) {
+      console.warn('[mission-observer] a step-states observer threw', err)
+    }
   }
   const leader = v4LeaderOf(record) ?? undefined
   const ids = new Set<string>(leader ? [leader] : [])

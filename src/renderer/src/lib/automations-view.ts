@@ -19,6 +19,15 @@ import type { AutomationRun, AutomationView, NeedsAction, NeedsRow } from '../..
 import { folderHue, type FolderHue } from './folder-hue'
 
 /** vue-i18n's `t`, as far as these sentences use it. */
+/** The board's columns, the ones `automations.trigger.column.*` names; any other reads raw. */
+const BOARD_COLUMNS: ReadonlySet<string> = new Set([
+  'backlog',
+  'ready',
+  'in-progress',
+  'review',
+  'done'
+])
+
 export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
 
 /** `rule`: _The rule_ and the dialog's preview. `row`: a list row, where a list would not fit. */
@@ -114,14 +123,55 @@ export function describeWhen(
   return describeTimes(t, trigger.days, trigger.at, place)
 }
 
-/** An automation's When, from its first clock trigger; empty when it has none. */
+/**
+ * Automations P5 S-6: what any trigger listens to, in the trigger list's own words ("A review is
+ * requested from you", "A card moves to Review", "docs/plan.md changes"). A clock trigger reads as
+ * `describeWhen`. A kind a newer Harnu wrote reads as its kind.
+ */
+export function describeTrigger(
+  trigger: AutomationTrigger,
+  t: Translate,
+  place: RulePlace = 'rule'
+): string {
+  switch (trigger.kind) {
+    case 'interval':
+    case 'times':
+      return describeWhen(trigger, t, place)
+    case 'session':
+      return t(`automations.trigger.session.${trigger.on}`)
+    case 'mission':
+      return t('automations.trigger.mission')
+    case 'card':
+      return trigger.to
+        ? t('automations.trigger.cardTo', {
+            column: BOARD_COLUMNS.has(trigger.to)
+              ? t(`automations.trigger.column.${trigger.to}`)
+              : trigger.to
+          })
+        : t('automations.trigger.card')
+    case 'file':
+      return trigger.path.trim()
+        ? t('automations.trigger.fileAt', { path: trigger.path.trim() })
+        : t('automations.trigger.file')
+    case 'issue':
+      return t('automations.trigger.issue')
+    case 'pr': {
+      const what = t(`automations.trigger.pr.${trigger.on}`)
+      return trigger.mine === true ? t('automations.trigger.mine', { what }) : what
+    }
+    default:
+      return String((trigger as { kind: unknown }).kind)
+  }
+}
+
+/** An automation's When: its first clock trigger, else its first trigger; empty when it has none. */
 export function describeAutomation(
   automation: Pick<AutomationView, 'triggers'>,
   t: Translate,
   place: RulePlace = 'rule'
 ): string {
-  const trigger = clockTrigger(automation.triggers)
-  return trigger ? describeWhen(trigger, t, place) : ''
+  const trigger = clockTrigger(automation.triggers) ?? automation.triggers[0]
+  return trigger ? describeTrigger(trigger, t, place) : ''
 }
 
 // ── The main screen (slice S-4) ─────────────────────────────────────────────────────────────────
@@ -573,6 +623,11 @@ export function runKindOf(run: {
   return run.useful === true ? 'useful' : 'nothing'
 }
 
+/** T90: a skip because the automation's own run made the change: a row of its own, never red. */
+export function isOwnRunSkip(run: Pick<AutomationRun, 'status' | 'skipReason'>): boolean {
+  return run.status === 'skipped' && run.skipReason === 'own-run'
+}
+
 /** One day of _What it did_ (or _What happened here_), newest first. */
 export interface RunDay {
   /** The local day, `YYYY-MM-DD`. */
@@ -597,15 +652,16 @@ const midnight = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0)
 /**
  * The runs by local day, newest day first. A useful run and a failed run are a row each; the
  * runs that found nothing and the ones a condition skipped are one quiet line per day, however
- * many (PRD §5.1 step 4). A queued skip, a stopped run and a run from before the update (unknown)
- * get neither: they are not something it did, and not a check that found nothing.
+ * many (PRD §5.1 step 4). An own-run skip (T90) is a row too, so the operator sees the guard work. A
+ * queued skip, a stopped run and a run from before the update (unknown) get neither: they are not
+ * something it did, and not a check that found nothing.
  */
 export function runDays(runs: readonly AutomationRun[]): RunDay[] {
   const days = new Map<string, RunDay>()
   const sorted = [...runs].sort((x, y) => y.startedAt - x.startedAt)
   for (const r of sorted) {
     const kind = runKindOf(r)
-    const row = kind === 'useful' || kind === 'failed'
+    const row = kind === 'useful' || kind === 'failed' || isOwnRunSkip(r)
     const quiet = kind === 'nothing' || (r.status === 'skipped' && r.skipReason === 'condition')
     if (!row && !quiet) continue
     const date = localDay(r.startedAt)
@@ -669,7 +725,9 @@ const NOT_A_STRIP: ReadonlySet<NeedsRow['kind']> = new Set([
   'watchdogs',
   'transient',
   'usage-limit',
-  'unmigrated'
+  'unmigrated',
+  // P5 S-5: a burst of events holds runs back; it pauses nothing.
+  'many-events'
 ])
 
 export function detailStrip(a: AutomationView, needs: readonly NeedsRow[]): DetailStrip | null {

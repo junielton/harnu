@@ -111,6 +111,11 @@ export const usePrStackStore = defineStore('prStack', () => {
    * is NOT a refresh failure: that is a state of the snapshot itself.
    */
   const refreshFailure = ref<GhFailure | null>(null)
+  /**
+   * T83: the canvas on screen is what Harnu already knew when it was opened, painted before GitHub
+   * answered. It can be days old, so the canvas names its time until a fresh read replaces it.
+   */
+  const awaitingFresh = ref(false)
 
   const scale = ref(1)
   const panX = ref(0)
@@ -149,6 +154,8 @@ export const usePrStackStore = defineStore('prStack', () => {
    * read of the repo left behind can come back after the new repo's: only the latest load writes.
    */
   let loadSeq = 0
+  /** The last load that came back, well or not: the known canvas (T83) never paints over its answer. */
+  let answeredSeq = 0
   /** Worktrees the live clock was armed with, so a pref change can re-arm it. */
   let timerArgs: WorktreeNode[] | null = null
   /**
@@ -429,7 +436,8 @@ export const usePrStackStore = defineStore('prStack', () => {
    * open — the link-click fast path that skips the `gh` round-trip.
    */
   function holdsOpenPr(repoPath: string, number: number): boolean {
-    if (currentRepo.value !== repoPath || !snapshot.value) return false
+    // The canvas an open starts with can be days old (T83): ask rather than trust it.
+    if (currentRepo.value !== repoPath || !snapshot.value || awaitingFresh.value) return false
     return snapshot.value.graph.nodes.some((n) => n.pr.number === number && n.pr.state === 'OPEN')
   }
 
@@ -446,7 +454,60 @@ export const usePrStackStore = defineStore('prStack', () => {
     () => fit()
   )
 
+  /** A canvas worth keeping on screen: a good read, not a failure or a `gh` that cannot be used. */
+  const isGood = (s: PrStackSnapshot | null): s is PrStackSnapshot =>
+    !!s && s.ghAvailable && !s.ghFailure
+
   /**
+   * Puts `next` on screen and fits the view when the graph is another one. A view handed to
+   * {@link start} waits for its graph through the last known canvas, and no further than a `fresh` one.
+   */
+  function paint(repoPath: string, next: PrStackSnapshot, fresh: boolean): void {
+    const shapeChanged = next.shape !== snapshot.value?.shape
+    const view = pendingView
+    if (fresh) pendingView = null
+    snapshot.value = next
+    if (!shapeChanged) return
+    const ringed = highlightedId.value
+    // The view the operator left this canvas in comes back, on the same graph; another shape is fitted.
+    if (view && view.repo === repoPath && applyView(view)) pendingView = null
+    else fit()
+    fittedShape.value = next.shape
+    // A refit would undo a focus that just landed on the earlier snapshot.
+    const again = ringed ? next.placements.find((p) => p.id === ringed) : null
+    if (again) centerOn(again)
+  }
+
+  /**
+   * T83: paints what main already knows about the repo while load `seq` reads GitHub. It costs no
+   * GitHub call. Dropped when that load answered first, or when the canvas on screen is as new. Only a
+   * fresh read may prune the moved cards or give up on a pending PR link, so neither happens here.
+   */
+  async function paintLastKnown(
+    seq: number,
+    repoPath: string,
+    worktrees: WorktreeNode[]
+  ): Promise<void> {
+    let known: PrStackSnapshot | null = null
+    try {
+      known = await window.api.prStackLast(repoPath, worktrees)
+    } catch {
+      /* nothing to show early; the load is on its way */
+    }
+    if (!known || seq !== loadSeq || answeredSeq === seq) return
+    if (isGood(snapshot.value) && snapshot.value.fetchedAt >= known.fetchedAt) return
+    paint(repoPath, known, false)
+    awaitingFresh.value = true
+    refreshFailure.value = null
+    loading.value = false
+    applyPendingFocus()
+  }
+
+  /**
+   * `opening: true` (a canvas being shown) paints the last known canvas first; so does any load with no
+   * good canvas on screen. Refresh keeps the cards it has. An open takes the shared read while it is
+   * fresh (S-11), unless a PR link waits on this canvas: that PR can be newer than the shared list.
+   *
    * `background: true` marks the interval refresh: main skips it (and answers with the last snapshot)
    * while the GitHub budget is `low` or `exhausted` (T611). A load on open and the manual refresh
    * never pass it, so they always run.
@@ -454,30 +515,39 @@ export const usePrStackStore = defineStore('prStack', () => {
   async function load(
     repoPath: string,
     worktrees: WorktreeNode[] = [],
-    opts?: { background?: boolean }
+    opts?: { background?: boolean; opening?: boolean }
   ): Promise<void> {
     currentRepo.value = repoPath
     const seq = ++loadSeq
     refreshing.value = true
     if (!snapshot.value) loading.value = true
     try {
+      if (!opts?.background && (opts?.opening || !isGood(snapshot.value))) {
+        void paintLastKnown(seq, repoPath, worktrees)
+      }
       const next = opts?.background
         ? await window.api.prStackLoad(repoPath, worktrees, { background: true })
-        : await window.api.prStackLoad(repoPath, worktrees)
+        : opts?.opening && pendingFocus.value === null
+          ? await window.api.prStackLoad(repoPath, worktrees, { opening: true })
+          : await window.api.prStackLoad(repoPath, worktrees)
       if (seq !== loadSeq) return
+      answeredSeq = seq
       // A transient `gh` failure comes back as an empty graph. Overwriting a
       // populated canvas with it is the bug: keep the last good snapshot (and
       // its `fetchedAt`) and record the failure. With nothing to keep, take the
       // failed snapshot so the empty state can say the refresh failed.
       const previous = snapshot.value
-      if (next.ghFailure && previous && previous.ghAvailable && !previous.ghFailure) {
+      if (next.ghFailure && isGood(previous)) {
         refreshFailure.value = next.ghFailure
         error.value = null
         return
       }
-      const shapeChanged = next.shape !== previous?.shape
+      // A refresh the budget paused hands back the last canvas main served, which can be older than
+      // the known one this canvas opened on (T83): never go back in time.
+      if (isGood(next) && isGood(previous) && next.fetchedAt < previous.fetchedAt) return
       loadedAt = Date.now()
-      snapshot.value = next
+      paint(repoPath, next, true)
+      awaitingFresh.value = false
       error.value = null
       refreshFailure.value = next.ghFailure
 
@@ -491,20 +561,9 @@ export const usePrStackStore = defineStore('prStack', () => {
           persistOverrides()
         }
       }
-
-      if (shapeChanged) {
-        const ringed = highlightedId.value
-        // The view the operator left this canvas in comes back, on the same graph; another shape is fitted.
-        const view = pendingView
-        pendingView = null
-        if (!(view && view.repo === repoPath && applyView(view))) fit()
-        fittedShape.value = next.shape
-        // A refit would undo a focus that just landed on the earlier snapshot.
-        const again = ringed ? next.placements.find((p) => p.id === ringed) : null
-        if (again) centerOn(again)
-      }
     } catch (e) {
       if (seq !== loadSeq) return
+      answeredSeq = seq
       error.value = e instanceof Error ? e.message : String(e)
       refreshFailure.value = 'other'
     } finally {
@@ -566,6 +625,7 @@ export const usePrStackStore = defineStore('prStack', () => {
       fittedShape.value = null
       expandedId.value = null
       trayOpen.value = false
+      awaitingFresh.value = false
       loadedAt = 0
     }
     // Tabs shell S-8 (AC-30): the canvas's own view, put back now on the graph on screen, or once its graph loads.
@@ -574,7 +634,7 @@ export const usePrStackStore = defineStore('prStack', () => {
     timerArgs = worktrees
     const every = prefs.value?.intervalMs ?? FALLBACK_REFRESH_MS
     const fresh = sameRepo && !!snapshot.value && Date.now() - loadedAt < every
-    if (!fresh) void load(repoPath, worktrees)
+    if (!fresh) void load(repoPath, worktrees, { opening: true })
     void (async () => {
       prefs.value = await window.api.prStackPrefs()
       // Stopped (or started again) while the prefs were read: that call owns the clock.
@@ -626,6 +686,7 @@ export const usePrStackStore = defineStore('prStack', () => {
     refreshing,
     error,
     refreshFailure,
+    awaitingFresh,
     scale,
     panX,
     panY,

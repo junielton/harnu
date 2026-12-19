@@ -211,3 +211,63 @@ describe('submitManifestHandler — the operator-Allow path (T104, ctx.opts.mani
     expect(res.isError).toBe(true)
   })
 })
+
+// ---- Automations P5 S-12 (R-7, AC-4): a manifest a Make changes run submits -----------------------
+
+describe('submitManifestHandler — dispatchedBy, the run that stamped a card (S-12)', () => {
+  let folder: string
+  const RUN_SID = '66666666-6666-4666-8666-666666666666'
+  const runCaller = {
+    kind: 'run' as const,
+    scope: { role: 'run' as const, automationId: 'auto-1', folder: '', sessionId: RUN_SID }
+  }
+
+  beforeEach(async () => {
+    folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-submit-manifest-run-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(folder, { recursive: true, force: true })
+  })
+
+  it('a manifest on a run credential records the run on every card it stamps', async () => {
+    await makeCard(folder, 'c1', 'Card One')
+    await makeCard(folder, 'c2', 'Card Two')
+    const res = await submitManifestHandler(
+      { folder, cards: [{ slug: 'c1' }, { slug: 'c2' }] },
+      { ...baseCtx, folder, caller: { ...runCaller, scope: { ...runCaller.scope, folder } } }
+    )
+    expect(textPayload(res).stamped).toEqual(['c1', 'c2'])
+    for (const slug of ['c1', 'c2']) {
+      const found = await readCard(folder, slug)
+      expect(found.ok && found.card.dispatchedBy).toBe(`run:${RUN_SID}`)
+    }
+  })
+
+  it('a card a run stamped and a normal session submits again loses dispatchedBy', async () => {
+    await makeCard(folder, 'c1', 'Card One')
+    await submitManifestHandler(
+      { folder, cards: [{ slug: 'c1' }] },
+      { ...baseCtx, folder, caller: { ...runCaller, scope: { ...runCaller.scope, folder } } }
+    )
+    await submitManifestHandler({ folder, cards: [{ slug: 'c1' }] }, { ...baseCtx, folder })
+    const found = await readCard(folder, 'c1')
+    expect(found.ok).toBe(true)
+    if (found.ok) {
+      expect(found.card.approved).toBeTruthy()
+      expect(found.card.dispatchedBy).toBeUndefined()
+    }
+  })
+
+  it('update_card refuses to write dispatchedBy', async () => {
+    await makeCard(folder, 'c1', 'Card One')
+    const updateCard = WIRED_TOOLS.find((t) => t.op === 'update_card')!.handler!
+    const res = await updateCard(
+      { folder, slug: 'c1', set: { dispatchedBy: 'run:forged' } },
+      { ...baseCtx, folder }
+    )
+    expect(res.isError).toBe(true)
+    const found = await readCard(folder, 'c1')
+    expect(found.ok && found.card.dispatchedBy).toBeFalsy()
+  })
+})

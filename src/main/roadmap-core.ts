@@ -263,6 +263,13 @@ export interface RoadmapCard {
    *  {@link computeCardApprovalHash}) — recomputed and compared at dispatch. */
   approvedBodyHash?: string
   /**
+   * Automations P5 S-12 (R-7): the _Make changes_ run whose manifest stamped this card
+   * (`run:<run session id>`), written beside `approved` by the stamp and removed by any stamp made
+   * without a run's credential. The drain withholds `harnu.mcp.json` from the session it spawns for
+   * such a card. `update_card` refuses it.
+   */
+  dispatchedBy?: string
+  /**
    * Missions v4 S-10: the mission, milestone and step this card is the dispatched work of. Stamped
    * ONLY by Harnu when a step is dispatched (`missions/cards.ts`), never by a verb: `update_card`
    * refuses all three. A card with none of them is an ordinary board card.
@@ -477,6 +484,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
   // (both fail the manifest path — see `decideDispatchGate`).
   const approved = unquote(fm.scalars.get('approved') ?? '') || undefined
   const approvedBodyHash = unquote(fm.scalars.get('approvedBodyHash') ?? '') || undefined
+  const dispatchedBy = readOptionalScalar(fm, 'dispatchedBy')
   // Missions v4 S-10: read like `session` — blank or `null` degrades to absent.
   const mission = readOptionalScalar(fm, 'mission')
   const milestone = readOptionalScalar(fm, 'milestone')
@@ -506,6 +514,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
     ...(substrate ? { substrate } : {}),
     ...(approved ? { approved } : {}),
     ...(approvedBodyHash ? { approvedBodyHash } : {}),
+    ...(dispatchedBy ? { dispatchedBy } : {}),
     ...(mission ? { mission } : {}),
     ...(milestone ? { milestone } : {}),
     ...(step ? { step } : {}),
@@ -1005,6 +1014,8 @@ export const CARD_CONTROLLED_FIELDS = [
   'provenance',
   'approved',
   'approvedBodyHash',
+  // Automations P5 S-12: written only by the manifest stamp, beside `approved`.
+  'dispatchedBy',
   // Missions v4 S-10: stamped by Harnu when a step is dispatched (`missions/cards.ts`).
   'mission',
   'milestone',

@@ -70,6 +70,21 @@ export function githubPullsUrlFromRemote(remote: string): string | null {
   return ref ? `https://github.com/${ref.owner}/${ref.repo}/pulls` : null
 }
 
+/**
+ * What a failed `git remote get-url origin` says about the folder's GitHub pulls page: `null` when git
+ * answered there is none (no `origin` remote, exit 2; or not a git repository), `undefined` when the
+ * read itself failed (a timeout, git missing, any other error), so the caller cannot tell.
+ */
+export function pullsUrlOnGitError(err: unknown): null | undefined {
+  if (typeof err !== 'object' || err === null) return undefined
+  const e = err as { code?: unknown; killed?: unknown; stderr?: unknown }
+  if (e.killed === true) return undefined
+  const stderr = typeof e.stderr === 'string' ? e.stderr : ''
+  if (e.code === 2 || /no such remote/i.test(stderr)) return null
+  if (e.code === 128 && /not a git repository/i.test(stderr)) return null
+  return undefined
+}
+
 export interface GithubPrRef extends GithubRepoRef {
   number: number
 }
