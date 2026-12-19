@@ -566,6 +566,8 @@ born enabled.
   `skipReason: 'own-run'` on the run line; events that arrive while its run is live wait until it
   ends. A file tool, a shell call and a board or memory verb on the run's credential all count.
   Anyone else's change, and another automation's run, still start it; a step a fact closed does too.
+  Except: a file that changes while one of the run's shell calls runs (give or take 1 s) counts as
+  the run's own, whoever wrote it.
   So an automation may watch what it edits.
 - `ifMissed`: `run-once` (default with a `times` trigger: a time the computer slept through
   runs once when Harnu opens, if under 12 hours late) or `skip` (default for an interval).
