@@ -914,13 +914,15 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  // T90: what this run writes is its own, so it never restarts its own automation.
-  beginRun(sessionId, { automationId: worker.id, folder: worker.folder })
   const child = spawnChild(claudePath, argv, {
     cwd: worker.folder,
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
   })
+  // T90: what this run writes is its own, so it never restarts its own automation. Begun only
+  // once the spawn returned, so a spawn that throws leaves no open run; still the same
+  // synchronous step, so no hook of the run can arrive before it.
+  beginRun(sessionId, { automationId: worker.id, folder: worker.folder })
 
   const timeoutHandle = setTimeout(() => {
     const l = liveTicks.get(key)
