@@ -9,6 +9,7 @@
  * `event-sources-wiring.ts`.
  */
 
+import { join } from 'node:path'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import type { TaskState } from '../hook-state'
 import {
@@ -28,6 +29,8 @@ export interface CardLite {
   status: string
   /** The card file's mtime (epoch-ms): the move's version (R-3). Absent when it could not be read. */
   mtimeMs?: number
+  /** T90: the card file, absolute and with links resolved, for the run ledger. */
+  file?: string
 }
 
 export interface EventSourceDeps {
@@ -60,7 +63,9 @@ export interface EventSourceDeps {
       root: string,
       missionId: string,
       states: Readonly<Record<string, string>>,
-      now: number
+      now: number,
+      /** T90: per step with no fact criterion, the session of its latest stored settle. */
+      closers?: Readonly<Record<string, string>>
     ) => void
   ): () => void
   /** `seed` gets the board as first read (the baseline), `card` every card read after a change. */
@@ -68,6 +73,11 @@ export interface EventSourceDeps {
     folder: string,
     handlers: { seed(cards: CardLite[]): void; card(card: CardLite): void }
   ): () => void
+  /**
+   * T90: a changed path relative to `folder` as the run ledger names it (absolute, links resolved).
+   * Absent: joined onto `folder` as it is.
+   */
+  absPath?(folder: string, rel: string): string
   /** Calls `onChange` with the changed path relative to `folder` and its mtime (epoch-ms). */
   watchPath(
     folder: string,
@@ -143,14 +153,16 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
     root: string,
     missionId: string,
     states: Readonly<Record<string, string>>,
-    now: number
+    now: number,
+    closers?: Readonly<Record<string, string>>
   ): void {
     for (const folder of missionFolders) {
       if (deps.missionRoot(folder) !== root) continue
       const key = folder + sep + missionId
       const prev = baselines.get(key)
       baselines.set(key, { ...states })
-      for (const ev of stepDoneEvents(prev, states, { folder, missionId, at: now })) deps.emit(ev)
+      for (const ev of stepDoneEvents(prev, states, { folder, missionId, at: now }, closers))
+        deps.emit(ev)
     }
   }
 
@@ -191,6 +203,8 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
     const w: FileWatch = { stop: () => undefined, timer: null }
     let changed: string[] = []
     let mtimeMs = 0
+    /** T90: the last mtime of each changed file, absolute, for the run ledger. */
+    let writes = new Map<string, number>()
     // Registered before the watch starts, so a change it reports at once finds its entry.
     watches.set(key, w)
     try {
@@ -207,6 +221,7 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
         if (watches.get(key) !== w) return
         changed.push(rel)
         mtimeMs = Math.max(mtimeMs, mtime)
+        writes.set(deps.absPath ? deps.absPath(folder, rel) : join(folder, rel), mtime)
         if (w.timer) clearTimeout(w.timer)
         w.timer = setTimeout(() => {
           w.timer = null
@@ -215,10 +230,12 @@ export function createEventSources(deps: EventSourceDeps): EventSources {
             triggerPath: path,
             changed,
             mtimeMs,
-            at: deps.now()
+            at: deps.now(),
+            writes: [...writes].map(([file, m]) => ({ file, mtimeMs: m }))
           })
           changed = []
           mtimeMs = 0
+          writes = new Map()
           deps.emit(ev)
         }, FILE_DEBOUNCE_MS)
       })

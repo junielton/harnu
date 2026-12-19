@@ -51,6 +51,24 @@ describe('buildHookSettingsBlob', () => {
     expect(blob.hooks.PostToolUse[0].hooks[0].url).toMatch(/\/PostToolUse\/pr_create$/)
   })
 
+  it('T90: an operator session gets no run tool hooks; a run session gets them, observers only', () => {
+    expect(blob.hooks.PostToolUseFailure).toBeUndefined()
+    const run = buildHookSettingsBlob(PORT, TOKEN, { runTools: true })
+    expect(run.hooks.PreToolUse).toEqual([
+      { matcher: 'Bash', hooks: [expect.objectContaining({ type: 'http' })] }
+    ])
+    expect(String(run.hooks.PreToolUse[0].hooks[0].url)).toMatch(/\/PreToolUse\/run_tool$/)
+    // The pr_create hook stays, and the run hook joins it.
+    expect(run.hooks.PostToolUse.map((e) => e.matcher)).toEqual([
+      'Bash',
+      'Edit|Write|MultiEdit|NotebookEdit|Bash'
+    ])
+    expect(String(run.hooks.PostToolUse[1].hooks[0].url)).toMatch(/\/PostToolUse\/run_tool$/)
+    expect(String(run.hooks.PostToolUseFailure[0].hooks[0].url)).toMatch(
+      /\/PostToolUseFailure\/run_tool$/
+    )
+  })
+
   it('every observer handler is an http hook at the bridge URL with the 5s timeout', () => {
     const handlers = Object.values(blob.hooks)
       .flatMap((entries) => entries.flatMap((e) => e.hooks))

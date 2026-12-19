@@ -17,6 +17,7 @@ import { realTmpdir } from '../helpers/tmp'
 const h = vi.hoisted(() => ({
   userDataDir: '',
   spawn: vi.fn(),
+  hooks: vi.fn((_opts?: unknown): string | null => null),
   power: new Map<string, () => void>()
 }))
 
@@ -35,7 +36,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/spawn-runner', () => ({ spawnChild: h.spawn }))
 vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => '/usr/bin/claude' }))
-vi.mock('../../src/main/hook-bridge', () => ({ hookSettingsBlobJson: () => null }))
+vi.mock('../../src/main/hook-bridge', () => ({ hookSettingsBlobJson: h.hooks }))
 vi.mock('../../src/main/bundled-skills', () => ({
   stageSkillsForTick: async () => ({ staged: null, rejected: [] })
 }))
@@ -145,6 +146,7 @@ beforeEach(async () => {
   await fs.mkdir(folder)
   h.spawn.mockReset()
   h.spawn.mockImplementation(() => new FakeChild())
+  h.hooks.mockClear()
 })
 
 afterEach(() => {
@@ -246,5 +248,75 @@ describe('in the app: events start runs', () => {
     ])
     await app.beat(JOIN_MS)
     expect(h.spawn).not.toHaveBeenCalled()
+  })
+})
+
+describe('in the app: T90, a run never starts its own automation again', () => {
+  const sessionOf = (i: number): string => {
+    const argv = argvOf(i)
+    return argv[argv.indexOf('--session-id') + 1]
+  }
+  const watcher = (): StoredAutomation =>
+    automation({
+      subject: 'files',
+      triggers: [
+        { kind: 'interval', everyMinutes: 60 },
+        { kind: 'file', path: 'notes.md' }
+      ],
+      folders: [folder]
+    })
+
+  it('a run that writes the watched file starts no second run; the history says it was its own', async () => {
+    const app = await bootApp(T0, [watcher()])
+    const ledger = await import('../../src/main/automations/run-ledger')
+    const events = await import('../../src/main/automations/events-core')
+    await app.beat()
+    expect(h.spawn).toHaveBeenCalledTimes(1)
+    // The run asks for the run ledger's tool hooks.
+    expect(h.hooks).toHaveBeenCalledWith({ runTools: true })
+
+    // The run writes the file its automation watches; its Write hook reaches the ledger.
+    const notes = path.join(folder, 'notes.md')
+    await fs.writeFile(notes, 'edited by the run')
+    await ledger.handleRunToolHook('PostToolUse', {
+      session_id: sessionOf(0),
+      tool_name: 'Write',
+      tool_input: { file_path: notes }
+    })
+    const { mtimeMs } = await fs.stat(notes)
+    // The file source sees the change and publishes it while the run is still working.
+    await app.publish(
+      events.fileChangedEvent({
+        folder,
+        triggerPath: 'notes.md',
+        changed: 'notes.md',
+        mtimeMs,
+        at: Date.now(),
+        writes: [{ file: notes, mtimeMs }]
+      })
+    )
+
+    child(0).stdout.emit('data', JSON.stringify({ type: 'result', result: 'edited' }))
+    child(0).emit('exit', 0)
+    await vi.waitFor(async () => expect(await app.runs()).toHaveLength(1))
+    // Past the join window and the run's tail.
+    await app.beat(JOIN_MS + ledger.OWN_RUN_TAIL_MS)
+    await app.beat()
+
+    await vi.waitFor(async () =>
+      expect((await app.runs()).map((r) => r.skipReason)).toContain('own-run')
+    )
+    expect(h.spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('a spawn that throws ends the run, so its automation is not held', async () => {
+    const app = await bootApp(T0, [watcher()])
+    const ledger = await import('../../src/main/automations/run-ledger')
+    h.spawn.mockImplementationOnce(() => {
+      throw new Error('spawn EINVAL')
+    })
+    await app.beat().catch(() => undefined)
+    await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(1))
+    expect(ledger.isBusy('a1', folder, Date.now() + ledger.OWN_RUN_TAIL_MS + 1)).toBe(false)
   })
 })

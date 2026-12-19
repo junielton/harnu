@@ -20,7 +20,11 @@ import {
 } from './mcp/http-guard'
 import { classifyFailure, type FailureReason } from './hook-state'
 import { markSessionLive } from './claude-reader'
-import { buildHookSettingsBlobJson } from './hook-settings-blob'
+import {
+  buildHookSettingsBlobJson,
+  RUN_TOOL_TAG,
+  type HookSettingsBlobOptions
+} from './hook-settings-blob'
 import {
   getTaskState,
   ingest,
@@ -199,6 +203,13 @@ export function startHookServer(
           if (sessionId && prCreateHandler) void prCreateHandler(body).catch(() => {})
           return
         }
+        // T90 (A-1): a run session's tool hooks feed the run ledger. Answered `{}` at once (a
+        // `PreToolUse` here never decides) and kept out of the fleet fold, like the PR fast path.
+        if (tag === RUN_TOOL_TAG) {
+          respond(200, '{}')
+          if (sessionId && runToolHandler) void runToolHandler(event, body).catch(() => {})
+          return
+        }
         let matcher: string | undefined = tag && tag !== '_' ? tag : undefined
         if (!matcher) {
           if (event === 'SessionEnd' && typeof body.reason === 'string') matcher = body.reason
@@ -327,9 +338,9 @@ let injectEnabledCache = true
  * cached opt-out + the live port/token) so it can be a spawn-time provider. The
  * blob carries the bridge token — never log the return value.
  */
-export function hookSettingsBlobJson(): string | null {
+export function hookSettingsBlobJson(opts: HookSettingsBlobOptions = {}): string | null {
   if (!injectEnabledCache || !currentPort || !currentToken) return null
-  return buildHookSettingsBlobJson(currentPort, currentToken)
+  return buildHookSettingsBlobJson(currentPort, currentToken, opts)
 }
 
 /**
@@ -420,6 +431,16 @@ export function setMissionSummaryHandler(
 }
 
 let prCreateHandler: ((body: Record<string, unknown>) => Promise<unknown>) | null = null
+
+let runToolHandler: ((event: string, body: Record<string, unknown>) => Promise<unknown>) | null =
+  null
+
+/** T90: who handles a run session's tool hook (the run ledger); `null` drops them. */
+export function setRunToolHandler(
+  fn: ((event: string, body: Record<string, unknown>) => Promise<unknown>) | null
+): void {
+  runToolHandler = fn
+}
 
 /** T5: who handles a `PostToolUse` / `Bash` payload (the roadmap PR watch); `null` drops them. */
 export function setPrCreateHandler(

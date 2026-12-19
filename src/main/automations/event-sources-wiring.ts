@@ -7,7 +7,7 @@
  * `events-core.ts`, unit-tested with fakes.
  */
 
-import { promises as fs } from 'node:fs'
+import { promises as fs, realpathSync } from 'node:fs'
 import * as path from 'node:path'
 import chokidar from 'chokidar'
 import { companionHost } from '../companion/host'
@@ -76,8 +76,10 @@ function watchCards(
             if (!card || closed) return
             // The move's version (R-3): the card file's mtime.
             const st = await fs.stat(p).catch(() => null)
+            // T90: the file as the run ledger names it, links resolved.
+            const file = await fs.realpath(p).catch(() => path.resolve(p))
             if (closed) return
-            handlers.card(st ? { ...lite(card), mtimeMs: st.mtimeMs } : lite(card))
+            handlers.card(st ? { ...lite(card), mtimeMs: st.mtimeMs, file } : lite(card))
           })()
         }, CARD_DEBOUNCE_MS)
       )
@@ -193,6 +195,30 @@ function watchPath(
   }
 }
 
+/**
+ * T90: a watched file's absolute path with its links resolved, the way the run ledger keys a
+ * run's writes (realpath of the whole file), so a link or a linked subfolder still matches. Each
+ * project folder is resolved once; a file that is gone keeps its joined path.
+ */
+const realFolders = new Map<string, string>()
+export function absPath(folder: string, rel: string): string {
+  let real = realFolders.get(folder)
+  if (real === undefined) {
+    try {
+      real = realpathSync.native(folder)
+    } catch {
+      real = path.resolve(folder)
+    }
+    realFolders.set(folder, real)
+  }
+  const joined = path.join(real, ...rel.split('/'))
+  try {
+    return realpathSync.native(joined)
+  } catch {
+    return joined
+  }
+}
+
 export const realEventSourceDeps: EventSourceDeps = {
   emit: publishAutomationEvent,
   now: () => Date.now(),
@@ -204,7 +230,8 @@ export const realEventSourceDeps: EventSourceDeps = {
   observeTasks: addTaskEventObserver,
   observeSteps: addStepStatesObserver,
   watchCards,
-  watchPath
+  watchPath,
+  absPath
 }
 
 /**

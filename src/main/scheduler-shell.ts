@@ -30,6 +30,13 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { noteTickSession } from './automations/tick-sessions'
+import {
+  beginRun,
+  endRun,
+  isBusy as runIsBusy,
+  isOwn as runIsOwn,
+  OWN_RUN_TAIL_MS
+} from './automations/run-ledger'
 import { onAutomationEvent } from './automations/event-sources'
 import type { AutomationEvent } from './automations/events-core'
 import type { CommandBridge } from './command-bridge'
@@ -99,7 +106,9 @@ import type {
   Automation,
   Condition,
   FolderState,
+  OwnProbe,
   Run as ProjectRun,
+  SkipReason,
   Trigger,
   UnmigratedEntry
 } from './automations/types'
@@ -251,6 +260,8 @@ interface LiveTick {
   companionOwner?: SpawnOwner
   /** BUG-169: mentions the stager refused for this tick, shown in the run's denials. */
   skillRejections: string[]
+  /** T90: the run's own session id, its key in the run ledger. */
+  runSessionId?: string
 }
 
 /**
@@ -265,6 +276,21 @@ export function setSchedulerCompanionProvider(fn: CompanionSpawnProvider): void 
 
 function releaseTickSpawn(live: LiveTick): void {
   if (live.companionOwner) releaseCompanionSpawn(live.companionOwner, 'tick-done')
+  // T90: the run is over. Its automation's events held meanwhile are judged once the tail passes.
+  if (live.runSessionId) {
+    endRun(live.runSessionId)
+    scheduleOwnRunRelease()
+  }
+}
+
+/** T90: a look right after a run's tail, so the events held for it are judged then, not at a beat. */
+let ownRunTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleOwnRunRelease(): void {
+  if (ownRunTimer) clearTimeout(ownRunTimer)
+  ownRunTimer = setTimeout(() => {
+    ownRunTimer = null
+    if (tickerHandle) void runEngine('event').catch(() => {})
+  }, OWN_RUN_TAIL_MS + JOIN_SLACK_MS)
 }
 
 /** Automations P3: `automations.json`, the only store the Scheduler writes. */
@@ -860,7 +886,8 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
   // Harnu hooks never load. Inject them the same way the PTY path does, from the
   // same provider — `null` when the bridge is down or injection is opted out,
   // in which case the tick simply spawns without them, as it always did.
-  const hookSettingsJson = hookSettingsBlobJson()
+  // T90 (A-1): with the run ledger's tool hooks, which only run sessions get.
+  const hookSettingsJson = hookSettingsBlobJson({ runTools: true })
 
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
@@ -892,6 +919,10 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
   })
+  // T90: what this run writes is its own, so it never restarts its own automation. Begun only
+  // once the spawn returned, so a spawn that throws leaves no open run; still the same
+  // synchronous step, so no hook of the run can arrive before it.
+  beginRun(sessionId, { automationId: worker.id, folder: worker.folder })
 
   const timeoutHandle = setTimeout(() => {
     const l = liveTicks.get(key)
@@ -911,6 +942,7 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     settled: false,
     timeoutHandle,
     skillRejections: skillRejected.map(skillRejectionText),
+    runSessionId: sessionId,
     ...(companionOwner ? { companionOwner } : {})
   }
   liveTicks.set(key, live)
@@ -1035,7 +1067,19 @@ async function engineStep(
   if (readOnly && events && events.length > 0) {
     throw new AutomationsReadOnlyError(store.readOnly as string)
   }
-  const engine = { reason, missing, lookedAt, readOnly, ...(events ? { events } : {}) }
+  const engine = {
+    reason,
+    missing,
+    lookedAt,
+    readOnly,
+    ...(events ? { events } : {}),
+    // T90: a run's own changes never restart its automation.
+    guard: {
+      busy: (automationId: string, folder: string) => runIsBusy(automationId, folder, now),
+      own: (automationId: string, folder: string, probes: readonly OwnProbe[]) =>
+        runIsOwn(automationId, folder, probes, now)
+    }
+  }
   // A run ending or an event is no look at the clock: after a wake it must not hide the sleep.
   if (reason !== 'tick-end' && reason !== 'event') lookedAt = now
   const look = (s: AutomationsState): Plan =>
@@ -1149,7 +1193,7 @@ function startStaggered(worker: Worker, index: number, run: EventRun = {}): Prom
 function skippedRun(
   workerId: string,
   folder: string,
-  skipReason: 'condition' | 'queued',
+  skipReason: SkipReason,
   now: number,
   trigger?: RunTrigger
 ): ProjectRun {

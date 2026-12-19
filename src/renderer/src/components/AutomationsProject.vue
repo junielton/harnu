@@ -21,6 +21,7 @@ import {
   dayLabel,
   groupAutomations,
   rowCaption,
+  isOwnRunSkip,
   runDays,
   runWhat,
   SUBJECT_HUE,
@@ -175,9 +176,11 @@ const iconOf = (a: AutomationView | undefined): typeof Wrench =>
             >
             <span
               class="min-w-0 flex-1 truncate text-[12.5px] leading-[18px]"
-              :class="r.status === 'ok' ? 'text-text-2' : 'text-red'"
-              :title="runWhat(r)"
-              >{{ runWhat(r) }}</span
+              :class="
+                r.status === 'ok' ? 'text-text-2' : isOwnRunSkip(r) ? 'text-text-3' : 'text-red'
+              "
+              :title="isOwnRunSkip(r) ? t('automations.detail.ownRunSkip') : runWhat(r)"
+              >{{ isOwnRunSkip(r) ? t('automations.detail.ownRunSkip') : runWhat(r) }}</span
             >
           </div>
           <div

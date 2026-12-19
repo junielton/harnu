@@ -2,18 +2,38 @@
  * Automations P3 S-4: the engine. The decisions are checked against `plan` with a fake clock; the
  * blocks named "in the app" drive the Scheduler shell on a throwaway `userData`, with a fake `claude`.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import {
+  JOIN_MS,
   applyPlan,
   nextRunAt,
   plan,
   projectKey,
+  type OwnRunGuard,
   type Plan,
   type PlanReason
 } from '../../src/main/automations/engine-core'
+import {
+  cardMovedEvent,
+  fileChangedEvent,
+  stepClosers,
+  stepDoneEvents,
+  type AutomationEvent
+} from '../../src/main/automations/events-core'
+import {
+  OWN_RUN_TAIL_MS,
+  beginRun,
+  endRun,
+  handleRunToolHook,
+  isBusy,
+  isOwn,
+  linkRunSession,
+  resetRunLedgerForTests,
+  withRunInterval
+} from '../../src/main/automations/run-ledger'
 import { fromWorker } from '../../src/main/automations/migrate'
 import { parseAutomationsFile, type StoredAutomation } from '../../src/main/automations/store'
 import { newWorker } from '../../src/main/scheduler-core'
@@ -1119,5 +1139,252 @@ describe('who is due', () => {
     )
 
     expect(w.beat(at('08:00')).start).toEqual([])
+  })
+})
+
+// ── T90: a run's own changes ────────────────────────────────────────────────
+
+describe('T90 own-run guard', () => {
+  const T = at('10:00')
+  const FILE = `${WWW}/notes.md`
+  const CARD = `${WWW}/.harnu/memory/roadmap/T1-x.md`
+  let disk: Map<string, number>
+
+  beforeEach(() => {
+    disk = new Map()
+    resetRunLedgerForTests({
+      stat: async (file) => (disk.has(file) ? { mtimeMs: disk.get(file)! } : null),
+      realpath: async (file) => file
+    })
+  })
+
+  const guard = (now: number): OwnRunGuard => ({
+    busy: (id, folder) => isBusy(id, folder, now),
+    own: (id, folder, probes) => isOwn(id, folder, probes, now)
+  })
+
+  /** One look with events, the ledger as the guard and `running` as the live run keys. */
+  function eventWorld(...automations: StoredAutomation[]) {
+    const w = {
+      automations,
+      look(now: number, events: AutomationEvent[] = [], running: string[] = []): Plan {
+        const p = plan(
+          w.automations,
+          {
+            reason: 'event',
+            missing: new Set(),
+            lookedAt: now - BEAT,
+            events,
+            guard: guard(now)
+          },
+          now,
+          TZ,
+          running
+        )
+        w.automations = applyPlan(w.automations, p)
+        return p
+      },
+      of: (id = 'a1') => w.automations.find((a) => a.id === id)!.perFolder[WWW]
+    }
+    return w
+  }
+
+  const fileAuto = (id = 'a1'): StoredAutomation =>
+    automation({ id, mode: 'act', triggers: [{ kind: 'file', path: 'notes.md' }] })
+  const fileEv = (mtimeMs: number, now: number): AutomationEvent =>
+    fileChangedEvent({
+      folder: WWW,
+      triggerPath: 'notes.md',
+      changed: 'notes.md',
+      mtimeMs,
+      at: now,
+      writes: [{ file: FILE, mtimeMs }]
+    })
+  async function runWrites(sid: string, file: string, mtimeMs: number, now: number) {
+    disk.set(file, mtimeMs)
+    await handleRunToolHook(
+      'PostToolUse',
+      { session_id: sid, tool_name: 'Write', tool_input: { file_path: file }, tool_use_id: 't' },
+      now
+    )
+  }
+  const skips = (p: Plan) => p.skip.map((s) => s.skipReason)
+
+  it('own file write is skipped', async () => {
+    const w = eventWorld(fileAuto())
+    beginRun('r1', { automationId: 'a1', folder: WWW }, T)
+    await runWrites('r1', FILE, T + 1_000, T + 1_000)
+    endRun('r1', T + 2_000)
+
+    const now = T + 2_000 + OWN_RUN_TAIL_MS
+    const p = w.look(now, [fileEv(T + 1_000, now)])
+    expect(p.start).toEqual([])
+    expect(p.skip).toEqual([
+      expect.objectContaining({
+        automationId: 'a1',
+        skipReason: 'own-run',
+        trigger: expect.objectContaining({ line: 'Trigger: file changed · notes.md' })
+      })
+    ])
+    // Seen, so the same change never fires again.
+    expect(w.of().seenKeys.map((k) => k.key)).toContain(fileEv(T + 1_000, now).key)
+    expect(w.of().queue).toBeUndefined()
+  })
+
+  it('own card and step are skipped', async () => {
+    const cardAuto = automation({
+      id: 'a1',
+      mode: 'act',
+      triggers: [{ kind: 'card', on: 'moved', to: 'review' }]
+    })
+    const stepAuto = automation({
+      id: 'a2',
+      triggers: [{ kind: 'mission', on: 'step-done' }]
+    })
+    const w = eventWorld(cardAuto, stepAuto)
+    beginRun('r1', { automationId: 'a1', folder: WWW }, T)
+    beginRun('r2', { automationId: 'a2', folder: WWW }, T)
+    // a1's run moves the card through a verb on its credential (the verb's interval reads the clock).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(T + 2_000)
+    let cardMtime = 0
+    try {
+      await withRunInterval('run:r1', async () => {
+        cardMtime = Date.now()
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    // a2's run started a verifier, whose settle closed the step.
+    linkRunSession('verifier', 'run:r2')
+    endRun('r1', T + 5_000)
+    endRun('r2', T + 5_000)
+
+    const now = T + 5_000 + OWN_RUN_TAIL_MS
+    const card = cardMovedEvent(
+      { status: 'in-progress' },
+      { id: 'T1', slug: 'T1-x', status: 'review', mtimeMs: cardMtime, file: CARD },
+      WWW,
+      now
+    )!
+    const closers = stepClosers([
+      {
+        id: 'stp-1',
+        acs: [{ by: 'session', settled: { at: new Date(T + 4_000).toISOString(), by: 'verifier' } }]
+      }
+    ])
+    const [step] = stepDoneEvents(
+      { 'stp-1': 'running' },
+      { 'stp-1': 'done' },
+      { folder: WWW, missionId: 'mnt-0a1b2c3d', at: now },
+      closers
+    )
+    const p = w.look(now, [card, step])
+    expect(p.start).toEqual([])
+    expect(p.skip.map((s) => `${s.automationId} ${s.skipReason}`).sort()).toEqual([
+      'a1 own-run',
+      'a2 own-run'
+    ])
+  })
+
+  it('holds events during own run', async () => {
+    const w = eventWorld(fileAuto())
+    beginRun('r1', { automationId: 'a1', folder: WWW }, T)
+    await runWrites('r1', FILE, T + 1_000, T + 1_000)
+    const running = [projectKey('a1', WWW)]
+
+    // The run is live: the event is held, even past its join.
+    let p = w.look(T + 3_000, [fileEv(T + 1_000, T + 3_000)], running)
+    expect(p.start).toEqual([])
+    expect(p.skip).toEqual([])
+    expect(w.of().queue).toEqual([expect.objectContaining({ ownHold: expect.anything() })])
+    p = w.look(T + 60_000, [], running)
+    expect(p.start).toEqual([])
+
+    // A late hook: the run writes again, and that write's hook lands after the event.
+    disk.set(FILE, T + 61_000)
+    p = w.look(T + 63_000, [fileEv(T + 61_000, T + 63_000)], running)
+    await runWrites('r1', FILE, T + 61_000, T + 64_000)
+
+    // The run ends; inside the tail it still holds.
+    endRun('r1', T + 65_000)
+    p = w.look(T + 65_000 + OWN_RUN_TAIL_MS - 1)
+    expect(p.start).toEqual([])
+    expect(w.of().queue).toHaveLength(1)
+
+    // After the tail every held event is judged: both writes were the run's.
+    p = w.look(T + 65_000 + OWN_RUN_TAIL_MS)
+    expect(p.start).toEqual([])
+    expect(skips(p)).toEqual(['own-run'])
+    expect(w.of().queue).toBeUndefined()
+  })
+
+  it('other writers still start it', async () => {
+    // An operator write after the run's (another mtime), during the run: held, then started.
+    const w = eventWorld(fileAuto(), fileAuto('a2'))
+    beginRun('r1', { automationId: 'a1', folder: WWW }, T)
+    await runWrites('r1', FILE, T + 1_000, T + 1_000)
+    w.look(T + 4_000, [fileEv(T + 3_500, T + 4_000)], [projectKey('a1', WWW)])
+    endRun('r1', T + 10_000)
+    const after = T + 10_000 + OWN_RUN_TAIL_MS + JOIN_MS
+    const p = w.look(after)
+    // a1 starts for the operator's write; a2 starts for every write: a1's run is not a2's.
+    expect(p.start.map((s) => s.automationId).sort()).toEqual(['a1', 'a2'])
+    expect(p.skip).toEqual([])
+  })
+
+  it('a run of another automation starts it', async () => {
+    const w = eventWorld(fileAuto('a2'))
+    beginRun('r1', { automationId: 'a1', folder: WWW }, T)
+    await runWrites('r1', FILE, T + 1_000, T + 1_000)
+    endRun('r1', T + 2_000)
+    const now = T + 2_000 + OWN_RUN_TAIL_MS
+    w.look(now, [fileEv(T + 1_000, now)])
+    const p = w.look(now + JOIN_MS)
+    expect(p.start.map((s) => s.automationId)).toEqual(['a2'])
+  })
+
+  it('fact step-done still starts', () => {
+    const stepAuto = automation({ triggers: [{ kind: 'mission', on: 'step-done' }] })
+    const w = eventWorld(stepAuto)
+    beginRun('r1', { automationId: 'a1', folder: WWW }, T)
+    linkRunSession('verifier', 'run:r1')
+    // A fact criterion closed it (a PR merged): no closer, so no probe.
+    const closers = stepClosers([
+      {
+        id: 'stp-1',
+        acs: [
+          { by: 'session', settled: { at: new Date(T).toISOString(), by: 'verifier' } },
+          { by: 'fact' }
+        ]
+      }
+    ])
+    expect(closers).toEqual({})
+    const [step] = stepDoneEvents(
+      { 'stp-1': 'running' },
+      { 'stp-1': 'done' },
+      { folder: WWW, missionId: 'mnt-0a1b2c3d', at: T + 1_000 },
+      closers
+    )
+    // While a run of it is live: not held, it waits for its join like any event.
+    w.look(T + 1_000, [step], [projectKey('a1', WWW)])
+    expect(w.of().queue).toEqual([expect.not.objectContaining({ ownHold: expect.anything() })])
+    const p = w.look(T + 1_000 + JOIN_MS, [], [projectKey('a1', WWW)])
+    expect(p.start).toEqual([
+      expect.objectContaining({ automationId: 'a1', subject: step.subject })
+    ])
+  })
+
+  it('a look with no guard holds and judges nothing', () => {
+    const w = world(fileAuto())
+    const p = plan(
+      w.automations,
+      { reason: 'event', missing: new Set(), lookedAt: T, events: [fileEv(T, T)] },
+      T,
+      TZ,
+      [projectKey('a1', WWW)]
+    )
+    w.automations = applyPlan(w.automations, p)
+    expect(w.of().queue).toEqual([expect.not.objectContaining({ ownHold: expect.anything() })])
   })
 })
