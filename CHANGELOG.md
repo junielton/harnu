@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **A dot wave while a session starts.** Clicking a session with no running process used to leave its pane blank until Claude Code drew. The pane now shows a grid of dots rippling in your theme's accent colour, and it fades into the terminal as soon as the first output arrives. It takes no clicks or keys, so you can start typing while it fades. A plain terminal, a session that is already running and one that kept running through a window reload show no wave. With your system's reduced motion setting on, the dots stay still and leave without the fade.
+- **A light while a session starts.** Clicking a session with no running process used to leave its pane blank until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment the Harnu chevron appears in the centre. Both leave as soon as the first output arrives, so nothing covers the text. They take no clicks or keys, and with reduced motion you get only a still chevron.
 
 ## 2026-12-18
 
