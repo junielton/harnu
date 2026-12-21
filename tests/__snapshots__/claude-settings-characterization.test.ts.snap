@@ -85,7 +85,7 @@ exports[`Claude settings before and after D5 (characterization) > renders the Ne
               <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
                 <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
          outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
-                <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+                <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 0px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
               </div>
               <!--v-if-->
             </section>
@@ -451,7 +451,7 @@ exports[`Claude settings before and after D5 (characterization) > renders the Ne
           </div>
         </div>
       </div><!-- Footer -->
-      <footer class="flex shrink-0 items-center justify-end border-t border-border" style="padding: 12px 18px; gap: 8px;"><button type="button" class="border border-border bg-transparent text-text-2 transition hover:text-text" style="padding: 7px 14px; font-size: 12.5px; border-radius: 5px; height: 28px;">Cancel</button><button type="button" class="bg-accent text-accent-ink transition" style="padding: 7px 16px; font-size: 12.5px; font-weight: 500; border-radius: 5px; height: 28px; border: medium;">Start session</button></footer>
+      <footer class="flex shrink-0 items-center justify-end border-t border-border" style="padding: 12px 18px; gap: 8px;"><button data-v-0394144e="" type="button" class="btn-base inline-flex shrink-0 items-center justify-center border transition disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98] border-border bg-transparent text-text-2 hover:bg-surface-2 btn-sm">Cancel</button><button data-v-0394144e="" type="button" class="btn-base inline-flex shrink-0 items-center justify-center border transition disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98] border-transparent bg-accent text-accent-ink hover:brightness-110 btn-sm">Start session</button></footer>
     </div>
   </div>
 </teleport-stub>"
@@ -631,7 +631,7 @@ exports[`Claude settings before and after D5 (characterization) > renders the la
     <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
       <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
          outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
-      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 0px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
     </div>
     <!--v-if-->
   </section>
@@ -1008,7 +1008,7 @@ exports[`Claude settings before and after D5 (characterization) > renders the la
     <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
       <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
          outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
-      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 0px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
     </div>
     <!--v-if-->
   </section>
@@ -1371,7 +1371,7 @@ exports[`Claude settings before and after D5 (characterization) > renders the la
     <div data-v-20f86d44="" class="flex flex-wrap items-center" style="gap: 4px;">
       <!-- role=radiogroup wraps ONLY the radios (display:contents keeps them in the
          outer wrap flow); the #trailing action stays a sibling, not a fake radio. -->
-      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 5px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
+      <div data-v-20f86d44="" class="contents" role="radiogroup" aria-label="Provider" aria-disabled="false"><button data-v-20f86d44="" type="button" role="radio" aria-checked="true" class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface bg-accent-soft border-accent-line text-accent seg-sm">Anthropic default</button></div><button type="button" class="border border-border text-text-3 transition hover:bg-surface-2 hover:text-text-2" style="padding: 0px 9px; font-size: 11.5px; border-radius: 5px; height: 26px;">Manage endpoints…</button>
     </div>
     <!--v-if-->
   </section>

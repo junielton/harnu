@@ -378,7 +378,9 @@ describe('release on merge (S-2)', () => {
       const main = readFileSync('src/main/index.ts', 'utf8')
       expect(main).toMatch(/const folders = await hideRemovedFolders\(all\)/)
       expect(main).toMatch(/hideRemovedFolders\(chunk\.folders\)/)
-      expect(main).toMatch(/hideRemovedFolders\(await requestFullRescan\(\)\)/)
+      expect(main).toMatch(
+        /requestFullRescan\(\), refreshAllAdapterSessions\(\)\]\)\n\s+const folders = await hideRemovedFolders\(scanned\)/
+      )
     })
 
     it('an unreadable shelved list hides nothing', async () => {

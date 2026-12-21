@@ -226,7 +226,9 @@ describe('a tick runs on its worker client (T545 D6)', () => {
     const { tickArgv } = await import('../src/main/scheduler-core')
     const [command, args, opts] = h.spawn.mock.calls[0] as [string, string[], { env?: unknown }]
     expect(command).toBe('/usr/bin/claude')
-    expect(args).toEqual(tickArgv(w, { askResult: true }))
+    // Automations P5 S-2: the run is born with its own session id, minted by the shell.
+    const sessionId = args[args.indexOf('--session-id') + 1]
+    expect(args).toEqual(tickArgv(w, { askResult: true, sessionId }))
     // Exactly what the pre-D6 tick passed: no override, or the inherited spawn token stripped.
     const { tickEnv } = await import('../src/main/companion/spawn-inject')
     expect(opts.env).toEqual(tickEnv(process.env, null))

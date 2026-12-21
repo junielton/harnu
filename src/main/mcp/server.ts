@@ -368,7 +368,7 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
           : scope.role === 'recipient'
             ? // A key like `copilot:<uuid>`: a colon is not a file-name character on Windows.
               `recipient-${scope.sessionId.replace(/[^A-Za-z0-9-]/g, '-')}`
-          : `${scope.sessionId}`
+            : `${scope.sessionId}`
     const doc = buildHarnuMcpConfig({ port: listeningPort, token: mintScopedBearer(token, scope) })
     await fs.mkdir(scopedDir(), { recursive: true, mode: 0o700 })
     const file = path.join(scopedDir(), `${name}.json`)
