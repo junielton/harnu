@@ -32,7 +32,7 @@ function fakeContext() {
       ctx.frames++
       ctx.dots = []
     },
-    beginPath(): void {},
+    beginPath: (): void => undefined,
     arc(x: number, y: number, r: number): void {
       pending = { x, y, r }
     },
