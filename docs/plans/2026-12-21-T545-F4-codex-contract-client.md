@@ -4,7 +4,7 @@
 experimental flag. It changes no seam, holds no credential and answers no tool call. Every choice is made below;
 where a step meets something this plan did not foresee, stop and report it, never decide it.
 
-**Status:** draft, awaiting the operator's approval.
+**Status:** approved by the operator, 2026-12-21.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans to implement this plan task by
 > task. Steps use checkbox (`- [ ]`) syntax for tracking.
