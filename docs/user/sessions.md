@@ -60,6 +60,8 @@ Each session's terminal is a real xterm.js terminal, not a log viewer — it beh
 - Drag a file or folder from your OS file manager onto the terminal to insert its absolute path at the cursor — handy for pointing Claude at something without typing the path.
 - Copy/paste, font size, and line editing have their own shortcuts — see [Terminal shortcuts](#terminal-shortcuts) below.
 
+**While a session starts**, its pane shows a grid of dots rippling out from the centre, in your theme's accent colour. It means Harnu is starting Claude Code (a new session, a resumed one or a fork) and nothing has been printed yet. At the first output the dots fade into the terminal. The wave takes no clicks or keys: the terminal under it is already there. A process that prints nothing keeps the wave until it prints or exits. You won't see it on a plain terminal, on a session that is already running, or on one that kept running through a window reload. With your system's reduced motion setting on, the dots stay still and leave without a fade.
+
 Switching away from a session doesn't stop it. Claude keeps working, output keeps streaming, and scrollback keeps filling in the background — switching tabs only detaches the view, it never tears down the process. The terminal (and any background process it's running, like a dev server) only actually stops if you explicitly restart or delete the session, or quit Harnu.
 
 ### Quitting Harnu
