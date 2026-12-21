@@ -14,7 +14,7 @@
  * Nothing here touches `window.api` or a store at import time: `installSessionHost()` wires the
  * subscriptions once, lazily, from the first host's setup.
  */
-import { effectScope, nextTick, watch } from 'vue'
+import { effectScope, nextTick, shallowReactive, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ImageAddon } from '@xterm/addon-image'
@@ -60,6 +60,7 @@ import { useHelpersStore } from '../stores/helpers'
 import { i18n } from '../i18n'
 import { hostViews, sessionsOnScreen } from './visible-sessions'
 import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
+import type { SessionBoot } from './boot-wave'
 
 /**
  * Per-session live state. The Terminal, its PTY and its IPC cleanups stay alive even when the
@@ -159,6 +160,44 @@ let bgBootRunning = false
 const wakeIds = new Set<string>()
 
 let installed = false
+
+/**
+ * The boot of each CLI session that had to start a process, by session id: what the boot wave
+ * reads. Shallow, so a change sets a new object and never mutates the old one.
+ */
+const boots = shallowReactive(new Map<string, SessionBoot>())
+let bootCounter = 0
+
+/** The boot record of a session, or undefined when nothing was ever booted for it. */
+export function sessionBoot(sessionId: string | null): SessionBoot | undefined {
+  return sessionId ? boots.get(sessionId) : undefined
+}
+
+/**
+ * Record that `sessionId` starts booting, when there is a CLI to wait for: a shell prints at once
+ * and a refused session starts nothing. Returns the boot's id.
+ */
+function startBoot(sessionId: string): number | undefined {
+  const entry = useSessionsStore().allSessions.find((s) => s.sessionId === sessionId)
+  const { kind } = resolveSpawnSpec(entry, sessionId)
+  if (kind === 'shell' || isSpawnRefused(entry)) {
+    boots.delete(sessionId)
+    return undefined
+  }
+  const id = ++bootCounter
+  boots.set(sessionId, { id, done: false })
+  return id
+}
+
+/** End a boot. Found by its own id, so it still works after the session id changed. */
+function endBoot(bootId: number | undefined): void {
+  if (bootId === undefined) return
+  for (const [sessionId, boot] of boots) {
+    if (boot.id !== bootId) continue
+    if (!boot.done) boots.set(sessionId, { id: bootId, done: true })
+    return
+  }
+}
 
 /**
  * The PTY id of a session's live terminal, or null when it has none (never opened, closed, or
@@ -366,6 +405,25 @@ async function createLiveTerminal(
   into: Host,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
+  // Before the first await, and before the xterm: the wave is up in the tick that asked.
+  const bootId = startBoot(sessionId)
+  let live: LiveTerminal | undefined
+  try {
+    live = await buildLiveTerminal(sessionId, into, bootId, wakeGesture)
+    return live
+  } finally {
+    // No terminal came out of it (spawn failed, refused late, threw): nothing left to wait for.
+    if (!live) endBoot(bootId)
+  }
+}
+
+/** The body of {@link createLiveTerminal}. */
+async function buildLiveTerminal(
+  sessionId: string,
+  into: Host,
+  bootId: number | undefined,
+  wakeGesture?: 'select' | 'peer-message'
+): Promise<LiveTerminal | undefined> {
   const sessions = useSessionsStore()
   const settings = useSettingsStore()
   const host = into.el
@@ -434,7 +492,7 @@ async function createLiveTerminal(
     return undefined
   }
 
-  const live = wireLiveTerminal(sessionId, t, ptyId, into)
+  const live = wireLiveTerminal(sessionId, t, ptyId, into, bootId)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
   return live
 }
@@ -442,8 +500,15 @@ async function createLiveTerminal(
 /**
  * Build the `LiveTerminal` record for an open xterm `t` and a spawned (or adopted) `ptyId`: wire
  * data / exit / input / resize with backpressure, register it, observe `host` and its focus.
+ * `bootId` is the boot the first output ends; an adopted process has none.
  */
-function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: Host): LiveTerminal {
+function wireLiveTerminal(
+  sessionId: string,
+  t: Terminal,
+  ptyId: string,
+  into: Host,
+  bootId?: number
+): LiveTerminal {
   const host = into.el
   const sessions = useSessionsStore()
   const settings = useSettingsStore()
@@ -481,6 +546,8 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
 
   cleanups.push(
     window.api.onPtyData(ptyId, (data, seq) => {
+      // The first byte ends the boot; every later chunk is a no-op.
+      endBoot(bootId)
       // During adoption, hold live chunks until the replayed scrollback is written (I4).
       if (live.adoptQueue) {
         live.adoptQueue.push({ data, seq })
@@ -503,6 +570,7 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
       if (live.screenMode) scheduleScreenSnapshot(live)
     }),
     window.api.onPtyExit(ptyId, (evt) => {
+      endBoot(bootId)
       // BUG-70 §3.3: a park paints nothing and leaves the task-state dot alone.
       if (shouldMarkExited(evt.reason)) {
         t.write('\r\n\x1b[2m[session ended]\x1b[0m\r\n')
@@ -717,6 +785,7 @@ function disposeLiveTerminal(live: LiveTerminal): void {
       /* main gone — nothing to clean up */
     }
   }
+  boots.delete(live.sessionId)
   sessions.unregisterLiveSession(live.sessionId)
   unregisterWriter(live.sessionId)
   disarmInjectionWatchdog(live.sessionId)
@@ -1164,6 +1233,8 @@ export function installSessionHost(): void {
 
   // Close: dispose the session's terminal (⌘W selection close does not come here).
   sessions.registerCloseHandler((sessionId: string) => {
+    // Before the early return: a boot that failed has a record and no terminal.
+    boots.delete(sessionId)
     const live = liveTerminals.get(sessionId)
     if (!live) return
     disposeLiveTerminal(live)
@@ -1202,6 +1273,11 @@ export function installSessionHost(): void {
     liveTerminals.delete(fromId)
     liveTerminals.set(toId, live)
     live.sessionId = toId
+    const boot = boots.get(fromId)
+    if (boot) {
+      boots.delete(fromId)
+      boots.set(toId, boot)
+    }
     sessions.unregisterLiveSession(fromId)
     sessions.registerLiveSession(toId)
     rekeyInjectionWatchdog(fromId, toId)

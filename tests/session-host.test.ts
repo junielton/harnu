@@ -715,9 +715,10 @@ describe('the boot record (session loading wave)', () => {
 
     // A folder terminal.
     await host.showInHost('A', 't1')
-    env.emit('pty-1', '$ ')
+    env.emit('pty-2', '$ ')
     expect(env.api.ptyCreate).toHaveBeenCalledTimes(2)
     expect(host.sessionBoot('t1')).toBeUndefined()
+    expect(host.sessionBoot('s1')).toBe(booting)
 
     // A cloud session with nothing here to resume.
     await host.showInHost('A', 'c1')
