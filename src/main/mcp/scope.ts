@@ -153,13 +153,13 @@ function canonical(scope: Scope): string {
           }
         : scope.role === 'recipient'
           ? { role: scope.role, sessionId: scope.sessionId, folder: scope.folder }
-        : {
-            role: scope.role,
-            sessionId: scope.sessionId,
-            folder: scope.folder,
-            missionId: scope.missionId,
-            stepId: scope.stepId
-          }
+          : {
+              role: scope.role,
+              sessionId: scope.sessionId,
+              folder: scope.folder,
+              missionId: scope.missionId,
+              stepId: scope.stepId
+            }
   )
 }
 
