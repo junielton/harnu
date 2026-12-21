@@ -150,7 +150,7 @@ adapter** first, so the plumbing is proven before Codex depends on it.
 
 ## 4. What is new for Codex
 
-1. **A JSON-RPC client** over a Unix socket (`node:net`, newline-delimited JSON per P8), with request ids, server
+1. **A JSON-RPC client** over a Unix socket (F1: WebSocket over the socket, not newline-delimited JSON; F2–F4 planning, 2026-12-21: through the `ws` package), with request ids, server
    requests answered later, reconnect, and a filter so streaming deltas (`item/agentMessage/delta`,
    `item/commandExecution/outputDelta`, reasoning deltas) are dropped at the socket and never reach the main
    thread's event fan-out (ADR-0028 §10, the OpenCode stream-filter rule). Codex has no server-side filter that the
@@ -287,6 +287,10 @@ their **live state** reads `unknown` (D-7).
 | `launch.postures`       | `ask`, `read-only`, `bypass`; `auto` is D-11     | `ask` = `on-request` + `workspace-write`; `read-only` = sandbox `read-only`; `bypass` = `never` + `danger-full-access` (P2, P7). No `accept-edits` or `plan` equivalent found.                             |
 | `extensions`            | `[]`                                             | The companion mod, bundled skills and mods audit are Claude-only; Codex's status-line extension is experimental and off (P4).                                                                              |
 
+**F1 (2026-12-14), what the spike changed in the rows above:** `resume`: the TUI attaches to a Harnu-created thread only after `thread/name/set` (S1, pass with a fix). `usage`: `thread/tokenUsage/updated` arrives once per model response; `last` is that response and `total` is cumulative for the thread (S7). `toolCallGate`: `PreToolUse` fired and denied shell, `apply_patch` and MCP calls under `never` + `danger-full-access` (S5), so `per-call` after F6 holds. `answersApprovals`: S3 passed; a request goes to every subscribed connection and the first answer wins. `receivesMessages`: a `turn/start` from Harnu renders in the attached TUI (S9).
+
+**F2–F4 planning, 2026-12-21:** F4 ships these defaults with every gated capability off, including `toolRestriction: 'none'`, `externalSessions: 'none'`, `launch.effort: false` and `launch.postures: []`, because the manifest claims nothing that is not wired (the D1 rule). F5 turns on what it wires.
+
 ### 6.2 The feature-to-capability table (ADR-0028 §8)
 
 | Feature                                                | For Codex                                 | Evidence                                                                                                                         |
@@ -370,8 +374,10 @@ Checks, pass/fail each, with the endpoints and payloads used:
 
 Provider-neutral, tested against a fake server-shaped adapter. A router sink opens an Inbox row from
 `approval.requested` (with `options`), closes it on `approval.resolved` (every `by`), routes the operator's answer
-to `answerApproval`, and maps `already-settled` and `expired`. Shadow mode, the responder ramp and Sentinel see these
-rows the same way they see hook rows. Claude and Copilot keep their hook path untouched.
+to `answerApproval`, and maps `already-settled` and `expired`. F2–F4 planning, 2026-12-21: the sentence saying Shadow mode, the
+responder ramp and Sentinel see these rows is dropped, because none of the three is in the merged code. Event rows
+have no Harnu timeout and offer Allow and Deny only. Detailed plan:
+[`2026-12-21-T545-F2-inbox-adapter-events.md`](2026-12-21-T545-F2-inbox-adapter-events.md). Claude and Copilot keep their hook path untouched.
 
 **Acceptance criteria:**
 
@@ -381,14 +387,18 @@ rows the same way they see hook rows. Claude and Copilot keep their hook path un
 - `session.ended` or `approval.resolved { by: 'cancelled' }` clears every pending row of that session.
 - The Claude and Copilot bridge tests and the golden corpus snapshots pass unchanged.
 
-**Size:** about 1 week. **Depends on:** F1 (S3 decides whether it is needed in full). **Parallel with:** F3, F4.
+**Size:** about 1 week. **Depends on:** F1 (S3 decides whether it is needed in full; F1: S3 passed, so it is). **Parallel with:** F3, F4.
 
 ### F3 — The returned-id launch and a server port on the seam
 
 Provider-neutral, against the same fake. `AdapterContext` gains a server port owned by the spawn runner (start a
 long-lived child, connect to its Unix socket, close), in the form D-3 picks. `agent-launch.ts` calls `noteLaunch`
 before a returned-id launch; the router's default for an unprobed provider comes from its static manifest. `release`
-stops a server only under ADR §6's rules. ADR-0028 §4 is amended in the same PR (the port, the two-phase launch).
+stops a server only under ADR §6's rules. ADR-0028 §4 is amended in the same PR (the port, the two-phase launch). F2–F4 planning, 2026-12-21: the `noteLaunch`
+and static-manifest parts already merged with E1 (Antigravity), so F3 keeps one regression test for them. D-3 stays
+(a) after F1 (82 MB idle per server). The server child runs outside the spawn runner's lanes (`spawnChild`), so the
+port keeps its own count of live servers (`servers()`) in place of lane accounting. Detailed plan:
+[`2026-12-21-T545-F3-server-port.md`](2026-12-21-T545-F3-server-port.md).
 
 **Acceptance criteria:**
 
@@ -397,7 +407,7 @@ stops a server only under ADR §6's rules. ADR-0028 §4 is amended in the same P
 - With no probe landed yet, a provider whose static manifest says `mintsSessionId: false` is buffered, not routed
   bare.
 - No file under `src/main/providers/` imports `child_process` (the existing test), and the server child shows in the
-  spawn runner's lane accounting.
+  server port's count of live servers (F2–F4 planning, 2026-12-21: not lane accounting).
 - `release(ref, 'park')` on one of two sessions sharing a fake server leaves the server running.
 
 **Size:** 1 to 1.5 weeks. **Depends on:** F1 (S6, D-3). **Parallel with:** F2, F4.
@@ -409,7 +419,10 @@ cached per version), the contract directory with the **generated JSON Schema (st
 snapshot**, declared usage (the methods, notifications, server requests, flags and hook events the adapter uses),
 a `provider-drift.yml` job for `@openai/codex@latest`, and the JSON-RPC client (framing, ids, server requests,
 reconnect, delta filter) tested against recorded F1 transcripts. Static manifest defaults per §6.1, all gated
-capabilities off. Registered behind the flag; launches nothing.
+capabilities off. Registered behind the flag; launches nothing. F1: the app-server speaks WebSocket over the Unix
+socket. F2–F4 planning, 2026-12-21: the client uses the `ws` package, and its tests add a hand-written delta fixture,
+because the F1 transcripts hold no delta. Detailed plan:
+[`2026-12-21-T545-F4-codex-contract-client.md`](2026-12-21-T545-F4-codex-contract-client.md).
 
 **Acceptance criteria:**
 
@@ -582,6 +595,8 @@ F1 spike ──┬── F2 Inbox from events ──┐
 ## 10. Open decisions
 
 **Resolved.** The operator approved the plan on 2026-12-12 and accepted every recommendation below (D-1 to D-13). The units are written to them. A decision that depends on a spike check (D-3, D-4, D-8) takes its fallback if that check fails.
+
+**F1 (2026-12-14):** every spike check passed (S10 was a measurement), so no fallback was taken: D-3 stays (a) at 82 MB idle per server, D-4 stays (a), and D-8 is tested in F8. **F2–F4 planning, 2026-12-21, the operator's answers:** F2 is event-fed Inbox rows with Allow and Deny only; F3 builds the server port and drops the returned-id work E1 already merged; F4 adds the `ws` package; this plan is edited in the same PR as the three unit plans.
 
 | #    | Decision                                               | Options                                                                                                                                                                                                                                                                   | Recommendation                                                                                                                                                                                                                                                                                       |
 | ---- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
