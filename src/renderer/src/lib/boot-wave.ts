@@ -9,6 +9,9 @@ export interface SessionBoot {
   done: boolean
 }
 
+/** How long the wave takes to leave: `--dur-boot-fade` (design.md §9). */
+export const BOOT_WAVE_FADE_MS = 700
+
 /** The space between dots, in CSS pixels. */
 const DOT_PITCH = 24
 
