@@ -165,6 +165,10 @@ function fakeApi() {
     emit(ptyId: string, data: string): void {
       for (const cb of dataSubs.get(ptyId) ?? []) cb(data, 0)
     },
+    /** A PTY's process ends. */
+    exit(ptyId: string, evt: { exitCode: number; reason?: string }): void {
+      for (const cb of exitSubs.get(ptyId) ?? []) cb(evt)
+    },
     /** Main parked a session. */
     park(sessionKey: string): void {
       hibernated?.({ sessionKey })
@@ -182,21 +186,23 @@ function hostEl(cols: number, rows: number): HTMLDivElement {
 
 const settle = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+/** A disk session of the folder under test. */
+const at = (id: string) => ({
+  sessionId: id,
+  projectPath: '/work/acme',
+  summary: id,
+  firstPrompt: id,
+  fullPath: `/home/u/.claude/projects/-work-acme/${id}.jsonl`,
+  resumable: true,
+  modified: new Date().toISOString()
+})
+
 async function load() {
   const { createPinia, setActivePinia } = await import('pinia')
   setActivePinia(createPinia())
   const { useSessionsStore } = await import('../src/renderer/src/stores/sessions')
   const host = await import('../src/renderer/src/lib/session-host')
   const sessions = useSessionsStore()
-  const at = (id: string) => ({
-    sessionId: id,
-    projectPath: '/work/acme',
-    summary: id,
-    firstPrompt: id,
-    fullPath: `/home/u/.claude/projects/-work-acme/${id}.jsonl`,
-    resumable: true,
-    modified: new Date().toISOString()
-  })
   sessions.folders.push({
     path: '/work/acme',
     alias: 'acme',
@@ -548,5 +554,215 @@ describe('coming back to a terminal (BUG-337)', () => {
     expect(themeSetOnPage.mock.invocationCallOrder[0]).toBeLessThan(
       env.api.ptyResize.mock.invocationCallOrder[0]
     )
+  })
+})
+
+/** A host on the page, and the main pane of the app. */
+async function mainHost() {
+  const loaded = await load()
+  loaded.host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+  return loaded
+}
+
+/**
+ * The same store fed by its own watcher (`init()`), so a temporary id turns real the way it does in
+ * the app: main binds the identity, then the transcript lands.
+ */
+async function loadWatched() {
+  const cb: Record<string, ((v: unknown) => void) | undefined> = {}
+  const on =
+    (name: string) =>
+    (fn: (v: unknown) => void): (() => void) => {
+      cb[name] = fn
+      return () => {}
+    }
+  const onDisk = ['s1', 's2', 's3']
+  const events = [
+    'onProjectAdded',
+    'onProjectRemoved',
+    'onSessionAdded',
+    'onSessionRemoved',
+    'onSessionUpdated',
+    'onHook',
+    'onScreenState',
+    'onSessionRegistry',
+    'onApprovalPending',
+    'onApprovalResolved',
+    'onNotifyActivate',
+    'onIndexUpdated',
+    'onWatcherDegraded',
+    'onSubagentUpdated',
+    'onSubagentRemoved',
+    'onFleetChanged',
+    'onCompanionIdentity',
+    'onIdentityBound',
+    'onIdentityReleased'
+  ]
+  Object.assign(env.api, {
+    ...Object.fromEntries(events.map((name) => [name, on(name)])),
+    foldersLoad: async () => [
+      { path: '/work/acme', alias: 'acme', gitBranch: '', sessions: onDisk.map(at) }
+    ],
+    userProjectsList: async () => ({ projects: [], hiddenPaths: [] }),
+    orchestratorListArmed: async () => [],
+    approvalsList: async () => [],
+    fleetReportShellSessions: () => {},
+    companionIdentityClaims: async () => ({ claims: [] }),
+    companionIdentityOutcome: () => {},
+    identityBindings: async () => [],
+    notifySessionMaterialized: () => {}
+  })
+  const { host, sessions } = await load()
+  await sessions.init()
+  const { encodePathToSlug } = await import('../src/renderer/src/lib/folder-slug')
+
+  /** The temporary id `from` becomes `to`. */
+  async function becomeReal(from: string, to: string): Promise<void> {
+    cb.onIdentityBound!({ harnuSessionId: from, nativeId: to, address: to })
+    onDisk.push(to)
+    cb.onSessionAdded!({ slug: encodePathToSlug('/work/acme'), sessionId: to })
+    await settle(20)
+  }
+  return { host, sessions, becomeReal }
+}
+
+describe('the boot record (session loading wave)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a boot starts before the process does', async () => {
+    const { host } = await mainHost()
+    let atSpawn: unknown
+    env.api.ptyCreate.mockImplementationOnce(async () => {
+      atSpawn = host.sessionBoot('s1')
+      return 'pty-1'
+    })
+
+    const pending = host.showInHost('A', 's1')
+
+    // There in the same tick as the request, with no process yet.
+    expect(host.sessionBoot('s1')).toMatchObject({ done: false })
+    expect(env.api.ptyCreate).not.toHaveBeenCalled()
+    await pending
+    expect(atSpawn).toMatchObject({ done: false })
+
+    // Each boot has its own id.
+    await host.showInHost('A', 's2')
+    expect(host.sessionBoot('s2')!.id).not.toBe(host.sessionBoot('s1')!.id)
+  })
+
+  it('a boot ends at the first byte', async () => {
+    const { host } = await mainHost()
+    vi.useFakeTimers()
+    const pending = host.showInHost('A', 's1')
+    await vi.advanceTimersByTimeAsync(0)
+    await pending
+    const booting = host.sessionBoot('s1')!
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(host.sessionBoot('s1')!.done).toBe(false)
+
+    env.emit('pty-1', 'h')
+    const ended = host.sessionBoot('s1')!
+    expect(ended).toEqual({ id: booting.id, done: true })
+    // A new object: the map is shallow, so a change in place would be seen by nobody.
+    expect(booting.done).toBe(false)
+
+    env.emit('pty-1', 'ello')
+    expect(host.sessionBoot('s1')).toBe(ended)
+  })
+
+  it('a boot that fails or exits also ends', async () => {
+    const { host, sessions } = await mainHost()
+
+    await host.showInHost('A', 's1')
+    env.exit('pty-1', { exitCode: 1 })
+    expect(host.sessionBoot('s1')!.done).toBe(true)
+
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('spawn refused by the OS'))
+    await host.showInHost('A', 's2')
+    expect(host.sessionBoot('s2')!.done).toBe(true)
+
+    // A refusal that arrives while the font loads: no process, and no wave left behind.
+    const pending = host.showInHost('A', 's3')
+    sessions.findSessionById('s3')!.resumable = false
+    await pending
+    expect(host.sessionBoot('s3')!.done).toBe(true)
+  })
+
+  it('nothing boots when there is nothing to wait for', async () => {
+    env.api.ptyListLive.mockResolvedValue([
+      { sessionKey: 's2', ptyId: 'pty-7', cols: 60, rows: 20 }
+    ])
+    const { host, sessions } = await mainHost()
+    sessions.folders[0].sessions.push(
+      { ...at('t1'), isShellTerminal: true } as never,
+      { ...at('c1'), resumable: false } as never
+    )
+
+    // A process that kept running through a reload.
+    await host.ensureReadopted()
+    await host.showInHost('A', 's2')
+    expect(host.sessionBoot('s2')).toBeUndefined()
+
+    // A CLI boot that is still waiting, which nobody else's output may end.
+    await host.showInHost('A', 's1')
+    const booting = host.sessionBoot('s1')!
+    expect(booting.done).toBe(false)
+    env.emit('pty-7', 'replayed and live')
+    expect(host.sessionBoot('s2')).toBeUndefined()
+
+    // A folder terminal.
+    await host.showInHost('A', 't1')
+    env.emit('pty-1', '$ ')
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(2)
+    expect(host.sessionBoot('t1')).toBeUndefined()
+
+    // A cloud session with nothing here to resume.
+    await host.showInHost('A', 'c1')
+    expect(host.sessionBoot('c1')).toBeUndefined()
+    expect(host.sessionBoot('s1')).toBe(booting)
+
+    // A session whose terminal is live keeps the record it had, booting or done.
+    await host.showInHost('A', 's1')
+    expect(host.sessionBoot('s1')).toBe(booting)
+    env.emit('pty-1', 'hello')
+    const ended = host.sessionBoot('s1')
+    await host.showInHost('A', null)
+    await host.showInHost('A', 's1')
+    expect(host.sessionBoot('s1')).toBe(ended)
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(2)
+  })
+
+  it('a record leaves with its terminal, or with a closed session that never got one', async () => {
+    const { host, sessions } = await mainHost()
+
+    await host.showInHost('A', 's1')
+    env.park('s1')
+    expect(host.sessionBoot('s1')).toBeUndefined()
+
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('no claude on PATH'))
+    await host.showInHost('A', 's2')
+    expect(host.sessionBoot('s2')).toBeDefined()
+    sessions.closeSession('s2')
+    expect(host.sessionBoot('s2')).toBeUndefined()
+  })
+
+  it('a boot survives the change of session id', async () => {
+    const { host, sessions, becomeReal } = await loadWatched()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const temp = sessions.createNewSession('/work/acme')!
+    await host.showInHost('A', temp)
+    const booting = host.sessionBoot(temp)!
+
+    await becomeReal(temp, 'r1')
+
+    expect(host.livePtyIdFor('r1')).toBe('pty-1')
+    expect(host.sessionBoot(temp)).toBeUndefined()
+    expect(host.sessionBoot('r1')).toEqual({ id: booting.id, done: false })
+    env.emit('pty-1', 'hello')
+    expect(host.sessionBoot('r1')).toEqual({ id: booting.id, done: true })
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
   })
 })
