@@ -318,18 +318,53 @@ textarea,
 .anim-overlay-fade {
   animation: overlay-fade var(--dur) var(--ease) both;
 }
-/* Boot wave exit (design.md §6 "Boot wave", §7). The dots sit on a wrapper so this
-   multiplies with the canvas's entry fade: a boot that ends during the entry leaves
-   smoothly from where it was. The dots leave first and the terminal comes up under them. */
-.boot-wave-backdrop {
-  transition: opacity var(--dur-boot-fade) var(--ease-soft);
+/* Boot light (design.md §6 "Boot light", §7). Both loops move `transform` only: a square turns
+   under the outline's mask, and a gradient slides under the chevron's. */
+.boot-light-backdrop {
+  border-radius: 0 0 calc(var(--float-radius) - 1px) calc(var(--float-radius) - 1px);
 }
-.boot-wave-dots {
-  transition: opacity calc(var(--dur-boot-fade) * 0.7) var(--ease-soft);
+.boot-light-beam {
+  mask-repeat: no-repeat;
+  transition: opacity var(--dur) var(--ease);
 }
-[data-leaving] > .boot-wave-backdrop,
-[data-leaving] > .boot-wave-dots {
+[data-leaving] > .boot-light-beam {
   opacity: 0;
+}
+.boot-light-turn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: conic-gradient(transparent 0 62%, var(--color-accent) 96%, transparent);
+  animation: spin 900ms linear infinite;
+}
+@keyframes boot-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.boot-mark {
+  animation: boot-mark-in var(--dur) var(--ease) both;
+}
+.boot-mark-shine {
+  mask-size: 100% 100%;
+}
+/* Three chevrons wide, so the band enters from one side and leaves by the other. The delay is the
+   chevron's own, so the band runs on the light's clock. */
+.boot-mark-sweep {
+  width: 300%;
+  background: linear-gradient(105deg, transparent 35%, var(--color-accent) 50%, transparent 65%);
+  animation: boot-mark-sweep 900ms linear -150ms infinite;
+}
+@keyframes boot-mark-sweep {
+  from {
+    transform: translateX(-66.6667%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 /* Folder hue (design.md §2 "Folder hue", T590). One class per pool member sets the
    single custom property `--fh` from the terminal ANSI palette, which every theme

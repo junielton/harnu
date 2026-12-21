@@ -395,6 +395,9 @@ function groupOf(tabId: string, folder = FOLDER): string {
 const groupEl = (groupId: string): HTMLElement =>
   document.querySelector(`[data-group-id="${groupId}"]`) as HTMLElement
 
+/** The box a group takes in the layout: it holds the island and what is drawn over its border. */
+const groupBox = (groupId: string): HTMLElement => groupEl(groupId).parentElement!
+
 /** The pane wrapper the pane layer teleports into its group's body. */
 const paneEl = (id: string): HTMLElement =>
   document.querySelector(`[data-tab-pane][data-pane-id="${id}"]`) as HTMLElement
@@ -653,7 +656,7 @@ describe('expanded layout', () => {
     // Tabs shell S-6: the session area is the tab layout; the expanded group covers the other groups instead of the
     // area collapsing, and the panes under it are concealed (still mounted, still running).
     expect(groupEl(groupOf(b)).hasAttribute('data-maximized')).toBe(true)
-    expect(groupEl(groupOf(b)).classList.contains('tab-group-max')).toBe(true)
+    expect(groupBox(groupOf(b)).classList.contains('tab-group-max')).toBe(true)
     expect(groupEl(groupOf(a)).hasAttribute('data-maximized')).toBe(false)
     expect(document.querySelector(`[data-probe-id="${a}"]`)?.getAttribute('data-concealed')).toBe(
       'true'
@@ -698,8 +701,8 @@ describe('expanded layout', () => {
     const before = sides.map((s) => (s as HTMLElement).style.flex)
     expect(before[0]).toContain('1 0')
     await expandActiveGroup()
-    expect(groupEl(groupOf(ids[1])).classList.contains('tab-group-max')).toBe(true)
-    expect(groupEl(groupOf(ids[0])).classList.contains('tab-group-max')).toBe(false)
+    expect(groupBox(groupOf(ids[1])).classList.contains('tab-group-max')).toBe(true)
+    expect(groupBox(groupOf(ids[0])).classList.contains('tab-group-max')).toBe(false)
     expect(sides.map((s) => (s as HTMLElement).style.flex)).toEqual(before)
   })
 })

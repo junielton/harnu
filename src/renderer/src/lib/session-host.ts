@@ -60,7 +60,7 @@ import { useHelpersStore } from '../stores/helpers'
 import { i18n } from '../i18n'
 import { hostViews, sessionsOnScreen } from './visible-sessions'
 import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
-import type { SessionBoot } from './boot-wave'
+import type { SessionBoot } from './boot-light'
 
 /**
  * Per-session live state. The Terminal, its PTY and its IPC cleanups stay alive even when the
@@ -162,7 +162,7 @@ const wakeIds = new Set<string>()
 let installed = false
 
 /**
- * The boot of each CLI session that had to start a process, by session id: what the boot wave
+ * The boot of each CLI session that had to start a process, by session id: what the boot light
  * reads. Shallow, so a change sets a new object and never mutates the old one.
  */
 const boots = shallowReactive(new Map<string, SessionBoot>())
@@ -405,7 +405,7 @@ async function createLiveTerminal(
   into: Host,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
-  // Before the first await, and before the xterm: the wave is up in the tick that asked.
+  // Before the first await, and before the xterm: the light is up in the tick that asked.
   const bootId = startBoot(sessionId)
   let live: LiveTerminal | undefined
   try {

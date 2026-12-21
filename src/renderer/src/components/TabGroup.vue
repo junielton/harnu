@@ -3,13 +3,14 @@
  * One tab group (tabs shell S-5, design.md §6 "Tab group", mockup part `tab-group`): its strip and its body. The body
  * is a session host (`TerminalPane`, S-2) keyed by folder and group, so a session moves between groups without a
  * restart; a cloud session draws its panel there instead. A click or the focus inside the group makes it the active
- * group.
+ * group. While the session it shows boots, the group draws the boot light over its island (design.md §6).
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TabStrip from './TabStrip.vue'
 import TerminalPane from './TerminalPane.vue'
 import CloudSessionPanel from './CloudSessionPanel.vue'
+import BootLight from './BootLight.vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
@@ -23,7 +24,7 @@ import {
 } from '../lib/tab-groups'
 import { isMac, macWindowControlsInset } from '../lib/platform'
 import { useLayoutStore } from '../stores/layout'
-import { focusHost } from '../lib/session-host'
+import { focusHost, sessionBoot } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOnScreen } from '../lib/tab-sync'
 import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
 import { isPaneTab } from '../lib/pane-tabs'
@@ -77,6 +78,10 @@ const cloud = computed(
     !!shownSession.value &&
     isCloudStub(shownSession.value, sessions.isSessionLive(shownSession.value.sessionId))
 )
+
+/** The boot of the session on show, for the light over it. A covered group draws none, nor does a cloud panel. */
+const boot = computed(() => (props.covered || cloud.value ? undefined : sessionBoot(shownId.value)))
+const islandEl = ref<HTMLElement | null>(null)
 
 /** The body a side pane's tab is drawn in (tabs shell S-6): the pane layer teleports the pane here. */
 const bodyEl = ref<HTMLElement | null>(null)
@@ -182,46 +187,51 @@ function onSplit(down: boolean): void {
 </script>
 
 <template>
-  <section
-    v-if="group"
-    class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg outline-none"
-    data-dsqa-part="tab-group"
-    data-island="tab-group"
-    :data-group-id="groupId"
-    :data-active="active ? '' : undefined"
-    :data-maximized="maximized ? '' : undefined"
-    tabindex="-1"
-    @mousedown.capture="onGroupEvent"
-    @focusin="onGroupEvent"
-  >
-    <TabStrip
-      :group="group"
-      :tabs="layout.tabs"
-      :layout="layout"
-      :folder="folder"
-      :group-id="groupId"
-      :active="active"
-      :chrome="chrome"
-      :covered="covered"
-      @focus="(tabId) => focusTabOf(folder, tabId, { followFocus: true })"
-      @show="onShow"
-      @close="(tabId) => closeTabOf(folder, tabId)"
-      @split="onSplit"
-      @maximize="tabs.toggleMaximize(folder, groupId)"
-    />
-    <!-- The terminal is drawn at a fixed pixel size until it refits: out of the flow, so it never sizes the group. -->
-    <div ref="bodyEl" class="relative min-h-0 flex-1 overflow-hidden" data-tab-body>
-      <div class="absolute inset-0">
-        <TerminalPane
-          :host-id="hostId"
-          :session-id="cloud ? null : shownId"
-          :covered="covered"
-          :primary="active"
-        />
+  <div v-if="group" class="relative h-full min-h-0 w-full min-w-0">
+    <!-- The island clips what it holds, so the boot light sits beside it, in a box that does not. -->
+    <section
+      ref="islandEl"
+      class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg outline-none"
+      data-dsqa-part="tab-group"
+      data-island="tab-group"
+      :data-group-id="groupId"
+      :data-active="active ? '' : undefined"
+      :data-maximized="maximized ? '' : undefined"
+      tabindex="-1"
+      @mousedown.capture="onGroupEvent"
+      @focusin="onGroupEvent"
+    >
+      <TabStrip
+        :group="group"
+        :tabs="layout.tabs"
+        :layout="layout"
+        :folder="folder"
+        :group-id="groupId"
+        :active="active"
+        :chrome="chrome"
+        :covered="covered"
+        @focus="(tabId) => focusTabOf(folder, tabId, { followFocus: true })"
+        @show="onShow"
+        @close="(tabId) => closeTabOf(folder, tabId)"
+        @split="onSplit"
+        @maximize="tabs.toggleMaximize(folder, groupId)"
+      />
+      <!-- The terminal is drawn at a fixed pixel size until it refits: out of the flow, so it never sizes the group. -->
+      <div ref="bodyEl" class="relative min-h-0 flex-1 overflow-hidden" data-tab-body>
+        <div class="absolute inset-0">
+          <TerminalPane
+            :host-id="hostId"
+            :session-id="cloud ? null : shownId"
+            :covered="covered"
+            :primary="active"
+          />
+        </div>
+        <div v-if="cloud && shownSession" class="absolute inset-0 bg-bg">
+          <CloudSessionPanel :session="shownSession" />
+        </div>
       </div>
-      <div v-if="cloud && shownSession" class="absolute inset-0 bg-bg">
-        <CloudSessionPanel :session="shownSession" />
-      </div>
-    </div>
-  </section>
+    </section>
+    <!-- Keyed by boot: a session that changes id keeps its light, and another session never inherits one. -->
+    <BootLight v-if="boot" :key="boot.id" :boot="boot" :island="islandEl" />
+  </div>
 </template>

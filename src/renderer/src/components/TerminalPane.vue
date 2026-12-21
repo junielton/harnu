@@ -15,13 +15,11 @@ import { useUiStore } from '../stores/ui'
 import { useFocusRegion, MAIN_PANE_ID } from '../composables/useTerminalFocus'
 import { isSpawnRefused } from '../lib/cloud-session'
 import { terminalInsetStyle } from '../lib/terminal-inset'
-import BootWave from './BootWave.vue'
 import {
   ensureReadopted,
   focusHost,
   installSessionHost,
   registerHost,
-  sessionBoot,
   setHostCovered,
   setHostPrimary,
   showInHost,
@@ -73,9 +71,6 @@ const shownId = computed<string | null>(() => {
 })
 
 installSessionHost()
-
-/** The boot of the session on show, for the wave over it. A covered pane draws none. */
-const boot = computed(() => (props.covered ? undefined : sessionBoot(shownId.value)))
 
 const isPrimary = computed(() => props.primary ?? props.hostId === MAIN_PANE_ID)
 
@@ -212,9 +207,6 @@ onBeforeUnmount(() => {
     @drop="onDrop"
   >
     <div ref="termEl" class="h-full w-full bg-bg" :style="padded ? terminalInsetStyle() : ''" />
-    <!-- The boot wave, keyed by boot: a session that changes id keeps its wave, and another
-         session never inherits one. -->
-    <BootWave v-if="boot" :key="boot.id" :boot="boot" />
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint so the
          drag-a-file-onto-a-session capability is discoverable. `pointer-events-none`
          keeps the overlay out of the drag hit-testing so it never triggers a

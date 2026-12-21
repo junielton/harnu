@@ -275,7 +275,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Empty state ("Ready to start")                      | `src/renderer/src/components/EmptyState.vue`                                     |
 | Folder View (main pane, T212)                       | `src/renderer/src/components/FolderView.vue` + `folder-view-format.ts`           |
 | Folder View — roadmap line                          | `src/renderer/src/components/FolderViewRoadmap.vue`                              |
-| Boot wave (terminal pane, §6)                       | `src/renderer/src/components/BootWave.vue` + `lib/boot-wave.ts`                  |
+| Boot light (tab group, §6)                          | `src/renderer/src/components/BootLight.vue` + `lib/boot-light.ts`                |
 | Transcript / xterm host                             | `src/renderer/src/components/TerminalPane.vue`                                   |
 | Onboarding hero                                     | `src/renderer/src/components/Onboarding.vue`                                     |
 | Add folder dialog (§6 — Dialog)                     | `src/renderer/src/components/AddFolderDialog.vue`                                |
