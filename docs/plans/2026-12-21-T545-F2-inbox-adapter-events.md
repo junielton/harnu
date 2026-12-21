@@ -3,7 +3,7 @@
 **Builder: Opus.** This unit decides which tool calls a client runs: an Inbox answer reaches a live session
 and lets a command through. It touches the tool-call approval path, so an Opus worker builds it.
 
-**Status:** draft, awaiting the operator's approval.
+**Status:** approved by the operator, 2026-12-21.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans to implement this plan task by
 > task. Steps use checkbox (`- [ ]`) syntax for tracking.
