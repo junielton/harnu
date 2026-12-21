@@ -303,9 +303,9 @@ HOME and CODEX_HOME to capture its help pages and protocol schema? Nothing signs
       Expected: `version.txt` is `codex-cli 0.174.0`, and `$S/schema` holds 39 entries including `ClientRequest.json`
       (about 230 KB), `ServerRequest.json` (about 51 KB) and `ServerNotification.json` (about 232 KB). If any of this
       differs, stop and report.
-- [ ] **Step 3:** Run `find ~/.codex -newer $S/marker ! -name models_cache.json ! -name logs_2.sqlite-wal
-  2>/dev/null` (an operator's live Codex rewrites those two on its own). Expected: no output. If it prints
-      anything, stop and tell the operator which files changed.
+- [ ] **Step 3:** Run this, which skips the two files an operator's live Codex rewrites on its own:
+      `find ~/.codex -newer $S/marker ! -name models_cache.json ! -name logs_2.sqlite-wal 2>/dev/null`.
+      Expected: no output. If it prints anything, stop and tell the operator which files changed.
 - [ ] **Step 4:** Copy the four text files and the three schema files into `tests/fixtures/codex/0.174.0/` (schema
       files under `schema/`). `grep -n "$HOME\|$USER" tests/fixtures/codex/0.174.0 -r` must print nothing; replace a
       hit with `$SPIKE_DIR` and note it in the PR.
