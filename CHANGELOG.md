@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-21
+
+### Added
+
+- **A dot wave while a session starts.** Clicking a session with no running process used to leave its pane blank until Claude Code drew. The pane now shows a grid of dots rippling in your theme's accent colour, and it fades into the terminal as soon as the first output arrives. It takes no clicks or keys, so you can start typing while it fades. A plain terminal, a session that is already running and one that kept running through a window reload show no wave. With your system's reduced motion setting on, the dots stay still and leave without the fade.
+
 ## 2026-12-18
 
 ### Changed

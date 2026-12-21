@@ -318,6 +318,19 @@ textarea,
 .anim-overlay-fade {
   animation: overlay-fade var(--dur) var(--ease) both;
 }
+/* Boot wave exit (design.md §6 "Boot wave", §7). The dots sit on a wrapper so this
+   multiplies with the canvas's entry fade: a boot that ends during the entry leaves
+   smoothly from where it was. The dots leave first and the terminal comes up under them. */
+.boot-wave-backdrop {
+  transition: opacity var(--dur-boot-fade) var(--ease-soft);
+}
+.boot-wave-dots {
+  transition: opacity calc(var(--dur-boot-fade) * 0.7) var(--ease-soft);
+}
+[data-leaving] > .boot-wave-backdrop,
+[data-leaving] > .boot-wave-dots {
+  opacity: 0;
+}
 /* Folder hue (design.md §2 "Folder hue", T590). One class per pool member sets the
    single custom property `--fh` from the terminal ANSI palette, which every theme
    defines; everything inside a folder group reads `var(--fh)` — no raw colour. The
