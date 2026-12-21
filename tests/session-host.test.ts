@@ -227,6 +227,8 @@ beforeEach(() => {
   env = fakeApi()
   ;(window as unknown as { api: unknown }).api = env.api
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeResizeObserver
+  // A pane shows the boot wave, and jsdom has no canvas: say so without its warning.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -765,5 +767,92 @@ describe('the boot record (session loading wave)', () => {
     env.emit('pty-1', 'hello')
     expect(host.sessionBoot('r1')).toEqual({ id: booting.id, done: true })
     expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the boot wave in a pane (session loading wave)', () => {
+  /** Mount a `TerminalPane`, the way the main area (no `sessionId`) and a side tab do. */
+  async function mountPane(props: Record<string, unknown>) {
+    const { mount } = await import('@vue/test-utils')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const TerminalPane = (await import('../src/renderer/src/components/TerminalPane.vue')).default
+    const wrapper = mount(TerminalPane, {
+      props,
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await settle(20)
+    return wrapper
+  }
+  const waveOf = (pane: { element: Element }): Element | null =>
+    pane.element.querySelector('[data-boot-wave]')
+
+  it('the wave follows the session the pane shows', async () => {
+    const { nextTick } = await import('vue')
+    const { sessions, becomeReal } = await loadWatched()
+    const main = await mountPane({ hostId: 'main' })
+
+    // s1 has booted already: its terminal is live.
+    sessions.selectedId = 's1'
+    await settle(20)
+    expect(waveOf(main)).not.toBeNull()
+    env.emit('pty-1', 'ready')
+    await settle(750)
+    expect(waveOf(main)).toBeNull()
+
+    const temp = sessions.createNewSession('/work/acme')!
+    await settle(20)
+    expect(waveOf(main)).not.toBeNull()
+
+    // Dropped at once on a switch, and back on return while still booting.
+    sessions.selectedId = 's1'
+    await nextTick()
+    expect(waveOf(main)).toBeNull()
+    sessions.selectedId = temp
+    await nextTick()
+    expect(waveOf(main)).not.toBeNull()
+
+    // None while another view covers the pane.
+    await main.setProps({ covered: true })
+    expect(waveOf(main)).toBeNull()
+    await main.setProps({ covered: false })
+    expect(waveOf(main)).not.toBeNull()
+
+    // Two panes asking for one booting session both show it.
+    const side = await mountPane({ hostId: 'side', sessionId: temp, registerFocus: false })
+    // A side tab is renamed by a migrate handler of its own (`lib/pane-tab-sync.ts`).
+    sessions.registerMigrateHandler((from, to) => {
+      if (side.props('sessionId') === from) void side.setProps({ sessionId: to })
+    })
+    const inMain = waveOf(main)
+    const inSide = waveOf(side)
+    expect(inMain).not.toBeNull()
+    expect(inSide).not.toBeNull()
+
+    // The id changes in the middle of the boot: the same wave stays.
+    await becomeReal(temp, 'r1')
+    expect(sessions.selectedId).toBe('r1')
+    expect(waveOf(main)).toBe(inMain)
+    expect(waveOf(side)).toBe(inSide)
+    expect(inMain!.hasAttribute('data-leaving')).toBe(false)
+
+    // Typing while the wave leaves reaches the process, and the focus stays in the terminal.
+    const term = termOf('pty-2')
+    term.element!.tabIndex = 0
+    term.element!.focus()
+    expect(document.activeElement).toBe(term.element)
+    env.emit('pty-2', 'hello')
+    await nextTick()
+    expect(inMain!.hasAttribute('data-leaving')).toBe(true)
+    term.type('y')
+    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'y')
+    expect(document.activeElement).toBe(term.element)
+    await settle(750)
+    expect(waveOf(main)).toBeNull()
+    expect(waveOf(side)).toBeNull()
+    expect(document.activeElement).toBe(term.element)
+
+    main.unmount()
+    side.unmount()
   })
 })
