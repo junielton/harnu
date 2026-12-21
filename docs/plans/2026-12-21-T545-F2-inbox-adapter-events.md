@@ -91,7 +91,8 @@ In `src/main/provider-approvals-core.ts`:
 export type EventApproval = EventApprovalInput
 
 export type AnswerOutcome =
-  { ok: true } | { ok: false; reason: 'expired' | 'answered-in-client' | 'not-offered' | 'failed' }
+  | { ok: true }
+  | { ok: false; reason: 'expired' | 'closed' | 'answered-in-client' | 'not-offered' | 'failed' }
 
 export interface ApprovalInboxDeps {
   // existing: send, windowMs, now, newId
@@ -123,38 +124,41 @@ The IPC `hook:respond` answers `{ ok: true } | { ok: false; reason? }`. The rend
 
 ## Edge cases and refusals
 
-| Case                                                                                                                                                                         | What happens                                                                                                                                                                                                                        |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `approval.requested` from Claude (the default provider), from a provider whose client is off, or from an adapter with no `answerApproval`                                    | Ignored: no row, nothing sent. The client's own prompt asks.                                                                                                                                                                        |
-| The client's cached manifest is missing (not probed yet) or says `answersApprovals: false`                                                                                   | Ignored, as above. The sink never starts a probe: it runs synchronously on the router's stack (P1).                                                                                                                                 |
-| The same `(address, adapterRequestId)` arrives twice (Codex replays pending requests to a connection that attaches again, F1 S3)                                             | `open` returns `null`; one row.                                                                                                                                                                                                     |
-| `options` holds neither `'allow-once'` nor `'deny'`                                                                                                                          | The row opens with `answers: []`: no Allow, no Deny, only the control that opens the session.                                                                                                                                       |
-| The operator clicks a button the row did not offer (a stale renderer)                                                                                                        | `answer` returns `{ ok: false, reason: 'not-offered' }`, calls no adapter, sends nothing, and **keeps the row**. Toast `approvalInbox.notOffered`; the renderer puts the row back.                                                  |
-| Allow on an event row                                                                                                                                                        | The row leaves at once (`hook:approval:resolved { by: 'harnu' }`), then `deps.answer(…, 'allow-once')`. `'allowed'` → `{ ok: true }`.                                                                                               |
-| Deny on an event row                                                                                                                                                         | Same, with `'deny'`. `'denied'` → `{ ok: true }`.                                                                                                                                                                                   |
-| The adapter answers `'already-settled'` (someone answered in the client first; Codex sends no error frame, so the adapter knows it from the `serverRequest/resolved` it saw) | `{ ok: false, reason: 'answered-in-client' }`. Toast `approvalInbox.answeredInClient`.                                                                                                                                              |
-| The adapter answers `'expired'`                                                                                                                                              | `{ ok: false, reason: 'expired' }`. Toast `approvalInbox.expired` (today's text).                                                                                                                                                   |
-| `deps.answer` rejects, throws, or is absent                                                                                                                                  | `{ ok: false, reason: 'failed' }` and one `console.error('[provider-approvals] answer failed', provider, err.message)`: no tool input, no arguments. The row stays gone; the client still asks. Toast `approvalInbox.answerFailed`. |
-| A click on an id no row holds (already answered, already settled, unknown)                                                                                                   | `{ ok: false, reason: 'expired' }`, as a late hook click is today.                                                                                                                                                                  |
-| `approval.resolved { by }` routed for an open event row, any `by` (`provider-ui`; `cancelled`, which includes Codex's `turnTransition`; `timeout`; `superseded`; `harnu`)    | `settledByClient` closes it and sends `hook:approval:resolved { requestId, by }` with the client's `by`.                                                                                                                            |
-| `approval.resolved` for a request no row holds (already answered from the Inbox, or never opened)                                                                            | Nothing. No error.                                                                                                                                                                                                                  |
-| `session.ended` for the address                                                                                                                                              | The existing `cancelFor(address)` closes event rows too (`by: 'cancelled'`), without calling the adapter.                                                                                                                           |
-| `close()` (teardown, `hook-bridge.ts` near line 690)                                                                                                                         | Hook rows settle as today (`timeout`). Event rows are dropped with `by: 'cancelled'` and **no** adapter call.                                                                                                                       |
-| The renderer reloads with an event row open                                                                                                                                  | `hook:approvals:list` returns it, as any row.                                                                                                                                                                                       |
-| A session with an open event row is a hibernation candidate                                                                                                                  | Unchanged rule: the renderer's queue holds the row, so `hasPendingApproval` keeps it from being parked (`fleet-policy.ts`, reason `pending-approval`).                                                                              |
+| Case                                                                                                                                                                         | What happens                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `approval.requested` from Claude (the default provider), from a provider whose client is off, or from an adapter with no `answerApproval`                                    | Ignored: no row, nothing sent. The client's own prompt asks.                                                                                                                                                                                                                                                                                                                             |
+| The client's cached manifest is missing (not probed yet) or says `answersApprovals: false`                                                                                   | Ignored, as above. The sink never starts a probe: it runs synchronously on the router's stack (P1).                                                                                                                                                                                                                                                                                      |
+| The same `(address, adapterRequestId)` arrives twice (Codex replays pending requests to a connection that attaches again, F1 S3)                                             | `open` returns `null`; one row.                                                                                                                                                                                                                                                                                                                                                          |
+| `options` holds neither `'allow-once'` nor `'deny'`                                                                                                                          | The row opens with `answers: []`: no Allow, no Deny, only the control that opens the session.                                                                                                                                                                                                                                                                                            |
+| The operator clicks a button the row did not offer (a stale renderer)                                                                                                        | `answer` returns `{ ok: false, reason: 'not-offered' }`, calls no adapter, sends nothing, and **keeps the row**. Toast `approvalInbox.notOffered`; the renderer puts the row back.                                                                                                                                                                                                       |
+| Allow on an event row                                                                                                                                                        | The row leaves at once (`hook:approval:resolved { by: 'harnu' }`), then `deps.answer(…, 'allow-once')`. `'allowed'` → `{ ok: true }`.                                                                                                                                                                                                                                                    |
+| Deny on an event row                                                                                                                                                         | Same, with `'deny'`. `'denied'` → `{ ok: true }`.                                                                                                                                                                                                                                                                                                                                        |
+| The adapter answers `'already-settled'` (someone answered in the client first; Codex sends no error frame, so the adapter knows it from the `serverRequest/resolved` it saw) | `{ ok: false, reason: 'answered-in-client' }`. Toast `approvalInbox.answeredInClient`.                                                                                                                                                                                                                                                                                                   |
+| The adapter answers `'expired'`                                                                                                                                              | `{ ok: false, reason: 'expired' }`. Toast `approvalInbox.expired` (today's text).                                                                                                                                                                                                                                                                                                        |
+| `deps.answer` rejects, throws, or is absent                                                                                                                                  | `{ ok: false, reason: 'failed' }` and one `console.error('[provider-approvals] answer failed', provider, err.message)`: no tool input, no arguments. The row stays gone; the client still asks. Toast `approvalInbox.answerFailed`.                                                                                                                                                      |
+| A click on an event row that already closed (the client settled it, the session ended, teardown): an in-flight click                                                         | `{ ok: false, reason: 'closed' }`. Toast `approvalInbox.requestClosed`, **not** `expired`: an event row never times out. The core remembers the last 200 closed event row ids (`closedEvents`, oldest dropped first) to tell this case from an unknown id.                                                                                                                               |
+| A click on an id no row holds and `closedEvents` does not name (a hook row that timed out, already answered, unknown)                                                        | `{ ok: false, reason: 'expired' }`, as a late hook click is today.                                                                                                                                                                                                                                                                                                                       |
+| `approval.resolved { by }` routed for an open event row, any `by` (`provider-ui`; `cancelled`, which includes Codex's `turnTransition`; `timeout`; `superseded`; `harnu`)    | `settledByClient` closes it and sends `hook:approval:resolved { requestId, by }` with the client's `by`.                                                                                                                                                                                                                                                                                 |
+| `approval.resolved` for a request no row holds (already answered from the Inbox, or never opened)                                                                            | Nothing. No error.                                                                                                                                                                                                                                                                                                                                                                       |
+| `session.ended` for the address                                                                                                                                              | The existing `cancelFor(address)` closes event rows too (`by: 'cancelled'`), without calling the adapter.                                                                                                                                                                                                                                                                                |
+| `close()` (teardown, `hook-bridge.ts` near line 690)                                                                                                                         | Hook rows settle as today (`timeout`). Event rows are dropped with `by: 'cancelled'` and **no** adapter call.                                                                                                                                                                                                                                                                            |
+| The renderer reloads with an event row open                                                                                                                                  | `hook:approvals:list` returns it, as any row.                                                                                                                                                                                                                                                                                                                                            |
+| A session with an open event row is a hibernation candidate                                                                                                                  | It is not one, but **not** because of the open row: `hasPendingApproval` is wired `false` in `pty.ts` (`fleetSnapshot`) and never reads the renderer's queue. These sessions stay unparked because an agent client launches as `kind: 'shell'`, which the hibernation policy never parks. Whoever turns parking on for agent sessions must wire `hasPendingApproval` first; F2 does not. |
 
 ## Copy
 
 New keys under `approvalInbox` (complete sentences with a period, design.md §8). Toasts are an existing component,
-so design.md needs no new token or variant.
+so design.md needs no new token or variant, but §6 "Needs you rows" describes the rows and their toasts and gains
+the event rows (Task 4, Step 0).
 
-| Key                | `en.json`                                                     |
-| ------------------ | ------------------------------------------------------------- |
-| `answeredInClient` | `That request was already answered in the client.`            |
-| `notOffered`       | `Harnu can't give that answer here. Answer it in the client.` |
-| `answerFailed`     | `Harnu couldn't send your answer. Answer it in the client.`   |
+| Key                | `en.json`                                                              |
+| ------------------ | ---------------------------------------------------------------------- |
+| `answeredInClient` | `That request was already answered in the client.`                     |
+| `notOffered`       | `Harnu can't give that answer here. Answer it in the client.`          |
+| `answerFailed`     | `Harnu couldn't send your answer. Answer it in the client.`            |
+| `requestClosed`    | `That request is closed. The client settled it, or the session ended.` |
 
-`pt-BR.json` gets the same three keys, in the same commit, each holding the Portuguese translation of the English
+`pt-BR.json` gets the same four keys, in the same commit, each holding the Portuguese translation of the English
 text above: keep its meaning and its two-sentence shape, say "Harnu" as the other `approvalInbox` strings do, and
 end each sentence with a period. (The operator's answer, 2026-12-21: the plan does not spell the Portuguese out,
 because the English gate allows Portuguese only in locale files.)
@@ -168,10 +172,10 @@ because the English gate allows Portuguese only in locale files.)
 | `src/main/approval-parse.ts`                          | `EventApprovalInput`; `deadlineMs: number \| null`; `answers?`; `parseEventApproval`.                                                                                                                                                           |
 | `src/main/provider-approvals-core.ts`                 | `EventApproval`, `AnswerOutcome`, `deps.answer`; `open`, `settledByClient`, `answer`; event rows in `cancelFor`, `list`, `close`. A second map, `byAdapter: Map<string, string>`, keyed `` `${address}\u0000${adapterRequestId}` `` → Inbox id. |
 | `src/main/provider-approvals.ts`                      | `providerAnswersByEvent(provider)`; the router sink opens and settles event rows; `deps.answer` calls `adapterFor(provider).answerApproval`; `hook:respond` awaits `inbox.answer`.                                                              |
-| `src/preload/index.ts`                                | `hookRespond` returns `Promise<{ ok: boolean; reason?: 'expired' \| 'answered-in-client' \| 'not-offered' \| 'failed' }>`.                                                                                                                      |
+| `src/preload/index.ts`                                | `hookRespond` returns `Promise<{ ok: boolean; reason?: 'expired' \| 'closed' \| 'answered-in-client' \| 'not-offered' \| 'failed' }>`.                                                                                                          |
 | `src/renderer/src/stores/session-approvals.ts`        | `resolveApproval` picks the toast by `reason`; on `not-offered` it puts the row back.                                                                                                                                                           |
 | `src/renderer/src/components/ApprovalRow.vue`         | Show Allow only when `answers` is absent or has `'allow'`; Deny likewise.                                                                                                                                                                       |
-| `src/renderer/src/i18n/en.json`, `pt-BR.json`         | The three keys above.                                                                                                                                                                                                                           |
+| `src/renderer/src/i18n/en.json`, `pt-BR.json`         | The four keys above.                                                                                                                                                                                                                            |
 | `tests/fakes/server-approvals-adapter.ts` (new)       | A fake server-shaped adapter whose `answerApproval` records its calls and returns a scripted outcome.                                                                                                                                           |
 | `tests/approval-parse-events.test.ts` (new)           | Task 1.                                                                                                                                                                                                                                         |
 | `tests/provider-approvals-events.test.ts` (new)       | Task 2.                                                                                                                                                                                                                                         |
@@ -238,7 +242,9 @@ deadlineMs: 3501 })` has no `answers` key and `deadlineMs: 3501`.
     `resolved` send.
   - `the client settled it`: `settledByClient('fake-server:t-1', '7', 'provider-ui')` → `true`, sends
     `resolved { requestId: 'r-1', by: 'provider-ui' }`; a later `answer('r-1', 'allow')` →
-    `{ ok: false, reason: 'expired' }` and calls nothing.
+    `{ ok: false, reason: 'closed' }` and calls nothing. The same after `cancelFor` and after `close()`.
+  - `an unknown id is expired, not closed`: `answer('nope', 'allow')` → `{ ok: false, reason: 'expired' }`.
+  - `closedEvents keeps the last 200`: close 201 event rows; the first one's id now answers `expired`.
   - `cancelled (turnTransition) is forwarded as cancelled`.
   - `settled twice, or never opened`: the second `settledByClient` → `false`, no send.
   - `the session ended`: `cancelFor('fake-server:t-1')` → `1`, `resolved { by: 'cancelled' }`, `deps.answer`
@@ -252,7 +258,9 @@ deadlineMs: 3501 })` has no `answers` key and `deadlineMs: 3501`.
 - [ ] **Step 2: Run** `npx vitest run tests/provider-approvals-events.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.** One `pending` map keeps both kinds: `Parked` gains `kind: 'hook' | 'event'` and, for
       events, `{ provider, ref, adapterRequestId, answers }`. `answer` on a hook row calls the existing `respond` and
-      maps `false` to `{ ok: false, reason: 'expired' }`. On an event row: check `answers`, delete the row and its
+      maps `false` to `{ ok: false, reason: 'expired' }` (or `'closed'` when `closedEvents` names the id). Every
+      path that closes an event row (`answer`, `settledByClient`, `cancelFor`, `close`) adds its id to
+      `closedEvents`. On an event row: check `answers`, delete the row and its
       `byAdapter` key, send `resolved { by: 'harnu' }`, then `await deps.answer(...)` inside `try`, mapping
       `'allowed' | 'denied'` → ok, `'already-settled'` → `answered-in-client`, `'expired'` → `expired`.
 - [ ] **Step 4: Run** the new test and every test named in Global constraints. Expected: PASS, the old ones
@@ -292,7 +300,7 @@ requestId: '7', tool: 'shell', input: { command: 'ls' }, options: ['allow-once',
     `[{ harnuSessionId: 'row-1', nativeId: 't-1' }, '7', 'allow-once', undefined]`.
   - `answered in the client removes the row; a late answer is already-settled and no error` (acceptance 2):
     `approval.resolved { requestId: '7', by: 'provider-ui' }` → `hook:approval:resolved { by: 'provider-ui' }`;
-    `hook:respond` then returns `{ ok: false, reason: 'expired' }` and the adapter is not called. Second case:
+    `hook:respond` then returns `{ ok: false, reason: 'closed' }` and the adapter is not called. Second case:
     the adapter returns `'already-settled'` for a row still open → `{ ok: false, reason: 'answered-in-client' }`.
   - `session.ended or cancelled clears every row of that session` (acceptance 3): two requests open on `t-1`, one
     on `t-2`; `session.ended { ref: { harnuSessionId: 'row-1' } }` closes both `t-1` rows and leaves `t-2`; then
@@ -312,13 +320,22 @@ requestId: '7', tool: 'shell', input: { command: 'ls' }, options: ['allow-once',
 
 ### Task 4: The renderer names a late click and hides an answer it cannot give
 
-**Files:** `src/preload/index.ts`, `src/renderer/src/stores/session-approvals.ts`,
+**Files:** `design.md`, `src/preload/index.ts`, `src/renderer/src/stores/session-approvals.ts`,
 `src/renderer/src/components/ApprovalRow.vue`, `src/renderer/src/i18n/en.json`, `pt-BR.json`; tests
 `tests/session-approvals.test.ts` (new cases) and `tests/approval-row.test.ts` (new).
 
+- [ ] **Step 0: `design.md` first** (CLAUDE.md: the design contract changes in the same change, before the Vue
+      file). In §6 "Needs you rows": the approval row is no longer Copilot and Antigravity only; a client that asks
+      over its own connection (an **event row**) has **no** 3.5 s window and waits until it is answered, the client
+      settles it, or the session ends; a row shows Allow, Deny, one of them or neither, by what the client offers,
+      and with neither only the body opens the session; the "Short window" paragraph names the hook rows only; and
+      the toasts a click that answers nothing shows: today's "already timed out" (hook rows), plus
+      `answeredInClient`, `notOffered`, `answerFailed` and `requestClosed` with their English text. No new token,
+      size or variant.
 - [ ] **Step 1: Write the failing tests:**
   - `session-approvals`: `window.api.hookRespond` mocked to `{ ok: false, reason: 'answered-in-client' }` → one
-    toast titled with `approvalInbox.answeredInClient`'s English text; `'failed'` → `answerFailed`;
+    toast titled with `approvalInbox.answeredInClient`'s English text; `'closed'` → `requestClosed`;
+    `'failed'` → `answerFailed`;
     `'not-offered'` → `notOffered` **and** the row is back in `pendingApprovals`; `{ ok: false }` with no reason →
     `expired` (today's); `{ ok: true }` → no toast.
   - `ApprovalRow` (mount it as the existing component tests mount rows, with the sessions store stubbed): with
@@ -327,7 +344,7 @@ requestId: '7', tool: 'shell', input: { command: 'ls' }, options: ['allow-once',
     (today's).
 - [ ] **Step 2: Run** `npx vitest run tests/session-approvals.test.ts tests/approval-row.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.** In `resolveApproval`, read the wire before the optimistic removal so `not-offered` can
-      put it back with `addPendingApproval`. Toasts stay `kind: 'info'`. Add the three keys to both locale files.
+      put it back with `addPendingApproval`. Toasts stay `kind: 'info'`. Add the four keys to both locale files.
 - [ ] **Step 4: Run** the tests, `npm run typecheck`, `tests/icon-button-labels.test.ts` and the i18n parity test.
       Expected: PASS.
 - [ ] **Step 5: Commit** `feat(T545 F2): a late or impossible Inbox answer says why it did nothing`.

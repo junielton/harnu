@@ -33,7 +33,8 @@ surface-core.ts`; `src/main/adapter-registry.ts`; `.github/workflows/provider-dr
 
 ## The operator's answers that shape this unit (2026-12-21)
 
-- **WebSocket (F4 planning, question 3): add the `ws` package.** Pure JavaScript, used as `ws+unix:`, pinned to
+- **WebSocket (F4 planning, question 3): add the `ws` package.** Pure JavaScript, connected over the Unix socket through `createConnection` (not `ws+unix:`, see the Socket
+  connection row; changed in the PR #649 review), pinned to
   an exact version, main process only, with a test that the renderer and preload never import it. F1 showed the
   app-server speaks **WebSocket over the Unix socket**, not newline-delimited JSON; the spike's hand-rolled
   `ws-unix.mjs` stays a spike.
@@ -56,23 +57,23 @@ surface-core.ts`; `src/main/adapter-registry.ts`; `.github/workflows/provider-dr
 
 ## Exact values this unit fixes
 
-| Item                                | Value                                                                                                                                                                                                                                                                                                                   |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Provider id                         | `'codex'` (`CODEX_PROVIDER_ID`)                                                                                                                                                                                                                                                                                         |
-| Display name                        | `Codex CLI`                                                                                                                                                                                                                                                                                                             |
-| Install command                     | `npm install -g @openai/codex`                                                                                                                                                                                                                                                                                          |
-| Resume command                      | `codex resume {id}`                                                                                                                                                                                                                                                                                                     |
-| Tested version and range            | `0.174.0`; `{ min: '0.174.0', max: '0.174.0' }`                                                                                                                                                                                                                                                                         |
-| Version output                      | `codex --version` prints `codex-cli 0.174.0` (F1, P1); parse the first `x.y.z[-pre]`                                                                                                                                                                                                                                    |
-| Binary lookup (POSIX)               | `which codex` with the login shell's PATH, then `/opt/homebrew/bin/codex`, `/usr/local/bin/codex`, `/usr/bin/codex`; Windows: the first `.exe` `where.exe codex` names                                                                                                                                                  |
-| Probe home                          | `<userData>/codex/probe-home` as `CODEX_HOME`, `<userData>/codex/probe-home/home` as `HOME`, both created (`mkdir -p`) before each probe run                                                                                                                                                                            |
-| Probe commands                      | `codex --version`, `codex --help`, `codex app-server --help`, `codex resume --help`                                                                                                                                                                                                                                     |
-| Probe cache                         | the binary's stamp (path, size, mtime) in memory and in `provider-manifests.json` under key `codex`: same stamp, no process                                                                                                                                                                                             |
-| Socket URL                          | `` `ws+unix:${socketPath}:/` ``                                                                                                                                                                                                                                                                                         |
-| JSON-RPC ids                        | integers from 1, per client                                                                                                                                                                                                                                                                                             |
-| Request timeout                     | 30 000 ms default, per call override                                                                                                                                                                                                                                                                                    |
-| Reconnect                           | after an unexpected close: 100, 200, 400, 800, 1600 ms, then give up                                                                                                                                                                                                                                                    |
-| Delta methods dropped at the socket | `item/agentMessage/delta`, `item/plan/delta`, `item/reasoning/summaryTextDelta`, `item/reasoning/summaryPartAdded`, `item/reasoning/textDelta`, `item/commandExecution/outputDelta`, `item/fileChange/outputDelta`, `command/exec/outputDelta`, `process/outputDelta` (the F1 harness list, `evals/t545-codex/rpc.mjs`) |
+| Item                                | Value                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider id                         | `'codex'` (`CODEX_PROVIDER_ID`)                                                                                                                                                                                                                                                                                                                      |
+| Display name                        | `Codex CLI`                                                                                                                                                                                                                                                                                                                                          |
+| Install command                     | `npm install -g @openai/codex`                                                                                                                                                                                                                                                                                                                       |
+| Resume command                      | `codex resume {id}`                                                                                                                                                                                                                                                                                                                                  |
+| Tested version and range            | `0.174.0`; `{ min: '0.174.0', max: '0.174.0' }`                                                                                                                                                                                                                                                                                                      |
+| Version output                      | `codex --version` prints `codex-cli 0.174.0` (F1, P1); parse the first `x.y.z[-pre]`                                                                                                                                                                                                                                                                 |
+| Binary lookup (POSIX)               | `which codex` with the login shell's PATH, then `/opt/homebrew/bin/codex`, `/usr/local/bin/codex`, `/usr/bin/codex`; Windows: the first `.exe` `where.exe codex` names                                                                                                                                                                               |
+| Probe home                          | `<userData>/codex/probe-home` as `CODEX_HOME`, `<userData>/codex/probe-home/home` as `HOME`, both created (`mkdir -p`) before each probe run                                                                                                                                                                                                         |
+| Probe commands                      | `codex --version`, `codex --help`, `codex app-server --help`, `codex resume --help`                                                                                                                                                                                                                                                                  |
+| Probe cache                         | the binary's stamp (path, size, mtime) in memory and in `provider-manifests.json` under key `codex`: same stamp, no process                                                                                                                                                                                                                          |
+| Socket connection                   | `new WebSocket('ws://localhost/', { createConnection: () => net.connect(socketPath) })`. Not `ws+unix:${socketPath}:/`: `ws` parses that with `new URL()`, which turns a space into `%20` (`connect ENOENT …/sp%20ace/s.sock`, checked 2026-12-21), and macOS `userData` sits under `Application Support`. Any path, `:` and spaces included, works. |
+| JSON-RPC ids                        | integers from 1, per client                                                                                                                                                                                                                                                                                                                          |
+| Request timeout                     | 30 000 ms default, per call override                                                                                                                                                                                                                                                                                                                 |
+| Reconnect                           | after an unexpected close: 100, 200, 400, 800, 1600 ms, then give up                                                                                                                                                                                                                                                                                 |
+| Delta methods dropped at the socket | `item/agentMessage/delta`, `item/plan/delta`, `item/reasoning/summaryTextDelta`, `item/reasoning/summaryPartAdded`, `item/reasoning/textDelta`, `item/commandExecution/outputDelta`, `item/fileChange/outputDelta`, `command/exec/outputDelta`, `process/outputDelta` (the F1 harness list, `evals/t545-codex/rpc.mjs`)                              |
 
 ## Manifest defaults (static, §6.1 with every gated capability off)
 
@@ -118,7 +119,6 @@ No new UI copy: Codex is hidden while its flag is off, and the flag is not offer
 | `rpc-client` request timeout                | `CodexRpcError` code `TIMEOUT`                              | `Codex did not answer <method> within <n> ms.`                |
 | `rpc-client` closed with requests in flight | `CodexRpcError` code `DISCONNECTED`                         | `The connection to Codex closed before it answered <method>.` |
 | `rpc-client` a JSON-RPC error answer        | `CodexRpcError` code `RPC_ERROR`, with `rpcCode` and `data` | the server's `error.message`                                  |
-| `rpc-client` a socket path with `:`         | `CodexRpcError` code `BAD_SOCKET_PATH`, thrown by `connect` | `A Codex socket path cannot contain ":": <path>`              |
 | `rpc-client` after `close()` or giving up   | `CodexRpcError` code `CLOSED`                               | `The connection to Codex is closed.`                          |
 
 ## Interfaces this unit produces
@@ -126,7 +126,7 @@ No new UI copy: Codex is hidden while its flag is off, and the flag is not offer
 `src/main/providers/codex/rpc-client.ts`:
 
 ```ts
-export type CodexRpcErrorCode = 'TIMEOUT' | 'DISCONNECTED' | 'RPC_ERROR' | 'BAD_SOCKET_PATH' | 'CLOSED'
+export type CodexRpcErrorCode = 'TIMEOUT' | 'DISCONNECTED' | 'RPC_ERROR' | 'CLOSED'
 export class CodexRpcError extends Error {
   constructor(readonly code: CodexRpcErrorCode, message: string, readonly rpcCode?: number, readonly data?: unknown)
 }
@@ -146,8 +146,8 @@ export interface CodexSocket {
 
 export interface CodexRpcClientOptions {
   socketPath: string
-  /** Default: a `ws` WebSocket on `ws+unix:<path>:/`. */
-  openSocket?: (url: string) => CodexSocket
+  /** Default: a `ws` WebSocket to `ws://localhost/` whose connection is `net.connect(socketPath)`. */
+  openSocket?: (socketPath: string) => CodexSocket
   /** Runs after every (re)connect, before requests queued meanwhile go out. Usually `initialize` + `initialized`. */
   handshake: (client: CodexRpcClient) => Promise<void>
   onNotification: (n: CodexNotification) => void
@@ -291,8 +291,8 @@ This step runs Codex. **Ask the operator first** (one line: "May I run Codex 0.1
 HOME and CODEX_HOME to capture its help pages and protocol schema? Nothing signs in and nothing touches
 ~/.codex."). Do nothing in this task until they say yes.
 
-- [ ] **Step 1:** Make a scratch folder `S` outside the repo (the session scratchpad), then record
-      `find ~/.codex -mmin -30 2>/dev/null | sort > $S/before.txt` (an empty file if `~/.codex` does not exist).
+- [ ] **Step 1:** Make a scratch folder `S` outside the repo (the session scratchpad), then `touch $S/marker`.
+      (A marker, not a `-mmin` window: a window slides between two runs, so a file could age out of it.)
 - [ ] **Step 2:** With `HOME=$S/home CODEX_HOME=$S/codex-home npm_config_cache=$S/npm` (create the three folders
       first) run, from `$S`, each of:
       `npx -y @openai/codex@0.174.0 --version > version.txt`,
@@ -303,9 +303,9 @@ HOME and CODEX_HOME to capture its help pages and protocol schema? Nothing signs
       Expected: `version.txt` is `codex-cli 0.174.0`, and `$S/schema` holds 39 entries including `ClientRequest.json`
       (about 230 KB), `ServerRequest.json` (about 51 KB) and `ServerNotification.json` (about 232 KB). If any of this
       differs, stop and report.
-- [ ] **Step 3:** Record `find ~/.codex -mmin -30 2>/dev/null | sort > $S/after.txt` and
-      `diff $S/before.txt $S/after.txt`. Expected: no difference. If there is one, stop and tell the operator which
-      files changed.
+- [ ] **Step 3:** Run `find ~/.codex -newer $S/marker ! -name models_cache.json ! -name logs_2.sqlite-wal
+  2>/dev/null` (an operator's live Codex rewrites those two on its own). Expected: no output. If it prints
+      anything, stop and tell the operator which files changed.
 - [ ] **Step 4:** Copy the four text files and the three schema files into `tests/fixtures/codex/0.174.0/` (schema
       files under `schema/`). `grep -n "$HOME\|$USER" tests/fixtures/codex/0.174.0 -r` must print nothing; replace a
       hit with `$SPIKE_DIR` and note it in the PR.
@@ -386,7 +386,13 @@ options are merged into `options`; `help-resume.txt` gives `resume`'s options, m
 
 - [ ] **Step 1: Write the failing tests:**
   - `every committed F1 message parses` (acceptance 3, first half): for each of the seven
-    `evals/t545-codex/results/transcripts/*.jsonl` files, feed every `in` frame; `stats().badFrames === 0`; every
+    `evals/t545-codex/results/transcripts/*.jsonl` files, a fresh client replays the file in order: an `out` line that is a request
+    (it has `id` and `method`) is sent through `client.request(method, params)` (not awaited; a request whose
+    answer never comes is left to the fake timers), so the client knows its id; an `in` line is fed as a frame.
+    The player maps each transcript `out` id to the id the client gave it and rewrites the matching `in` answer's
+    `id` before feeding it (the client numbers from 1 per client, as the spike did, so the map is usually the
+    identity). The transcripts hold 45 answer frames in all (counted 2026-12-21): every one resolves its request.
+    `stats().badFrames === 0`; every
     notification reached `onNotification` or was a delta; every frame with `id` and `method` reached
     `onServerRequest` (s3 has 3 `item/commandExecution/requestApproval` and 3 `item/fileChange/requestApproval`
     across the files: assert the total, 6).
@@ -408,11 +414,11 @@ options are merged into `options`; `help-resume.txt` gives `resume`'s options, m
   - `it gives up after the fifth failed attempt`: every reopen fails → after 100+200+400+800+1600 ms
     `onState('gave-up')`; later requests reject `CLOSED`.
   - `close() stops everything`: no reconnect after `close()`; `onState('closed')`; pending requests reject `CLOSED`.
-  - `a socket path with ":" is refused`: `connect()` rejects `BAD_SOCKET_PATH` and `openSocket` was never called.
-  - `the default opener uses ws+unix`: with `openSocket` absent, a test that mocks the `ws` module records the URL
-    `ws+unix:/tmp/a.sock:/`.
+  - `the default opener connects over the socket path`: with `openSocket` absent, a test that mocks the `ws`
+    module records the URL `ws://localhost/` and a `createConnection` option; calling it opens
+    `net.connect('/tmp/a b.sock')` (mock `net` too).
   - **One real-socket test** (`describe.skipIf(process.platform === 'win32')`): a `ws` `WebSocketServer` on a
-    `net` server listening on a `mkdtemp` socket path echoes `{ id, result: method }`; the real client connects,
+    `net` server listening on a socket inside a `mkdtemp` folder **whose name has a space** (`.../codex rpc-XXXX/s.sock`) echoes `{ id, result: method }`; the real client connects,
     `request('ping')` resolves `'ping'`, `close()` closes it.
 - [ ] **Step 2: Run** `npx vitest run tests/codex-rpc-client.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Queue requests made before the handshake finishes and send them after it, in order.
