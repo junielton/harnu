@@ -148,11 +148,16 @@ The IPC `hook:respond` answers `{ ok: true } | { ok: false; reason? }`. The rend
 New keys under `approvalInbox` (complete sentences with a period, design.md §8). Toasts are an existing component,
 so design.md needs no new token or variant.
 
-| Key                | `en.json`                                                     | `pt-BR.json`                                                      |
-| ------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `answeredInClient` | `That request was already answered in the client.`            | `Esse pedido já foi respondido no cliente.`                       |
-| `notOffered`       | `Harnu can't give that answer here. Answer it in the client.` | `O Harnu não pode dar essa resposta aqui. Responda no cliente.`   |
-| `answerFailed`     | `Harnu couldn't send your answer. Answer it in the client.`   | `O Harnu não conseguiu enviar sua resposta. Responda no cliente.` |
+| Key                | `en.json`                                                     |
+| ------------------ | ------------------------------------------------------------- |
+| `answeredInClient` | `That request was already answered in the client.`            |
+| `notOffered`       | `Harnu can't give that answer here. Answer it in the client.` |
+| `answerFailed`     | `Harnu couldn't send your answer. Answer it in the client.`   |
+
+`pt-BR.json` gets the same three keys, in the same commit, each holding the Portuguese translation of the English
+text above: keep its meaning and its two-sentence shape, say "Harnu" as the other `approvalInbox` strings do, and
+end each sentence with a period. (The operator's answer, 2026-12-21: the plan does not spell the Portuguese out,
+because the English gate allows Portuguese only in locale files.)
 
 `approvalInbox.expired` keeps its text.
 
