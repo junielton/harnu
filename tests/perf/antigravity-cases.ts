@@ -17,6 +17,15 @@
  *  - `main/antigravity-launch-prep`: what each launch does before a spec exists.
  *  - `main/antigravity-hook-check`: the Windows self-check's own work (the environment it builds, the
  *    answer it reads), once per run of the app. PowerShell itself is a stub.
+ *
+ * The own-session ledger (`own-session-ledger.ts`) keeps at most `OWN_LEDGER_CAP` conversations, so
+ * its jobs run at that cap (a quarter of it at the small size), over the fixture's real folders:
+ *
+ *  - `main/antigravity-ledger-load`: the file read at start.
+ *  - `main/antigravity-boot-prune`: at start, the real `prune` asking the adapter whether each kept
+ *    conversation still has its folder, and the save when some are gone (every 10th here).
+ *  - `main/antigravity-ledger-note`: a new conversation bound: the whole file rewritten, and the two
+ *    copies the refresh it triggers takes (`ids`, `entries`).
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -28,9 +37,14 @@ import { agyBinaryStamp } from '../../src/main/providers/antigravity/cli'
 import { createAntigravityAdapter } from '../../src/main/providers/antigravity/adapter'
 import { createHookCheck } from '../../src/main/providers/antigravity/hook-check'
 import { windowsHookArgv } from '../../src/main/providers/antigravity/hook-file'
+import {
+  createOwnSessionLedger,
+  OWN_LEDGER_CAP,
+  type OwnSessionLedger
+} from '../../src/main/own-session-ledger'
 import { createSignalMonitor } from '../../src/main/session-signal'
 import type { PerfCase } from './support/harness'
-import type { ScaleFixture } from './support/scale-fixture'
+import { REFERENCE_SCALE, type ScaleFixture } from './support/scale-fixture'
 
 const AGY_VERSION = '1.6.1'
 const FIXTURES = join(__dirname, '../fixtures/antigravity')
@@ -310,10 +324,93 @@ const hookCheckCase: PerfCase = {
   }
 }
 
+/** A ledger file holding the cap's worth of conversations, scaled with the fixture, and its ledger. */
+async function ledgerAtCap(
+  f: ScaleFixture
+): Promise<{ ledger: OwnSessionLedger; count: number; problems: string[] }> {
+  const count = Math.round(
+    (OWN_LEDGER_CAP * f.spec.antigravitySessions) / REFERENCE_SCALE.antigravitySessions
+  )
+  const dir = join(f.home, 'harnu-data', 'ledger')
+  await mkdir(dir, { recursive: true })
+  const file = join(dir, 'own-sessions.json')
+  const providers = { antigravity: f.antigravityOwned.slice(0, count) }
+  await writeFile(file, JSON.stringify({ version: 1, providers }, null, 2) + '\n')
+  const problems: string[] = []
+  const ledger = createOwnSessionLedger({
+    file,
+    ownOnly: () => true,
+    log: (line) => problems.push(line)
+  })
+  return { ledger, count, problems }
+}
+
+const ledgerLoadCase: PerfCase = {
+  id: 'main/antigravity-ledger-load',
+  thread: 'main',
+  fixture: { antigravity: true },
+  describes: `Antigravity own-session ledger read (once at start): up to ${OWN_LEDGER_CAP} kept conversations`,
+  async prepare(ctx) {
+    const { ledger, count, problems } = await ledgerAtCap(ctx.fixture)
+    return async () => {
+      await ledger.load()
+      const held = ledger.ids('antigravity').size
+      if (held !== count) throw new Error(`loaded ${held} of ${count} ${problems.join()}`)
+    }
+  }
+}
+
+const bootPruneCase: PerfCase = {
+  id: 'main/antigravity-boot-prune',
+  thread: 'main',
+  fixture: { antigravity: true },
+  describes: `Antigravity boot check (once at start): one folder check per kept conversation, up to ${OWN_LEDGER_CAP}, then the save`,
+  async prepare(ctx) {
+    const { adapter } = await rigFor(ctx.fixture)
+    const { ledger, count, problems } = await ledgerAtCap(ctx.fixture)
+    await ledger.load()
+    // The fixture gives every 10th conversation no folder.
+    const gone = Math.ceil(count / 10)
+    return async () => {
+      // The check as `adapter-router-ipc.ts` wires it.
+      const dropped = await ledger.prune('antigravity', (nativeId) =>
+        adapter.sessionExists!({ harnuSessionId: nativeId as never, nativeId })
+      )
+      await ledger.flush()
+      if (dropped !== gone || problems.length > 0) {
+        throw new Error(`dropped ${dropped} of ${gone} ${problems.join()}`)
+      }
+    }
+  }
+}
+
+const ledgerNoteCase: PerfCase = {
+  id: 'main/antigravity-ledger-note',
+  thread: 'main',
+  fixture: { antigravity: true },
+  describes: `Antigravity conversation bound (once per new one): the ledger of ${OWN_LEDGER_CAP} saved, then copied for the refresh`,
+  async prepare(ctx) {
+    const { ledger, count, problems } = await ledgerAtCap(ctx.fixture)
+    await ledger.load()
+    return async () => {
+      ledger.note('antigravity', 'ffffffff-a000-4000-8000-000000000000', ctx.fixture.repoRoot)
+      await ledger.flush()
+      // What the refresh an `identity.bound` triggers takes from the ledger.
+      const held = Math.min(ledger.ids('antigravity').size, ledger.entries('antigravity').length)
+      if (held < count || problems.length > 0) {
+        throw new Error(`held ${held} of ${count} ${problems.join()}`)
+      }
+    }
+  }
+}
+
 export const ANTIGRAVITY_MAIN_CASES: PerfCase[] = [
   refreshCase,
   bootWatchCase,
   hookBurstCase,
   launchPrepCase,
-  hookCheckCase
+  hookCheckCase,
+  ledgerLoadCase,
+  bootPruneCase,
+  ledgerNoteCase
 ]
