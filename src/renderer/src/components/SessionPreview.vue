@@ -11,7 +11,12 @@ import { useHoverPreview } from '../composables/useHoverPreview'
 import { contextTextClass, formatCostUsd, formatLines } from './usage-format'
 import { relativeTime } from '../composables/useRelativeTime'
 import { useClientsStore } from '../stores/clients'
-import { previewShowsUsage, sessionLimits, transcriptReadable } from '../lib/session-limits'
+import {
+  previewShowsUsage,
+  sessionLimits,
+  transcriptReadable,
+  untestedVersionLine
+} from '../lib/session-limits'
 
 /**
  * Floating hover card for session rows. Anchored to the row rect provided by
@@ -93,6 +98,10 @@ const limitsLine = computed<string>(() => {
   return t('sessionLimits.title', { client, limits: limits.join(', ') })
 })
 const transcriptShown = computed(() => transcriptReadable(gates.value))
+// T545 E6: the version this row's client was tested up to, when the installed one is outside it.
+const untestedLine = computed(() =>
+  untestedVersionLine(clients.infoFor(session.value?.provider), t)
+)
 
 // Stagnation tally (T175/T176): the evidence behind a `stuck` verdict — calls
 // in the window, distinct targets, and the top repeated one. Shown whenever
@@ -267,6 +276,16 @@ const anchorStyle = computed<Record<string, string>>(() => {
       <!-- Client limits (T545 D2, design.md "Client limits line"): what this client gives up. -->
       <div v-if="limitsLine" class="text-text-3" style="font-size: 11px; margin-bottom: 6px">
         {{ limitsLine }}
+      </div>
+
+      <!-- T545 E6, design.md "Untested version line". -->
+      <div
+        v-if="untestedLine"
+        data-test="untested-version"
+        class="text-text-3"
+        style="font-size: 11px; margin-bottom: 6px"
+      >
+        {{ untestedLine }}
       </div>
 
       <!-- Stagnation tally (T175/T176): the evidence behind a `stuck` verdict —

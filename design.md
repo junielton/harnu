@@ -8954,6 +8954,10 @@ content, the card was widened to `min(92vw, 940px)`.
   - **One row per client** (the Bundled skills pane's row anatomy: name 12.5px/500 `--text`, the
     Experimental badge when it has one, a `SettingHint` line with the installed CLI version or "Not
     installed", and the client's install command as a copyable code chip when it is not installed).
+    An installed experimental client whose version is outside the range Harnu was tested against
+    (T545 E6) reads "Installed · {version}, tested up to {max}" instead, in `--warning`
+    (`text-warning`), a `SettingHint` like the line it replaces. Never for Claude Code, whose row is
+    as it was. No new token.
     An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
     Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
     `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
@@ -10153,6 +10157,11 @@ fact about the client, not an error. The same card reads no transcript line for 
 Harnu does not read the client's transcript (`transcriptTruth` off), the message count in the
 footer is left out rather than shown as `0 messages`, and the statusLine cost line follows the
 `usagePanels` gate. No new token.
+
+**Untested version line (T545 E6).** A session of an experimental client whose installed version is
+outside the tested range gets one line under the client limits line, with its size and colour
+(`--text-3`, `11px`, `margin-bottom: 6px`), reading **{client} {version}, tested up to {max}**
+(`sessionLimits.untested`). Never for Claude Code. No icon, no warning colour, no new token.
 
 ### Folder preview (hover card)
 

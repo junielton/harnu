@@ -6289,7 +6289,8 @@
     "title": "With {client}: {limits}",
     "approvalsInClient": "approvals are answered in the client",
     "noEnvironmentDoc": "no environment doc",
-    "noMcpVerbs": "no Harnu verbs"
+    "noMcpVerbs": "no Harnu verbs",
+    "untested": "{client} {version}, tested up to {max}"
   },
   "clients": {
     "runWith": "Run with",
@@ -6339,6 +6340,7 @@
       "title": "Clients",
       "hint": "The agent CLIs Harnu can run sessions with. An experimental client stays off until you turn it on here.",
       "version": "Installed · {version}",
+      "versionUntested": "Installed · {version}, tested up to {max}",
       "use": "Use {client}",
       "unmanaged": "Unmanaged CLIs",
       "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them.",
