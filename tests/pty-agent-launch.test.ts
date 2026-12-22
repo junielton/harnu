@@ -461,3 +461,61 @@ describe('a client that returns its own session id in the PTY host (T545 E1)', (
     h.spawned.at(-1)!.exit({ exitCode: 0 })
   })
 })
+
+/**
+ * A restart replaces the process of a row. The old one can end after the new one runs: that end is
+ * not the row's, so the new launch keeps its binding and what Harnu knows of it.
+ */
+describe('the end of a replaced agent process', () => {
+  it.each(['copilot', 'antigravity'])('%s: leaves the new launch alone', async (provider) => {
+    const router = await import('../src/main/adapter-router')
+    const { createSignalMonitor } = await import('../src/main/session-signal')
+    const monitor = createSignalMonitor({
+      deadlineMs: () => 60_000,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      onChange: () => {}
+    })
+    const stopMonitor = router.addRouterSink((routedEvent) => monitor.observe(routedEvent))
+    const key = `synthetic-replaced-${provider}`
+    const first = await create({ agent: { provider }, sessionKey: key })
+    const old = h.spawned.at(-1)!
+    h.listeners.get('pty:destroy')!({}, first)
+    await create({ agent: { provider }, sessionKey: key })
+    router.routeAdapterEvent(provider, {
+      ref: { harnuSessionId: key },
+      at: Date.now(),
+      type: 'session.metadata.updated',
+      metadata: { approvals: 'client' }
+    })
+    routed.length = 0
+
+    old.exit({ exitCode: 0, signal: 1 })
+
+    expect(routed.filter((r) => r.event.type === 'session.ended')).toEqual([])
+    expect(monitor.snapshot()).toMatchObject([{ harnuSessionId: key, approvalsInClient: true }])
+    expect(router.adapterBindings().some((b) => b.harnuSessionId === key)).toBe(true)
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(routed.filter((r) => r.event.type === 'session.ended')).toHaveLength(1)
+    expect(monitor.snapshot()).toEqual([])
+    stopMonitor()
+  })
+})
+
+// A new client's row moves to its real id once the transcript is listed, and a restart launches it
+// under that one. What the first launch left under the old name still ends with its process.
+it('a replaced process of a row that moved to its real id still ends its old name', async () => {
+  const first = await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-moved' })
+  const old = h.spawned.at(-1)!
+  h.listeners.get('pty:rekey')!({}, 'synthetic-moved', 'copilot:moved')
+  h.listeners.get('pty:destroy')!({}, first)
+  await create({ agent: { provider: 'copilot' }, sessionKey: 'copilot:moved' })
+  routed.length = 0
+
+  old.exit({ exitCode: 0, signal: 1 })
+
+  expect(
+    routed.filter((r) => r.event.type === 'session.ended').map((r) => r.event.ref.harnuSessionId)
+  ).toEqual(['synthetic-moved'])
+  h.spawned.at(-1)!.exit({ exitCode: 0 })
+})

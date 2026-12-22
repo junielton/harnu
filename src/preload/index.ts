@@ -1371,6 +1371,11 @@ const api = {
   ptyWrite: (id: string, data: string): void => ipcRenderer.send('pty:write', id, data),
   ptyResize: (id: string, cols: number, rows: number): void =>
     ipcRenderer.send('pty:resize', id, cols, rows),
+  /**
+   * The row of a launch that has not answered yet was closed: main starts nothing for it, and the
+   * `ptyCreate` rejects. Without effect once the PTY exists (`ptyDestroy` ends that).
+   */
+  ptyCancelCreate: (sessionKey: string): void => ipcRenderer.send('pty:cancelCreate', sessionKey),
   ptyDestroy: (id: string): void => {
     ptyDataListeners.delete(id)
     ptyExitListeners.delete(id)

@@ -214,7 +214,9 @@ In every state but the first, approvals stay in Antigravity's own terminal, and 
 
 **A session keeps what it started with.** One started without Harnu's hook (the group off, or the
 check failed) keeps its approvals in Antigravity, and its hover keeps saying so, even after this line
-is normal again. Close it and resume it to give it the hook.
+is normal again. To get the hook, close and resume a session that was resumed. A new session that
+started without it never tells Harnu which conversation it is, so there is nothing to resume: close
+it and start another one.
 
 Antigravity updates itself. When the installed version is one Harnu has not tested, Settings → Clients
 and the session's hover say "tested up to …" with the last

@@ -1155,6 +1155,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     destroyPty(id, flushNow)
   })
 
+  ipcMain.on('pty:cancelCreate', (_e, sessionKey: string) => {
+    for (const launch of preparingLaunches) if (launch.key === sessionKey) launch.cancelled = true
+  })
+
   // Renderer-driven backpressure (T-3.6 wires the watermark math).
   ipcMain.on('pty:flow:pause', (_e, id: string) => {
     const rec = ptys.get(id)
@@ -1311,6 +1315,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 }
 
 export function killAllPtys(): void {
+  // A launch still being prepared would spawn after this.
+  for (const launch of preparingLaunches) launch.cancelled = true
   for (const [id, rec] of ptys) {
     if (rec.flush.timer) clearTimeout(rec.flush.timer)
     try {
@@ -1770,7 +1776,8 @@ export interface CreatePtyDeps {
  * after the adapter call and cleared once the PTY is wired, from when `onExit` routes the end.
  */
 export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
-  const launch: LaunchGuard = {}
+  const launch: LaunchGuard = opts.sessionKey ? { key: opts.sessionKey } : {}
+  preparingLaunches.add(launch)
   try {
     return await createPtyUnguarded(opts, deps, launch)
   } catch (err) {
@@ -1787,6 +1794,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     }
     throw err
   } finally {
+    preparingLaunches.delete(launch)
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
   }
 }
@@ -1816,7 +1824,14 @@ interface LaunchGuard {
   announcedProvider?: ProviderId
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
+  /** The row it was asked for, when it names one. */
+  key?: string
+  /** That row was closed, or Harnu is quitting: spawn nothing. */
+  cancelled?: boolean
 }
+
+/** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
+const preparingLaunches = new Set<LaunchGuard>()
 
 /**
  * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
@@ -2266,6 +2281,13 @@ async function createPtyUnguarded(
     runCwd = os.homedir()
   }
 
+  // Closed (or quitting) while this launch was being prepared: an adapter can take seconds. No
+  // await lies between here and the spawn, so a later close finds the PTY.
+  if (launch.cancelled) {
+    removeSpilledPromptFiles(id)
+    throw new Error('The session was closed before it started')
+  }
+
   // T389: the spawn token. It never survives from the parent env, and is minted only when
   // `claude` really runs (the missing-directory notice replaces the command, so it gets none).
   const companionOwner: SpawnOwner = { kind: 'pty', ptyId: id }
@@ -2511,23 +2533,26 @@ async function createPtyUnguarded(
         (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
         (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
       const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
-      // Not when the row runs again already: what the adapter holds now is the new process's.
-      if (rec.agent && !reopened) {
-        releaseAgentSession(
-          rec.agent.provider,
-          rec.agent.harnuSessionId,
-          reason === 'park' ? 'park' : 'stop'
-        )
-      }
+      // A restart can put a new process under this row before the old one ends: what the adapter,
+      // the router and the signal monitor hold under the row is then the new launch's. A row that
+      // has since moved to its real id is another name, and what is left under it still ends here.
+      const replaced = reopened && rec.agent?.harnuSessionId === rec.endedKey
       if (rec.agent) {
-        routeAdapterEvent(rec.agent.provider, {
-          ref: { harnuSessionId: rec.agent.harnuSessionId },
-          at: Date.now(),
-          type: 'session.ended',
-          reason,
-          ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
-          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
-        })
+        if (!replaced) {
+          releaseAgentSession(
+            rec.agent.provider,
+            rec.agent.harnuSessionId,
+            reason === 'park' ? 'park' : 'stop'
+          )
+          routeAdapterEvent(rec.agent.provider, {
+            ref: { harnuSessionId: rec.agent.harnuSessionId },
+            at: Date.now(),
+            type: 'session.ended',
+            reason,
+            ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+            ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+          })
+        }
       } else if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')

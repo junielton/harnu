@@ -134,8 +134,14 @@ interface Host {
 /** Every live terminal, keyed by session id. */
 const liveTerminals = new Map<string, LiveTerminal>()
 
+/** A create in flight. A close marks it: it then starts nothing, and kills what main answers. */
+interface PendingCreate {
+  closed: boolean
+  done: Promise<LiveTerminal | undefined>
+}
+
 /** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
-const creatingTerminals = new Map<string, Promise<LiveTerminal | undefined>>()
+const creatingTerminals = new Map<string, PendingCreate>()
 
 /** Every registered host, by id. */
 const hosts = new Map<string, Host>()
@@ -361,9 +367,34 @@ function attachResizeObserver(live: LiveTerminal, host: HTMLElement): void {
  * wire data / exit / input / resize. `term.open()` is one-shot per Terminal; later attaches
  * move `term.element`.
  */
+/**
+ * The one create of `sessionId`, started when none is running. One whose row was closed still has to
+ * answer, and be killed, before the next starts: main would answer the next with that doomed PTY.
+ */
+function createOnce(
+  sessionId: string,
+  into: Host,
+  wakeGesture?: 'select' | 'peer-message'
+): Promise<LiveTerminal | undefined> {
+  const prior = creatingTerminals.get(sessionId)
+  if (prior && !prior.closed) return prior.done
+  const state = { closed: false }
+  const start = (): Promise<LiveTerminal | undefined> =>
+    createLiveTerminal(sessionId, into, state, wakeGesture)
+  const pending: PendingCreate = Object.assign(state, {
+    done: prior ? prior.done.then(start, start) : start()
+  })
+  creatingTerminals.set(sessionId, pending)
+  void pending.done.finally(() => {
+    if (creatingTerminals.get(sessionId) === pending) creatingTerminals.delete(sessionId)
+  })
+  return pending.done
+}
+
 async function createLiveTerminal(
   sessionId: string,
   into: Host,
+  pending: { closed: boolean },
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
   const sessions = useSessionsStore()
@@ -384,6 +415,12 @@ async function createLiveTerminal(
   const real = measureXtermCells(host, fs)
   if (real && (real.cols !== t.cols || real.rows !== t.rows)) {
     t.resize(real.cols, real.rows)
+  }
+
+  // Closed while the font loaded: ask main for nothing.
+  if (pending.closed) {
+    t.dispose()
+    return undefined
   }
 
   const prefs = sessions.getPrefs(sessionId)
@@ -426,12 +463,22 @@ async function createLiveTerminal(
       ...(spec.agent ? { agent: { ...spec.agent } } : {})
     })
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    useUiStore().pushToast({
-      kind: 'danger',
-      title: i18n.global.t('terminalPane.spawnFailed'),
-      description: message
-    })
+    // A closed launch is refused by main: that is what the close asked for.
+    if (!pending.closed) {
+      const message = e instanceof Error ? e.message : String(e)
+      useUiStore().pushToast({
+        kind: 'danger',
+        title: i18n.global.t('terminalPane.spawnFailed'),
+        description: message
+      })
+    }
+    t.dispose()
+    return undefined
+  }
+
+  // Closed while main's answer was on the way: no row shows this process, so it ends here.
+  if (pending.closed) {
+    window.api.ptyDestroy(ptyId)
     t.dispose()
     return undefined
   }
@@ -1037,14 +1084,8 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   // Clear the host (or move the terminal in) before a create opens into it.
   reconcile()
   if (!live) {
-    let pending = creatingTerminals.get(sessionId)
-    if (!pending) {
-      // BUG-70 §4: a selection IS the operator's wake gesture.
-      pending = createLiveTerminal(sessionId, host, 'select')
-      creatingTerminals.set(sessionId, pending)
-      void pending.finally(() => creatingTerminals.delete(sessionId))
-    }
-    live = await pending
+    // BUG-70 §4: a selection IS the operator's wake gesture.
+    live = await createOnce(sessionId, host, 'select')
     if (!live) return
     // Staleness guard (T17): whoever asks for it now gets it; a host that moved on does not.
     reconcile()
@@ -1137,13 +1178,7 @@ async function drainBgBoot(): Promise<void> {
         if (viaWake) wakeIds.add(id)
         break
       }
-      let pending = creatingTerminals.get(id)
-      if (!pending) {
-        pending = createLiveTerminal(id, host, viaWake ? 'peer-message' : undefined)
-        creatingTerminals.set(id, pending)
-        void pending.finally(() => creatingTerminals.delete(id))
-      }
-      const live = await pending
+      const live = await createOnce(id, host, viaWake ? 'peer-message' : undefined)
       if (!live) continue // spawn failed (toasted) — the reaper surfaces it as FAILED
       reconcile()
     }
@@ -1166,6 +1201,12 @@ export function installSessionHost(): void {
 
   // Close: dispose the session's terminal (⌘W selection close does not come here).
   sessions.registerCloseHandler((sessionId: string) => {
+    // No terminal yet: the launch is still being prepared, and must not end up running (D3-1).
+    const pending = creatingTerminals.get(sessionId)
+    if (pending) {
+      pending.closed = true
+      window.api.ptyCancelCreate(sessionId)
+    }
     const live = liveTerminals.get(sessionId)
     if (!live) return
     disposeLiveTerminal(live)
