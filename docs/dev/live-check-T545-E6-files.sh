@@ -29,6 +29,11 @@ if [ -n "${ZSH_VERSION:-}" ]; then emulate sh; fi
 NAMES="hooks settings"
 S="${S:-}"
 
+# One version of agy for the whole run. agy updates itself from a process it starts at launch. The
+# exact value `true` turns that off (before 1.6.2, `1` is ignored). It is a variable of this run's
+# processes only: no file changes, and the operator's own agy behaves as before.
+export AGY_CLI_DISABLE_AUTO_UPDATE=true
+
 die() {
   printf '\n!!! STOP: %s\n' "$*" >&2
   exit 1
@@ -283,6 +288,49 @@ Look in $S and in $(second_copy) and put the file back by hand."
   done
 }
 
+# The conversation ids in the run's output files. Saved at every version check, because repeating a
+# check writes over those files and step 5 removes conversations by id.
+collect_ids() {
+  [ -f "$S/conversation-ids.txt" ] || return 0
+  {
+    cat "$S"/ws-*/hooks.log 2>/dev/null | grep -ho '"conversationId":"[0-9a-f-]\{36\}"' | cut -d'"' -f4
+    cat "$S"/*.json "$S"/*.out 2>/dev/null | grep -ho '"conversation_id": *"[0-9a-f-]\{36\}"' | cut -d'"' -f4
+  } >>"$S/conversation-ids.txt"
+}
+
+# What agy's own logs of this run say about its updater.
+updater_log() {
+  logs="$HOME/.gemini/antigravity-cli/log"
+  [ -d "$logs" ] && [ -f "$S/start-marker" ] || return 0
+  if [ -n "$(find "$logs" -name '*.log' -newer "$S/start-marker" -exec grep -l 'Spawned background update process' {} + 2>/dev/null)" ]; then
+    echo "WARNING: a log of this run says an agy started its updater. Write it in the report."
+  elif [ -n "$(find "$logs" -name '*.log' -newer "$S/start-marker" -exec grep -l 'Auto-update disabled via environment variable' {} + 2>/dev/null)" ]; then
+    echo "updates are off, as agy's own log says"
+  else
+    echo "no log of this run says yet whether updates are off"
+  fi
+}
+
+# Records agy's version and binary around a check, and stops when they are not the run's. The first
+# call, right after the baseline, sets what the run's are.
+version_check() {
+  require_scratch
+  require_baseline "no check counts"
+  [ -n "$1" ] || die "name the check: version '<check>, before' or '<check>, after'"
+  collect_ids
+  bin="$(command -v agy)" || die "agy is not on the PATH."
+  now="$(agy --version 2>/dev/null | head -1) $(sum "$bin")"
+  printf '%s | %s | %s\n' "$(date +%H:%M:%S)" "$now" "$1" >>"$S/versions.log" ||
+    die "could not write $S/versions.log"
+  [ -f "$S/version-run.txt" ] || echo "$now" >"$S/version-run.txt"
+  echo "version at $1: ${now%% *}"
+  [ "$now" = "$(cat "$S/version-run.txt")" ] ||
+    die "agy changed during the run. It was: $(cat "$S/version-run.txt"). It is: $now.
+The checks so far count for the old one only. Delete $S/version-run.txt, then repeat them all from
+step 2 in this sitting, on the new one. Never take a second baseline."
+  updater_log
+}
+
 # Sets keep_at, the absolute path of KEEP.
 require_keep() {
   [ -n "${KEEP:-}" ] || die "KEEP is not set: the folder for the second copy. Nothing was changed."
@@ -387,6 +435,7 @@ prepare_app() {
 #!/bin/sh
 # agy with the operator's HOME. The isolated app has its own, and agy keeps everything under HOME.
 run="${0%/*}/.."
+export AGY_CLI_DISABLE_AUTO_UPDATE=true
 HOME="$(cat "$run/home")" exec "$(cat "$run/real-agy.txt")" "$@"
 WRAPPER
   chmod 700 "$S/bin/agy" || die "could not make the agy wrapper runnable."
@@ -625,5 +674,6 @@ case "${1:-}" in
   restore) restore ;;
   keep-edits) keep_edits ;;
   verify) verify ;;
-  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|stop-server|restore|keep-edits|verify" ;;
+  version) version_check "${2:-}" ;;
+  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|stop-server|restore|keep-edits|verify|version" ;;
 esac

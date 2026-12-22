@@ -1,7 +1,11 @@
 # Live check: the environment doc in a real Antigravity session (T545 E8)
 
 **Runs only with the operator's explicit yes for this run** (plan D-10). It uses their signed-in
-`agy` and writes to their real `~/.gemini`. It has not been run.
+`agy` and writes to their real `~/.gemini`. It ran once, on 2026-12-22, when `agy` cut the whole
+document Claude gets
+([study](../studies/T545-E8-antigravity-env-doc-live.md)). Antigravity now gets its own short one,
+[`harnu-features-antigravity.md`](../harnu-features-antigravity.md), and these checks are written for it.
+Build from a branch that has it.
 
 **It runs in the same sitting as the E6 check**
 ([`live-check-T545-E6-antigravity.md`](live-check-T545-E6-antigravity.md), "the E6 runbook"), with
@@ -131,16 +135,20 @@ await send('Page.reload', {})
 console.log('added, and the page reloaded:', folders.join(', '))
 ws.close()
 EOF
-# The length the log must report: the doc the build embedded, a blank line, the app-language line.
+# The length the log must report: Antigravity's doc as the build embedded it, a blank line, the
+# app-language line.
+[ -f docs/harnu-features-antigravity.md ] ||
+  { echo "STOP: this worktree has no short document. Run from a branch that has it." >&2; exit 1; }
 node_modules/.bin/esbuild src/main/memory-language.ts --format=cjs --outfile="$S/memory-language.cjs" \
   --log-level=warning || exit 1
 node -e '
   const fs = require("fs"), { memoryLanguageLine } = require(process.argv[1])
-  const doc = fs.readFileSync("docs/harnu-features.md", "utf8").trim()
+  const doc = fs.readFileSync("docs/harnu-features-antigravity.md", "utf8").trim()
   for (const l of ["en", "pt-BR"]) console.log(`${l}: ${doc.length + 2 + memoryLanguageLine(l).length}`)
   const whole = (l) => `${doc}\n\n${memoryLanguageLine(l)}`
   fs.writeFileSync(process.argv[2], `${whole("en").split("\n\n").slice(-2).join("\n\n")}\n`)
   fs.writeFileSync(process.argv[3], JSON.stringify({ en: whole("en"), "pt-BR": whole("pt-BR") }))
+  console.log(`bytes, en: ${Buffer.byteLength(whole("en"))}`)
 ' "$S/memory-language.cjs" "$S/e8-expected-end.txt" "$S/e8-expected-doc.json" | tee "$S/e8-expected-length.txt"
 grep -c 'environment doc answered' "$S/harnu.log" | tee "$S/e8-answered-before.txt"
 )
@@ -161,6 +169,11 @@ Then, in the isolated Harnu, open Settings and look for **Make sessions aware of
 
 **A blank pane is an app bug, not a result.** A new session started while another folder's session is
 open can show a blank pane. Select another row and come back. Do not count it as a failure of E6 or E8.
+
+**Record the version around every check**, naming it, as the E6 runbook's "One version" says: run
+`bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "E8 check 1, before"` before you start a
+check, and again with `after` when its last block is done. A change means E6's and E8's checks are all
+repeated in this sitting.
 
 **A check with no reply in the pane has not run.** Where a check sends a prompt, wait for the reply
 before you run its block. Without a session, the log counts are equal whatever Harnu does.
@@ -358,7 +371,12 @@ const injected = stepsOf('ws-doc')
   .map((s) => s.content)
   .filter((c) => c.includes(docs[0].slice(0, 200)))
 const longest = Math.max(0, ...injected.map((c) => c.length))
-const lengths = `the longest stored step has ${longest} characters, the doc ${docs[0].length}`
+const has = (part) => injected.some((c) => docs.some((d) => c.includes(part(d))))
+const yes = (found) => (found ? 'there' : 'missing')
+const lengths =
+  `the longest stored step has ${longest} characters, the doc ${docs[0].length} ` +
+  `(${Buffer.byteLength(docs[0])} bytes); beginning ${yes(has((d) => d.slice(0, 200)))}, ` +
+  `end ${yes(has((d) => d.slice(-200)))}`
 if (docs.some((d) => injected.some((c) => c.includes(d)))) say('stored', 'PASS', lengths)
 else if (injected.length) say('stored', 'FAIL', lengths)
 else say('stored', 'NOT MEASURED', 'no SYSTEM_MESSAGE step holds the start of the doc')
@@ -381,7 +399,8 @@ EOF
 ```
 
 Pass: `stored: PASS`. The `tokens` line is for the report: write its number down. It is `FAIL` only
-when the difference is too small to hold the doc at all, so a small cut would not show in it.
+when the difference is too small to hold the doc at all, so a small cut would not show in it. The doc
+is short, so this number is weak evidence either way: `stored` is the check.
 `NOT MEASURED` means the real `agy` stores this under another name: report it as not measured, never as
 a pass.
 
@@ -418,8 +437,8 @@ E6 runbook**.
 
 ## Results to report
 
-Write `docs/studies/T545-E8-antigravity-env-doc-live.md`: the `agy` version, one row per check below
-with its evidence, and the two log lines.
+Write `docs/studies/T545-E8-antigravity-env-doc-live.md`: one row per check below with its evidence
+and the `agy` version it ran on (from `$S/versions.log`), and the two log lines.
 
 | Check                   | Pass when                                                                   |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -430,6 +449,6 @@ with its evidence, and the two log lines.
 | Resume                  | `agy` runs with `--conversation=<id>`, a reply, and no new line             |
 | Setting off             | a reply that does not quote the sentence, and no new line                   |
 | Hook stderr             | recorded: pane, model and files                                             |
-| Doc whole               | `stored: PASS`; the token difference recorded, or either one "not measured" |
+| Doc whole               | `stored: PASS`, with beginning, end and size; the token difference recorded |
 | Proof key               | in no file under `$S` outside `userData`, and gone after E6 step 5          |
 | Restored                | E6 step 5's final check, for both runbooks together                         |

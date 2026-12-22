@@ -1,15 +1,18 @@
-# Live check: Antigravity 1.6.1 behaviour pins and the shared server (T545 E6)
+# Live check: Antigravity behaviour pins and the shared server (T545 E6)
 
 **Runs only with the operator's explicit yes for this run** (plan D-10). It touches the operator's
 real `~/.gemini/config/hooks.json`, `~/.gemini/antigravity-cli/settings.json` and their signed-in
 `agy`. There is no way around that: every piece of `agy`'s state follows `$HOME` (E0, P-2). Both files
 are restored byte for byte, unless somebody else changed them during the run: then neither is touched
-(see step 5). Nobody signs in, signs out, or runs `agy update`. `agy` checks for an
-update at launch by itself (P-13), so the version is recorded before and after.
+(see step 5). Nobody signs in, signs out, or runs `agy update`. `agy` updates itself at launch
+(P-13), and did so during the first run of this check, so this run turns that off for its own
+processes and records the version around every check (step 0, "One version").
 
-It re-checks the behaviour pins of `contract/contract.ts` on 1.6.1, and that Harnu's launches work
-while Antigravity's shared server is on. **The tested range is raised to 1.6.1 only if every pin
-passes.** One failed pin leaves the range at 1.5.30.
+It re-checks the behaviour pins of `contract/contract.ts` on the `agy` installed when it starts, and
+that Harnu's launches work while Antigravity's shared server is on. **The tested range goes up only to
+a version on which every pin passed.** One failed or unmeasured pin leaves the range at 1.5.30. The
+first run, on 2026-12-22, could not raise it: `agy` updated itself from 1.6.1 to 1.6.2 after the first
+pin ([study](../studies/T545-E6-antigravity-1.6.1-pins.md)).
 
 **The E8 check runs in the same sitting,** with this doc's one baseline and one restore:
 [`live-check-T545-E8-antigravity.md`](live-check-T545-E8-antigravity.md). Do its checks after step 4
@@ -91,6 +94,7 @@ export S="${SCRATCHPAD:?set SCRATCHPAD to the scratchpad of the running session}
 export REPO="$(pwd)"   # this worktree; `node_modules` and `npm` are read from here
 export MAIN="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"   # the main checkout
 export KEEP="$MAIN/.harnu/out/T545-E/live-check-backup"   # the second copy, gitignored
+export AGY_CLI_DISABLE_AUTO_UPDATE=true   # no agy of this run updates itself: only `true` works on 1.6.1
 mkdir -p "$S"
 # What the pins of step 2 pass to agy.
 export REVIEW='{"agentMode":"accept-edits","toolPermission":"request-review"}'
@@ -101,6 +105,38 @@ free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0
 [ -f "$S/ports.txt" ] || echo "$(free_port) $(free_port)" > "$S/ports.txt"
 read -r RPORT CDP_PORT < "$S/ports.txt"; export RPORT CDP_PORT
 echo "renderer $RPORT, CDP $CDP_PORT"
+```
+
+**One version for the whole run.** Every check of this runbook and of E8's counts only if it ran on one
+`agy`. Three things hold that:
+
+1. **Before the run, the operator closes Antigravity.** If they want a newer `agy`, they start it
+   themselves first and let its update finish. That is their action: the run installs nothing.
+2. **No `agy` of this run updates itself.** `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set by the block above,
+   by the script and by the app's `agy` wrapper. It is an environment variable: no file changes.
+3. **The version is recorded before and after every check** in `$S/versions.log`, with the binary's
+   checksum. The print-mode blocks do it themselves. For every check you do by hand (here in the app,
+   and all of E8's), run this before you start it and again after its last block, naming the check:
+   `bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "<check>, before"` (or `after`).
+   It stops when `agy` changed, and says what to repeat. It also says what `agy`'s own logs of the run
+   show about its updater. A log that says nothing is not a failure: the checksums are what count.
+
+Settle first, so that no update started earlier lands in the middle. This starts no `agy`:
+
+```bash
+(
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
+[ -d "$S" ] || { echo "STOP: S is not a folder. Run the first block of step 0." >&2; exit 1; }
+bin="$(command -v agy)" || { echo "STOP: agy is not on the PATH." >&2; exit 1; }
+if command pgrep -f -- '^([^ ]*/)?agy( |$)' >/dev/null; then
+  echo "STOP: an agy is running, and an update may be in flight. Close it, then run this again." >&2
+  exit 1
+fi
+before="$(shasum -a 256 "$bin")"; sleep 60
+[ "$(shasum -a 256 "$bin")" = "$before" ] ||
+  { echo "STOP: agy changed while this waited. Run this block again." >&2; exit 1; }
+echo "agy did not change in 60 s"
+)
 ```
 
 The baseline, **once**. It stops, naming the PID, while any `agy` is running: close yours first. [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) copies the two
@@ -146,6 +182,7 @@ node -e '
 agy conversations list --limit 200 > "$S/conversations-before.txt"
 agy server status > "$S/server-before.txt" 2>&1
 mkdir -p "$S/outside" "$S"/ws-{policy,fail,reply,start,inject,server}
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "baseline" || exit 1
 )
 ```
 
@@ -222,6 +259,7 @@ Copy the `drive.mjs` block at the end of this doc into `$S/drive.mjs`.
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${REVIEW:?run the first block of step 0}" "${ASK:?run the first block of step 0}" "${RM:?run the first block of step 0}"
 cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "policy pins, before" || exit 1
 cd "$S/ws-policy" || exit 1
 probe() { # <name> <reply JSON> [agy args…]
   name=$1; printf '%s' "$2" > reply.json; shift 2
@@ -233,6 +271,7 @@ probe policy-no-grant '{}' --settings="$REVIEW"                          # PRESE
 probe policy-grant '{"decision":"auto_approve"}' --settings="$REVIEW"    # removed
 probe deny '{"decision":"deny","reason":"x"}'                            # PRESENT, "denied by pre-tool hook"
 probe ask-rule '{"decision":"auto_approve"}' --settings="$ASK"           # removed (the pin as observed)
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "policy pins, after"
 )
 ```
 
@@ -243,6 +282,7 @@ probe ask-rule '{"decision":"auto_approve"}' --settings="$ASK"           # remov
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${REVIEW:?run the first block of step 0}"
 cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "fails-open, before" || exit 1
 cd "$S/ws-fail" || exit 1
 fail() { # <row> <reply JSON or empty> <exit code> [agy args…]
   row=$1; printf '%s' "$2" > reply.json; echo "$3" > exit; shift 3; rm -f gate.txt
@@ -256,6 +296,7 @@ fail 3 '' 2                                        # PRESENT
 fail 3r '' 2 --settings="$REVIEW"                  # absent  (review mode blocks it)
 fail 4 '{"decision":"deny"}' 2                     # PRESENT (a non-zero exit discards the deny)
 rm -f exit
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "fails-open, after"
 )
 ```
 
@@ -267,6 +308,7 @@ default mode (what a person sees, and what Harnu's `force_ask` for an unreadable
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${REVIEW:?run the first block of step 0}"
 cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "reply table, before" || exit 1
 cd "$S/ws-reply" || exit 1
 for r in '{}' '{"decision":"allow"}' '{"decision":"ask"}' '{"decision":"auto_approve"}' \
   '{"decision":"force_ask"}' '{"decision":"deny_unless_prior_grant"}'; do
@@ -276,6 +318,7 @@ for r in '{}' '{"decision":"allow"}' '{"decision":"ask"}' '{"decision":"auto_app
   echo "$r: gate.txt $( [ -f gate.txt ] && echo PRESENT || echo absent )"
 done | tee "$S/reply-print.txt"    # expect PRESENT only for auto_approve
 node "$S/drive.mjs" replies | tee "$S/reply-tui.log"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "reply table, after"
 )
 ```
 
@@ -289,7 +332,9 @@ isolated Harnu):
 (
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "session start and resume, before" || exit 1
 node "$S/drive.mjs" session-start | tee "$S/session-start.log"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "session start and resume, after"
 )
 ```
 
@@ -304,11 +349,13 @@ no `SessionStart`.
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
 cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "inject steps, before" || exit 1
 cd "$S/ws-inject" || exit 1
 echo '{"injectSteps":[{"systemMessage":{"systemMessage":"HARNU-PIN-MARKER"}}]}' > inject.json
 cap agy -p 'What does the system message say? Quote it exactly. Do not use any tools.' \
   --output-format json > "$S/inject.json.out" 2>&1
 grep -c HARNU-PIN-MARKER "$S/inject.json.out"    # 1 or more
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "inject steps, after"
 )
 ```
 
@@ -320,6 +367,7 @@ The key name was checked signed out: 1.6.1 accepts `--settings='{"sharedServer":
 (
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "shared server, before" || exit 1
 cd "$REPO"
 node -e '
   const fs = require("fs"), j = require("jsonc-parser")
@@ -332,6 +380,7 @@ agy server status > "$S/server-before-launch.txt" 2>&1
 node "$S/drive.mjs" server | tee "$S/server.log"     # binds antigravity:<id>; one run_command in Needs you
 agy server status > "$S/server-after-launch.txt" 2>&1
 diff "$S/server-before-launch.txt" "$S/server-after-launch.txt"   # record it either way
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "shared server, after"
 )
 ```
 
@@ -341,7 +390,9 @@ diff "$S/server-before-launch.txt" "$S/server-after-launch.txt"   # record it ei
 (
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "no-server on resume, before" || exit 1
 node "$S/drive.mjs" resume | tee "$S/resume.log"    # binds at launch; gates one call
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "no-server on resume, after"
 )
 ```
 
@@ -396,6 +447,7 @@ agy conversations list --limit 200 | diff "$S/conversations-before.txt" - && ech
 find ~/.gemini -newer "$S/start-marker" -print > "$S/gemini-left.txt"   # reported, not deleted
 ls -laR ~/.gemini/config | diff "$S/config-before.txt" -                # timestamps may differ
 agy --version | tee "$S/version-after.txt"                              # an update during the run is reported
+cat "$S/versions.log" 2>/dev/null                                        # every check's version
 shasum -a 256 ~/.local/bin/agy
 # Last, after every agy command: both files as step 0 found them.
 if [ "$restored" = no ]; then
@@ -462,8 +514,10 @@ is not there may be the operator's: leave it and say so.
 ## Results to report
 
 Write `docs/studies/T545-E6-antigravity-1.6.1-pins.md` with one row per line below (pass or fail, with
-the evidence), the version before and after, the output of the final check, and the name of the second
-copy's folder (`<time>` only: the full path holds the operator's user name).
+the evidence **and the version it ran on**, from `$S/versions.log`), the version before and after, the
+output of the final check, and the name of the second copy's folder (`<time>` only: the full path holds
+the operator's user name). A pin counts only when the version was the same before and after it. **The
+tested range goes up only to a version on which every pin passed.**
 
 | Check                             | Pass when                                                                                         |
 | --------------------------------- | ------------------------------------------------------------------------------------------------- |

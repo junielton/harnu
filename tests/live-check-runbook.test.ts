@@ -641,6 +641,41 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(r.out).not.toContain('use: restore')
     })
 
+    // One agy version for the whole run: it updated itself in the middle of the first one.
+    const version = (label: string): { status: number | null; out: string } =>
+      run(shell, `bash "${join(repo, SCRIPT)}" version '${label}'`, {
+        env: { S, AGY_CLI_DISABLE_AUTO_UPDATE: '' }
+      })
+
+    it('records the version of a check, and stops when agy changed', () => {
+      expect(baseline().status).toBe(0)
+      expect(version('one, before').status).toBe(0)
+      fake('agy', 'echo 1.6.2')
+      const r = version('one, after')
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('agy changed during the run')
+      expect(read(join(S, 'versions.log'))).toContain('one, after')
+    })
+
+    it('saves the conversation ids before a check can be repeated over them', () => {
+      expect(baseline().status).toBe(0)
+      const id = '01234567-0123-0123-0123-0123456789ab'
+      write(join(S, 'ws-policy/hooks.log'), `Stop {"conversationId":"${id}"}\n`)
+      expect(version('pins, after').status).toBe(0)
+      expect(read(join(S, 'conversation-ids.txt'))).toContain(id)
+    })
+
+    it('turns the updater off for every agy the script and the app start', () => {
+      expect(baseline().status).toBe(0)
+      fake('agy', 'echo "agy updates-off=$AGY_CLI_DISABLE_AUTO_UPDATE" >> "$CALLS"\necho 1.6.1')
+      rmSync(calls, { force: true })
+      expect(version('env, before').out).toContain('version at env, before')
+      expect(read(calls)).toContain('agy updates-off=true')
+      expect(read(join(ROOT, SCRIPT))).toContain(
+        'export AGY_CLI_DISABLE_AUTO_UPDATE=true\nHOME="$(cat "$run/home")" exec'
+      )
+    })
+
     // The checks a planted fault used to get past.
     const changesAfterTheRestore = (body: string): { status: number | null; out: string } => {
       fake('agy', `if [ "$1" = --version ]; then ${body}; fi\necho 1.6.1`)
@@ -1313,7 +1348,7 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
     it('writes down how the whole doc ends, as a session receives it', () => {
       const r = prepare()
       expect(r.status, r.out).toBe(0)
-      const whole = `${readFileSync('docs/harnu-features.md', 'utf8').trim()}\n\n${memoryLanguageLine('en')}`
+      const whole = `${readFileSync('docs/harnu-features-antigravity.md', 'utf8').trim()}\n\n${memoryLanguageLine('en')}`
       expect(read(join(S, 'e8-expected-end.txt'))).toBe(
         `${whole.split('\n\n').slice(-2).join('\n\n')}\n`
       )
@@ -1479,8 +1514,8 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
         join(home, '.gemini/antigravity-cli/brain', ID[ws], '.system_generated/logs', file),
         steps.map((s) => `${JSON.stringify(s)}\n`).join('')
       )
-    const WHOLE = `${readFileSync('docs/harnu-features.md', 'utf8').trim()}\n\n${memoryLanguageLine('en')}`
-    const CUT = `${WHOLE.slice(0, 40_000)}\n[...]\n${WHOLE.slice(100_000)}`
+    const WHOLE = `${readFileSync('docs/harnu-features-antigravity.md', 'utf8').trim()}\n\n${memoryLanguageLine('en')}`
+    const CUT = `${WHOLE.slice(0, 500)}\n[...]\n${WHOLE.slice(-500)}`
     const message = (content: string): object => ({ type: 'SYSTEM_MESSAGE', content })
     const model = (tokens: number): object => ({
       type: 'PLANNER_RESPONSE',
@@ -1513,7 +1548,7 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
 
     it.each([
       ['a doc cut in the middle', [message(CUT), model(41_000)], 1, 'stored: FAIL'],
-      ['too few tokens for the doc', [message(WHOLE), model(5000)], 1, 'tokens: FAIL'],
+      ['too few tokens for the doc', [message(WHOLE), model(3100)], 1, 'tokens: FAIL'],
       [
         'no step of that name',
         [{ type: 'OTHER', text: WHOLE }, model(41_000)],
