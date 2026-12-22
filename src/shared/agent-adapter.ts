@@ -179,6 +179,8 @@ export interface LaunchRequest {
   posture?: Posture
   /** Harnu's environment doc; applied per `instructionInjection`. */
   instructions?: string
+  /** T545 E8: there is a doc, and the client cannot take it at this launch. */
+  instructionsWithheld?: true
   /** Harnu's MCP server; applied per `mcpRegistration`. */
   mcp?: { name: string; url: string; headers: Record<string, string> }
   /**
