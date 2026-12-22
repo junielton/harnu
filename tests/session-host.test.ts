@@ -861,7 +861,7 @@ describe('the boot light in a tab group (boot light)', () => {
     await nextTick()
     expect(lightOf(right)!.hasAttribute('data-leaving')).toBe(true)
     term.type('y')
-    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'y')
+    expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'y', true)
     expect(document.activeElement).toBe(term.element)
     await settle(200)
     expect(lightOf(right)).toBeNull()
