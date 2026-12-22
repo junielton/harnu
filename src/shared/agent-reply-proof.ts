@@ -1,13 +1,18 @@
 /**
  * How a hook script that talks to the bridge's `/agent/` route proves a reply came from Harnu
  * (T545 E4). The script sends a fresh random nonce in {@link AGENT_REPLY_NONCE_HEADER}; the bridge
- * echoes it in {@link AGENT_REPLY_PROOF_HEADER}, only after the request's token checked out. A server
- * that is not Harnu's bridge (one that took the port after Harnu quit) does not echo it, so a gate
- * that gets no proof, or the wrong one, denies.
+ * answers in {@link AGENT_REPLY_PROOF_HEADER}, only after the request's token checked out. A reply
+ * with no proof, or the wrong one, is refused: a gate denies.
  *
- * What it does not do: the token travels in the URL, so a process that deliberately listens on the
- * port and reads the request could echo the nonce. Such a process runs as the same user and could read
- * the endpoint file anyway; this proof is about mistakes, not a same-user attacker.
+ * Two forms, and what each one proves:
+ *
+ *  - **Keyed** (Antigravity, T545 E8; a `HookSource` with `keyedReplyProof`): HMAC-SHA256 of the
+ *    nonce's ASCII with the proof key (`main/hook-endpoint-file.ts`), as 64 hex characters. The key is
+ *    never sent, so a program that took the port and reads a request cannot make the answer. It proves
+ *    the answerer can read the key file; a program running as the same user can.
+ *  - **Echo** (Copilot): the nonce, sent back. The token travels in the URL, so a program that listens
+ *    on the port and reads the request can send the nonce back. This form only tells Harnu's bridge
+ *    from a server that reused the port and does not try to imitate it.
  *
  * Header names are lowercase: Node writes them as given, and the script matches them exactly.
  */

@@ -16,7 +16,7 @@
 import { app } from 'electron'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { currentHookEndpoint } from '../../hook-endpoint-file'
+import { currentHookEndpoint, currentHookProofKey } from '../../hook-endpoint-file'
 import {
   checkHarnuGroup,
   ensureHarnuGroup,
@@ -33,7 +33,7 @@ export interface AntigravityHookDeps {
   scriptDir: string
   /** The marker that says Harnu wrote its group, and in which file. */
   markerFile: string
-  /** The bridge's endpoint file, null while it is not listening. */
+  /** The bridge's endpoint file, null while it is not listening or has no proof key. */
   endpoint: () => string | null
 }
 
@@ -44,7 +44,7 @@ export function defaultAntigravityHookDeps(): AntigravityHookDeps {
     hooksFile: antigravityHooksFile(),
     scriptDir,
     markerFile: join(scriptDir, 'hook-group.json'),
-    endpoint: () => currentHookEndpoint()
+    endpoint: () => (currentHookProofKey() ? currentHookEndpoint() : null)
   }
 }
 

@@ -7,9 +7,18 @@
  * group's own timeout. Without Harnu's variables (an `agy` Harnu did not start) it prints `{}` at once.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 import {
@@ -32,17 +41,39 @@ const FIXTURE = readFileSync(
   join(__dirname, 'fixtures/antigravity/1.5.30/hooks/baseline.PreToolUse.json'),
   'utf8'
 )
+// The proof key, a different secret from the token: it is in a file the script reads and is never
+// sent. Its bytes include 0x36 and 0x5c (the HMAC pads, so a padded byte comes out as NUL) and 0xff.
+const KEY = '36'.repeat(8) + '5c'.repeat(8) + '00ff'.repeat(8)
+const mac = (key: string, nonce: string): string =>
+  createHmac('sha256', Buffer.from(key, 'hex')).update(nonce).digest('hex')
 let dir: string
 let script: string
 let server: Server
 let port = 0
 /**
- * What the test server answers. `proof` says how it treats the script's nonce: `echo` is Harnu's
- * bridge (the default), `none` a stranger on a reused port, `wrong` a server echoing something else.
+ * What the test server answers. `proof` says how it treats the script's nonce: `mac` is Harnu's
+ * bridge (the default, a keyed hash with the proof key), `echo` a program that sends the nonce back,
+ * `token` one that hashes it with the token it read in the URL, `none` and `wrong` a stranger on a
+ * reused port. `key` is the key the server hashes with.
  */
-let reply: { status: number; body: string; hang?: boolean; proof?: 'echo' | 'none' | 'wrong' } = {
+type Proof = 'mac' | 'echo' | 'token' | 'none' | 'wrong'
+let reply: { status: number; body: string; hang?: boolean; proof?: Proof; key?: string } = {
   status: 200,
   body: '{}'
+}
+function proofFor(nonce: string): string | null {
+  switch (reply.proof ?? 'mac') {
+    case 'mac':
+      return mac(reply.key ?? KEY, nonce)
+    case 'echo':
+      return nonce
+    case 'token':
+      return createHmac('sha256', TOKEN).update(nonce).digest('hex')
+    case 'wrong':
+      return '0'.repeat(64)
+    case 'none':
+      return null
+  }
 }
 const seen: Array<{
   url: string
@@ -61,11 +92,10 @@ beforeAll(async () => {
       const nonce = req.headers[AGENT_REPLY_NONCE_HEADER] as string | undefined
       seen.push({ url: req.url ?? '', body, nonce, expect: req.headers.expect })
       if (reply.hang) return
-      const proof = reply.proof ?? 'echo'
+      const proof = nonce ? proofFor(nonce) : null
       res.writeHead(reply.status, {
         'content-type': 'application/json',
-        ...(proof === 'echo' && nonce ? { [AGENT_REPLY_PROOF_HEADER]: nonce } : {}),
-        ...(proof === 'wrong' ? { [AGENT_REPLY_PROOF_HEADER]: '0'.repeat(32) } : {})
+        ...(proof ? { [AGENT_REPLY_PROOF_HEADER]: proof } : {})
       })
       res.end(reply.body)
     })
@@ -119,9 +149,12 @@ function run(
   })
 }
 
-function endpoint(content: string): string {
-  const p = join(dir, `endpoint-${Math.random()}`)
+/** An endpoint file with the proof key beside it, as the bridge writes them; `null` = no key. */
+function endpoint(content: string, key: string | null = KEY): string {
+  const userData = mkdtempSync(join(dir, 'user data '))
+  const p = join(userData, 'hook-endpoint')
   writeFileSync(p, content)
+  if (key !== null) writeFileSync(join(userData, 'hook-proof-key'), key, { mode: 0o600 })
   return p
 }
 
@@ -243,8 +276,8 @@ describe.skipIf(!POSIX)('the hook script', () => {
   })
 
   // A gate never fails open: agy reads an empty, non-JSON or unknown reply as "no hook" and runs the
-  // call (E0, P-4). Two guards: the reply must carry the nonce the script sent (only the bridge that
-  // took the request echoes it), and its body must be one of Harnu's three answers.
+  // call (E0, P-4). Two guards: the reply must carry a keyed hash of the nonce the script sent (only a
+  // program that can read the key can make one), and its body must be one of Harnu's three answers.
   const STRANGE = [
     ['{}', '{}'],
     ['{garbage}', '{garbage}'],
@@ -262,7 +295,7 @@ describe.skipIf(!POSIX)('the hook script', () => {
     }
   )
 
-  it.each(['none', 'wrong'] as const)(
+  it.each(['none', 'wrong', 'echo', 'token'] as const)(
     "a %s proof on Harnu's own allow: a gate denies",
     async (proof) => {
       reply = { status: 200, body: '{"decision":"auto_approve"}', proof }
@@ -427,7 +460,7 @@ describe.skipIf(!POSIX)('the hook script', () => {
 })
 
 // T545 E8: the reply to `SessionStart` becomes a system message, so it gets a gate's proof and its
-// own shape check. A process that took Harnu's port after Harnu quit cannot write one.
+// own shape check. A program that took Harnu's port cannot make the proof without the key file.
 ;(POSIX ? describe : describe.skip)('SessionStart and the environment doc', () => {
   const harnuEnv = (): Record<string, string> => ({
     ...harnu(endpoint(`${port} ${TOKEN}`)),
@@ -464,12 +497,15 @@ describe.skipIf(!POSIX)('the hook script', () => {
     })
   })
 
-  it.each(['none', 'wrong'] as const)('the same reply with a %s proof: {}', async (proof) => {
-    reply = { status: 200, body: antigravityInjectReply('the doc'), proof }
-    expect(await run('SessionStart', harnuEnv())).toMatchObject({ code: 0, stdout: '{}' })
-    expect(seen).toHaveLength(1)
-    expect(seen[0].nonce).toMatch(/^[0-9a-f]{32}$/)
-  })
+  it.each(['none', 'wrong', 'echo', 'token'] as const)(
+    'the same reply with a %s proof: {}',
+    async (proof) => {
+      reply = { status: 200, body: antigravityInjectReply('the doc'), proof }
+      expect(await run('SessionStart', harnuEnv())).toMatchObject({ code: 0, stdout: '{}' })
+      expect(seen).toHaveLength(1)
+      expect(seen[0].nonce).toMatch(/^[0-9a-f]{32}$/)
+    }
+  )
 
   it('{} passes, and so does a message with escaped quotes and backslashes', async () => {
     for (const body of [
@@ -541,4 +577,108 @@ describe.skipIf(!POSIX)('the hook script', () => {
       expect(seen.map((x) => x.url)).toEqual([`/agent/antigravity/${TOKEN}/${event}`])
     }
   )
+})
+
+// T545 E8 delta 1: the proof is an HMAC-SHA256 of the nonce with a key that is never sent.
+;(POSIX ? describe : describe.skip)('the proof key', () => {
+  const SHELLS = ['bash', ...(existsSync('/bin/bash') ? ['/bin/bash'] : [])]
+  const ALLOW = '{"decision":"auto_approve"}'
+  const which = (tool: string): string | null => {
+    try {
+      return execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim()
+    } catch {
+      return null
+    }
+  }
+  const HASH_TOOLS = ['openssl', 'sha256sum', 'shasum']
+  const present = HASH_TOOLS.filter((t) => which(t) !== null)
+
+  /** A PATH with the script's tools and only the named hash tools, each logging its arguments. */
+  function toolPath(hashTools: string[]): { path: string; argv: () => string } {
+    const bin = mkdtempSync(join(dir, 'bin-'))
+    const log = join(bin, 'argv.log')
+    for (const tool of ['bash', 'cat', 'od', 'tr', 'sed'])
+      symlinkSync(which(tool)!, join(bin, tool))
+    for (const tool of ['curl', ...hashTools]) {
+      const shim = join(bin, tool)
+      writeFileSync(
+        shim,
+        `#!/bin/sh\nprintf '%s\\n' "${tool} $*" >> '${log.replace(/'/g, `'\\''`)}'\nexec '${which(tool)}' "$@"\n`
+      )
+      chmodSync(shim, 0o755)
+    }
+    return { path: bin, argv: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') }
+  }
+
+  describe.each(SHELLS)('under %s', (shell) => {
+    it.each(present)('with only %s: the proven allow passes', async (tool) => {
+      reply = { status: 200, body: ALLOW }
+      const env = { ...harnu(endpoint(`${port} ${TOKEN}`)), PATH: toolPath([tool]).path }
+      expect(await run('PreToolUse', env, FIXTURE, shell)).toMatchObject({ code: 0, stdout: ALLOW })
+    })
+
+    it.each(['00', '36', '5c', 'ff', 'a7'])(
+      'a key of 0x%s bytes hashes as Node does',
+      async (b) => {
+        reply = { status: 200, body: ALLOW, key: b.repeat(32) }
+        const env = harnu(endpoint(`${port} ${TOKEN}`, b.repeat(32)))
+        expect(await run('PreToolUse', env, FIXTURE, shell)).toMatchObject({
+          code: 0,
+          stdout: ALLOW
+        })
+      }
+    )
+  })
+
+  it('a proof made with another key: a gate denies', async () => {
+    reply = { status: 200, body: ALLOW, key: 'ab'.repeat(32) }
+    expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}`))))
+  })
+
+  it.each([
+    ['no key file', null],
+    ['an empty key file', ''],
+    ['a short key', 'ab'.repeat(16)],
+    ['a long key', 'ab'.repeat(40)],
+    ['a key that is not hex', 'zz'.repeat(32)],
+    ['a key with shell text', '$(touch pwned)']
+  ])('%s: a gate denies and SessionStart prints {}, with no request', async (_n, key) => {
+    reply = { status: 200, body: ALLOW }
+    const env = harnu(endpoint(`${port} ${TOKEN}`, key))
+    expectDeny(await run('PreToolUse', env))
+    expect(await run('SessionStart', env)).toMatchObject({ code: 0, stdout: '{}' })
+    // No request, so the bridge never gives up the environment doc to a script that cannot check.
+    expect(seen).toEqual([])
+  })
+
+  it('an observation event needs no key: it is still sent', async () => {
+    const env = harnu(endpoint(`${port} ${TOKEN}`, null))
+    expect(await run('Stop', env)).toMatchObject({ code: 0, stdout: '{}' })
+    expect(seen).toHaveLength(1)
+  })
+
+  it('no hash tool on the PATH: a gate denies and SessionStart prints {}, with no request', async () => {
+    reply = { status: 200, body: ALLOW }
+    const env = { ...harnu(endpoint(`${port} ${TOKEN}`)), PATH: toolPath([]).path }
+    expectDeny(await run('PreToolUse', env))
+    expect(await run('SessionStart', env)).toMatchObject({ code: 0, stdout: '{}' })
+    expect(seen).toEqual([])
+  })
+
+  it('the key is in no argument, request or output, even with xtrace inherited', async () => {
+    reply = { status: 200, body: ALLOW }
+    const tools = toolPath(present)
+    const env = {
+      ...harnu(endpoint(`${port} ${TOKEN}`)),
+      PATH: tools.path,
+      SHELLOPTS: 'xtrace'
+    }
+    const r = await run('PreToolUse', env)
+    expect(r).toMatchObject({ code: 0, stdout: ALLOW })
+    expect(tools.argv()).toContain('curl ')
+    const everywhere = [tools.argv(), r.stdout, r.stderr, JSON.stringify(seen)].join('\n')
+    // Neither as hex nor as the escapes the script builds from it.
+    for (const leak of [KEY, KEY.slice(0, 16), '\\x36\\x36', '\\x6a\\x6a'])
+      expect(everywhere).not.toContain(leak)
+  })
 })

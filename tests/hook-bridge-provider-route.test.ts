@@ -8,6 +8,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { request } from 'node:http'
+import { createHmac } from 'node:crypto'
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }))
 
@@ -22,7 +23,8 @@ import {
   serializeAntigravityDecision
 } from '../src/main/providers/antigravity/hook-events'
 
-const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision'> = {
+const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision' | 'keyedReplyProof'> = {
+  keyedReplyProof: true,
   normalizeHook: normalizeAntigravityHook,
   serializeDecision: serializeAntigravityDecision
 }
@@ -86,6 +88,8 @@ async function server(opts: {
   enabled?: boolean
   /** T545 D7: the sessions launched with the message tool, by native id. */
   stamped?: string[]
+  /** T545 E8: the proof key the bridge holds, or null. */
+  proofKey?: string | null
 }): Promise<{ port: number; events: BridgeEvent[] }> {
   const events: BridgeEvent[] = []
   const s = await startHookServer((ev) => events.push(ev), TOKEN, {
@@ -98,7 +102,8 @@ async function server(opts: {
             ? agyHooks
             : null,
     ownAnswerAllowed: (provider, nativeId) =>
-      provider === 'copilot' && (opts.stamped ?? []).includes(nativeId)
+      provider === 'copilot' && (opts.stamped ?? []).includes(nativeId),
+    proofKey: () => opts.proofKey ?? null
   })
   close = s.close
   return { port: s.port, events }
@@ -273,17 +278,52 @@ describe('POST /agent/antigravity/<token>/<event>', () => {
   })
 
   // T545 E4: the script proves a reply came from this bridge by the nonce it sent (agent-reply-proof).
+  // Copilot's reads the nonce back; Antigravity's reads a keyed hash of it (below, T545 E8).
   const NONCE = '0123456789abcdef0123456789abcdef'
 
   it('echoes a well-formed nonce on every /agent/ answer, gate or not', async () => {
     const { port } = await server({})
     const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
-    const gate = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, h)
+    const gate = await post(port, `/agent/copilot/${TOKEN}/PreToolUse`, preToolUse, h)
     expect(gate).toMatchObject({ text: '{}', reply: NONCE })
-    const obs = await post(port, `/agent/antigravity/${TOKEN}/PostToolUse`, preToolUse, h)
+    const obs = await post(port, `/agent/copilot/${TOKEN}/PostToolUse`, preToolUse, h)
     expect(obs.reply).toBe(NONCE)
-    const unattributed = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, {}, h)
+    const unattributed = await post(port, `/agent/copilot/${TOKEN}/PreToolUse`, {}, h)
     expect(unattributed).toMatchObject({ text: '{}', reply: NONCE })
+  })
+
+  // T545 E8: the token is in the URL, so an answer that only needs the token or the nonce proves
+  // nothing. The keyed client's proof needs the proof key, which no request carries.
+  const KEY = '0f'.repeat(32)
+  const mac = createHmac('sha256', Buffer.from(KEY, 'hex')).update(NONCE).digest('hex')
+
+  it('answers a client with a keyed proof with HMAC-SHA256 of the nonce, gate or not', async () => {
+    const { port } = await server({ proofKey: KEY })
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    for (const [event, body] of [
+      ['PreToolUse', preToolUse],
+      ['PostToolUse', preToolUse],
+      ['PreToolUse', {}]
+    ] as const) {
+      const r = await post(port, `/agent/antigravity/${TOKEN}/${event}`, body, h)
+      expect(r.reply).toBe(mac)
+    }
+    // Copilot's answer is as it was.
+    expect((await post(port, `/agent/copilot/${TOKEN}/PreToolUse`, preToolUse, h)).reply).toBe(
+      NONCE
+    )
+  })
+
+  it('a keyed client gets no proof while there is no key, or for a malformed nonce', async () => {
+    const none = await server({ proofKey: null })
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    const r = await post(none.port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, h)
+    expect(r.reply).toBeUndefined()
+    await close!()
+    const some = await server({ proofKey: KEY })
+    const bad = { [AGENT_REPLY_NONCE_HEADER]: 'abc' }
+    const s = await post(some.port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, bad)
+    expect(s.reply).toBeUndefined()
   })
 
   it('echoes nothing for a malformed nonce, a refused token, an unknown provider or the /hook route', async () => {

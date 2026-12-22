@@ -437,6 +437,8 @@ export function createAntigravityAdapter(
       }
       return n
     },
+    /** T545 E8: the hook's reply proof is a hash made with a key that is never sent. */
+    keyedReplyProof: true,
     unreadableReply: antigravityUnreadableReply,
     serializeDecision: serializeAntigravityDecision,
     /** T545 E8: a row's first `SessionStart` takes its environment doc; every other hook gets none. */
