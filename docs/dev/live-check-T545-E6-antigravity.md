@@ -128,8 +128,9 @@ echo "renderer $RPORT, CDP $CDP_PORT"
    It also says what `agy`'s own logs of the run show about its updater. A log that says nothing is not
    a failure: the checksums are what count.
 4. **A change allows one repeat.** The command stops, and sets the first pass's hook logs and tool
-   files aside (`*.first-pass`) so a repeat cannot read them. Repeat all of E6's and E8's checks once,
-   from step 2, in the same sitting. If `agy` changes a second time, run no more checks: go to step 5,
+   files aside (`*.first-pass`) so a repeat cannot read them. Restart the isolated Harnu as ["If `agy`
+   changed"](#if-agy-changed-restart-before-the-repeat) says, then repeat all of E6's and E8's checks
+   once, from step 2, in the same sitting. If `agy` changes a second time, run no more checks: go to step 5,
    restore and report.
 
 Settle first, so that no update started earlier lands in the middle. This starts no `agy`:
@@ -409,6 +410,37 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "no-server on resume, 
 
 While that session is open, `drive.mjs` prints its `agy` argv: `--no-server` must be in it.
 
+### If `agy` changed: restart before the repeat
+
+Sessions opened before the change still run the old `agy`, and an answer from one would look like a
+result of the repeat. Stop the isolated Harnu, then run step 1 again and go on from step 2. The
+baseline stays: nothing is restored here.
+
+```bash
+(
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${RPORT:?run the first block of step 0}"
+[ -d "$S" ] || { echo "STOP: S is not a folder. Run the first block of step 0." >&2; exit 1; }
+# By the PIDs step 1 recorded, and only when the command line shows they are this run's.
+of_this_run() { case "$(ps -o command= -p "$1" 2>/dev/null)" in *"$2"*) true ;; *) false ;; esac; }
+if [ -s "$S/harnu.pid" ] && of_this_run "$(cat "$S/harnu.pid")" "--user-data-dir=$S/userData"; then
+  children=$(pgrep -P "$(cat "$S/harnu.pid")")
+  kill "$(cat "$S/harnu.pid")"; sleep 5
+  for c in $(echo "$children"); do kill "$c" 2>/dev/null; done
+fi
+if [ -s "$S/static.pid" ] && of_this_run "$(cat "$S/static.pid")" "http.server $RPORT "; then
+  kill "$(cat "$S/static.pid")"
+fi
+sleep 5
+# A shared server this run started is the old version too.
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" stop-server
+if command pgrep -f -- '^([^ ]*/)?agy( |$)' >/dev/null; then
+  echo "STOP: an agy is still running. Find out whose it is before step 1." >&2
+  exit 1
+fi
+echo "stopped. Run step 1 again, then go on from step 2."
+)
+```
+
 ### 5. Stop and restore (always, even after a failure)
 
 With E8 in the build, do [its checks](live-check-T545-E8-antigravity.md) and record its conversation
@@ -445,8 +477,16 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" stop-server
 # other refusal the rest of this block still runs, and the message says how to finish.
 restored=yes
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" restore || restored=no
-# Every conversation this run made: hook logs, print-mode JSON and drive.mjs's own list.
+# Every conversation this run made: hook logs, print-mode JSON, drive.mjs's own list and the isolated
+# Harnu's ledger. The ledger is what knows E8's conversations when the run stops before recording them.
 { cat "$S/conversation-ids.txt"
+  [ ! -f "$S/userData/own-sessions.json" ] || node -e '
+    const fs = require("fs"), path = require("path")
+    const [file, S] = process.argv.slice(1)
+    const inside = [S, fs.realpathSync(S)]
+    for (const e of JSON.parse(fs.readFileSync(file, "utf8")).providers.antigravity ?? [])
+      if (inside.includes(path.dirname(e.cwd)) && /^[0-9a-f-]{36}$/.test(e.nativeId)) console.log(e.nativeId)
+  ' "$S/userData/own-sessions.json" "$S"
   cat "$S"/ws-*/hooks.log 2>/dev/null | grep -ho '"conversationId":"[0-9a-f-]\{36\}"' | cut -d'"' -f4
   cat "$S"/*.json "$S"/*.out 2>/dev/null | grep -ho '"conversation_id": *"[0-9a-f-]\{36\}"' | cut -d'"' -f4
 } | sort -u > "$S/created-ids.txt"

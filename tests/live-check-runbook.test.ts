@@ -681,7 +681,8 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       const id = '01234567-0123-0123-0123-0123456789ab'
       write(join(S, 'ws-policy/hooks.log'), `Stop {"conversationId":"${id}"}\n`)
       expect(version('pins, after').status).toBe(0)
-      expect(read(join(S, 'conversation-ids.txt'))).toContain(id)
+      expect(version('pins, again').status).toBe(0)
+      expect(read(join(S, 'conversation-ids.txt'))).toBe(`${id}\n`)
     })
 
     it('turns the updater off for every agy the script and the app start', () => {
@@ -1095,6 +1096,31 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(r.status, r.out).not.toBe(0)
       expect(existsSync(conversation)).toBe(false)
       expect(existsSync(join(secondCopy(), 'finished'))).toBe(false)
+    })
+
+    it('removes a conversation only the app ledger knows, and none from a folder outside S', () => {
+      baseline()
+      change()
+      const brain = (id: string): string => join(home, '.gemini/antigravity-cli/brain', id)
+      const ours = '01234567-0123-0123-0123-0123456789ab'
+      const theirs = 'fedcba98-0123-0123-0123-0123456789ab'
+      for (const id of [ours, theirs]) mkdirSync(brain(id), { recursive: true })
+      // A run that stopped before E8's block recorded its ids.
+      write(
+        join(S, 'userData/own-sessions.json'),
+        JSON.stringify({
+          providers: {
+            antigravity: [
+              { nativeId: ours, cwd: join(S, 'ws-doc') },
+              { nativeId: theirs, cwd: join(home, 'work/ws-doc') }
+            ]
+          }
+        })
+      )
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(existsSync(brain(ours))).toBe(false)
+      expect(existsSync(brain(theirs))).toBe(true)
     })
 
     it('keeps the operator edit and removes only what the run added', () => {
