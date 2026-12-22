@@ -279,15 +279,52 @@ describe('git stops listing a worktree (finding 1)', () => {
     }
   )
 
-  it('a Claude pane beside the folder holds it too', async () => {
+  const claudePane = {
+    id: 'pane-claude',
+    type: 'claude',
+    cwd: WT,
+    ratio: 0,
+    sessionId: 'sess-beside'
+  } as never
+
+  it('a Claude pane beside the folder holds it too, once it has a process', async () => {
     const store = await gitListed()
-    useHelpersStore().restorePanes(WT, [
-      { id: 'pane-claude', type: 'claude', cwd: WT, ratio: 0, sessionId: 'sess-beside' } as never
-    ])
+    useHelpersStore().restorePanes(WT, [claudePane])
+    // What the pane does when it mounts and launches.
+    useHelpersStore().setPaneProcess('pane-claude', true)
     await nextTick()
     worktreesChanged({ repoId: GIT, entries: listing(REPO) })
     await later()
     expect(onScreen(store)).toBe(true)
+  })
+
+  it.each([
+    ['Claude', claudePane],
+    ['terminal', { id: 'pane-shell', type: 'shell', cwd: WT, ratio: 0 } as never]
+  ])('a %s pane put back after a restart and never launched does not hold it', async (_n, pane) => {
+    const store = await gitListed()
+    useHelpersStore().restorePanes(WT, [pane])
+    await nextTick()
+    worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+    await nextTick()
+    expect(store.folders.some((f) => f.path === WT)).toBe(false)
+  })
+
+  it('an agent terminal whose shell main started holds it, though its pane never mounts', async () => {
+    const store = await gitListed()
+    useHelpersStore().addShellHelper(WT, WT, {
+      origin: 'agent',
+      terminal: {
+        paneId: 'term-agent',
+        ptyId: 'pty-agent',
+        ownerSessionId: null,
+        spawnedAt: Date.now()
+      }
+    })
+    await nextTick()
+    worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+    await nextTick()
+    expect(store.folders.some((f) => f.path === WT)).toBe(true)
   })
 
   it.each([

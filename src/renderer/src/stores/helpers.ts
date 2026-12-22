@@ -609,8 +609,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     { flush: 'sync' }
   )
 
-  // BUG-13: panes with no process behind them: the launch failed, or it ended at once and the pane
-  // was kept.
+  // BUG-13: panes with no process behind them: the launch failed, it ended at once and the pane was
+  // kept, or the pane was put back after a restart and has not launched (off screen it never mounts).
   const deadPanes = ref<Set<string>>(new Set())
 
   function setPaneProcess(paneId: string, alive: boolean): void {
@@ -708,6 +708,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     const held = new Set((byWorktree.value.get(worktreePath)?.panes ?? []).map((p) => p.id))
     const fresh = panes.filter((p) => !held.has(p.id))
     if (fresh.length === 0) return
+    // Its launch marks it running (`HelperPane.vue`).
+    for (const p of fresh) setPaneProcess(p.id, false)
     mutateWorktree(worktreePath, (s) => ({
       ...s,
       splitVisible: true,
