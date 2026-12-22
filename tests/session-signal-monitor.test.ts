@@ -185,3 +185,65 @@ describe('an early event dropped before the binding (T545 E1, ADR-0028 §2)', ()
     expect(changes).toHaveLength(1)
   })
 })
+
+// T545 E8: an adapter says a session started without Harnu's environment doc. It is a fact about the
+// session, carried beside the signals, and never a sign of life from the client.
+describe('a session that started without the environment doc', () => {
+  const missed = {
+    ref: { harnuSessionId: 'synthetic-1' },
+    at: 1,
+    type: 'session.metadata.updated',
+    metadata: { environmentDoc: 'missed' }
+  } as AdapterEvent
+  const startedOnly = { ...started, ref: { harnuSessionId: 'synthetic-1' } } as AdapterEvent
+
+  it('is flagged, and still counts as not heard', () => {
+    const h = harness()
+    h.route(startedOnly)
+    h.route(missed)
+    expect(h.changes).toEqual([
+      { harnuSessionId: 'synthetic-1', noSignal: false, unknown: false, noDoc: true }
+    ])
+    expect(h.m.snapshot()).toEqual(h.changes)
+    h.fire()
+    expect(h.changes.at(-1)).toMatchObject({ noSignal: true, noDoc: true })
+  })
+
+  it('keeps the flag when the row binds and when it is heard, under both ids', () => {
+    const h = harness()
+    h.route(startedOnly)
+    h.route(missed)
+    h.route(bound)
+    expect(h.changes.at(-1)).toMatchObject({ nativeId: 'n-1', noDoc: true })
+    h.route(state('working'))
+    expect(h.m.snapshot()).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        noDoc: true
+      }
+    ])
+  })
+
+  it('is cleared when the session ends, and when the row is launched again', () => {
+    const h = harness()
+    h.route(startedOnly)
+    h.route(missed)
+    h.route(startedOnly)
+    expect(h.changes.at(-1)).toEqual({
+      harnuSessionId: 'synthetic-1',
+      noSignal: false,
+      unknown: false
+    })
+    h.route(missed)
+    h.route({
+      ref: { harnuSessionId: 'synthetic-1' },
+      at: 2,
+      type: 'session.ended'
+    } as AdapterEvent)
+    expect(h.m.snapshot()).toEqual([])
+    expect(h.changes.at(-1)).not.toHaveProperty('noDoc')
+  })
+})

@@ -1,7 +1,7 @@
 /**
  * The event channel's liveness, per launched session (T545 C5, ADR-0028 §3 and §5).
  *
- * Two facts the renderer cannot derive on its own:
+ * Three facts the renderer cannot derive on its own:
  *
  * - **No signal** is the router's verdict, not a state: Harnu launched a session and the adapter's
  *   event channel said nothing within M (the manifest's `liveness.firstEventMs`, clamped to
@@ -9,6 +9,10 @@
  *   session; the first event clears it.
  * - **Unknown** is a state an adapter emits (`state.changed { state: 'unknown' }`) when it cannot
  *   know. It holds until the adapter reports a state it does know.
+ *
+ * - **No environment doc** (T545 E8) is an adapter saying a session started without Harnu's
+ *   environment doc (`session.metadata.updated`). It is not a signal and never counts as heard; it
+ *   holds until the session ends or its row is launched again.
  *
  * The monitor is fed every routed event (a router sink) plus a bare sign of life for an event the
  * hub saw but did not route (a hook the arbiter recorded only). It keeps the router itself free of
@@ -42,6 +46,8 @@ export interface SessionSignalWire {
   noSignal: boolean
   /** The adapter's last state was `unknown`. */
   unknown: boolean
+  /** T545 E8: the session started without Harnu's environment doc. Absent otherwise. */
+  noDoc?: true
 }
 
 export interface SignalMonitorDeps {
@@ -72,7 +78,7 @@ export interface SignalMonitor {
    * §2): it may have been theirs, so each shows "no signal" now. Their next event clears it.
    */
   noteDropped(harnuSessionIds: readonly string[]): void
-  /** Every session whose `noSignal` or `unknown` is set (re-hydrates a reloaded renderer). */
+  /** Every session with a flag set (re-hydrates a reloaded renderer). */
   snapshot(): SessionSignalWire[]
   /** T545 E5: whether `provider`'s M waits for the first prompt, so its PTY input is worth a look. */
   countsFromPrompt(provider: ProviderId): boolean
@@ -88,14 +94,18 @@ interface Entry {
   heard: boolean
   noSignal: boolean
   unknown: boolean
+  noDoc?: boolean
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
   harnuSessionId: e.harnuSessionId,
   ...(e.nativeId !== undefined ? { nativeId: e.nativeId } : {}),
   noSignal: e.noSignal,
-  unknown: e.unknown
+  unknown: e.unknown,
+  ...(e.noDoc ? { noDoc: true as const } : {})
 })
+
+const flagged = (e: Entry): boolean => e.noSignal || e.unknown || e.noDoc === true
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
@@ -119,9 +129,10 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     stopClock(e)
     byRow.delete(e.harnuSessionId)
     if (e.nativeId !== undefined && byNative.get(e.nativeId) === e) byNative.delete(e.nativeId)
-    if (e.noSignal || e.unknown) {
+    if (flagged(e)) {
       e.noSignal = false
       e.unknown = false
+      e.noDoc = false
       emit(e)
     }
   }
@@ -198,7 +209,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
             byNative.delete(e.nativeId)
           e.nativeId = event.nativeId
           byNative.set(event.nativeId, e)
-          if (e.noSignal || e.unknown) emit(e)
+          if (flagged(e)) emit(e)
           return
         }
         case 'session.ended': {
@@ -207,6 +218,18 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
           return
         }
         default: {
+          // T545 E8: Harnu's own fact about the launch, not a word from the client.
+          if (
+            event.type === 'session.metadata.updated' &&
+            event.metadata.environmentDoc === 'missed'
+          ) {
+            const row = find(ref)
+            if (row && !row.noDoc) {
+              row.noDoc = true
+              emit(row)
+            }
+            return
+          }
           let e = find(ref)
           if (!e) {
             // A session Harnu did not launch has no clock; it is tracked only to carry `unknown`.
@@ -253,7 +276,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
         emit(e)
       }
     },
-    snapshot: () => [...byRow.values()].filter((e) => e.noSignal || e.unknown).map(wireOf),
+    snapshot: () => [...byRow.values()].filter(flagged).map(wireOf),
     countsFromPrompt: (provider) => deps.countsFrom?.(provider) === 'first-prompt'
   }
 }
