@@ -320,3 +320,87 @@ describe('POST /agent/antigravity/<token>/<event>', () => {
     expect(events.filter((e) => e.event === 'PreToolUse')).toHaveLength(2)
   })
 })
+
+/** T545 E6: a body the adapter cannot read gets the adapter's reply, and reaches nothing else. */
+describe('a body the adapter cannot read', () => {
+  const FORCE_ASK = '{"decision":"force_ask"}'
+
+  async function strict(opts: { unreadable?: boolean }): Promise<{
+    port: number
+    events: BridgeEvent[]
+    askOperator: ReturnType<typeof vi.fn>
+    normalizeHook: ReturnType<typeof vi.fn>
+  }> {
+    const events: BridgeEvent[] = []
+    const askOperator = vi.fn(async () => ({ permissionDecision: 'allow' as const, by: 'test' }))
+    const normalizeHook = vi.fn(() => null)
+    const s = await startHookServer((ev) => events.push(ev), TOKEN, {
+      agentHooks: () => ({
+        normalizeHook,
+        serializeDecision: serializeAntigravityDecision,
+        ...(opts.unreadable === false
+          ? {}
+          : {
+              unreadableReply: (event: string) => (event === 'PreToolUse' ? FORCE_ASK : null)
+            })
+      }),
+      askOperator
+    })
+    close = s.close
+    return { port: s.port, events, askOperator, normalizeHook }
+  }
+
+  function postRaw(port: number, path: string, data: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port,
+          path,
+          method: 'POST',
+          headers: { 'content-length': Buffer.byteLength(data) }
+        },
+        (res) => {
+          let text = ''
+          res.on('data', (c) => (text += c))
+          res.on('end', () => resolve(text))
+        }
+      )
+      req.on('error', reject)
+      req.end(data)
+    })
+  }
+
+  it('answers the gate with the adapter reply, asks nobody, and ingests nothing', async () => {
+    const { port, events, askOperator } = await strict({})
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, { event: {} })
+    expect(r).toEqual({ status: 200, text: FORCE_ASK })
+    expect(askOperator).not.toHaveBeenCalled()
+    expect(events).toEqual([])
+  })
+
+  it('an event the adapter gives no reply for is answered {}', async () => {
+    const { port } = await strict({})
+    expect((await post(port, `/agent/antigravity/${TOKEN}/Stop`, { event: {} })).text).toBe('{}')
+  })
+
+  it('without unreadableReply the answer stays {} (Claude and Copilot do not change)', async () => {
+    const { port, askOperator } = await strict({ unreadable: false })
+    expect((await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, {})).text).toBe('{}')
+    expect(askOperator).not.toHaveBeenCalled()
+  })
+
+  it('a body that is not JSON is told to the adapter as an empty one', async () => {
+    const { port, askOperator, normalizeHook } = await strict({})
+    const text = await postRaw(port, `/agent/antigravity/${TOKEN}/PreToolUse`, '{"harnuRow": nope')
+    expect(text).toBe(FORCE_ASK)
+    expect(normalizeHook).toHaveBeenCalledWith('PreToolUse', {})
+    expect(askOperator).not.toHaveBeenCalled()
+  })
+
+  it('a JSON body that is not an object is told the same way', async () => {
+    const { port, normalizeHook } = await strict({})
+    expect(await postRaw(port, `/agent/antigravity/${TOKEN}/PreToolUse`, '[1]')).toBe(FORCE_ASK)
+    expect(normalizeHook).toHaveBeenCalledWith('PreToolUse', {})
+  })
+})
