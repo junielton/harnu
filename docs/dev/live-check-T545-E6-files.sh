@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # T545 E6 live check: keeps and gives back the two real files the run changes.
 #
-#   bash live-check-T545-E6-files.sh baseline   # once, before the app starts
-#   bash live-check-T545-E6-files.sh check      # is there a complete baseline?
-#   bash live-check-T545-E6-files.sh restore    # any number of times, after the app is gone
-#   bash live-check-T545-E6-files.sh verify     # last: content, mode and link as before?
+#   bash live-check-T545-E6-files.sh baseline      # once, before the app starts
+#   bash live-check-T545-E6-files.sh check         # is there a complete baseline?
+#   bash live-check-T545-E6-files.sh prepare-app   # before the app starts: its own HOME
+#   bash live-check-T545-E6-files.sh restore       # any number of times, after the app is gone
+#   bash live-check-T545-E6-files.sh verify        # last: content, mode and link as before?
 #
 # Needs S (the run's scratch folder). `baseline` also needs KEEP, an existing folder outside S where a
-# second copy goes, so a cleared scratch folder does not lose the originals. It deletes a file only when `baseline` recorded that there was
-# none, and it saves whatever it writes over. A save can turn a 0600 file into 0644, or a symlink into
-# a regular file, so both are recorded and brought back. Tested by tests/live-check-runbook.test.ts.
+# second copy goes, so a cleared scratch folder does not lose the originals.
+#
+# `restore` writes over a file only when everything in it that differs from the baseline is something
+# the run writes itself: the `harnu` group in hooks.json, and in settings.json `sharedServer` set to
+# "auto-start" and trusted folders under S. Otherwise it changes neither file, and there is no way to
+# force it. It deletes a file only when `baseline` recorded that there was none, and it saves whatever
+# it writes over next to the second copy. A save can turn a 0600 file into 0644, or a symlink into a
+# regular file, so both are recorded and brought back.
+#
+# The isolated app gets its own HOME, where only .gemini is the real one, so it cannot write anywhere
+# else in yours. `verify` checks that ~/.claude/settings.json did not change, from a checksum: no copy
+# of it is taken. Tested by tests/live-check-runbook.test.ts.
 
 if [ -n "${ZSH_VERSION:-}" ]; then emulate sh; fi
 
@@ -20,6 +30,50 @@ die() {
   printf '\n!!! STOP: %s\n' "$*" >&2
   exit 1
 }
+
+# Compares one file with its baseline, and prints the keys that changed in a way the run does not
+# make. Exit 0: none. 3: some. 4: not readable as a JSON object. Values are never printed.
+JUDGE='
+  const fs = require("fs")
+  const path = require("path")
+  const { isDeepStrictEqual } = require("util")
+  const [name, before, live, ...scratch] = process.argv.slice(1)
+  const object = (text) => {
+    const value = text.trim() === "" ? {} : JSON.parse(text)
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("not an object")
+    return value
+  }
+  let text
+  try {
+    text = fs.readFileSync(live, "utf8")
+  } catch (err) {
+    // A file that is gone holds nothing that a restore could destroy.
+    process.exit(err.code === "ENOENT" ? 0 : 4)
+  }
+  try {
+    const now = object(text)
+    if (name === "valid") process.exit(0)
+    const was = before ? object(fs.readFileSync(before, "utf8")) : {}
+    const under = (entry) =>
+      typeof entry === "string" &&
+      scratch.some((root) => (path.resolve(entry) + "/").startsWith(root + "/"))
+    const writtenByTheRun = (key) => {
+      if (name === "hooks") return key === "harnu"
+      if (key === "sharedServer") return now[key] === "auto-start"
+      if (key !== "trustedWorkspaces") return false
+      const [had, has] = [was[key] ?? [], now[key] ?? []]
+      if (!Array.isArray(had) || !Array.isArray(has)) return false
+      return had.every((e) => has.includes(e)) && has.every((e) => had.includes(e) || under(e))
+    }
+    const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])]
+    const other = keys.filter((k) => !isDeepStrictEqual(was[k], now[k]) && !writtenByTheRun(k))
+    if (other.length === 0) process.exit(0)
+    process.stdout.write(other.map((k) => JSON.stringify(k).slice(1, -1)).join(", "))
+    process.exit(3)
+  } catch {
+    process.exit(4)
+  }
+'
 
 target() {
   case "$1" in
@@ -40,6 +94,63 @@ content_of() {
   esac
 }
 recorded_link() { [ ! -f "$S/$1.link" ] || cat "$S/$1.link"; }
+link_of() { [ ! -L "$1" ] || readlink "$1"; }
+# The file a chain of links ends at.
+final_of() {
+  step_at="$1"
+  hops=0
+  while [ -L "$step_at" ]; do
+    hops=$((hops + 1))
+    [ "$hops" -le 20 ] || return 1
+    step_at="$(content_of "$step_at" "$(readlink "$step_at")")"
+  done
+  echo "$step_at"
+}
+
+# What file $2 holds beyond what the run writes, against the baseline of $1. Empty when nothing.
+beyond_run() {
+  before="$S/$1.json.before"
+  [ ! -f "$S/$1.absent" ] || before=""
+  keys="$(node -e "$JUDGE" -- "$1" "$before" "$2" "$S" "$(cd "$S" && pwd -P)")"
+  case $? in
+    0) ;;
+    3) echo "$1.json: $keys" ;;
+    4) echo "$1.json: it cannot be read as a JSON object" ;;
+    *) echo "$1.json: it could not be compared (is node on PATH?)" ;;
+  esac
+}
+
+# Everything a restore would destroy. Empty when it may write both files.
+foreign() {
+  all=""
+  for name in $NAMES; do
+    real="$(target "$name")"
+    recorded="$(recorded_link "$name")"
+    now="$(link_of "$real")"
+    if [ -n "$now" ] && [ "$now" != "$recorded" ]; then
+      found="$name.json: a link the run does not make"
+    else
+      found="$(beyond_run "$name" "$real")"
+      # A save replaced the link: the file it pointed to will be written too.
+      if [ -z "$found" ] && [ -n "$recorded" ] && [ -z "$now" ]; then
+        found="$(beyond_run "$name" "$(content_of "$real" "$recorded")")"
+      fi
+    fi
+    [ -z "$found" ] || all="${all:+$all; }$found"
+  done
+  echo "$all"
+}
+
+claude_settings() { echo "$HOME/.claude/settings.json"; }
+# The three things recorded of the Claude settings: never its content.
+claude_now() {
+  file="$(claude_settings)"
+  case "$1" in
+    content) if [ -f "$file" ]; then sum "$file"; fi ;;
+    mode) if [ -f "$file" ]; then mode "$file"; fi ;;
+    link) link_of "$file" ;;
+  esac
+}
 
 # Prints "restore" or "delete"; fails when the baseline cannot say which.
 judge() {
@@ -75,7 +186,8 @@ If step 0 already ran, the second copy is in $(second_copy)."
 
 require_baseline() {
   [ -f "$S/home" ] && [ "$(cat "$S/home")" = "$HOME" ] ||
-    die "$1: step 0 recorded no baseline for HOME=$HOME in $S."
+    die "$1: step 0 recorded no baseline for HOME=$HOME in $S.
+If step 0 stopped half-way, it changed nothing: start again with a new scratch folder."
   for name in $NAMES; do
     judge "$name" >/dev/null ||
       die "$1: the $name backup is missing or altered, and nothing says there was no file.
@@ -99,14 +211,32 @@ baseline() {
   for name in $NAMES; do
     for kept in "$S/$name.json.before" "$S/$name.sha-before" "$S/$name.absent" \
       "$S/$name.mode" "$S/$name.link" "$S/home"; do
-      [ ! -e "$kept" ] || die "a baseline is already there ($kept). Nothing was overwritten.
+      [ -e "$kept" ] || continue
+      [ -f "$S/home" ] || die "the last baseline in $S did not finish. Nothing of yours was changed by it.
+Start again with a new scratch folder."
+      die "a baseline is already there ($kept). Nothing was overwritten.
 Taking it again would save the files the run has changed. To undo the run, use: restore"
     done
+  done
+  for earlier in "$keep_at"/*/; do
+    [ -f "${earlier}taken" ] && [ ! -f "${earlier}finished" ] || continue
+    die "an earlier run was never restored and verified: ${earlier%/}
+Your files may still hold its changes, and a baseline now would record those as the originals.
+Restore that run first (with its scratch folder as S), or compare the copies in that folder with your
+files and then delete the folder."
+  done
+  for name in $NAMES; do
     real="$(target "$name")"
     [ -f "$real" ] || { [ ! -e "$real" ] && [ ! -L "$real" ]; } || die "$real is not a regular file."
+    node -e "$JUDGE" -- valid "" "$real" || die "$real cannot be read as a JSON object (comments and
+trailing commas count), so this check could not compare it later. Nothing was changed."
   done
 
   umask 077
+  chmod 700 "$S" || die "could not make $S private."
+  for part in content mode link; do
+    claude_now "$part" >"$S/claude.$part" || die "could not record the $part of $(claude_settings)."
+  done
   durable="$keep_at/$(date +%Y%m%d-%H%M%S)-$$"
   mkdir "$durable" || die "could not create $durable."
   for name in $NAMES; do
@@ -130,9 +260,48 @@ Taking it again would save the files the run has changed. To undo the run, use: 
       echo "noted: there is no $real"
     fi
   done
-  printf '%s\n' "$HOME" >"$S/home"
-  printf '%s\n' "$durable" >"$S/durable-copy.txt"
-  echo "second copy, outside the scratch folder: $durable (write this path in the report)"
+  printf '%s\n' "$durable" >"$S/durable-copy.txt" || die "could not record the second copy."
+  : >"$durable/taken" || die "could not mark $durable."
+  printf '%s\n' "$HOME" >"$S/home" || die "could not record HOME."
+  echo "second copy, outside the scratch folder: $durable"
+}
+
+# The isolated app's own HOME. Only .gemini in it is the real one, and `agy` gets the real HOME back.
+prepare_app() {
+  require_baseline "do not start the app"
+  for prefs in hook-prefs.json statusline-prefs.json; do
+    [ -f "$S/userData/$prefs" ] && [ "$(cat "$S/userData/$prefs")" = '{"enabled": false}' ] ||
+      die "do not start the app: $S/userData/$prefs is missing or is not {\"enabled\": false}."
+  done
+  [ -d "$HOME/.gemini" ] || die "do not start the app: there is no $HOME/.gemini. agy was never run."
+  agy="$(command -v agy)" || die "do not start the app: agy is not on PATH."
+  case "$agy" in
+    "$S"/*) die "do not start the app: agy on PATH is this run's own wrapper. Use a new shell." ;;
+    /*) ;;
+    *) die "do not start the app: agy is not a program on PATH ($agy)." ;;
+  esac
+
+  umask 077
+  mkdir -p "$S/apphome" "$S/bin" || die "could not create the app's HOME in $S."
+  if [ -L "$S/apphome/.gemini" ]; then
+    [ "$(readlink "$S/apphome/.gemini")" = "$HOME/.gemini" ] ||
+      die "do not start the app: $S/apphome/.gemini links somewhere else."
+  else
+    [ ! -e "$S/apphome/.gemini" ] || die "do not start the app: $S/apphome/.gemini is not a link."
+    ln -s "$HOME/.gemini" "$S/apphome/.gemini" || die "could not link .gemini into the app's HOME."
+  fi
+  printf '%s\n' "$agy" >"$S/real-agy.txt" || die "could not record where agy is."
+  cat >"$S/bin/agy" <<'WRAPPER'
+#!/bin/sh
+# agy with the operator's HOME. The isolated app has its own, and agy keeps everything under HOME.
+run="${0%/*}/.."
+HOME="$(cat "$run/home")" exec "$(cat "$run/real-agy.txt")" "$@"
+WRAPPER
+  chmod 700 "$S/bin/agy" || die "could not make the agy wrapper runnable."
+  # The app looks for programs on the PATH of a login shell, which reads this.
+  printf 'PATH="%s/bin:$PATH"\nexport PATH\n' "$S" >"$S/apphome/.profile" ||
+    die "could not write the app's .profile."
+  echo "the app's HOME is $S/apphome: in yours it can write only to .gemini"
 }
 
 # What is not as the baseline recorded it, e.g. "content, mode". Empty when all is.
@@ -158,8 +327,23 @@ verify() {
     wrong="$(differences "$name")"
     [ -z "$wrong" ] || bad="${bad:+$bad; }$name ($wrong)"
   done
-  [ -z "$bad" ] || die "differs from the baseline: $bad. To put it back, use: restore"
+  if [ -n "$bad" ]; then
+    found="$(foreign)"
+    [ -z "$found" ] || die "differs from the baseline: $bad. There are also changes the run does not
+make ($found), so restore will refuse. Compare with $S/<name>.json.before and merge by hand."
+    die "differs from the baseline: $bad. To put it back, use: restore"
+  fi
+  : >"$(cat "$S/durable-copy.txt")/finished" || die "could not mark this run as finished."
   echo "both files are as before the run: content, mode and link"
+
+  changed=""
+  for part in content mode link; do
+    [ "$(claude_now "$part")" = "$(cat "$S/claude.$part")" ] || changed="${changed:+$changed, }$part"
+  done
+  [ -z "$changed" ] || die "$(claude_settings) is not as step 0 found it ($changed).
+The isolated app has its own HOME and nothing here writes that file, so something else did: your own
+Claude Code or Harnu, for example. Nothing was changed. Look at it."
+  echo "$(claude_settings) is as before the run"
 }
 
 require_app_gone() {
@@ -174,9 +358,19 @@ require_app_gone() {
 restore() {
   require_baseline "NOT RESTORED, nothing was changed"
   require_app_gone
+  # The app is gone, so its way into the real .gemini goes too.
+  [ ! -L "$S/apphome/.gemini" ] || rm -f "$S/apphome/.gemini"
 
-  replaced="$S/replaced-$(date +%Y%m%d-%H%M%S)-$$"
-  mkdir "$replaced" || die "NOT RESTORED: could not create $replaced."
+  keep="$(cat "$S/durable-copy.txt")" && [ -n "$keep" ] ||
+    die "NOT RESTORED, nothing was changed: $S/durable-copy.txt does not name the second copy."
+  found="$(foreign)"
+  [ -z "$found" ] || die "NOT RESTORED, nothing was changed. There are changes the run does not make,
+and a restore would destroy them ($found). Values are not printed.
+Compare the files with $S/<name>.json.before (second copy: $keep) and merge by hand."
+
+  umask 077
+  replaced="$keep/replaced-$(date +%Y%m%d-%H%M%S)-$$"
+  mkdir -p "$replaced" || die "NOT RESTORED: could not create $replaced."
   for name in $NAMES; do
     real="$(target "$name")"
     [ ! -e "$real" ] || cp -p "$real" "$replaced/$name.json" ||
@@ -196,15 +390,18 @@ restore() {
       echo "removed $real (there was none before the run)"
     else
       link="$(recorded_link "$name")"
-      content="$(content_of "$real" "$link")"
-      mkdir -p "$(dirname "$real")" "$(dirname "$content")" ||
-        die "NOT RESTORED: could not create the folder of $real."
+      mkdir -p "$(dirname "$real")" || die "NOT RESTORED: could not create the folder of $real."
       if [ -n "$link" ]; then
         rm -f "$real" && ln -s "$link" "$real" || die "NOT RESTORED: could not link $real to $link."
       elif [ -L "$real" ]; then
         rm -f "$real" || die "NOT RESTORED: could not remove the link $real."
       fi
-      cp -p "$S/$name.json.before" "$content" && chmod "$(cat "$S/$name.mode")" "$content" ||
+      content="$(final_of "$real")" && mkdir -p "$(dirname "$content")" ||
+        die "NOT RESTORED: could not follow the link $real."
+      # Written beside it and renamed over it: never half a file, and a read-only one is replaced.
+      part="$content.harnu-restore.$$"
+      cp -p "$S/$name.json.before" "$part" && chmod "$(cat "$S/$name.mode")" "$part" &&
+        mv -f "$part" "$content" ||
         die "NOT RESTORED: could not write $content. The backup is $S/$name.json.before."
       wrong="$(differences "$name")"
       [ -z "$wrong" ] || die "NOT RESTORED: $real differs from the baseline ($wrong)."
@@ -218,7 +415,8 @@ require_scratch
 case "${1:-}" in
   baseline) baseline ;;
   check) require_baseline "do not go on" ;;
+  prepare-app) prepare_app ;;
   restore) restore ;;
   verify) verify ;;
-  *) die "usage: live-check-T545-E6-files.sh baseline|check|restore|verify" ;;
+  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|restore|verify" ;;
 esac
