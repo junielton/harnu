@@ -120,6 +120,7 @@ export function createCopilotProber(deps: CopilotProbeDeps): {
   probe(defaults: ManifestDefaults): Promise<CapabilityManifest>
 } {
   const fingerprint = contractFingerprint()
+  const seenOnDisk = new Set<string>()
   const memo = new Map<string, Promise<MissingItem<CopilotGate>[] | null>>()
 
   async function readStore(): Promise<Record<string, StoredProbe>> {
@@ -189,8 +190,12 @@ export function createCopilotProber(deps: CopilotProbeDeps): {
       if (!cliVersion) return { ...uncheckedManifest(defaults, 'not-installed'), cliVersion: null }
       const withinTestedRange = withinCopilotRange(cliVersion, defaults.testedRange)
       const bin = await deps.resolveCommand()
-      if (bin && deps.binaryExists && !(await deps.binaryExists(bin))) {
-        return { ...uncheckedManifest(defaults, 'not-installed'), cliVersion: null }
+      if (bin && deps.binaryExists) {
+        // Removed means it was there and is gone: a path never seen on disk says nothing.
+        if (await deps.binaryExists(bin)) seenOnDisk.add(bin)
+        else if (seenOnDisk.has(bin)) {
+          return { ...uncheckedManifest(defaults, 'not-installed'), cliVersion: null }
+        }
       }
       if (!bin)
         return { ...uncheckedManifest(defaults, 'probe-failed'), cliVersion, withinTestedRange }
