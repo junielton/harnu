@@ -171,6 +171,23 @@ const RUNNERS: Array<[string, string, (cwd: string) => Opts]> = [
   ]
 ]
 
+const STATES: Array<[string, boolean]> = [
+  ['a running session', false],
+  ['a starting session', true]
+]
+
+/** An Antigravity launch in `dir`, held short of its process when `starting`. Returns its end. */
+async function occupy(dir: string, starting: boolean): Promise<() => Promise<void>> {
+  let release = (): void => {}
+  if (starting) h.agentGate = new Promise<void>((r) => (release = r))
+  const launch = pty.createPty(RUNNERS[2][2](dir), deps)
+  if (!starting) await launch
+  return async () => {
+    release()
+    await launch
+  }
+}
+
 describe('the shared door (remove_folder and every cleanup behind it)', () => {
   it.each(RUNNERS)('keeps a folder where %s runs', async (_name, id, opts) => {
     const dir = await pinned('repo')
@@ -298,24 +315,15 @@ describe('the sidebar Remove worktree action', () => {
     return wt
   }
 
-  it.each([
-    ['a running session', false],
-    ['a starting session', true]
-  ])('keeps the row with %s', async (_name, starting) => {
+  it.each(STATES)('keeps the row with %s', async (_name, starting) => {
     const { removeWorktree, registerWorktreeHandlers } = await import('../src/main/worktree-ipc')
     registerWorktreeHandlers(win)
     const wt = await worktree()
-    let release!: () => void
-    if (starting) h.agentGate = new Promise<void>((r) => (release = r))
-    const launch = pty.createPty(RUNNERS[2][2](wt), deps)
-    if (!starting) await launch
+    const done = await occupy(wt, starting)
 
     // Force: there is no upstream to have pushed to.
     await removeWorktree(wt, wt, true, false)
-    if (starting) {
-      release()
-      await launch
-    }
+    await done()
 
     await expect(fs.access(wt)).rejects.toThrow()
     expect(await isListed(wt)).toBe(true)
@@ -323,30 +331,35 @@ describe('the sidebar Remove worktree action', () => {
 })
 
 describe('the cleanup doors', () => {
-  it('the engine sidebar-detach step keeps a folder where something runs', async () => {
+  it.each(STATES)('the engine sidebar-detach step keeps a folder with %s', async (_n, starting) => {
     const { buildDeps } = await import('../src/main/reaper/reaper-ipc')
     const dir = await pinned('repo')
-    await pty.createPty(RUNNERS[3][2](dir), deps)
+    const done = await occupy(dir, starting)
     await gone(dir)
 
     await buildDeps(win).detachSidebar(dir)
+    await done()
 
     expect(await isListed(dir)).toBe(true)
   })
 
-  it('the reconcile after trashing transcripts keeps a folder, and drops the idle one under it', async () => {
-    const dir = await pinned('repo')
-    const idle = await pinned('repo/idle')
-    const busy = await pinned('repo/busy')
-    await pty.createPty(RUNNERS[0][2](busy), deps)
-    await gone(dir)
+  it.each(STATES)(
+    'the reconcile after trashing transcripts keeps a folder with %s, and drops the idle one under it',
+    async (_n, starting) => {
+      const dir = await pinned('repo')
+      const idle = await pinned('repo/idle')
+      const busy = await pinned('repo/busy')
+      const done = await occupy(busy, starting)
+      await gone(dir)
 
-    await up.removeGhostFoldersUnder(win, dir)
+      await up.removeGhostFoldersUnder(win, dir)
+      await done()
 
-    expect(await isListed(dir)).toBe(true)
-    expect(await isListed(busy)).toBe(true)
-    expect(await isListed(idle)).toBe(false)
-  })
+      expect(await isListed(dir)).toBe(true)
+      expect(await isListed(busy)).toBe(true)
+      expect(await isListed(idle)).toBe(false)
+    }
+  )
 })
 
 describe('the automatic reconcile', () => {
@@ -432,5 +445,13 @@ describe('shelving', () => {
     expect(await shelveInUse(dir, async () => false)).toBe(false)
     await pty.createPty(RUNNERS[4][2](sub), deps)
     expect(await shelveInUse(dir, async () => false)).toBe(true)
+  })
+
+  it('does not take a worktree where a session is still starting', async () => {
+    const { shelveInUse } = await import('../src/main/gc/shelve-exec-shell')
+    const dir = await pinned('wt')
+    const done = await occupy(dir, true)
+    expect(await shelveInUse(dir, async () => false)).toBe(true)
+    await done()
   })
 })
