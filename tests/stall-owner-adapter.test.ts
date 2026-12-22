@@ -28,9 +28,9 @@ import {
 import { createCopilotAdapter } from '../src/main/providers/copilot/adapter'
 import { routeAgentHook, startHookServer } from '../src/main/hook-bridge'
 import { createAntigravityAdapter } from '../src/main/providers/antigravity/adapter'
+import { realTmpdir } from './helpers/tmp'
 import { normalizeAntigravityHook } from '../src/main/providers/antigravity/hook-events'
 import { listAntigravitySessions } from '../src/main/providers/antigravity/session-store'
-import { tmpdir } from 'node:os'
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
 import { ALL_OFF_MANIFEST } from '../src/shared/capability-gates'
 
@@ -126,7 +126,7 @@ describe('Antigravity work runs under adapter owners (T545 E10)', () => {
   it('its own listing work is adapter:antigravity.list', async () => {
     const t0 = performance.now()
     // `limit` is read while the page is cut: inside the listing's synchronous segment.
-    await listAntigravitySessions(tmpdir(), [{ nativeId: ID, cwd: '/work/w', boundAt: 1 }], {
+    await listAntigravitySessions(realTmpdir(), [{ nativeId: ID, cwd: '/work/w', boundAt: 1 }], {
       get limit() {
         busy(30)
         return 10
