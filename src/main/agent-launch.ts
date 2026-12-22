@@ -75,10 +75,11 @@ export interface AgentLaunchOptions {
    */
   messageTool?: (address: string) => Promise<string | undefined>
   /**
-   * T545 E8: Harnu's environment doc for a new session. Read and forwarded only when the client's
-   * manifest says `instructionInjection: 'append'`, so no other client's launch asks for it.
+   * T545 E8: Harnu's environment doc for a new session, built from the client's own text when it
+   * brings one (`AgentAdapter.environmentDoc`). Read and forwarded only when the client's manifest
+   * says `instructionInjection: 'append'`, so no other client's launch asks for it.
    */
-  instructions?: () => string
+  instructions?: (clientDoc?: string) => string
 }
 
 /** A client's saved launch defaults for one launch (T545 D5, D-2). */
@@ -267,11 +268,13 @@ export async function resolveAgentLaunch(
   // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
   const offer = opts.resumeNativeId ? undefined : opts.instructions
   const takes = offer !== undefined && (await deps.injectsInstructions?.(opts.provider)) === true
-  const instructions = takes ? (offer?.() ?? '') : ''
+  const instructions = takes ? (offer?.(adapter.environmentDoc) ?? '') : ''
   // A client that could take the doc but cannot now (its hook group is off) is told, so the session
   // says what it misses. With the setting off there is no doc to miss.
   const withheld =
-    !takes && deps.declaresInjection?.(opts.provider) === true && (offer?.() ?? '') !== ''
+    !takes &&
+    deps.declaresInjection?.(opts.provider) === true &&
+    (offer?.(adapter.environmentDoc) ?? '') !== ''
   const req = {
     harnuSessionId: opts.harnuSessionId,
     cwd: opts.cwd,

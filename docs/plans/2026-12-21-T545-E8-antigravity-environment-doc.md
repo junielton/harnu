@@ -27,6 +27,19 @@ Asked on 2026-12-21. The answer is the operator's.
 
 **For the operator's review: one addition to E8-1.** The answer kept `SessionStart` on the script's observe branch, which prints the reply as it is. This plan also puts `SessionStart` through the same nonce proof as a gate, and checks the reply's shape. The reason: that reply becomes a system message, and without the proof a process that took Harnu's port after Harnu quit could write one. For the other observation events, which Harnu always answers with `{}`, the script now prints `{}` itself and ignores the reply. Both are in Task 3. If you would rather keep E8-1 exactly as answered, drop Task 3's proof and keep only its timeout.
 
+## Amendment, 2026-12-22: Antigravity gets a short document of its own
+
+The live check of 2026-12-22 (`docs/studies/T545-E8-antigravity-env-doc-live.md`, on branch `feat/T545-E-antigravity-live-check`) showed that `agy` 1.6.2 keeps only the first 48,692 characters (48,926 bytes) of the 152,346-character doc, and the model never sees the end. Much of that text also describes Harnu verbs, commands and missions an Antigravity session does not have.
+
+The operator decided: "yes, write the short document".
+
+This replaces the "same text Claude gets" part of E8-1, and the first item under "Not in E8". The delivery is unchanged: one system message at the first `SessionStart`, held in memory, with the keyed proof. Where this plan says `instructions` is the text Claude gets, or `n` equals `harnuPreamble().length`, read "Antigravity's own text" instead.
+
+- The text is `docs/harnu-features-antigravity.md`, inlined into the build with `?raw`.
+- An adapter may bring its own text (`AgentAdapter.environmentDoc`). `harnuPreamble(clientDoc)` applies the setting and the project-memory language line to it as to the default. No other client brings one.
+- The whole message is at most 16,000 bytes (`tests/antigravity-environment-doc.test.ts`).
+- Each statement must be true for an Antigravity session: it has no Harnu verbs, so the text names none.
+
 ## Global Constraints
 
 - Branch `feat/T545-E8-antigravity-environment-doc`, cut from `origin/integration/T545-track-d` (after E6 if E6 merged first; it can also run beside E6), PR base `integration/T545-track-d`. Rebase, never merge. Never merge the PR.
