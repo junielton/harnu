@@ -55,7 +55,6 @@ export const ANTIGRAVITY_SURFACE_SUBCOMMANDS = ['conversations', 'mcp', 'plugin'
 
 const LAUNCH = 'providers/antigravity/adapter.ts (launch and resume, T545 E3)'
 const CATALOG = 'providers/antigravity/launch-catalog.ts (T545 E7)'
-const SETTINGS = 'providers/antigravity/adapter.ts (a session-only settings object, T545 E7)'
 
 /** A declared flag, with the release that added it when that is newer than the snapshot. */
 export type AntigravityFlag = DeclaredFlag<AntigravityGate> & {
@@ -166,15 +165,32 @@ export const ANTIGRAVITY_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<Antigr
   { event: 'Stop', usedBy: `${HOOKS}: task state (fullyIdle, terminationReason)` }
 ]
 
+const TAB = 'providers/antigravity/config-descriptor.ts (T545 E7)'
+const ASK = 'providers/antigravity/launch-args.ts: the ask posture, through --settings (E7-1)'
+const TAB_AND_ASK = `${TAB}; ${ASK}`
+const READ_ONLY =
+  'providers/antigravity/config-descriptor.ts: shown read-only, never written (plan E7-2)'
+
 /**
- * The `--settings` keys Harnu passes (A6 check 9). `agy`'s help documents no key list, so the
- * surface has none and these are never compared: declared for the record.
+ * The `settings.json` keys Harnu relies on: the ones the config tab edits, the two the Ask posture
+ * sets and the two the tab only shows. `agy`'s help documents no key list, so the drift job compares
+ * them with the top-level properties of the vendor's settings schema (`settings-schema.ts`, E7-3).
  */
 export const ANTIGRAVITY_DECLARED_CONFIG_KEYS: readonly DeclaredConfigKey<AntigravityGate>[] = [
-  'agentMode',
-  'toolPermission',
-  'permissions'
-].map((key) => ({ key, usedBy: SETTINGS }))
+  { key: 'model', usedBy: TAB },
+  { key: 'agentMode', usedBy: TAB_AND_ASK },
+  { key: 'toolPermission', usedBy: TAB_AND_ASK },
+  { key: 'allowNonWorkspaceAccess', usedBy: TAB },
+  { key: 'enableTerminalSandbox', usedBy: TAB },
+  { key: 'notifications', usedBy: TAB },
+  { key: 'showThinking', usedBy: TAB },
+  { key: 'verbosity', usedBy: TAB },
+  { key: 'colorScheme', usedBy: TAB },
+  { key: 'editorMode', usedBy: TAB },
+  { key: 'historySize', usedBy: TAB },
+  { key: 'permissions', usedBy: READ_ONLY },
+  { key: 'trustedWorkspaces', usedBy: READ_ONLY }
+]
 
 /** A behaviour Harnu relies on that the vendor does not document, or documents differently. */
 export interface BehaviourPin {

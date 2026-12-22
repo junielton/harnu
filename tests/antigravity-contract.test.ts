@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import {
   ANTIGRAVITY_BEHAVIOUR_PINS,
   ANTIGRAVITY_DECLARED_COMMANDS,
+  ANTIGRAVITY_DECLARED_CONFIG_KEYS,
   ANTIGRAVITY_DECLARED_FLAGS,
   ANTIGRAVITY_DECLARED_HOOK_EVENTS,
   ANTIGRAVITY_PROBE_SUBCOMMANDS,
@@ -25,6 +26,7 @@ import {
   parseAntigravityHelp,
   type AntigravitySurface
 } from '../src/main/providers/antigravity/contract/surface'
+import { antigravityConfigDescriptor } from '../src/main/providers/antigravity/config-descriptor'
 import { antigravityDrift } from '../src/main/providers/antigravity/contract/drift-report'
 import {
   ANTIGRAVITY_EFFORTS,
@@ -138,6 +140,27 @@ describe('the contract matches its snapshot', () => {
       ].sort()
     )
     expect(ANTIGRAVITY_DECLARED_COMMANDS.map((c) => c.command)).toEqual(['changelog'])
+  })
+
+  it('declares the settings keys once each: the tab, the Ask posture and the read-only two', () => {
+    const keys = ANTIGRAVITY_DECLARED_CONFIG_KEYS.map((c) => c.key)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect([...keys].sort()).toEqual(
+      [...antigravityConfigDescriptor().writable, 'permissions', 'trustedWorkspaces'].sort()
+    )
+    const usedBy = (key: string): string =>
+      ANTIGRAVITY_DECLARED_CONFIG_KEYS.find((c) => c.key === key)!.usedBy
+    for (const key of ['agentMode', 'toolPermission']) {
+      expect(usedBy(key)).toContain('config-descriptor.ts')
+      expect(usedBy(key)).toContain('ask posture')
+    }
+    expect(usedBy('permissions')).toContain('read-only')
+  })
+
+  it("every declared settings key is in the vendor schema's keys", () => {
+    expect(snapshot.configKeys).toEqual(
+      expect.arrayContaining(ANTIGRAVITY_DECLARED_CONFIG_KEYS.map((c) => c.key))
+    )
   })
 
   it('the runtime probe reads only `--help` (every declared command is top level)', () => {
