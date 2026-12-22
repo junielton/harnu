@@ -102,6 +102,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A hook Harnu cannot read is never allowed.** A tool call of an Antigravity session whose hook Harnu cannot read is asked in Antigravity's own prompt instead of the Approval Inbox. The first hook of any kind that Harnu cannot read from a version raises one Activity notice, which names that session's version and the newest one Harnu was tested with.
 - **Sessions Harnu starts in Antigravity always run standalone**, never inside Antigravity's shared server.
 
+### Fixed
+
+- **A client's settings tab is read-only while its version is unknown.** If Harnu cannot find Antigravity or Copilot, or cannot read its version, the tab says so and nothing is written.
+- **Saving a client's settings changes only the key you edited.** Lists and objects written on one line are no longer spread over several lines, the file keeps its permissions (a `600` file stays `600`, as does its backup) and a symlinked settings file stays a link.
+- **A long choice list in Client config is fully visible.** Antigravity's color scheme choices wrap under their label instead of covering it.
+- **Antigravity: extra arguments that would swallow your first prompt are refused**, with a message naming the argument.
+
 ## 2026-12-18
 
 ### Changed
