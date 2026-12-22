@@ -11,7 +11,11 @@
  * exit, a timeout, an empty or invalid reply all let the call run, and a non-zero exit discards even a
  * printed `deny` (vendor changelog 1.5.25; measured on 1.5.30 in the E0 study, P-4). So a gate Harnu
  * cannot answer prints an explicit `deny` and exits 0, within {@link HOOK_CURL_MAX_TIME_S}, well inside
- * the group's own {@link HOOK_GROUP_TIMEOUT_S}. Any other event that fails prints nothing (no effect).
+ * the group's own {@link HOOK_GROUP_TIMEOUT_S}. Every other event gets `{}` (no effect).
+ *
+ * `SessionStart`'s reply is the one other reply `agy` acts on: it puts a system message in the
+ * conversation (Harnu's environment doc, T545 E8). So it needs the same proof as a gate and a shape of
+ * its own, or it is `{}`. The other events print `{}` whatever answered.
  *
  * The group is global, so it also runs in every `agy` Harnu did not start. Without both of Harnu's
  * variables it prints `{}` at once: no decision, so `agy` applies its own rules (changelog 1.5.30).
@@ -42,6 +46,9 @@ export const HOOK_CURL_MAX_TIME_S = 10
 /** How long an observation event waits: it gates nothing, so a frozen Harnu costs it little. */
 export const HOOK_OBSERVE_MAX_TIME_S = 2
 
+/** How long `SessionStart` waits: its reply carries the environment doc, about 150 KB (T545 E8). */
+export const HOOK_SESSION_START_MAX_TIME_S = 5
+
 /** The `timeout` (seconds) of every entry in Harnu's group: above the script's own limit. */
 export const HOOK_GROUP_TIMEOUT_S = 15
 
@@ -59,21 +66,26 @@ export const HARNU_UNREACHABLE_DENY = JSON.stringify({
   reason: 'Harnu could not answer this approval, so the call is denied.'
 })
 
-const OBSERVED = ANTIGRAVITY_HOOK_EVENTS.filter((e) => !ANTIGRAVITY_GATE_EVENTS.includes(e))
+/** The events whose reply is never used: Harnu only hears them. */
+const OBSERVED = ANTIGRAVITY_HOOK_EVENTS.filter(
+  (e) => !ANTIGRAVITY_GATE_EVENTS.includes(e) && e !== 'SessionStart'
+)
 
 export const ANTIGRAVITY_HOOK_SCRIPT = `#!/usr/bin/env bash
 # Harnu's Antigravity CLI hook (T545 E4). Harnu writes this file and rewrites it; do not edit it.
 # agy runs it for each event of the "harnu" group in ~/.gemini/config/hooks.json, with the event's
 # JSON on stdin. It forwards the JSON to Harnu's hook bridge and prints Harnu's reply. It NEVER exits
 # non-zero: agy ignores a failed hook, so when Harnu cannot answer a gate (${ANTIGRAVITY_GATE_EVENTS.join(', ')})
-# it prints an explicit deny. In an agy session Harnu did not start, it prints {} and does nothing.
+# it prints an explicit deny. SessionStart's reply is printed only when it is proven to be Harnu's; every
+# other event prints {}. In an agy session Harnu did not start, it prints {} and does nothing.
 set -u
 # Read all of stdin first: agy writes the event JSON there and must never write into a closed pipe.
 body="$(cat 2>/dev/null)" || body=""
 event="\${1:-}"
 case "$event" in
-  ${ANTIGRAVITY_GATE_EVENTS.join('|')}) gate=1; max=${HOOK_CURL_MAX_TIME_S} ;;
-  ${OBSERVED.join('|')}) gate=0; max=${HOOK_OBSERVE_MAX_TIME_S} ;;
+  ${ANTIGRAVITY_GATE_EVENTS.join('|')}) gate=1; proven=1; max=${HOOK_CURL_MAX_TIME_S} ;;
+  SessionStart) gate=0; proven=1; max=${HOOK_SESSION_START_MAX_TIME_S} ;;
+  ${OBSERVED.join('|')}) gate=0; proven=0; max=${HOOK_OBSERVE_MAX_TIME_S} ;;
   *) printf '{}'; exit 0 ;;
 esac
 row="\${${ANTIGRAVITY_ROW_ENV}:-}"
@@ -85,6 +97,8 @@ fi
 fail() {
   if [ "$gate" = 1 ]; then
     printf '%s' '${HARNU_UNREACHABLE_DENY}'
+  else
+    printf '{}'
   fi
   exit 0
 }
@@ -98,15 +112,16 @@ case "$port" in ''|*[!0-9]*) fail ;; esac
 case "$token" in ''|*[!A-Za-z0-9-]*) fail ;; esac
 [ -n "$body" ] || body=null
 url="http://127.0.0.1:\${port}/agent/antigravity/\${token}/\${event}"
-if [ "$gate" = 0 ]; then
-  out="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --noproxy '*' --fail --max-time "$max" \\
-    -H 'content-type: application/json' --data-binary @- "$url" 2>/dev/null)" || fail
-  printf '%s' "$out"
+if [ "$proven" = 0 ]; then
+  printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --noproxy '*' --fail --max-time "$max" \\
+    -H 'content-type: application/json' --data-binary @- "$url" >/dev/null 2>&1
+  printf '{}'
   exit 0
 fi
-# A gate. agy reads an empty, non-JSON or unknown reply as "no hook" and runs the call (E0, P-4), so
-# two guards stand between curl and agy. 1. The reply must echo the nonce sent here: only the bridge
-# that checked the token echoes it, never a stranger that took the port after Harnu quit.
+# A reply agy acts on: a gate, or SessionStart's system message. agy reads an empty, non-JSON or
+# unknown gate reply as "no hook" and runs the call (E0, P-4), so two guards stand between curl and
+# agy. 1. The reply must echo the nonce sent here: only the bridge that checked the token echoes it,
+# never a stranger that took the port after Harnu quit.
 nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
 case "$nonce" in ''|*[!0-9a-f]*) fail ;; esac
 [ "\${#nonce}" -eq 32 ] || fail
@@ -119,10 +134,29 @@ hdrs="\${resp%%$'\\r\\n\\r\\n'*}"
 [ "$hdrs" != "$resp" ] || fail
 out="\${resp#*$'\\r\\n\\r\\n'}"
 case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $nonce"$'\\r\\n'*) ;; *) fail ;; esac
-# 2. The body must be one of Harnu's four answers (plan D-5, and E6's force_ask for a body it could
-# not read), as the bridge writes them.
+# 2. The body must be one Harnu writes, as the bridge writes it. For a gate, one of four answers (plan
+# D-5, and E6's force_ask for a body it could not read).
 out="\${out#"\${out%%[![:space:]]*}"}"
 out="\${out%"\${out##*[![:space:]]}"}"
+if [ "$gate" = 0 ]; then
+  # SessionStart: {}, or one system message and nothing else.
+  head='{"injectSteps":[{"systemMessage":{"systemMessage":"'
+  tail='"}}]}'
+  case "$out" in
+    '{}') ;;
+    "$head"*"$tail")
+      # One JSON string, checked like the deny's reason below. With sed: the message is the whole
+      # environment doc, and bash 3.2 (macOS) replaces in a string that long in quadratic time.
+      message="\${out#"$head"}"
+      message="\${message%"$tail"}"
+      left="$(printf '%s' "$message" | LC_ALL=C sed -e 's/\\\\\\\\//g' -e 's/\\\\"//g')" || fail
+      case "$left" in *'"'*) fail ;; esac
+      ;;
+    *) fail ;;
+  esac
+  printf '%s' "$out"
+  exit 0
+fi
 case "$out" in
   '{}'|'{"decision":"auto_approve"}'|'${ANTIGRAVITY_FORCE_ASK}') ;;
   '{"decision":"deny","reason":"'*'"}')
