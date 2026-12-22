@@ -113,7 +113,7 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { rowKeyOf } from './adapter-router'
-import { registerAdapterRouter } from './adapter-router-ipc'
+import { registerAdapterRouter, setAdapterNoticeSink } from './adapter-router-ipc'
 import { addressOfRow } from './detect/task-state-hub'
 import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerClientsIpc } from './clients-ipc'
@@ -1048,6 +1048,8 @@ app.whenReady().then(async () => {
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
   // Activity line, so the operator sees why a card moved without them.
   setReviewMoveNotifier((n) => cmdBridge.bridge.dispatch('notify.push', n))
+  // T545 E6: an agent client's adapter says when it can no longer read its client's hooks.
+  setAdapterNoticeSink((n) => cmdBridge.bridge.dispatch('notify.push', n))
   // Clean a worktree when its PR merges or closes: each release, archive and early shelve is one
   // Activity line, so the operator sees what Cleanup did and why.
   setGcActivitySink((n) => cmdBridge.bridge.dispatch('notify.push', n))

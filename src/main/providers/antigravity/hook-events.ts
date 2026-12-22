@@ -32,7 +32,7 @@ const ROW_RE = /^[A-Za-z0-9-]+$/
 /** The event a `Stop` that leaves the agent working is reported as. The fold moves nothing for it. */
 export const STOP_NOT_IDLE_EVENT = 'StopNotIdle'
 
-function objectOf(value: unknown): Record<string, unknown> | undefined {
+export function objectOf(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined
