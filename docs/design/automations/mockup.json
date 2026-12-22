@@ -74,9 +74,17 @@
       "title": "A bot, open",
       "status": "draft",
       "approvedAt": null,
-      "states": ["default", "first-day"],
+      "states": [
+        "default",
+        "first-day",
+        "connectors",
+        "connectors-tools",
+        "connectors-code",
+        "connectors-none",
+        "connector-expired"
+      ],
       "targets": [],
-      "notes": "Its day, the changes it suggests (in force only if you accept), its routines, and its memory as files you can open and edit. “Talk” opens a normal session with the memory read in."
+      "notes": "Its day, the changes it suggests (in force only if you accept), its routines, and its memory as files you can open and edit. “Talk” opens a normal session with the memory read in. The connector states draw what a bot may read outside Harnu (D-9, D-18): the list in its form, the tools of one, the block when a routine can also run commands, none set up, and an expired sign-in. The connector states are approved (operator, 2026-12-22); building them waits for the security review."
     },
     {
       "id": "project",

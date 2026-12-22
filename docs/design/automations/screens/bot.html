@@ -11,12 +11,40 @@
         display: none;
       }
       [data-dsqa='bot'][data-state='default'] [data-on~='default'],
-      [data-dsqa='bot'][data-state='first-day'] [data-on~='first-day'] {
+      [data-dsqa='bot'][data-state='first-day'] [data-on~='first-day'],
+      [data-dsqa='bot'][data-state='connectors'] [data-on~='connectors'],
+      [data-dsqa='bot'][data-state='connectors-tools'] [data-on~='connectors-tools'],
+      [data-dsqa='bot'][data-state='connectors-code'] [data-on~='connectors-code'],
+      [data-dsqa='bot'][data-state='connectors-none'] [data-on~='connectors-none'],
+      [data-dsqa='bot'][data-state='connector-expired'] [data-on~='connector-expired'] {
         display: contents;
+      }
+      .shell[data-state^='connectors'] {
+        height: 860px;
+        overflow: hidden;
+      }
+      .scrim {
+        position: absolute;
+        height: 860px;
+      }
+      .ck.off > .box {
+        opacity: 0.6;
+      }
+      .ck.off .el,
+      .ck.off .t3 {
+        color: var(--color-text-2);
+      }
+      .tools {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 2px 0 12px 24px;
       }
     </style>
   </head>
-  <body data-states="default first-day">
+  <body
+    data-states="default first-day connectors connectors-tools connectors-code connectors-none connector-expired"
+  >
     <div class="shell" data-dsqa="bot">
       <header class="top">
         <button class="crumb" data-goto="overview">
@@ -36,7 +64,7 @@
         ><span class="t4">/</span>
         <h1 class="tt">Ada</h1>
         <span class="sp"></span
-        ><button class="btn s" data-goto="overview?state=new-bot">
+        ><button class="btn s" data-goto="bot?state=connectors">
           <svg
             width="12"
             height="12"
@@ -96,11 +124,40 @@
             </p>
           </div>
         </div>
+        <div data-on="connector-expired">
+          <div class="strip you" role="status" data-dsqa-part="connector-strip">
+            <span class="wrn"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" /></svg
+            ></span>
+            <div class="f1">
+              <span class="tx">Google Calendar sign-in expired.</span>
+              <span class="t2">Ada keeps running and plans from its notes only.</span>
+            </div>
+            <button class="btn s soft">Sign in</button>
+          </div>
+        </div>
         <div class="two">
           <div class="col">
             <section class="card pn" data-dsqa-part="today">
               <h3>Today</h3>
-              <div data-on="default">
+              <div
+                data-on="default connectors connectors-tools connectors-code connectors-none connector-expired"
+              >
                 <div class="tl" style="min-height: 48px">
                   <span class="mono tm">08:30</span
                   ><span class="grn"
@@ -255,7 +312,9 @@
                 </div>
               </div>
             </section>
-            <div data-on="default">
+            <div
+              data-on="default connectors connectors-tools connectors-code connectors-none connector-expired"
+            >
               <section class="card warn pn" data-dsqa-part="proposals">
                 <h3>Suggested changes <span class="mono t4" style="font-weight: 400">2</span></h3>
                 <p class="cap">Nothing changes until you accept.</p>
@@ -427,7 +486,11 @@
                 <div class="f1">
                   <div class="k">What it learned</div>
                   <div class="v">
-                    <div data-on="default">31 notes</div>
+                    <div
+                      data-on="default connectors connectors-tools connectors-code connectors-none connector-expired"
+                    >
+                      31 notes
+                    </div>
                     <div data-on="first-day">Nothing yet</div>
                   </div>
                 </div>
@@ -456,8 +519,90 @@
                 <div class="f1">
                   <div class="k">Journal</div>
                   <div class="v">
-                    <div data-on="default">One file a day, 24 so far</div>
+                    <div
+                      data-on="default connectors connectors-tools connectors-code connectors-none connector-expired"
+                    >
+                      One file a day, 24 so far
+                    </div>
                     <div data-on="first-day">Starts today</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="card pn" data-dsqa-part="connectors">
+              <h3>
+                Connectors <span class="sp"></span
+                ><button class="btn s" data-goto="bot?state=connectors">Choose</button>
+              </h3>
+              <div data-on="default connectors connectors-tools connectors-code">
+                <div class="kv">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 22v-5" />
+                    <path d="M9 8V2" />
+                    <path d="M15 8V2" />
+                    <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+                  </svg>
+                  <div class="f1">
+                    <div class="k">Read only</div>
+                    <div class="v">Google Calendar</div>
+                  </div>
+                </div>
+              </div>
+              <div data-on="connector-expired">
+                <div class="kv">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 22v-5" />
+                    <path d="M9 8V2" />
+                    <path d="M15 8V2" />
+                    <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+                  </svg>
+                  <div class="f1">
+                    <div class="k">Sign-in expired</div>
+                    <div class="v"><span class="wrn">Google Calendar</span></div>
+                  </div>
+                </div>
+              </div>
+              <div data-on="first-day connectors-none">
+                <div class="kv">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 22v-5" />
+                    <path d="M9 8V2" />
+                    <path d="M15 8V2" />
+                    <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+                  </svg>
+                  <div class="f1">
+                    <div class="k">Reads only its notes and its project</div>
+                    <div class="v">None</div>
                   </div>
                 </div>
               </div>
@@ -465,6 +610,352 @@
           </aside>
         </div>
       </main>
+      <div data-on="connectors connectors-tools connectors-code connectors-none">
+        <div class="scrim" role="presentation">
+          <div
+            class="dlg md"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Ada"
+            data-dsqa-part="dialog"
+          >
+            <header>
+              Edit Ada<button class="ib" data-goto="bot" title="Close" aria-label="Close">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </header>
+            <div class="db">
+              <div class="dbi">
+                <div class="fl">
+                  <label>Name</label>
+                  <div>
+                    <div class="r">
+                      <span class="av bot fh-magenta" aria-hidden="true">A</span
+                      ><span class="in"
+                        ><input
+                          type="text"
+                          aria-label="Name"
+                          style="all: unset; flex: 1; min-width: 0"
+                          value="Ada"
+                      /></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Who it is</label>
+                  <div>
+                    <textarea class="in" aria-label="Who it is">
+Plans my day from my notes and calendar. Short sentences. Warns me about what is late, once.</textarea>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Routines</label>
+                  <div>
+                    <div class="c">
+                      <div class="ck">
+                        <span class="t3"
+                          ><svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <circle cx="12" cy="12" r="10" />
+                            <path d="M12 6v6l4 2" /></svg></span
+                        ><span class="f1 el"
+                          >Day plan <span class="t3">· Weekdays, 3 times</span></span
+                        >
+                        <div data-on="connectors-code">
+                          <span class="pill bad">Makes changes</span>
+                        </div>
+                        <button
+                          class="sw"
+                          role="switch"
+                          aria-checked="true"
+                          aria-label="Day plan"
+                        ></button>
+                      </div>
+                      <div class="ck">
+                        <span class="t3"
+                          ><svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <circle cx="12" cy="12" r="10" />
+                            <path d="M12 6v6l4 2" /></svg></span
+                        ><span class="f1 el"
+                          >Weekly tune-up <span class="t3">· Sundays at 09:00</span></span
+                        ><button
+                          class="sw"
+                          role="switch"
+                          aria-checked="true"
+                          aria-label="Weekly tune-up"
+                        ></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl" data-dsqa-part="connectors-field">
+                  <label>Connectors</label>
+                  <div>
+                    <div data-on="connectors connectors-tools connectors-code">
+                      <div class="c" data-dsqa-part="connector-list">
+                        <div data-on="connectors connectors-code">
+                          <div class="ck">
+                            <span
+                              class="box on"
+                              role="checkbox"
+                              aria-checked="true"
+                              aria-label="Google Calendar"
+                              ><svg
+                                width="11"
+                                height="11"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="3"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M20 6 9 17l-5-5" /></svg></span
+                            ><span class="f1 el"
+                              >Google Calendar
+                              <span class="t3">· reads with 5 of 9 tools</span></span
+                            ><button
+                              class="ib"
+                              title="Show what it can read"
+                              aria-label="Show what Google Calendar can read"
+                              aria-expanded="false"
+                              data-goto="bot?state=connectors-tools"
+                            >
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="m9 18 6-6-6-6" />
+                              </svg>
+                            </button>
+                          </div>
+                        </div>
+                        <div data-on="connectors-tools">
+                          <div class="ck">
+                            <span
+                              class="box on"
+                              role="checkbox"
+                              aria-checked="true"
+                              aria-label="Google Calendar"
+                              ><svg
+                                width="11"
+                                height="11"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="3"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M20 6 9 17l-5-5" /></svg></span
+                            ><span class="f1 el"
+                              >Google Calendar
+                              <span class="t3">· reads with 5 of 9 tools</span></span
+                            ><button
+                              class="ib"
+                              title="Hide what it can read"
+                              aria-label="Hide what Google Calendar can read"
+                              aria-expanded="true"
+                              data-goto="bot?state=connectors"
+                            >
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="m6 9 6 6 6-6" />
+                              </svg>
+                            </button>
+                          </div>
+                          <div class="tools" data-dsqa-part="connector-tools">
+                            <span class="hint">Ada can use</span>
+                            <div class="r" style="flex-wrap: wrap; gap: 6px">
+                              <span class="chip">List calendars</span
+                              ><span class="chip">List events</span
+                              ><span class="chip">Search events</span
+                              ><span class="chip">Get event</span
+                              ><span class="chip">Suggest time</span>
+                            </div>
+                            <span class="hint"
+                              >Never given to a bot, because they change something</span
+                            ><span class="cap t3"
+                              >Create event, Update event, Delete event, Respond to event</span
+                            >
+                          </div>
+                        </div>
+                        <div style="border-top: 1px solid var(--color-border)">
+                          <div class="ck">
+                            <span
+                              class="box"
+                              role="checkbox"
+                              aria-checked="false"
+                              aria-label="Linear"
+                            ></span
+                            ><span class="f1 el"
+                              >Linear <span class="t3">· reads with 11 of 26 tools</span></span
+                            ><button
+                              class="ib"
+                              title="Show what it can read"
+                              aria-label="Show what Linear can read"
+                              aria-expanded="false"
+                              data-goto="bot?state=connectors-tools"
+                            >
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="m9 18 6-6-6-6" />
+                              </svg>
+                            </button>
+                          </div>
+                          <div class="ck off">
+                            <span
+                              class="box"
+                              role="checkbox"
+                              aria-checked="false"
+                              aria-disabled="true"
+                              aria-label="Notion"
+                            ></span
+                            ><span class="f1 el"
+                              >Notion <span class="t3">· sign-in expired</span></span
+                            ><button class="btn s">Sign in</button>
+                          </div>
+                          <div class="ck off">
+                            <span
+                              class="box"
+                              role="checkbox"
+                              aria-checked="false"
+                              aria-disabled="true"
+                              aria-label="team-notes"
+                            ></span
+                            ><span class="f1 el"
+                              >team-notes
+                              <span class="t3">· does not say which tools only read</span></span
+                            ><span></span>
+                          </div>
+                        </div>
+                      </div>
+                      <span class="hint"
+                        >From your Claude Code setup. A bot gets only the ones you tick, and only
+                        the tools that read. With one ticked it cannot run commands, in Talk
+                        either.</span
+                      >
+                    </div>
+                    <div data-on="connectors-code">
+                      <div class="callout" data-dsqa-part="connector-warning">
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                          />
+                          <path d="M12 9v4" />
+                          <path d="M12 17h.01" /></svg
+                        ><span
+                          ><b>Day plan can run commands, so Ada cannot use a connector.</b> A
+                          command could send out what it reads. To save, untick Google Calendar or
+                          set Day plan to read only.</span
+                        >
+                      </div>
+                    </div>
+                    <div data-on="connectors-none">
+                      <div
+                        class="c"
+                        data-dsqa-part="connector-empty"
+                        style="gap: 4px; padding: 6px 0"
+                      >
+                        <span class="tx">No connectors in Claude Code yet.</span
+                        ><span class="hint"
+                          >Add one there and it shows here. Ada works without any: it reads its
+                          notes and its project.</span
+                        >
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <footer>
+              <span class="sp"></span><button class="btn" data-goto="bot">Cancel</button>
+              <div data-on="connectors connectors-tools connectors-none">
+                <button class="btn pri" data-goto="bot">Save</button>
+              </div>
+              <div data-on="connectors-code">
+                <button
+                  class="btn pri"
+                  disabled
+                  style="opacity: 0.5; cursor: not-allowed"
+                  title="Untick the connector or set Day plan to read only"
+                >
+                  Save
+                </button>
+              </div>
+            </footer>
+          </div>
+        </div>
+      </div>
       <div class="capfoot">
         <svg
           width="12"
