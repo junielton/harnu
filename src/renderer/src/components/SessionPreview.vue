@@ -98,6 +98,12 @@ const limitsLine = computed<string>(() => {
   return t('sessionLimits.title', { client, limits: limits.join(', ') })
 })
 const transcriptShown = computed(() => transcriptReadable(gates.value))
+// T545 E8: this session, not its client, started without the doc. The limits line already says it
+// for a client that takes none now.
+const docMissed = computed(
+  () =>
+    gates.value.environmentDoc.on && sessions.missedEnvironmentDoc(session.value?.sessionId ?? '')
+)
 // T545 E6: the version this row's client was tested up to, when the installed one is outside it.
 const untestedLine = computed(() =>
   untestedVersionLine(clients.infoFor(session.value?.provider), t)
@@ -276,6 +282,16 @@ const anchorStyle = computed<Record<string, string>>(() => {
       <!-- Client limits (T545 D2, design.md "Client limits line"): what this client gives up. -->
       <div v-if="limitsLine" class="text-text-3" style="font-size: 11px; margin-bottom: 6px">
         {{ limitsLine }}
+      </div>
+
+      <!-- T545 E8, design.md "Missed environment doc line". -->
+      <div
+        v-if="docMissed"
+        data-test="doc-missed"
+        class="text-text-3"
+        style="font-size: 11px; margin-bottom: 6px"
+      >
+        {{ $t('sessionLimits.docMissed') }}
       </div>
 
       <!-- T545 E6, design.md "Untested version line". -->

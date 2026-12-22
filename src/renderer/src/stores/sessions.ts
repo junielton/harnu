@@ -2140,16 +2140,23 @@ export const useSessionsStore = defineStore('sessions', () => {
    * its native id), so a synthetic row and the row it migrates into read the same flag. Mutated in
    * place, like `registryStates`, so one session's flip wakes only what reads it.
    */
-  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean }>>(new Map())
+  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean }>>(
+    new Map()
+  )
 
   function applySessionSignal(w: {
     harnuSessionId?: unknown
     nativeId?: unknown
     noSignal?: unknown
     unknown?: unknown
+    noDoc?: unknown
   }): void {
-    const flags = { noSignal: w.noSignal === true, unknown: w.unknown === true }
-    const set = flags.noSignal || flags.unknown
+    const flags = {
+      noSignal: w.noSignal === true,
+      unknown: w.unknown === true,
+      noDoc: w.noDoc === true
+    }
+    const set = flags.noSignal || flags.unknown || flags.noDoc
     for (const id of [w.harnuSessionId, w.nativeId]) {
       if (typeof id !== 'string' || id.length === 0) continue
       if (set) signalFlags.value.set(id, flags)
@@ -2163,6 +2170,11 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function gatesOf(s: Pick<Session, 'provider'>): CapabilityGates {
     return useClientsStore().gatesForSession(s)
+  }
+
+  /** T545 E8: whether a session started without Harnu's environment doc. */
+  function missedEnvironmentDoc(sessionId: string): boolean {
+    return signalFlags.value.get(sessionId)?.noDoc === true
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
@@ -7710,6 +7722,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     sessionSignal,
+    missedEnvironmentDoc,
     gatesOf,
     applySessionSignal,
     forgottenSessions,

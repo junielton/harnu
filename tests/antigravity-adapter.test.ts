@@ -884,10 +884,15 @@ describe("Harnu's environment doc (T545 E8)", () => {
     dirs = []
   })
 
-  async function started(group: 'installed' | 'disabled' = 'installed'): Promise<{
+  async function started(
+    group: 'installed' | 'disabled' = 'installed',
+    endpoint: string | null = '/ud/hook-endpoint'
+  ): Promise<{
     adapter: ReturnType<typeof createAntigravityAdapter>
     hooks: HookSource
     logs: string[]
+    /** The rows the adapter said started without the doc. */
+    missed: () => string[]
   }> {
     const dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-doc-'))
     dirs.push(dir)
@@ -921,15 +926,22 @@ describe("Harnu's environment doc (T545 E8)", () => {
         hooksFile,
         scriptDir,
         markerFile: join(scriptDir, 'hook-group.json'),
-        endpoint: () => '/ud/hook-endpoint'
+        endpoint: () => endpoint
       },
       log: (line) => logs.push(line)
     })
+    const events: AdapterEvent[] = []
     await adapter.start({
-      emit: () => {},
+      emit: (e: AdapterEvent) => events.push(e),
       log: { info: () => {}, warn: () => {}, error: () => {} }
     } as unknown as AdapterContext)
-    return { adapter, hooks: adapter as unknown as HookSource, logs }
+    const missed = (): string[] =>
+      events.flatMap((e) =>
+        e.type === 'session.metadata.updated' && e.metadata.environmentDoc === 'missed'
+          ? [e.ref.harnuSessionId!]
+          : []
+      )
+    return { adapter, hooks: adapter as unknown as HookSource, logs, missed }
   }
 
   const sessionStart = (harnuSessionId?: string): NormalizedHook => ({
@@ -1010,13 +1022,36 @@ describe("Harnu's environment doc (T545 E8)", () => {
   })
 
   it('holds 32 rows: the 33rd drops the oldest, and says so without the text', async () => {
-    const { adapter, hooks, logs } = await started()
+    const { adapter, hooks, logs, missed } = await started()
     for (let i = 1; i <= 33; i++) await launch(adapter, `r${i}`)
+    expect(missed()).toEqual(['r1'])
     expect(logs).toContain('[antigravity] environment doc dropped for r1: 32 waiting')
     expect(hooks.replyTo!(sessionStart('r1'))).toBeNull()
     expect(hooks.replyTo!(sessionStart('r2'))).toBe(INJECT)
     expect(hooks.replyTo!(sessionStart('r33'))).toBe(INJECT)
     expect(logs.join('\n')).not.toContain('DOC-MARKER')
+  })
+
+  it('a launch that gets the doc to hold, or asks for none, is not said to miss it', async () => {
+    const { adapter, hooks, missed } = await started()
+    await launch(adapter, 'row-1')
+    await adapter.launch({ harnuSessionId: 'row-2', cwd: '/w' })
+    await adapter.resume!({ harnuSessionId: 'row-3', cwd: '/w', nativeId: ID, instructions: DOC })
+    hooks.replyTo!(sessionStart('row-1'))
+    expect(missed()).toEqual([])
+  })
+
+  it('with the bridge not listening, the doc cannot arrive: the session is said to miss it', async () => {
+    const { adapter, hooks, missed } = await started('installed', null)
+    await launch(adapter, 'row-1')
+    expect(missed()).toEqual(['row-1'])
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+  })
+
+  it('with the group switched off at launch, the offered doc is said to be missed', async () => {
+    const { adapter, missed } = await started('disabled')
+    await launch(adapter, 'row-1')
+    expect(missed()).toEqual(['row-1'])
   })
 
   it('a row released before its first prompt drops the doc', async () => {
@@ -1026,11 +1061,12 @@ describe("Harnu's environment doc (T545 E8)", () => {
     expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
   })
 
-  it('logs the length it sent, never the text', async () => {
+  it('logs the length it answered with, never the text, and claims no delivery', async () => {
     const { adapter, hooks, logs } = await started()
     await launch(adapter, 'row-1')
     hooks.replyTo!(sessionStart('row-1'))
-    expect(logs).toContain(`[antigravity] environment doc sent to row-1 (${DOC.length} chars)`)
+    expect(logs).toContain(`[antigravity] environment doc answered to row-1 (${DOC.length} chars)`)
+    expect(logs.join('\n')).not.toMatch(/sent|delivered/i)
     expect(logs.join('\n')).not.toContain('DOC-MARKER')
   })
 })

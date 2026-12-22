@@ -6290,7 +6290,8 @@
     "approvalsInClient": "approvals are answered in the client",
     "noEnvironmentDoc": "no environment doc",
     "noMcpVerbs": "no Harnu verbs",
-    "untested": "{client} {version}, tested up to {max}"
+    "untested": "{client} {version}, tested up to {max}",
+    "docMissed": "Started without Harnu's environment doc"
   },
   "clients": {
     "runWith": "Run with",

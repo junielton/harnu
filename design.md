@@ -10167,6 +10167,16 @@ Harnu does not read the client's transcript (`transcriptTruth` off), the message
 footer is left out rather than shown as `0 messages`, and the statusLine cost line follows the
 `usagePanels` gate. No new token.
 
+**Missed environment doc line (T545 E8).** A session that started without Harnu's environment doc,
+though its client takes one, gets one line right after the client limits line, with its size and
+colour (`--text-3`, `11px`, `margin-bottom: 6px`), reading **Started without Harnu's environment
+doc** (`sessionLimits.docMissed`). Three causes, all known to Harnu: the doc was dropped because 32
+sessions were already waiting for their first prompt, the hook group was off at launch, or the hook
+bridge was not listening. It lasts while the session's process runs, and is not kept across a
+restart. Absent when the client limits line already says **no environment doc**. It claims nothing
+about a session without it: Harnu cannot see whether a doc it answered with reached the client. No
+icon, no warning colour, no new token.
+
 **Untested version line (T545 E6).** A session of an experimental client whose installed version is
 outside the tested range gets one line under the client limits line, with its size and colour
 (`--text-3`, `11px`, `margin-bottom: 6px`), reading **{client} {version}, tested up to {max}**

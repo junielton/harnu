@@ -88,6 +88,8 @@ export interface SessionMetadata {
   branch?: string
   model?: string
   cwd?: string
+  /** T545 E8: the session started without Harnu's environment doc, or lost it before it arrived. */
+  environmentDoc?: 'missed'
 }
 
 /** ADR-0028 §8: a subagent is a child of one row, never a row of its own. */

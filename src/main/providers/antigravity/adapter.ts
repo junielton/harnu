@@ -64,6 +64,7 @@ import {
   prepareAntigravityHooks,
   type AntigravityHookDeps
 } from './hook-launch'
+import { HARNU_ANTIGRAVITY_ENDPOINT_ENV } from './hook-script'
 import { checkHarnuGroup, type HookGroupState } from './hook-file'
 import { createUnreadableNotice } from './unreadable-notice'
 
@@ -239,12 +240,22 @@ export function createAntigravityAdapter(
    * only, never logged, insertion-ordered for the cap.
    */
   const docs = new Map<string, string>()
+  /** Tell the host a row started without its doc, so that session's hover can say it. */
+  function docMissed(row: string): void {
+    ctx?.emit({
+      ref: { harnuSessionId: row },
+      at: Date.now(),
+      type: 'session.metadata.updated',
+      metadata: { environmentDoc: 'missed' }
+    })
+  }
   function hold(row: string, doc: string): void {
     docs.set(row, doc)
     if (docs.size <= ANTIGRAVITY_DOCS_CAP) return
     const oldest = docs.keys().next().value as string
     docs.delete(oldest)
     log(`[antigravity] environment doc dropped for ${oldest}: ${ANTIGRAVITY_DOCS_CAP} waiting`)
+    docMissed(oldest)
   }
 
   const fold = createAntigravityHookFold()
@@ -386,9 +397,9 @@ export function createAntigravityAdapter(
       const { spec: s, version } = await spec({ kind: 'new' }, req)
       remember(req, version)
       docs.delete(req.harnuSessionId)
-      if (req.instructions && groupState === 'installed') {
-        hold(req.harnuSessionId, req.instructions)
-      }
+      // The doc can only arrive through the hook: no group, or no bridge to name, and it cannot.
+      const reachable = groupState === 'installed' && HARNU_ANTIGRAVITY_ENDPOINT_ENV in s.env!
+      if (req.instructions && reachable) hold(req.harnuSessionId, req.instructions)
       ctx?.emit({
         ref: { harnuSessionId: req.harnuSessionId },
         at: Date.now(),
@@ -398,6 +409,8 @@ export function createAntigravityAdapter(
         // `--prompt-interactive` submitted it at spawn: "no signal" counts from now (plan D-3, D-4).
         ...(req.prompt ? { promptSubmitted: true as const } : {})
       })
+      // After `session.started`: the host knows the row from there.
+      if (req.instructions && !reachable) docMissed(req.harnuSessionId)
       return { spec: s }
     },
     /** The id is named at launch, so the row binds now, like a minted id. */
@@ -453,7 +466,7 @@ export function createAntigravityAdapter(
       const doc = docs.get(row)
       if (doc === undefined) return null
       docs.delete(row)
-      log(`[antigravity] environment doc sent to ${row} (${doc.length} chars)`)
+      log(`[antigravity] environment doc answered to ${row} (${doc.length} chars)`)
       return antigravityInjectReply(doc)
     },
     /**
