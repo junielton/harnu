@@ -437,6 +437,11 @@ export interface AdapterBinding {
 export interface AgentAdapter {
   readonly id: ProviderId
   readonly displayName: string
+  /**
+   * T545 E8: this client's own environment doc, when Harnu's default one would mislead its sessions.
+   * Absent: the default. It reaches a session only through `LaunchRequest.instructions`.
+   */
+  readonly environmentDoc?: string
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>

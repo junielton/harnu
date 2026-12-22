@@ -101,10 +101,13 @@ export async function writeHarnuFeaturesEnabled(enabled: boolean): Promise<void>
  * the standing "write project memory in it" instruction. It is runtime-derived
  * (from the synced locale cache), not baked into the versioned `.md`, so the
  * session always sees the CURRENT Settings language.
+ *
+ * T545 E8: a client whose sessions this doc would mislead brings its own text (`clientDoc`,
+ * `AgentAdapter.environmentDoc`). The setting and the language line apply to it the same way.
  */
-export function harnuPreamble(): string {
+export function harnuPreamble(clientDoc: string = HARNU_FEATURES_DOC): string {
   if (!enabledCache) return ''
-  return `${HARNU_FEATURES_DOC}\n\n${memoryLanguageLine(appLocale())}`
+  return `${clientDoc}\n\n${memoryLanguageLine(appLocale())}`
 }
 
 /** Register the toggle IPC + hydrate the sync cache from disk. */

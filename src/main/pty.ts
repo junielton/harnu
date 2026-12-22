@@ -704,7 +704,7 @@ export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>
  * argv-build step can read it without an await. Applied to every `claude-*` kind
  * (new/resume/fork, agent AND non-agent branches); NEVER to `shell`.
  */
-let harnuPreambleProvider: () => string = () => ''
+let harnuPreambleProvider: (clientDoc?: string) => string = () => ''
 
 /**
  * Prompt files written for a pty's oversized `--*-system-prompt` values (see
@@ -727,7 +727,7 @@ function removeSpilledPromptFiles(ptyId: string): void {
 }
 
 /** Wire the Harnu self-awareness preamble provider (called once by the integrator). */
-export function setHarnuPreambleProvider(fn: () => string): void {
+export function setHarnuPreambleProvider(fn: (clientDoc?: string) => string): void {
   harnuPreambleProvider = fn
 }
 
@@ -2204,7 +2204,7 @@ async function createPtyUnguarded(
     }
     const agentLaunch = await resolveAgentLaunch({
       // T545 E8: Harnu's environment doc, read only for a client that takes it.
-      instructions: () => harnuPreambleProvider(),
+      instructions: (clientDoc) => harnuPreambleProvider(clientDoc),
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
       harnuSessionId: agentRoute.harnuSessionId,

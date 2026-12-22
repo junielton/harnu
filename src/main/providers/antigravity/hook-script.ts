@@ -58,7 +58,7 @@ export const HOOK_CURL_MAX_TIME_S = 10
 /** How long an observation event waits: it gates nothing, so a frozen Harnu costs it little. */
 export const HOOK_OBSERVE_MAX_TIME_S = 2
 
-/** How long `SessionStart` waits: its reply carries the environment doc, about 150 KB (T545 E8). */
+/** How long `SessionStart` waits: its reply carries the environment doc (T545 E8). */
 export const HOOK_SESSION_START_MAX_TIME_S = 5
 
 /** The `timeout` (seconds) of every entry in Harnu's group: above the script's own limit. */
