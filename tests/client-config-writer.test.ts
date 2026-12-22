@@ -316,3 +316,78 @@ describe('round trip over many layouts (seeded)', () => {
     }
   })
 })
+
+/** Verification of E7: a save made a 0600 file 0644, and replaced a symlink with a regular file. */
+describe.skipIf(process.platform === 'win32')('permissions, links and atomicity', () => {
+  const BEFORE = '{\n  "theme": "dim"\n}\n'
+  const save = () => patchClientConfig(file, WRITABLE, { set: { theme: 'github' } })
+  const mode = async (p: string): Promise<number> => (await fs.stat(p)).mode & 0o777
+  const make = async (p: string, m: number): Promise<void> => {
+    await fs.writeFile(p, BEFORE)
+    await fs.chmod(p, m)
+  }
+
+  it.each([0o600, 0o640, 0o644])('keeps a mode of %i, on the file and its backup', async (m) => {
+    await make(file, m)
+    expect((await save()).ok).toBe(true)
+    expect(await mode(file)).toBe(m)
+    expect(await mode(`${file}.backup`)).toBe(m)
+  })
+
+  it('tightens a backup that was left more open than its source', async () => {
+    await make(file, 0o600)
+    await make(`${file}.backup`, 0o644)
+    await save()
+    expect(await mode(`${file}.backup`)).toBe(0o600)
+  })
+
+  it('creates a new file as 0600', async () => {
+    expect((await save()).ok).toBe(true)
+    expect(await mode(file)).toBe(0o600)
+  })
+
+  it('writes through a symlink to its target and keeps the link', async () => {
+    const target = path.join(path.dirname(file), 'dotfiles', 'settings.json')
+    await fs.mkdir(path.dirname(target))
+    await make(target, 0o600)
+    await fs.symlink(target, file)
+    expect((await save()).ok).toBe(true)
+    expect((await fs.lstat(file)).isSymbolicLink()).toBe(true)
+    expect(await fs.readFile(target, 'utf8')).toBe(BEFORE.replace('dim', 'github'))
+    expect(await mode(target)).toBe(0o600)
+    expect(await fs.readFile(`${file}.backup`, 'utf8')).toBe(BEFORE)
+    expect(await mode(`${file}.backup`)).toBe(0o600)
+  })
+
+  it('refuses a dangling symlink with a reason, and creates nothing', async () => {
+    const target = path.join(path.dirname(file), 'gone.json')
+    await fs.symlink(target, file)
+    const r = await save()
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('symlink')
+    expect((await fs.lstat(file)).isSymbolicLink()).toBe(true)
+    await expect(fs.stat(target)).rejects.toThrow()
+  })
+
+  it('replaces the file in one rename and leaves no temporary file', async () => {
+    await make(file, 0o600)
+    const before = (await fs.stat(file)).ino
+    await save()
+    expect((await fs.stat(file)).ino).not.toBe(before)
+    expect((await fs.readdir(path.dirname(file))).sort()).toEqual([
+      'settings.json',
+      'settings.json.backup'
+    ])
+  })
+
+  it('leaves the file as it was when the write fails', async () => {
+    await make(file, 0o600)
+    await fs.chmod(path.dirname(file), 0o500)
+    try {
+      await expect(save()).rejects.toThrow()
+      expect(await fs.readFile(file, 'utf8')).toBe(BEFORE)
+    } finally {
+      await fs.chmod(path.dirname(file), 0o700)
+    }
+  })
+})

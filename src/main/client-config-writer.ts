@@ -1,4 +1,14 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { getNodeValue, parse, parseTree, type Node, type ParseError } from 'jsonc-parser'
@@ -13,7 +23,8 @@ import { withSettingsLock } from './claude-settings'
  * every other byte — comments, spacing, line ends, unknown keys — stays as it was.
  *
  * The same guarantees as Claude's writer: a per-path lock (shared with it), an atomic tmp + rename,
- * the previous bytes kept as `<file>.backup`, and an unparseable file is never written. Every path
+ * the previous bytes kept as `<file>.backup`, and an unparseable file is never written. The file
+ * keeps its mode (a new one is 0600) and a symlink stays a symlink. Every path
  * must be in the descriptor's `writable` list; one outside it refuses the whole patch.
  */
 
@@ -68,11 +79,36 @@ export async function readClientConfig(path: string): Promise<ClientConfigRead> 
     : { path, settings: {}, exists: true, corrupt: true }
 }
 
-async function atomicWrite(path: string, content: string): Promise<void> {
+type Destination = { target: string; mode: number } | { error: string }
+
+/**
+ * Where a write to `path` lands and the mode it must have. A symlink (a config kept in a dotfiles
+ * repo) is written through, so the link stays; a dangling one is refused. A new file is private.
+ */
+async function destinationOf(path: string): Promise<Destination> {
+  let target = path
+  try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      try {
+        target = await realpath(path)
+      } catch {
+        return { error: 'symlink target is missing: not written' }
+      }
+    }
+    return { target, mode: (await stat(target)).mode & 0o777 }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { target, mode: 0o600 }
+    return { error: 'unreadable' }
+  }
+}
+
+async function atomicWrite(path: string, content: string, mode: number): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
-  await writeFile(tmp, content, 'utf8')
   try {
+    // Private until it has its mode; `chmod`, so the umask cannot change what was asked for.
+    await writeFile(tmp, content, { encoding: 'utf8', mode: 0o600 })
+    await chmod(tmp, mode)
     await rename(tmp, path)
   } catch (err) {
     await rm(tmp, { force: true }).catch(() => {})
@@ -291,6 +327,8 @@ export async function patchClientConfig(
   if (refused.length) return { ok: false, error: `not writable: ${refused.join(', ')}` }
 
   return withSettingsLock(path, async () => {
+    const to = await destinationOf(path)
+    if ('error' in to) return { ok: false, error: to.error }
     const { raw, error } = await readRaw(path)
     if (error) return { ok: false, error: 'unreadable' }
     const before = raw ?? ''
@@ -306,8 +344,9 @@ export async function patchClientConfig(
     if (settings === null) return { ok: false, error: 'edit produced invalid JSON: not written' }
     if (text === before) return { ok: true, settings }
     if (raw !== null && opts.backup !== false)
-      await writeFile(`${path}.backup`, raw, 'utf8').catch(() => {})
-    await atomicWrite(path, text)
+      // Its source's mode, so a backup is never more open than the file it copies.
+      await atomicWrite(`${path}.backup`, raw, to.mode).catch(() => {})
+    await atomicWrite(to.target, text, to.mode)
     return { ok: true, settings }
   })
 }
