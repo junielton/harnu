@@ -82,6 +82,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-22
 
+### Added
+
+- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again.
+
 ### Fixed
 
 - **New sessions start fast again when the temp folder is crowded.** Harnu handed Claude Code its session instructions in a file in the system temp folder, and Claude Code reads through that whole folder before it draws anything. On a Mac with over a million files there, a new session stayed blank for 6 seconds or more. The file now lives in Harnu's own data folder, still readable only by you and still deleted when the session ends. Anything a crash leaves behind is cleared the next time Harnu starts.
