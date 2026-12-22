@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-21
 
+### Added
+
+- **Antigravity CLI (experimental) can be picked like Copilot.** It now shows in the New session dialog, the + menu and **Settings → Clients**, with its own launch options (including an **Ask** posture) and a settings tab for the keys Harnu knows. **Settings → Clients** names the hooks file Harnu edits and whether its group is in place. It stays off until you turn it on, and it cannot run an automation.
+
 ### Changed
 
 - **Antigravity CLI (experimental): a new version is named.** When Antigravity updates itself to a version Harnu has not tested, Settings → Clients and the session's hover say "tested up to …", Antigravity's settings become read-only in Harnu, and Harnu's hooks keep working.

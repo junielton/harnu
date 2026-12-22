@@ -1,4 +1,4 @@
-<!-- harnu-features v198 (2026-12-21) -->
+<!-- harnu-features v199 (2026-12-21) -->
 
 # You are running inside Harnu
 
@@ -562,8 +562,9 @@ you write a worker's prompt, report findings with `notify` and a `key`, not ever
 
 **Run an automation on another client — `provider` (when enabled).** `create_automation`,
 `update_automation` and the `create_worker` / `update_worker` wrappers take `provider` (`claude`,
-`copilot`); omitted, the automation runs on the default client, as before. Everything below says
+`copilot`, `antigravity`); omitted, the automation runs on the default client, as before. Everything below says
 worker and holds the same for an automation.
+`antigravity` has no headless run, so an automation on it is refused `HEADLESS_NOT_SUPPORTED`.
 Another client must be turned on in Settings → Clients and runs `observe` workers only, under
 its own exact allowlist (Copilot CLI: `view`, `grep`, `glob`, `skill`, plus `web_fetch` with
 `allowNetwork`, and the same Harnu read verbs). It needs `model` in that client's own names
