@@ -143,6 +143,24 @@ describe('listAntigravitySessions', () => {
     expect(page.sessions.map((s) => s.nativeId)).toEqual([F2])
   })
 
+  // T545 E10 (plan E10-2): Windows compares folders with no regard to case or a trailing slash.
+  it('matches a Windows folder the Windows way, and a POSIX one exactly', async () => {
+    const win = await listAntigravitySessions(
+      FIXTURE_ROOT,
+      [owned(F1, 'C:\\work\\x\\')],
+      { cwd: 'c:/work/x' },
+      'win32'
+    )
+    expect(win.sessions.map((s) => s.nativeId)).toEqual([F1])
+    const posix = await listAntigravitySessions(
+      FIXTURE_ROOT,
+      [owned(F1, '/work/x')],
+      { cwd: '/work/X' },
+      'linux'
+    )
+    expect(posix.sessions).toEqual([])
+  })
+
   it('pages with a cursor', async () => {
     const root = join(tmp, 'brain')
     mkdirSync(join(root, F1), { recursive: true })
