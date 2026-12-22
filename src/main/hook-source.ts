@@ -92,6 +92,11 @@ export interface HookSource {
    * neither. Null: not a body Harnu can attribute to a session.
    */
   normalizeHook?(event: string, body: Record<string, unknown>): NormalizedHook | null
+  /**
+   * T545 E6: the reply to a POST `normalizeHook` returned null for, or null for `{}`. A client whose
+   * `{}` lets a gated call run names the reply that asks its own user instead. Never an allow.
+   */
+  unreadableReply?(event: string): string | null
   /** The reply the CLI reads for a gate's decision; `{}` for none. Never throws. */
   serializeDecision?(
     gate: 'PreToolUse' | 'PermissionRequest',

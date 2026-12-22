@@ -105,11 +105,19 @@ export function routeAgentHook(
   ownAllowed: (n: NormalizedHook) => boolean = () => false
 ): { normalized: NormalizedHook; own: NormalizedHook['answer'] } | null {
   return withOwner(adapterOwner(provider, `hook:${event}`), 'job', () => {
-    let n: NormalizedHook | null = null
+    // T545 E6: a body that is not a JSON object is told to the adapter as an empty one, so it
+    // learns of every POST it cannot read.
+    let body: Record<string, unknown> = {}
     try {
       const parsed = JSON.parse(raw || '{}')
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-        n = hooks.normalizeHook(event, parsed as Record<string, unknown>)
+        body = parsed as Record<string, unknown>
+    } catch {
+      // Stays empty.
+    }
+    let n: NormalizedHook | null = null
+    try {
+      n = hooks.normalizeHook(event, body)
     } catch {
       n = null
     }
@@ -128,6 +136,9 @@ export function routeAgentHook(
     return { normalized: n, own }
   })
 }
+
+/** The part of a provider's adapter the `/agent` route calls. */
+type AgentHooks = Pick<HookSource, 'normalizeHook' | 'serializeDecision' | 'unreadableReply'>
 
 interface StartedServer {
   port: number
@@ -158,9 +169,7 @@ export function startHookServer(
      * T545 D1: the translator for a provider posting to `/agent/<provider>/<token>/<event>`, or
      * null for a provider Harnu has no hook-reading adapter for (or whose client is off): 404.
      */
-    agentHooks?: (
-      provider: string
-    ) => Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null
+    agentHooks?: (provider: string) => AgentHooks | null
     /**
      * T545 D7: whether an adapter's own proposed answer may be used for this session, a session Harnu
      * launched with the recipient credential. Absent = never: the hook goes through the ordinary gate.
@@ -187,7 +196,8 @@ export function startHookServer(
     respond: (code: number, body?: string) => void,
     provider: string,
     event: string,
-    hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>>
+    hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>> &
+      Pick<HookSource, 'unreadableReply'>
   ): void {
     let raw = ''
     req.on('data', (c) => {
@@ -206,7 +216,7 @@ export function startHookServer(
         onEvent,
         (n) => opts.ownAnswerAllowed?.(provider, n.sessionId) === true
       )
-      if (!handled) return respond(200, '{}')
+      if (!handled) return respond(200, hooks.unreadableReply?.(event) ?? '{}')
       const { normalized, own } = handled
       if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
       if (!normalized.gate || !opts.askOperator) return respond(200, '{}')
@@ -266,7 +276,8 @@ export function startHookServer(
         }
         handleAgentHook(req, proven, parts[1], parts[3], {
           normalizeHook: hooks.normalizeHook,
-          serializeDecision: hooks.serializeDecision
+          serializeDecision: hooks.serializeDecision,
+          unreadableReply: hooks.unreadableReply
         })
         return
       }
@@ -618,9 +629,7 @@ export function setPrCreateHandler(
  * T545 D1: the provider route's translator. Only a provider whose client is on (`knownProviders`)
  * and whose adapter reads hooks; Claude Code keeps `/hook`, so its own id is refused here too.
  */
-function agentHooksFor(
-  provider: string
-): Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null {
+function agentHooksFor(provider: string): AgentHooks | null {
   if (provider === DEFAULT_SESSION_PROVIDER || !knownProviders().includes(provider)) return null
   const adapter = adapterFor(provider)
   return isHookSource(adapter) && adapter.normalizeHook && adapter.serializeDecision

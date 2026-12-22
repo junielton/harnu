@@ -405,3 +405,24 @@ describe.skipIf(!POSIX)('the hook script', () => {
     }
   })
 })
+
+/** T545 E6: the one body a gate takes besides E4's three: ask in Antigravity. */
+;(POSIX ? describe : describe.skip)('a gate answered force_ask', () => {
+  it('prints exactly that and exits 0', async () => {
+    reply = { status: 200, body: '{"decision":"force_ask"}' }
+    const r = await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}\n`)))
+    expect(r.code).toBe(0)
+    expect(r.stdout).toBe('{"decision":"force_ask"}')
+  })
+
+  it('takes no other new decision: the allow-list is exact', async () => {
+    for (const body of [
+      '{"decision":"ask"}',
+      '{"decision":"force_ask","reason":"x"}',
+      '{"decision":"allow"}'
+    ]) {
+      reply = { status: 200, body }
+      expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}\n`))))
+    }
+  })
+})

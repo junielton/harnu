@@ -25,6 +25,7 @@ import {
   AGENT_REPLY_PROOF_HEADER
 } from '../../../shared/agent-reply-proof'
 import { ANTIGRAVITY_DECLARED_HOOK_EVENTS } from './contract/contract'
+import { ANTIGRAVITY_FORCE_ASK } from './hook-events'
 
 /**
  * The variable that carries the row id into `agy`'s environment (T545 E3). Not a secret: the bridge
@@ -118,11 +119,12 @@ hdrs="\${resp%%$'\\r\\n\\r\\n'*}"
 [ "$hdrs" != "$resp" ] || fail
 out="\${resp#*$'\\r\\n\\r\\n'}"
 case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $nonce"$'\\r\\n'*) ;; *) fail ;; esac
-# 2. The body must be one of Harnu's three answers (plan D-5), as the bridge writes them.
+# 2. The body must be one of Harnu's four answers (plan D-5, and E6's force_ask for a body it could
+# not read), as the bridge writes them.
 out="\${out#"\${out%%[![:space:]]*}"}"
 out="\${out%"\${out##*[![:space:]]}"}"
 case "$out" in
-  '{}'|'{"decision":"auto_approve"}') ;;
+  '{}'|'{"decision":"auto_approve"}'|'${ANTIGRAVITY_FORCE_ASK}') ;;
   '{"decision":"deny","reason":"'*'"}')
     # One JSON string between the quotes, nothing after it: once its escaped backslashes and quotes
     # are gone, no quote may be left (a second object or key would need one).

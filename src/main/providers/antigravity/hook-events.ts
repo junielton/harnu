@@ -6,6 +6,10 @@
  *    already reads (`session_id`, `tool_name`, `tool_input`, `cwd`). `session_id` is the session's
  *    address (`antigravity:<conversationId>`). The row id rides as `harnuSessionId`, so the router
  *    binds the row on the first hook (the returned-id path, ADR-0028 §2, E1).
+ *  - Each event's body has a pinned shape ({@link checkAntigravityShape}, T545 E6). A body that
+ *    fails it is not read at all: `agy` ships often and closed source, so a changed payload must not
+ *    be half-read into an Inbox row. A gate is then asked in `agy` itself
+ *    ({@link antigravityUnreadableReply}), never allowed.
  *  - `toolCall.name` is the tool's name as `agy` matches it (`run_command`); `toolCall.args` its input.
  *  - The fold sees only the event name, so a `Stop` that is not `fullyIdle` is renamed
  *    {@link STOP_NOT_IDLE_EVENT}, which moves no state. The fold keeps no memory: a resumed
@@ -17,6 +21,7 @@
 import type { AdapterEvent } from '../../../shared/agent-adapter'
 import type { HookInput, NormalizedHook } from '../../hook-source'
 import type { HookDecision } from '../../hook-source'
+import { ANTIGRAVITY_DECLARED_HOOK_EVENTS } from './contract/contract'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -33,13 +38,38 @@ function objectOf(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
+/** The vendor's "always prompt the user": the reply to a gate Harnu cannot read (T545 E6). */
+export const ANTIGRAVITY_FORCE_ASK = '{"decision":"force_ask"}'
+
+/**
+ * The path of the first field of `ev` that fails `event`'s pinned shape (the E0 payloads of 1.5.30),
+ * or null. An event outside the six Harnu declares has no pinned shape.
+ */
+export function checkAntigravityShape(event: string, ev: Record<string, unknown>): string | null {
+  if (!ANTIGRAVITY_DECLARED_HOOK_EVENTS.some((h) => h.event === event)) return null
+  if (typeof ev.conversationId !== 'string' || !UUID_RE.test(ev.conversationId)) {
+    return 'conversationId'
+  }
+  if (event === 'Stop') return typeof ev.fullyIdle === 'boolean' ? null : 'fullyIdle'
+  if (event !== 'PreToolUse' && event !== 'PostToolUse') return null
+  const call = objectOf(ev.toolCall)
+  if (!call) return 'toolCall'
+  if (typeof call.name !== 'string' || call.name === '') return 'toolCall.name'
+  return event === 'PreToolUse' && !objectOf(call.args) ? 'toolCall.args' : null
+}
+
+/** The reply to a body Harnu could not read: only the gate gets one. */
+export function antigravityUnreadableReply(event: string): string | null {
+  return event === 'PreToolUse' ? ANTIGRAVITY_FORCE_ASK : null
+}
+
 export function normalizeAntigravityHook(
   event: string,
   body: Record<string, unknown>
 ): NormalizedHook | null {
   const wrapped = 'harnuRow' in body || 'event' in body
   const ev = wrapped ? objectOf(body.event) : body
-  if (!ev) return null
+  if (!ev || checkAntigravityShape(event, ev)) return null
   const id = ev.conversationId
   if (typeof id !== 'string' || !UUID_RE.test(id)) return null
   const out: Record<string, unknown> = { session_id: `${ANTIGRAVITY_PROVIDER_ID}:${id}` }
