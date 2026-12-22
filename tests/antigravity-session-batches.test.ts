@@ -5,12 +5,13 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ asked: 0 }))
+const h = vi.hoisted(() => ({ asked: 0, hold: undefined as Promise<void> | undefined }))
 
 vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   stat: async (path: string): Promise<unknown> => {
     h.asked++
+    await h.hold
     const n = Number(path.slice(-6))
     return { isDirectory: () => true, mtimeMs: Number.isFinite(n) ? n % 97 : 0 }
   }
@@ -34,6 +35,7 @@ const conversations = (count: number): OwnedConversation[] =>
 
 afterEach(() => {
   h.asked = 0
+  h.hold = undefined
 })
 
 describe('the Antigravity listing on a large store', () => {
@@ -46,12 +48,13 @@ describe('the Antigravity listing on a large store', () => {
       }, 0)
     )
 
-    await listAntigravitySessions('/brain', conversations(1_000), {})
+    await listAntigravitySessions('/brain', conversations(3_000), {})
     await turn
 
-    // The store itself, then at most one batch.
-    expect(askedAtFirstTurn).toBeGreaterThan(0)
-    expect(askedAtFirstTurn).toBeLessThanOrEqual(201)
+    // The store itself, then at most one batch of 1,000. Smaller batches passed the 50 ms limit but
+    // spent more than 250 ms of CPU at 10,000 conversations, on one pause after another.
+    expect(askedAtFirstTurn).toBeGreaterThan(201)
+    expect(askedAtFirstTurn).toBeLessThanOrEqual(1_001)
   })
 
   it('still lists every conversation, newest first then by id', async () => {
@@ -66,7 +69,7 @@ describe('the Antigravity listing on a large store', () => {
   })
 })
 
-// The refresh now takes many turns of the loop, so what changes meanwhile has to come out right.
+// A refresh takes several turns of the loop, so what changes meanwhile has to come out right.
 describe('a refresh of the Antigravity list while the fleet changes', () => {
   it('runs one at a time, swaps whole lists, loses no new conversation and revives no dropped one', async () => {
     const ledger = conversations(450)
@@ -75,6 +78,8 @@ describe('a refresh of the Antigravity list while the fleet changes', () => {
     const applied: string[][] = []
     let listing = 0
     let overlapped = false
+    let release!: () => void
+    h.hold = new Promise<void>((resolve) => (release = resolve))
     const stop = startAdapterSessionSource(
       {
         providers: () => ['antigravity'],
@@ -95,7 +100,9 @@ describe('a refresh of the Antigravity list while the fleet changes', () => {
     expect(applied).toEqual([])
     ledger.push(born)
     ledger.splice(3, 1)
-    await refreshAdapterSessions('antigravity')
+    const followUp = refreshAdapterSessions('antigravity')
+    release()
+    await followUp
     stop()
 
     expect(overlapped).toBe(false)

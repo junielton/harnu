@@ -80,6 +80,9 @@ async function summarize(root: string, c: OwnedConversation): Promise<SessionSum
   return { nativeId: c.nativeId, cwd: c.cwd, modifiedAt: c.boundAt, resumable: false }
 }
 
+/** `stat` calls one batch of a listing issues, all at once. */
+const STAT_BATCH = 1_000
+
 /**
  * One page of the conversations Harnu bound, under `root` (`~/.gemini/antigravity-cli/brain`). A
  * missing store is an empty page ("none"); a store Harnu cannot read throws ("could not look"), so
@@ -99,15 +102,21 @@ export async function listAntigravitySessions(
   }
   const unique = new Map<string, OwnedConversation>()
   for (const c of owned) if (UUID_RE.test(c.nativeId)) unique.set(c.nativeId, c)
-  // P1: ten thousand `stat` calls issued at once held the main thread 70 ms at reference scale. In
-  // batches, with the loop idle between them, one busy run is one batch: the Copilot listing's limits
-  // (200 items or 16 ms, 16 at once, an 8 ms pause). A call costs about 4 µs to issue, so 200 is
-  // about 1 ms of it, and the time limit holds on a slow disk. Up to 200 conversations: no pause.
+  // P1: ten thousand `stat` calls issued at once held the main thread 70 ms at reference scale, so
+  // they go in batches with the loop idle between them, each batch issued at once (the helper's 16 ms
+  // limit per batch and 8 ms pause stay). The size is bounded on both sides, measured at 10,000: every
+  // pause costs CPU (batches of 200 spent 250 to 310 ms of the 250 ms budget), and a larger batch
+  // makes the busy run and another file read's wait longer. At 1,000: about 10 ms busy, 180 ms of CPU
+  // and 9 ms for that other read. Up to 1,000 conversations: no pause.
   const asked = [...unique.values()]
   const summaries = new Array<SessionSummary>(asked.length)
-  await runInBatches([...asked.keys()], async (i) => {
-    summaries[i] = await summarize(root, asked[i])
-  })
+  await runInBatches(
+    [...asked.keys()],
+    async (i) => {
+      summaries[i] = await summarize(root, asked[i])
+    },
+    { batch: STAT_BATCH, concurrency: STAT_BATCH }
+  )
   return withOwner(adapterOwner(ANTIGRAVITY_PROVIDER_ID, 'list'), 'job', () => {
     const all = summaries
       .filter((s) => req.cwd === undefined || sameFolder(s.cwd, req.cwd, platform))
