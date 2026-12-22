@@ -38,6 +38,13 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 
+// A Claude launch runs the real `createPty`, which looks for the `claude` CLI: pin the resolver so
+// the test does not depend on it being installed (CI has none).
+vi.mock('../src/main/claude-cli', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+}))
+
 vi.mock('node-pty', () => ({
   spawn: (): unknown => {
     const exitCbs: Array<(e: { exitCode: number }) => void> = []
