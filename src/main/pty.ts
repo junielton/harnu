@@ -1265,6 +1265,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     setTerminalLooks(looks as TerminalLooks)
   })
 
+  ipcMain.on('pty:cancelCreate', (_e, sessionKey: string) => {
+    for (const launch of preparingLaunches) if (launch.key === sessionKey) launch.cancelled = true
+  })
+
   // Renderer-driven backpressure (T-3.6 wires the watermark math).
   ipcMain.on('pty:flow:pause', (_e, id: string) => {
     const rec = ptys.get(id)
@@ -1440,6 +1444,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
  * the caller has read the working ones. Never rejects.
  */
 export async function quitPtys(): Promise<void> {
+  cancelPreparingLaunches()
   const ended = [...ptys.keys()]
   try {
     await cleanupPtys()
@@ -1454,6 +1459,7 @@ export async function quitPtys(): Promise<void> {
 }
 
 export function killAllPtys(): void {
+  cancelPreparingLaunches()
   killAll()
   for (const id of ptys.keys()) {
     const key = sessionIndex.getSessionKey(id)
@@ -1980,7 +1986,8 @@ function reportSpawnFailure(key: string, err: unknown): void {
 const pendingCreates = new Map<string, Promise<string>>()
 
 async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
-  const launch: LaunchGuard = {}
+  const launch: LaunchGuard = opts.sessionKey ? { key: opts.sessionKey } : {}
+  preparingLaunches.add(launch)
   try {
     return await createPtyUnguarded(opts, deps, launch)
   } catch (err) {
@@ -1997,6 +2004,7 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
     }
     throw err
   } finally {
+    preparingLaunches.delete(launch)
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
   }
 }
@@ -2026,6 +2034,18 @@ interface LaunchGuard {
   announcedProvider?: ProviderId
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
+  /** The row it was asked for, when it names one. */
+  key?: string
+  /** That row was closed, or Harnu is quitting: spawn nothing. */
+  cancelled?: boolean
+}
+
+/** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
+const preparingLaunches = new Set<LaunchGuard>()
+
+/** Harnu is quitting: a launch still being prepared would spawn after the cleanup. */
+function cancelPreparingLaunches(): void {
+  for (const launch of preparingLaunches) launch.cancelled = true
 }
 
 /**
@@ -2476,6 +2496,13 @@ async function createPtyUnguarded(
     runCwd = os.homedir()
   }
 
+  // Closed (or quitting) while this launch was being prepared: an adapter can take seconds. A
+  // close after this waits for the host's answer to the spawn, below.
+  if (launch.cancelled) {
+    removeSpilledPromptFiles(id)
+    throw new Error('The session was closed before it started')
+  }
+
   // T389: the spawn token. It never survives from the parent env, and is minted only when
   // `claude` really runs (the missing-directory notice replaces the command, so it gets none).
   const companionOwner: SpawnOwner = { kind: 'pty', ptyId: id }
@@ -2501,6 +2528,14 @@ async function createPtyUnguarded(
   const background = opts.terminal?.origin === 'agent'
   const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
   await pty.whenSpawned
+  // Closed while the host was starting it: its exit runs nothing, since it was never wired.
+  if (launch.cancelled) {
+    pty.kill()
+    release(id)
+    releaseCompanionSpawn(companionOwner, 'spawn-aborted')
+    removeSpilledPromptFiles(id)
+    throw new Error('The session was closed before it started')
+  }
 
   const spawnedAt = Date.now()
   const rec: PtyRec = {
@@ -2691,23 +2726,26 @@ async function createPtyUnguarded(
       (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
       (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
     const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
-    // Not when the row runs again already: what the adapter holds now is the new process's.
-    if (rec.agent && !reopened) {
-      releaseAgentSession(
-        rec.agent.provider,
-        rec.agent.harnuSessionId,
-        reason === 'park' ? 'park' : 'stop'
-      )
-    }
+    // A restart can put a new process under this row before the old one ends: what the adapter,
+    // the router and the signal monitor hold under the row is then the new launch's. A row that
+    // has since moved to its real id is another name, and what is left under it still ends here.
+    const replaced = reopened && rec.agent?.harnuSessionId === rec.endedKey
     if (rec.agent) {
-      routeAdapterEvent(rec.agent.provider, {
-        ref: { harnuSessionId: rec.agent.harnuSessionId },
-        at: Date.now(),
-        type: 'session.ended',
-        reason,
-        ...(exitCode !== undefined ? { exitCode } : {}),
-        ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
-      })
+      if (!replaced) {
+        releaseAgentSession(
+          rec.agent.provider,
+          rec.agent.harnuSessionId,
+          reason === 'park' ? 'park' : 'stop'
+        )
+        routeAdapterEvent(rec.agent.provider, {
+          ref: { harnuSessionId: rec.agent.harnuSessionId },
+          at: Date.now(),
+          type: 'session.ended',
+          reason,
+          ...(exitCode !== undefined ? { exitCode } : {}),
+          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+        })
+      }
     } else if (
       endedKey &&
       (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')

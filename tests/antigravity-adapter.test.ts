@@ -548,6 +548,7 @@ describe('hooks (E4)', () => {
     const { adapter, dir } = windowsSetup(run)
     const events: AdapterEvent[] = []
     await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+    await adapter.probe()
     await settle()
 
     // The boot check failed, and so does the one this launch runs.
@@ -574,6 +575,7 @@ describe('hooks (E4)', () => {
       deps.platform = platform
       const events: AdapterEvent[] = []
       await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+      await adapter.probe()
       const file = JSON.parse(readFileSync(deps.hooksFile, 'utf8'))
       file.harnu.enabled = false
       writeFileSync(deps.hooksFile, JSON.stringify(file))
@@ -590,12 +592,27 @@ describe('hooks (E4)', () => {
     }
   )
 
+  it('on Windows, a self-check still pending when the wait ends gives the launch no endpoint', async () => {
+    // The check never answers, as one whose runner is stuck: only the wait's own bound ends it.
+    const run = vi.fn<HookRunner>(() => new Promise(() => {}))
+    const { adapter, dir } = windowsSetup(run)
+    const events: AdapterEvent[] = []
+    await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+
+    const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+
+    expect(r.spec.env).not.toHaveProperty(HARNU_ANTIGRAVITY_ENDPOINT_ENV)
+    expect(events).toContainEqual(approvalsInClient('row-1'))
+    rmSync(dir, { recursive: true, force: true })
+  }, 20_000)
+
   // Note 5: "written again at the next start" is not true of a group Harnu will not write.
   it('on Windows, says why when it cannot write its group', async () => {
     const run = vi.fn<HookRunner>()
     const { adapter, deps, dir } = windowsSetup(run)
     deps.systemRoot = 'Windows'
     await adapter.start(ctx)
+    await adapter.probe()
     expect(adapter.hookFile!()).toMatchObject({ state: 'missing', problem: 'system-root' })
     mkdirSync(join(deps.hooksFile, '..'), { recursive: true })
     writeFileSync(deps.hooksFile, '{"harnu":{"Stop":[]}}')

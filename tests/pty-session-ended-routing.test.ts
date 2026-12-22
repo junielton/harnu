@@ -131,6 +131,10 @@ const FAILED = '66666666-6666-4666-8666-666666666666'
 const REOPENED_CLOSE = '77777777-7777-4777-8777-777777777777'
 const REOPENED_PARK = '88888888-8888-4888-8888-888888888888'
 const REOPENING = '99999999-9999-4999-8999-999999999999'
+const CANCELLED = '12121212-1212-4212-8212-121212121212'
+const UNTOUCHED = '34343434-3434-4434-8434-343434343434'
+const CANCELLED_LATE = '56565656-5656-4656-8656-565656565656'
+const QUITTING = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 
 let cwd: string
 let stopSweep: () => void = () => {}
@@ -326,5 +330,82 @@ describe('a park or destroy while the sideload retry’s spawn is unanswered', (
     )
     expect(exits.map((m) => m.payload)).toEqual([expect.objectContaining({ exitCode: 1, reason })])
     expect(second.kill).toHaveBeenCalled()
+  })
+})
+
+/** Start a launch and stop it where it awaits its boot args, before anything is spawned. */
+async function heldLaunch(
+  key: string
+): Promise<{ done: Promise<unknown>; release: () => void; spawnedBefore: number }> {
+  let release: () => void = () => {}
+  h.holdBootArgs = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const spawnedBefore = h.spawned.length
+  const done = startSession(key)
+  done.catch(() => {})
+  await vi.waitFor(() => expect(h.holdBootArgs).toBeUndefined())
+  return { done, release, spawnedBefore }
+}
+
+/** A close while the launch is still being prepared: the row is gone, so nothing may start. */
+describe('a launch cancelled before it spawns', () => {
+  const cancel = (key: string): void => {
+    const listener = h.listeners.get('pty:cancelCreate')
+    if (!listener) throw new Error('pty:cancelCreate was not registered')
+    listener({}, key)
+  }
+
+  it('spawns nothing and ends the row it had announced', async () => {
+    const { done, release, spawnedBefore } = await heldLaunch(CANCELLED)
+
+    cancel(CANCELLED)
+    release()
+
+    await expect(done).rejects.toThrow('closed before it started')
+    expect(h.spawned).toHaveLength(spawnedBefore)
+    expect(endedFor(CANCELLED).map((e) => e.reason)).toEqual(['failed'])
+  })
+
+  it('closed while the PTY host was starting it: kills that process and ends the row', async () => {
+    const { done, release, spawnedBefore } = await heldLaunch(CANCELLED_LATE)
+    h.deferPort = true
+    release()
+    const deliverOne = async (): Promise<void> => {
+      h.portQueue.shift()?.()
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    while (h.spawned.length === spawnedBefore) await deliverOne()
+
+    cancel(CANCELLED_LATE)
+    h.deferPort = false
+    while (h.portQueue.length > 0) await deliverOne()
+
+    await expect(done).rejects.toThrow('closed before it started')
+    expect(h.spawned.at(-1)!.kill).toHaveBeenCalled()
+    expect(endedFor(CANCELLED_LATE).map((e) => e.reason)).toEqual(['failed'])
+  })
+
+  it('does not touch a launch of another row, or a later one of the same row', async () => {
+    const { done, release, spawnedBefore } = await heldLaunch(UNTOUCHED)
+
+    cancel(CANCELLED)
+    release()
+    await done
+    await startSession(CANCELLED)
+
+    expect(h.spawned).toHaveLength(spawnedBefore + 2)
+  })
+
+  // Last: it kills every PTY of this file.
+  it('quitting stops a launch that is still being prepared', async () => {
+    const { done, release, spawnedBefore } = await heldLaunch(QUITTING)
+    const { quitPtys } = await import('../src/main/pty')
+
+    await quitPtys()
+    release()
+
+    await expect(done).rejects.toThrow('closed before it started')
+    expect(h.spawned).toHaveLength(spawnedBefore)
   })
 })
