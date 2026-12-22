@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **New sessions start fast again when the temp folder is crowded.** Harnu handed Claude Code its session instructions in a file in the system temp folder, and Claude Code reads through that whole folder before it draws anything. On a Mac with over a million files there, a new session stayed blank for 6 seconds or more. The file now lives in Harnu's own data folder, still readable only by you and still deleted when the session ends. Anything a crash leaves behind is cleared the next time Harnu starts.
 - **The boot light goes out on a terminal that started while you were elsewhere.** Coming back to it now ends the light as soon as the screen is painted.
 - **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
 - **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
