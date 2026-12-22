@@ -4,12 +4,14 @@
  *
  *   # Record the surface of an installed CLI (refreshes the contract's snapshot):
  *   npx vite-node scripts/provider-drift/antigravity-drift.ts -- capture \
- *     --bin "$HOME/.local/bin/agy" --out src/main/providers/antigravity/contract/surface.json
+ *     --bin "$HOME/.local/bin/agy" --out src/main/providers/antigravity/contract/surface.json \
+ *     [--settings-schema <downloaded settings.json schema>]
  *
  *   # Compare an installed CLI with the snapshot (what the scheduled workflow runs):
  *   npx vite-node scripts/provider-drift/antigravity-drift.ts -- check \
  *     --bin <agy> --out-dir <dir> [--run-url <url>] \
- *     [--installer-url <url> --installer-script <downloaded install.sh>]
+ *     [--installer-url <url> --installer-script <downloaded install.sh>] \
+ *     [--settings-schema <downloaded settings.json schema>]
  *
  * `check` writes `<out-dir>/surface.json`, `diff.json`, `summary.md`, `issues.json`,
  * `install.json` (the installer's URL and SHA256, the binary's SHA256 and the version) and
@@ -24,6 +26,10 @@
  * account and never touches the real `~/.gemini`. Help, version and changelog run signed out (E0,
  * P-1). No secret is read or needed. `agy`'s help names no hook list, so hook events are never
  * compared.
+ *
+ * Its help lists no settings keys either: they are the top-level properties of the vendor's schema
+ * (T545 E7, plan E7-3), which the workflow downloads. A schema that was not downloaded or cannot be
+ * read leaves `configKeys` null and adds one line to `summary.md`; it never fails the run.
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -49,6 +55,7 @@ import {
   diffAntigravitySurface,
   type AntigravitySurface
 } from '../../src/main/providers/antigravity/contract/surface'
+import { parseAntigravitySettingsSchema } from '../../src/main/providers/antigravity/contract/settings-schema'
 import { parseAntigravityVersion } from '../../src/main/providers/antigravity/version'
 
 const SNAPSHOT = resolve(__dirname, '../../src/main/providers/antigravity/contract/surface.json')
@@ -96,8 +103,29 @@ function runAgy(agy: string, args: string[], home: string): string {
   return r.stdout + r.stderr
 }
 
+/** The downloaded schema's text, or why its keys cannot be read. Never throws. */
+function readSchema(path: string | undefined): { text?: string; unread: string | null } {
+  let text: string
+  try {
+    if (!path) throw new Error('no schema')
+    text = readFileSync(path, 'utf8')
+  } catch {
+    return { unread: 'not downloaded' }
+  }
+  if (parseAntigravitySettingsSchema(text)) return { text, unread: null }
+  try {
+    JSON.parse(text)
+  } catch {
+    return { text, unread: 'not JSON' }
+  }
+  return { text, unread: 'no properties' }
+}
+
 /** The surface and the changelog of `bin`. Throws when the CLI cannot be read. */
-export function readAntigravity(bin: string): { surface: AntigravitySurface; changelog: string } {
+export function readAntigravity(
+  bin: string,
+  settingsSchema?: string
+): { surface: AntigravitySurface; changelog: string } {
   const box = sandbox(bin)
   try {
     const version = parseAntigravityVersion(runAgy(box.agy, ['--version'], box.home))
@@ -109,7 +137,8 @@ export function readAntigravity(bin: string): { surface: AntigravitySurface; cha
     const surface = buildAntigravitySurface({
       version,
       topHelp: runAgy(box.agy, ['--help'], box.home),
-      subcommandHelp
+      subcommandHelp,
+      settingsSchema
     })
     if (surface.options.length === 0) throw new Error('`agy --help` listed no options')
     for (const sub of ANTIGRAVITY_SURFACE_SUBCOMMANDS) {
@@ -175,9 +204,11 @@ export function runCheck(opts: {
   runUrl?: string
   installerUrl?: string
   installerScript?: string
+  settingsSchema?: string
   snapshotPath?: string
 }): { diff: ReturnType<typeof diffAntigravitySurface>; issues: unknown[] } {
-  const { surface, changelog } = readAntigravity(opts.bin)
+  const schema = readSchema(opts.settingsSchema)
+  const { surface, changelog } = readAntigravity(opts.bin, schema.text)
   mkdirSync(opts.outDir, { recursive: true })
   const snapshot = JSON.parse(
     readFileSync(opts.snapshotPath ?? SNAPSHOT, 'utf8')
@@ -197,9 +228,12 @@ export function runCheck(opts: {
   writeFileSync(join(opts.outDir, 'diff.json'), json(diff))
   writeFileSync(join(opts.outDir, 'install.json'), json(install))
   writeFileSync(join(opts.outDir, 'changelog.txt'), changelog)
+  const unread = schema.unread
+    ? `\nThe settings schema could not be read (${schema.unread}), so config keys were not compared.\n`
+    : ''
   writeFileSync(
     join(opts.outDir, 'summary.md'),
-    antigravityDrift.driftSummary(diff, null) + releaseNotes(changelog, snapshot.version)
+    antigravityDrift.driftSummary(diff, null) + unread + releaseNotes(changelog, snapshot.version)
   )
   writeFileSync(join(opts.outDir, 'issues.json'), json(issues))
   return { diff, issues }
@@ -214,7 +248,9 @@ function main(argv: string[]): void {
   }
 
   if (mode === 'capture') {
-    const { surface } = readAntigravity(bin)
+    const schema = readSchema(arg(argv, '--settings-schema'))
+    if (schema.unread) console.log(`Settings schema ${schema.unread}: no config keys recorded.`)
+    const { surface } = readAntigravity(bin, schema.text)
     writeFileSync(arg(argv, '--out') ?? SNAPSHOT, json(surface))
     console.log(`Recorded the surface of Antigravity CLI ${surface.version}.`)
     return
@@ -230,7 +266,8 @@ function main(argv: string[]): void {
     outDir,
     runUrl: arg(argv, '--run-url'),
     installerUrl: arg(argv, '--installer-url'),
-    installerScript: arg(argv, '--installer-script')
+    installerScript: arg(argv, '--installer-script'),
+    settingsSchema: arg(argv, '--settings-schema')
   })
   console.log(
     `Antigravity CLI ${diff.to}: ${diff.removedDeclared.length} declared item(s) gone, ` +

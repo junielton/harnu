@@ -6,6 +6,7 @@
  * options, `Available subcommands:` and `Commands:` before commands), every entry indented two
  * spaces (`  --add-dir   Add a directory…`, `  -c   Short alias…`, `  changelog   Show…`), and a
  * wrapped description indented further. It lists no hook events, so `hookEvents` is always null.
+ * The settings keys come from the vendor's schema, when one is given (`settings-schema.ts`).
  */
 import {
   ANTIGRAVITY_DECLARED_COMMANDS,
@@ -14,6 +15,7 @@ import {
   ANTIGRAVITY_DECLARED_HOOK_EVENTS,
   type AntigravityGate
 } from './contract'
+import { parseAntigravitySettingsSchema } from './settings-schema'
 import {
   diffSurfaceAgainst,
   missingDeclaredIn,
@@ -66,6 +68,8 @@ export function buildAntigravitySurface(input: {
   version: string
   topHelp: string
   subcommandHelp: Record<string, string>
+  /** The text of the vendor's settings schema; absent when it was not downloaded. */
+  settingsSchema?: string
 }): AntigravitySurface {
   const top = parseAntigravityHelp(input.topHelp)
   const commands: Record<string, string[]> = { '': top.commands }
@@ -79,13 +83,20 @@ export function buildAntigravitySurface(input: {
     options: top.options,
     commands,
     hookEvents: null,
-    hookEventsSource: null
+    hookEventsSource: null,
+    configKeys:
+      input.settingsSchema === undefined
+        ? null
+        : parseAntigravitySettingsSchema(input.settingsSchema)
   }
 }
 
-/** The declared items `surface` lacks (hook events and config keys are never compared: `agy` lists none). */
+/**
+ * The declared items `surface` lacks. Hook events are never compared (`agy` lists none), and config
+ * keys only when the surface has the schema's list.
+ */
 export function missingAntigravityDeclared(
-  surface: Pick<AntigravitySurface, 'options' | 'commands'>
+  surface: Pick<AntigravitySurface, 'options' | 'commands' | 'configKeys'>
 ): MissingItem<AntigravityGate>[] {
   return missingDeclaredIn(surface, DECLARED)
 }

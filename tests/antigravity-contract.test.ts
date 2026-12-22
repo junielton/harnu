@@ -43,6 +43,8 @@ const SUBS = {
   conversations: fixture('help-conversations.txt')
 }
 
+const SCHEMA = readFileSync(join(__dirname, 'fixtures/antigravity/settings-schema-v1.json'), 'utf8')
+
 const snapshot = JSON.parse(
   readFileSync(join(__dirname, '../src/main/providers/antigravity/contract/surface.json'), 'utf8')
 ) as AntigravitySurface
@@ -103,7 +105,12 @@ describe('the contract matches its snapshot', () => {
 
   it('the snapshot is what the fixtures parse to', () => {
     expect(
-      buildAntigravitySurface({ version: '1.5.30', topHelp: TOP, subcommandHelp: SUBS })
+      buildAntigravitySurface({
+        version: '1.5.30',
+        topHelp: TOP,
+        subcommandHelp: SUBS,
+        settingsSchema: SCHEMA
+      })
     ).toEqual(snapshot)
     expect(Object.keys(SUBS).sort()).toEqual([...ANTIGRAVITY_SURFACE_SUBCOMMANDS].sort())
   })
@@ -161,6 +168,22 @@ describe('the contract matches its snapshot', () => {
     expect(snapshot.configKeys).toEqual(
       expect.arrayContaining(ANTIGRAVITY_DECLARED_CONFIG_KEYS.map((c) => c.key))
     )
+  })
+
+  it('a schema that drops a declared key is a provider-break naming it', () => {
+    const latest = {
+      ...snapshot,
+      version: '1.6.2',
+      configKeys: snapshot.configKeys!.filter((k) => k !== 'verbosity')
+    }
+    expect(diffAntigravitySurface(snapshot, latest).removedDeclared).toEqual([
+      expect.objectContaining({ kind: 'config', name: 'verbosity' })
+    ])
+  })
+
+  it.each([null, [] as string[]])('a schema that was not read (%j) removes no key', (keys) => {
+    const latest = { ...snapshot, version: '1.6.2', configKeys: keys }
+    expect(diffAntigravitySurface(snapshot, latest).removedDeclared).toEqual([])
   })
 
   it('the runtime probe reads only `--help` (every declared command is top level)', () => {
