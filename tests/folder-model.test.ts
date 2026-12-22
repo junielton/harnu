@@ -147,3 +147,22 @@ describe('buildFolderEntries', () => {
     expect('diskExists' in entry).toBe(false)
   })
 })
+
+describe('gitState', () => {
+  const a1 = makeSession({ sessionId: 'a1', projectPath: '/home/user/alpha' })
+
+  it('is stamped per path from the gitStateByPath argument', () => {
+    const [entry] = buildFolderEntries(
+      [a1],
+      new Map(),
+      undefined,
+      new Map([['/home/user/alpha', 'unknown' as const]])
+    )
+    expect(entry.gitState).toBe('unknown')
+  })
+
+  it('is omitted when the caller has none', () => {
+    const [entry] = buildFolderEntries([a1], new Map())
+    expect('gitState' in entry).toBe(false)
+  })
+})

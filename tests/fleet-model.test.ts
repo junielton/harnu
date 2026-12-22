@@ -25,7 +25,8 @@ import {
   fleetTranscriptPath
 } from '../src/main/fleet-model'
 import type { FolderEntry } from '../src/main/folder-model'
-import { realTmpdir } from './helpers/tmp'
+import { clearGitProbeCache } from '../src/main/git-probe'
+import { mkRealTmpAsync, realTmpdir } from './helpers/tmp'
 
 /**
  * Integration net for the central fleet model's shell (T123 spec §5.1 W1,
@@ -35,6 +36,30 @@ import { realTmpdir } from './helpers/tmp'
  * `__setRootDirForTests`. The pure reducers this shell drives are unit-tested
  * directly in `fleet-model-core.test.ts`.
  */
+
+/** AC-6 seams: both pass through to the real module unless a test arms them. */
+const faults = vi.hoisted(() => ({
+  git: null as null | (() => Promise<{ stdout: string; stderr: string }>),
+  readFile: null as null | ((path: string) => Promise<never> | null)
+}))
+
+vi.mock('../src/main/spawn-runner', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/spawn-runner')>()
+  return {
+    ...actual,
+    runFile: (...args: Parameters<typeof actual.runFile>) =>
+      faults.git ? faults.git() : actual.runFile(...args)
+  }
+})
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const readFile = ((...args: Parameters<typeof actual.promises.readFile>) =>
+    faults.readFile?.(String(args[0])) ??
+    actual.promises.readFile(...args)) as typeof actual.promises.readFile
+  const promises = { ...actual.promises, readFile }
+  return { ...actual, promises, default: { ...actual, promises } }
+})
 
 function userLine(opts: { sessionId: string; cwd: string; content: string }): string {
   return JSON.stringify({
@@ -828,3 +853,128 @@ describe('fleet-model — the boot stream never unseals the model (S-2 AC-12)', 
     expect(changes).toEqual([]) // the first emitted change still follows the sealed boot
   })
 })
+
+describe('fleet-model — rescan keeps repoId when the probe is unknown (AC-6)', () => {
+  let root: string
+  let work: string
+  let repoGit: string
+  let linked: string
+
+  /** A linked worktree as git lays it out on disk, outside `.claude/worktrees/`. */
+  beforeEach(async () => {
+    root = await mkRealTmpAsync('harnu-fleet-sticky-')
+    work = await mkRealTmpAsync('harnu-fleet-sticky-repo-')
+    repoGit = join(work, 'repo', '.git')
+    linked = join(work, 'linked')
+    const gitdir = join(repoGit, 'worktrees', 'linked')
+    await fs.mkdir(join(repoGit, 'objects'), { recursive: true })
+    await fs.mkdir(join(repoGit, 'refs'), { recursive: true })
+    await fs.mkdir(gitdir, { recursive: true })
+    await fs.mkdir(linked)
+    await fs.writeFile(join(repoGit, 'HEAD'), 'ref: refs/heads/main\n')
+    await fs.writeFile(join(gitdir, 'HEAD'), 'ref: refs/heads/feat/x\n')
+    await fs.writeFile(join(gitdir, 'commondir'), '../..\n')
+    await fs.writeFile(join(linked, '.git'), `gitdir: ${gitdir}\n`)
+
+    const slugDir = join(root, 'slug-a')
+    await fs.mkdir(slugDir, { recursive: true })
+    await fs.writeFile(
+      join(slugDir, 'sess1.jsonl'),
+      userLine({ sessionId: 'sess1', cwd: linked, content: 'hi' }) + '\n'
+    )
+    await __resetFleetModelForTests()
+    __setRootDirForTests(root)
+    __setDebounceMsForTests(5)
+    clearGitProbeCache()
+  })
+
+  afterEach(async () => {
+    faults.git = null
+    faults.readFile = null
+    vi.unstubAllEnvs()
+    await __resetFleetModelForTests()
+    clearGitProbeCache()
+    await fs.rm(root, { recursive: true, force: true })
+    await fs.rm(work, { recursive: true, force: true })
+  })
+
+  it('a git timeout on a git-fallback case', async () => {
+    vi.stubEnv('GIT_CEILING_DIRECTORIES', join(work, 'ceiling'))
+    faults.git = async () => ({ stdout: `feat/x\n${repoGit}\n`, stderr: '' })
+    expect(folderFor(await getFleetFolders(), linked)?.repoId).toBe(repoGit)
+
+    let timeouts = 0
+    faults.git = async () => {
+      timeouts += 1
+      throw Object.assign(new Error('Command failed: git rev-parse'), {
+        killed: true,
+        signal: 'SIGTERM',
+        code: null
+      })
+    }
+    clearGitProbeCache()
+    const after = await requestFullRescan()
+
+    expect(timeouts).toBeGreaterThan(0)
+    expect(folderFor(after, linked)?.repoId).toBe(repoGit)
+  })
+
+  it('a file-read error', async () => {
+    unsetDiscoveryOverrides()
+    expect(folderFor(await getFleetFolders(), linked)?.repoId).toBe(repoGit)
+
+    let failures = 0
+    faults.readFile = (path) => {
+      if (path !== join(linked, '.git')) return null
+      failures += 1
+      return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+    }
+    clearGitProbeCache()
+    const after = await requestFullRescan()
+
+    expect(failures).toBeGreaterThan(0)
+    expect(folderFor(after, linked)?.repoId).toBe(repoGit)
+  })
+
+  it('takes a not-a-repo answer from a slug refresh too', async () => {
+    unsetDiscoveryOverrides()
+    await getFleetFolders()
+
+    await fs.rm(join(linked, '.git'))
+    clearGitProbeCache()
+    notifySlugChanged('slug-a')
+    await __flushPendingRefreshForTests()
+
+    expect(folderFor(await getFleetFolders(), linked)?.repoId).toBeUndefined()
+  })
+
+  it('logs one scan line per full rescan, none for the boot or a slug refresh', async () => {
+    unsetDiscoveryOverrides()
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const scanLines = (): string[] =>
+      info.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[git-probe] scan'))
+    try {
+      await getFleetFolders()
+      notifySlugChanged('slug-a')
+      await __flushPendingRefreshForTests()
+      expect(scanLines()).toEqual([])
+
+      clearGitProbeCache()
+      await requestFullRescan()
+
+      expect(scanLines()).toEqual([
+        expect.stringMatching(
+          /^\[git-probe\] scan folders=1 fileReads=[1-9]\d* gitFallbacks=0 spawns=0 unknown=0$/
+        )
+      ])
+    } finally {
+      info.mockRestore()
+    }
+  })
+})
+
+function unsetDiscoveryOverrides(): void {
+  for (const name of ['GIT_DIR', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM']) {
+    vi.stubEnv(name, undefined)
+  }
+}

@@ -107,6 +107,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Worktrees stay in their repo group when a git lookup fails.** Under load, many worktrees could show up loose in the sidebar, away from their repo, until a later refresh put them back. Harnu now reads which repo a folder belongs to from git's own files, and a lookup that fails no longer erases what it already knows.
 - **A card trigger now fires in a project that had no cards yet.** If an automation listened for card moves before the project's board existed, the first card written there was never watched, so no move started a run until Harnu restarted. A card that goes back into the same column later, such as Review, then Ready, then Review again, now starts a new run each time. Before, the second move was taken for the first one.
 - **The people picker mentions the PR's author only when it applies.** "The PR's author must be on the list too" now shows only with a review-requested or reply trigger, the two kinds where Harnu checks the author. With an issue or another pull request trigger, the picker no longer shows it.
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.

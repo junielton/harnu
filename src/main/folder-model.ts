@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import type { SessionEntry } from './claude-reader'
+import type { GitState } from './git-probe'
 
 /**
  * Pure shaping helpers that turn a flat `SessionEntry[]` into the per-folder
@@ -40,6 +41,11 @@ export interface FolderEntry {
    * so an older/partial caller round-trips without implying "gone".
    */
   diskExists?: boolean
+  /**
+   * What the probe could say about this folder: the fleet model keeps held git meta on `unknown` and
+   * drops it on `not-a-repo`. Omitted means `known`.
+   */
+  gitState?: GitState
 }
 
 /**
@@ -67,7 +73,8 @@ export function buildFolderEntry(
   path: string,
   sessions: SessionEntry[],
   git?: GitMeta,
-  diskExists?: boolean
+  diskExists?: boolean,
+  gitState?: GitState
 ): FolderEntry {
   const entry: FolderEntry = {
     path,
@@ -80,6 +87,7 @@ export function buildFolderEntry(
     if (git.isMainWorktree !== undefined) entry.isMainWorktree = git.isMainWorktree
   }
   if (diskExists !== undefined) entry.diskExists = diskExists
+  if (gitState !== undefined) entry.gitState = gitState
   return entry
 }
 
@@ -91,12 +99,21 @@ export function buildFolderEntry(
 export function buildFolderEntries(
   sessions: SessionEntry[],
   gitByPath: Map<string, GitMeta>,
-  diskExistsByPath?: ReadonlyMap<string, boolean>
+  diskExistsByPath?: ReadonlyMap<string, boolean>,
+  gitStateByPath?: ReadonlyMap<string, GitState>
 ): FolderEntry[] {
   const groups = groupSessionsByFolder(sessions)
   const entries: FolderEntry[] = []
   for (const [path, group] of groups) {
-    entries.push(buildFolderEntry(path, group, gitByPath.get(path), diskExistsByPath?.get(path)))
+    entries.push(
+      buildFolderEntry(
+        path,
+        group,
+        gitByPath.get(path),
+        diskExistsByPath?.get(path),
+        gitStateByPath?.get(path)
+      )
+    )
   }
   return entries
 }
