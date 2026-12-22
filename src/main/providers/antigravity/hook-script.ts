@@ -147,7 +147,7 @@ for tool in openssl sha256sum shasum; do
   if command -v "$tool" >/dev/null 2>&1; then hasher="$tool"; break; fi
 done
 [ -n "$hasher" ] || fail
-# The SHA-256 of stdin, as 64 hex characters.
+# The sha256 of stdin, as 64 hex characters.
 sha256() {
   case "$hasher" in
     openssl) digest="$(openssl dgst -sha256 2>/dev/null)" || return 1; digest="\${digest##* }" ;;
