@@ -999,11 +999,11 @@ describe("Harnu's environment doc (T545 E8)", () => {
 
   it('holds 32 rows: the 33rd drops the oldest, and says so without the text', async () => {
     const { adapter, hooks, logs } = await started()
-    for (let i = 1; i <= 33; i++) await launch(adapter, `row-${i}`)
-    expect(logs).toContain('[antigravity] environment doc dropped for row-1: 32 waiting')
-    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
-    expect(hooks.replyTo!(sessionStart('row-2'))).toBe(INJECT)
-    expect(hooks.replyTo!(sessionStart('row-33'))).toBe(INJECT)
+    for (let i = 1; i <= 33; i++) await launch(adapter, `r${i}`)
+    expect(logs).toContain('[antigravity] environment doc dropped for r1: 32 waiting')
+    expect(hooks.replyTo!(sessionStart('r1'))).toBeNull()
+    expect(hooks.replyTo!(sessionStart('r2'))).toBe(INJECT)
+    expect(hooks.replyTo!(sessionStart('r33'))).toBe(INJECT)
     expect(logs.join('\n')).not.toContain('DOC-MARKER')
   })
 
