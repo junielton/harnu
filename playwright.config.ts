@@ -16,6 +16,8 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'tests/e2e',
   testMatch: /.*\.spec\.ts$/,
+  // One temp root per run, removed at the end (shared with the vitest configs).
+  globalSetup: './tests/setup/tmp-root.ts',
   fullyParallel: false, // specs share the real app / processes
   workers: 1,
   timeout: 60_000,
