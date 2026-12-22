@@ -88,8 +88,9 @@ Antigravity's own rules apply, as if Harnu were not there.
 
 Antigravity updates itself, and a new version may send a tool call in a shape Harnu cannot read. Harnu
 never allows such a call: Antigravity asks you about it in its own prompt, and it never appears in Needs
-you. The first time a version does this, Harnu posts one notice in Activity, and the client's approvals
-read "approvals in the client" until a call it can read arrives again.
+you. The first time a version does this, Harnu posts one notice in Activity. Until a call it can read
+arrives again, the session's hover says "approvals are answered in the client" and Settings → Clients
+shows **In the client** for Approval Inbox.
 
 Antigravity has no way to give hooks to one session only, so Harnu adds **one group, named `harnu`, to
 Antigravity's global hooks file**, `~/.gemini/config/hooks.json`. Harnu edits only that group: other
