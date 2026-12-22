@@ -84,10 +84,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again.
+- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again. A session that started without it says so when you point at its row.
 
 ### Fixed
 
+- **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added.
 - **New sessions start fast again when the temp folder is crowded.** Harnu handed Claude Code its session instructions in a file in the system temp folder, and Claude Code reads through that whole folder before it draws anything. On a Mac with over a million files there, a new session stayed blank for 6 seconds or more. The file now lives in Harnu's own data folder, still readable only by you and still deleted when the session ends. Anything a crash leaves behind is cleared the next time Harnu starts.
 - **The boot light goes out on a terminal that started while you were elsewhere.** Coming back to it now ends the light as soon as the screen is painted.
 - **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
