@@ -84,20 +84,25 @@ export function assertAntigravityConversationId(id: string): void {
 }
 
 /**
- * `agy`'s parser is Go's: `-model=x` is read as `--model=x` (probed on 1.6.1, plan P-12). One dash
- * and two or more name characters is therefore a long flag.
+ * `a` in the one form the guards below know. `agy`'s parser is Go's, which reads one dash and two
+ * alike: `-model=x` is `--model=x` (probed on 1.6.1, plan P-12) and `--p` is `-p` (1.6.2). So a long
+ * name gets two dashes and a short flag Harnu owns gets one. Any other single letter is no flag of
+ * `agy`'s and stays as it is: as `-z=p` it would read as a cluster that holds `-p`.
  */
-export function goLongToDouble(a: string): string {
+export function canonicalFlag(a: string): string {
+  if (/^--[A-Za-z](=.*)?$/.test(a)) {
+    return ANTIGRAVITY_LAUNCH_CATALOG.reservedFlags.includes(a.slice(1, 3)) ? a.slice(1) : a
+  }
   return /^-[A-Za-z][A-Za-z0-9-]+(=.*)?$/.test(a) ? `-${a}` : a
 }
 
 /**
  * The extra arguments without the flags Harnu owns, in every form `agy` reads them. They are judged
- * in the `--` form; a kept one is passed exactly as written, so a value that happens to start with
- * one dash is not rewritten.
+ * in their {@link canonicalFlag} form; a kept one is passed exactly as written, so a value that
+ * happens to start with one dash is not rewritten.
  */
 function userArgs(extra: readonly string[]): string[] {
-  const long = extra.map(goLongToDouble)
+  const long = extra.map(canonicalFlag)
   const kept = stripReserved(
     long,
     ANTIGRAVITY_LAUNCH_CATALOG.reservedFlags,
@@ -117,7 +122,7 @@ function userArgs(extra: readonly string[]): string[] {
  * does not know may be its value, so it is left to `agy`, which rejects an unknown flag itself.
  */
 function assertPromptSurvives(args: readonly string[]): void {
-  const long = args.map(goLongToDouble)
+  const long = args.map(canonicalFlag)
   const refuse = (why: string): never => {
     throw new Error(`EXTRA_ARGS_UNSUPPORTED: ${why}`)
   }
