@@ -41,7 +41,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A client's settings tab is read-only while its version is unknown.** If Harnu cannot find Antigravity or Copilot, or cannot read its version, the tab says so and nothing is written.
 - **Saving a client's settings changes only the key you edited.** Lists and objects written on one line are no longer spread over several lines, the file keeps its permissions (a `600` file stays `600`, as does its backup) and a symlinked settings file stays a link. Resetting a key keeps the comments around it. A key written twice, or an edit that would not come out as asked, is refused and nothing is written.
 - **A long choice list in Client config is fully visible.** Antigravity's color scheme choices wrap under their label instead of covering it.
-- **Antigravity: extra arguments that would swallow your first prompt are refused**, with a message naming the argument.
+- **Antigravity: extra arguments that would swallow your first prompt are refused**, with a message naming the argument. A flag Harnu sets itself is left out in every form Antigravity reads, `--p` and `--i` included.
 
 ### Changed
 

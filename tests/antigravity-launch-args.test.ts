@@ -11,7 +11,7 @@ import {
   ANTIGRAVITY_PROMPT_ARGV_MAX_CHARS,
   antigravityLaunchArgs,
   assertAntigravityConversationId,
-  goLongToDouble
+  canonicalFlag
 } from '../src/main/providers/antigravity/launch-args'
 
 const ID = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
@@ -136,12 +136,46 @@ describe('the launch options and the extra arguments (T545 E7)', () => {
   })
 
   it('reads a single-dash long flag as the double-dash one', () => {
-    expect(goLongToDouble('-model=x')).toBe('--model=x')
-    expect(goLongToDouble('-server')).toBe('--server')
+    expect(canonicalFlag('-model=x')).toBe('--model=x')
+    expect(canonicalFlag('-server')).toBe('--server')
   })
 
-  it.each(['-i', '--model', 'bar', '-1', '-', '-4400'])('leaves %s as it is', (arg) => {
-    expect(goLongToDouble(arg)).toBe(arg)
+  it('reads a double-dash short flag Harnu owns as the single-dash one', () => {
+    expect(canonicalFlag('--p')).toBe('-p')
+    expect(canonicalFlag('--i=x')).toBe('-i=x')
+  })
+
+  it.each(['-i', '--model', 'bar', '-1', '-', '-4400', '--z', '--z=p'])(
+    'leaves %s as it is',
+    (arg) => {
+      expect(canonicalFlag(arg)).toBe(arg)
+    }
+  )
+
+  // `agy` reads `--p` as `-p` (reproduced on 1.6.2: `-p took "--prompt-interactive=hello"`).
+  it.each(['p', 'i', 'r', 'c', 'h'])('strips --%s, the double-dash form of a short flag', (s) => {
+    const launch = (extraArgs: string[]): string[] =>
+      antigravityLaunchArgs({ kind: 'new' }, { ...REQ, extraArgs, prompt: 'hello' })
+    expect(launch([`--${s}`])).toEqual(['--prompt-interactive=hello'])
+    expect(launch([`--${s}=value`, '--sandbox'])).toEqual([
+      '--sandbox',
+      '--prompt-interactive=hello'
+    ])
+  })
+
+  it.each(['i', 'r'])('strips the value that follows --%s with it', (s) => {
+    expect(
+      antigravityLaunchArgs(
+        { kind: 'new' },
+        { ...REQ, extraArgs: ['--sandbox', `--${s}`, 'its-value', '--agent=x'], prompt: 'hello' }
+      )
+    ).toEqual(['--sandbox', '--agent=x', '--prompt-interactive=hello'])
+  })
+
+  it('keeps a one-letter flag agy does not have exactly as written, for agy to refuse', () => {
+    expect(
+      antigravityLaunchArgs({ kind: 'new' }, { ...REQ, extraArgs: ['--z', '--z=p', '--agent=x'] })
+    ).toEqual(['--z', '--z=p', '--agent=x'])
   })
 
   it('passes a token it keeps exactly as written, a value starting with one dash included', () => {
