@@ -135,6 +135,8 @@ const CANCELLED = '12121212-1212-4212-8212-121212121212'
 const UNTOUCHED = '34343434-3434-4434-8434-343434343434'
 const CANCELLED_LATE = '56565656-5656-4656-8656-565656565656'
 const QUITTING = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const SETTLED = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const SETTLED_FAILED = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 
 let cwd: string
 let stopSweep: () => void = () => {}
@@ -395,6 +397,19 @@ describe('a launch cancelled before it spawns', () => {
     await startSession(CANCELLED)
 
     expect(h.spawned).toHaveLength(spawnedBefore + 2)
+  })
+
+  it('keeps nothing of a launch once it settles, spawned, refused or failed', async () => {
+    const { preparingLaunchCount } = await import('../src/main/pty')
+    const { done, release } = await heldLaunch(SETTLED)
+    expect(preparingLaunchCount()).toBe(1)
+    release()
+    await done
+    expect(preparingLaunchCount()).toBe(0)
+
+    h.failNextSpawn = true
+    await expect(startSession(SETTLED_FAILED)).rejects.toThrow('posix_spawnp failed.')
+    expect(preparingLaunchCount()).toBe(0)
   })
 
   // Last: it kills every PTY of this file.

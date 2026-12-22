@@ -352,6 +352,41 @@ describe('resolveAgentLaunch', () => {
     expect(d.warnings).toHaveLength(1)
     expect(d.warnings[0]).toContain('/w/repo')
   })
+
+  // The adapter says what a row is as it launches it, and the PTY host takes the launch as the row's
+  // only when this answers: a file read between the two is a turn an older process can end in.
+  it.each([
+    ['launch', undefined],
+    ['resume', '0f8fad5b-d9cb-469f-a165-70867728950e']
+  ])("on a %s, reads the repository's settings before it calls the adapter", async (op, resume) => {
+    const order: string[] = []
+    const d = deps()
+    d.repoDisablesHooks = async () => {
+      order.push('settings')
+      return false
+    }
+    const adapterFor = d.adapterFor
+    d.adapterFor = (p) => {
+      const adapter = adapterFor(p)
+      return {
+        ...adapter,
+        launch: async (req) => (order.push('launch'), adapter.launch(req)),
+        resume: async (req) => (order.push('resume'), adapter.resume!(req))
+      }
+    }
+
+    await resolveAgentLaunch(
+      {
+        provider: 'copilot',
+        cwd: '/w',
+        harnuSessionId: 'h',
+        ...(resume ? { resumeNativeId: resume } : {})
+      },
+      d
+    )
+
+    expect(order).toEqual(['settings', op])
+  })
 })
 
 describe('repoDisablesHooks', () => {

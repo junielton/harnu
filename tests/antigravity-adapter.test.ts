@@ -472,6 +472,7 @@ describe('hooks (E4)', () => {
     const { adapter, dir } = windowsSetup(run)
     const events: AdapterEvent[] = []
     await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+    await adapter.probe()
     await settle()
     const m = await adapter.probe()
     expect(m).toMatchObject({

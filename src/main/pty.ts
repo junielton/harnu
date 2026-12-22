@@ -2048,6 +2048,11 @@ function cancelPreparingLaunches(): void {
   for (const launch of preparingLaunches) launch.cancelled = true
 }
 
+/** How many launches are being prepared now; 0 once each has spawned or failed (tests). */
+export function preparingLaunchCount(): number {
+  return preparingLaunches.size
+}
+
 /**
  * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
  * index yet. An older process of the same row that exits in that window must not route
