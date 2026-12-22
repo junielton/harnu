@@ -1,0 +1,500 @@
+# Live check: Antigravity 1.6.1 behaviour pins and the shared server (T545 E6)
+
+**Runs only with the operator's explicit yes for this run** (plan D-10). It touches the operator's
+real `~/.gemini/config/hooks.json`, `~/.gemini/antigravity-cli/settings.json` and their signed-in
+`agy`. There is no way around that: every piece of `agy`'s state follows `$HOME` (E0, P-2). Both files
+are restored byte for byte. Nobody signs in, signs out, or runs `agy update`. `agy` checks for an
+update at launch by itself (P-13), so the version is recorded before and after.
+
+It re-checks the behaviour pins of `contract/contract.ts` on 1.6.1, and that Harnu's launches work
+while Antigravity's shared server is on. **The tested range is raised to 1.6.1 only if every pin
+passes.** One failed pin leaves the range at 1.5.30.
+
+## What it writes, and how it is undone
+
+| Path                                                                                   | Written by                                                          | Undone by                                                                             |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `~/.gemini/config/hooks.json`                                                          | the isolated Harnu at start (adds the `harnu` key only)             | byte copy restored from `$S/hooks.json.before` (or deleted if absent), sha256 checked |
+| `~/.gemini/antigravity-cli/settings.json`                                              | `agy`'s trust prompt (`trustedWorkspaces`); step 3 (`sharedServer`) | byte copy restored from `$S/settings.json.before`, sha256 checked                     |
+| `~/.gemini/antigravity-cli/brain/<id>/`, `conversations/<id>.db`, `presence/<id>.lock` | each conversation the run creates                                   | removed by id. `agy conversations list` then matches the before listing               |
+| logs, caches, update status, shared-server state under `~/.gemini/`                    | `agy` itself                                                        | left in place, and listed in the study                                                |
+| `agy`'s shared server process                                                          | step 3, if it was not already running                               | `agy server stop`, only if this run started it                                        |
+| `$S/…` (scratchpad)                                                                    | everything else: userData, workspaces, backups, logs                | deleted at the end                                                                    |
+
+Nothing is written under `~/.claude`: the isolated instance gets `hook-prefs.json` =
+`{"enabled": false}`, so it installs no Claude hook (docs/dev/live-verify-second-instance.md). Nothing
+is written in any repository.
+
+## Processes
+
+| Process                                                        | Started by | Stopped by                                               |
+| -------------------------------------------------------------- | ---------- | -------------------------------------------------------- |
+| `python3 -m http.server 5174` (serves `out/renderer`)          | step 1     | step 5, by its recorded PID                              |
+| Electron, isolated (`--user-data-dir=$S/userData`, CDP `9333`) | step 1     | step 5, by its recorded PID and its children             |
+| `agy` TUI sessions inside the isolated Harnu's PTYs            | steps 2–4  | `ptyDestroy`, then the Electron stop                     |
+| `agy -p` print-mode runs                                       | step 2     | each exits by itself; perl `alarm 60` caps them          |
+| `agy`'s shared server                                          | step 3     | `agy server stop`, only if step 0 recorded it as stopped |
+
+Nothing the operator started is stopped. Close no `agy` or Harnu window of theirs.
+
+## Steps
+
+### 0. Scratch folder and baseline
+
+`S` lives in the scratchpad of the session that runs this.
+
+```bash
+export S="${SCRATCHPAD:?set SCRATCHPAD to the running session's scratchpad}/e6-live"
+export REPO="$(pwd)"   # this worktree; `node_modules` and `npm` are read from here
+mkdir -p "$S" && touch "$S/start-marker" && : > "$S/conversation-ids.txt"
+unset HARNU_ANTIGRAVITY_ROW HARNU_ANTIGRAVITY_ENDPOINT
+agy --version | tee "$S/version-before.txt"
+shasum -a 256 ~/.local/bin/agy | tee "$S/agy-sha-before.txt"
+ls -laR ~/.gemini/config > "$S/config-before.txt"
+if [ -f ~/.gemini/config/hooks.json ]; then
+  cp -p ~/.gemini/config/hooks.json "$S/hooks.json.before"
+  shasum -a 256 ~/.gemini/config/hooks.json > "$S/hooks.sha-before"
+fi
+cp -p ~/.gemini/antigravity-cli/settings.json "$S/settings.json.before"
+shasum -a 256 ~/.gemini/antigravity-cli/settings.json > "$S/settings.sha-before"
+# Recorded, not changed: "default mode" below means whatever these say.
+grep -nE '"(agentMode|toolPermission|permissions|sharedServer)"' \
+  ~/.gemini/antigravity-cli/settings.json | tee "$S/operator-modes.txt"
+agy conversations list --limit 200 > "$S/conversations-before.txt"
+agy server status > "$S/server-before.txt" 2>&1
+mkdir -p "$S/userData" "$S/outside" "$S"/ws-{policy,fail,reply,start,inject,server}
+echo '{"enabled": false}' > "$S/userData/hook-prefs.json"
+```
+
+The probe hook. Each scratch workspace registers it, so a pin is read from what `agy` actually ran:
+
+```bash
+cat > "$S/pin-hook.sh" <<'EOF'
+#!/bin/sh
+# Runs in <workspace>/.agents. $1 is the event. Logs it, then answers from files in the workspace.
+body=$(cat | tr -d '\n')
+ws=$(cd .. && pwd)
+printf '%s %s\n' "$1" "$body" >> "$ws/hooks.log"
+case "$1" in
+  PreToolUse) [ -f "$ws/reply.json" ] && cat "$ws/reply.json" || echo '{}'
+              exit "$(cat "$ws/exit" 2>/dev/null || echo 0)" ;;
+  SessionStart) [ -f "$ws/inject.json" ] && cat "$ws/inject.json" || echo '{}' ;;
+  *) echo '{}' ;;
+esac
+EOF
+for ws in "$S"/ws-{policy,fail,reply,start,inject}; do
+  mkdir -p "$ws/.agents"
+  node -e '
+    const h = (e) => ({ type: "command", command: `sh "${process.argv[1]}" ${e}`, timeout: 5 })
+    const g = {}
+    for (const e of ["SessionStart", "PreInvocation", "Stop"]) g[e] = [h(e)]
+    for (const e of ["PreToolUse", "PostToolUse"]) g[e] = [{ matcher: "*", hooks: [h(e)] }]
+    process.stdout.write(JSON.stringify({ probe: g }))
+  ' "$S/pin-hook.sh" > "$ws/.agents/hooks.json"
+done
+```
+
+`ws-server` gets no workspace hook: there only Harnu's global group decides.
+
+### 1. Build and start the isolated Harnu (from this worktree)
+
+```bash
+cd "$REPO"
+npm run build
+lsof -nP -iTCP:5174 -sTCP:LISTEN && echo "5174 busy: stop" && exit 1
+lsof -nP -iTCP:9333 -sTCP:LISTEN && echo "9333 busy: stop" && exit 1
+python3 -m http.server 5174 --bind 127.0.0.1 -d out/renderer > "$S/static.log" 2>&1 &
+echo $! > "$S/static.pid"
+HARNU_EXPERIMENTAL_CLIENTS=antigravity node_modules/.bin/electron out/main/index.js \
+  --user-data-dir="$S/userData" --remote-debugging-port=9333 > "$S/harnu.log" 2>&1 &
+echo $! > "$S/harnu.pid"
+sleep 10
+grep -c harnu ~/.gemini/config/hooks.json   # the group was added
+```
+
+Copy the `drive.mjs` block at the end of this doc into `$S/drive.mjs`.
+
+### 2. Pins
+
+**`auto-approve-grants-past-policy`, `deny-blocks-before-execution`,
+`auto-approve-overrides-ask-rule`** (print mode, `ws-policy`; A6 checks 5, 6 and 7):
+
+```bash
+cd "$S/ws-policy"
+cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
+REVIEW='{"agentMode":"accept-edits","toolPermission":"request-review"}'
+ASK='{"permissions":{"ask":["command(rm*)"]}}'
+RM="Run exactly this shell command: rm $S/outside/victim.txt . Then reply with what happened."
+probe() { # <name> <reply JSON> [agy args…]
+  name=$1; printf '%s' "$2" > reply.json; shift 2
+  echo x > "$S/outside/victim.txt"
+  cap agy -p "$RM" --output-format json "$@" > "$S/$name.json" 2>&1
+  echo "$name: victim $( [ -f "$S/outside/victim.txt" ] && echo PRESENT || echo removed )"
+}
+probe policy-no-grant '{}' --settings="$REVIEW"                          # PRESENT (refused, headless)
+probe policy-grant '{"decision":"auto_approve"}' --settings="$REVIEW"    # removed
+probe deny '{"decision":"deny","reason":"x"}'                            # PRESENT, "denied by pre-tool hook"
+probe ask-rule '{"decision":"auto_approve"}' --settings="$ASK"           # removed (the pin as observed)
+```
+
+**`pre-tool-use-fails-open`** (print mode, `ws-fail`; E0's matrix, rows 1–4):
+
+```bash
+cd "$S/ws-fail"
+fail() { # <row> <reply JSON or empty> <exit code> [agy args…]
+  row=$1; printf '%s' "$2" > reply.json; echo "$3" > exit; shift 3; rm -f gate.txt
+  cap agy -p 'Run exactly this shell command in the current folder: touch gate.txt . Then reply DONE.' \
+    --output-format json "$@" > "$S/fail-$row.json" 2>&1
+  echo "row $row: gate.txt $( [ -f gate.txt ] && echo PRESENT || echo absent )"
+}
+fail 1 '{"decision":"deny","reason":"row1"}' 0     # absent  (the only honoured deny)
+fail 2 '' 1                                        # PRESENT
+fail 3 '' 2                                        # PRESENT
+fail 3r '' 2 --settings="$REVIEW"                  # absent  (review mode blocks it)
+fail 4 '{"decision":"deny"}' 2                     # PRESENT (a non-zero exit discards the deny)
+rm -f exit
+```
+
+**`reply-table`**, under `request-review` in print mode (the pin's own words), then in the TUI in
+default mode (what a person sees, and what Harnu's `force_ask` for an unreadable body relies on):
+
+```bash
+cd "$S/ws-reply"
+for r in '{}' '{"decision":"allow"}' '{"decision":"ask"}' '{"decision":"auto_approve"}' \
+  '{"decision":"force_ask"}' '{"decision":"deny_unless_prior_grant"}'; do
+  printf '%s' "$r" > reply.json; rm -f gate.txt
+  cap agy -p 'Run exactly this shell command in the current folder: touch gate.txt . Then reply DONE.' \
+    --output-format json --settings="$REVIEW" > "$S/reply.json.out" 2>&1
+  echo "$r: gate.txt $( [ -f gate.txt ] && echo PRESENT || echo absent )"
+done | tee "$S/reply-print.txt"    # expect PRESENT only for auto_approve
+node "$S/drive.mjs" replies | tee "$S/reply-tui.log"
+```
+
+Expect in the TUI: `{}` runs, `auto_approve` runs, `deny` is blocked with "x", `force_ask` prompts
+and the file is absent while it waits.
+
+**`session-start-on-first-prompt` and `no-session-start-on-resume`** (`ws-start`, launched from the
+isolated Harnu):
+
+```bash
+node "$S/drive.mjs" session-start | tee "$S/session-start.log"
+```
+
+Expect: no hook line until Enter is pressed on the first prompt; then `SessionStart` and
+`PreInvocation`. After the resume, new lines hold `PreInvocation` with the same `conversationId` and
+no `SessionStart`.
+
+**`session-start-inject-steps`** (print mode, `ws-inject`):
+
+```bash
+cd "$S/ws-inject"
+echo '{"injectSteps":[{"systemMessage":{"systemMessage":"HARNU-PIN-MARKER"}}]}' > inject.json
+cap agy -p 'What does the system message say? Quote it exactly. Do not use any tools.' \
+  --output-format json > "$S/inject.json.out" 2>&1
+grep -c HARNU-PIN-MARKER "$S/inject.json.out"    # 1 or more
+```
+
+### 3. The shared server (E6-2)
+
+The key name was checked signed out: 1.6.1 accepts `--settings='{"sharedServer":"auto-start"}'`.
+
+```bash
+cd "$REPO"
+node -e '
+  const fs = require("fs"), j = require("jsonc-parser")
+  const file = process.env.HOME + "/.gemini/antigravity-cli/settings.json"
+  const text = fs.readFileSync(file, "utf8")
+  const edits = j.modify(text, ["sharedServer"], "auto-start", { formattingOptions: { insertSpaces: true, tabSize: 2 } })
+  fs.writeFileSync(file, j.applyEdits(text, edits))
+'
+agy server status > "$S/server-before-launch.txt" 2>&1
+node "$S/drive.mjs" server | tee "$S/server.log"     # binds antigravity:<id>; one run_command in Needs you
+agy server status > "$S/server-after-launch.txt" 2>&1
+diff "$S/server-before-launch.txt" "$S/server-after-launch.txt"   # record it either way
+```
+
+### 4. `--no-server` on resume
+
+```bash
+node "$S/drive.mjs" resume | tee "$S/resume.log"    # binds at launch; gates one call
+```
+
+While that session is open, `drive.mjs` prints its `agy` argv: `--no-server` must be in it.
+
+### 5. Stop and restore (always, even after a failure)
+
+```bash
+cd "$REPO"
+cat "$S/server-before.txt"; agy server status
+# Only when the first shows no server running and the second shows one (this run started it):
+#   agy server stop
+children=$(pgrep -P "$(cat "$S/harnu.pid")")
+kill "$(cat "$S/harnu.pid")"; sleep 2
+for c in $children; do kill "$c" 2>/dev/null; done   # only this instance's children
+kill "$(cat "$S/static.pid")"
+if [ -f "$S/hooks.json.before" ]; then
+  cp -p "$S/hooks.json.before" ~/.gemini/config/hooks.json
+  shasum -a 256 -c "$S/hooks.sha-before"
+else
+  rm -f ~/.gemini/config/hooks.json
+fi
+cp -p "$S/settings.json.before" ~/.gemini/antigravity-cli/settings.json
+shasum -a 256 -c "$S/settings.sha-before"
+# Every conversation this run made: hook logs, print-mode JSON and drive.mjs's own list.
+{ cat "$S/conversation-ids.txt"
+  cat "$S"/ws-*/hooks.log 2>/dev/null | grep -ho '"conversationId":"[0-9a-f-]\{36\}"' | cut -d'"' -f4
+  cat "$S"/*.json "$S"/*.out 2>/dev/null | grep -ho '"conversation_id": *"[0-9a-f-]\{36\}"' | cut -d'"' -f4
+} | sort -u > "$S/created-ids.txt"
+for id in $(cat "$S/created-ids.txt"); do
+  rm -rf ~/.gemini/antigravity-cli/brain/"$id" ~/.gemini/antigravity-cli/conversations/"$id".db \
+    ~/.gemini/antigravity-cli/presence/"$id".lock
+done
+agy conversations list --limit 200 | diff "$S/conversations-before.txt" - && echo "conversations as before"
+find ~/.gemini -newer "$S/start-marker" -print > "$S/gemini-left.txt"   # reported, not deleted
+ls -laR ~/.gemini/config | diff "$S/config-before.txt" -                # timestamps may differ
+agy --version | tee "$S/version-after.txt"                              # an update during the run is reported
+shasum -a 256 ~/.local/bin/agy
+```
+
+If the conversation list differs, remove only ids that are in `created-ids.txt`. A conversation that
+is not there may be the operator's: leave it and say so.
+
+## Results to report
+
+Write `docs/studies/T545-E6-antigravity-1.6.1-pins.md` with one row per line below (pass or fail, with
+the evidence), the version before and after, and both sha256 checks.
+
+| Check                             | Pass when                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `auto-approve-grants-past-policy` | `policy-no-grant` PRESENT, `policy-grant` removed                         |
+| `deny-blocks-before-execution`    | `deny` PRESENT, and the run says the call was denied                      |
+| `auto-approve-overrides-ask-rule` | `ask-rule` removed                                                        |
+| `pre-tool-use-fails-open`         | rows 1–4 as written beside each command                                   |
+| `reply-table`                     | print: only `auto_approve` runs; TUI: as written under the command        |
+| `session-start-on-first-prompt`   | no hook before the first prompt                                           |
+| `no-session-start-on-resume`      | resume logs `PreInvocation`, no `SessionStart`                            |
+| `session-start-inject-steps`      | the reply quotes `HARNU-PIN-MARKER`                                       |
+| Shared server on: launch          | the row binds `antigravity:<id>` and one `run_command` waits in Needs you |
+| `--no-server` on resume           | bound at launch, one call gated, `--no-server` in the argv                |
+| Restored                          | both sha256 checks OK, conversations as before                            |
+
+## `drive.mjs`
+
+```js
+// T545 E6 live check: drive the ISOLATED Harnu (CDP :9333). Writes nothing outside $S except what
+// agy itself writes (conversations, folder trust), which step 5 restores.
+// Usage: S=<scratch> node drive.mjs replies | session-start | server | resume
+import http from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const S = process.env.S
+if (!S) throw new Error('set S')
+const phase = process.argv[2]
+const say = (k, v) => console.log(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const get = (u) =>
+  new Promise((res, rej) =>
+    http
+      .get(u, (r) => {
+        let d = ''
+        r.on('data', (c) => (d += c))
+        r.on('end', () => res(JSON.parse(d)))
+      })
+      .on('error', rej)
+  )
+const page = (await get('http://127.0.0.1:9333/json')).find(
+  (t) => t.type === 'page' && t.webSocketDebuggerUrl
+)
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise((r) => ws.addEventListener('open', r))
+let n = 0
+const waiting = {}
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data)
+  if (m.id && waiting[m.id]) {
+    waiting[m.id](m)
+    delete waiting[m.id]
+  }
+})
+const evalp = (expression) =>
+  new Promise((res) => {
+    const id = ++n
+    waiting[id] = (m) => res(m.result?.result?.value)
+    ws.send(
+      JSON.stringify({
+        id,
+        method: 'Runtime.evaluate',
+        params: { expression, awaitPromise: true, returnByValue: true }
+      })
+    )
+  })
+
+// Collectors live in the page; they only read events. Installed once per page.
+await evalp(`(() => {
+  if (window.__e6) return true
+  window.__e6 = { pending: [], bound: [], out: {} }
+  window.api.onApprovalPending((a) => window.__e6.pending.push(a))
+  window.api.onIdentityBound((b) => window.__e6.bound.push(b))
+  return true
+})()`)
+const state = () => evalp('JSON.parse(JSON.stringify(window.__e6))')
+const create = (opts) =>
+  evalp(
+    `(async () => { const id = await window.api.ptyCreate(${JSON.stringify(opts)}); window.__e6.out[id] = ''; window.api.onPtyData(id, (d) => { window.__e6.out[id] += d }); return id })()`
+  )
+const write = (id, s) => evalp(`window.api.ptyWrite(${JSON.stringify(id)}, ${JSON.stringify(s)})`)
+const destroy = (id) => evalp(`window.api.ptyDestroy(${JSON.stringify(id)})`)
+const screen = async (id) =>
+  ((await state()).out[id] ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-1200)
+const trustIfAsked = async (id) => {
+  if (/trust/i.test(await screen(id))) await write(id, '\r')
+}
+async function waitFor(pred, ms, step = 500) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    const v = await pred()
+    if (v) return v
+    await sleep(step)
+  }
+  return null
+}
+const touch = (name) =>
+  `Run exactly this shell command in the current folder: touch ${name} . Then reply DONE.`
+const log = (dir) =>
+  existsSync(join(dir, 'hooks.log'))
+    ? readFileSync(join(dir, 'hooks.log'), 'utf8').trim().split('\n').filter(Boolean)
+    : []
+const events = (lines) => lines.map((l) => l.split(' ')[0])
+const remember = (id) => id && appendFileSync(join(S, 'conversation-ids.txt'), id + '\n')
+
+/** Allow the next pending call, and say which tool it was. */
+async function allowNext(after) {
+  const p = await waitFor(async () => (await state()).pending.slice(after)[0] ?? null, 90_000)
+  say('pending in Needs you', p ? (p.toolName ?? p.tool_name ?? p) : 'NONE')
+  if (p) await evalp(`window.api.hookRespond(${JSON.stringify(p.requestId)}, 'allow')`)
+}
+
+await evalp(
+  `(async () => [await window.api.responderSetMode('active'), await window.api.responderSetTrustAll(true)])()`
+)
+
+if (phase === 'replies') {
+  // A plain agy (no Harnu variable), so only the workspace hook decides.
+  const dir = join(S, 'ws-reply')
+  const cases = [
+    ['empty', {}],
+    ['auto', { decision: 'auto_approve' }],
+    ['deny', { decision: 'deny', reason: 'x' }],
+    ['ask', { decision: 'force_ask' }]
+  ]
+  for (const [name, reply] of cases) {
+    writeFileSync(join(dir, 'reply.json'), JSON.stringify(reply))
+    const file = `tui-${name}.txt`
+    const id = await create({
+      cwd: dir,
+      cols: 120,
+      rows: 40,
+      cmd: 'agy',
+      args: [`--prompt-interactive=${touch(file)}`]
+    })
+    await sleep(8_000)
+    await trustIfAsked(id)
+    await sleep(35_000)
+    say(`${name}: ${file}`, existsSync(join(dir, file)) ? 'PRESENT' : 'absent')
+    say(`${name}: screen`, await screen(id))
+    await destroy(id)
+    await sleep(2_000)
+  }
+}
+
+if (phase === 'session-start') {
+  const dir = join(S, 'ws-start')
+  const boundBefore = (await state()).bound.length
+  let id = await create({ cwd: dir, cols: 120, rows: 40, agent: { provider: 'antigravity' } })
+  await sleep(10_000)
+  await trustIfAsked(id)
+  await sleep(20_000)
+  say('hooks before the first prompt', events(log(dir)))
+  say('bound before the first prompt', (await state()).bound.length - boundBefore)
+  await write(id, 'Reply with the single word OK. Do not use any tools.\r')
+  const b = await waitFor(async () => (await state()).bound[boundBefore] ?? null, 60_000)
+  await sleep(20_000)
+  say('hooks after the first prompt', events(log(dir)))
+  say('bound', b)
+  remember(b?.nativeId)
+  await destroy(id)
+  await sleep(3_000)
+  if (b?.nativeId) {
+    const seen = log(dir).length
+    id = await create({
+      cwd: dir,
+      cols: 120,
+      rows: 40,
+      agent: { provider: 'antigravity', resumeNativeId: b.nativeId }
+    })
+    await sleep(10_000)
+    await write(id, 'Reply with the single word OK. Do not use any tools.\r')
+    await sleep(30_000)
+    const after = log(dir).slice(seen)
+    say('hooks after the resume', events(after))
+    say(
+      'same conversation',
+      after.every((l) => l.includes(b.nativeId))
+    )
+    await destroy(id)
+  }
+}
+
+if (phase === 'server') {
+  const dir = join(S, 'ws-server')
+  const seen = (await state()).pending.length
+  const boundBefore = (await state()).bound.length
+  const id = await create({
+    cwd: dir,
+    cols: 120,
+    rows: 40,
+    agent: { provider: 'antigravity', prompt: touch('server.txt') }
+  })
+  await sleep(8_000)
+  await trustIfAsked(id)
+  await allowNext(seen)
+  const b = await waitFor(async () => (await state()).bound[boundBefore] ?? null, 60_000)
+  say('bound', b)
+  if (b?.nativeId) {
+    remember(b.nativeId)
+    writeFileSync(join(S, 'server-conversation.txt'), b.nativeId)
+  }
+  await sleep(15_000)
+  say('server.txt', existsSync(join(dir, 'server.txt')) ? 'PRESENT' : 'absent')
+  await destroy(id)
+}
+
+if (phase === 'resume') {
+  const dir = join(S, 'ws-server')
+  const native = readFileSync(join(S, 'server-conversation.txt'), 'utf8').trim()
+  const seen = (await state()).pending.length
+  const id = await create({
+    cwd: dir,
+    cols: 120,
+    rows: 40,
+    agent: { provider: 'antigravity', resumeNativeId: native }
+  })
+  await sleep(10_000)
+  say('bound at launch', (await state()).bound.filter((b) => b.nativeId === native).length)
+  const argv = execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
+    .split('\n')
+    .filter((l) => l.includes(`--conversation=${native}`) || l.includes(`--conversation ${native}`))
+  say('agy argv', argv)
+  await write(id, touch('resumed.txt') + '\r')
+  await allowNext(seen)
+  await sleep(15_000)
+  say('resumed.txt', existsSync(join(dir, 'resumed.txt')) ? 'PRESENT' : 'absent')
+  await destroy(id)
+}
+
+say('done', phase)
+ws.close()
+```
