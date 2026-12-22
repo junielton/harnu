@@ -83,15 +83,46 @@ node -e '
 # Prints the id of the last conversation the isolated Harnu had in a folder; fails when there is none.
 cat > "$S/e8-conversation.cjs" <<'EOF'
 const fs = require('fs')
-const [ledger, ws] = process.argv.slice(2)
+// `before` lists the conversations there already were: an earlier pass's answer must not count.
+const [ledger, ws, before] = process.argv.slice(2)
 let own
 try {
+  const old = fs.readFileSync(before, 'utf8').split('\n')
   const all = JSON.parse(fs.readFileSync(ledger, 'utf8')).providers.antigravity ?? []
-  own = all.filter((e) => e.cwd.endsWith(`/${ws}`)).pop()
+  own = all.filter((e) => e.cwd.endsWith(`/${ws}`) && !old.includes(e.nativeId)).pop()
 } catch {}
 if (!own) process.exit(1)
 console.log(own.nativeId)
 EOF
+# Counts the steps in which the model of a conversation replied.
+cat > "$S/e8-replies.cjs" <<'EOF'
+const fs = require('fs')
+const [home, id] = process.argv.slice(2)
+const logs = `${home}/.gemini/antigravity-cli/brain/${id}/.system_generated/logs`
+const replies = (name) => {
+  let text = ''
+  try {
+    text = fs.readFileSync(`${logs}/${name}`, 'utf8')
+  } catch {}
+  return text.split('\n').filter((line) => {
+    try {
+      return JSON.parse(line).type === 'PLANNER_RESPONSE'
+    } catch {
+      return false
+    }
+  }).length
+}
+console.log(Math.max(replies('transcript.jsonl'), replies('transcript_full.jsonl')))
+EOF
+node -e '
+  const fs = require("fs")
+  let all = []
+  try {
+    all = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).providers.antigravity ?? []
+  } catch {}
+  process.stdout.write(all.map((e) => `${e.nativeId}\n`).join(""))
+' "$S/userData/own-sessions.json" > "$S/e8-ledger-before.txt" || exit 1
+touch "$S/e8-marker" || exit 1
 # Adds E8's three folders to the isolated Harnu: its "Add folder" button opens the system picker.
 cat > "$S/add-folders.mjs" <<'EOF'
 const [port, S] = process.argv.slice(2)
@@ -176,7 +207,9 @@ check, and again with `after` when its last block is done. After a first change,
 the E6 runbook's "If `agy` changed" says, then repeat all of E6's and E8's checks once, in this sitting. A second change ends the checks: restore and report.
 
 **A check with no reply in the pane has not run.** Where a check sends a prompt, wait for the reply
-before you run its block. Without a session, the log counts are equal whatever Harnu does.
+before you run its block. Each block fails unless this pass's conversation holds that reply: an `agy`
+that did not run or did not answer, and a conversation from before "Before the checks", count for
+nothing. In a repeat, run "Before the checks" again first.
 
 ## 1. Nothing is sent before the first prompt
 
@@ -185,16 +218,19 @@ Type nothing. Wait 20 seconds, then:
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-before.txt" ] ||
+[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-before.txt" ] && [ -n "$REPO" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
 before=$(cat "$S/e8-answered-before.txt"); now=$(grep -c 'environment doc answered' "$S/harnu.log")
 echo "answered before: $before, now: $now"
 [ "$now" = "$before" ] || { echo "FAIL: something was answered before the first prompt." >&2; exit 1; }
+# Without an agy there, the two numbers are equal whatever Harnu does.
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" agy-in ws-doc ||
+  { echo "FAIL: no agy is running in ws-doc, so this check proves nothing." >&2; exit 1; }
 )
 ```
 
 Pass: the block does not fail, the pane shows `agy` waiting for a prompt, **and** check 2 then passes
-in this same session. With no session here, the numbers are equal whatever Harnu does.
+in this same session.
 
 ## 2. The doc arrives with the first prompt
 
@@ -207,13 +243,19 @@ In that session, send:
 (
 [ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-expected-length.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
-grep 'environment doc answered' "$S/harnu.log" | tail -n 1
+line=$(grep 'environment doc answered' "$S/harnu.log" | tail -n 1)
+echo "$line"
 cat "$S/e8-expected-length.txt"
 grep -c 'environment doc answered' "$S/harnu.log" | tee "$S/e8-answered-after-first.txt"
-node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc >/dev/null ||
+id=$(node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc "$S/e8-ledger-before.txt") ||
   { echo "FAIL: no session ran in ws-doc, so checks 1 and 2 prove nothing." >&2; exit 1; }
 [ "$(cat "$S/e8-answered-after-first.txt")" = "$(($(cat "$S/e8-answered-before.txt") + 1))" ] ||
   { echo "FAIL: there is not exactly one new line." >&2; exit 1; }
+chars=$(printf '%s' "$line" | sed -n 's/.*(\([0-9]*\) chars).*/\1/p')
+grep -qE "^(en|pt-BR): ${chars:-none}\$" "$S/e8-expected-length.txt" ||
+  { echo "FAIL: the line does not report the length of the document." >&2; exit 1; }
+[ "$(node "$S/e8-replies.cjs" "$HOME" "$id")" -ge 1 ] ||
+  { echo "FAIL: the model has not replied in this conversation." >&2; exit 1; }
 )
 ```
 
@@ -233,6 +275,12 @@ session, send:
 [ -n "$S" ] && [ -f "$S/e8-expected-end.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
 cat "$S/e8-expected-end.txt"   # with the app in pt-BR, only the language named in the last one differs
+id=$(node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc "$S/e8-ledger-before.txt") ||
+  { echo "FAIL: no session ran in ws-doc." >&2; exit 1; }
+# Both prompts answered. Check 4 counts the replies from here.
+n=$(node "$S/e8-replies.cjs" "$HOME" "$id")
+[ "$n" -ge 2 ] || { echo "FAIL: the model has not replied to the second prompt." >&2; exit 1; }
+echo "$n" > "$S/e8-replies-before-restart.txt"
 )
 ```
 
@@ -256,9 +304,10 @@ first prompt again and **wait for the reply in the pane**.
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] ||
+[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] &&
+  [ -f "$S/e8-replies-before-restart.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then the checks above." >&2; exit 1; }
-id=$(node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc) ||
+id=$(node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc "$S/e8-ledger-before.txt") ||
   { echo "FAIL: no session ran in ws-doc." >&2; exit 1; }
 # Read first, searched after: the search is then not in its own list.
 running=$(ps -ww -axo command=)
@@ -268,6 +317,8 @@ echo "agy was started again with --conversation=$id"
 after=$(cat "$S/e8-answered-after-first.txt"); now=$(grep -c 'environment doc answered' "$S/harnu.log")
 echo "answered after the first prompt: $after, now: $now"
 [ "$now" = "$after" ] || { echo "FAIL: the resume was answered with the doc." >&2; exit 1; }
+[ "$(node "$S/e8-replies.cjs" "$HOME" "$id")" -gt "$(cat "$S/e8-replies-before-restart.txt")" ] ||
+  { echo "FAIL: the model has not replied since the restart." >&2; exit 1; }
 )
 ```
 
@@ -283,8 +334,10 @@ session, send check 2's first prompt and **wait for the reply in the pane**. The
 (
 [ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then the checks above." >&2; exit 1; }
-node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc-off >/dev/null ||
+id=$(node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc-off "$S/e8-ledger-before.txt") ||
   { echo "FAIL: no session ran in ws-doc-off." >&2; exit 1; }
+[ "$(node "$S/e8-replies.cjs" "$HOME" "$id")" -ge 1 ] ||
+  { echo "FAIL: the model has not replied in ws-doc-off." >&2; exit 1; }
 after=$(cat "$S/e8-answered-after-first.txt"); now=$(grep -c 'environment doc answered' "$S/harnu.log")
 echo "answered after the first prompt: $after, now: $now"
 [ "$now" = "$after" ] || { echo "FAIL: the doc was answered with the setting off." >&2; exit 1; }
@@ -309,12 +362,12 @@ permission into `settings.json`, which the restore would refuse. Then send:
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/ws-stderr/hooks.log" ] && [ -f "$S/start-marker" ] ||
+[ -n "$S" ] && [ -f "$S/ws-stderr/hooks.log" ] && [ -f "$S/e8-marker" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
 echo "events that ran:"; cut -d' ' -f1 "$S/ws-stderr/hooks.log" | sort | uniq -c
 echo "files agy wrote that hold the text (names only):"
 # With the dash: the prompt above is stored too, and must not count.
-find "$HOME/.gemini" -type f -newer "$S/start-marker" -exec grep -lF HARNU-STDERR- {} + 2>/dev/null
+find "$HOME/.gemini" -type f -newer "$S/e8-marker" -exec grep -lF HARNU-STDERR- {} + 2>/dev/null
 true
 )
 ```
@@ -339,7 +392,10 @@ const fs = require('fs')
 const [S, home] = process.argv.slice(-2)
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 const docs = Object.values(read(`${S}/e8-expected-doc.json`))
-const own = read(`${S}/userData/own-sessions.json`).providers.antigravity ?? []
+// Only this pass's conversations: an earlier one holds a doc of its own.
+const old = fs.readFileSync(`${S}/e8-ledger-before.txt`, 'utf8').split('\n')
+const all = read(`${S}/userData/own-sessions.json`).providers.antigravity ?? []
+const own = all.filter((e) => !old.includes(e.nativeId))
 // Every step agy stored for a folder's conversation, from both transcript files.
 const stepsOf = (ws) => {
   const entry = own.filter((e) => e.cwd.endsWith(`/${ws}`)).pop()
@@ -412,14 +468,14 @@ the ones from E8's three folders to the list E6 step 5 removes. No other convers
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/userData/own-sessions.json" ] && [ -f "$S/conversation-ids.txt" ] ||
+[ -n "$S" ] && [ -f "$S/userData/own-sessions.json" ] && [ -f "$S/conversation-ids.txt" ] && [ -n "$REPO" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook; the isolated Harnu keeps the ids in userData/own-sessions.json under S." >&2; exit 1; }
 node -e '
   const fs = require("fs")
   const ledger = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
   for (const e of ledger.providers.antigravity ?? [])
     if (/\/ws-(doc|doc-off|stderr)$/.test(e.cwd)) console.log(e.nativeId)
-' "$S/userData/own-sessions.json" | tee -a "$S/conversation-ids.txt"
+' "$S/userData/own-sessions.json" | bash "$REPO/docs/dev/live-check-T545-E6-files.sh" own-ids | tee -a "$S/conversation-ids.txt"
 # The key is read from its file, so it is in no command line and is never printed.
 key="$S/userData/hook-proof-key"
 [ -s "$key" ] ||

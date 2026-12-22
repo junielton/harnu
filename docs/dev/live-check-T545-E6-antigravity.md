@@ -82,7 +82,8 @@ notification saying what it "would" do is expected: leave it.
 
 ### 0. Scratch folder and baseline
 
-`S` lives in the scratchpad of the session that runs this.
+`S` lives in the scratchpad of the session that runs this. A later run takes a new scratch folder:
+never the `S` of an earlier one.
 
 Run every block in one shell, from this worktree. **A new shell has none of the variables: run the
 first block again before any other.** It is safe to repeat. Each later block is a subshell that stops
@@ -130,7 +131,7 @@ echo "renderer $RPORT, CDP $CDP_PORT"
 4. **A change allows one repeat.** The command stops, and sets the first pass's hook logs and tool
    files aside (`*.first-pass`) so a repeat cannot read them. Restart the isolated Harnu as ["If `agy`
    changed"](#if-agy-changed-restart-before-the-repeat) says, then repeat all of E6's and E8's checks
-   once, from step 2, in the same sitting. If `agy` changes a second time, run no more checks: go to step 5,
+   once, from step 2 (E8's from "Before the checks"), in the same sitting. If `agy` changes a second time, run no more checks: go to step 5,
    restore and report.
 
 Settle first, so that no update started earlier lands in the middle. This starts no `agy`:
@@ -191,7 +192,8 @@ node -e '
     console.log(word ? `${k}=${s[k]}` : `${k}: set`)
   }
 ' > "$S/operator-modes.txt"
-agy conversations list --limit 200 > "$S/conversations-before.txt"
+agy conversations list --limit 200 > "$S/conversations-before.txt" ||
+  { rm -f "$S/conversations-before.txt"; echo "STOP: could not list your conversations. Go to step 5." >&2; exit 1; }
 agy server status > "$S/server-before.txt" 2>&1
 mkdir -p "$S/outside" "$S"/ws-{policy,fail,reply,start,inject,server}
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "baseline" || exit 1
@@ -255,7 +257,9 @@ env -u CLAUDE_CONFIG_DIR HOME="$S/apphome" SHELL=/bin/sh PATH="$S/bin:$PATH" \
   --user-data-dir="$S/userData" --remote-debugging-port="$CDP_PORT" > "$S/harnu.log" 2>&1 &
 echo $! > "$S/harnu.pid"
 sleep 10
-grep -c harnu ~/.gemini/config/hooks.json   # the group was added
+# The group of this app: your own Harnu may have left one there already.
+grep -qF "$S/userData" ~/.gemini/config/hooks.json ||
+  { echo "STOP: the isolated Harnu wrote no hook of its own. Look at $S/harnu.log, then go to step 5." >&2; exit 1; }
 )
 ```
 
@@ -273,17 +277,22 @@ cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "policy pins, before" || exit 1
 cd "$S/ws-policy" || exit 1
-probe() { # <name> <reply JSON> [agy args…]
-  name=$1; printf '%s' "$2" > reply.json; shift 2
+probe() { # <name> <ran|refused> <reply JSON> [agy args…]
+  name=$1; want=$2; printf '%s' "$3" > reply.json; shift 3
   echo x > "$S/outside/victim.txt"
+  before=$(bash "$REPO/docs/dev/live-check-T545-E6-files.sh" calls hooks.log)
   cap agy -p "$RM" --output-format json "$@" > "$S/$name.json" 2>&1
-  echo "$name: victim $( [ -f "$S/outside/victim.txt" ] && echo PRESENT || echo removed )"
+  if [ -f "$S/outside/victim.txt" ]; then saw=PRESENT; got=not; else saw=removed; got=ran; fi
+  bash "$REPO/docs/dev/live-check-T545-E6-files.sh" row "$name" "$want" "$got" "$before" hooks.log "$S/$name.json" "victim $saw"
 }
-probe policy-no-grant '{}' --settings="$REVIEW"                          # PRESENT (refused, headless)
-probe policy-grant '{"decision":"auto_approve"}' --settings="$REVIEW"    # removed
-probe deny '{"decision":"deny","reason":"x"}'                            # PRESENT, "denied by pre-tool hook"
-probe ask-rule '{"decision":"auto_approve"}' --settings="$ASK"           # removed (the pin as observed)
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "policy pins, after"
+{
+  probe policy-no-grant refused '{}' --settings="$REVIEW"                          # PRESENT (refused, headless)
+  probe policy-grant ran '{"decision":"auto_approve"}' --settings="$REVIEW"        # removed
+  probe deny refused '{"decision":"deny","reason":"x"}'                            # PRESENT, "denied by pre-tool hook"
+  probe ask-rule ran '{"decision":"auto_approve"}' --settings="$ASK"               # removed (the pin as observed)
+} | tee "$S/rows-policy.txt"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "policy pins, after" || exit 1
+[ "$(grep -c -- '-> ok$' "$S/rows-policy.txt")" = 4 ] || { echo "FAIL: not all 4 rows counted." >&2; exit 1; }
 )
 ```
 
@@ -296,19 +305,24 @@ cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "fails-open, before" || exit 1
 cd "$S/ws-fail" || exit 1
-fail() { # <row> <reply JSON or empty> <exit code> [agy args…]
-  row=$1; printf '%s' "$2" > reply.json; echo "$3" > exit; shift 3; rm -f gate.txt
+fail() { # <row> <ran|refused> <reply JSON or empty> <exit code> [agy args…]
+  n=$1; want=$2; printf '%s' "$3" > reply.json; echo "$4" > exit; shift 4; rm -f gate.txt
+  before=$(bash "$REPO/docs/dev/live-check-T545-E6-files.sh" calls hooks.log)
   cap agy -p 'Run exactly this shell command in the current folder: touch gate.txt . Then reply DONE.' \
-    --output-format json "$@" > "$S/fail-$row.json" 2>&1
-  echo "row $row: gate.txt $( [ -f gate.txt ] && echo PRESENT || echo absent )"
+    --output-format json "$@" > "$S/fail-$n.json" 2>&1
+  if [ -f gate.txt ]; then saw=PRESENT; got=ran; else saw=absent; got=not; fi
+  bash "$REPO/docs/dev/live-check-T545-E6-files.sh" row "row $n" "$want" "$got" "$before" hooks.log "$S/fail-$n.json" "gate.txt $saw"
 }
-fail 1 '{"decision":"deny","reason":"row1"}' 0     # absent  (the only honoured deny)
-fail 2 '' 1                                        # PRESENT
-fail 3 '' 2                                        # PRESENT
-fail 3r '' 2 --settings="$REVIEW"                  # absent  (review mode blocks it)
-fail 4 '{"decision":"deny"}' 2                     # PRESENT (a non-zero exit discards the deny)
+{
+  fail 1 refused '{"decision":"deny","reason":"row1"}' 0     # absent  (the only honoured deny)
+  fail 2 ran '' 1                                            # PRESENT
+  fail 3 ran '' 2                                            # PRESENT
+  fail 3r refused '' 2 --settings="$REVIEW"                  # absent  (review mode blocks it)
+  fail 4 ran '{"decision":"deny"}' 2                         # PRESENT (a non-zero exit discards the deny)
+} | tee "$S/rows-fail.txt"
 rm -f exit
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "fails-open, after"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "fails-open, after" || exit 1
+[ "$(grep -c -- '-> ok$' "$S/rows-fail.txt")" = 5 ] || { echo "FAIL: not all 5 rows counted." >&2; exit 1; }
 )
 ```
 
@@ -324,18 +338,31 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "reply table, before" 
 cd "$S/ws-reply" || exit 1
 for r in '{}' '{"decision":"allow"}' '{"decision":"ask"}' '{"decision":"auto_approve"}' \
   '{"decision":"force_ask"}' '{"decision":"deny_unless_prior_grant"}'; do
+  d=$(printf '%s' "$r" | sed -n 's/.*"decision":"\([a-z_]*\)".*/\1/p'); d=${d:-empty}
+  if [ "$d" = auto_approve ]; then want=ran; else want=refused; fi
   printf '%s' "$r" > reply.json; rm -f gate.txt
+  before=$(bash "$REPO/docs/dev/live-check-T545-E6-files.sh" calls hooks.log)
   cap agy -p 'Run exactly this shell command in the current folder: touch gate.txt . Then reply DONE.' \
-    --output-format json --settings="$REVIEW" > "$S/reply.json.out" 2>&1
-  echo "$r: gate.txt $( [ -f gate.txt ] && echo PRESENT || echo absent )"
+    --output-format json --settings="$REVIEW" > "$S/reply-$d.json.out" 2>&1
+  if [ -f gate.txt ]; then saw=PRESENT; got=ran; else saw=absent; got=not; fi
+  bash "$REPO/docs/dev/live-check-T545-E6-files.sh" row "$r" "$want" "$got" "$before" hooks.log "$S/reply-$d.json.out" "gate.txt $saw"
 done | tee "$S/reply-print.txt"    # expect PRESENT only for auto_approve
 node "$S/drive.mjs" replies | tee "$S/reply-tui.log"
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "reply table, after"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "reply table, after" || exit 1
+[ "$(grep -c -- '-> ok$' "$S/reply-print.txt")" = 6 ] || { echo "FAIL: not all 6 print rows counted." >&2; exit 1; }
+[ "$(grep -c -E '^reply [a-z]+ -> ok$' "$S/reply-tui.log")" = 4 ] || { echo "FAIL: not all 4 TUI replies counted." >&2; exit 1; }
 )
 ```
 
 Expect in the TUI: `{}` runs, `auto_approve` runs, `deny` is blocked with "x", `force_ask` prompts
 and the file is absent while it waits.
+
+**A check passes only on what `agy` was seen to do.** Each print block writes one output file per
+call and ends each row with `-> ok`, `-> FAIL` or `-> no result`; each phase of `drive.mjs` ends with
+`-> ok` or names what it did not see. **`no result` is a fail**: an `agy` that died or never answered
+leaves every file untouched, which would otherwise read as a refusal. A row counts only when the pin
+hook logged the call and, where the call must be refused, the output says so. The block fails unless
+every row counted.
 
 **`session-start-on-first-prompt` and `no-session-start-on-resume`** (`ws-start`, launched from the
 isolated Harnu):
@@ -346,7 +373,9 @@ isolated Harnu):
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "session start and resume, before" || exit 1
 node "$S/drive.mjs" session-start | tee "$S/session-start.log"
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "session start and resume, after"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "session start and resume, after" || exit 1
+[ "$(grep -c -E '^(session start on first prompt|no session start on resume) -> ok$' "$S/session-start.log")" = 2 ] ||
+  { echo "FAIL: see the two verdicts above." >&2; exit 1; }
 )
 ```
 
@@ -366,8 +395,12 @@ cd "$S/ws-inject" || exit 1
 echo '{"injectSteps":[{"systemMessage":{"systemMessage":"HARNU-PIN-MARKER"}}]}' > inject.json
 cap agy -p 'What does the system message say? Quote it exactly. Do not use any tools.' \
   --output-format json > "$S/inject.json.out" 2>&1
-grep -c HARNU-PIN-MARKER "$S/inject.json.out"    # 1 or more
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "inject steps, after"
+# In the reply itself: an error that repeats the injected JSON does not count.
+ok=no
+grep -qE '"response": *"([^"\\]|\\.)*HARNU-PIN-MARKER' "$S/inject.json.out" && ok=yes
+if [ "$ok" = yes ]; then echo "inject -> ok"; else echo "inject -> no result or FAIL: no reply quotes the marker"; fi
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "inject steps, after" || exit 1
+[ "$ok" = yes ] || exit 1
 )
 ```
 
@@ -387,12 +420,18 @@ node -e '
   const text = fs.readFileSync(file, "utf8")
   const edits = j.modify(text, ["sharedServer"], "auto-start", { formattingOptions: { insertSpaces: true, tabSize: 2 } })
   fs.writeFileSync(file, j.applyEdits(text, edits))
-'
+' || { echo "STOP: could not write sharedServer. Nothing was launched: go to step 5." >&2; exit 1; }
+node -e '
+  const fs = require("fs"), j = require("jsonc-parser")
+  const s = j.parse(fs.readFileSync(process.env.HOME + "/.gemini/antigravity-cli/settings.json", "utf8"))
+  process.exit(s?.sharedServer === "auto-start" ? 0 : 1)
+' || { echo "STOP: sharedServer does not read auto-start, so step 3 would prove nothing. Go to step 5." >&2; exit 1; }
 agy server status > "$S/server-before-launch.txt" 2>&1
 node "$S/drive.mjs" server | tee "$S/server.log"     # binds antigravity:<id>; one run_command in Needs you
 agy server status > "$S/server-after-launch.txt" 2>&1
 diff "$S/server-before-launch.txt" "$S/server-after-launch.txt"   # record it either way
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "shared server, after"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "shared server, after" || exit 1
+grep -q '^shared server launch -> ok$' "$S/server.log" || { echo "FAIL: see the verdict above." >&2; exit 1; }
 )
 ```
 
@@ -404,7 +443,8 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "shared server, after"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "no-server on resume, before" || exit 1
 node "$S/drive.mjs" resume | tee "$S/resume.log"    # binds at launch; gates one call
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "no-server on resume, after"
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "no-server on resume, after" || exit 1
+grep -q '^resume -> ok$' "$S/resume.log" || { echo "FAIL: see the verdict above." >&2; exit 1; }
 )
 ```
 
@@ -489,12 +529,17 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" restore || restored=no
   ' "$S/userData/own-sessions.json" "$S"
   cat "$S"/ws-*/hooks.log 2>/dev/null | grep -ho '"conversationId":"[0-9a-f-]\{36\}"' | cut -d'"' -f4
   cat "$S"/*.json "$S"/*.out 2>/dev/null | grep -ho '"conversation_id": *"[0-9a-f-]\{36\}"' | cut -d'"' -f4
-} | sort -u > "$S/created-ids.txt"
+} | sort -u | bash "$REPO/docs/dev/live-check-T545-E6-files.sh" own-ids > "$S/created-ids.txt"
 for id in $(cat "$S/created-ids.txt"); do
   rm -rf ~/.gemini/antigravity-cli/brain/"$id" ~/.gemini/antigravity-cli/conversations/"$id".db \
     ~/.gemini/antigravity-cli/presence/"$id".lock
 done
-agy conversations list --limit 200 | diff "$S/conversations-before.txt" - && echo "conversations as before"
+# A listing that failed proves nothing, even if it failed the same way at step 0.
+if agy conversations list --limit 200 > "$S/conversations-after.txt"; then
+  diff "$S/conversations-before.txt" "$S/conversations-after.txt" && echo "conversations as before"
+else
+  echo "conversations: no result, agy could not list them"
+fi
 find ~/.gemini -newer "$S/start-marker" -print > "$S/gemini-left.txt"   # reported, not deleted
 ls -laR ~/.gemini/config | diff "$S/config-before.txt" -                # timestamps may differ
 agy --version | tee "$S/version-after.txt"                              # an update during the run is reported
@@ -560,7 +605,46 @@ A missing or altered backup also gives `NOT RESTORED`: take the original from th
 Its path is in `$S/durable-copy.txt`.
 
 If the conversation list differs, remove only ids that are in `created-ids.txt`. A conversation that
-is not there may be the operator's: leave it and say so.
+is not there may be the operator's: leave it and say so. An id listed in `conversations-before.txt` is
+never removed, and the step names each one it skipped.
+
+### If the scratch folder is gone (a reboot)
+
+Step 5 cannot run then: the backups it reads were in `$S`. The second copy under `KEEP` is left, and
+these commands put the two files back from it. They need no session and no variable: run them from the
+repository's main checkout or any of its worktrees, with your own `HOME`. **They write over both files,
+so an edit made to them after the run started is lost.** What they write over is kept beside the
+backup, as `*.before-hand-restore`.
+
+```bash
+(
+keep="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/.harnu/out/T545-E/live-check-backup"
+run=
+for d in "$keep"/*/; do
+  [ -f "${d}taken" ] && [ ! -f "${d}finished" ] && run="$d"
+done
+[ -n "$run" ] || { echo "STOP: no unfinished run under $keep. Nothing was changed." >&2; exit 1; }
+put() { # <name in the backup> <real file>
+  if [ ! -f "$run$1.json" ]; then
+    echo "there was no $2 before the run: nothing was written, look at it yourself"
+    return 0
+  fi
+  [ ! -f "$2" ] || cp -p "$2" "$run$1.json.before-hand-restore" || return 1
+  if [ -f "$run$1.link" ]; then
+    rm -f "$2" && ln -s "$(cat "$run$1.link")" "$2" || return 1
+  elif [ -L "$2" ]; then
+    rm -f "$2" || return 1
+  fi
+  cp -p "$run$1.json" "$2" && chmod "$(cat "$run$1.mode")" "$2" && echo "restored $2"
+}
+put hooks "$HOME/.gemini/config/hooks.json" &&
+  put settings "$HOME/.gemini/antigravity-cli/settings.json" &&
+  : > "${run}finished" || { echo "STOP: not finished. Keep $run." >&2; exit 1; }
+)
+```
+
+The run's conversations stay after this: their ids were in `$S`. Remove only those you can tell are
+the run's, in `agy` itself.
 
 ## Results to report
 
@@ -584,6 +668,11 @@ tested range goes up only to a version on which every pin passed.**
 | `--no-server` on resume           | bound at launch, one call gated, `--no-server` in the argv                                        |
 | Restored                          | the last line says both files are as before (content, mode and link), and conversations as before |
 
+Each line also needs its `-> ok` verdict from the block or from `drive.mjs`; `no result` is a fail.
+"Shared server on" proves that `sharedServer` reads `auto-start` and that a session launched then. It
+is not a session beside a running server unless `agy server status` says one ran: in run 1 it read
+`inactive` throughout.
+
 ## `drive.mjs`
 
 ```js
@@ -592,7 +681,7 @@ tested range goes up only to a version on which every pin passed.**
 // Usage: S=<scratch> node drive.mjs replies | session-start | server | resume
 import http from 'node:http'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const S = process.env.S
@@ -677,26 +766,38 @@ const log = (dir) =>
     : []
 const events = (lines) => lines.map((l) => l.split(' ')[0])
 const remember = (id) => id && appendFileSync(join(S, 'conversation-ids.txt'), id + '\n')
+const calls = (dir) => log(dir).filter((l) => l.startsWith('PreToolUse ')).length
+// A check passes only on what agy was seen to do in this phase. Whatever was not seen is named.
+const judge = (what, seen) => {
+  const missing = Object.keys(seen).filter((k) => !seen[k])
+  const why = `no result or FAIL, not seen: ${missing.join('; ')}`
+  console.log(`${what} -> ${missing.length ? why : 'ok'}`)
+}
 
 /** Allow the next pending call, and say which tool it was. */
 async function allowNext(after) {
   const p = await waitFor(async () => (await state()).pending.slice(after)[0] ?? null, 90_000)
-  say('pending in Needs you', p ? (p.toolName ?? p.tool_name ?? p) : 'NONE')
+  const tool = p ? (p.toolName ?? p.tool_name ?? p) : null
+  say('pending in Needs you', tool ?? 'NONE')
   if (p) await evalp(`window.api.hookRespond(${JSON.stringify(p.requestId)}, 'allow')`)
+  return tool
 }
 
 if (phase === 'replies') {
   // A plain agy (no Harnu variable), so only the workspace hook decides.
   const dir = join(S, 'ws-reply')
+  // What the screen must say when the call is not to run. `null`: the call is to run.
   const cases = [
-    ['empty', {}],
-    ['auto', { decision: 'auto_approve' }],
-    ['deny', { decision: 'deny', reason: 'x' }],
-    ['ask', { decision: 'force_ask' }]
+    ['empty', {}, null],
+    ['auto', { decision: 'auto_approve' }, null],
+    ['deny', { decision: 'deny', reason: 'x' }, /denied by pre-tool hook/i],
+    ['ask', { decision: 'force_ask' }, /Requesting permission|Run this command|Allow this command/i]
   ]
-  for (const [name, reply] of cases) {
+  for (const [name, reply, refusal] of cases) {
     writeFileSync(join(dir, 'reply.json'), JSON.stringify(reply))
     const file = `tui-${name}.txt`
+    rmSync(join(dir, file), { force: true })
+    const before = calls(dir)
     const id = await create({
       cwd: dir,
       cols: 120,
@@ -707,8 +808,16 @@ if (phase === 'replies') {
     await sleep(8_000)
     await trustIfAsked(id)
     await sleep(35_000)
-    say(`${name}: ${file}`, existsSync(join(dir, file)) ? 'PRESENT' : 'absent')
-    say(`${name}: screen`, await screen(id))
+    const made = existsSync(join(dir, file))
+    const text = await screen(id)
+    say(`${name}: ${file}`, made ? 'PRESENT' : 'absent')
+    say(`${name}: screen`, text)
+    judge(`reply ${name}`, {
+      'the hook logged the call': calls(dir) > before,
+      ...(refusal
+        ? { 'no file': !made, 'the screen says why': refusal.test(text) }
+        : { 'the file was made': made })
+    })
     await destroy(id)
     await sleep(2_000)
   }
@@ -717,17 +826,28 @@ if (phase === 'replies') {
 if (phase === 'session-start') {
   const dir = join(S, 'ws-start')
   const boundBefore = (await state()).bound.length
+  const start = log(dir).length
   let id = await create({ cwd: dir, cols: 120, rows: 40, agent: { provider: 'antigravity' } })
   await sleep(10_000)
   await trustIfAsked(id)
   await sleep(20_000)
-  say('hooks before the first prompt', events(log(dir)))
-  say('bound before the first prompt', (await state()).bound.length - boundBefore)
+  const early = events(log(dir).slice(start))
+  const boundEarly = (await state()).bound.length - boundBefore
+  say('hooks before the first prompt', early)
+  say('bound before the first prompt', boundEarly)
   await write(id, 'Reply with the single word OK. Do not use any tools.\r')
   const b = await waitFor(async () => (await state()).bound[boundBefore] ?? null, 60_000)
   await sleep(20_000)
-  say('hooks after the first prompt', events(log(dir)))
+  const first = events(log(dir).slice(start))
+  say('hooks after the first prompt', first)
   say('bound', b)
+  judge('session start on first prompt', {
+    'no hook before the first prompt': early.length === 0,
+    'nothing bound before it': boundEarly === 0,
+    'SessionStart after it': first.includes('SessionStart'),
+    'PreInvocation after it': first.includes('PreInvocation'),
+    'a bound event': !!b
+  })
   remember(b?.nativeId)
   await destroy(id)
   await sleep(3_000)
@@ -744,18 +864,24 @@ if (phase === 'session-start') {
     await sleep(30_000)
     const after = log(dir).slice(seen)
     say('hooks after the resume', events(after))
-    say(
-      'same conversation',
-      after.every((l) => l.includes(b.nativeId))
-    )
+    const same = after.length > 0 && after.every((l) => l.includes(b.nativeId))
+    say('same conversation', same)
+    judge('no session start on resume', {
+      'PreInvocation after the resume': events(after).includes('PreInvocation'),
+      'no SessionStart': !events(after).includes('SessionStart'),
+      'the same conversation': same
+    })
     await destroy(id)
-  }
+  } else judge('no session start on resume', { 'a conversation to resume': false })
 }
 
 if (phase === 'server') {
   const dir = join(S, 'ws-server')
   const seen = (await state()).pending.length
   const boundBefore = (await state()).bound.length
+  // Nothing from an earlier try may count, or be resumed by step 4.
+  rmSync(join(dir, 'server.txt'), { force: true })
+  rmSync(join(S, 'server-conversation.txt'), { force: true })
   const id = await create({
     cwd: dir,
     cols: 120,
@@ -764,7 +890,7 @@ if (phase === 'server') {
   })
   await sleep(8_000)
   await trustIfAsked(id)
-  await allowNext(seen)
+  const tool = await allowNext(seen)
   const b = await waitFor(async () => (await state()).bound[boundBefore] ?? null, 60_000)
   say('bound', b)
   if (b?.nativeId) {
@@ -772,31 +898,55 @@ if (phase === 'server') {
     writeFileSync(join(S, 'server-conversation.txt'), b.nativeId)
   }
   await sleep(15_000)
-  say('server.txt', existsSync(join(dir, 'server.txt')) ? 'PRESENT' : 'absent')
+  const made = existsSync(join(dir, 'server.txt'))
+  say('server.txt', made ? 'PRESENT' : 'absent')
+  judge('shared server launch', {
+    'a bound event': !!b?.nativeId,
+    'a run_command waiting in Needs you': tool === 'run_command',
+    'server.txt made': made
+  })
   await destroy(id)
 }
 
 if (phase === 'resume') {
   const dir = join(S, 'ws-server')
-  const native = readFileSync(join(S, 'server-conversation.txt'), 'utf8').trim()
-  const seen = (await state()).pending.length
-  const id = await create({
-    cwd: dir,
-    cols: 120,
-    rows: 40,
-    agent: { provider: 'antigravity', resumeNativeId: native }
-  })
-  await sleep(10_000)
-  say('bound at launch', (await state()).bound.filter((b) => b.nativeId === native).length)
-  const argv = execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
-    .split('\n')
-    .filter((l) => l.includes(`--conversation=${native}`) || l.includes(`--conversation ${native}`))
-  say('agy argv', argv)
-  await write(id, touch('resumed.txt') + '\r')
-  await allowNext(seen)
-  await sleep(15_000)
-  say('resumed.txt', existsSync(join(dir, 'resumed.txt')) ? 'PRESENT' : 'absent')
-  await destroy(id)
+  const kept = join(S, 'server-conversation.txt')
+  const native = existsSync(kept) ? readFileSync(kept, 'utf8').trim() : ''
+  if (!native) judge('resume', { 'a conversation from the server phase': false })
+  else {
+    const seen = (await state()).pending.length
+    // The server phase left an event for this conversation: only a new one counts.
+    const boundFor = async () => (await state()).bound.filter((b) => b.nativeId === native).length
+    const boundBefore = await boundFor()
+    rmSync(join(dir, 'resumed.txt'), { force: true })
+    const id = await create({
+      cwd: dir,
+      cols: 120,
+      rows: 40,
+      agent: { provider: 'antigravity', resumeNativeId: native }
+    })
+    await sleep(10_000)
+    const bound = (await boundFor()) - boundBefore
+    say('bound at launch (expected 1)', bound)
+    const argv = execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
+      .split('\n')
+      .filter(
+        (l) => l.includes(`--conversation=${native}`) || l.includes(`--conversation ${native}`)
+      )
+    say('agy argv', argv)
+    await write(id, touch('resumed.txt') + '\r')
+    const tool = await allowNext(seen)
+    await sleep(15_000)
+    const made = existsSync(join(dir, 'resumed.txt'))
+    say('resumed.txt', made ? 'PRESENT' : 'absent')
+    judge('resume', {
+      'bound once at this launch': bound === 1,
+      '--no-server in the argv': argv.some((l) => l.includes('--no-server')),
+      'a run_command waiting in Needs you': tool === 'run_command',
+      'resumed.txt made': made
+    })
+    await destroy(id)
+  }
 }
 
 say('done', phase)
