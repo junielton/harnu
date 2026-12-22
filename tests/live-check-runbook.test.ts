@@ -850,7 +850,9 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(app[0]).toContain(`--user-data-dir=${S}/userData`)
       expect(read(calls)).toContain(`agy from-the-app HOME=${home}\n`)
       expect(readlinkSync(join(S, 'apphome/.gemini'))).toBe(join(home, '.gemini'))
-      expect((readdirSync(join(S, 'apphome')) as string[]).sort()).toEqual(['.gemini', '.profile'])
+      // The app runs a login shell with this HOME, and some Linux profiles create `.cache` in it.
+      const entries = (readdirSync(join(S, 'apphome')) as string[]).filter((e) => e !== '.cache')
+      expect(entries.sort()).toEqual(['.gemini', '.profile'])
     })
 
     it('removes the link to the real folder at the end, and nothing behind it', () => {
