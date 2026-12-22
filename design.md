@@ -7546,13 +7546,18 @@ directly in another component is a contract violation.
   - Title: `text-text`, Inter `13px / 500`, line-height `1.4`.
   - Optional description: `text-text-3`, Inter `12px / 400`, line-height
     `1.5`.
-- Action column (`shrink: 0`, `gap: 8px`):
+- Action column (`shrink: 0`, `gap: 8px`, `align-items: center`): exactly as tall as the title's
+  first line (`13px × 1.4`), so the action and the X share that line's centre, also when the title
+  wraps or there is a description. Both buttons are taller than the column and overflow it evenly
+  above and below, into the card's padding: the card's height and layout do not change.
   - Optional action button (ghost): `text-accent`, Inter `12px / 500`,
-    `hover:underline`, no padding/border (visual link). The label accepts an
-    i18n key (`toast.actions.*`) or a literal string — `Toast.vue` falls
-    back automatically via `te()`.
+    `hover:underline`, no border (visual link). Hit area 24px tall with `4px` side padding,
+    cancelled by an equal negative margin. The label accepts an i18n key (`toast.actions.*`) or a
+    literal string — `Toast.vue` falls back automatically via `te()`.
   - Close button (X): `lucide` `X` 12px, `stroke-width: 1.6`,
-    `text-text-3 hover:text-text`. `aria-label` read from `toast.dismiss`.
+    `text-text-3 hover:text-text`, in a 20×20 hit area (side margins `-4px`, so the glyph sits where
+    a bare 12px one would and the two hit areas never overlap). `title` and `aria-label` read from
+    `toast.dismiss`.
 
 **Clickable card (when it has an `action`)**
 
@@ -7564,6 +7569,25 @@ directly in another component is a contract violation.
   The action and close buttons use `@click.stop` so the card's click doesn't
   fire twice (and the X **only** dismisses, never triggers the action).
 - Without an `action`, the card stays passive: `role="status"`, no cursor or focus.
+- **Buttons only (`cardClick: false`).** For an action that a stray click must not run, the card
+  stays passive (`role="status"`, no tabindex, no pointer cursor, no click or key handler) and only
+  the action button and the X, both ordinary focusable buttons, do anything. "Update ready" uses it:
+  its action restarts the app.
+- **Keeping the toast after its action.** The toast is dismissed once its action handler settles,
+  unless the handler returns the store's `KEEP_TOAST`: the operator backed out (Restart now, then
+  Cancel), so the same card stays and still works.
+
+**One notice, one card**
+
+- **Keyed toasts (`key`).** A toast pushed with the `key` of one still on screen **replaces it in
+  place**: same card (same DOM node, same position), new title, description, kind, action and timer,
+  and no entry animation. The same title and description add no second Activity history row; changed
+  text (a newer version) adds one. The three updater notices are keyed, one key per notice.
+- **Identical passive toasts.** A toast with no `action`, `artActions` or `art` whose kind, title,
+  description, session and target equal one still on screen refreshes that one and restarts its
+  timer instead of stacking. It is recorded in the history as usual.
+- Un-keyed toasts that carry an action never merge: two "Undo" toasts can read the same and undo
+  different things.
 
 **Auto-dismiss**
 
