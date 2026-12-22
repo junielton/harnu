@@ -1,8 +1,10 @@
 /**
  * The boot light (design.md §6 "Boot light"): what a terminal pane shows while its CLI session boots.
- * This module holds the boot record's type and the light's outline; `session-host.ts` owns every record
- * and `BootLight.vue` draws.
+ * This module holds the boot record's type, the light's outline and the lines under the chevron;
+ * `session-host.ts` owns every record and `BootLight.vue` draws.
  */
+
+import { TERMINAL_INSET } from './terminal-inset'
 
 /** One boot of one session. `id` tells two boots apart; `done` turns true once and stays. */
 export interface SessionBoot {
@@ -10,10 +12,10 @@ export interface SessionBoot {
   done: boolean
 }
 
-/** How long a boot lasts before the chevron shows, so a fast one never flashes it. */
+/** How long a boot lasts before the chevron and the lines show, so a fast one never flashes them. */
 export const BOOT_MARK_DELAY_MS = 150
 
-/** How long the light takes to leave: `--dur` (design.md §9). */
+/** How long the whole layer takes to leave: `--dur` (design.md §9). */
 export const BOOT_LIGHT_FADE_MS = 140
 
 /** The chevron's outline on a 24 unit grid: every corner has the same 1.2 radius, the inner one included. */
@@ -93,4 +95,47 @@ export function bootLightPath({ width, height, rule, tab, view }: BootShape): st
         [xl, rule]
       ]
   return rounded([[xl, 1], [xr, 1], [xr, rule], ...terminal, ...rest])
+}
+
+/** The lines' row, in CSS pixels. */
+export const BOOT_LINE_ROW_PX = 20
+
+/** How long the lines take to be written, however many there are. */
+export const BOOT_LINES_WRITE_MS = 480
+
+/** The smallest body that has lines: under it there is no room to keep them clear of the chevron. */
+const BOOT_LINES_MIN = { width: 320, height: 260 }
+
+/** The bars' widths, one per row, in percent of the terminal inside its inset. 0 is an empty row. */
+export const BOOT_LINE_WIDTHS = [
+  34, 0, 38, 0, 25, 14, 0, 62, 29, 0, 16, 11, 0, 27, 0, 48, 53, 0, 20, 13
+]
+
+/** One bar: where it is, how wide (percent) and when it is written, in ms. */
+export interface BootLine {
+  row: number
+  width: number
+  delay: number
+  duration: number
+}
+
+/** How many rows of lines a body of this size has: none when it is too small. */
+export function bootLineCount(width: number, height: number): number {
+  if (width < BOOT_LINES_MIN.width || height < BOOT_LINES_MIN.height) return 0
+  return Math.floor((height - TERMINAL_INSET.top) / BOOT_LINE_ROW_PX)
+}
+
+/** The bars of `rows` rows, written one after the other at one speed, so a longer bar takes longer. */
+export function bootLines(rows: number): BootLine[] {
+  const bars = Array.from({ length: rows }, (_, row) => ({
+    row,
+    width: BOOT_LINE_WIDTHS[row % BOOT_LINE_WIDTHS.length]
+  })).filter((bar) => bar.width > 0)
+  const total = bars.reduce((sum, bar) => sum + bar.width, 0)
+  let written = 0
+  return bars.map((bar) => {
+    const delay = (BOOT_LINES_WRITE_MS * written) / total
+    written += bar.width
+    return { ...bar, delay, duration: (BOOT_LINES_WRITE_MS * bar.width) / total }
+  })
 }
