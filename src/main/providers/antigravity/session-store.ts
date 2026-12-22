@@ -106,8 +106,10 @@ export async function listAntigravitySessions(
   // they go in batches with the loop idle between them, each batch issued at once (the helper's 16 ms
   // limit per batch and 8 ms pause stay). The size is bounded on both sides, measured at 10,000: every
   // pause costs CPU (batches of 200 spent 250 to 310 ms of the 250 ms budget), and a larger batch
-  // makes the busy run and another file read's wait longer. At 1,000: about 10 ms busy, 180 ms of CPU
-  // and 9 ms for that other read. Up to 1,000 conversations: no pause.
+  // makes the busy run and another file read's wait longer. At 1,000: 8 to 10 ms busy, 160 to 180 ms
+  // of CPU, and about 9 ms for that other read at worst in a typical refresh. Up to 1,000
+  // conversations there is normally one batch and no pause; on a slow machine the 16 ms limit can end
+  // a batch early.
   const asked = [...unique.values()]
   const summaries = new Array<SessionSummary>(asked.length)
   await runInBatches(

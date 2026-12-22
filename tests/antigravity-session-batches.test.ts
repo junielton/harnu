@@ -58,9 +58,9 @@ describe('the Antigravity listing on a large store', () => {
   })
 
   it('still lists every conversation, newest first then by id', async () => {
-    const owned = conversations(450)
+    const owned = conversations(2_500) // more than one batch
 
-    const { sessions } = await listAntigravitySessions('/brain', owned, { limit: 1_000 })
+    const { sessions } = await listAntigravitySessions('/brain', owned, { limit: owned.length })
 
     const expected = owned
       .map((c, n) => ({ id: c.nativeId, at: n % 97 }))
