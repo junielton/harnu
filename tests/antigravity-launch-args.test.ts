@@ -265,3 +265,54 @@ describe('standalone (T545 E6, plan E6-2)', () => {
     expect(antigravityLaunchArgs({ kind: 'new' }, REQ, { standalone: false })).toEqual([])
   })
 })
+
+/**
+ * Verification of E7, finding 9. `agy` takes nothing after a word no flag takes, `-`, `--` or an
+ * empty argument (1.6.1 exits saying so), and a value flag left last takes `--prompt-interactive=…`
+ * as its value, so the prompt is lost without a word. Both were probed on a signed-out 1.6.1.
+ */
+describe('extra arguments that would cost the first prompt', () => {
+  const launch = (extraArgs: string[]) =>
+    antigravityLaunchArgs({ kind: 'new' }, { ...REQ, extraArgs, prompt: 'hi' })
+
+  it.each([
+    [['stray']],
+    [['--']],
+    [['--', '--sandbox']],
+    [['-']],
+    [['']],
+    [['--sandbox', 'false']],
+    [['--log-file=/tmp/x', 'stray']],
+    [['--agent', 'mine', 'stray']]
+  ])('refuses %j, naming the argument', (extraArgs) => {
+    expect(() => launch(extraArgs)).toThrow(/^EXTRA_ARGS_UNSUPPORTED: .*takes nothing after/)
+  })
+
+  it.each([[['--log-file']], [['--agent']], [['-project']], [['--sandbox', '--model']]])(
+    'refuses %j: the value flag would take the prompt',
+    (extraArgs) => {
+      expect(() => launch(extraArgs)).toThrow(/^EXTRA_ARGS_UNSUPPORTED: .*needs a value/)
+    }
+  )
+
+  it('refuses them on a resume too', () => {
+    expect(() =>
+      antigravityLaunchArgs({ kind: 'resume', nativeId: ID }, { ...REQ, extraArgs: ['stray'] })
+    ).toThrow(/^EXTRA_ARGS_UNSUPPORTED/)
+  })
+
+  it.each([
+    [['--log-file', '/tmp/x']],
+    [['--agent=x', '--sandbox']],
+    [['-model', 'm']],
+    [['--add-dir', '-odd']],
+    [['--new-flag', 'its-value']],
+    [['--sandbox', '--new-flag']]
+  ])('keeps %j, with the prompt after it', (extraArgs) => {
+    expect(launch(extraArgs)).toEqual([...extraArgs, '--prompt-interactive=hi'])
+  })
+
+  it('does not count a value that went with a flag Harnu strips', () => {
+    expect(launch(['--hub-port', '4400', '--continue'])).toEqual(['--prompt-interactive=hi'])
+  })
+})
