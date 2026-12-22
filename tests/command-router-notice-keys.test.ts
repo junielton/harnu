@@ -40,3 +40,18 @@ describe('noticeI18nOf', () => {
     }
   })
 })
+
+describe('the unreadable-hook copy (verification of E6, finding 1)', () => {
+  it.each([
+    ['en', en],
+    ['pt-BR', ptBR]
+  ])('%s says what is always true: nothing about approvals having moved', (_name, messages) => {
+    const notice = messages.clients.notice
+    expect(notice.unreadableHookTitle).toContain('{version}')
+    expect(notice.unreadableHookTitleUnknown).toContain('{client}')
+    expect(notice.unreadableHookTitleUnknown).not.toContain('{version}')
+    expect(notice.unreadableHookDescription).toContain('{tested}')
+    expect(notice.unreadableHookDescription).toContain('{client}')
+    expect(notice.unreadableHookDescription).not.toMatch(/approv|aprova|updated|atualizado/i)
+  })
+})

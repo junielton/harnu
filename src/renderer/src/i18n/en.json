@@ -6375,8 +6375,9 @@
     "defaultClient": "Default client",
     "defaultPill": "{client} (default)",
     "notice": {
-      "unreadableHookTitle": "{client} {version} sent a hook Harnu does not recognize",
-      "unreadableHookDescription": "Approvals for it are back in the client until Harnu is updated."
+      "unreadableHookTitle": "Harnu could not read a hook from {client} {version}",
+      "unreadableHookTitleUnknown": "Harnu could not read a hook from {client}, version unknown",
+      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself."
     }
   },
   "clientLaunch": {

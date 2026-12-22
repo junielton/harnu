@@ -564,6 +564,10 @@ describe('what the host is told (E6)', () => {
  * T545 E6: the first hook body of a version Harnu cannot read raises one Activity notice, also across
  * a restart. `dispose` is awaited before each assertion: it settles the notice and its file.
  */
+/** True for every kind of unreadable hook (verification of E6, finding 1). */
+const UNREADABLE_DESCRIPTION =
+  'Harnu was tested up to 1.5.30. Any tool call Harnu cannot read is asked in Antigravity CLI itself.'
+
 describe('one notice per version (E6)', () => {
   let dir = ''
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
@@ -571,8 +575,14 @@ describe('one notice per version (E6)', () => {
     dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-notice-'))
   }
 
+  /** A row Harnu launched, so the adapter knows which version its hooks come from. */
+  const launched = (
+    adapter: ReturnType<typeof createAntigravityAdapter>,
+    harnuSessionId = 'row-a'
+  ): Promise<unknown> => adapter.launch({ harnuSessionId, cwd: '/work/row' })
+
   async function run(
-    version = '1.6.1',
+    version: string | (() => string) = '1.6.1',
     deliver?: (n: AdapterNotice) => Promise<unknown>
   ): Promise<{
     adapter: ReturnType<typeof createAntigravityAdapter>
@@ -588,8 +598,8 @@ describe('one notice per version (E6)', () => {
     const adapter = createAntigravityAdapter({
       prober: {
         resolveCommand: async () => BIN,
-        stamp: async (b) => `${b}|100|1`,
-        readVersion: async () => version,
+        stamp: async (b) => `${b}|100|${typeof version === 'string' ? version : version()}`,
+        readVersion: async () => (typeof version === 'string' ? version : version()),
         runHelp: async () => TOP,
         store: {
           read: async () => text,
@@ -623,18 +633,19 @@ describe('one notice per version (E6)', () => {
   it('50 unreadable bodies make exactly one notice, with the body’s folder', async () => {
     fresh()
     const { adapter, hooks, notices } = await run()
-    await adapter.probe()
-    for (let i = 0; i < 50; i++) hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+    await launched(adapter)
+    for (let i = 0; i < 50; i++) hooks.normalizeHook!('PreToolUse', bad('/work/example', 'row-a'))
     await adapter.dispose()
     expect(notices).toEqual([
       {
         folderPath: '/work/example',
-        title: 'Antigravity CLI 1.6.1 sent a hook Harnu does not recognize',
-        description: 'Approvals for it are back in the client until Harnu is updated.',
+        title: 'Harnu could not read a hook from Antigravity CLI 1.6.1',
+        description: UNREADABLE_DESCRIPTION,
         kind: 'warning',
+        sessionId: 'row-a',
         titleKey: 'clients.notice.unreadableHookTitle',
         descriptionKey: 'clients.notice.unreadableHookDescription',
-        params: { client: 'Antigravity CLI', version: '1.6.1' }
+        params: { client: 'Antigravity CLI', version: '1.6.1', tested: '1.5.30' }
       }
     ])
   })
@@ -649,18 +660,66 @@ describe('one notice per version (E6)', () => {
     ]
     let asked = 0
     const { adapter, hooks, logs, scriptDir } = await run('1.6.1', () => outcomes[asked++]())
-    await adapter.probe()
+    await launched(adapter)
     const failed = (): number => logs.filter((l) => l.includes('notice failed')).length
     for (const attempt of [1, 2]) {
-      hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+      hooks.normalizeHook!('PreToolUse', bad('/work/example', 'row-a'))
       await vi.waitFor(() => expect(failed()).toBe(attempt), { timeout: 1000 })
       expect(existsSync(file(scriptDir))).toBe(false)
     }
-    hooks.normalizeHook!('PreToolUse', bad('/work/example'))
-    hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+    hooks.normalizeHook!('PreToolUse', bad('/work/example', 'row-a'))
+    hooks.normalizeHook!('PreToolUse', bad('/work/example', 'row-a'))
     await adapter.dispose()
     expect(asked).toBe(3)
     expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({ versions: ['1.6.1'] })
+  })
+
+  it('an unreadable Stop claims nothing about approvals, and a recovery cannot make it false', async () => {
+    fresh()
+    const { adapter, hooks, notices } = await run()
+    await launched(adapter)
+    hooks.normalizeHook!('Stop', { harnuRow: 'row-a', event: { conversationId: ID } })
+    await adapter.dispose()
+    expect(notices.map((n) => [n.title, n.description])).toEqual([
+      ['Harnu could not read a hook from Antigravity CLI 1.6.1', UNREADABLE_DESCRIPTION]
+    ])
+  })
+
+  it('names the version of the session that sent the hook, not the last one probed', async () => {
+    fresh()
+    let installed = '1.5.30'
+    const { adapter, hooks, notices, logs } = await run(() => installed)
+    await launched(adapter, 'row-old')
+    installed = '1.6.1'
+    await launched(adapter, 'row-new')
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-old'))
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-new'))
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-old'))
+    await adapter.dispose()
+    expect(notices.map((n) => n.params?.version)).toEqual(['1.5.30', '1.6.1'])
+    expect(logs.filter((l) => l.includes('unreadable'))[0]).toContain('from 1.5.30 ')
+  })
+
+  it('a session whose version is not known gets a notice that names none, kept for this run only', async () => {
+    fresh()
+    const { adapter, hooks, notices, scriptDir } = await run()
+    await launched(adapter)
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-nobody'))
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-nobody'))
+    await adapter.dispose()
+    expect(notices).toEqual([
+      {
+        folderPath: '/w',
+        title: 'Harnu could not read a hook from Antigravity CLI, version unknown',
+        description: UNREADABLE_DESCRIPTION,
+        kind: 'warning',
+        titleKey: 'clients.notice.unreadableHookTitleUnknown',
+        descriptionKey: 'clients.notice.unreadableHookDescription',
+        params: { client: 'Antigravity CLI', tested: '1.5.30' }
+      }
+    ])
+    // Not remembered on disk: it would silence every later run.
+    expect(existsSync(file(scriptDir))).toBe(false)
   })
 
   it('an event other than a gate counts too', async () => {
@@ -675,19 +734,19 @@ describe('one notice per version (E6)', () => {
   it('a restart says nothing again for the version, and speaks for a new one', async () => {
     fresh()
     const first = await run()
-    await first.adapter.probe()
-    first.hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await launched(first.adapter)
+    first.hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await first.adapter.dispose()
 
     const second = await run()
-    await second.adapter.probe()
-    second.hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await launched(second.adapter)
+    second.hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await second.adapter.dispose()
     expect(second.notices).toEqual([])
 
     const third = await run('1.6.2')
-    await third.adapter.probe()
-    third.hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await launched(third.adapter)
+    third.hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await third.adapter.dispose()
     expect(third.notices.map((n) => n.params?.version)).toEqual(['1.6.2'])
   })
@@ -723,7 +782,7 @@ describe('one notice per version (E6)', () => {
     expect(notices.map((n) => n.folderPath)).toEqual(['/w'])
   })
 
-  it('before the version is known it waits for the next body', async () => {
+  it('before any launch it posts once, naming no version', async () => {
     fresh()
     const { adapter, hooks, notices } = await run()
     hooks.normalizeHook!('PreToolUse', bad('/w'))
@@ -731,6 +790,7 @@ describe('one notice per version (E6)', () => {
     hooks.normalizeHook!('PreToolUse', bad('/w'))
     await adapter.dispose()
     expect(notices).toHaveLength(1)
+    expect(notices[0].params).not.toHaveProperty('version')
   })
 
   it('keeps the newest 20 versions in an owner-only file', async () => {
@@ -740,8 +800,8 @@ describe('one notice per version (E6)', () => {
     const old = Array.from({ length: 20 }, (_, i) => `1.5.${i}`)
     writeFileSync(file(scriptDir), JSON.stringify({ versions: old }))
     const { adapter, hooks } = await run()
-    await adapter.probe()
-    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await launched(adapter)
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await adapter.dispose()
     expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({
       versions: [...old.slice(1), '1.6.1']
@@ -752,10 +812,10 @@ describe('one notice per version (E6)', () => {
   it('logs one counted line per body, never the body', async () => {
     fresh()
     const { adapter, hooks, logs } = await run()
-    await adapter.probe()
+    await launched(adapter)
     logs.length = 0
-    hooks.normalizeHook!('PreToolUse', bad('/w', 'r', { secret: 'MARKER-never-logged' }))
-    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a', { secret: 'MARKER-never-logged' }))
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await adapter.dispose()
     expect(logs.filter((l) => l.includes('unreadable'))).toEqual([
       '[antigravity] unreadable PreToolUse hook from 1.6.1 (1 so far): toolCall',
