@@ -170,6 +170,14 @@ export function mintsSessionIdFor(provider: ProviderId): boolean {
 }
 
 /**
+ * T545 E8: whether `provider` can take Harnu's environment doc at all, by the factory's declared
+ * value. Whether it takes it now is its probed manifest's answer.
+ */
+export function declaresInstructionInjection(provider: ProviderId): boolean {
+  return factories.get(provider)?.defaults.instructionInjection === 'append'
+}
+
+/**
  * T545 E5: where `provider`'s "no signal" deadline starts (ADR-0028 §5). Like {@link mintsSessionIdFor}
  * it is a fact about how the client starts, not its version, so the factory's declared value answers
  * from the first launch, before any probe. `launch` for an unknown provider.

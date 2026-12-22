@@ -60,10 +60,11 @@ import {
 } from './hook-events'
 import {
   antigravityHookEnv,
+  antigravityScriptPath,
   prepareAntigravityHooks,
   type AntigravityHookDeps
 } from './hook-launch'
-import type { HookGroupState } from './hook-file'
+import { checkHarnuGroup, type HookGroupState } from './hook-file'
 import { createUnreadableNotice } from './unreadable-notice'
 
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
@@ -311,6 +312,10 @@ export function createAntigravityAdapter(
 
   async function manifest(): Promise<CapabilityManifest> {
     lastManifest = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    // The group as it is now: the operator may have switched it since the last launch (T545 E8).
+    if (deps.hooks) {
+      readGroup(await checkHarnuGroup(deps.hooks.hooksFile, antigravityScriptPath(deps.hooks)))
+    }
     return overrides(lastManifest)
   }
 

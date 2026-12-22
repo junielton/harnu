@@ -23,6 +23,7 @@ import {
   adapterExists,
   adapterFor,
   clientInfos,
+  declaresInstructionInjection,
   launchCatalogFor,
   mintsSessionIdFor,
   probeManifest
@@ -155,9 +156,15 @@ export async function manifestReceivesMessages(provider: ProviderId): Promise<bo
   return (await manifestFor(provider))?.receivesMessages === true
 }
 
-/** T545 E8: whether the probed manifest takes Harnu's environment doc. */
+/**
+ * T545 E8: whether the client takes Harnu's environment doc now. Asked of a fresh probe, never the
+ * kept manifest: what Antigravity takes follows its hook group, which the operator can switch between
+ * two launches. A client that declares no injection is not probed.
+ */
 export async function manifestInjectsInstructions(provider: ProviderId): Promise<boolean> {
-  return (await manifestFor(provider))?.instructionInjection === 'append'
+  if (!declaresInstructionInjection(provider)) return false
+  const manifest = await probeManifest(provider).catch(() => null)
+  return manifest?.instructionInjection === 'append'
 }
 
 const DEFAULT_DEPS: AgentLaunchDeps = {

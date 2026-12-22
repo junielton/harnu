@@ -990,6 +990,18 @@ describe("Harnu's environment doc (T545 E8)", () => {
     expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
   })
 
+  it('the group switched back on: the next probe says so, and the next launch holds the doc', async () => {
+    const { adapter, hooks } = await started('disabled')
+    expect((await adapter.probe()).instructionInjection).toBe('none')
+    const hooksFile = join(dirs.at(-1)!, 'home', '.gemini', 'config', 'hooks.json')
+    const script = join(dirs.at(-1)!, 'userData', 'antigravity', 'harnu-hook.sh')
+    writeFileSync(hooksFile, JSON.stringify({ harnu: harnuHookGroup(script) }))
+    // Asked before the launch, with nothing launched since the switch.
+    expect((await adapter.probe()).instructionInjection).toBe('append')
+    await launch(adapter, 'row-1')
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBe(INJECT)
+  })
+
   it('an unreadable gate closes approvals, not the doc', async () => {
     const { adapter, hooks } = await started()
     hooks.normalizeHook!('PreToolUse', { harnuRow: 'row-1', event: {} })

@@ -58,28 +58,24 @@ describe('manifestReceivesMessages', () => {
   })
 })
 
-// T545 E8: the same read decides whether a launch gets Harnu's environment doc.
+// T545 E8: the environment doc is decided from a fresh probe (`agent-launch-instructions.test.ts`
+// covers it through the default deps).
 describe('manifestInjectsInstructions', () => {
-  it("is true only for 'append'", async () => {
+  it("is true only for 'append', whatever the kept manifest says", async () => {
     for (const [value, expected] of [
       ['append', true],
       ['replace', false],
       ['none', false]
     ] as const) {
-      h.kept = { instructionInjection: value }
-      expect(await manifestInjectsInstructions('copilot')).toBe(expected)
+      h.kept = { instructionInjection: value === 'append' ? 'none' : 'append' }
+      h.probed = { instructionInjection: value }
+      expect(await manifestInjectsInstructions('antigravity')).toBe(expected)
     }
-    expect(h.probes).toBe(0)
-  })
-
-  it('no manifest kept yet: probes once and uses the result', async () => {
-    h.probed = { instructionInjection: 'append' }
-    expect(await manifestInjectsInstructions('copilot')).toBe(true)
-    expect(h.probes).toBe(1)
+    expect(h.probes).toBe(3)
   })
 
   it('a probe that fails answers false, never throws', async () => {
     h.failProbe = true
-    expect(await manifestInjectsInstructions('copilot')).toBe(false)
+    expect(await manifestInjectsInstructions('antigravity')).toBe(false)
   })
 })
