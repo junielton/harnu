@@ -1,12 +1,13 @@
 # T545 E10: Antigravity on the reference fleet
 
-Measured 2026-12-22 with the perf suite (`npm run test:perf`, T697) against the reference fleet, five runs per configuration, medians. Contract: `docs/dev/performance-contract.md`.
+Measured 2026-12-22 with the perf suite (`npm run test:perf`, T697) against the reference fleet, five runs per configuration, medians. Within one run, each figure in the tables is the best of up to 25 repeats after a warm-up (the harness keeps the repeat with the smallest busy run), so these are not typical-case figures. Contract: `docs/dev/performance-contract.md`.
 
 ## Result
 
 - **Every Antigravity job is inside both limits** in the median of five: busy run under 50 ms and CPU under 250 ms.
 - **Every Claude case matches the baseline** (table below).
 - **One case fails in every run, the baseline included:** `cold-boot.perf.ts` (p99 event-loop delay, limit 50 ms). Medians: baseline 523 ms, flag off 505 ms, flag env set 579 ms. The performance contract records that it fails on this machine and passes on CI.
+- **The app with the flag on was not measured against the app with it off.** These are perf-suite figures, not figures of the running app.
 - **There is no live stall-monitor run for Antigravity.** `agy`'s sign-in follows `HOME`, the live run's `HOME` is the fixture's, and nobody signs in (D-10). The perf cases run the real code over the real file layout.
 
 ## Machine and commits
@@ -52,6 +53,7 @@ node scripts/perf/reference-fleet.mjs --compare docs/studies/T545-E10/baseline.f
 | baseline-replacement    | 1   | 11:38:13 | 11:40:28 | 20.8        | 20.5       | 631              | yes               |
 
 - **Discarded:** baseline run 1. It overlapped a full lint and typecheck run by another session's push (about 11:00:30 to 11:03, as reported by the delivery's leader). Its figures are kept in `baseline-1-discarded.jsonl`; its only failure was the cold boot. `baseline-replacement` took its place, right after the last run.
+- The 16 cold-boot lines are in `cold-boot.txt`; the load samples are in `load-sampler.txt` and `load-sampler-replacement.txt` (time, load averages, then `name:pid:cpu` for each process over 50%).
 - `baseline.folded.json` holds baseline runs 2 to 5 and the replacement, folded with `foldRuns` from `scripts/perf/fold-core.mjs` (the tool's own first fold included run 1).
 - **Load was high** and reached 52 in samples taken every 15 s. Above 50% CPU the samples show: one `node` process per run that starts and ends with it (taken to be the suite's own: the sampler recorded names and ids, not command lines), a few short-lived `node` processes (two of them in the discarded run), system daemons (`fseventsd` in most samples, `opendirectoryd`, `ecosystemd` and others), OrbStack, the Harnu app, a browser, an updater and a `claude` process. I do not know why the load is so much higher than that CPU use. No `agy` appeared (a short one could be missed). The baseline runs saw lower load than the later ones.
 - No sleep in `pmset -g log` between the first run and the last.
@@ -162,11 +164,31 @@ Figures are at reference scale (10,000 bound conversations, 15 live), flag off /
 
 **First-event watch** (`main/antigravity-boot-watch`). Once per launch. For all 15 live launches together: busy 0.0 / 0.0 ms, CPU 0.1 / 0.1 ms, no fs call.
 
-**Hook burst** (`main/antigravity-hook-burst`). Once per hook event. The case sends 1,515 events (a `SessionStart` with the environment document and 100 hook bodies for each live session): busy 9.5 / 9.5 ms, CPU 9.3 / 9.4 ms for all of them, about 6 µs of CPU each.
+**Hook burst** (`main/antigravity-hook-burst`). Once per hook event. The case sends 1,515 events (a `SessionStart` with the environment document and 100 hook bodies for each live session): busy 9.5 / 9.5 ms, CPU 9.3 / 9.4 ms for all of them, about 6 µs of CPU each. It leaves out the HTTP server and the approval queue.
 
 **Launch preparation** (`main/antigravity-launch-prep`). Once per launch. For all 15 live launches together: busy 1.5 / 1.4 ms, CPU 5.7 / 5.7 ms, 30 fs calls.
 
 **Hook self-check** (`main/antigravity-hook-check`). On Windows, once per app run. PowerShell is stubbed, so this is Harnu's own part only: busy 0.0 / 0.0 ms, CPU 0.2 / 0.2 ms. What PowerShell itself costs on Windows is not measured.
+
+## Every Antigravity job that grows with conversations, rows or folders
+
+A _row_ is a session launched in this run of the app (at most 4,096). The fleet lists at most 1,000 of a client's conversations.
+
+| Job                                             | When                    | Grows with         | Perf case, or why it has none                                                               |
+| ----------------------------------------------- | ----------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| Listing refresh, with the swap into the fleet   | every 30 s, and on bind | kept conversations | `antigravity-sessions-refresh`                                                              |
+| Ledger read                                     | at start                | kept conversations | `antigravity-ledger-load`                                                                   |
+| Boot check of kept conversations (`prune`)      | at start                | kept conversations | `antigravity-boot-prune`                                                                    |
+| Ledger save, and its `ids` and `entries` copies | per new conversation    | kept conversations | `antigravity-ledger-note` (the refresh case is handed a ready set)                          |
+| First-event watch                               | per launch              | rows               | `antigravity-boot-watch`                                                                    |
+| Launch preparation                              | per launch              | rows (one map)     | `antigravity-launch-prep`                                                                   |
+| Hook route and fold                             | per event               | rows (map lookups) | `antigravity-hook-burst`                                                                    |
+| Rows and bindings walked while listing          | per refresh             | rows               | None: one pass over this run's launches. The refresh case has no bindings, so not measured. |
+| Latest row's folder for an unreadable hook      | per unreadable hook     | rows               | None: one copy of the row list, only when a body names no row and no folder. Not measured.  |
+| `adapter:bindings` reply                        | per window load         | rows               | None: one map over the bindings. Not measured.                                              |
+| Sidebar computeds over the listed rows          | per fleet change        | listed rows        | None of its own: the code every client's rows use; `renderer/zones-with-copilot` has 1,000. |
+
+It has no file watcher and no timer of its own besides the per-launch deadline; the 30 s listing timer is shared by every client. The hook self-check and the `hooks.json` check do not grow with any of the three.
 
 ## Batch size
 
