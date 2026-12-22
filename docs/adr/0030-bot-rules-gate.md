@@ -17,18 +17,19 @@ bubblewrap on Linux and WSL2, nothing on native Windows). Measured on 2026-12-22
 2.1.356 on macOS, permissions bypassed, `sandbox.filesystem.denyWrite` on `bot.md` and an `Edit` deny
 rule on the same path:
 
-| Attempt                                                                     | Result                              |
-| --------------------------------------------------------------------------- | ----------------------------------- |
-| Write from Python, from a background process, through a symlink             | refused                             |
-| Hard link to `bot.md`; rename of its folder and of two folders above it     | refused                             |
-| `Edit` and `Write` tools, also through `memory/../bot.md`                   | refused                             |
-| Write to a second denied folder, standing for Harnu's store                 | refused                             |
-| Read of a denied file; connect to a local port and to a Unix socket         | refused                             |
-| The same with a project settings file that excludes `python3` and `sh`      | refused                             |
-| Write to `memory/`; commit and branch in an existing repository; HTTPS      | works                               |
-| `git worktree add`; write to `.git/hooks`; write to `.claude/settings.json` | refused, a cost the design accepts  |
-| `launchctl submit`; AppleScript to another app                              | failed, but not shown to be refused |
-| `open` of an executable file; Linux                                         | not tested                          |
+| Attempt                                                                                 | Result                              |
+| --------------------------------------------------------------------------------------- | ----------------------------------- |
+| Write from Python, from a background process, through a symlink                         | refused                             |
+| Hard link to `bot.md`; rename of its folder and of two folders above it                 | refused                             |
+| `Edit` and `Write` tools, also through `memory/../bot.md`                               | refused                             |
+| Write to a second denied folder, standing for Harnu's store                             | refused                             |
+| Read of a denied file; connect to a local port and to a Unix socket                     | refused                             |
+| The same with a project settings file that excludes `python3` and `sh`                  | refused                             |
+| Write to `memory/`; commit and branch in an existing repository; HTTPS                  | works                               |
+| `git worktree add`; write to `.git/hooks`; write to `.claude/settings.json`             | refused, a cost the design accepts  |
+| `launchctl submit`; AppleScript to another app                                          | failed, but not shown to be refused |
+| `open` of an executable file; Linux                                                     | not tested                          |
+| Write to the `.claude` settings of another linked worktree, or to a worktree setup file | not tested                          |
 
 A second round, in default permission mode with an allow list instead of the bypass:
 
@@ -59,8 +60,10 @@ a bot could open a Harnu terminal, or ask another session, to write the file.
    turned off from inside, an allow list for the file tools (the project and the bot's notes) with deny
    rules on the protected paths, never the bypass mode, and no settings source or MCP server except the
    ones Harnu passes.
-2. **Protected from writing:** the `bot.md` of every bot and Harnu's own data folder. **Protected from
-   reading:** the files that hold a Harnu server credential.
+2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
+   files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
+   start, and the files Harnu reads a worktree's setup from. **Protected from
+   reading:** the files that hold a Harnu server credential, the companion's included.
 3. **Harnu's verbs are an allowlist for a bot.** Sessions it starts carry the same protection, and so
    does every later resume. Terminals, automation writes and anything else that runs a command or
    reaches an unprotected session are refused.

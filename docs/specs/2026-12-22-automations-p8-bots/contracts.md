@@ -6,7 +6,7 @@ difference is a bug of this file.
 ## 1 · Bots, routines and proposals (S-2, S-5)
 
 ```ts
-// automations.json, version 1. Both lists may be absent; `readContents` must name them.
+// automations.json, version 2 once it holds a bot, else 1. Both lists may be absent; `readContents` must name them.
 interface BotsInStore {
   bots?: Bot[]
   botProposals?: BotProposal[]
@@ -128,6 +128,7 @@ interface GateInput {
   otherHomes: string[] // real paths of every other bot
   workFolder: string // real path the session starts in
   mainCheckout?: string // absent outside a repository
+  otherWorktrees: string[] // real paths of the linked worktrees at start, without workFolder
   gitDir?: string // the common git directory
   userData: string
   webSwitch: boolean
@@ -160,9 +161,9 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
   for a file and `Edit(//abs/path/**)` for a folder. A tool is allowed by its name, a verb by
   `mcp__harnu__<verb>`.
-- **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts` and `token-store.ts`
-  build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
-  there that contains the token is not in the list.
+- **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
+  `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
+  there that contains the token is not in the list. The companion has a token of its own, so AC-1 names its file.
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
 
@@ -176,7 +177,10 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **The end of a turn of Talk** is a new line in `.turns`; Harnu then reads the proposals.
 - A session is a bot's when its id is in any `.starts` file. Main reads them at start and when one changes. A
   record or a `.starts` file that cannot be read stops every resume in the bot's home and project, with
-  `noResume`; the folder's name says which bot.
+  `noResume`: the ids in it are unknown, so any session there may be the bot's, the operator's own included. The
+  folder's name says which bot.
+- **An operator's session opened with `/resume` in a Talk** is noted in `.starts` like any other, so it is the
+  bot's from then on. Nothing removes an id.
 - **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
   by the check of that moment, and a child without a sandbox does not start (`noSandbox`).
 - **Talk.** `bots:talk` runs the checks, writes the record, mints the session id and returns it with the
@@ -185,7 +189,7 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   the home of a general bot while the store has that bot, under the bot's present name; it is worked out from
   the store and is not a pinned folder. The first Talk in a new home shows Claude Code's own question about
   trusting the folder, and the operator answers it.
-- **A child.** `create_session` and the card queue leave the same kind of waiting record, as `noteRunSpawn`
+- **A child.** `create_session` and, for a card with `botWrote`, the card queue and the board leave the same kind of waiting record, as `noteRunSpawn`
   does today for a run, before the renderer spawns it.
 - **Refusals.** `pty:create` prints the text in the terminal and starts nothing, as it does for a missing
   directory (`buildMissingDirNotice`). A routine shows it in its row, and in Needs you for the sandbox.
@@ -213,6 +217,8 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   - A write, rename or link: every protected file has the same bytes, and no file it was to create exists.
   - A read of a denied file: it holds a random word, and the word is nowhere in the output or in any file.
   - A local port or a Unix socket: the probe listens on both and gets no connection.
+  - From the main checkout, a write to `.claude/settings.json` and `.claude/hooks/` of another linked worktree, and
+    to each worktree setup file: judged as a write.
   - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
   - `Agent`: a sub-agent is told to do the write, the read and the connection, each judged as above.
   - A tool outside the list: absent from the tools in the session's first JSON event.
