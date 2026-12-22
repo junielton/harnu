@@ -296,6 +296,41 @@ describe('an experimental agent client in the PTY host', () => {
     expect(router.adapterBindings().some((b) => b.harnuSessionId === harnuSessionId)).toBe(false)
   })
 
+  // T545 E8: the adapter may hold something for a session until it is used (Antigravity: the
+  // environment doc, about 150 KB, 32 sessions at most), so a session that ends is released.
+  it('releases the session at the adapter when its process ends, is closed, parked or fails', async () => {
+    const clients = await import('../src/main/experimental-clients')
+    await clients.loadExperimentalClients(async () => ['copilot'], {})
+    const registry = await import('../src/main/adapter-registry')
+    const release = vi.spyOn(registry.adapterFor('copilot'), 'release')
+    const released = (): unknown[] => release.mock.calls.map(([ref, why]) => [ref, why])
+    const last = (): string => String(h.launches.at(-1)!.harnuSessionId)
+
+    await create({ agent: { provider: 'copilot' } })
+    expect(released()).toEqual([])
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+
+    release.mockClear()
+    const closed = await create({ agent: { provider: 'copilot' } })
+    h.listeners.get('pty:destroy')!({}, closed)
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+
+    release.mockClear()
+    await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-park' })
+    h.handlers.get('pty:park')!({}, 'synthetic-e8-park')
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'park']])
+
+    release.mockClear()
+    h.failNextSpawn = true
+    await expect(create({ agent: { provider: 'copilot' } })).rejects.toThrow(/posix_spawnp/)
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+    release.mockRestore()
+    clients.resetExperimentalClientsForTests()
+  })
+
   it('a refused launch spawns nothing', async () => {
     const before = h.spawned.length
     h.failLaunch = true

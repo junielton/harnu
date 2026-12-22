@@ -1781,10 +1781,31 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         type: 'session.ended',
         reason: 'failed'
       })
+      if (launch.announcedProvider) {
+        releaseAgentSession(launch.announcedProvider, launch.announcedKey, 'stop')
+      }
     }
     throw err
   } finally {
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
+  }
+}
+
+/**
+ * T545 E8: the process of an agent client's row ended, so its adapter releases what it held for it
+ * (`AgentAdapter.release`): Antigravity holds a session's environment doc until its first prompt, and
+ * a closed session must not keep it. Never throws: the exit path goes on.
+ */
+function releaseAgentSession(
+  provider: ProviderId,
+  harnuSessionId: string,
+  why: 'stop' | 'park'
+): void {
+  const failed = (err: unknown): void => console.error('[pty] adapter release failed', err)
+  try {
+    void adapterFor(provider).release({ harnuSessionId }, why).catch(failed)
+  } catch (err) {
+    failed(err)
   }
 }
 
@@ -2490,6 +2511,14 @@ async function createPtyUnguarded(
         (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
         (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
       const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
+      // Not when the row runs again already: what the adapter holds now is the new process's.
+      if (rec.agent && !reopened) {
+        releaseAgentSession(
+          rec.agent.provider,
+          rec.agent.harnuSessionId,
+          reason === 'park' ? 'park' : 'stop'
+        )
+      }
       if (rec.agent) {
         routeAdapterEvent(rec.agent.provider, {
           ref: { harnuSessionId: rec.agent.harnuSessionId },
