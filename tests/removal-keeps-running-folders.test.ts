@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   procs: [] as unknown[],
   /** Set to hold the next agent-client launch: it resolves only when the test says so. */
   agentGate: null as Promise<void> | null,
+  /** The same for a Claude launch, held while it looks for the CLI. */
+  claudeGate: null as Promise<void> | null,
   agentFails: false
 }))
 
@@ -42,7 +44,10 @@ vi.mock('electron', () => ({
 // the test does not depend on it being installed (CI has none).
 vi.mock('../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string> => {
+    if (h.claudeGate) await h.claudeGate
+    return '/usr/bin/claude'
+  }
 }))
 
 vi.mock('node-pty', () => ({
@@ -105,6 +110,7 @@ beforeEach(async () => {
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bug13-ud-'))
   base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bug13-'))
   h.agentGate = null
+  h.claudeGate = null
   h.agentFails = false
   send.mockClear()
 })
@@ -239,6 +245,24 @@ describe('the shared door (remove_folder and every cleanup behind it)', () => {
     expect(spawned).toBe(0)
     expect(result).toMatchObject({ ok: false, error: 'SESSIONS_RUNNING' })
     await Promise.all(launches)
+  })
+
+  it('keeps both folders where two launches with no name of their own are still starting', async () => {
+    const dirs = [await pinned('one'), await pinned('two')]
+    let release!: () => void
+    h.claudeGate = new Promise<void>((r) => (release = r))
+    // A Claude pane beside a session names neither a row nor a terminal.
+    const launches = dirs.map((cwd) =>
+      pty.createPty({ kind: 'claude-new', cwd, cols: 80, rows: 24 }, deps)
+    )
+    await Promise.all(dirs.map(gone))
+    const results = await Promise.all(dirs.map((dir) => up.removeGhostFolder(win, dir)))
+    const spawned = h.procs.length
+    release()
+    await Promise.all(launches)
+
+    expect(spawned).toBe(0)
+    expect(results.map((r) => r.ok)).toEqual([false, false])
   })
 
   it('keeps a folder for a process that runs under it', async () => {
