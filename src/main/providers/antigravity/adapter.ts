@@ -410,7 +410,9 @@ export function createAntigravityAdapter(
         ...(req.prompt ? { promptSubmitted: true as const } : {})
       })
       // After `session.started`: the host knows the row from there.
-      if (req.instructions && !reachable) docMissed(req.harnuSessionId)
+      if (req.instructionsWithheld || (req.instructions && !reachable)) {
+        docMissed(req.harnuSessionId)
+      }
       return { spec: s }
     },
     /** The id is named at launch, so the row binds now, like a minted id. */

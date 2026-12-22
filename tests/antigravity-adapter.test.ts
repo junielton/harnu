@@ -1054,6 +1054,12 @@ describe("Harnu's environment doc (T545 E8)", () => {
     expect(missed()).toEqual(['row-1'])
   })
 
+  it('told the doc was withheld from this launch, says the session misses it', async () => {
+    const { adapter, missed } = await started('disabled')
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w', instructionsWithheld: true })
+    expect(missed()).toEqual(['row-1'])
+  })
+
   it('a row released before its first prompt drops the doc', async () => {
     const { adapter, hooks } = await started()
     await launch(adapter, 'row-1')

@@ -117,6 +117,8 @@ export interface AgentLaunchDeps {
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
   /** T545 E8: whether the client's manifest (probed) says it takes appended instructions. */
   injectsInstructions?: (provider: ProviderId) => boolean | Promise<boolean>
+  /** T545 E8: whether the client can take instructions at all, whatever it takes now. */
+  declaresInjection?: (provider: ProviderId) => boolean
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -176,6 +178,7 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   mintsSessionId: mintsSessionIdFor,
   receivesMessages: manifestReceivesMessages,
   injectsInstructions: manifestInjectsInstructions,
+  declaresInjection: declaresInstructionInjection,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -262,17 +265,19 @@ export async function resolveAgentLaunch(
     throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
   }
   // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
-  const instructions =
-    opts.instructions &&
-    !opts.resumeNativeId &&
-    (await deps.injectsInstructions?.(opts.provider)) === true
-      ? opts.instructions()
-      : ''
+  const offer = opts.resumeNativeId ? undefined : opts.instructions
+  const takes = offer !== undefined && (await deps.injectsInstructions?.(opts.provider)) === true
+  const instructions = takes ? (offer?.() ?? '') : ''
+  // A client that could take the doc but cannot now (its hook group is off) is told, so the session
+  // says what it misses. With the setting off there is no doc to miss.
+  const withheld =
+    !takes && deps.declaresInjection?.(opts.provider) === true && (offer?.() ?? '') !== ''
   const req = {
     harnuSessionId: opts.harnuSessionId,
     cwd: opts.cwd,
     ...launchFields(opts, defaults),
-    ...(instructions ? { instructions } : {})
+    ...(instructions ? { instructions } : {}),
+    ...(withheld ? { instructionsWithheld: true as const } : {})
   }
   const mints = deps.mintsSessionId?.(opts.provider) ?? true
   // T545 E1: a client that returns its own id starts a new session under none; the row binds later.

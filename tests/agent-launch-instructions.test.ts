@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   fresh: 'append',
   probes: 0,
   failProbe: false,
-  launched: [] as Array<{ instructions?: string }>
+  launched: [] as Array<{ instructions?: string; instructionsWithheld?: true }>
 }))
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
@@ -33,7 +33,7 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
   },
   adapterFor: () => ({
     displayName: 'A client',
-    launch: async (req: { instructions?: string }) => {
+    launch: async (req: { instructions?: string; instructionsWithheld?: true }) => {
       h.launched.push(req)
       return { spec: { command: 'x', args: [], cwd: '/w', env: {}, secretEnv: [] } }
     }
@@ -79,5 +79,26 @@ describe('the environment doc through the default deps', () => {
   it('a client that declares no injection is not probed for it', async () => {
     expect(await launch('copilot')).toBeUndefined()
     expect(h.probes).toBe(0)
+  })
+
+  // The adapter cannot tell "Harnu has no doc for this launch" from "the client could not take it",
+  // and only the second is something the session's hover says.
+  it('tells the adapter when there is a doc and the client cannot take it now', async () => {
+    h.fresh = 'none'
+    await launch()
+    expect(h.launched.at(-1)!.instructionsWithheld).toBe(true)
+  })
+
+  it('says nothing was withheld when the doc goes, when it is off, or for another client', async () => {
+    await launch()
+    h.fresh = 'none'
+    await resolveAgentLaunch({
+      provider: 'antigravity',
+      cwd: '/w',
+      harnuSessionId: 'row-2',
+      instructions: () => '' // "Make sessions aware of Harnu" is off
+    })
+    await launch('copilot')
+    expect(h.launched.map((r) => r.instructionsWithheld)).toEqual([undefined, undefined, undefined])
   })
 })
