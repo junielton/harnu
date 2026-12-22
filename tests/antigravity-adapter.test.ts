@@ -28,7 +28,7 @@ import type { AntigravityProbeDeps } from '../src/main/providers/antigravity/pro
 import type { AntigravityHookDeps } from '../src/main/providers/antigravity/hook-launch'
 import { HARNU_ANTIGRAVITY_ENDPOINT_ENV } from '../src/main/providers/antigravity/hook-script'
 import { checkHarnuGroup, harnuHookGroup } from '../src/main/providers/antigravity/hook-file'
-import { isHookSource, type HookSource } from '../src/main/hook-source'
+import { isHookSource, type HookSource, type NormalizedHook } from '../src/main/hook-source'
 import { realTmpdir } from './helpers/tmp'
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
@@ -871,5 +871,154 @@ describe('an untested version keeps the hook group (E6)', () => {
       expect(Object.keys(JSON.parse(readFileSync(hooksFile, 'utf8')))).toContain('harnu')
       expect(launched.spec.env).toMatchObject({ HARNU_ANTIGRAVITY_ENDPOINT: '/ud/hook-endpoint' })
     }
+  })
+})
+
+// T545 E8: the launch hands over Harnu's environment doc; the adapter holds it in memory until that
+// row's first `SessionStart`, and the bridge replies with it as one system message.
+describe("Harnu's environment doc (T545 E8)", () => {
+  const DOC = 'DOC-MARKER-5f2e: the environment doc'
+  let dirs: string[] = []
+  afterEach(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true })
+    dirs = []
+  })
+
+  async function started(group: 'installed' | 'disabled' = 'installed'): Promise<{
+    adapter: ReturnType<typeof createAntigravityAdapter>
+    hooks: HookSource
+    logs: string[]
+  }> {
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-doc-'))
+    dirs.push(dir)
+    const scriptDir = join(dir, 'userData', 'antigravity')
+    const hooksFile = join(dir, 'home', '.gemini', 'config', 'hooks.json')
+    if (group === 'disabled') {
+      mkdirSync(join(hooksFile, '..'), { recursive: true })
+      writeFileSync(
+        hooksFile,
+        JSON.stringify({
+          harnu: { ...harnuHookGroup(join(scriptDir, 'harnu-hook.sh')), enabled: false }
+        })
+      )
+    }
+    let text: string | null = null
+    const logs: string[] = []
+    const adapter = createAntigravityAdapter({
+      prober: {
+        resolveCommand: async () => BIN,
+        stamp: async (b) => `${b}|100|1`,
+        readVersion: async () => '1.5.30',
+        runHelp: async () => TOP,
+        store: {
+          read: async () => text,
+          write: async (t) => {
+            text = t
+          }
+        }
+      },
+      hooks: {
+        hooksFile,
+        scriptDir,
+        markerFile: join(scriptDir, 'hook-group.json'),
+        endpoint: () => '/ud/hook-endpoint'
+      },
+      log: (line) => logs.push(line)
+    })
+    await adapter.start({
+      emit: () => {},
+      log: { info: () => {}, warn: () => {}, error: () => {} }
+    } as unknown as AdapterContext)
+    return { adapter, hooks: adapter as unknown as HookSource, logs }
+  }
+
+  const sessionStart = (harnuSessionId?: string): NormalizedHook => ({
+    sessionId: ID,
+    event: 'SessionStart',
+    ...(harnuSessionId !== undefined ? { harnuSessionId } : {}),
+    body: {}
+  })
+  const INJECT = `{"injectSteps":[{"systemMessage":{"systemMessage":"${DOC}"}}]}`
+  const launch = (
+    a: ReturnType<typeof createAntigravityAdapter>,
+    row: string,
+    instructions = DOC
+  ): Promise<unknown> => a.launch({ harnuSessionId: row, cwd: '/w', instructions })
+
+  it('declares that it appends instructions while the group is installed', async () => {
+    const { adapter } = await started()
+    expect(ANTIGRAVITY_MANIFEST_DEFAULTS.instructionInjection).toBe('append')
+    expect((await adapter.probe()).instructionInjection).toBe('append')
+  })
+
+  it("answers a row's first SessionStart with the doc, and only the first", async () => {
+    const { adapter, hooks } = await started()
+    const r = await launch(adapter, 'row-1')
+    expect(JSON.stringify(r)).not.toContain('DOC-MARKER')
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBe(INJECT)
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+  })
+
+  it('answers nothing to another event, another row or no row, and keeps the doc', async () => {
+    const { adapter, hooks } = await started()
+    await launch(adapter, 'row-1')
+    expect(hooks.replyTo!({ ...sessionStart('row-1'), event: 'PreInvocation' })).toBeNull()
+    expect(hooks.replyTo!(sessionStart('row-2'))).toBeNull()
+    expect(hooks.replyTo!(sessionStart())).toBeNull()
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBe(INJECT)
+  })
+
+  it('a launch with no instructions, and a resume, hold nothing', async () => {
+    const { adapter, hooks } = await started()
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    await adapter.resume!({ harnuSessionId: 'row-2', cwd: '/w', nativeId: ID, instructions: DOC })
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+    expect(hooks.replyTo!(sessionStart('row-2'))).toBeNull()
+  })
+
+  it('a row launched again without it (the toggle turned off) holds nothing from before', async () => {
+    const { adapter, hooks } = await started()
+    await launch(adapter, 'row-1')
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+  })
+
+  it('with the group switched off: says it injects nothing, and holds nothing', async () => {
+    const { adapter, hooks } = await started('disabled')
+    await launch(adapter, 'row-1')
+    expect((await adapter.probe()).instructionInjection).toBe('none')
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+  })
+
+  it('an unreadable gate closes approvals, not the doc', async () => {
+    const { adapter, hooks } = await started()
+    hooks.normalizeHook!('PreToolUse', { harnuRow: 'row-1', event: {} })
+    const m = await adapter.probe()
+    expect([m.answersApprovals, m.instructionInjection]).toEqual([false, 'append'])
+  })
+
+  it('holds 32 rows: the 33rd drops the oldest, and says so without the text', async () => {
+    const { adapter, hooks, logs } = await started()
+    for (let i = 1; i <= 33; i++) await launch(adapter, `row-${i}`)
+    expect(logs).toContain('[antigravity] environment doc dropped for row-1: 32 waiting')
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+    expect(hooks.replyTo!(sessionStart('row-2'))).toBe(INJECT)
+    expect(hooks.replyTo!(sessionStart('row-33'))).toBe(INJECT)
+    expect(logs.join('\n')).not.toContain('DOC-MARKER')
+  })
+
+  it('a row released before its first prompt drops the doc', async () => {
+    const { adapter, hooks } = await started()
+    await launch(adapter, 'row-1')
+    await adapter.release({ harnuSessionId: 'row-1' })
+    expect(hooks.replyTo!(sessionStart('row-1'))).toBeNull()
+  })
+
+  it('logs the length it sent, never the text', async () => {
+    const { adapter, hooks, logs } = await started()
+    await launch(adapter, 'row-1')
+    hooks.replyTo!(sessionStart('row-1'))
+    expect(logs).toContain(`[antigravity] environment doc sent to row-1 (${DOC.length} chars)`)
+    expect(logs.join('\n')).not.toContain('DOC-MARKER')
   })
 })

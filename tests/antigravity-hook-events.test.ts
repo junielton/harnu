@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import {
   ANTIGRAVITY_FORCE_ASK,
   STOP_NOT_IDLE_EVENT,
+  antigravityInjectReply,
   antigravityUnreadableReply,
   checkAntigravityShape,
   createAntigravityHookFold,
@@ -284,5 +285,22 @@ describe('the pinned shapes', () => {
     for (const event of ['PostToolUse', 'Stop', 'SessionStart', 'Nope']) {
       expect(antigravityUnreadableReply(event), event).toBeNull()
     }
+  })
+})
+
+// T545 E8: the reply to the first `SessionStart`, in the shape E0 pinned
+// (`session-start-inject-steps`).
+describe('antigravityInjectReply', () => {
+  it('is one system-message step', () => {
+    expect(antigravityInjectReply('X')).toMatchInlineSnapshot(
+      `"{"injectSteps":[{"systemMessage":{"systemMessage":"X"}}]}"`
+    )
+  })
+
+  it('carries any text as one JSON string', () => {
+    const doc = 'a "q" \\ b\nc'
+    expect(JSON.parse(antigravityInjectReply(doc))).toEqual({
+      injectSteps: [{ systemMessage: { systemMessage: doc } }]
+    })
   })
 })

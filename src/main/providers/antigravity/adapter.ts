@@ -7,6 +7,7 @@
  * Like every adapter it returns process specs and never spawns (P11). E2 brought the contract and
  * the probed manifest; E3 launches and resumes (`launch-args.ts`). Hooks and approvals land in E4,
  * listing and liveness in E5; until then the manifest claims nothing that is not wired (the D1 rule).
+ * E8: Harnu's environment doc waits here, in memory, for the row's first `SessionStart`.
  *
  * Each launch probes first: one async `stat` of the binary, the help only when it changed (P-13).
  * What the probed manifest does not list (a posture, an effort, resume) is refused before a spec is
@@ -49,6 +50,7 @@ import {
 import { ANTIGRAVITY_ROW_ENV } from './hook-script'
 import type { HookSource } from '../../hook-source'
 import {
+  antigravityInjectReply,
   antigravityUnreadableReply,
   checkAntigravityShape,
   createAntigravityHookFold,
@@ -120,8 +122,9 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   // live check (plan D-7, docs/studies/T545-E4-antigravity-live-check.md). Like `answersApprovals`,
   // `probe()` turns it off while the group is not installed.
   toolCallGate: 'per-call',
-  // SessionStart injectSteps (E8).
-  instructionInjection: 'none',
+  // `SessionStart`'s `injectSteps` (E8), answered by the bridge through Harnu's hook group, so
+  // `overrides()` says `none` while the group is not installed.
+  instructionInjection: 'append',
   // Harnu's MCP only if E9 runs (plan D-2).
   mcpRegistration: 'none',
   headless: false,
@@ -175,6 +178,9 @@ const MISSING_CLI = 'Antigravity CLI is not installed, or Harnu cannot find it o
 /** The most launched rows the adapter remembers a folder for: the router's own binding cap. */
 export const ANTIGRAVITY_ROWS_CAP = 4096
 
+/** The most rows whose environment doc waits for a first prompt (T545 E8): each holds about 150 KB. */
+export const ANTIGRAVITY_DOCS_CAP = 32
+
 export function createAntigravityAdapter(
   deps: AntigravityAdapterDeps = {}
 ): AgentAdapter & HookSource {
@@ -227,6 +233,19 @@ export function createAntigravityAdapter(
     return out
   }
 
+  /**
+   * T545 E8: Harnu's environment doc for each row still before its first `SessionStart`. In memory
+   * only, never logged, insertion-ordered for the cap.
+   */
+  const docs = new Map<string, string>()
+  function hold(row: string, doc: string): void {
+    docs.set(row, doc)
+    if (docs.size <= ANTIGRAVITY_DOCS_CAP) return
+    const oldest = docs.keys().next().value as string
+    docs.delete(oldest)
+    log(`[antigravity] environment doc dropped for ${oldest}: ${ANTIGRAVITY_DOCS_CAP} waiting`)
+  }
+
   const fold = createAntigravityHookFold()
   /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
   let groupState: HookGroupState | null = null
@@ -249,12 +268,17 @@ export function createAntigravityAdapter(
   /**
    * What the adapter declares, from a probe result. While Harnu's group is not installed, or a gate
    * body cannot be read, approvals go back to the client and nothing gates a call, so the Sentinel
-   * cannot deny one either.
+   * cannot deny one either. Without the group no reply can carry the environment doc (T545 E8).
    */
   function overrides(m: CapabilityManifest): CapabilityManifest {
-    return groupState === 'installed' && !unreadableGate
-      ? m
-      : { ...m, answersApprovals: false, toolCallGate: 'none' }
+    const installed = groupState === 'installed'
+    if (installed && !unreadableGate) return m
+    return {
+      ...m,
+      answersApprovals: false,
+      toolCallGate: 'none',
+      ...(installed ? {} : { instructionInjection: 'none' as const })
+    }
   }
 
   /** Tell the host the manifest as it is now; before any probe there is none to tell. */
@@ -356,6 +380,10 @@ export function createAntigravityAdapter(
     async launch(req): Promise<LaunchResult> {
       const { spec: s, version } = await spec({ kind: 'new' }, req)
       remember(req, version)
+      docs.delete(req.harnuSessionId)
+      if (req.instructions && groupState === 'installed') {
+        hold(req.harnuSessionId, req.instructions)
+      }
       ctx?.emit({
         ref: { harnuSessionId: req.harnuSessionId },
         at: Date.now(),
@@ -371,6 +399,8 @@ export function createAntigravityAdapter(
     async resume(req): Promise<LaunchResult> {
       const { spec: s, version } = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
       remember(req, version, req.nativeId)
+      // `agy` fires no `SessionStart` on a resume (E0, P-9): nothing would take a doc.
+      docs.delete(req.harnuSessionId)
       if (ctx) {
         const ref = { harnuSessionId: req.harnuSessionId, nativeId: req.nativeId }
         const at = Date.now()
@@ -409,6 +439,16 @@ export function createAntigravityAdapter(
     },
     unreadableReply: antigravityUnreadableReply,
     serializeDecision: serializeAntigravityDecision,
+    /** T545 E8: a row's first `SessionStart` takes its environment doc; every other hook gets none. */
+    replyTo(n) {
+      const row = n.harnuSessionId
+      if (n.event !== 'SessionStart' || row === undefined) return null
+      const doc = docs.get(row)
+      if (doc === undefined) return null
+      docs.delete(row)
+      log(`[antigravity] environment doc sent to ${row} (${doc.length} chars)`)
+      return antigravityInjectReply(doc)
+    },
     /**
      * Harnu's own bound conversations only (`externalSessions: 'none'`, plan D-11 (b)). A missing
      * store lists none; a store Harnu cannot read rejects, so the fleet keeps what it showed.
@@ -423,7 +463,9 @@ export function createAntigravityAdapter(
         : antigravitySessionExists(storeRoot(), ref.nativeId)
     },
     async release(ref): Promise<void> {
-      if (ref.harnuSessionId !== undefined) rows.delete(ref.harnuSessionId)
+      if (ref.harnuSessionId === undefined) return
+      rows.delete(ref.harnuSessionId)
+      docs.delete(ref.harnuSessionId)
     }
   }
 }
