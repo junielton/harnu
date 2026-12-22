@@ -13,7 +13,9 @@
  *
  * `check` writes `<out-dir>/surface.json`, `diff.json`, `summary.md`, `issues.json`,
  * `install.json` (the installer's URL and SHA256, the binary's SHA256 and the version) and
- * `changelog.txt` (`agy changelog`, raw: the behaviour changes a surface diff cannot see). It exits
+ * `changelog.txt` (`agy changelog`, raw: the behaviour changes a surface diff cannot see).
+ * `summary.md` also quotes the notes newer than the snapshot that name what the contract relies on.
+ * It exits
  * 0 whatever drift it finds; it exits non-zero only when it cannot read the CLI at all.
  *
  * `agy` replaces its own binary in place in the background (E0, P-13), so the script runs a COPY in
@@ -36,7 +38,11 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { ANTIGRAVITY_SURFACE_SUBCOMMANDS } from '../../src/main/providers/antigravity/contract/contract'
+import { changelogSince } from '../../src/main/providers/antigravity/contract/changelog'
+import {
+  ANTIGRAVITY_DECLARED_FLAGS,
+  ANTIGRAVITY_SURFACE_SUBCOMMANDS
+} from '../../src/main/providers/antigravity/contract/contract'
 import { antigravityDrift } from '../../src/main/providers/antigravity/contract/drift-report'
 import {
   buildAntigravitySurface,
@@ -140,6 +146,28 @@ function json(value: unknown): string {
   return JSON.stringify(value, null, 2) + '\n'
 }
 
+/** A release note naming one of these may change what Harnu's contract relies on (T545 E6). */
+const CONTRACT_TERMS = [
+  'hook',
+  'permission',
+  'settings.json',
+  '--settings',
+  'decision',
+  ...ANTIGRAVITY_DECLARED_FLAGS.map((f) => f.flag)
+]
+const NOTE_CAP = 400
+
+/** The summary's release-notes section, or '' when no newer note names a contract term. */
+function releaseNotes(changelog: string, from: string): string {
+  const since = changelogSince(changelog, from, CONTRACT_TERMS)
+  if (since.length === 0) return ''
+  const cut = (l: string): string => (l.length > NOTE_CAP ? `${l.slice(0, NOTE_CAP - 1)}…` : l)
+  const sections = since.map(
+    (s) => `### ${s.version}\n\n${s.lines.map((l) => `- ${cut(l)}`).join('\n')}\n`
+  )
+  return `\n## Release notes since ${from} that may change Harnu's contract\n\n${sections.join('\n')}`
+}
+
 /** `check`: compare `bin` with the snapshot and write the report into `outDir`. */
 export function runCheck(opts: {
   bin: string
@@ -169,7 +197,10 @@ export function runCheck(opts: {
   writeFileSync(join(opts.outDir, 'diff.json'), json(diff))
   writeFileSync(join(opts.outDir, 'install.json'), json(install))
   writeFileSync(join(opts.outDir, 'changelog.txt'), changelog)
-  writeFileSync(join(opts.outDir, 'summary.md'), antigravityDrift.driftSummary(diff, null))
+  writeFileSync(
+    join(opts.outDir, 'summary.md'),
+    antigravityDrift.driftSummary(diff, null) + releaseNotes(changelog, snapshot.version)
+  )
   writeFileSync(join(opts.outDir, 'issues.json'), json(issues))
   return { diff, issues }
 }
