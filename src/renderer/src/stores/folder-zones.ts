@@ -190,8 +190,9 @@ export function isRunningFolder(
   ctx: Pick<ClassifyCtx, 'livePtySessionIds' | 'terminalFolders'>
 ): boolean {
   if (folder.sessions.some((s) => isRunningSession(s, ctx.livePtySessionIds))) return true
+  if (!ctx.terminalFolders?.size) return false
   const under = folder.path.replace(/[\\/]+$/, '')
-  return [...(ctx.terminalFolders ?? [])].some(
+  return [...ctx.terminalFolders].some(
     (p) => p === folder.path || p.startsWith(`${under}/`) || p.startsWith(`${under}\\`)
   )
 }
@@ -222,8 +223,8 @@ export function classifyFolder(folder: ZoneFolder, ctx: ClassifyCtx): Zone {
   // BUG-13: ahead of the gone-from-disk rule, so a running process never loses its row.
   if (running) return 'active'
 
-  // BUG-56 D5: a folder whose directory is CONFIRMED gone can never classify
-  // as 'active' — belt-and-suspenders alongside the explicit `removeGhostFolder`
+  // BUG-56 D5: a folder whose directory is CONFIRMED gone, with nothing running
+  // in it, can never classify as 'active' — belt-and-suspenders alongside the explicit `removeGhostFolder`
   // callers (Reaper, manual Remove-worktree, the `remove_folder` MCP verb), so a
   // ghost can't resurface as active after an app restart re-scans
   // `~/.claude/projects/` before one of those callers gets to clean it up. Only
