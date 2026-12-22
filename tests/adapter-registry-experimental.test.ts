@@ -177,3 +177,25 @@ describe('a file the client writes outside Harnu (T545 E7)', () => {
     }
   })
 })
+
+// T545 E10 (D-13): Antigravity's Windows code has not run on a Windows machine.
+describe('a platform Harnu has not checked a client on', () => {
+  const unverifiedOn = (platform: NodeJS.Platform): Record<string, boolean> => {
+    const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+    try {
+      return Object.fromEntries(clientInfos().map((c) => [c.provider, c.unverifiedHere]))
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it('is Windows, for Antigravity only', () => {
+    expect(unverifiedOn('win32')).toEqual({ claude: false, copilot: false, antigravity: true })
+  })
+
+  it('is neither macOS nor Linux', () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      expect(unverifiedOn(platform)).toEqual({ claude: false, copilot: false, antigravity: false })
+    }
+  })
+})

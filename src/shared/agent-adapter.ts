@@ -569,6 +569,8 @@ export interface ClientStatics {
   resumeCommand: string | null
   /** The client's launch catalog and config descriptor (T545 D5, spec §5.13); null when it declares none. */
   settings: ClientSettings | null
+  /** Platforms Harnu has the client's code for but has never run it on (T545 E10). */
+  unverifiedPlatforms?: readonly NodeJS.Platform[]
 }
 
 /**
@@ -593,6 +595,8 @@ export interface ClientInfo extends ClientStatics {
   experimental: boolean
   /** The flag turned it on (always true for a non-experimental client). */
   enabled: boolean
+  /** This machine's platform is one of the client's `unverifiedPlatforms`. */
+  unverifiedHere: boolean
   /** What the next start turns on (T545 D4, D-6): Settings → Clients saved it, or the environment names it. */
   enabledAfterRestart: boolean
   /** From the cached probe: null until probed, false when no CLI is installed. */

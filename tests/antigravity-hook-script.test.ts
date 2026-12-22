@@ -199,6 +199,7 @@ describe('the hook constants', () => {
   })
 })
 
+// The .sh is never used on Windows; tests/antigravity-hook-ps1.test.ts covers the twin.
 describe.skipIf(!POSIX)('the hook script', () => {
   it.each([
     ['no Harnu variable', {}],

@@ -423,7 +423,7 @@ describe('hooks (E4)', () => {
     const { adapter, dir } = hookSetup('/ud/hook-endpoint', (d) => join(d, 'home'))
     await adapter.start(ctx)
     await adapter.probe()
-    expect(adapter.hookFile!()!.path).toBe('~/.gemini/config/hooks.json')
+    expect(adapter.hookFile!()!.path).toBe(join('~', '.gemini', 'config', 'hooks.json'))
     rmSync(dir, { recursive: true, force: true })
   })
 

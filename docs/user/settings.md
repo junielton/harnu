@@ -178,6 +178,12 @@ the row says **Not installed** and gives the command to copy:
 - macOS and Linux: `curl -fsSL https://antigravity.google/cli/install.sh | bash`
 - Windows (PowerShell): `irm https://antigravity.google/cli/install.ps1 | iex`
 
+**Antigravity CLI has not been checked on Windows yet.** Harnu has the Windows code, but nobody has
+run it on a Windows machine, so it may not work there; on Windows, the client's row says so. There,
+Harnu also cannot make the file that holds the secret behind its proof (`hook-proof-key`, in Harnu's
+data folder) readable by you alone: it gets that folder's Windows permissions, which by default let
+your account, administrators and the system read it, and so can any program that runs as you.
+
 Unlike Copilot, it **does write to Antigravity's own folder**. While it is on, Harnu keeps one group
 named `harnu` in `~/.gemini/config/hooks.json`, so Harnu can follow the sessions it starts and hold
 their tool calls for your Allow or Deny in Needs you (see

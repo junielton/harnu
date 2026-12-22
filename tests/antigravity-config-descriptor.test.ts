@@ -12,8 +12,13 @@ import { antigravityConfigDescriptor } from '../src/main/providers/antigravity/c
 import { ANTIGRAVITY_CLIENT_STATICS } from '../src/main/providers/antigravity/adapter'
 import { realTmpdir } from './helpers/tmp'
 
-const d = antigravityConfigDescriptor({ HOME: '/h' })
-const FIXTURE = readFileSync(join(__dirname, 'fixtures/antigravity/settings.sample.json'), 'utf8')
+// `USERPROFILE` too: on Windows `HOME` is not read, and the real profile would be resolved.
+const d = antigravityConfigDescriptor({ HOME: '/h', USERPROFILE: '/h' }, '/h')
+// A Windows checkout may hand the fixture over with CRLF; the edits below are written with LF.
+const FIXTURE = readFileSync(
+  join(__dirname, 'fixtures/antigravity/settings.sample.json'),
+  'utf8'
+).replace(/\r\n/g, '\n')
 const EDITABLE = [
   'model',
   'agentMode',
@@ -43,7 +48,11 @@ function lookup(messages: unknown, key: string): unknown {
 describe("Antigravity's config descriptor", () => {
   it('names the settings file under $HOME', () => {
     expect(d.files).toEqual([
-      { id: 'settings', path: '/h/.gemini/antigravity-cli/settings.json', format: 'json' }
+      {
+        id: 'settings',
+        path: join('/h', '.gemini', 'antigravity-cli', 'settings.json'),
+        format: 'json'
+      }
     ])
   })
 

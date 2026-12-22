@@ -96,6 +96,9 @@ const eyebrowStyle =
               :data-test="line.untested ? 'version-untested' : undefined"
               >{{ line.text }}</SettingHint
             >
+            <SettingHint v-if="c.unverifiedHere" class="text-warning" data-test="unverified-here">{{
+              t('clients.pane.unverifiedHere')
+            }}</SettingHint>
             <div
               v-if="c.installed === false && c.installCommand"
               class="flex min-w-0 items-center"

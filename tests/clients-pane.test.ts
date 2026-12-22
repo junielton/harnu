@@ -29,6 +29,7 @@ const CLAUDE: ClientInfo = {
   installed: true,
   cliVersion: '2.1.300',
   hookFile: null,
+  unverifiedHere: false,
   manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
 }
 const COPILOT_OFF: ClientInfo = {
@@ -42,6 +43,7 @@ const COPILOT_OFF: ClientInfo = {
   installed: true,
   cliVersion: '1.0.124',
   hookFile: null,
+  unverifiedHere: false,
   manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
 }
 
@@ -346,5 +348,27 @@ describe('a version Harnu has not tested', () => {
     expect(row(w, 'antigravity').text()).toContain('Installed · 1.5.30')
     expect(row(w, 'claude').text()).toContain('Installed · 2.1.300')
     expect(row(w, 'antigravity').find('.text-warning').exists()).toBe(false)
+  })
+})
+
+// T545 E10 (D-13): a client whose Windows code nobody has run says so on its row.
+describe('a client Harnu has not checked on this system', () => {
+  const HERE: ClientInfo = { ...COPILOT_OFF, unverifiedHere: true }
+
+  it('says so under the version, in the warning colour, on or off', async () => {
+    for (const enabled of [false, true]) {
+      setActivePinia(createPinia())
+      list = [CLAUDE, { ...HERE, enabled, enabledAfterRestart: enabled }]
+      const w = await open()
+      const line = row(w, 'copilot').get('[data-test="unverified-here"]')
+      expect(line.text()).toBe('Not yet checked on this system. It may not work here.')
+      expect(line.classes()).toContain('text-warning')
+      expect(row(w, 'copilot').text()).toContain('Installed · 1.0.124')
+    }
+  })
+
+  it('shows no such line for a checked client', async () => {
+    const w = await open()
+    expect(w.find('[data-test="unverified-here"]').exists()).toBe(false)
   })
 })

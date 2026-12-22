@@ -319,6 +319,7 @@ export function clientInfos(): ClientInfo[] {
       ...f.statics,
       experimental: f.experimental,
       enabled,
+      unverifiedHere: f.statics.unverifiedPlatforms?.includes(process.platform) ?? false,
       enabledAfterRestart: !f.experimental || isClientEnabledAfterRestart(provider),
       installed: manifest ? manifest.cliVersion !== null : checked ? version !== null : null,
       cliVersion: manifest ? manifest.cliVersion : version,
