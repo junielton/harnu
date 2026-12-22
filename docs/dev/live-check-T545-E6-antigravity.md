@@ -19,7 +19,7 @@ passes.** One failed pin leaves the range at 1.5.30.
 | `~/.gemini/antigravity-cli/settings.json`                                              | `agy`'s trust prompt (`trustedWorkspaces`); step 3 (`sharedServer`) | step 5 restore from `$S`: content, mode and link                        |
 | `~/.gemini/antigravity-cli/brain/<id>/`, `conversations/<id>.db`, `presence/<id>.lock` | each conversation the run creates                                   | removed by id. `agy conversations list` then matches the before listing |
 | logs, caches, update status, shared-server state under `~/.gemini/`                    | `agy` itself                                                        | left in place, and listed in the study                                  |
-| `agy`'s shared server process                                                          | step 3, if it was not already running                               | `agy server stop`, only if this run started it                          |
+| `agy`'s shared server process                                                          | step 3, if it was not already running                               | `agy server stop`, only if every `agy` running is this run's            |
 | `$S/…` (scratchpad)                                                                    | everything else: userData, the app's `HOME`, workspaces, backups    | deleted at the end                                                      |
 | `<main checkout>/.harnu/out/T545-E/live-check-backup/<time>/`                          | step 0 (a second copy) and step 5 (what the restore wrote over)     | left in place (gitignored; step 0 checks); the operator deletes it      |
 
@@ -52,15 +52,20 @@ copy, and the end compares them.
 
 ## Processes
 
-| Process                                                             | Started by | Stopped by                                               |
-| ------------------------------------------------------------------- | ---------- | -------------------------------------------------------- |
-| `python3 -m http.server $RPORT` (serves `out/renderer`)             | step 1     | step 5, by its recorded PID                              |
-| Electron, isolated (`--user-data-dir=$S/userData`, CDP `$CDP_PORT`) | step 1     | step 5: recorded PID, its children, then its stragglers  |
-| `agy` TUI sessions inside the isolated Harnu's PTYs                 | steps 2–4  | `ptyDestroy`, then the Electron stop                     |
-| `agy -p` print-mode runs                                            | step 2     | each exits by itself; perl `alarm 60` caps them          |
-| `agy`'s shared server                                               | step 3     | `agy server stop`, only if step 0 recorded it as stopped |
+| Process                                                             | Started by | Stopped by                                                   |
+| ------------------------------------------------------------------- | ---------- | ------------------------------------------------------------ |
+| `python3 -m http.server $RPORT` (serves `out/renderer`)             | step 1     | step 5, by its recorded PID                                  |
+| Electron, isolated (`--user-data-dir=$S/userData`, CDP `$CDP_PORT`) | step 1     | step 5: recorded PID, its children, then its stragglers      |
+| `agy` TUI sessions inside the isolated Harnu's PTYs                 | steps 2–4  | `ptyDestroy`, then the Electron stop                         |
+| `agy -p` print-mode runs                                            | step 2     | each exits by itself; perl `alarm 60` caps them              |
+| `agy`'s shared server                                               | step 3     | step 5: `agy server stop`, only if every `agy` is this run's |
 
-Nothing the operator started is stopped. Close no `agy` or Harnu window of theirs.
+Nothing the operator started is stopped. Close no `agy` or Harnu window of theirs, and ask them to
+start no `agy` from step 3 to the end of step 5: the shared server is one for the whole machine.
+
+**Nobody acknowledges the first Docker cleanup report in the isolated app.** Cleanup's Docker actions
+and shelving only report until someone does, so the app cannot stop the operator's stacks. A
+notification saying what it "would" do is expected: leave it.
 
 ## Steps
 
@@ -90,7 +95,7 @@ read -r RPORT CDP_PORT < "$S/ports.txt"; export RPORT CDP_PORT
 echo "renderer $RPORT, CDP $CDP_PORT"
 ```
 
-The baseline, **once**. [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) copies the two
+The baseline, **once**. It stops, naming the PID, while any `agy` is running: close yours first. [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) copies the two
 real files into `$S`, with their checksums, modes and link targets, or notes that a file was not there.
 It puts a second copy in a dated folder under `$KEEP`: that is what is left if the scratch folder is
 cleared. Step 1 does not start without it. It prints nothing of what is in the files.
@@ -339,27 +344,34 @@ While that session is open, `drive.mjs` prints its `agy` argv: `--no-server` mus
 ```bash
 (
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
+: "${RPORT:?run the first block of step 0}"
 [ -d "$S" ] || { echo "STOP: S is not a folder. Run the first block of step 0." >&2; exit 1; }
 if [ -n "${ZSH_VERSION:-}" ]; then setopt no_nomatch; fi
 cd "$REPO" || exit 1
 cat "$S/server-before.txt"; agy server status
-# Only when the first shows no server running and the second shows one (this run started it):
-#   agy server stop
+# A saved PID may be another program's by now: stop it only if its command line is this run's.
+of_this_run() { case "$(ps -o command= -p "$1" 2>/dev/null)" in *"$2"*) true ;; *) false ;; esac; }
 # Stop only this instance: its recorded PID and its children. No PID file means it never started.
-if [ -s "$S/harnu.pid" ]; then
+if [ -s "$S/harnu.pid" ] && of_this_run "$(cat "$S/harnu.pid")" "--user-data-dir=$S/userData"; then
   children=$(pgrep -P "$(cat "$S/harnu.pid")")
   kill "$(cat "$S/harnu.pid")"; sleep 2
   for c in $(echo "$children"); do kill "$c" 2>/dev/null; done
 fi
-if [ -s "$S/static.pid" ]; then kill "$(cat "$S/static.pid")"; fi
+if [ -s "$S/static.pid" ] && of_this_run "$(cat "$S/static.pid")" "http.server $RPORT "; then
+  kill "$(cat "$S/static.pid")"
+fi
 # A helper can outlive the app. These carry this run's userData in their arguments, so they are its
 # own: give them 30 s to leave, then stop them.
 n=0
 while pgrep -f -- "--user-data-dir=$S/userData" >/dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n + 1)); done
 for p in $(pgrep -f -- "--user-data-dir=$S/userData"); do kill "$p" 2>/dev/null; done
 sleep 1
-# The two real files. It refuses while the app runs: then wait, and run this block again.
-bash "$REPO/docs/dev/live-check-T545-E6-files.sh" restore || exit 1
+# The shared server, only if every agy running is from this run. It says so when it skips it.
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" stop-server
+# The two real files. It refuses while the app runs: then wait, and run this block again. After any
+# other refusal the rest of this block still runs, and the message says how to finish.
+restored=yes
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" restore || restored=no
 # Every conversation this run made: hook logs, print-mode JSON and drive.mjs's own list.
 { cat "$S/conversation-ids.txt"
   cat "$S"/ws-*/hooks.log 2>/dev/null | grep -ho '"conversationId":"[0-9a-f-]\{36\}"' | cut -d'"' -f4
@@ -375,6 +387,12 @@ ls -laR ~/.gemini/config | diff "$S/config-before.txt" -                # timest
 agy --version | tee "$S/version-after.txt"                              # an update during the run is reported
 shasum -a 256 ~/.local/bin/agy
 # Last, after every agy command: both files as step 0 found them.
+if [ "$restored" = no ]; then
+  # sharedServer may still be on, so the commands above may have started a server again.
+  bash "$REPO/docs/dev/live-check-T545-E6-files.sh" stop-server
+  echo "STOP: not finished, the two files were not restored. See NOT RESTORED above. Keep $S." >&2
+  exit 1
+fi
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" verify
 )
 ```
@@ -382,14 +400,26 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" verify
 **The restore** writes over a file only when everything in it that differs from the baseline is
 something the run writes itself:
 
-- in `hooks.json`, the `harnu` key (`providers/antigravity/hook-file.ts` writes that key only);
+- in `hooks.json`, the `harnu` key (`providers/antigravity/hook-file.ts` writes that key only),
+  and only when it is switched on and every command in it runs a script under `$S/userData`. Your own
+  Harnu's group, a removed one or one with `"enabled": false` is your edit;
 - in `settings.json`, `sharedServer` set to `"auto-start"` (step 3), and folders under `$S` added to
   `trustedWorkspaces` (`agy`'s trust prompt, A6 check 11). The app writes this file only when someone
   saves in Settings, and no step here does.
 
 Otherwise it says `NOT RESTORED`, names the file and the keys (never their values), and changes
 neither file. A key `agy` adds on its own counts too. There is no option to force it: **raise a
-blocker**, and let the operator merge by hand from `$S/<name>.json.before`.
+blocker**. The message lists the entries of the run that are still in the files. Keep `$S` until the
+run is finished: the `harnu` hooks in the real `hooks.json` run a script in it, and every `agy`
+session would fail its hooks without it. The operator then finishes in one of two ways:
+
+- **they drop their edit:** undo it (compare with `$S/<name>.json.before`) and run step 5 again;
+- **they keep it:** `bash "$REPO/docs/dev/live-check-T545-E6-files.sh" keep-edits`. It takes out only
+  the run's entries, gives back the value each had, leaves the rest of both files as they are and
+  marks the run finished. It does not finish while a hook still runs a script under `$S`.
+
+The rest of step 5 runs even after a refusal, and running the block again is safe: it stops a saved
+PID only when its command line is still this run's.
 
 When it can write, it checks each backup against the checksum from step 0, brings back each file's
 content, mode and symlink, and compares all three. What it writes over is kept in `replaced-*` under

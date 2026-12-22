@@ -4,16 +4,19 @@
 #   bash live-check-T545-E6-files.sh baseline      # once, before the app starts
 #   bash live-check-T545-E6-files.sh check         # is there a complete baseline?
 #   bash live-check-T545-E6-files.sh prepare-app   # before the app starts: its own HOME
+#   bash live-check-T545-E6-files.sh stop-server   # agy's shared server, only if it is this run's
 #   bash live-check-T545-E6-files.sh restore       # any number of times, after the app is gone
+#   bash live-check-T545-E6-files.sh keep-edits    # instead of restore, when the operator keeps an edit
 #   bash live-check-T545-E6-files.sh verify        # last: content, mode and link as before?
 #
 # Needs S (the run's scratch folder). `baseline` also needs KEEP, an existing folder outside S where a
 # second copy goes, so a cleared scratch folder does not lose the originals.
 #
 # `restore` writes over a file only when everything in it that differs from the baseline is something
-# the run writes itself: the `harnu` group in hooks.json, and in settings.json `sharedServer` set to
-# "auto-start" and trusted folders under S. Otherwise it changes neither file, and there is no way to
-# force it. It deletes a file only when `baseline` recorded that there was none, and it saves whatever
+# the run writes itself: in hooks.json a `harnu` group whose commands run a script under S, and in
+# settings.json `sharedServer` set to "auto-start" and trusted folders under S. Otherwise it changes
+# neither file, and there is no way to force it. `keep-edits` then takes out only those entries and
+# leaves the rest of each file as the operator has it. It deletes a file only when `baseline` recorded that there was none, and it saves whatever
 # it writes over next to the second copy. A save can turn a 0600 file into 0644, or a symlink into a
 # regular file, so both are recorded and brought back.
 #
@@ -31,13 +34,16 @@ die() {
   exit 1
 }
 
-# Compares one file with its baseline, and prints the keys that changed in a way the run does not
-# make. Exit 0: none. 3: some. 4: not readable as a JSON object. Values are never printed.
+# Compares one file with its baseline. Values are never printed.
+#   judge  prints the keys that changed in a way the run does not make. Exit 3 when there are some.
+#   left   prints the entries of the run that the file still holds.
+#   drop   takes those entries out of the file. Exit 6 when there are none.
+# Exit 4: not readable as a JSON object. A file that is gone holds nothing.
 JUDGE='
   const fs = require("fs")
   const path = require("path")
-  const { isDeepStrictEqual } = require("util")
-  const [name, before, live, ...scratch] = process.argv.slice(1)
+  const { isDeepStrictEqual: same } = require("util")
+  const [mode, name, before, live, ...scratch] = process.argv.slice(1)
   const object = (text) => {
     const value = text.trim() === "" ? {} : JSON.parse(text)
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("not an object")
@@ -47,29 +53,67 @@ JUDGE='
   try {
     text = fs.readFileSync(live, "utf8")
   } catch (err) {
-    // A file that is gone holds nothing that a restore could destroy.
     process.exit(err.code === "ENOENT" ? 0 : 4)
   }
   try {
     const now = object(text)
-    if (name === "valid") process.exit(0)
+    if (mode === "valid") process.exit(0)
     const was = before ? object(fs.readFileSync(before, "utf8")) : {}
+    const roots = scratch.map((root) => path.resolve(root) + "/")
     const under = (entry) =>
       typeof entry === "string" &&
-      scratch.some((root) => (path.resolve(entry) + "/").startsWith(root + "/"))
+      roots.some((root) => (path.resolve(entry) + "/").startsWith(root))
+    const commands = (v) => {
+      if (Array.isArray(v)) return v.flatMap(commands)
+      if (!v || typeof v !== "object") return []
+      return "command" in v ? [v.command] : Object.values(v).flatMap(commands)
+    }
+    // The group the isolated app writes: switched on, and every command in its own userData.
+    const ofTheRun = (group) => {
+      const all = commands(group)
+      const ours = (c) =>
+        typeof c === "string" && roots.some((root) => c.includes(root + "userData/"))
+      return (group?.enabled ?? true) === true && all.length > 0 && all.every(ours)
+    }
+    const trust = () => [was.trustedWorkspaces ?? [], now.trustedWorkspaces ?? []]
     const writtenByTheRun = (key) => {
-      if (name === "hooks") return key === "harnu"
+      if (name === "hooks") return key === "harnu" && ofTheRun(now.harnu)
       if (key === "sharedServer") return now[key] === "auto-start"
       if (key !== "trustedWorkspaces") return false
-      const [had, has] = [was[key] ?? [], now[key] ?? []]
+      const [had, has] = trust()
       if (!Array.isArray(had) || !Array.isArray(has)) return false
       return had.every((e) => has.includes(e)) && has.every((e) => had.includes(e) || under(e))
     }
     const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])]
-    const other = keys.filter((k) => !isDeepStrictEqual(was[k], now[k]) && !writtenByTheRun(k))
-    if (other.length === 0) process.exit(0)
-    process.stdout.write(other.map((k) => JSON.stringify(k).slice(1, -1)).join(", "))
-    process.exit(3)
+    const changed = keys.filter((k) => !same(was[k], now[k]))
+    if (mode === "judge") {
+      const other = changed.filter((k) => !writtenByTheRun(k))
+      if (other.length === 0) process.exit(0)
+      process.stdout.write(other.map((k) => JSON.stringify(k).slice(1, -1)).join(", "))
+      process.exit(3)
+    }
+    // Entry by entry, so an edit of the operator beside them does not hide them.
+    const left = changed.filter((key) => {
+      if (name === "hooks") return writtenByTheRun(key)
+      if (key === "sharedServer") return writtenByTheRun(key)
+      const [had, has] = trust()
+      if (key !== "trustedWorkspaces" || !Array.isArray(had) || !Array.isArray(has)) return false
+      return has.some((e) => under(e) && !had.includes(e))
+    })
+    if (mode === "left") {
+      process.stdout.write(left.join(", "))
+      process.exit(0)
+    }
+    if (left.length === 0) process.exit(6)
+    for (const key of left) {
+      if (key === "trustedWorkspaces") {
+        const [had, has] = trust()
+        now[key] = has.filter((e) => had.includes(e) || !under(e))
+        if (now[key].length === 0 && !(key in was)) delete now[key]
+      } else if (key in was) now[key] = was[key]
+      else delete now[key]
+    }
+    fs.writeFileSync(live, Object.keys(now).length ? JSON.stringify(now, null, 2) + "\n" : "{}")
   } catch {
     process.exit(4)
   }
@@ -107,11 +151,16 @@ final_of() {
   echo "$step_at"
 }
 
+# Runs JUDGE in mode $1 on file $3, against the baseline of $2.
+judged() {
+  before="$S/$2.json.before"
+  [ ! -f "$S/$2.absent" ] || before=""
+  node -e "$JUDGE" -- "$1" "$2" "$before" "$3" "$S" "$(cd "$S" && pwd -P)"
+}
+
 # What file $2 holds beyond what the run writes, against the baseline of $1. Empty when nothing.
 beyond_run() {
-  before="$S/$1.json.before"
-  [ ! -f "$S/$1.absent" ] || before=""
-  keys="$(node -e "$JUDGE" -- "$1" "$before" "$2" "$S" "$(cd "$S" && pwd -P)")"
+  keys="$(judged judge "$1" "$2")"
   case $? in
     0) ;;
     3) echo "$1.json: $keys" ;;
@@ -139,6 +188,45 @@ foreign() {
     [ -z "$found" ] || all="${all:+$all; }$found"
   done
   echo "$all"
+}
+
+# The entries of the run that are still in the two files. Empty when there are none.
+left_of_run() {
+  all=""
+  for name in $NAMES; do
+    entries="$(judged left "$name" "$(target "$name")")"
+    [ -z "$entries" ] || all="${all:+$all; }$name.json: $entries"
+  done
+  echo "$all"
+}
+
+# Every agy process: by its name, or by the program its command line starts with. Never the whole
+# line, which in a shell can hold the text of a block of the runbook.
+agy_pids() {
+  { pgrep -x agy; pgrep -f -- '^([^ ]*/)?agy( |$)'; } 2>/dev/null | sort -un
+}
+
+# The shared server is one for the whole machine: stop it only when every agy running is from this
+# run, which it shows by the S it inherited. Environments are read, never printed.
+stop_server() {
+  pids="$(agy_pids)"
+  [ -n "$pids" ] || {
+    echo "no agy is running: there is no shared server to stop"
+    return 0
+  }
+  others=""
+  for pid in $pids; do
+    case " $(ps eww -o command= -p "$pid" 2>/dev/null) " in
+      *" S=$S "*) ;;
+      *) others="${others:+$others }$pid" ;;
+    esac
+  done
+  if [ -n "$others" ]; then
+    echo "agy server stop SKIPPED: this run cannot tell that it started agy pid $others, and it may
+be yours. Report it. When you no longer need it, look at: agy server status"
+    return 0
+  fi
+  agy server stop || echo "agy server stop failed. Look at: agy server status"
 }
 
 claude_settings() { echo "$HOME/.claude/settings.json"; }
@@ -225,10 +313,14 @@ Your files may still hold its changes, and a baseline now would record those as 
 Restore that run first (with its scratch folder as S), or compare the copies in that folder with your
 files and then delete the folder."
   done
+  running="$(agy_pids | tr '\n' ' ')"
+  [ -z "$running" ] || die "agy is already running (pid ${running% }). Nothing was changed.
+This run turns on agy's shared server and stops it at the end, which would hit a session of yours.
+Close it yourself, then run this block again."
   for name in $NAMES; do
     real="$(target "$name")"
     [ -f "$real" ] || { [ ! -e "$real" ] && [ ! -L "$real" ]; } || die "$real is not a regular file."
-    node -e "$JUDGE" -- valid "" "$real" || die "$real cannot be read as a JSON object (comments and
+    node -e "$JUDGE" -- valid "$name" "" "$real" || die "$real cannot be read as a JSON object (comments and
 trailing commas count), so this check could not compare it later. Nothing was changed."
   done
 
@@ -330,12 +422,16 @@ verify() {
   if [ -n "$bad" ]; then
     found="$(foreign)"
     [ -z "$found" ] || die "differs from the baseline: $bad. There are also changes the run does not
-make ($found), so restore will refuse. Compare with $S/<name>.json.before and merge by hand."
+make ($found), so a restore will refuse. To keep them and take out only the run's entries:
+keep-edits. To drop them, undo them first."
     die "differs from the baseline: $bad. To put it back, use: restore"
   fi
   : >"$(cat "$S/durable-copy.txt")/finished" || die "could not mark this run as finished."
   echo "both files are as before the run: content, mode and link"
+  claude_check
+}
 
+claude_check() {
   changed=""
   for part in content mode link; do
     [ "$(claude_now "$part")" = "$(cat "$S/claude.$part")" ] || changed="${changed:+$changed, }$part"
@@ -347,8 +443,13 @@ Claude Code or Harnu, for example. Nothing was changed. Look at it."
 }
 
 require_app_gone() {
+  # The saved PID may be another program's by now: it counts only with this run on its command line.
   if [ -f "$S/harnu.pid" ] && kill -0 "$(cat "$S/harnu.pid")" 2>/dev/null; then
-    die "NOT RESTORED: the isolated Harnu (pid $(cat "$S/harnu.pid")) is still running."
+    case "$(ps -o command= -p "$(cat "$S/harnu.pid")" 2>/dev/null)" in
+      *"--user-data-dir=$S/userData"*)
+        die "NOT RESTORED: the isolated Harnu (pid $(cat "$S/harnu.pid")) is still running."
+        ;;
+    esac
   fi
   if pgrep -f -- "--user-data-dir=$S/userData" >/dev/null 2>&1; then
     die "NOT RESTORED: a process of the isolated Harnu is still running."
@@ -366,22 +467,16 @@ restore() {
   found="$(foreign)"
   [ -z "$found" ] || die "NOT RESTORED, nothing was changed. There are changes the run does not make,
 and a restore would destroy them ($found). Values are not printed.
-Compare the files with $S/<name>.json.before (second copy: $keep) and merge by hand."
 
-  umask 077
-  replaced="$keep/replaced-$(date +%Y%m%d-%H%M%S)-$$"
-  mkdir -p "$replaced" || die "NOT RESTORED: could not create $replaced."
-  for name in $NAMES; do
-    real="$(target "$name")"
-    [ ! -e "$real" ] || cp -p "$real" "$replaced/$name.json" ||
-      die "NOT RESTORED: could not save $real first."
-    [ ! -L "$real" ] || readlink "$real" >"$replaced/$name.link" ||
-      die "NOT RESTORED: could not save the link $real first."
-    link="$(recorded_link "$name")"
-    content="$(content_of "$real" "$link")"
-    [ -z "$link" ] || [ ! -e "$content" ] || cp -p "$content" "$replaced/$name.target.json" ||
-      die "NOT RESTORED: could not save $content first."
-  done
+Still in your files from this run: $(left_of_run).
+KEEP $S until this is finished: the harnu hooks in hooks.json run a script in it, and it holds the
+originals ($S/<name>.json.before; second copy: $keep).
+To finish, do one of these:
+ - undo your edit, then run step 5 again;
+ - keep your edit: S='$S' bash '$0' keep-edits
+   It takes out only the entries of the run and leaves everything else as you have it."
+
+  save_replaced
 
   for name in $NAMES; do
     real="$(target "$name")"
@@ -411,12 +506,89 @@ Compare the files with $S/<name>.json.before (second copy: $keep) and merge by h
   echo "what was there is kept in $replaced"
 }
 
+# Saves both files, and the target of a recorded link, before something writes over them.
+save_replaced() {
+  umask 077
+  replaced="$keep/replaced-$(date +%Y%m%d-%H%M%S)-$$"
+  mkdir -p "$replaced" || die "NOT RESTORED: could not create $replaced."
+  for name in $NAMES; do
+    real="$(target "$name")"
+    [ ! -e "$real" ] || cp -p "$real" "$replaced/$name.json" ||
+      die "NOT RESTORED: could not save $real first."
+    [ ! -L "$real" ] || readlink "$real" >"$replaced/$name.link" ||
+      die "NOT RESTORED: could not save the link $real first."
+    link="$(recorded_link "$name")"
+    content="$(content_of "$real" "$link")"
+    [ -z "$link" ] || [ ! -e "$content" ] || cp -p "$content" "$replaced/$name.target.json" ||
+      die "NOT RESTORED: could not save $content first."
+  done
+}
+
+# Takes the run's entries out of the file $2, the baseline being that of $1.
+drop_from() {
+  was_mode="$(mode "$2")" && part="$2.harnu-restore.$$" && cp -p "$2" "$part" && chmod u+w "$part" ||
+    die "could not copy $2. It was not changed."
+  judged drop "$1" "$part"
+  case $? in
+    0)
+      if [ -f "$S/$1.absent" ] && [ "$(cat "$part")" = "{}" ]; then
+        rm -f "$part" "$2" && echo "removed $2: it held only what the run wrote"
+      else
+        chmod "$was_mode" "$part" && mv -f "$part" "$2" && echo "took the run's entries out of $2"
+      fi || die "could not write $2. A copy of what it held is in $replaced."
+      ;;
+    6) rm -f "$part" ;;
+    *)
+      rm -f "$part"
+      die "could not take the run's entries out of $2. A copy of what it held is in $replaced."
+      ;;
+  esac
+}
+
+# For when the operator keeps an edit made during the run.
+keep_edits() {
+  require_baseline "nothing was changed"
+  require_app_gone
+  [ ! -L "$S/apphome/.gemini" ] || rm -f "$S/apphome/.gemini"
+  keep="$(cat "$S/durable-copy.txt")" && [ -n "$keep" ] ||
+    die "nothing was changed: $S/durable-copy.txt does not name the second copy."
+  for name in $NAMES; do
+    real="$(target "$name")"
+    node -e "$JUDGE" -- valid "$name" "" "$real" ||
+      die "nothing was changed: $real cannot be read as a JSON object, so the entries of the run cannot
+be told from yours. Take them out by hand, and keep $S until then."
+  done
+
+  save_replaced
+  for name in $NAMES; do
+    real="$(target "$name")"
+    [ ! -f "$real" ] || drop_from "$name" "$(final_of "$real")"
+    link="$(recorded_link "$name")"
+    [ -n "$link" ] && [ ! -L "$real" ] || continue
+    content="$(content_of "$real" "$link")"
+    [ ! -f "$content" ] || drop_from "$name" "$content"
+    echo "note: $real was a link to $link before the run and is not one now. It was left as it is."
+  done
+  echo "what was there is kept in $replaced"
+
+  hooks="$(target hooks)"
+  if [ -f "$hooks" ] && grep -qF -e "$S/" -e "$(cd "$S" && pwd -P)/" "$hooks"; then
+    die "$hooks still has a hook that runs a script under $S: the harnu group was changed, so it was
+left as it is. Take that hook out by hand before you delete $S, then run keep-edits again."
+  fi
+  : >"$keep/finished" || die "could not mark this run as finished."
+  echo "finished: the entries of the run are gone and your edits are still there"
+  claude_check
+}
+
 require_scratch
 case "${1:-}" in
   baseline) baseline ;;
   check) require_baseline "do not go on" ;;
   prepare-app) prepare_app ;;
+  stop-server) stop_server ;;
   restore) restore ;;
+  keep-edits) keep_edits ;;
   verify) verify ;;
-  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|restore|verify" ;;
+  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|stop-server|restore|keep-edits|verify" ;;
 esac

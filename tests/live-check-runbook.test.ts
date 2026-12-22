@@ -3,10 +3,11 @@
  * here exactly as the doc writes them, against a scratch `HOME`.
  *
  * `kill`, `pgrep` and `sleep` are shell functions in the runner; `agy`, `npm`, `python3` and
- * Electron are fakes, so a block stops no process and starts no real client or app.
+ * Electron are fakes, so a block stops no process and starts no real client or app. The script's
+ * own `pgrep` is a fake too where it looks for `agy`: the machine may be running one.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { spawn, spawnSync } from 'node:child_process'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
@@ -25,7 +26,11 @@ import {
   writeFileSync
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { harnuHookGroup } from '../src/main/providers/antigravity/hook-file'
 import { realTmpdir } from './helpers/tmp'
+
+// Each case runs several shell processes: seconds apiece on a busy machine.
+vi.setConfig({ testTimeout: 60_000 })
 
 const ROOT = join(__dirname, '..')
 const SCRIPT = 'docs/dev/live-check-T545-E6-files.sh'
@@ -45,11 +50,14 @@ const LATER_BLOCKS = bashBlocks(DOC).filter((b) => b !== ENV_BLOCK)
 
 const SHELLS = ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'true']).status === 0)
 const ORIGINAL = { hooks: '{"mine":{}}\n', settings: '{"agentMode":"plan"}\n' }
-/** What a run writes: Harnu's hook group, and the shared server of step 3. */
-const CHANGED = {
-  hooks: '{"mine":{},"harnu":{}}\n',
-  settings: '{"agentMode":"plan","sharedServer":"auto-start"}\n'
-}
+/** What a run writes: Harnu's hook group, and the shared server of step 3. Set by `setup`. */
+let CHANGED: { hooks: string; settings: string }
+/** The group the app under test writes: its script is in the run's `userData`. */
+const runGroup = (): Record<string, unknown> =>
+  harnuHookGroup(join(S, 'userData/antigravity/harnu-hook.sh'))
+/** The group of a Harnu the operator installed, with its script elsewhere. */
+const theirGroup = (): Record<string, unknown> =>
+  harnuHookGroup('/Users/x/app/antigravity/harnu-hook.sh')
 const SECRET = 'sk-not-to-be-printed'
 /** A save through a link that the run replaced afterwards: only run changes. */
 const THROUGH_LINK = '{"agentMode":"plan","trustedWorkspaces":[]}\n'
@@ -110,11 +118,20 @@ function setup(): void {
     hooks: join(home, '.gemini/config/hooks.json'),
     settings: join(home, '.gemini/antigravity-cli/settings.json')
   }
+  CHANGED = {
+    hooks: `${JSON.stringify({ mine: {}, harnu: runGroup() })}\n`,
+    settings: '{"agentMode":"plan","sharedServer":"auto-start"}\n'
+  }
   write(files.hooks, ORIGINAL.hooks)
   write(files.settings, ORIGINAL.settings)
   for (const bin of ['agy', 'npm', 'python3']) {
     fake(bin, `echo "${bin} $* HOME=$HOME" >> "$CALLS"\necho 1.6.1`)
   }
+  // The `agy` processes the script sees are the pids in the file; anything else is the real `pgrep`.
+  fake(
+    'pgrep',
+    'case "$*" in\n"-x agy" | *"agy( "*) [ -s "$AGY_PIDS" ] && cat "$AGY_PIDS" || exit 1 ;;\n*) exec /usr/bin/pgrep "$@" ;;\nesac'
+  )
   // Stands in for the app: it says which HOME it got, and runs `agy` as the app finds it, through
   // the login shell's PATH.
   write(
@@ -141,6 +158,40 @@ const homeOutsideGemini = (): string[] =>
     .sort()
 /** The dated folder of the second copy that the last baseline made. */
 const secondCopy = (): string => read(join(S, 'durable-copy.txt'))?.trim() ?? ''
+const running = (...pids: number[]): void => write(join(dir, 'agy-pids'), `${pids.join('\n')}\n`)
+/** From here on `ps` answers for these pids with the given text, and for others as it does. */
+function fakePs(answers: Record<number, string>): void {
+  for (const [pid, text] of Object.entries(answers)) write(join(dir, 'ps', pid), `${text}\n`)
+  fake(
+    'ps',
+    'for a; do last=$a; done\n[ -f "$PS_FAKE/$last" ] && exec cat "$PS_FAKE/$last"\nexec /bin/ps "$@"'
+  )
+}
+const started: ChildProcess[] = []
+/** A real process that only waits: its arguments and environment are what the runbook reads. */
+function sleeper(args: string[] = [], env: Record<string, string> = {}): ChildProcess {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', '--', ...args], {
+    stdio: 'ignore',
+    env
+  })
+  started.push(child)
+  return child
+}
+const stopSleepers = (): void => started.splice(0).forEach((c) => c.kill('SIGKILL'))
+const ended = (child: ChildProcess): Promise<unknown> =>
+  new Promise((resolve) => child.on('exit', resolve))
+/** A block run with the real `kill` and `pgrep`, so it can stop the sleepers above. */
+const unstubbed = (block: string): string =>
+  [
+    'kill() { command kill "$@"; }',
+    'pgrep() { command pgrep "$@"; }',
+    'sleep() { command sleep 0.05; }',
+    block
+  ].join('\n')
+/** The static server's port, which step 0 picked. */
+const port = (): string => read(join(S, 'ports.txt'))?.split(' ')[0] ?? '1'
+/** What a new shell has after the first block, as far as step 5 reads it. */
+const step5Env = (): Record<string, string> => ({ S, REPO: repo, RPORT: port() })
 const calledApp = (): string[] =>
   (read(calls) ?? '').split('\n').filter((l) => l.startsWith('app '))
 
@@ -167,6 +218,8 @@ function run(
       HOME: home,
       PATH: `${join(home, '.local/bin')}:${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin`,
       CALLS: calls,
+      AGY_PIDS: join(dir, 'agy-pids'),
+      PS_FAKE: join(dir, 'ps'),
       SCRATCHPAD: join(dir, 'scratch'),
       ...opts.env
     }
@@ -178,11 +231,14 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
   'the E6 live-check runbook in %s',
   (shell) => {
     beforeEach(setup)
-    afterEach(() => rmSync(dir, { recursive: true, force: true }))
+    afterEach(() => {
+      stopSleepers()
+      rmSync(dir, { recursive: true, force: true })
+    })
 
     const baseline = (): { status: number | null; out: string } => run(shell, step(0))
     const restore = (env: Record<string, string> = {}): { status: number | null; out: string } =>
-      run(shell, step(5), { env: { S, REPO: repo, ...env } })
+      run(shell, step(5), { env: { ...step5Env(), ...env } })
     const refused = (r: { status: number | null; out: string }): void => {
       expect(r.status, r.out).not.toBe(0)
       expect(real()).toEqual(CHANGED)
@@ -203,11 +259,12 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(baseline().status).toBe(0)
       change()
       // The app made the file, so it holds Harnu's group and nothing else.
-      write(files.hooks, '{"harnu":{}}\n')
+      const madeByTheApp = JSON.stringify({ harnu: runGroup() })
+      write(files.hooks, madeByTheApp)
       const r = restore()
       expect(r.status, r.out).toBe(0)
       expect(real()).toEqual({ hooks: null, settings: ORIGINAL.settings })
-      expect(saved('hooks')).toEqual(['{"harnu":{}}\n'])
+      expect(saved('hooks')).toEqual([madeByTheApp])
     })
 
     it('can run twice, and the second run keeps the first run save', () => {
@@ -256,7 +313,8 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
     it('waits for the isolated app to be gone', () => {
       baseline()
       change()
-      writeFileSync(join(S, 'harnu.pid'), `${process.pid}\n`)
+      const app = sleeper([`--user-data-dir=${S}/userData`])
+      writeFileSync(join(S, 'harnu.pid'), `${app.pid}\n`)
       const r = restore()
       refused(r)
       expect(r.out).toContain('still running')
@@ -331,28 +389,14 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
     it('stops a helper that outlived the app, then restores', async () => {
       baseline()
       change()
-      // A real process of this run, as an orphaned Electron helper: only its arguments name the run.
-      const helper = spawn(
-        process.execPath,
-        ['-e', 'setTimeout(() => {}, 60000)', '--', `--user-data-dir=${S}/userData`],
-        { stdio: 'ignore' }
-      )
-      const gone = new Promise((resolve) => helper.on('exit', resolve))
-      try {
-        const unstubbed = [
-          'kill() { command kill "$@"; }',
-          'pgrep() { command pgrep "$@"; }',
-          'sleep() { command sleep 0.05; }',
-          step(5)
-        ].join('\n')
-        const r = run(shell, unstubbed, { env: { S, REPO: repo } })
-        expect(r.status, r.out).toBe(0)
-        expect(real()).toEqual(ORIGINAL)
-        await gone
-        expect(helper.signalCode).toBe('SIGTERM')
-      } finally {
-        helper.kill('SIGKILL')
-      }
+      // As an orphaned Electron helper: only its arguments name the run.
+      const helper = sleeper([`--user-data-dir=${S}/userData`])
+      const gone = ended(helper)
+      const r = run(shell, unstubbed(step(5)), { env: step5Env() })
+      expect(r.status, r.out).toBe(0)
+      expect(real()).toEqual(ORIGINAL)
+      await gone
+      expect(helper.signalCode).toBe('SIGTERM')
     })
 
     it('puts the second copy in KEEP, private, and nothing new in HOME', () => {
@@ -821,6 +865,275 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       }
     })
 
+    // Only the run's own hook group counts as the run's.
+    const theirHooks = (harnu: unknown): string => `${JSON.stringify({ mine: {}, harnu })}\n`
+
+    it.each([
+      ['installed by their own Harnu', () => theirGroup()],
+      ['switched off by hand', () => ({ ...runGroup(), enabled: false })],
+      [
+        'given a hook of theirs',
+        () => ({ ...runGroup(), Stop: [{ type: 'command', command: 'x' }] })
+      ],
+      ['emptied', () => ({})]
+    ] as [string, () => unknown][])(
+      'changes neither file when the harnu group was %s',
+      (_name, group) => {
+        baseline()
+        change()
+        write(files.hooks, theirHooks(group()))
+        const r = restore()
+        expect(r.status, r.out).not.toBe(0)
+        expect(r.out).toContain('hooks.json: harnu')
+        expect(real()).toEqual({ hooks: theirHooks(group()), settings: CHANGED.settings })
+      }
+    )
+
+    it('changes neither file when their own group was removed during the run', () => {
+      writeFileSync(files.hooks, theirHooks(theirGroup()))
+      baseline()
+      change()
+      write(files.hooks, ORIGINAL.hooks)
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('hooks.json: harnu')
+      expect(read(files.hooks)).toBe(ORIGINAL.hooks)
+    })
+
+    it('gives their own group back after the run replaced it', () => {
+      writeFileSync(files.hooks, theirHooks(theirGroup()))
+      baseline()
+      change()
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(read(files.hooks)).toBe(theirHooks(theirGroup()))
+    })
+
+    // The operator's `agy` is never stopped.
+    const serverStopped = (): boolean => (read(calls) ?? '').includes('agy server stop ')
+
+    it('takes no baseline while an agy is running, and names it', () => {
+      running(4242, 4343)
+      const r = baseline()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('4242')
+      expect(r.out).toContain('4343')
+      expect(existsSync(join(S, 'home'))).toBe(false)
+      expect(existsSync(KEEP) ? readdirSync(KEEP) : []).toEqual([])
+      expect(read(calls)).toBeNull()
+    })
+
+    it('stops the shared server when every agy running is from this run', () => {
+      baseline()
+      change()
+      running(4242)
+      fakePs({ 4242: `agy server HOME=${home} S=${S} PATH=/usr/bin` })
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(serverStopped()).toBe(true)
+    })
+
+    it('knows this run by the environment a real process carries', () => {
+      baseline()
+      change()
+      running(sleeper([], { S, HOME: home }).pid ?? 0)
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(serverStopped()).toBe(true)
+    })
+
+    it.each([
+      ['has no S', () => `agy HOME=${home}`],
+      ['has another S', () => `agy S=${S}-other HOME=${home}`],
+      ['cannot be read', () => '']
+    ] as [string, () => string][])(
+      'leaves the shared server alone when one agy %s, says so, and goes on',
+      (_name, other) => {
+        baseline()
+        change()
+        running(4242, 4343)
+        fakePs({ 4242: `agy server S=${S} HOME=${home}`, 4343: other() })
+        const r = restore()
+        expect(r.status, r.out).toBe(0)
+        expect(serverStopped()).toBe(false)
+        expect(r.out).toContain('4343')
+        expect(real()).toEqual(ORIGINAL)
+      }
+    )
+
+    it('has no server to stop when no agy is running', () => {
+      baseline()
+      change()
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(serverStopped()).toBe(false)
+    })
+
+    // A refusal says how to finish.
+    const theirEdit = (): string =>
+      JSON.stringify({
+        agentMode: 'plan',
+        env: SECRET,
+        sharedServer: 'auto-start',
+        trustedWorkspaces: [join(S, 'ws-start'), '/elsewhere']
+      })
+    const keepEdits = (): { status: number | null; out: string } =>
+      run(shell, `bash "$REPO/${SCRIPT}" keep-edits`, { env: { S, REPO: repo } })
+    const json = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'))
+
+    it('says what of the run is still there, to keep S, and both ways to finish', () => {
+      baseline()
+      change()
+      write(files.settings, theirEdit())
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('hooks.json: harnu')
+      expect(r.out).toContain('settings.json: sharedServer, trustedWorkspaces')
+      expect(r.out).toContain(`KEEP ${S}`)
+      expect(r.out).toContain('undo')
+      expect(r.out).toContain('keep-edits')
+      expect(r.out).not.toContain(SECRET)
+    })
+
+    it('goes on with the rest of step 5 after a refusal, and does not finish the run', () => {
+      baseline()
+      change()
+      write(files.settings, theirEdit())
+      const id = '01234567-0123-0123-0123-0123456789ab'
+      const conversation = join(home, '.gemini/antigravity-cli/brain', id)
+      mkdirSync(conversation, { recursive: true })
+      write(join(S, 'conversation-ids.txt'), `${id}\n`)
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(existsSync(conversation)).toBe(false)
+      expect(existsSync(join(secondCopy(), 'finished'))).toBe(false)
+    })
+
+    it('keeps the operator edit and removes only what the run added', () => {
+      chmodSync(files.settings, 0o600)
+      baseline()
+      change()
+      write(files.settings, theirEdit())
+      const r = keepEdits()
+      expect(r.status, r.out).toBe(0)
+      expect(json(files.settings)).toEqual({
+        agentMode: 'plan',
+        env: SECRET,
+        trustedWorkspaces: ['/elsewhere']
+      })
+      expect(json(files.hooks)).toEqual({ mine: {} })
+      expect(shape(files.settings)).toBe('0600 file')
+      expect(r.out).not.toContain(SECRET)
+      expect(saved('settings')).toEqual([theirEdit()])
+      expect(saved('hooks')).toEqual([CHANGED.hooks])
+      expect(existsSync(join(secondCopy(), 'finished'))).toBe(true)
+      expect(run(shell, step(0), { env: { SCRATCHPAD: join(dir, 'later') } }).status).toBe(0)
+    })
+
+    it('puts back the values the run replaced, and leaves a value the operator chose', () => {
+      writeFileSync(files.hooks, theirHooks(theirGroup()))
+      writeFileSync(files.settings, '{"sharedServer":"off"}\n')
+      baseline()
+      change()
+      write(files.settings, '{"sharedServer":"auto-start","agentMode":"plan"}')
+      expect(keepEdits().status).toBe(0)
+      expect(json(files.hooks)).toEqual({ mine: {}, harnu: theirGroup() })
+      expect(json(files.settings)).toEqual({ sharedServer: 'off', agentMode: 'plan' })
+      write(files.settings, '{"sharedServer":"on-demand"}')
+      expect(keepEdits().status).toBe(0)
+      expect(json(files.settings)).toEqual({ sharedServer: 'on-demand' })
+    })
+
+    it('removes a file the run made, unless the operator wrote to it', () => {
+      rmSync(files.hooks)
+      rmSync(files.settings)
+      baseline()
+      write(files.hooks, JSON.stringify({ harnu: runGroup() }))
+      write(files.settings, `{"sharedServer":"auto-start","env":"${SECRET}"}`)
+      const r = keepEdits()
+      expect(r.status, r.out).toBe(0)
+      expect(existsSync(files.hooks)).toBe(false)
+      expect(json(files.settings)).toEqual({ env: SECRET })
+    })
+
+    it('writes through a link that is still there', () => {
+      const target = join(home, 'dotfiles/settings.json')
+      write(target, ORIGINAL.settings, 0o644)
+      rmSync(files.settings)
+      symlinkSync(target, files.settings)
+      baseline()
+      writeFileSync(target, theirEdit())
+      expect(keepEdits().status).toBe(0)
+      expect(readlinkSync(files.settings)).toBe(target)
+      expect(json(target)).toMatchObject({ env: SECRET })
+      expect(json(target)).not.toHaveProperty('sharedServer')
+    })
+
+    it('does not finish while a hook still runs a script in S, and says to take it out', () => {
+      baseline()
+      change()
+      const off = theirHooks({ ...runGroup(), enabled: false })
+      write(files.hooks, off)
+      const r = keepEdits()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('by hand')
+      expect(read(files.hooks)).toBe(off)
+      expect(existsSync(join(secondCopy(), 'finished'))).toBe(false)
+    })
+
+    it('takes the run entries out of a replaced link and its target, and says so', () => {
+      const target = join(home, 'dotfiles/settings.json')
+      write(target, ORIGINAL.settings, 0o644)
+      rmSync(files.settings)
+      symlinkSync(target, files.settings)
+      baseline()
+      writeFileSync(target, CHANGED.settings)
+      resave(files.settings, theirEdit())
+      const r = keepEdits()
+      expect(r.status, r.out).toBe(0)
+      expect(r.out).toContain('was a link')
+      expect(json(target)).not.toHaveProperty('sharedServer')
+      expect(json(files.settings)).not.toHaveProperty('sharedServer')
+    })
+
+    it('removes nothing while a file cannot be read', () => {
+      baseline()
+      change()
+      writeFileSync(files.settings, 'not json')
+      const r = keepEdits()
+      expect(r.status, r.out).not.toBe(0)
+      expect(real()).toEqual({ hooks: CHANGED.hooks, settings: 'not json' })
+      expect(existsSync(join(secondCopy(), 'finished'))).toBe(false)
+    })
+
+    // A saved PID may be another program's by now.
+    it('stops nothing that does not carry this run, whatever PID was saved', async () => {
+      baseline()
+      change()
+      const [a, b] = [sleeper(), sleeper(['-m', 'http.server', '1', '--bind'])]
+      writeFileSync(join(S, 'harnu.pid'), `${a.pid}\n`)
+      writeFileSync(join(S, 'static.pid'), `${b.pid}\n`)
+      const r = run(shell, unstubbed(step(5)), { env: step5Env() })
+      expect(r.status, r.out).toBe(0)
+      expect(real()).toEqual(ORIGINAL)
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect([a.exitCode, a.signalCode, b.exitCode, b.signalCode]).toEqual([null, null, null, null])
+    })
+
+    it('stops its own app and server by the saved PIDs', async () => {
+      baseline()
+      change()
+      const app = sleeper(['out/main/index.js', `--user-data-dir=${S}/userData`])
+      const server = sleeper(['-m', 'http.server', port(), '--bind', '127.0.0.1'])
+      const gone = Promise.all([ended(app), ended(server)])
+      writeFileSync(join(S, 'harnu.pid'), `${app.pid}\n`)
+      writeFileSync(join(S, 'static.pid'), `${server.pid}\n`)
+      const r = run(shell, unstubbed(step(5)), { env: step5Env() })
+      expect(r.status, r.out).toBe(0)
+      await gone
+      expect([app.signalCode, server.signalCode]).toEqual(['SIGTERM', 'SIGTERM'])
+    })
+
     it.each([
       ['unset', {}],
       ['empty', { S: '' }],
@@ -847,6 +1160,7 @@ describe.skipIf(!SHELLS.includes('zsh'))('the E6 live-check runbook pasted into 
     run('zsh', step(0), { interactive: true })
     change()
     writeFileSync(join(S, 'harnu.pid'), '999999\n')
+    fakePs({ 999999: `node out/main/index.js --user-data-dir=${S}/userData` })
     const r = run('zsh', `${step(0).split('\n(')[0]}\n${step(5)}`, {
       interactive: true,
       children: '111\\n222\\n'
