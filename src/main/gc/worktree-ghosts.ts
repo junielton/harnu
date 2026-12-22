@@ -10,6 +10,7 @@ import * as path from 'node:path'
 import { isInside, unlistedMembers } from './worktree-ghosts-core'
 import { fsPathExistence } from './gc-orphan-existence'
 import { isShelvedOnPurpose, normalizePath, removeGhostFoldersUnder } from '../user-projects'
+import { runningIn } from '../running-processes'
 import { recheckDiskExistence } from '../fleet-model'
 
 export interface WorktreeGhostDeps {
@@ -24,8 +25,9 @@ export interface WorktreeGhostDeps {
    */
   parentReadable(p: string): Promise<boolean>
   /**
-   * True when a process Harnu runs (a session or a terminal) sits in the folder or under it. Such a
-   * folder is left alone and not marked handled; the reconciler retries it when a process ends.
+   * True when a session or a terminal Harnu runs, or is starting, sits in the folder or under it.
+   * Such a folder is left alone and not marked handled; the reconciler retries it when a process
+   * ends.
    */
   isLive(p: string): Promise<boolean>
   /** True when the folder is a shelved worktree or inside one (gone on purpose, restored on demand). */
@@ -130,6 +132,11 @@ async function reconcileOnce(
     for (const p of gone) {
       deps.handled?.add(p)
       await deps.reconcile(p)
+      // Something started while this pass ran, so the removal was refused: retry when it ends.
+      if (await deps.isLive(p)) {
+        deps.handled?.delete(p)
+        liveSkipped = true
+      }
     }
     return { gone, liveSkipped }
   } catch (err) {
@@ -222,11 +229,7 @@ export function worktreeGhostDeps(getWindow: () => BrowserWindow | null): Worktr
         return false
       }
     },
-    // Lazy: pty.ts pulls in node-pty, which this module's tests never load.
-    isLive: async (p) => {
-      const { livePtyFolders } = await import('../pty')
-      return livePtyFolders().some((f) => isInside(f, p))
-    },
+    isLive: async (p) => (await runningIn(p)).length > 0,
     isShelved: isShelvedOnPurpose,
     recheck: (paths) => recheckDiskExistence(paths),
     reconcile: (p) => removeGhostFoldersUnder(getWindow, p),

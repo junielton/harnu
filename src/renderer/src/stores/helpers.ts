@@ -609,6 +609,18 @@ export const useHelpersStore = defineStore('helpers', () => {
     { flush: 'sync' }
   )
 
+  // BUG-13: a pane terminal holds its folder in the sidebar like a session row does.
+  watch(
+    () =>
+      [...byWorktree.value]
+        .filter(([, state]) => state.panes.some((p) => p.type === 'shell' && !('exited' in p)))
+        .map(([path]) => path)
+        .sort()
+        .join('\n'),
+    (key) => sessions.setTerminalFolders(key ? key.split('\n') : []),
+    { immediate: true }
+  )
+
   /** Whether the operator looks at `worktreePath`'s tabs: its folder is on screen and not behind its Folder View. */
   function tabsOnScreen(worktreePath: string): boolean {
     return worktreePath === currentWorktreePath.value && !tabsStore.isFolderViewHeld(worktreePath)

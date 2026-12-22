@@ -156,6 +156,7 @@ import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
 import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
 import { noteAgentInput } from './session-signal'
+import { setRunningProcessSource, type RunningProcess } from './running-processes'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -388,6 +389,16 @@ export function onPtyGone(fn: () => void): () => void {
   ptyGoneListeners.add(fn)
   return () => {
     ptyGoneListeners.delete(fn)
+  }
+}
+
+function announcePtyGone(): void {
+  for (const fn of ptyGoneListeners) {
+    try {
+      fn()
+    } catch (err) {
+      console.error('[pty] gone listener threw', err)
+    }
   }
 }
 
@@ -1986,10 +1997,18 @@ function reportSpawnFailure(key: string, err: unknown): void {
 const pendingCreates = new Map<string, Promise<string>>()
 
 async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
-  const launch: LaunchGuard = opts.sessionKey ? { key: opts.sessionKey } : {}
+  const launch: LaunchGuard = {
+    ...(opts.sessionKey ? { key: opts.sessionKey } : {}),
+    ...(opts.cwd ? { folder: opts.cwd } : {}),
+    terminal: (opts.kind ?? 'shell') === 'shell' && !opts.agent,
+    ...(opts.terminal ? { terminalId: opts.terminal.terminalId } : {})
+  }
   preparingLaunches.add(launch)
+  let started = false
   try {
-    return await createPtyUnguarded(opts, deps, launch)
+    const ptyId = await createPtyUnguarded(opts, deps, launch)
+    started = true
+    return ptyId
   } catch (err) {
     if (launch.announcedKey !== undefined) {
       routeAdapterEvent(launch.announcedProvider ?? DEFAULT_SESSION_PROVIDER, {
@@ -2006,6 +2025,8 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
   } finally {
     preparingLaunches.delete(launch)
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
+    // BUG-13: a launch that never got a process no longer holds its folder, and no exit will say so.
+    if (!started) announcePtyGone()
   }
 }
 
@@ -2036,6 +2057,11 @@ interface LaunchGuard {
   launchingKey?: string
   /** The row it was asked for, when it names one. */
   key?: string
+  /** BUG-13: the folder it was asked to start in: held while the launch is prepared. */
+  folder?: string
+  /** A plain shell, not a session. */
+  terminal?: boolean
+  terminalId?: string
   /** That row was closed, or Harnu is quitting: spawn nothing. */
   cancelled?: boolean
 }
@@ -2052,6 +2078,29 @@ function cancelPreparingLaunches(): void {
 export function preparingLaunchCount(): number {
   return preparingLaunches.size
 }
+
+/** BUG-13: what Harnu runs, or is starting: every PTY, then every launch still being prepared. */
+function runningProcesses(): RunningProcess[] {
+  const out: RunningProcess[] = []
+  for (const [id, rec] of ptys) {
+    const terminalId = terminalRegistry.getByPtyId(id)?.terminalId
+    out.push({
+      kind: rec.kind === 'shell' && !rec.agent ? 'terminal' : 'session',
+      id: terminalId ?? rec.sessionKey ?? rec.agent?.harnuSessionId ?? id,
+      folders: [rec.stageFolder, rec.cwd].filter((f) => f !== '')
+    })
+  }
+  for (const launch of preparingLaunches) {
+    if (launch.cancelled || !launch.folder) continue
+    const kind = launch.terminal ? 'terminal' : 'session'
+    const name = launch.terminalId ?? launch.key ?? `a starting ${kind}`
+    // Wired but not settled yet: the PTY above already names it.
+    if (out.some((p) => p.id === name)) continue
+    out.push({ kind, id: name, folders: [launch.folder] })
+  }
+  return out
+}
+setRunningProcessSource(runningProcesses)
 
 /**
  * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
@@ -2690,13 +2739,7 @@ async function createPtyUnguarded(
     ptys.delete(id)
     // T24: the PTY has left the live set; tell whoever waits for that (a worktree retried once its
     // session's PTY ends). A listener never blocks or breaks an exit.
-    for (const fn of ptyGoneListeners) {
-      try {
-        fn()
-      } catch (err) {
-        console.error('[pty] gone listener threw', err)
-      }
-    }
+    announcePtyGone()
     dropSessionScreen(id)
     // Prune the dead session's hook state (T13/BUG-1) before dropping the index
     // entry — resolve the key while the reverse lookup still holds it.
