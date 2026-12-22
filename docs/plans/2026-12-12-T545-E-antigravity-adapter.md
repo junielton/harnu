@@ -360,7 +360,7 @@ Docs: `docs/user/settings.md`, `docs/user/scheduler.md` (the refusal), `CHANGELO
 
 ### E8 — Harnu's environment doc through `injectSteps`
 
-Files: `src/main/providers/antigravity/hook-events.ts` (the `SessionStart` reply carries `injectSteps` with the features doc, once per conversation; `SessionStart` does not fire on resume (P-9) and the injected step is already in the conversation, so a resume adds nothing), `adapter.ts` (`instructionInjection: 'append'`).
+Files: `src/main/providers/antigravity/hook-events.ts` (the `SessionStart` reply carries `injectSteps` with Antigravity's own short document, not the features doc Claude gets (see the amendment of 2026-12-22 in `2026-12-21-T545-E8-antigravity-environment-doc.md`), once per conversation; `SessionStart` does not fire on resume (P-9) and the injected step is already in the conversation, so a resume adds nothing), `adapter.ts` (`instructionInjection: 'append'`).
 
 Acceptance criteria:
 
