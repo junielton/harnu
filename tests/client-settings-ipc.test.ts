@@ -95,3 +95,14 @@ describe('configReadOnly (review finding 2)', () => {
     expect(configReadOnly({ enabled: true, manifest: manifest(true) })).toBe(false)
   })
 })
+
+describe('configReadOnly and an unknown version (verification of E7)', () => {
+  it('is read-only when the installed version is not known, whatever the range flag says', async () => {
+    const { configReadOnly } = await import('../src/main/claude-settings-ipc')
+    const manifest = {
+      cliVersion: null,
+      withinTestedRange: true
+    } as unknown as import('../src/shared/agent-adapter').CapabilityManifest
+    expect(configReadOnly({ enabled: true, manifest })).toBe(true)
+  })
+})

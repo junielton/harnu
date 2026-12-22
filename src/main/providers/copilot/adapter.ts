@@ -15,7 +15,7 @@
 import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
 import { copilotConfigDescriptor } from './config-descriptor'
 import { parseCopilotHeadlessOutput } from './headless-output'
-import { readdir, stat } from 'node:fs/promises'
+import { access, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -140,6 +140,8 @@ async function sessionStateExists(id: string): Promise<boolean> {
 export interface CopilotAdapterDeps {
   resolveCommand: () => Promise<string | null>
   resolveVersion: () => Promise<string | null>
+  /** Whether the resolved binary is still there. Absent (tests): assumed to be. */
+  binaryExists?: (bin: string) => Promise<boolean>
   runHelp?: (bin: string, args: string[]) => Promise<string>
   probeStore?: ProbeStore
   /** Defaults to a `stat` under `$COPILOT_HOME/session-state`. */
@@ -161,6 +163,11 @@ export interface CopilotAdapterDeps {
 const DEFAULT_DEPS: CopilotAdapterDeps = {
   resolveCommand: () => resolveCopilotPath(),
   resolveVersion: () => resolveCopilotVersion(),
+  binaryExists: (bin) =>
+    access(bin).then(
+      () => true,
+      () => false
+    ),
   hookLaunch: () => copilotHookLaunch(),
   log: (line) => console.log(line)
 }
@@ -209,6 +216,7 @@ export function createCopilotAdapter(
   const prober = createCopilotProber({
     resolveCommand: deps.resolveCommand,
     resolveVersion: deps.resolveVersion,
+    binaryExists: deps.binaryExists,
     runHelp: deps.runHelp ?? runCopilotHelp,
     store: deps.probeStore ?? providerProbeStore,
     log: deps.log

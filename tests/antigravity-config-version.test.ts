@@ -45,6 +45,8 @@ const FILE = join(h.home, '.gemini', 'antigravity-cli', 'settings.json')
 const BEFORE = '{\n  // keep me\n  "verbosity": "low",\n  "trustedWorkspaces": ["/w"]\n}\n'
 
 let installed = '1.5.30'
+// How the CLI can go missing while Harnu runs: no path, no stat, or no answer to `--version`.
+const cli = { found: true, statable: true, answers: true }
 let remove: (() => void) | null = null
 
 /** Harnu starts with `version` installed: the client is on and has been probed once. */
@@ -60,10 +62,10 @@ async function startWith(version: string): Promise<void> {
     make: () =>
       createAntigravityAdapter({
         prober: {
-          resolveCommand: async () => '/u/.local/bin/agy',
+          resolveCommand: async () => (cli.found ? '/u/.local/bin/agy' : null),
           // A self-update replaces the file at the same path, so only its stamp moves.
-          stamp: async (bin) => `${bin}|${installed}`,
-          readVersion: async () => installed,
+          stamp: async (bin) => (cli.statable ? `${bin}|${installed}|${cli.answers}` : null),
+          readVersion: async () => (cli.answers ? installed : null),
           runHelp: async () => HELP,
           store: {
             read: async () => cache,
@@ -80,6 +82,7 @@ async function startWith(version: string): Promise<void> {
 }
 
 afterEach(() => {
+  Object.assign(cli, { found: true, statable: true, answers: true })
   remove?.()
   remove = null
   resetAdaptersForTests()
@@ -118,5 +121,48 @@ describe('the Antigravity config tab and the tested range', () => {
     await startWith('1.5.30')
     installed = '1.6.1'
     expect((await readClientSettings('antigravity')).readOnly).toBe(true)
+  })
+})
+
+describe('the Antigravity config tab and an unknown version', () => {
+  async function expectRefused(why: 'not-installed' | 'unreadable'): Promise<void> {
+    expect(await readClientSettings('antigravity')).toMatchObject({
+      readOnly: true,
+      versionUnknown: why
+    })
+    const r = await edit()
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('version')
+    expect(readFileSync(FILE, 'utf8')).toBe(BEFORE)
+  }
+
+  it('refuses the edit when 1.6.1 was seen and agy is then gone', async () => {
+    await startWith('1.6.1')
+    cli.found = false
+    await expectRefused('not-installed')
+  })
+
+  it('refuses the edit when the tested version is uninstalled while Harnu runs', async () => {
+    await startWith('1.5.30')
+    cli.found = false
+    await expectRefused('not-installed')
+  })
+
+  it('refuses the edit while the binary cannot be stat-ed, as in the middle of an update', async () => {
+    await startWith('1.5.30')
+    cli.statable = false
+    await expectRefused('not-installed')
+  })
+
+  it('refuses the edit when agy stops answering --version', async () => {
+    await startWith('1.5.30')
+    cli.answers = false
+    await expectRefused('unreadable')
+  })
+
+  it('refuses the edit when agy was never found', async () => {
+    cli.found = false
+    await startWith('1.5.30')
+    await expectRefused('not-installed')
   })
 })

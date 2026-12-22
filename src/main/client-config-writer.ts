@@ -90,17 +90,20 @@ function formatOf(raw: string): { eol: string; tabSize: number; insertSpaces: bo
 
 /**
  * Apply `patch` to the file at `path`, one span per key. Refused, with the file untouched, when a
- * path is not `writable`, the file does not parse, or `readOnly` (the client is outside the range
- * Harnu was tested against). `backup: false` (T545 E4) leaves no `<file>.backup` beside a file Harnu
+ * path is not `writable`, the file does not parse, or `readOnly` (the client's version is unknown
+ * or outside the range Harnu was tested against; a string says which). `backup: false` (T545 E4) leaves no `<file>.backup` beside a file Harnu
  * shares with the operator, where it may add nothing but its own key.
  */
 export async function patchClientConfig(
   path: string,
   writable: readonly string[],
   patch: ClientConfigPatch,
-  opts: { readOnly?: boolean; backup?: boolean } = {}
+  opts: { readOnly?: boolean | string; backup?: boolean } = {}
 ): Promise<ClientConfigPatchResult> {
-  if (opts.readOnly) return { ok: false, error: 'read-only: outside the tested range' }
+  if (opts.readOnly) {
+    const why = typeof opts.readOnly === 'string' ? opts.readOnly : null
+    return { ok: false, error: why ?? 'read-only: outside the tested range' }
+  }
   const allowed = new Set(writable)
   const paths = [...Object.keys(patch.set ?? {}), ...(patch.unset ?? [])]
   const refused = paths.filter((p) => !allowed.has(p))
