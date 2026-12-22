@@ -69,16 +69,20 @@ describe('agy --version', () => {
 
 describe('where agy keeps its files (P-2: everything follows HOME)', () => {
   it('spells the paths under ~/.gemini', () => {
-    expect(antigravityHome({}, HOME)).toBe(posix.join(HOME, '.gemini'))
-    expect(antigravityConfigDir({}, HOME)).toBe(posix.join(HOME, '.gemini', 'config'))
-    expect(antigravityHooksFile({}, HOME)).toBe(posix.join(HOME, '.gemini', 'config', 'hooks.json'))
-    expect(antigravityCliDir({}, HOME)).toBe(posix.join(HOME, '.gemini', 'antigravity-cli'))
-    expect(antigravityBrainDir({}, HOME)).toBe(
+    expect(antigravityHome({}, HOME, 'linux')).toBe(posix.join(HOME, '.gemini'))
+    expect(antigravityConfigDir({}, HOME, 'linux')).toBe(posix.join(HOME, '.gemini', 'config'))
+    expect(antigravityHooksFile({}, HOME, 'linux')).toBe(
+      posix.join(HOME, '.gemini', 'config', 'hooks.json')
+    )
+    expect(antigravityCliDir({}, HOME, 'linux')).toBe(
+      posix.join(HOME, '.gemini', 'antigravity-cli')
+    )
+    expect(antigravityBrainDir({}, HOME, 'linux')).toBe(
       posix.join(HOME, '.gemini', 'antigravity-cli', 'brain')
     )
   })
   it('follows HOME from the environment when it is set', () => {
-    expect(antigravityHome({ HOME: '/tmp/scratch' }, HOME)).toBe('/tmp/scratch/.gemini')
+    expect(antigravityHome({ HOME: '/tmp/scratch' }, HOME, 'linux')).toBe('/tmp/scratch/.gemini')
   })
 })
 

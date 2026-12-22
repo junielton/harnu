@@ -104,6 +104,16 @@ export const ANTIGRAVITY_DECLARED_FLAGS: readonly AntigravityFlag[] = [
   { flag: '--version', usedBy: 'providers/antigravity/cli.ts (version probe)', listed: false }
 ]
 
+/*
+ * Windows (T545 E10). Read from the vendor's docs and changelog, never run on a Windows machine
+ * (`docs/dev/windows-check-T545-antigravity.md`, W-2 and W-4):
+ *  - the CLI installs as `%LOCALAPPDATA%\agy\bin\agy.exe` (`cli.ts`);
+ *  - it keeps `.gemini` under `%USERPROFILE%` (`paths.ts`);
+ *  - it runs hook commands through `cmd.exe` (changelog 1.5.8), so Harnu's group names PowerShell
+ *    (`hook-file.ts`).
+ * The tested range above says nothing about Windows.
+ */
+
 export const ANTIGRAVITY_DECLARED_COMMANDS: readonly DeclaredCommand<AntigravityGate>[] = [
   {
     command: 'changelog',

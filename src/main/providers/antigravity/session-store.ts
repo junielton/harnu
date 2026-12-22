@@ -86,7 +86,8 @@ async function summarize(root: string, c: OwnedConversation): Promise<SessionSum
 export async function listAntigravitySessions(
   root: string,
   owned: readonly OwnedConversation[],
-  req: { cwd?: string; cursor?: string; limit?: number }
+  req: { cwd?: string; cursor?: string; limit?: number },
+  platform: NodeJS.Platform = process.platform
 ): Promise<{ sessions: SessionSummary[]; cursor: string }> {
   try {
     await stat(root)
@@ -99,7 +100,7 @@ export async function listAntigravitySessions(
   const summaries = await Promise.all([...unique.values()].map((c) => summarize(root, c)))
   return withOwner(adapterOwner(ANTIGRAVITY_PROVIDER_ID, 'list'), 'job', () => {
     const all = summaries
-      .filter((s) => req.cwd === undefined || sameFolder(s.cwd, req.cwd, process.platform))
+      .filter((s) => req.cwd === undefined || sameFolder(s.cwd, req.cwd, platform))
       .sort((a, b) => b.modifiedAt - a.modifiedAt || a.nativeId.localeCompare(b.nativeId))
     const after = req.cursor ? all.filter((s) => before(s, req.cursor as string)) : all
     const page = after.slice(0, Math.max(1, req.limit ?? LIST_LIMIT_DEFAULT))
