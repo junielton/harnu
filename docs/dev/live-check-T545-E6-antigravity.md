@@ -27,13 +27,13 @@ is written in any repository.
 
 ## Processes
 
-| Process                                                        | Started by | Stopped by                                               |
-| -------------------------------------------------------------- | ---------- | -------------------------------------------------------- |
-| `python3 -m http.server 5174` (serves `out/renderer`)          | step 1     | step 5, by its recorded PID                              |
-| Electron, isolated (`--user-data-dir=$S/userData`, CDP `9333`) | step 1     | step 5, by its recorded PID and its children             |
-| `agy` TUI sessions inside the isolated Harnu's PTYs            | steps 2–4  | `ptyDestroy`, then the Electron stop                     |
-| `agy -p` print-mode runs                                       | step 2     | each exits by itself; perl `alarm 60` caps them          |
-| `agy`'s shared server                                          | step 3     | `agy server stop`, only if step 0 recorded it as stopped |
+| Process                                                             | Started by | Stopped by                                               |
+| ------------------------------------------------------------------- | ---------- | -------------------------------------------------------- |
+| `python3 -m http.server $RPORT` (serves `out/renderer`)             | step 1     | step 5, by its recorded PID                              |
+| Electron, isolated (`--user-data-dir=$S/userData`, CDP `$CDP_PORT`) | step 1     | step 5, by its recorded PID and its children             |
+| `agy` TUI sessions inside the isolated Harnu's PTYs                 | steps 2–4  | `ptyDestroy`, then the Electron stop                     |
+| `agy -p` print-mode runs                                            | step 2     | each exits by itself; perl `alarm 60` caps them          |
+| `agy`'s shared server                                               | step 3     | `agy server stop`, only if step 0 recorded it as stopped |
 
 Nothing the operator started is stopped. Close no `agy` or Harnu window of theirs.
 
@@ -44,9 +44,13 @@ Nothing the operator started is stopped. Close no `agy` or Harnu window of their
 `S` lives in the scratchpad of the session that runs this.
 
 ```bash
-export S="${SCRATCHPAD:?set SCRATCHPAD to the running session's scratchpad}/e6-live"
+export S="${SCRATCHPAD:?set SCRATCHPAD to the scratchpad of the running session}/e6-live"
 export REPO="$(pwd)"   # this worktree; `node_modules` and `npm` are read from here
 mkdir -p "$S" && touch "$S/start-marker" && : > "$S/conversation-ids.txt"
+# Two ports nobody is using: other sessions on this machine serve on fixed ones.
+free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+export RPORT="$(free_port)" CDP_PORT="$(free_port)"
+echo "renderer $RPORT, CDP $CDP_PORT" | tee "$S/ports.txt"
 unset HARNU_ANTIGRAVITY_ROW HARNU_ANTIGRAVITY_ENDPOINT
 agy --version | tee "$S/version-before.txt"
 shasum -a 256 ~/.local/bin/agy | tee "$S/agy-sha-before.txt"
@@ -101,12 +105,12 @@ done
 ```bash
 cd "$REPO"
 npm run build
-lsof -nP -iTCP:5174 -sTCP:LISTEN && echo "5174 busy: stop" && exit 1
-lsof -nP -iTCP:9333 -sTCP:LISTEN && echo "9333 busy: stop" && exit 1
-python3 -m http.server 5174 --bind 127.0.0.1 -d out/renderer > "$S/static.log" 2>&1 &
+python3 -m http.server "$RPORT" --bind 127.0.0.1 -d out/renderer > "$S/static.log" 2>&1 &
 echo $! > "$S/static.pid"
-HARNU_EXPERIMENTAL_CLIENTS=antigravity node_modules/.bin/electron out/main/index.js \
-  --user-data-dir="$S/userData" --remote-debugging-port=9333 > "$S/harnu.log" 2>&1 &
+sleep 1; kill -0 "$(cat "$S/static.pid")" || echo "the static server did not start: stop here"
+HARNU_EXPERIMENTAL_CLIENTS=antigravity ELECTRON_RENDERER_URL="http://127.0.0.1:$RPORT" \
+  node_modules/.bin/electron out/main/index.js \
+  --user-data-dir="$S/userData" --remote-debugging-port="$CDP_PORT" > "$S/harnu.log" 2>&1 &
 echo $! > "$S/harnu.pid"
 sleep 10
 grep -c harnu ~/.gemini/config/hooks.json   # the group was added
@@ -224,13 +228,15 @@ While that session is open, `drive.mjs` prints its `agy` argv: `--no-server` mus
 ### 5. Stop and restore (always, even after a failure)
 
 ```bash
+# zsh: a pattern that matches nothing must not abort a restore command.
+if [ -n "$ZSH_VERSION" ]; then setopt no_nomatch; fi
 cd "$REPO"
 cat "$S/server-before.txt"; agy server status
 # Only when the first shows no server running and the second shows one (this run started it):
 #   agy server stop
 children=$(pgrep -P "$(cat "$S/harnu.pid")")
 kill "$(cat "$S/harnu.pid")"; sleep 2
-for c in $children; do kill "$c" 2>/dev/null; done   # only this instance's children
+for c in $(echo "$children"); do kill "$c" 2>/dev/null; done   # only this instance's children
 kill "$(cat "$S/static.pid")"
 if [ -f "$S/hooks.json.before" ]; then
   cp -p "$S/hooks.json.before" ~/.gemini/config/hooks.json
@@ -281,7 +287,7 @@ the evidence), the version before and after, and both sha256 checks.
 ## `drive.mjs`
 
 ```js
-// T545 E6 live check: drive the ISOLATED Harnu (CDP :9333). Writes nothing outside $S except what
+// T545 E6 live check: drive the ISOLATED Harnu (CDP :$CDP_PORT). Writes nothing outside $S except what
 // agy itself writes (conversations, folder trust), which step 5 restores.
 // Usage: S=<scratch> node drive.mjs replies | session-start | server | resume
 import http from 'node:http'
@@ -292,6 +298,8 @@ import { join } from 'node:path'
 const S = process.env.S
 if (!S) throw new Error('set S')
 const phase = process.argv[2]
+const port = process.env.CDP_PORT
+if (!port) throw new Error('set CDP_PORT')
 const say = (k, v) => console.log(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -305,7 +313,7 @@ const get = (u) =>
       })
       .on('error', rej)
   )
-const page = (await get('http://127.0.0.1:9333/json')).find(
+const page = (await get(`http://127.0.0.1:${port}/json`)).find(
   (t) => t.type === 'page' && t.webSocketDebuggerUrl
 )
 const ws = new WebSocket(page.webSocketDebuggerUrl)
@@ -376,10 +384,6 @@ async function allowNext(after) {
   say('pending in Needs you', p ? (p.toolName ?? p.tool_name ?? p) : 'NONE')
   if (p) await evalp(`window.api.hookRespond(${JSON.stringify(p.requestId)}, 'allow')`)
 }
-
-await evalp(
-  `(async () => [await window.api.responderSetMode('active'), await window.api.responderSetTrustAll(true)])()`
-)
 
 if (phase === 'replies') {
   // A plain agy (no Harnu variable), so only the workspace hook decides.

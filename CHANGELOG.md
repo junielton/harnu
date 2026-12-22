@@ -19,7 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Antigravity CLI (experimental): a new version is named.** When Antigravity updates itself to a version Harnu has not tested, Settings → Clients and the session's hover say "tested up to …", Antigravity's settings become read-only in Harnu, and Harnu's hooks keep working.
-- **A hook Harnu cannot read is never allowed.** A tool call of an Antigravity session whose hook Harnu cannot read is asked in Antigravity's own prompt instead of the Approval Inbox, and the first one of a version raises one Activity notice.
+- **A hook Harnu cannot read is never allowed.** A tool call of an Antigravity session whose hook Harnu cannot read is asked in Antigravity's own prompt instead of the Approval Inbox. The first hook of any kind that Harnu cannot read from a version raises one Activity notice, which names that session's version and the newest one Harnu was tested with.
 - **Sessions Harnu starts in Antigravity always run standalone**, never inside Antigravity's shared server.
 
 ## 2026-12-18
