@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { mkRealTmp } from '../../../helpers/tmp'
 
 /**
  * Shared seeding and probes for the Return here e2e specs (spec
@@ -38,7 +38,7 @@ export interface World {
 
 /** A world whose folders are `folders` (aliases) under `Workspace/org/`, with `sessions` waiting. */
 export function seedYourMoveWorld(folders: string[], sessions: SeedSession[]): World {
-  const root = mkdtempSync(join(tmpdir(), 'harnu-return-here-'))
+  const root = mkRealTmp('harnu-return-here-')
   const home = join(root, 'home')
   const bin = join(root, 'bin')
   const dirs: Record<string, string> = {}

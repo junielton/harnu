@@ -1,7 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { mkRealTmp } from '../../helpers/tmp'
 import { launchApp } from './fixtures/launch-app'
 import {
   connectControlServer,
@@ -48,7 +48,7 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
 function seedWorld(): World {
-  const root = mkdtempSync(join(tmpdir(), 'harnu-return-here-'))
+  const root = mkRealTmp('harnu-return-here-')
   const home = join(root, 'home')
   const bin = join(root, 'bin')
   const gateway = join(root, 'Workspace', 'org', 'api-gateway')
