@@ -191,11 +191,16 @@ export function createAntigravityAdapter(
    * conversation's folder only in its SQLite, which Harnu never reads, so the listing joins these
    * with the router's bindings. Insertion-ordered for the cap.
    */
-  const rows = new Map<string, { cwd: string; startedAt: number; nativeId?: string }>()
-  function remember(req: LaunchRequest, nativeId?: string): void {
+  const rows = new Map<
+    string,
+    { cwd: string; startedAt: number; version: string | null; nativeId?: string }
+  >()
+  /** `version`: the `agy` this row's process runs, which a later probe does not change (T545 E6). */
+  function remember(req: LaunchRequest, version: string | null, nativeId?: string): void {
     rows.delete(req.harnuSessionId)
     rows.set(req.harnuSessionId, {
       cwd: req.cwd,
+      version,
       startedAt: Date.now(),
       ...(nativeId !== undefined ? { nativeId } : {})
     })
@@ -297,6 +302,7 @@ export function createAntigravityAdapter(
 
   const unreadable = createUnreadableNotice({
     ...(deps.hooks ? { dir: deps.hooks.scriptDir } : {}),
+    tested: ANTIGRAVITY_MANIFEST_DEFAULTS.testedRange.max,
     log
   })
 
@@ -309,7 +315,7 @@ export function createAntigravityAdapter(
       {
         event,
         field: ev ? (checkAntigravityShape(event, ev) ?? 'conversationId') : 'event',
-        version: lastManifest?.cliVersion ?? null,
+        version: named?.version ?? null,
         folderPath: cwd ?? named?.cwd ?? [...rows.values()].at(-1)?.cwd ?? null,
         ...(named ? { sessionId: body.harnuRow as string } : {})
       },
@@ -328,7 +334,10 @@ export function createAntigravityAdapter(
    * The spec for one launch, or a throw before anything starts. The probe runs first so a flag the
    * installed `agy` dropped refuses its capability (spec §5.11 layer 1).
    */
-  async function spec(start: AntigravitySessionStart, req: LaunchRequest): Promise<ProcessSpec> {
+  async function spec(
+    start: AntigravitySessionStart,
+    req: LaunchRequest
+  ): Promise<{ spec: ProcessSpec; version: string | null }> {
     const command = await resolveCommand()
     if (!command) throw new Error(MISSING_CLI)
     const { manifest: probed, missing } = await prober.probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
@@ -357,11 +366,14 @@ export function createAntigravityAdapter(
       standalone: missing !== null && !missing.includes('--no-server')
     })
     return {
-      command,
-      args,
-      cwd: req.cwd,
-      env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId, ...hookEnv },
-      secretEnv: []
+      spec: {
+        command,
+        args,
+        cwd: req.cwd,
+        env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId, ...hookEnv },
+        secretEnv: []
+      },
+      version: probed.cliVersion
     }
   }
 
@@ -385,8 +397,8 @@ export function createAntigravityAdapter(
     },
     /** The returned-id path (ADR-0028 §2, E1): the row binds when the first hook posts the id. */
     async launch(req): Promise<LaunchResult> {
-      const s = await spec({ kind: 'new' }, req)
-      remember(req)
+      const { spec: s, version } = await spec({ kind: 'new' }, req)
+      remember(req, version)
       ctx?.emit({
         ref: { harnuSessionId: req.harnuSessionId },
         at: Date.now(),
@@ -400,8 +412,8 @@ export function createAntigravityAdapter(
     },
     /** The id is named at launch, so the row binds now, like a minted id. */
     async resume(req): Promise<LaunchResult> {
-      const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
-      remember(req, req.nativeId)
+      const { spec: s, version } = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
+      remember(req, version, req.nativeId)
       if (ctx) {
         const ref = { harnuSessionId: req.harnuSessionId, nativeId: req.nativeId }
         const at = Date.now()

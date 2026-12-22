@@ -1,8 +1,9 @@
 /**
  * T545 E6: hook bodies Harnu cannot read. Each one is a counted log line, never with the body. The
- * first of an `agy` version whose folder is known raises one Activity notice. Once the notice is
- * shown, the version is remembered across
- * restarts in `<scriptDir>/noticed-versions.json`.
+ * first of an `agy` version whose folder is known raises one Activity notice, whatever the event, so
+ * its wording claims only what is true of every one. A shown notice for a named version is remembered
+ * across restarts in `<scriptDir>/noticed-versions.json`; one that could name no version lasts as
+ * long as the process.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -13,9 +14,10 @@ export const NOTICED_VERSIONS_CAP = 20
 
 export interface UnreadableHook {
   event: string
+  /** The `agy` the sending session runs; null when Harnu does not know it. */
+  version: string | null
   /** The first field that failed the pinned shape. */
   field: string
-  version: string | null
   /** Where the notice belongs; null when no folder is known. */
   folderPath: string | null
   /** The row the body named, when Harnu launched it. */
@@ -37,6 +39,8 @@ async function deliver(host: AdapterContext, notice: AdapterNotice): Promise<voi
 /** `dir`: where the noticed versions are kept; absent, they last as long as the process. */
 export function createUnreadableNotice(deps: {
   dir?: string
+  /** The newest `agy` Harnu was tested with. */
+  tested: string
   log: (line: string) => void
 }): UnreadableNotice {
   const file = deps.dir === undefined ? null : join(deps.dir, NOTICED_VERSIONS_FILE)
@@ -74,30 +78,34 @@ export function createUnreadableNotice(deps: {
       deps.log(
         `[antigravity] unreadable ${event} hook from ${version ?? 'an unknown version'} (${count} so far): ${field}`
       )
-      // Not marked without a version, a folder or a host: a later body tries again.
-      if (!version || !folderPath || !host?.notice || taken.has(version)) return
-      taken.add(version)
+      // Not marked without a folder or a host: a later body tries again.
+      const key = version ?? ''
+      if (!folderPath || !host?.notice || taken.has(key)) return
+      taken.add(key)
       chain = chain
         .then(async () => {
-          const versions = await (known ??= read())
-          if (versions.includes(version)) return
+          const versions = version ? await (known ??= read()) : []
+          if (version && versions.includes(version)) return
+          const client = 'Antigravity CLI'
           try {
             await deliver(host, {
               folderPath,
-              title: `Antigravity CLI ${version} sent a hook Harnu does not recognize`,
-              description: 'Approvals for it are back in the client until Harnu is updated.',
+              title: `Harnu could not read a hook from ${client}${version ? ` ${version}` : ', version unknown'}`,
+              description: `Harnu was tested up to ${deps.tested}. Any tool call Harnu cannot read is asked in ${client} itself.`,
               kind: 'warning',
               ...(sessionId !== undefined ? { sessionId } : {}),
-              titleKey: 'clients.notice.unreadableHookTitle',
+              titleKey: version
+                ? 'clients.notice.unreadableHookTitle'
+                : 'clients.notice.unreadableHookTitleUnknown',
               descriptionKey: 'clients.notice.unreadableHookDescription',
-              params: { client: 'Antigravity CLI', version }
+              params: { client, ...(version ? { version } : {}), tested: deps.tested }
             })
           } catch (err) {
             // Not shown (no window, or refused): a later body tries again.
-            taken.delete(version)
+            taken.delete(key)
             throw err
           }
-          await write([...versions, version].slice(-NOTICED_VERSIONS_CAP))
+          if (version) await write([...versions, version].slice(-NOTICED_VERSIONS_CAP))
         })
         .catch((err: unknown) => {
           deps.log(
