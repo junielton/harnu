@@ -384,8 +384,11 @@ export interface AdapterContext {
   emit(event: AdapterEvent): void
   /** T545 E6: the adapter's manifest is now this. The host records it synchronously. */
   manifestChanged?(manifest: CapabilityManifest): void
-  /** T545 E6: tell the operator. Absent: the host shows no notices. */
-  notice?(n: AdapterNotice): void
+  /**
+   * T545 E6: tell the operator. Absent: the host shows no notices. A rejection or `{ ok: false }`
+   * means the notice was not shown.
+   */
+  notice?(n: AdapterNotice): unknown
   dataDir: string
   log: AdapterLogger
   runFile(

@@ -406,7 +406,7 @@ describe('the context an adapter starts with (T545 E6)', () => {
 })
 
 describe('an adapter notice (T545 E6)', () => {
-  async function started(host: { notice?: (p: string, n: AdapterNotice) => void }) {
+  async function started(host: { notice?: (p: string, n: AdapterNotice) => unknown }) {
     const told: AdapterContext[] = []
     const unregister = registerFactoryForTests('fake', {
       make: () =>
@@ -437,6 +437,18 @@ describe('an adapter notice (T545 E6)', () => {
     description: 'd',
     kind: 'warning'
   }
+
+  it('hands the adapter the host’s answer, so a lost notice is seen', async () => {
+    const lost = Promise.resolve({ ok: false })
+    const ctx = await started({ notice: () => lost })
+    const answer = ctx.notice!({
+      folderPath: '/work/example',
+      title: 't',
+      description: 'd',
+      kind: 'warning'
+    })
+    expect(answer).toBe(lost)
+  })
 
   it('reaches the host, naming the provider', async () => {
     const seen: Array<[string, AdapterNotice]> = []

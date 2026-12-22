@@ -160,7 +160,7 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               // T545 E5: a client that lists only its own sessions reads them from the ledger.
               ownSessions: (provider) => ownSessions.entries(provider),
               // T545 E6: an adapter's notice goes to the Activity history.
-              notice: (_provider, n) => void adapterNoticeSink?.(n)
+              notice: (_provider, n) => adapterNoticeSink?.(n) ?? { ok: false, error: 'NO_SINK' }
             }
           )
       })
