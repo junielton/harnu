@@ -27,13 +27,14 @@ import type {
   ProcessSpec
 } from '../../../shared/agent-adapter'
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
+import { sep } from 'node:path'
 import { providerProbeStore } from '../probe-store'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
-import { antigravityBrainDir, antigravityCliDir } from './paths'
+import { antigravityBrainDir } from './paths'
 import { ANTIGRAVITY_LAUNCH_CATALOG } from './launch-catalog'
+import { antigravityConfigDescriptor } from './config-descriptor'
 import {
   antigravitySessionExists,
   listAntigravitySessions,
@@ -81,13 +82,7 @@ export const ANTIGRAVITY_CLIENT_STATICS: ClientStatics = {
   resumeCommand: 'agy --conversation={id}',
   settings: {
     launch: ANTIGRAVITY_LAUNCH_CATALOG,
-    config: {
-      files: [{ id: 'settings', path: join(antigravityCliDir(), 'settings.json'), format: 'json' }],
-      groups: [],
-      known: [],
-      ownedKeys: [],
-      writable: []
-    }
+    config: antigravityConfigDescriptor()
   }
 }
 

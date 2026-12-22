@@ -6481,6 +6481,57 @@
     "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
     "checking": "Checking {client}'s version. Read only until it answers.",
     "saveFirst": "Save or discard your changes to switch clients",
+    "antigravity": {
+      "options": {
+        "agentModeDefault": "Default"
+      },
+      "fields": {
+        "model": {
+          "label": "Model",
+          "desc": "The model new sessions start with. Empty uses Antigravity's default."
+        },
+        "agentMode": {
+          "label": "Agent mode",
+          "desc": "How much Antigravity does on its own. Default asks most often; Plan plans before acting."
+        },
+        "toolPermission": {
+          "label": "Tool permission",
+          "desc": "When a tool call needs your review. Always proceed runs every call without asking."
+        },
+        "allowNonWorkspaceAccess": {
+          "label": "Files outside the workspace",
+          "desc": "Let Antigravity read and write outside the folder it was started in."
+        },
+        "enableTerminalSandbox": {
+          "label": "Terminal sandbox",
+          "desc": "Run terminal commands with restrictions."
+        },
+        "notifications": {
+          "label": "Notifications",
+          "desc": "Desktop notifications when Antigravity needs you."
+        },
+        "showThinking": {
+          "label": "Show thinking",
+          "desc": "Show the model's reasoning as it works."
+        },
+        "verbosity": {
+          "label": "Verbosity",
+          "desc": "How much detail Antigravity shows about each step."
+        },
+        "colorScheme": {
+          "label": "Color scheme",
+          "desc": "The colors of Antigravity's terminal interface."
+        },
+        "editorMode": {
+          "label": "Editor mode",
+          "desc": "Vim key bindings in the prompt."
+        },
+        "historySize": {
+          "label": "History size",
+          "desc": "How many prompts Antigravity remembers. -1 keeps them all."
+        }
+      }
+    },
     "copilot": {
       "fields": {
         "model": {

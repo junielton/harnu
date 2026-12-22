@@ -6481,6 +6481,57 @@
     "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
     "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
     "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
+    "antigravity": {
+      "options": {
+        "agentModeDefault": "Padrão"
+      },
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "desc": "O modelo com que as novas sessões começam. Vazio usa o padrão do Antigravity."
+        },
+        "agentMode": {
+          "label": "Modo do agente",
+          "desc": "Quanto o Antigravity faz sozinho. Padrão é o que mais pergunta; Planejar planeja antes de agir."
+        },
+        "toolPermission": {
+          "label": "Permissão de ferramentas",
+          "desc": "Quando uma tool call precisa da sua revisão. Sempre prosseguir executa todas sem perguntar."
+        },
+        "allowNonWorkspaceAccess": {
+          "label": "Arquivos fora do workspace",
+          "desc": "Permite que o Antigravity leia e escreva fora da pasta em que foi iniciado."
+        },
+        "enableTerminalSandbox": {
+          "label": "Sandbox de terminal",
+          "desc": "Executa comandos de terminal com restrições."
+        },
+        "notifications": {
+          "label": "Notificações",
+          "desc": "Notificações na área de trabalho quando o Antigravity precisa de você."
+        },
+        "showThinking": {
+          "label": "Mostrar raciocínio",
+          "desc": "Mostra o raciocínio do modelo enquanto ele trabalha."
+        },
+        "verbosity": {
+          "label": "Verbosidade",
+          "desc": "Quanto detalhe o Antigravity mostra sobre cada passo."
+        },
+        "colorScheme": {
+          "label": "Esquema de cores",
+          "desc": "As cores da interface de terminal do Antigravity."
+        },
+        "editorMode": {
+          "label": "Modo do editor",
+          "desc": "Atalhos do Vim no prompt."
+        },
+        "historySize": {
+          "label": "Tamanho do histórico",
+          "desc": "Quantos prompts o Antigravity guarda. -1 guarda todos."
+        }
+      }
+    },
     "copilot": {
       "fields": {
         "model": {
