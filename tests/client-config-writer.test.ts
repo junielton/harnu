@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { findNodeAtLocation, parseTree } from 'jsonc-parser'
 import { readClientConfig, patchClientConfig } from '../src/main/client-config-writer'
 import { realTmpdir } from './helpers/tmp'
 
@@ -136,5 +137,182 @@ describe('patchClientConfig', () => {
     ])
     const r = await readClientConfig(file)
     expect(r.settings).toMatchObject({ theme: 'github', model: 'gpt-5' })
+  })
+})
+
+/**
+ * Verification of E7: adding or removing a key reformatted a neighbour written on one line. Only the
+ * edited key, and the comma JSON needs, may change. Each case is exact bytes, before and after.
+ */
+describe('only the edited key and its comma change', () => {
+  const KEYS = [...WRITABLE, 'a.b']
+  async function after(before: string, patch: Parameters<typeof patchClientConfig>[2]) {
+    await fs.writeFile(file, before)
+    const r = await patchClientConfig(file, KEYS, patch)
+    expect(r.ok).toBe(true)
+    return fs.readFile(file, 'utf8')
+  }
+  const add = { set: { model: 'x' } }
+  const nested = { set: { 'a.b': true } }
+  const remove = { unset: ['model'] }
+
+  it.each([
+    ['a one-line array', '{\n  "w": ["/w"]\n}\n', '{\n  "w": ["/w"],\n  "model": "x"\n}\n'],
+    [
+      'a one-line object',
+      '{\n  "p": {"allow": ["ls"]}\n}\n',
+      '{\n  "p": {"allow": ["ls"]},\n  "model": "x"\n}\n'
+    ],
+    ['a comment', '{\n  "w": [1,2] // mine\n}\n', '{\n  "w": [1,2], // mine\n  "model": "x"\n}\n'],
+    [
+      'a comment line before the brace',
+      '{\n  "w": 1\n  // end\n}\n',
+      '{\n  "w": 1,\n  // end\n  "model": "x"\n}\n'
+    ],
+    ['a trailing comma', '{\n  "w": [1],\n}\n', '{\n  "w": [1],\n  "model": "x",\n}\n'],
+    [
+      'CRLF, tabs and no newline',
+      '{\r\n\t"w": [1]\r\n}',
+      '{\r\n\t"w": [1],\r\n\t"model": "x"\r\n}'
+    ],
+    ['odd spacing', '{\n  "z"  :   1\n}\n', '{\n  "z"  :   1,\n  "model": "x"\n}\n'],
+    ['a one-line file', '{"w":["/w"],"z":{"a":1}}\n', '{"w":["/w"],"z":{"a":1},"model":"x"}\n'],
+    ['a spaced one-line file', '{ "w": [1] }', '{ "w": [1], "model": "x" }'],
+    ['no key at all', '{}\n', '{\n  "model": "x"\n}\n'],
+    ['only a comment', '{\n  // c\n}\n', '{\n  // c\n  "model": "x"\n}\n']
+  ])('adds a key beside %s', async (_, before, expected) => {
+    expect(await after(before, add)).toBe(expected)
+  })
+
+  it.each([
+    [
+      'inside a one-line object',
+      '{\n  "a": {"c": [1]}\n}\n',
+      '{\n  "a": {"c": [1], "b": true}\n}\n'
+    ],
+    ['inside an empty object', '{\n  "a": {}\n}\n', '{\n  "a": {"b": true}\n}\n'],
+    [
+      'with its missing parent',
+      '{\n  "w": [1]\n}\n',
+      '{\n  "w": [1],\n  "a": {\n    "b": true\n  }\n}\n'
+    ]
+  ])('adds a nested key %s', async (_, before, expected) => {
+    expect(await after(before, nested)).toBe(expected)
+  })
+
+  it.each([
+    ['first', '{\n  "model": "o", "w": ["/w"]\n}\n', '{\n  "model": "x", "w": ["/w"]\n}\n'],
+    ['middle', '{"w":[1],"model":"o","z":{"a":1}}', '{"w":[1],"model":"x","z":{"a":1}}'],
+    [
+      'last, with a comment',
+      '{\r\n\t"w": [1],\r\n\t"model": "o" // m\r\n}',
+      '{\r\n\t"w": [1],\r\n\t"model": "x" // m\r\n}'
+    ],
+    ['the only one', '{ "model": "o" }\n', '{ "model": "x" }\n']
+  ])('changes a key that is %s', async (_, before, expected) => {
+    expect(await after(before, add)).toBe(expected)
+  })
+
+  it.each([
+    [
+      'last, after a one-line array',
+      '{\n  "w": ["/w"],\n  "model": "x"\n}\n',
+      '{\n  "w": ["/w"]\n}\n'
+    ],
+    [
+      'first, before a one-line array',
+      '{\n  "model": "x",\n  "w": ["/w"]\n}\n',
+      '{\n  "w": ["/w"]\n}\n'
+    ],
+    [
+      'middle, with comments around it',
+      '{\n  // a\n  "w": [1,2],\n  "model": "x", // b\n  "p": {"allow":[]}\n}\n',
+      '{\n  // a\n  "w": [1,2],\n  // b\n  "p": {"allow":[]}\n}\n'
+    ],
+    [
+      'last, after a commented line',
+      '{\n  "w": [1], // note\n  "model": "x"\n}\n',
+      '{\n  "w": [1] // note\n}\n'
+    ],
+    ['last, with a trailing comma', '{\n  "w": [1],\n  "model": "x",\n}\n', '{\n  "w": [1],\n}\n'],
+    ['the only one', '{\n  "model": "x"\n}\n', '{\n}\n'],
+    ['the only one, on one line', '{ "model": "x" }', '{}'],
+    ['first on one line', '{"model":"x","w":[1]}', '{"w":[1]}'],
+    ['middle on one line', '{ "a": 1, "model": "x", "c": [2] }', '{ "a": 1, "c": [2] }'],
+    ['last on one line', '{ "w": [1], "model": "x" }', '{ "w": [1] }'],
+    [
+      'last, with CRLF, tabs and no newline',
+      '{\r\n\t"w": [1],\r\n\t"model": "x"\r\n}',
+      '{\r\n\t"w": [1]\r\n}'
+    ]
+  ])('removes a key that is %s', async (_, before, expected) => {
+    expect(await after(before, remove)).toBe(expected)
+  })
+
+  it('leaves the bytes alone when nothing changes', async () => {
+    const before = '{ "w": ["/w"], "model": "x" }'
+    expect(await after(before, add)).toBe(before)
+    expect(await after('{ "w": ["/w"] }', remove)).toBe('{ "w": ["/w"] }')
+  })
+})
+
+describe('round trip over many layouts (seeded)', () => {
+  let seed = 7
+  const pick = <T>(list: readonly T[]): T => {
+    seed = (seed * 48271) % 2147483647
+    return list[seed % list.length]
+  }
+  const KEYS = ['model', 'theme', 'beep', 'a.b']
+  const VALUES: unknown[] = ['x', 1, true, ['/w'], { c: [1, 2] }, {}]
+
+  function document(): Record<string, unknown> {
+    const out: Record<string, unknown> = {}
+    for (const key of ['zz', 'model', 'a', 'theme', 'beep', 'w']) {
+      if (pick([true, false]))
+        out[key] = key === 'a' ? pick([{}, { b: 1 }, { c: 2 }]) : pick(VALUES)
+    }
+    return out
+  }
+
+  function layout(value: Record<string, unknown>): string {
+    const style = pick(['min', 'two', 'tab', 'crlf', 'comments', 'trailing'] as const)
+    if (style === 'min') return JSON.stringify(value)
+    let text = JSON.stringify(value, null, style === 'tab' ? '\t' : 2)
+    if (style === 'crlf') text = text.replace(/\n/g, '\r\n')
+    if (style === 'comments') text = text.replace(/,\n/g, ', // keep\n')
+    if (style === 'trailing') text = text.replace(/([^{[,\s])(\n\s*[}\]])/g, '$1,$2')
+    return pick([text, `${text}\n`])
+  }
+
+  it('parses to the patched object and keeps every comment', async () => {
+    for (let round = 0; round < 600; round++) {
+      const before = layout(document())
+      await fs.writeFile(file, before)
+      const expected = (await readClientConfig(file)).settings
+      const key = pick(KEYS)
+      const remove = pick([true, false])
+      const value = pick(VALUES)
+      const [head, tail] = key.split('.')
+      if (tail) {
+        const parent = (expected[head] ?? {}) as Record<string, unknown>
+        if (typeof parent !== 'object' || Array.isArray(parent)) continue
+        if (!remove) expected[head] = { ...parent, [tail]: value }
+        else delete parent[tail]
+      } else if (remove) delete expected[head]
+      else expected[head] = value
+      const patch = remove ? { unset: [key] } : { set: { [key]: value } }
+      // Only a comment inside the edited value itself may go with it.
+      const tree = parseTree(before, [], { allowTrailingComma: true })!
+      const old = findNodeAtLocation(tree, key.split('.'))
+      const comments = (t: string): number => t.split('// keep').length - 1
+      const inside = old ? comments(before.slice(old.offset, old.offset + old.length)) : 0
+      const r = await patchClientConfig(file, KEYS, patch)
+      const after = await fs.readFile(file, 'utf8')
+      const context = JSON.stringify({ before, patch, after })
+      expect(r.ok, context).toBe(true)
+      expect((await readClientConfig(file)).settings, context).toEqual(expected)
+      expect(comments(after), context).toBeGreaterThanOrEqual(comments(before) - inside)
+      expect(comments(after), context).toBeLessThanOrEqual(comments(before))
+    }
   })
 })
