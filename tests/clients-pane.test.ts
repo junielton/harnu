@@ -28,6 +28,7 @@ const CLAUDE: ClientInfo = {
   enabledAfterRestart: true,
   installed: true,
   cliVersion: '2.1.300',
+  hookFile: null,
   manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
 }
 const COPILOT_OFF: ClientInfo = {
@@ -40,6 +41,7 @@ const COPILOT_OFF: ClientInfo = {
   enabledAfterRestart: false,
   installed: true,
   cliVersion: '1.0.124',
+  hookFile: null,
   manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
 }
 
@@ -132,6 +134,53 @@ describe('ClientsPane', () => {
       "Couldn't save this. Check that Harnu's settings.json is valid JSON."
     )
     expect(w.text()).not.toContain('Applies after you restart Harnu.')
+  })
+
+  // T545 E7: a client that writes a file outside Harnu names it, with its state.
+  const HOOKED: ClientInfo = {
+    ...COPILOT_OFF,
+    enabled: true,
+    enabledAfterRestart: true,
+    hookFile: { path: '~/.gemini/config/hooks.json', state: 'corrupt' }
+  }
+
+  it('names the file Harnu writes and warns when its group is not in place', async () => {
+    list = [CLAUDE, HOOKED]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toBe(
+      'Harnu cannot read ~/.gemini/config/hooks.json, so it leaves the file alone and approvals stay in the client. Fix the file, then restart Harnu.'
+    )
+    // SettingHint's base colour stays on the node, as on the pane's "couldn't save" line.
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  it('says it quietly while the group is in place', async () => {
+    list = [CLAUDE, { ...HOOKED, hookFile: { path: '~/h.json', state: 'installed' } }]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toBe('Harnu keeps one hook group, harnu, in ~/h.json.')
+    expect(line.classes()).toContain('text-text-3')
+    expect(line.classes()).not.toContain('text-warning')
+  })
+
+  it.each(['disabled', 'missing', 'changed'] as const)('warns when it is %s', async (state) => {
+    list = [CLAUDE, { ...HOOKED, hookFile: { path: '~/h.json', state } }]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toContain('~/h.json')
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  it('shows no such line for a client that writes none, or one that is off', async () => {
+    list = [CLAUDE, { ...HOOKED, hookFile: null }]
+    let w = await open()
+    expect(w.find('[data-test="hook-file"]').exists()).toBe(false)
+    w.unmount()
+    list = [CLAUDE, { ...HOOKED, enabled: false }]
+    setActivePinia(createPinia())
+    w = await open()
+    expect(w.find('[data-test="hook-file"]').exists()).toBe(false)
   })
 
   it('lists the Unmanaged CLIs only while that setting is on', async () => {

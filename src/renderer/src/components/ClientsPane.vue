@@ -76,7 +76,7 @@ const eyebrowStyle =
           v-for="{ c, detail: line } in rows"
           :key="c.provider"
           :data-client-row="c.provider"
-          class="flex items-start justify-between border border-border bg-surface"
+          class="flex flex-wrap items-start justify-between border border-border bg-surface"
           style="gap: 12px; padding: 8px 10px; border-radius: 6px"
         >
           <div style="flex: 1; min-width: 0">
@@ -126,6 +126,15 @@ const eyebrowStyle =
             :aria-label="t('clients.pane.use', { client: c.displayName })"
             @update:model-value="(on: boolean) => void setEnabled(c.provider, on)"
           />
+          <!-- T545 E7: the file Harnu writes outside its own data, under the switch. -->
+          <SettingHint
+            v-if="c.enabled && c.hookFile"
+            data-test="hook-file"
+            :class="{ 'text-warning': c.hookFile.state !== 'installed' }"
+            style="width: 100%; margin-top: -8px; overflow-wrap: anywhere"
+          >
+            {{ t(`clients.pane.hookFile.${c.hookFile.state}`, { path: c.hookFile.path }) }}
+          </SettingHint>
         </div>
       </div>
       <SettingHint
