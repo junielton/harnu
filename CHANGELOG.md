@@ -18,7 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Antigravity CLI (experimental) is tested up to 1.6.2.** On that version Settings → Clients and the session's hover no longer say it is untested, and Antigravity's settings can be edited in Harnu again. A newer version is reported as before.
+- **Antigravity CLI (experimental) is tested up to 1.6.2.** On that version Settings → Clients and the session's hover no longer say it is untested, and Antigravity's settings can be edited in Harnu again; the setting names themselves were last checked on 1.6.1. A newer version is reported as before.
 
 ### Fixed
 

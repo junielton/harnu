@@ -10,7 +10,7 @@ processes and records the version around every check (step 0, "One version").
 
 It re-checks the behaviour pins of `contract/contract.ts` on the `agy` installed when it starts, and
 that Harnu's launches work while Antigravity's shared server is on. **The tested range goes up only to
-a version on which every pin passed.** One failed or unmeasured pin leaves the range at 1.5.30. The
+a version on which every pin passed.** One failed or unmeasured pin leaves the range unchanged. The
 first run, on 2026-12-22, could not raise it: `agy` updated itself from 1.6.1 to 1.6.2 after the first
 pin ([study](../studies/T545-E6-antigravity-1.6.1-pins.md)).
 

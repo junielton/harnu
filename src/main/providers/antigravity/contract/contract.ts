@@ -6,8 +6,8 @@
  *  - the probe (`../probe.ts`) turns a capability off when the installed CLI no longer lists a
  *    flag or subcommand that capability `gates` on;
  *  - `tests/antigravity-contract.test.ts` checks, on every PR, that the declared usage is in the
- *    surface snapshot (`surface.json`) and that the snapshot is what the committed 1.5.30 help
- *    pages (`tests/fixtures/antigravity/1.5.30/`) parse to;
+ *    surface snapshot (`surface.json`) and that the snapshot is what the committed 1.6.2 help
+ *    pages (`tests/fixtures/antigravity/1.6.2/`) parse to;
  *  - the drift watcher (`scripts/provider-drift/antigravity-drift.ts`, run daily by
  *    `.github/workflows/provider-drift.yml`) diffs the latest release's surface against the snapshot.
  *
@@ -16,7 +16,7 @@
  * {@link ANTIGRAVITY_BEHAVIOUR_PINS}, with its evidence: a maintainer re-checks them by hand before
  * raising the tested range past a minor version (plan D-8).
  *
- * Only what the 1.5.30 help or a probe (A6, E0) recorded is declared here: nothing unverified.
+ * Only what a vendor help page or a probe (A6, E0) recorded is declared here: nothing unverified.
  *
  * Pure data: no Node or Electron import, so the drift script loads it as is.
  */
