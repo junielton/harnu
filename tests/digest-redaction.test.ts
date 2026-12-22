@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { existsSync, promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import * as os from 'node:os'
 import { join } from 'node:path'
 import { createDigestEngine } from '../src/main/mcp/digest-engine'
 import { readTranscriptFacts, readTranscriptTruth } from '../src/main/mcp/digest-io'
@@ -14,6 +13,7 @@ import {
   ITEM_MAX,
   LAST_TEXT_MAX
 } from '../src/main/mcp/digest-transcript'
+import { realTmpdir } from './helpers/tmp'
 import { SECRET_FIXTURES, ghToken, secretValueOf } from './helpers/secret-fixtures'
 import {
   SECRET_COMMIT_MS,
@@ -34,7 +34,7 @@ let tmp: string
 let folder: string
 
 beforeEach(async () => {
-  tmp = await mkdtemp(join(os.tmpdir(), 'digest-redact-'))
+  tmp = await mkdtemp(join(realTmpdir(), 'digest-redact-'))
   folder = join(tmp, 'proj')
   await fs.mkdir(folder, { recursive: true })
 })
