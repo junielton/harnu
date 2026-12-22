@@ -69,7 +69,9 @@ describe('one headless entry point', () => {
     'src/main/providers/antigravity/launch-args.ts',
     'src/main/providers/copilot/headless-args.ts',
     // T545 D5: Copilot's launch catalog reserves its own --output-format so extra arguments drop it.
-    'src/main/providers/copilot/launch-catalog.ts'
+    'src/main/providers/copilot/launch-catalog.ts',
+    // T545 E7: Antigravity's, for the same reason.
+    'src/main/providers/antigravity/launch-catalog.ts'
   ])
 
   it('no other main-process file spells the headless model/effort/output flags', () => {
