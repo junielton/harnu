@@ -293,9 +293,12 @@ Look in $S and in $(second_copy) and put the file back by hand."
 collect_ids() {
   [ -f "$S/conversation-ids.txt" ] || return 0
   {
+    cat "$S/conversation-ids.txt"
     cat "$S"/ws-*/hooks.log 2>/dev/null | grep -ho '"conversationId":"[0-9a-f-]\{36\}"' | cut -d'"' -f4
     cat "$S"/*.json "$S"/*.out 2>/dev/null | grep -ho '"conversation_id": *"[0-9a-f-]\{36\}"' | cut -d'"' -f4
-  } >>"$S/conversation-ids.txt"
+  } | sort -u >"$S/conversation-ids.new" &&
+    mv "$S/conversation-ids.new" "$S/conversation-ids.txt" ||
+    die "could not save the conversation ids in $S"
 }
 
 # What agy's own logs of this run say about its updater.
@@ -325,8 +328,8 @@ Run no more checks. Go to step 5, restore, and report which check ran on which v
   done
   echo "$1" >"$S/version-run.txt" || die "could not write $S/version-run.txt"
   die "agy changed during the run. It was: $was. It is: $1.
-The checks so far count for the old one only. Repeat them all from step 2, once, in this sitting, on
-the new one. Never take a second baseline."
+The checks so far count for the old one only. Restart the isolated Harnu as the E6 runbook says under
+\"If agy changed\". Repeat them all from step 2, once, in this sitting. Never take a second baseline."
 }
 
 # Records agy's version and binary around a check, and stops when they are not the run's. The first
