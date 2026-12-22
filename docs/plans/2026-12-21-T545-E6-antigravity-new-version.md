@@ -160,14 +160,16 @@ The real `~/.gemini` was not touched. Afterwards `find ~/.gemini -newer <start s
 
 ### Task 4: One Activity notice per version
 
+> Changed by the verification of E6 (2026-12-21): the version is the sending session's (an unknown one is named as unknown), and the copy no longer says approvals moved.
+
 **Files:**
 
 - Modify: `src/main/providers/antigravity/adapter.ts`. On an unreadable body (any event, not only `PreToolUse`), call `noteUnreadable(event, body)`:
-  - The version is `lastManifest?.cliVersion`. No version yet: return (the next body tries again).
+  - The version is the one the row `harnuRow` names was launched with. Unknown: the notice says so, is deduped for this run only, and is not persisted.
   - The version is already in `noticedVersions`: return.
   - The folder is the body's `event.cwd` (a non-empty string), else the cwd of the row `harnuRow` names (`rows`), else the cwd of the most recently remembered row. None: return, without marking the version.
   - `sessionId` is the row id when `harnuRow` named a remembered row.
-  - Call `ctx.notice({ folderPath, title, description, kind: 'warning', titleKey: 'clients.notice.unreadableHookTitle', descriptionKey: 'clients.notice.unreadableHookDescription', params: { client: 'Antigravity CLI', version } })`, where `title` is `` `Antigravity CLI ${version} sent a hook Harnu does not recognize` `` and `description` is `'Approvals for it are back in the client until Harnu is updated.'`.
+  - Call `ctx.notice({ folderPath, title, description, kind: 'warning', titleKey: 'clients.notice.unreadableHookTitle', descriptionKey: 'clients.notice.unreadableHookDescription', params: { client: 'Antigravity CLI', version, tested } })`, where `title` and `description` are the English strings below. With no version, `titleKey` is `clients.notice.unreadableHookTitleUnknown` and `params` has no `version`.
   - Add the version to `noticedVersions`, and persist it when `deps.hooks` is set: `<scriptDir>/noticed-versions.json`, `{"versions":[…]}`, the newest 20, written with tmp + rename, mode `0600`. Read it once, lazily, at the first unreadable body.
   - Log each unreadable body as one counted line, never with the body: `[antigravity] unreadable <event> hook from <version> (<count> so far): <failing field>`.
 - Modify: `src/main/adapter-router.ts`. `startAdapterRouter`'s `host` gains `notice?(provider: ProviderId, n: AdapterNotice): void`, and the context's `notice` forwards to it.
@@ -175,8 +177,9 @@ The real `~/.gemini` was not touched. Afterwards `find ~/.gemini -newer <start s
 - Modify: `src/main/index.ts`. `setAdapterNoticeSink((n) => cmdBridge.bridge.dispatch('notify.push', n))`, next to `setReviewMoveNotifier`.
 - Modify: `src/renderer/src/stores/command-router.ts`. Widen `NOTICE_KEY_PATTERN` to `/^(scheduler|clients)\.notice\.[A-Za-z]+$/`.
 - Modify: `src/renderer/src/i18n/en.json` and `pt-BR.json`, under `clients.notice` (en below; pt-BR: translate each English string into `pt-BR.json` under the same key, using the words the existing `pt-BR.json` already uses for the same terms (CLAUDE.md, i18n).):
-  - `unreadableHookTitle`: en `{client} {version} sent a hook Harnu does not recognize`
-  - `unreadableHookDescription`: en `Approvals for it are back in the client until Harnu is updated.`
+  - `unreadableHookTitle`: en `Harnu could not read a hook from {client} {version}`
+  - `unreadableHookTitleUnknown`: en `Harnu could not read a hook from {client}, version unknown`
+  - `unreadableHookDescription`: en `Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself.`
 - Test: `tests/antigravity-adapter.test.ts`; create `tests/command-router-notice-keys.test.ts` (no test covers `noticeI18nOf` today; export it from `command-router.ts` for the test).
 
 - [ ] **Step 1: Write the failing tests** (fake ctx, temp `scriptDir`):
