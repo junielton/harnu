@@ -11,6 +11,10 @@ It re-checks the behaviour pins of `contract/contract.ts` on 1.6.1, and that Har
 while Antigravity's shared server is on. **The tested range is raised to 1.6.1 only if every pin
 passes.** One failed pin leaves the range at 1.5.30.
 
+**The E8 check runs in the same sitting,** with this doc's one baseline and one restore:
+[`live-check-T545-E8-antigravity.md`](live-check-T545-E8-antigravity.md). Do its checks after step 4
+and before step 5, from a build that has E8.
+
 ## What it writes, and how it is undone
 
 | Path                                                                                   | Written by                                                          | Undone by                                                               |
@@ -343,6 +347,9 @@ While that session is open, `drive.mjs` prints its `agy` argv: `--no-server` mus
 
 ### 5. Stop and restore (always, even after a failure)
 
+With E8 in the build, do [its checks](live-check-T545-E8-antigravity.md) and record its conversation
+ids **before** this step: it stops the app.
+
 ```bash
 (
 : "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
@@ -437,7 +444,8 @@ PID only when its command line is still this run's.
 
 When it can write, it checks each backup against the checksum from step 0, brings back each file's
 content, mode and symlink, and compares all three. What it writes over is kept in `replaced-*` under
-the second copy. It also removes the link to your `.gemini` from the app's `HOME`.
+the second copy. It also removes the link to your `.gemini` from the app's `HOME`, and the hook
+bridge's endpoint and proof-key files if a crashed app left them in `$S/userData`.
 
 The last line of the block compares everything again, after the `agy` commands that follow the
 restore, and marks the run finished. It then compares `~/.claude/settings.json` with step 0. If that
