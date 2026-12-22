@@ -30,6 +30,7 @@ import type {
 import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import { providerProbeStore } from '../probe-store'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
@@ -348,32 +349,36 @@ export function createAntigravityAdapter(
       readGroup(h.state)
       hookEnv = h.env
     }
-    // A binary replaced in place shows its new version from this launch on (T545 E6).
-    announce()
-    if (start.kind === 'resume' && !probed.resume) {
-      throw new Error(
-        'This Antigravity CLI cannot resume a conversation: its help no longer lists --conversation'
-      )
-    }
-    if (req.posture && !probed.launch.postures.includes(req.posture)) {
-      throw new Error(`Antigravity CLI has no "${req.posture}" posture`)
-    }
-    if (req.effort && !probed.launch.effort) {
-      throw new Error('This Antigravity CLI takes no effort')
-    }
-    const args = antigravityLaunchArgs(start, req, {
-      standalone: missing !== null && !missing.includes('--no-server')
+    // The launch's own synchronous work, named as such (P9). `withOwner` times no further than an
+    // `await`, so it wraps this segment and not the async body around it.
+    return withOwner(adapterOwner(ANTIGRAVITY_PROVIDER_ID, 'launch'), 'job', () => {
+      // A binary replaced in place shows its new version from this launch on (T545 E6).
+      announce()
+      if (start.kind === 'resume' && !probed.resume) {
+        throw new Error(
+          'This Antigravity CLI cannot resume a conversation: its help no longer lists --conversation'
+        )
+      }
+      if (req.posture && !probed.launch.postures.includes(req.posture)) {
+        throw new Error(`Antigravity CLI has no "${req.posture}" posture`)
+      }
+      if (req.effort && !probed.launch.effort) {
+        throw new Error('This Antigravity CLI takes no effort')
+      }
+      const args = antigravityLaunchArgs(start, req, {
+        standalone: missing !== null && !missing.includes('--no-server')
+      })
+      return {
+        spec: {
+          command,
+          args,
+          cwd: req.cwd,
+          env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId, ...hookEnv },
+          secretEnv: []
+        },
+        version: probed.cliVersion
+      }
     })
-    return {
-      spec: {
-        command,
-        args,
-        cwd: req.cwd,
-        env: { [ANTIGRAVITY_ROW_ENV]: req.harnuSessionId, ...hookEnv },
-        secretEnv: []
-      },
-      version: probed.cliVersion
-    }
   }
 
   return {
