@@ -6,8 +6,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  kept: null as { receivesMessages: boolean } | null,
-  probed: { receivesMessages: true } as { receivesMessages: boolean },
+  kept: null as { receivesMessages?: boolean; instructionInjection?: string } | null,
+  probed: { receivesMessages: true } as {
+    receivesMessages?: boolean
+    instructionInjection?: string
+  },
   probes: 0,
   failProbe: false
 }))
@@ -22,7 +25,7 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
   }
 }))
 
-import { manifestReceivesMessages } from '../src/main/agent-launch'
+import { manifestInjectsInstructions, manifestReceivesMessages } from '../src/main/agent-launch'
 
 beforeEach(() => {
   h.kept = null
@@ -52,5 +55,31 @@ describe('manifestReceivesMessages', () => {
   it('a probe that fails answers false, never throws', async () => {
     h.failProbe = true
     expect(await manifestReceivesMessages('copilot')).toBe(false)
+  })
+})
+
+// T545 E8: the same read decides whether a launch gets Harnu's environment doc.
+describe('manifestInjectsInstructions', () => {
+  it("is true only for 'append'", async () => {
+    for (const [value, expected] of [
+      ['append', true],
+      ['replace', false],
+      ['none', false]
+    ] as const) {
+      h.kept = { instructionInjection: value }
+      expect(await manifestInjectsInstructions('copilot')).toBe(expected)
+    }
+    expect(h.probes).toBe(0)
+  })
+
+  it('no manifest kept yet: probes once and uses the result', async () => {
+    h.probed = { instructionInjection: 'append' }
+    expect(await manifestInjectsInstructions('copilot')).toBe(true)
+    expect(h.probes).toBe(1)
+  })
+
+  it('a probe that fails answers false, never throws', async () => {
+    h.failProbe = true
+    expect(await manifestInjectsInstructions('copilot')).toBe(false)
   })
 })

@@ -183,6 +183,61 @@ describe('resolveAgentLaunch', () => {
     })
   })
 
+  describe("Harnu's environment doc (T545 E8)", () => {
+    const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const sent = async (
+      over: Partial<AgentLaunchDeps>,
+      opts: { doc?: string; resumeNativeId?: string }
+    ): Promise<{ op: string; req: LaunchRequest; reads: number }> => {
+      const d = deps(over)
+      let reads = 0
+      const { doc, ...rest } = opts
+      await resolveAgentLaunch(
+        {
+          provider: 'copilot',
+          cwd: '/w',
+          harnuSessionId: 'h',
+          ...rest,
+          ...(doc !== undefined ? { instructions: () => (reads++, doc) } : {})
+        },
+        d
+      )
+      return { ...d.calls[0]!, reads }
+    }
+
+    it('is read once and forwarded to a client that injects instructions', async () => {
+      const asked: string[] = []
+      const call = await sent({ injectsInstructions: (p) => (asked.push(p), true) }, { doc: 'DOC' })
+      expect(call.req.instructions).toBe('DOC')
+      expect(call.reads).toBe(1)
+      expect(asked).toEqual(['copilot'])
+    })
+
+    it.each([
+      ['a client that does not inject them', { injectsInstructions: () => false }],
+      ['nothing saying the client injects them', {}]
+    ])('is neither read nor forwarded for %s', async (_name, over) => {
+      const call = await sent(over, { doc: 'DOC' })
+      expect(call.req).not.toHaveProperty('instructions')
+      expect(call.reads).toBe(0)
+    })
+
+    it('is neither read nor forwarded on a resume', async () => {
+      const call = await sent(
+        { injectsInstructions: () => true },
+        { doc: 'DOC', resumeNativeId: ID }
+      )
+      expect(call.op).toBe('resume')
+      expect(call.req).not.toHaveProperty('instructions')
+      expect(call.reads).toBe(0)
+    })
+
+    it('empty text is not forwarded', async () => {
+      const call = await sent({ injectsInstructions: () => true }, { doc: '' })
+      expect(call.req).not.toHaveProperty('instructions')
+    })
+  })
+
   describe("a client's saved launch defaults (T545 D5)", () => {
     const saved = (
       resolved: Record<string, unknown>,

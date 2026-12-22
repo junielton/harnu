@@ -12,7 +12,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { LaunchRequest, Posture, ProcessSpec, ProviderId } from '../shared/agent-adapter'
+import type {
+  CapabilityManifest,
+  LaunchRequest,
+  Posture,
+  ProcessSpec,
+  ProviderId
+} from '../shared/agent-adapter'
 import {
   adapterExists,
   adapterFor,
@@ -67,6 +73,11 @@ export interface AgentLaunchOptions {
    * Passed only for a session Harnu starts for an agent.
    */
   messageTool?: (address: string) => Promise<string | undefined>
+  /**
+   * T545 E8: Harnu's environment doc for a new session. Read and forwarded only when the client's
+   * manifest says `instructionInjection: 'append'`, so no other client's launch asks for it.
+   */
+  instructions?: () => string
 }
 
 /** A client's saved launch defaults for one launch (T545 D5, D-2). */
@@ -103,6 +114,8 @@ export interface AgentLaunchDeps {
   mintsSessionId?: (provider: ProviderId) => boolean
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
+  /** T545 E8: whether the client's manifest (probed) says it takes appended instructions. */
+  injectsInstructions?: (provider: ProviderId) => boolean | Promise<boolean>
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -128,14 +141,23 @@ async function savedLaunchDefaults(
 }
 
 /**
- * T545 D7: the probed manifest's `receivesMessages`. Before the boot-time warm probe has run there is
- * no manifest yet, so this probes once (cached per CLI version): otherwise an agent's session started
- * in Harnu's first seconds would launch without the tool and stay unreachable for its whole life.
+ * The client's probed manifest. Before the boot-time warm probe has run there is none yet, so this
+ * probes once (cached per CLI version): otherwise a session started in Harnu's first seconds would
+ * launch without what the manifest grants, and stay that way for its whole life.
  */
-export async function manifestReceivesMessages(provider: ProviderId): Promise<boolean> {
+async function manifestFor(provider: ProviderId): Promise<CapabilityManifest | null> {
   const kept = clientInfos().find((c) => c.provider === provider)?.manifest
-  const manifest = kept ?? (await probeManifest(provider).catch(() => null))
-  return manifest?.receivesMessages === true
+  return kept ?? (await probeManifest(provider).catch(() => null))
+}
+
+/** T545 D7: the probed manifest's `receivesMessages`. */
+export async function manifestReceivesMessages(provider: ProviderId): Promise<boolean> {
+  return (await manifestFor(provider))?.receivesMessages === true
+}
+
+/** T545 E8: whether the probed manifest takes Harnu's environment doc. */
+export async function manifestInjectsInstructions(provider: ProviderId): Promise<boolean> {
+  return (await manifestFor(provider))?.instructionInjection === 'append'
 }
 
 const DEFAULT_DEPS: AgentLaunchDeps = {
@@ -146,6 +168,7 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   warn: (m) => console.warn(m),
   mintsSessionId: mintsSessionIdFor,
   receivesMessages: manifestReceivesMessages,
+  injectsInstructions: manifestInjectsInstructions,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -228,13 +251,21 @@ export async function resolveAgentLaunch(
   const defaults = deps.launchDefaults
     ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
     : null
+  if (opts.resumeNativeId && !adapter.resume) {
+    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+  }
+  // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
+  const instructions =
+    opts.instructions &&
+    !opts.resumeNativeId &&
+    (await deps.injectsInstructions?.(opts.provider)) === true
+      ? opts.instructions()
+      : ''
   const req = {
     harnuSessionId: opts.harnuSessionId,
     cwd: opts.cwd,
-    ...launchFields(opts, defaults)
-  }
-  if (opts.resumeNativeId && !adapter.resume) {
-    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+    ...launchFields(opts, defaults),
+    ...(instructions ? { instructions } : {})
   }
   const mints = deps.mintsSessionId?.(opts.provider) ?? true
   // T545 E1: a client that returns its own id starts a new session under none; the row binds later.

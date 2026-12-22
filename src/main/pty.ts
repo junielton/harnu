@@ -2372,6 +2372,8 @@ async function createPtyUnguarded(
       nativeId: null
     }
     const agentLaunch = await resolveAgentLaunch({
+      // T545 E8: Harnu's environment doc, read only for a client that takes it.
+      instructions: () => harnuPreambleProvider(),
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
       harnuSessionId: agentRoute.harnuSessionId,

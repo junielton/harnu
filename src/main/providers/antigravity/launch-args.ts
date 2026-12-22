@@ -7,8 +7,9 @@
  * with `--conversation=<id>` (E0, P-9). Every value flag is one `--flag=value` argument, so a value
  * starting with a dash (a prompt, a model) is never read as a flag.
  *
- * E3 declares no instruction injection, MCP registration, message tool or tool policy, so a request
- * for one is refused here rather than silently dropped. The same holds for a prompt on a resume:
+ * E3 declares no MCP registration, message tool or tool policy, so a request for one is refused here
+ * rather than silently dropped. Harnu's instructions (T545 E8) are taken and never reach argv: the
+ * bridge's reply to the first `SessionStart` delivers them. The same holds for a prompt on a resume:
  * whether `--prompt-interactive` beside `--conversation` reaches the resumed conversation is
  * unverified (the vendor changelog states it for `--remote-agent` only, 1.5.9), so it is refused
  * until E4's live check shows it works.
@@ -145,9 +146,6 @@ export function antigravityLaunchArgs(
   /** `standalone`: pass `--no-server`, only when the installed help lists it (plan E6-2). */
   opts: { standalone: boolean } = { standalone: false }
 ): string[] {
-  if (req.instructions !== undefined) {
-    throw new Error('Antigravity CLI sessions cannot take Harnu instructions yet')
-  }
   if (req.mcp !== undefined) {
     throw new Error('Antigravity CLI sessions cannot register an MCP server yet')
   }
