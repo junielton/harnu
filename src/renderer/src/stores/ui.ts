@@ -121,6 +121,7 @@ export type SettingsTabId =
   | 'push'
   | 'voice'
   | 'mcp'
+  | 'clients'
   | 'skills'
   | 'mods'
   | 'memory'
@@ -151,6 +152,7 @@ const SETTINGS_TABS: Record<SettingsTabId, true> = {
   push: true,
   voice: true,
   mcp: true,
+  clients: true,
   skills: true,
   mods: true,
   memory: true,

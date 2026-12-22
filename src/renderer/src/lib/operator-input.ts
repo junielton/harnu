@@ -75,5 +75,42 @@ export function pasteWhenOperatorQuiet(
   })
 }
 
+export interface NoticePasteDeps {
+  tracker: OperatorInputTracker
+  now(): number
+  setTimer(fn: () => void, ms: number): unknown
+  /**
+   * Hand the notice to main, which pastes and submits it only while the client's own screen shows an
+   * empty composer at an idle prompt (see `src/main/message-notice-guard.ts`).
+   */
+  deliver(ptyId: string, text: string): Promise<'pasted' | 'busy' | 'gone' | 'stranded'>
+}
+
+/**
+ * T545 D7 (review of #563): a `[harnu-message]` notice. The renderer's part is only to wait until the
+ * operator has stopped typing in that terminal (keys in flight are not on the screen yet); main then
+ * decides from the screen. Unlike {@link pasteWhenOperatorQuiet} it never hands the notice over because
+ * a cap ran out: it answers `busy`, and the message stays queued in main.
+ */
+export function pasteNoticeWhenSafe(
+  deps: NoticePasteDeps,
+  ptyId: string,
+  text: string
+): Promise<'pasted' | 'busy' | 'gone' | 'stranded'> {
+  const startedAt = deps.now()
+  return new Promise((resolve) => {
+    const attempt = (): void => {
+      const wait = quietDelayMs(deps.tracker.lastAt(ptyId), deps.now())
+      if (wait > 0) {
+        if (deps.now() - startedAt + wait > OPERATOR_QUIET_CAP_MS) return resolve('busy')
+        deps.setTimer(attempt, wait + 10)
+        return
+      }
+      deps.deliver(ptyId, text).then(resolve, () => resolve('gone'))
+    }
+    attempt()
+  })
+}
+
 /** The app-wide tracker `TerminalPane` feeds and `command-dispatch` reads. */
 export const operatorInput = createOperatorInputTracker(() => Date.now())

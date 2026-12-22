@@ -12,8 +12,8 @@
  * them.
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
+  addDropSink,
   addReleaseSink,
   addRouterSink,
   adapterBindings,
@@ -29,6 +29,27 @@ import {
   type SessionSignalWire
 } from './session-signal'
 import { runFile } from './spawn-runner'
+import {
+  adapterFor,
+  cleanupDisabledClients,
+  knownProviders,
+  listsOnlyOwnSessions,
+  livenessCountsFromFor,
+  MANIFEST_WARM_DELAY_MS,
+  probeManifest
+} from './adapter-registry'
+import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
+import {
+  bootOwnSessions,
+  createOwnSessionLedger,
+  OWN_LEDGER_FILE,
+  recordOwnSessions
+} from './own-session-ledger'
+import { join } from 'node:path'
+import { applyProviderSessions } from './fleet-model'
+import { loadExperimentalClients } from './experimental-clients'
+import { readExperimentalClientsSetting } from './settings'
+import { messagePromptPort } from './message-delivery'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -39,8 +60,19 @@ export interface IdentityBoundWire {
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
+  // T545 E5: the sessions Harnu started for a client that lists only its own (Antigravity), kept
+  // across restarts. Its row stays listed after the router's binding is spent (the row migrated, or
+  // its process ended) and after Harnu restarts. Claude and Copilot are never written there.
+  const ownSessions = createOwnSessionLedger({
+    file: join(app.getPath('userData'), OWN_LEDGER_FILE),
+    ownOnly: listsOnlyOwnSessions
+  })
+  const ownLoaded = ownSessions.load()
+  recordOwnSessions(ownSessions, addRouterSink, listsOnlyOwnSessions, ownLoaded)
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
+    // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
+    void refreshAdapterSessions(provider)
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     const wire: IdentityBoundWire = {
@@ -53,6 +85,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
   const signals = createSignalMonitor({
     deadlineMs: (provider) => noSignalDeadlineMs(firstEventMs(provider)),
+    // T545 E5: a client whose first event fires on the first prompt counts M from there.
+    countsFrom: livenessCountsFromFor,
     setTimer: (fn, ms) => {
       const t = setTimeout(fn, ms)
       t.unref?.()
@@ -67,6 +101,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   })
   installSignalMonitor(signals)
   addRouterSink((routed) => signals.observe(routed))
+  // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
+  addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
   addReleaseSink((harnuSessionId) => {
     const win = getWindow()
@@ -85,9 +121,59 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     warn: (m: string) => console.warn(`[adapter] ${m}`),
     error: (m: string) => console.error(`[adapter] ${m}`)
   }
-  void startAdapterRouter([DEFAULT_SESSION_PROVIDER], {
-    dataDir: app.getPath('userData'),
-    log,
-    runFile: (file, args, opts) => runFile(file, args, opts)
-  }).catch((err) => console.error('[adapter-router] start failed', err))
+  // The experimental-clients flag (T545 D1) decides which adapters exist, so it is read first.
+  void loadExperimentalClients(readExperimentalClientsSetting)
+    // T545 E4: a client turned off by hand still has its leftovers removed (only where it left any).
+    .then(() => cleanupDisabledClients())
+    .then(() =>
+      // T545 E5: the ledger is read before the router starts and before the first listing, then
+      // conversations whose folder is gone are pruned (one Harnu could not check stays).
+      bootOwnSessions({
+        ledger: ownSessions,
+        loaded: ownLoaded,
+        providers: knownProviders,
+        ownOnly: listsOnlyOwnSessions,
+        existsFor: (provider) => {
+          const adapter = adapterFor(provider)
+          const exists = adapter.sessionExists?.bind(adapter)
+          return exists ? (nativeId) => exists({ harnuSessionId: nativeId, nativeId }) : undefined
+        },
+        startRouter: () =>
+          startAdapterRouter(
+            knownProviders(),
+            {
+              dataDir: app.getPath('userData'),
+              log,
+              // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
+              prompt: messagePromptPort,
+              runFile: (file, args, opts) => runFile(file, args, opts)
+            },
+            // T545 E5: a client that lists only its own sessions reads them from the ledger.
+            { ownSessions: (provider) => ownSessions.entries(provider) }
+          )
+      })
+    )
+    .then(() => {
+      // T545 D2: other clients' own sessions join the fleet, after the manifests are warmed.
+      const timer = setTimeout(() => {
+        startAdapterSessionSource({
+          providers: knownProviders,
+          manifest: probeManifest,
+          list: (provider, req) => {
+            const adapter = adapterFor(provider)
+            return adapter.listSessions
+              ? adapter.listSessions(req)
+              : Promise.reject(new Error('no listing'))
+          },
+          liveNativeIds: (provider) => {
+            const ids = new Set(ownSessions.ids(provider))
+            for (const b of adapterBindings()) if (b.provider === provider) ids.add(b.nativeId)
+            return ids
+          },
+          apply: applyProviderSessions
+        })
+      }, MANIFEST_WARM_DELAY_MS)
+      timer.unref?.()
+    })
+    .catch((err) => console.error('[adapter-router] start failed', err))
 }

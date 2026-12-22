@@ -12,7 +12,7 @@ There are three ways a session comes into existence, and they behave differently
 
 Every session row carries a status dot so you can tell what's going on without opening it: **green** (pulsing) means Claude is actively working, **amber** means it's waiting on you (a question, or an approval), **red** means it failed or has gone quiet mid-task ("stuck"), **gray** is idle, and a **checkmark** means it finished. A session that's been quiet a while may also get parked to reclaim memory — see "Hibernated sessions" below.
 
-Two more marks say that Harnu does not know, instead of guessing. A **crossed-out wifi icon** ("no signal") means Harnu started the session but has heard nothing from it within its deadline (30 seconds for Claude Code): the session keeps running and nothing is stopped, and the mark goes away with the first event it sends. If it stays, the hooks Harnu installs are probably not reaching it; see [Troubleshooting](troubleshooting.md#a-session-shows-no-signal). A **dashed gray ring** ("state unknown") means the agent itself cannot tell what the session is doing right now; it clears as soon as the agent reports a state it knows. Neither one ever shows as idle. Hover either mark (or the session's tab) for the explanation.
+Two more marks say that Harnu does not know, instead of guessing. A **crossed-out wifi icon** ("no signal") means Harnu started the session but has heard nothing from it within its deadline (30 seconds for Claude Code; for Antigravity CLI, 10 seconds from your first prompt, since it sends nothing before): the session keeps running and nothing is stopped, and the mark goes away with the first event it sends. If it stays, the hooks Harnu installs are probably not reaching it; see [Troubleshooting](troubleshooting.md#a-session-shows-no-signal). A **dashed gray ring** ("state unknown") means the agent itself cannot tell what the session is doing right now; it clears as soon as the agent reports a state it knows. Neither one ever shows as idle. Hover either mark (or the session's tab) for the explanation.
 
 A session whose own turn has ended but whose background **subagent** is still running keeps the green "working" dot until the last subagent finishes (once the Harnu mod's task state switch is on; see [Troubleshooting](troubleshooting.md#a-sessions-dot-stays-working-or-needs-input-after-it-stopped)). Background shell commands and monitors do not hold it.
 
@@ -49,6 +49,34 @@ With **Settings → General → Show other agent CLIs as Unmanaged** on (it is o
 - Harnu shows no state for it, never "idle", sends no notification about it and never counts it as needing you. Agents reading the fleet see which CLI runs there and no state.
 
 Harnu recognizes the CLI from what is on screen, so the terminal stays Unmanaged after the CLI exits until its banner scrolls off or you clear the screen. It also stops being Unmanaged when you close the terminal or turn the setting off. With the setting off, Harnu keeps its best guess from the screen, as before. A `claude` you start inside a folder terminal is never shown as Unmanaged.
+
+### Choosing a client
+
+While two or more clients are on (Claude Code, plus the GitHub Copilot CLI once you turn it on in [Settings → Clients](settings.md#clients)), the New session dialog starts with a **Run with** row: one chip per client, with an **Experimental** badge on Copilot. Point at a chip to see what that client cannot do in Harnu. The dialog picks the client you last used in that folder, then the folder's default client, then Claude Code. With only Claude Code on, the dialog looks exactly as before.
+
+The launch options follow the client. Claude Code keeps its usual form. Copilot shows its own launch options: **Model** (free text, empty means Copilot's own default), **Effort**, **Posture** (Ask, Plan or Bypass), extra directories, tool rules and the rest of [Copilot's options](claude-boot.md#launch-options-for-another-client), with the folder's and your global Copilot defaults shown as inherited. What you set here applies to this session only. Copilot checks the model name and effort level itself and says so in its own pane if it does not take one.
+
+The **+** at the end of the chips opens the client menu. It lists the clients you can run with their CLI version, the supported clients with no CLI on this machine with their install command to copy (Harnu never runs it), and, while "Show other agent CLIs as Unmanaged" is on, the CLIs Harnu only recognizes in a terminal. A client Harnu hasn't checked yet shows as "Checking…" for a moment.
+
+`Cmd/Ctrl+N` starts a session on the folder's default client, which you set in the folder's **Startup options…** (the **Default client** row, shown while two or more clients are on).
+
+A session on another client has a small robot icon at the right end of its row, with the tooltip "Copilot CLI · Experimental".
+
+## Sessions of another client
+
+With an experimental client on (today the GitHub Copilot CLI, see [Settings → Experimental clients](settings.md#experimental-clients)), that client's sessions show in the sidebar under their folder, next to your Claude Code sessions. That includes a Copilot session you started yourself in your own terminal, unless Copilot reports no outside sessions. Harnu checks for new ones every 30 seconds and whenever you rescan. It looks again at your newest 1,000 Copilot sessions on every check and at the older ones a tenth at a time, so an old session you pick up again outside Harnu can take up to 5 minutes to move to the top. A session you start or resume from Harnu shows at once. Right after Harnu starts, with thousands of Copilot sessions on disk, they can take a second or so to appear: Harnu reads them in small batches so typing never stutters meanwhile. Selecting a row resumes it in Copilot, not in Claude Code.
+
+Copilot cannot do everything Claude Code does, so Harnu hides what would not work on its rows instead of showing something wrong:
+
+- The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control**. **Open to side**, **Delete**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript, as with Copilot. **Restart** stays on a running Copilot session, since Copilot can resume its own sessions. **Copy resume command** copies the client's own command (`copilot --resume …`).
+- The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle". A Copilot session you never sent a prompt to has nothing to resume: selecting it shows **Nothing to resume yet**, not a cloud session.
+- The footer shows no cost and no context for the row, and no "no data yet" note, since Copilot sends none.
+- No subagents are listed under the row.
+- Point at the row: the preview lists what is not available with that client. For Copilot that is Harnu's environment doc and Harnu's MCP verbs. A Copilot or Antigravity session whose tool calls cannot reach Needs you (for example, Antigravity with Harnu's hook group switched off) lists "approvals are answered in the client" there too. Claude Code sessions never list it: their prompts are always asked in Claude's own terminal.
+
+What is hidden comes from what the installed client says it supports, so a newer client can gain features without a Harnu update.
+
+**Antigravity CLI (experimental) lists only the sessions Harnu started.** Antigravity keeps the folder a conversation belongs to only in its own database, which Harnu does not read, so an `agy` conversation you started in your own terminal does not appear in the sidebar. A conversation Harnu started or resumed shows under the folder Harnu started it in as soon as Antigravity reports its id, at its first prompt. It stays listed after it ends and after Harnu restarts, so you can resume it from the sidebar: Harnu keeps a short list of these conversations (their ids and folders only) in `own-sessions.json` in its own data folder. When Harnu starts, it drops a conversation whose folder Antigravity has deleted (`~/.gemini/antigravity-cli/brain/<id>`). If Harnu cannot read Antigravity's conversation folder, it keeps the rows as they are instead of removing them.
 
 ## The terminal pane
 

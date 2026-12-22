@@ -4,7 +4,7 @@ When a Claude session (or any agent acting through Harnu's [control server](agen
 
 ## Needs you
 
-**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, followed by sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
+**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls (they expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
 
 Three things open it, and each one also expands the sidebar if you had collapsed it:
 
@@ -43,7 +43,65 @@ Rather than approving a fan-out one call at a time (say, a session creating five
 
 ## Claude Code permission prompts
 
-Claude Code handles its own permission prompts in the session's terminal. To have Claude Code review tool calls automatically, use its auto mode. This applies to sessions started inside or outside Harnu.
+Claude Code handles its own permission prompts in the session's terminal. Harnu never answers them, so a Claude Code session never gets an Allow / Deny row in Needs you. To have Claude Code review tool calls automatically, use its auto mode. This applies to sessions started inside or outside Harnu. Settings → Clients shows this as **In the client** in Claude's Approval Inbox row.
+
+## Copilot and Antigravity tool calls (experimental)
+
+A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the whole call (for example `bash(npm run migrate -- --step 3)`), never cut short, and under it the client, the folder and the session, then **Allow** and **Deny**:
+
+- **Allow** runs the call.
+- **Deny** blocks it, and the client shows "Denied in Harnu" beside it.
+- **No answer within 3.5 seconds** (or anything going wrong on Harnu's side): Harnu answers nothing and the client asks you in its own prompt, as it would without Harnu. Harnu never allows a call you did not allow.
+
+The row leaves Needs you when you answer, when its 3.5 seconds run out, and when its session ends. Clicking a row that already left does nothing except say "That request already timed out. The client asked in its own prompt." Clicking the call itself opens the session. Needs you is the fast path while you're watching, not a queue to come back to later.
+
+This works only while the client is turned on (see [Settings → Experimental clients](settings.md#experimental-clients)) and the client reports that it can gate every tool call.
+
+A Copilot call to an MCP server's tool (named `server-tool`, for example `github-create_issue`) waits at a later point than a built-in tool such as `bash`: Copilot checks it once more before it runs, and only that check can let it through. So Harnu holds an MCP call there, as one row, and your Allow or Deny answers Copilot's own permission question. You see one row per call, never two, with the same 3.5 seconds and the same fallback to Copilot's own prompt.
+
+## Copilot CLI sessions (experimental)
+
+With the experimental Copilot client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+a Copilot CLI session Harnu starts runs Harnu's own Copilot plugin, so Harnu follows whether the
+session is working, waiting on you or idle, and holds each tool call for you in Needs you (see
+[Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)). When you do
+not answer in time, Copilot asks you itself, in its own terminal.
+
+- **If Harnu cannot be reached, Copilot denies the call.** With Harnu quit, frozen or crashed, a
+  Copilot session Harnu started refuses its next tool call ("hook exited with code 2") instead of
+  running it unchecked, within about 10 seconds. So is a call whose answer does not come from
+  Harnu: each answer carries proof of the request it answers, so another program that took Harnu's
+  port after it quit cannot let a call through. The proof guards against that kind of mistake, not
+  against a program of yours that sets out to imitate Harnu. Restart Harnu, or start the session
+  again outside Harnu.
+
+A Copilot session you start yourself, outside Harnu, never loads Harnu's plugin.
+
+## Antigravity CLI sessions (experimental)
+
+With the experimental Antigravity client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+Harnu follows whether an Antigravity CLI (`agy`) session it starts is working, waiting on you or idle,
+and holds each tool call for you in Needs you (see
+[Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)). Allow runs the
+call even where your own Antigravity rules would ask; Deny blocks it. When you do not answer in time,
+Antigravity's own rules apply, as if Harnu were not there.
+
+Antigravity has no way to give hooks to one session only, so Harnu adds **one group, named `harnu`, to
+Antigravity's global hooks file**, `~/.gemini/config/hooks.json`. Harnu edits only that group: other
+groups, comments and spacing stay as they were, and Harnu never touches a file it cannot read as JSON.
+It adds the group when Harnu starts with the client on, and removes it when you turn the client off.
+The group runs in every `agy` on your machine, but in one Harnu did not start it does nothing at once:
+no question, no delay.
+
+- **If Harnu cannot be reached, the call is denied.** With Harnu quit, frozen or crashed, the session's
+  next tool call is refused within about 10 seconds instead of running unchecked. So is a call
+  whose answer does not come from Harnu: each answer carries proof of the request it answers, so
+  another program that took Harnu's port after it quit cannot let a call through. The proof guards against
+  that kind of mistake, not against a program of yours that sets out to imitate Harnu.
+- **Switching the group off is yours.** Set `"enabled": false` on the `harnu` group and Harnu leaves
+  it off; Antigravity then answers its approvals in its own terminal and Needs you shows none.
+- **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,
+  and a resumed conversation also runs the hooks of the folder it started in.
 
 ## Where this fits together
 

@@ -81,6 +81,29 @@ times how long the calling thread is blocked while it issues 20 child processes 
 `fork()` costs time proportional to the parent's memory, so this fails if anything starts forking from the main
 thread again. See `docs/dev/spawn-runner.md`.
 
+### A session's screen model (T545 D7)
+
+A message-tool session (a Copilot session Harnu can message) carries a headless xterm fed every byte the client
+prints, so main can read the client's prompt before it types a notice. That parse runs in a worker thread
+(`src/main/session-screen-worker.ts`, one worker for every such session; `session-screens.ts` is main's side).
+It first ran on the main thread, and GitHub's perf job measured one session's 5 MB burst keeping the loop busy for
+91.7 ms in 16 KiB chunks and 69.2 ms written at once, over P1. Smaller chunks would not have helped: xterm yields
+every ~12 ms with `setTimeout(0)` and resumes at once, so the loop never goes idle and the busy-run probe sees one
+run for the whole parse.
+
+`tests/perf/session-screen.perf.ts` measures what is left on main: posting a 5 MB burst of Ink-style redraws in
+16 KiB chunks to a real `worker_threads` Worker and handling its acknowledgements (the worker in the case only
+acknowledges; its parse is off this thread). It fails on a main-thread busy run of 50 ms or more (P1). GitHub's
+perf job measured it at 17.4 ms longest busy run (5.5 ms of CPU per MB, all threads) on 2026-12-12; an Apple-silicon
+laptop measures 2 to 5 ms.
+
+Bytes posted and not yet acknowledged count against the 4 MB / 1 MB watermarks a terminal's model uses: past 4 MB
+main pauses that PTY's reads until the worker catches up, which bounds the worker's memory and slows a session that
+prints faster than it parses. Total worker CPU still grows with the number of busy Copilot sessions (about 13 to 15
+ms per MB each); it no longer competes with the main thread. `@xterm/headless` and `@xterm/xterm` are pinned to the
+same exact version (`tests/xterm-versions-pinned.test.ts`), so the worker parses bytes the way the pane the
+operator sees does.
+
 ### One session event against the fleet (BUG-265)
 
 A pure function that is fast at reference scale can still be the problem: in the renderer, a hook event or

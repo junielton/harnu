@@ -23,7 +23,11 @@ export interface UserTurnPayload {
   folder: string
   text: string
   /** `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not here. */
-  source: 'page-event' | 'overlay' | 'walk'
+  /**
+   * `message`: a `[harnu-message]` notice for another client's session (T545 D7). It goes to exactly
+   * `sessionId` or nowhere (never the folder's selected session), and its queue lives in main.
+   */
+  source: 'page-event' | 'overlay' | 'walk' | 'message'
 }
 
 export interface DeliveryDeps {

@@ -1,8 +1,26 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import {
+  isHookSource,
+  type HookDecision,
+  type HookSource,
+  type NormalizedHook
+} from './hook-source'
+import { adapterFor, knownProviders } from './adapter-registry'
 import { connect } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import {
+  currentHookEndpoint,
+  removeHookEndpointSync,
+  writeHookEndpoint
+} from './hook-endpoint-file'
+import {
+  AGENT_REPLY_NONCE_HEADER,
+  AGENT_REPLY_NONCE_RE,
+  AGENT_REPLY_PROOF_HEADER
+} from '../shared/agent-reply-proof'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import {
   installHooks,
@@ -32,6 +50,12 @@ import {
   type HookPayload
 } from './detect/task-state-hub'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
+import { adapterOwner, withOwner } from './monitor/stall-owner'
+import {
+  askOperator,
+  closeProviderApprovals,
+  registerProviderApprovals
+} from './provider-approvals'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
 export {
@@ -41,6 +65,9 @@ export {
   type HookTaskEvent,
   type HookPayload
 } from './detect/task-state-hub'
+
+/** T545 D1: the provider route, `/agent/<provider>/<token>/<event>`. */
+const AGENT_ROUTE = 'agent'
 
 /** Missions v4 S-16b: the path prefix of the summary route, `/mission/<token>/summary`. */
 const MISSION_ROUTE = 'mission'
@@ -61,6 +88,46 @@ const MISSION_ROUTE = 'mission'
  * `source: 'hook'` and hands it to the task-state hub (T389 P1W4 §7.4).
  */
 export type BridgeEvent = Omit<HubBridgeEvent, 'source'> & { source?: HubBridgeEvent['source'] }
+
+/**
+ * The synchronous half of one `/agent/<provider>/<token>/<event>` request: parse the body, let the
+ * provider normalize it, and hand the bridge event on. Null when the body is not a hook this provider
+ * reads. Exported so the perf suite drives the real route without a socket (T545 D8). Parsing the
+ * hook and folding it is the adapter's work, so it runs under the adapter's owner (P9).
+ */
+export function routeAgentHook(
+  provider: string,
+  event: string,
+  raw: string,
+  hooks: Required<Pick<HookSource, 'normalizeHook'>>,
+  onEvent: (ev: BridgeEvent) => void,
+  /** T545 D7: whether the adapter's own proposed answer may be used for this hook's session. */
+  ownAllowed: (n: NormalizedHook) => boolean = () => false
+): { normalized: NormalizedHook; own: NormalizedHook['answer'] } | null {
+  return withOwner(adapterOwner(provider, `hook:${event}`), 'job', () => {
+    let n: NormalizedHook | null = null
+    try {
+      const parsed = JSON.parse(raw || '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        n = hooks.normalizeHook(event, parsed as Record<string, unknown>)
+    } catch {
+      n = null
+    }
+    if (!n) return null
+    const cwd = n.body.cwd
+    const own = n.answer !== undefined && ownAllowed(n) ? n.answer : undefined
+    onEvent({
+      sessionId: String(n.body.session_id),
+      provider,
+      nativeId: n.sessionId,
+      ...(n.harnuSessionId !== undefined ? { harnuSessionId: n.harnuSessionId } : {}),
+      event: own ? own.event : n.event,
+      ts: Date.now(),
+      ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
+    })
+    return { normalized: n, own }
+  })
+}
 
 interface StartedServer {
   port: number
@@ -87,8 +154,73 @@ export function startHookServer(
      * hook prints after a compaction. Plain text. Absent, or a throw = the route prints nothing.
      */
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
+    /**
+     * T545 D1: the translator for a provider posting to `/agent/<provider>/<token>/<event>`, or
+     * null for a provider Harnu has no hook-reading adapter for (or whose client is off): 404.
+     */
+    agentHooks?: (
+      provider: string
+    ) => Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null
+    /**
+     * T545 D7: whether an adapter's own proposed answer may be used for this session, a session Harnu
+     * launched with the recipient credential. Absent = never: the hook goes through the ordinary gate.
+     */
+    ownAnswerAllowed?: (provider: string, nativeId: string) => boolean
+    /**
+     * T545 stp-18: the operator's answer to a provider gate (the Approval Inbox), or null for none.
+     * Absent, null, a throw or a rejection: the route answers `{}` and the client's own prompt asks.
+     * Never consulted for Claude Code's `/hook`, which answers no decision.
+     */
+    askOperator?: (provider: string, n: NormalizedHook) => Promise<HookDecision | null>
   } = {}
 ): Promise<StartedServer> {
+  /**
+   * T545 D1: one POST on the provider route. The provider's adapter puts the body in the bridge's
+   * words and the event is observed under the session's address. An answer the adapter wrote itself
+   * (`normalized.answer`, T545 D7) goes back first. Otherwise a gate goes to the Approval Inbox
+   * (`askOperator`, T545 stp-18) and the operator's Allow or Deny is sent back in the provider's
+   * shape; no answer in time, or any error, answers `200 {}` so the CLI's own prompt asks. Never an
+   * allow the operator did not give.
+   */
+  function handleAgentHook(
+    req: IncomingMessage,
+    respond: (code: number, body?: string) => void,
+    provider: string,
+    event: string,
+    hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>>
+  ): void {
+    let raw = ''
+    req.on('data', (c) => {
+      raw += c
+      if (raw.length > 1 << 20) req.destroy()
+    })
+    req.on('error', () => respond(400))
+    req.on('end', async () => {
+      // T545 D7: the adapter's own answer, only for a session launched with the recipient
+      // credential (review of #563). Otherwise the hook is the ordinary event it reports.
+      const handled = routeAgentHook(
+        provider,
+        event,
+        raw,
+        hooks,
+        onEvent,
+        (n) => opts.ownAnswerAllowed?.(provider, n.sessionId) === true
+      )
+      if (!handled) return respond(200, '{}')
+      const { normalized, own } = handled
+      if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
+      if (!normalized.gate || !opts.askOperator) return respond(200, '{}')
+      try {
+        const decision = await opts.askOperator(provider, normalized)
+        if (!decision) return respond(200, '{}')
+        return respond(200, hooks.serializeDecision(normalized.gate, decision))
+      } catch (err) {
+        console.error('[hook-bridge] provider approval failed (the client asks):', err)
+        return respond(200, '{}')
+      }
+    })
+  }
+
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
@@ -101,9 +233,10 @@ export function startHookServer(
       const isRetiredRoute = parts[0] === 'steward' // ['steward', token, route]
       const isDocRead = parts[0] === DOC_READER_ROUTE // ['docread', token, minLines]
       const isMission = parts[0] === MISSION_ROUTE // ['mission', token, 'summary']
+      const isAgent = parts[0] === AGENT_ROUTE // ['agent', provider, token, event]
       if (
         req.method !== 'POST' ||
-        (parts[0] !== 'hook' && !isRetiredRoute && !isDocRead && !isMission)
+        (parts[0] !== 'hook' && !isRetiredRoute && !isDocRead && !isMission && !isAgent)
       )
         return respond(404)
       // http-guard parity (lesson 004): DNS-rebind guard on Host + Origin, and a
@@ -114,7 +247,29 @@ export function startHookServer(
       if (host === undefined || !isLoopbackHostname(hostnameOfAuthority(host))) return respond(403)
       const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined
       if (origin !== undefined && !isAllowedOrigin(origin)) return respond(403)
-      if (!constantTimeEqual(parts[1] ?? '', token)) return respond(403)
+      if (!constantTimeEqual((isAgent ? parts[2] : parts[1]) ?? '', token)) return respond(403)
+
+      if (isAgent) {
+        const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
+        if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
+        // T545 E4: echo the script's nonce, only now that the token checked out, so a hook script can
+        // tell this bridge's answer from a stranger's on a reused port (agent-reply-proof.ts).
+        const nonce = req.headers[AGENT_REPLY_NONCE_HEADER]
+        const proven = (code: number, body = '{}'): void => {
+          res.writeHead(code, {
+            'content-type': 'application/json',
+            ...(typeof nonce === 'string' && AGENT_REPLY_NONCE_RE.test(nonce)
+              ? { [AGENT_REPLY_PROOF_HEADER]: nonce }
+              : {})
+          })
+          res.end(body)
+        }
+        handleAgentHook(req, proven, parts[1], parts[3], {
+          normalizeHook: hooks.normalizeHook,
+          serializeDecision: hooks.serializeDecision
+        })
+        return
+      }
 
       if (isDocRead) {
         // T2: the doc-reader read gate. Fail-open in everything: a bad body, a throwing
@@ -395,14 +550,24 @@ async function reconcileBootHooks(enabled: boolean): Promise<void> {
  * can't await I/O) and token-scoped (a live peer's hooks are preserved). SIGKILL
  * can't be caught — the next boot's `reconcileBootHooks` prunes that orphan.
  */
+/** T545 D1: the endpoint file goes with the bridge, so a hook that runs after it fails closed. */
+function removeEndpointFile(): void {
+  const path = currentHookEndpoint()
+  if (path) removeHookEndpointSync(path)
+}
+
 let exitCleanupArmed = false
 function registerExitCleanup(): void {
   if (exitCleanupArmed) return
   exitCleanupArmed = true
-  process.once('exit', () => removeOwnHooksSync(currentToken))
+  process.once('exit', () => {
+    removeOwnHooksSync(currentToken)
+    removeEndpointFile()
+  })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     process.once(sig, () => {
       removeOwnHooksSync(currentToken) // sync first — gone even if the quit hangs
+      removeEndpointFile()
       app.quit()
     })
   }
@@ -449,14 +614,51 @@ export function setPrCreateHandler(
   prCreateHandler = fn
 }
 
+/**
+ * T545 D1: the provider route's translator. Only a provider whose client is on (`knownProviders`)
+ * and whose adapter reads hooks; Claude Code keeps `/hook`, so its own id is refused here too.
+ */
+function agentHooksFor(
+  provider: string
+): Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null {
+  if (provider === DEFAULT_SESSION_PROVIDER || !knownProviders().includes(provider)) return null
+  const adapter = adapterFor(provider)
+  return isHookSource(adapter) && adapter.normalizeHook && adapter.serializeDecision
+    ? adapter
+    : null
+}
+
+/**
+ * T545 D7: whether a provider session was launched with the recipient credential, so its adapter's
+ * own allow for `message_read` may be used. Wired from `index.ts` (the PTY host owns the stamp, and
+ * it imports this module); unwired = never.
+ */
+let ownAnswerPredicate: ((provider: string, nativeId: string) => boolean) | null = null
+
+export function setOwnAnswerPredicate(fn: (provider: string, nativeId: string) => boolean): void {
+  ownAnswerPredicate = fn
+}
+
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {
   currentToken = randomUUID()
+  // T545 stp-18: the Approval Inbox for Copilot and Antigravity gates (never Claude's).
+  registerProviderApprovals(getWindow)
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
-    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? ''
+    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
+    agentHooks: agentHooksFor,
+    ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true,
+    askOperator
   })
   serverClose = started.close
   currentPort = started.port
+  // T545 D1: where a constant-command hook (Copilot's) finds this bridge. A write that fails only
+  // means such a hook fails closed; Claude's hooks carry the port in their own config.
+  try {
+    await writeHookEndpoint(app.getPath('userData'), { port: currentPort, token: currentToken })
+  } catch (err) {
+    console.error('[hook-bridge] endpoint file not written:', err)
+  }
   // Hydrate the per-session-injection opt-out cache now the port/token are live,
   // so the very first `claude` spawn can read it synchronously (default ON).
   injectEnabledCache = await readInjectEnabled()
@@ -506,7 +708,9 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
  * paths that bypass `before-quit`.)
  */
 export async function closeHookBridge(): Promise<void> {
+  closeProviderApprovals() // settle parked gates with no decision, so each client asks
   if (currentToken) removeOwnHooksSync(currentToken)
+  removeEndpointFile()
   if (serverClose) {
     const c = serverClose
     serverClose = null

@@ -23,6 +23,9 @@ import UsageHistoryPane from './UsageHistoryPane.vue'
 import ClaudeChangelogPane from './ClaudeChangelogPane.vue'
 import ClaudeConfigPane from './ClaudeConfigPane.vue'
 import ClaudeBootForm from './ClaudeBootForm.vue'
+import ClientLaunchScope from './ClientLaunchScope.vue'
+import { useClientsStore } from '../stores/clients'
+import { configurableClients } from '../lib/client-choice'
 import EndpointsPane from './EndpointsPane.vue'
 import PushChannelsPane from './PushChannelsPane.vue'
 import VoicePane from './VoicePane.vue'
@@ -36,6 +39,7 @@ import CleanupSettingsPane from './CleanupSettingsPane.vue'
 import ContainersSettingsPane from './ContainersSettingsPane.vue'
 import PrStackSettingsPane from './PrStackSettingsPane.vue'
 import GithubBudgetPane from './GithubBudgetPane.vue'
+import ClientsPane from './ClientsPane.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
@@ -194,7 +198,7 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
   {
     id: 'claudeConfig',
     labelKey: 'settings.tabs.claudeConfig',
-    keywords: ['config', 'settings.json', 'permission', 'permissao', 'json']
+    keywords: ['config', 'settings.json', 'permission', 'permissao', 'json', 'client', 'cliente']
   },
   {
     id: 'endpoints',
@@ -246,6 +250,11 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
     id: 'mcp',
     labelKey: 'settings.tabs.mcp',
     keywords: ['mcp', 'control server', 'servidor', 'agent', 'agente', 'tools']
+  },
+  {
+    id: 'clients',
+    labelKey: 'settings.tabs.clients',
+    keywords: ['client', 'cliente', 'copilot', 'cli', 'experimental', 'provider', 'agent', 'agente']
   },
   {
     id: 'skills',
@@ -603,11 +612,22 @@ const matchedSettings = computed(() => {
   })
 })
 
+// T545 D5: with two or more clients that declare a config file, the config tab covers each of them.
+const clientsStore = useClientsStore()
+const configTabKey = computed(() =>
+  configurableClients(clientsStore.infos).length >= 2
+    ? 'clientConfig.tabLabel'
+    : 'settings.tabs.claudeConfig'
+)
+function tabLabelKey(tab: { id: SettingsTabId; labelKey: string }): string {
+  return tab.id === 'claudeConfig' ? configTabKey.value : tab.labelKey
+}
+
 const filteredTabs = computed(() => {
   const q = searchQuery.value
   if (!q) return tabs
   return tabs.filter((tab) => {
-    if (t(tab.labelKey).toLowerCase().includes(q)) return true
+    if (t(tabLabelKey(tab)).toLowerCase().includes(q)) return true
     return tab.keywords.some((kw) => kw.includes(q))
   })
 })
@@ -615,7 +635,7 @@ const filteredTabs = computed(() => {
 /** Localized label of a tab (for a setting result's muted tab subtitle). */
 function tabLabelFor(tabId: SettingsTabId): string {
   const tab = tabs.find((x) => x.id === tabId)
-  return tab ? t(tab.labelKey) : tabId
+  return tab ? t(tabLabelKey(tab)) : tabId
 }
 
 // Jump-to-setting flash: `highlightedAnchor` marks the row to flash; a timeout
@@ -1083,7 +1103,7 @@ onBeforeUnmount(() => {
                 :aria-selected="activeTab === tab.id"
                 @click="activeTab = tab.id"
               >
-                {{ $t(tab.labelKey) }}
+                {{ $t(tabLabelKey(tab)) }}
               </button>
             </div>
 
@@ -1129,7 +1149,7 @@ onBeforeUnmount(() => {
                 style="padding: 8px 12px; font-size: 12.5px; font-weight: 500"
                 @click="goToTab(tab.id)"
               >
-                {{ $t(tab.labelKey) }}
+                {{ $t(tabLabelKey(tab)) }}
               </button>
 
               <!-- Zero matches -->
@@ -1150,16 +1170,18 @@ onBeforeUnmount(() => {
             <ClaudeConfigPane v-else-if="activeTab === 'claudeConfig'" ref="claudeConfigPaneRef" />
             <UsageHistoryPane v-else-if="activeTab === 'usageHistory'" />
             <ClaudeChangelogPane v-else-if="activeTab === 'claudeCode'" />
-            <ClaudeBootForm
-              v-else-if="activeTab === 'startup'"
-              :model-value="boot.global"
-              scope="global"
-              @update:model-value="boot.setGlobal"
-            />
+            <ClientLaunchScope v-else-if="activeTab === 'startup'" scope="global">
+              <ClaudeBootForm
+                :model-value="boot.global"
+                scope="global"
+                @update:model-value="boot.setGlobal"
+              />
+            </ClientLaunchScope>
             <EndpointsPane v-else-if="activeTab === 'endpoints'" />
             <PushChannelsPane v-else-if="activeTab === 'push'" />
             <VoicePane v-else-if="activeTab === 'voice'" />
             <McpServerPane v-else-if="activeTab === 'mcp'" />
+            <ClientsPane v-else-if="activeTab === 'clients'" />
             <BundledSkillsPane v-else-if="activeTab === 'skills'" />
             <ModsAuditPane v-else-if="activeTab === 'mods'" />
             <MemoryLocationPane v-else-if="activeTab === 'memory'" />

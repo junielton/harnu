@@ -18,9 +18,15 @@ import type { Admit } from '../companion/arbitration-core'
 import { type FailureReason, type TaskState } from '../hook-state'
 import { isHibernated } from '../hibernation'
 import { noteSubagentActivity } from '../subagent-activity'
-import type { ProviderErrorKind } from '../../shared/agent-adapter'
+import type { ProviderErrorKind, ProviderId } from '../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../shared/session-id'
-import { forgetHook, ingestHook, resetAdapterRouterForTests } from '../adapter-router'
+import {
+  bindHookIdentity,
+  forgetHook,
+  ingestHook,
+  resetAdapterRouterForTests,
+  type RoutedEvent
+} from '../adapter-router'
 import { noteSessionSign } from '../session-signal'
 
 /**
@@ -49,6 +55,18 @@ export interface BridgeEvent {
   payload?: HookPayload
   /** Which writer produced the event. */
   source: 'hook' | 'companion'
+  /**
+   * T545 D1: set for a hook from another CLI's provider route. `sessionId` is then the session's
+   * address (`copilot:<uuid>`), the key its state is stored under, and `nativeId` is what the
+   * provider's adapter folds.
+   */
+  provider?: ProviderId
+  nativeId?: string
+  /**
+   * T545 E1: Harnu's row id, when the provider's hook carried it (a client that returns its own id).
+   * Only a post that passed the bridge's token check gets here.
+   */
+  harnuSessionId?: string
 }
 
 // Per-session task-state, folded in main so the renderer never imports the reducer from src/main —
@@ -228,8 +246,14 @@ const isTerminalEdge = (ev: BridgeEvent): boolean =>
  */
 export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): void {
   if (deps.isHibernated(ev.sessionId)) return
+  // T545 E1: the hook names Harnu's row and its own id: bind them before anything else, so no verdict
+  // below can leave a launched session unbound. Binds only a row still awaiting its identity.
+  const replayed: RoutedEvent[] =
+    ev.provider !== undefined && ev.harnuSessionId !== undefined && ev.nativeId !== undefined
+      ? bindHookIdentity(ev.provider, ev.harnuSessionId, ev.nativeId)
+      : []
   // T545 C5: any hook is a sign the event channel works, whatever the arbiter decides below.
-  noteSessionSign(ev.sessionId)
+  noteSessionSign(ev.nativeId ?? ev.sessionId)
   // T547: a subagent's own tool call is a sign of life for its PARENT even though
   // the fold below keeps the parent's state honest about its main thread.
   if (ev.agentId !== undefined && ev.source === 'hook') noteSubagentActivity(ev.sessionId, ev.ts)
@@ -257,8 +281,13 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
   // The fold is the adapter's: one hook in, the events it means out (T545 C4).
   let next: TaskState | undefined
   let errorKind: ProviderErrorKind | undefined
-  for (const { event } of ingestHook(HOOK_PROVIDER, {
-    sessionId: ev.sessionId,
+  // The hooks that outran the binding were folded but held; their last state stands unless this
+  // hook moves one.
+  for (const { event } of replayed) {
+    if (event.type === 'state.changed' && event.state !== 'unknown') next = event.state
+  }
+  for (const { event } of ingestHook(ev.provider ?? HOOK_PROVIDER, {
+    sessionId: ev.nativeId ?? ev.sessionId,
     event: ev.event,
     ts: ev.ts,
     ...(ev.matcher !== undefined ? { matcher: ev.matcher } : {}),

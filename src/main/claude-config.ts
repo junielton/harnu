@@ -9,6 +9,16 @@ import {
   type ClaudeBootConfig,
   type EndpointProfile
 } from './claude-args'
+import type { ProviderId } from '../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import { launchCatalogFor } from './adapter-registry'
+import { withSettingsLock } from './claude-settings'
+import {
+  mergeClientLaunchConfig,
+  sanitizeClientLaunchConfig,
+  type ClientLaunchConfig,
+  type LaunchCatalog
+} from '../shared/client-settings'
 
 /**
  * "Claude Boot" config persistence (global + per-folder launch options) plus
@@ -38,6 +48,18 @@ export interface ClaudeBootFile {
   global: ClaudeBootConfig
   folders: Record<string, ClaudeBootConfig>
   endpoints: EndpointProfile[]
+  /**
+   * T545 D5 (D-2): another client's launch defaults, keyed by its provider id. The default client
+   * keeps the top-level keys above; this key is written only once another client has a default, so
+   * a Claude-only file never changes shape. Each value is read against the client's catalog.
+   */
+  clients?: Record<string, ClientBootScopes>
+}
+
+/** One client's stored launch defaults: its global scope and its per-folder overrides. */
+export interface ClientBootScopes {
+  global: Record<string, unknown>
+  folders: Record<string, Record<string, unknown>>
 }
 
 const FILE_NAME = 'claude-boot.json'
@@ -127,12 +149,42 @@ export async function readBootFile(): Promise<ClaudeBootFile> {
         parsed.folders && typeof parsed.folders === 'object'
           ? (parsed.folders as Record<string, ClaudeBootConfig>)
           : {},
-      endpoints: sanitizeEndpoints(parsed.endpoints)
+      endpoints: sanitizeEndpoints(parsed.endpoints),
+      ...(sanitizeClients(parsed.clients) ?? {})
     }
   } catch (err) {
     console.warn('[claude-config] corrupt JSON:', err)
     return emptyFile()
   }
+}
+
+/** Keep `clients` only as an object of `{ global, folders }` scopes; values are checked on read. */
+function sanitizeClients(raw: unknown): { clients: Record<string, ClientBootScopes> } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const out: Record<string, ClientBootScopes> = {}
+  for (const [provider, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+    const { global, folders } = v as Record<string, unknown>
+    out[provider] = {
+      global:
+        global && typeof global === 'object' && !Array.isArray(global)
+          ? (global as Record<string, unknown>)
+          : {},
+      folders:
+        folders && typeof folders === 'object' && !Array.isArray(folders)
+          ? (folders as Record<string, Record<string, unknown>>)
+          : {}
+    }
+  }
+  return Object.keys(out).length ? { clients: out } : null
+}
+
+/**
+ * Every read-modify-write of the file runs through this, one at a time (the same per-path queue
+ * `claude-settings.ts` uses), so each save reads the one before it and none is lost.
+ */
+function withBootLock<T>(fn: () => Promise<T>): Promise<T> {
+  return withSettingsLock(bootFilePath(), fn)
 }
 
 /** Atomic write (tmp + rename). */
@@ -157,15 +209,79 @@ function isEmptyConfig(cfg: ClaudeBootConfig): boolean {
   )
 }
 
+// ── Another client's launch defaults (T545 D5, D-2) ──────────────────────────────────────────────
+
+function clientScopes(file: ClaudeBootFile, provider: ProviderId): ClientBootScopes {
+  return file.clients?.[provider] ?? { global: {}, folders: {} }
+}
+
+/** A client's stored defaults for the global scope (no folder) or one folder, read against its catalog. */
+export async function getClientLaunchConfig(
+  provider: ProviderId,
+  catalog: LaunchCatalog,
+  folderPath: string | undefined
+): Promise<ClientLaunchConfig> {
+  const scopes = clientScopes(await readBootFile(), provider)
+  const raw = folderPath === undefined ? scopes.global : scopes.folders[folderKey(folderPath)]
+  return sanitizeClientLaunchConfig(catalog, raw)
+}
+
+/** Save a client's defaults for the global scope or one folder. Only declared keys are written. */
+export async function setClientLaunchConfig(
+  provider: ProviderId,
+  catalog: LaunchCatalog,
+  folderPath: string | undefined,
+  cfg: unknown
+): Promise<ClientLaunchConfig> {
+  const clean = sanitizeClientLaunchConfig(catalog, cfg)
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    const scopes = clientScopes(file, provider)
+    if (folderPath === undefined) scopes.global = clean
+    else {
+      const key = folderKey(folderPath)
+      if (Object.keys(clean).length === 0) delete scopes.folders[key]
+      else scopes.folders[key] = clean
+    }
+    file.clients = { ...(file.clients ?? {}), [provider]: scopes }
+    await writeBootFile(file)
+    return clean
+  })
+}
+
+/** What a client launches with in `cwd`: global ⊕ folder ⊕ a one-shot override (New session). */
+export async function resolveClientLaunchConfig(
+  provider: ProviderId,
+  catalog: LaunchCatalog,
+  cwd: string | undefined,
+  oneShot?: unknown
+): Promise<ClientLaunchConfig> {
+  const scopes = clientScopes(await readBootFile(), provider)
+  let merged = sanitizeClientLaunchConfig(catalog, scopes.global)
+  if (cwd) {
+    merged = mergeClientLaunchConfig(
+      catalog,
+      merged,
+      sanitizeClientLaunchConfig(catalog, scopes.folders[folderKey(cwd)])
+    )
+  }
+  if (oneShot !== undefined) {
+    merged = mergeClientLaunchConfig(catalog, merged, sanitizeClientLaunchConfig(catalog, oneShot))
+  }
+  return merged
+}
+
 export async function getGlobalConfig(): Promise<ClaudeBootConfig> {
   return (await readBootFile()).global
 }
 
 export async function setGlobalConfig(cfg: ClaudeBootConfig): Promise<ClaudeBootConfig> {
-  const file = await readBootFile()
-  file.global = cfg ?? {}
-  await writeBootFile(file)
-  return file.global
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    file.global = cfg ?? {}
+    await writeBootFile(file)
+    return file.global
+  })
 }
 
 export async function getFolderConfig(folderPath: string): Promise<ClaudeBootConfig> {
@@ -177,12 +293,14 @@ export async function setFolderConfig(
   folderPath: string,
   cfg: ClaudeBootConfig
 ): Promise<ClaudeBootConfig> {
-  const file = await readBootFile()
-  const key = folderKey(folderPath)
-  if (!cfg || isEmptyConfig(cfg)) delete file.folders[key]
-  else file.folders[key] = cfg
-  await writeBootFile(file)
-  return file.folders[key] ?? {}
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    const key = folderKey(folderPath)
+    if (!cfg || isEmptyConfig(cfg)) delete file.folders[key]
+    else file.folders[key] = cfg
+    await writeBootFile(file)
+    return file.folders[key] ?? {}
+  })
 }
 
 /**
@@ -310,20 +428,24 @@ function normalizeDraft(draft: Partial<EndpointProfile>): EndpointProfile | null
 export async function saveEndpoint(draft: Partial<EndpointProfile>): Promise<EndpointProfile[]> {
   const profile = normalizeDraft(draft)
   if (!profile) return (await readBootFile()).endpoints
-  const file = await readBootFile()
-  const idx = file.endpoints.findIndex((e) => e.id === profile.id)
-  if (idx >= 0) file.endpoints[idx] = profile
-  else file.endpoints.push(profile)
-  await writeBootFile(file)
-  return file.endpoints
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    const idx = file.endpoints.findIndex((e) => e.id === profile.id)
+    if (idx >= 0) file.endpoints[idx] = profile
+    else file.endpoints.push(profile)
+    await writeBootFile(file)
+    return file.endpoints
+  })
 }
 
 /** Remove an endpoint by id. Idempotent — returns the (possibly unchanged) list. */
 export async function deleteEndpoint(id: string): Promise<EndpointProfile[]> {
-  const file = await readBootFile()
-  file.endpoints = file.endpoints.filter((e) => e.id !== id)
-  await writeBootFile(file)
-  return file.endpoints
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    file.endpoints = file.endpoints.filter((e) => e.id !== id)
+    await writeBootFile(file)
+    return file.endpoints
+  })
 }
 
 export function registerClaudeConfigHandlers(): void {
@@ -335,6 +457,23 @@ export function registerClaudeConfigHandlers(): void {
   )
   ipcMain.handle('claudeConfig:setFolder', (_e, folderPath: string, cfg: ClaudeBootConfig) =>
     setFolderConfig(folderPath, cfg)
+  )
+  // T545 D5 (D-2): another client's launch defaults. The default client keeps the handlers above.
+  const catalogOf = (provider: ProviderId): LaunchCatalog => {
+    const catalog = provider === DEFAULT_SESSION_PROVIDER ? null : launchCatalogFor(provider)
+    if (!catalog) throw new Error(`No launch options to store for client "${provider}"`)
+    return catalog
+  }
+  ipcMain.handle('clientBoot:get', (_e, provider: ProviderId, folderPath?: string) =>
+    getClientLaunchConfig(provider, catalogOf(provider), folderPath)
+  )
+  ipcMain.handle('clientBoot:getResolved', (_e, provider: ProviderId, folderPath?: string) =>
+    resolveClientLaunchConfig(provider, catalogOf(provider), folderPath)
+  )
+  ipcMain.handle(
+    'clientBoot:set',
+    (_e, provider: ProviderId, folderPath: string | undefined, cfg: unknown) =>
+      setClientLaunchConfig(provider, catalogOf(provider), folderPath, cfg)
   )
   ipcMain.handle('claudeConfig:listEndpoints', () => listEndpoints())
   ipcMain.handle('claudeConfig:saveEndpoint', (_e, draft: Partial<EndpointProfile>) =>

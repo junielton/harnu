@@ -11,16 +11,20 @@ import { describe, it, expect } from 'vitest'
  */
 
 import {
-  SETTINGS_CATALOG,
   knownTopLevelKeys,
   catalogPaths,
-  getAtPath,
-  type SettingDef
+  getAtPath
 } from '../src/renderer/src/components/claude-config-catalog'
+import { claudeConfigDescriptor } from '../src/main/providers/claude/config-descriptor'
+import type { ConfigKeyDef } from '../src/shared/client-settings'
+
+// T545 D5: the catalog lives in Claude's config descriptor; the helpers take it.
+const D = claudeConfigDescriptor('/home/user')
+const SETTINGS_CATALOG = D.known
 
 describe('knownTopLevelKeys', () => {
   it('excludes top-level catalog entries (whole-object coverage)', () => {
-    const known = knownTopLevelKeys()
+    const known = knownTopLevelKeys(D)
     // `model`, `tui`, `cleanupPeriodDays`, `includeCoAuthoredBy` are top-level.
     expect(known.has('model')).toBe(true)
     expect(known.has('tui')).toBe(true)
@@ -30,11 +34,11 @@ describe('knownTopLevelKeys', () => {
     // `permissions.defaultMode` is the only `permissions.*` entry — siblings like
     // `permissions.allow` must stay visible, so `permissions` is NOT "known".
     expect(SETTINGS_CATALOG.some((d) => d.path.startsWith('permissions.'))).toBe(true)
-    expect(knownTopLevelKeys().has('permissions')).toBe(false)
+    expect(knownTopLevelKeys(D).has('permissions')).toBe(false)
   })
 
   it('always excludes the Harnu-managed subtrees', () => {
-    const known = knownTopLevelKeys()
+    const known = knownTopLevelKeys(D)
     for (const k of [
       'hooks',
       'statusLine',
@@ -49,7 +53,7 @@ describe('knownTopLevelKeys', () => {
 
 describe('catalogPaths', () => {
   it('returns the full dot-paths the catalog controls', () => {
-    const paths = catalogPaths()
+    const paths = catalogPaths(D)
     expect(paths.has('permissions.defaultMode')).toBe(true)
     expect(paths.has('model')).toBe(true)
     // not a real catalog path
@@ -60,7 +64,7 @@ describe('catalogPaths', () => {
 describe('option values track the current Claude Code schema (BUG-16)', () => {
   /** Values the CC validator rejects today — the catalog must never offer them
    *  (issue BUG-16: the `tui` select wrote `"inline"`, which `/doctor` flagged). */
-  const found = (path: string): SettingDef => {
+  const found = (path: string): ConfigKeyDef => {
     const def = SETTINGS_CATALOG.find((d) => d.path === path)
     if (!def) throw new Error(`no catalog entry for ${path}`)
     return def

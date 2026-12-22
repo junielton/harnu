@@ -1,6 +1,9 @@
+import type { ClientLaunchConfig } from '../../../shared/client-settings'
 import { isForkSynthetic, type Session, type SpawnOrigin } from '../stores/sessions'
 import type { ClaudeBootConfig } from '../../../preload'
 import type { SpawnKind as SharedSpawnKind } from '../../../shared/spawn-kind'
+import { POSTURES, type Posture, type ProviderId } from '../../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
 /**
  * Pure spawn-decision for `TerminalPane` — given the selected session entry,
@@ -40,6 +43,22 @@ export interface SpawnSpec {
    * operator's, a background wake is the agent's.
    */
   spawnedBy?: SpawnOrigin
+  /**
+   * T545 D2: the row belongs to another client, so the PTY host launches it through that client's
+   * adapter (`kind: 'shell'`), never as `claude`. A real row resumes its native session.
+   */
+  agent?: {
+    provider: ProviderId
+    resumeNativeId?: string
+    model?: string
+    effort?: string
+    /** T545 D4: the posture the New session dialog chose, one of the client's own. */
+    posture?: Posture
+    /** T545 D3: a new session's first prompt. */
+    prompt?: string
+    /** T545 D5: the New session dialog's one-shot launch options for this client. */
+    options?: ClientLaunchConfig
+  }
 }
 
 /**
@@ -130,12 +149,47 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
       ...spawnedByField(sessionEntry)
     }
   }
+  if (
+    sessionEntry?.synthetic === true &&
+    sessionEntry.provider !== undefined &&
+    sessionEntry.provider !== DEFAULT_SESSION_PROVIDER
+  ) {
+    // T545 D3: a new session of another client launches through its adapter. Only the knobs the
+    // client reads ride along: the model, the effort, the posture (T545 D4: the dialog carries it in
+    // `permissionMode`, as a generic posture) and the first prompt.
+    const o = sessionEntry.bootOverride
+    const posture = POSTURES.find((p) => p === o?.permissionMode)
+    return {
+      kind: 'shell',
+      agent: {
+        provider: sessionEntry.provider,
+        ...(o?.model ? { model: o.model } : {}),
+        ...(o?.effort ? { effort: o.effort } : {}),
+        ...(posture ? { posture } : {}),
+        ...(o?.prePrompt ? { prompt: o.prePrompt } : {}),
+        // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.
+        ...(sessionEntry.clientOptions
+          ? { options: JSON.parse(JSON.stringify(sessionEntry.clientOptions)) }
+          : {})
+      },
+      ...spawnedByField(sessionEntry)
+    }
+  }
   if (sessionEntry?.synthetic === true) {
     return {
       kind: 'claude-new',
       bootOverride: toPlainBootOverride(sessionEntry.bootOverride),
       agentControlled: sessionEntry.agentControlled === true ? true : undefined,
       ...(sessionEntry.mode ? { mode: sessionEntry.mode } : {}),
+      ...spawnedByField(sessionEntry)
+    }
+  }
+  if (sessionEntry?.provider !== undefined && sessionEntry.provider !== DEFAULT_SESSION_PROVIDER) {
+    // T545 D2: another client's real row. Its id is that client's native id; `claude --resume` on it
+    // would start a Claude session on a foreign id.
+    return {
+      kind: 'shell',
+      agent: { provider: sessionEntry.provider, resumeNativeId: sessionId },
       ...spawnedByField(sessionEntry)
     }
   }
