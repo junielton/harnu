@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-22
 
+### Changed
+
+- **A starting session's pane is less empty.** When the start takes more than a moment, grey lines are now written down the terminal behind the Harnu chevron, with a glow in your theme's accent colour going down them until Claude Code draws. A very small pane shows only the chevron, and with reduced motion the lines are still. At the first output the lines, the chevron and the light now fade out together, so the terminal comes up smoothly.
+
 ### Fixed
 
 - **The boot light goes out on a terminal that started while you were elsewhere.** Coming back to it now ends the light as soon as the screen is painted.

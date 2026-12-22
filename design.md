@@ -7452,8 +7452,8 @@ right-click to Unarchive.
 
 What a terminal pane shows while its CLI session boots: from the moment the pane asks for the
 process until the process prints its first byte (`BootLight.vue` + `lib/boot-light.ts`). A light
-runs around the active tab and the terminal, and Harnu's `›` sits in the centre. No text, progress
-bar, mascot or tip.
+runs around the active tab and the terminal, Harnu's `›` sits in the centre and grey lines are
+written down the terminal behind it. No text, progress bar, mascot or tip.
 
 - **When:** a session that has to start a `claude` process (new, resume or fork). Never a plain
   shell, a session with a live terminal, a process re-adopted after a reload, or a cloud session
@@ -7483,11 +7483,34 @@ bar, mascot or tip.
   (§1) is not used here. A highlight crosses it left to right every 900ms (a 105° accent gradient,
   clipped to the shape), started on the light's clock (a 150ms negative delay). It enters with a fade
   and a scale from 0.94, over `--dur` with `--ease`. A boot shorter than 150ms never shows it.
-- **Exit:** at the first byte the chevron and the backdrop go **at once** and the light fades to 0
-  over `--dur` (140ms) with `--ease`, then everything is removed and nothing keeps animating.
+- **The lines:** after the same **150ms** as the chevron, a skeleton under it, on the backdrop,
+  inside the terminal's inset (14px top, 24px sides). Rows are **20px** apart, as many as fit under
+  the top inset, and a bar is **8px** high with a 4px radius, centred in its row. Widths are one
+  fixed pattern of 20 rows in percent of the inset width (`34, 0, 38, 0, 25, 14, 0, 62, 29, 0, 16,
+11, 0, 27, 0, 48, 53, 0, 20, 13`; `0` is an empty row), repeated down the pane. It guesses nothing
+  about the session.
+  - **Written** from the top, one bar after the other, each from left to right at one speed. The
+    last bar is done at **480ms**, however many rows there are. A cover of `--color-bg` shrinks off
+    each bar (`scaleX` to 0).
+  - **Grey** is `--color-border`. The **glow** is `--color-accent` at 70% over `--color-bg`, the one
+    colour the light and the chevron use: a band one skeleton high, clipped to the bars, bright at
+    its leading edge and fading behind it. It goes down with the writing, so a bar is lit as it is
+    written, and again every **1.3s** while the boot lasts.
+  - **Room for the chevron:** a radial mask centred on the body clears them: nothing within 90px of
+    the centre, whole from 200px.
+  - **Small pane:** a body under **320 by 260px** draws no lines, only the chevron.
+  - **Resize:** the new height is filled and the writing does not start again. A row a resize adds
+    is drawn written; the glow goes on.
+- **Exit:** at the first byte the lines, the chevron, the backdrop and the light **fade out
+  together** over `--dur` (140ms) with `--ease`, one opacity on the whole layer, and the terminal
+  comes up under them. A chevron still entering leaves from the opacity it had. When the fade ends,
+  everything is removed and nothing keeps animating. A boot shorter than 150ms fades its backdrop and
+  light the same way. **The end of the fade removes the layer, not a clock:** painting the first output
+  can hold the frame the fade starts on for longer than the fade takes, and the layer would cut
+  instead. Where no fade can run (a hidden group), the layer goes after 600ms.
 - **No timeout:** a process that prints nothing keeps the light until it prints or exits.
-- **Reduced motion:** the backdrop and, after 150ms, a **still** chevron with no highlight. No
-  light, no fade: everything is removed at the first byte.
+- **Reduced motion:** the backdrop and, after 150ms, a **still** chevron with no highlight over
+  still grey lines. No light, no fade: everything is removed at the first byte.
 
 ### Tooltip
 
@@ -15255,7 +15278,8 @@ it ran too long.**
 | Agent activity pulse       | 1.8s loop              | ease-in-out | `pulse-ring` on the agent connection chip's dot while `reading`/`typing`; `.anim-pulse-halo--accent` swaps the halo to `--accent-soft`, no new keyframe. Reduced motion: no pulse                                                                                                                 |
 | Terminal cursor            | 1s                     | steps(1)    | Blinking accent block                                                                                                                                                                                                                                                                             |
 | Boot light                 | 900ms loop             | linear      | The light around a booting session's tab and terminal, and the highlight that crosses the `›` (§6 "Boot light"). `transform` only. Reduced motion: none                                                                                                                                           |
-| Boot light entry and exit  | `--dur`                | `--ease`    | The `›` enters 150ms into a boot (fade and scale from 0.94). At the first byte the light fades out (opacity), the `›` and the backdrop go at once. Reduced motion: none                                                                                                                           |
+| Boot light entry and exit  | `--dur`                | `--ease`    | The `›` enters 150ms into a boot (fade and scale from 0.94). At the first byte the whole layer fades out (opacity). Reduced motion: none                                                                                                                                                          |
+| Boot lines                 | 480ms; 1.3s loop       | linear      | Written once down the pane, then the glow goes down them again (§6 "Boot light"). `transform` only. Reduced motion: still                                                                                                                                                                         |
 | Chart bar (BI)             | `--dur`                | `--ease`    | Bar height animates when the period/data changes (`UsageChart`)                                                                                                                                                                                                                                   |
 | Copy button reveal         | `--dur-fast`           | `--ease`    | Opacity 0 → 1 on block hover / button focus-visible (T121 copy affordance)                                                                                                                                                                                                                        |
 | Copy → copied              | 1.5s                   | steps(1)    | Icon swaps `copy` → `check`, then reverts to idle (no cross-fade — a hard icon swap)                                                                                                                                                                                                              |

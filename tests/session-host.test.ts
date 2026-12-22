@@ -840,7 +840,8 @@ describe('the boot light in a tab group (boot light)', () => {
 
     // s1 prints: its group's light goes, and the other one stays.
     env.emit('pty-1', 'ready')
-    await settle(200)
+    // jsdom runs no transition, so what removes the layer here is its fallback.
+    await settle(700)
     expect(lightOf(left)).toBeNull()
     expect(lightOf(right)).not.toBeNull()
 
@@ -863,7 +864,7 @@ describe('the boot light in a tab group (boot light)', () => {
     term.type('y')
     expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'y', true)
     expect(document.activeElement).toBe(term.element)
-    await settle(200)
+    await settle(700)
     expect(lightOf(right)).toBeNull()
     expect(document.activeElement).toBe(term.element)
 

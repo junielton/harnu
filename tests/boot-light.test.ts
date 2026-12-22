@@ -5,16 +5,23 @@ import { join } from 'node:path'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import {
-  BOOT_LIGHT_FADE_MS,
+  BOOT_EXIT_FALLBACK_MS,
+  BOOT_LINE_WIDTHS,
+  BOOT_LINES_WRITE_MS,
   BOOT_MARK_DELAY_MS,
   CHEVRON_PATH,
   bootLightPath,
+  bootLineCount,
+  bootLines,
   type BootShape
 } from '../src/renderer/src/lib/boot-light'
 import BootLight from '../src/renderer/src/components/BootLight.vue'
 
+/** `--dur`, the length of the one exit fade. */
+const FADE_MS = 140
+
 /**
- * The boot light (design.md §6 "Boot light"): its outline, its component and its values. jsdom lays
+ * The boot light (design.md §6 "Boot light"): its outline, its lines, its component and its values. jsdom lays
  * nothing out, so every box the component measures is given here.
  */
 
@@ -108,6 +115,38 @@ describe('the boot light outline', () => {
   })
 })
 
+describe('the boot lines', () => {
+  it('counts the rows from the height and writes any number of them in 480 ms', () => {
+    // The terminal's 14px of inset on top, then one row every 20px.
+    expect(bootLineCount(598, 373)).toBe(17)
+    expect(bootLineCount(598, 374)).toBe(18)
+    expect(bootLineCount(598, 1200)).toBe(59)
+
+    expect(BOOT_LINES_WRITE_MS).toBe(480)
+    for (const rows of [12, 18, 59]) {
+      const lines = bootLines(rows)
+      // One bar on each row of the pattern that has one, from the top.
+      expect(lines.map((l) => l.row)).toEqual(
+        [...Array(rows).keys()].filter((i) => BOOT_LINE_WIDTHS[i % BOOT_LINE_WIDTHS.length] > 0)
+      )
+      // One after the other: each starts when the one before it ends, and the last ends at 480 ms.
+      let at = 0
+      for (const line of lines) {
+        expect(line.delay).toBeCloseTo(at)
+        at = line.delay + line.duration
+      }
+      expect(at).toBeCloseTo(480)
+    }
+    expect(bootLines(0)).toEqual([])
+  })
+
+  it('has no row in a pane too small to keep them clear of the chevron', () => {
+    expect(bootLineCount(319, 800)).toBe(0)
+    expect(bootLineCount(800, 259)).toBe(0)
+    expect(bootLineCount(320, 260)).toBe(12)
+  })
+})
+
 /** A ResizeObserver jsdom does not have, fired by hand. */
 class FakeResizeObserver {
   static all = new Set<FakeResizeObserver>()
@@ -158,8 +197,9 @@ function fakeIsland() {
   boxed(q('[data-dsqa-part="tab-strip"]'), { left: 101, top: 51, width: 598, height: 30 })
   boxed(q('[data-tab-list]'), { left: 101, top: 51, width: 499, height: 30 })
   boxed(q('[aria-selected="true"]'), tabBox)
-  boxed(q('[data-tab-body]'), { left: 101, top: 81, width: 598, height: 368 })
-  return { island, q, tabBox, islandBox }
+  const bodyBox = { left: 101, top: 81, width: 598, height: 368 }
+  boxed(q('[data-tab-body]'), bodyBox)
+  return { island, q, tabBox, islandBox, bodyBox }
 }
 
 describe('BootLight', () => {
@@ -189,6 +229,33 @@ describe('BootLight', () => {
   const outline = (): Point[] => {
     const mask = part('beam')!.style.maskImage
     return corners(decodeURIComponent(/url\("data:image\/svg\+xml,(.*)"\)/.exec(mask)![1]))
+  }
+  /** What the browser says when a transition ends; jsdom runs none. */
+  async function faded(property = 'opacity', on: Element = part('light')!): Promise<void> {
+    on.dispatchEvent(
+      Object.assign(new Event('transitionend', { bubbles: true }), { propertyName: property })
+    )
+    await nextTick()
+  }
+  const covers = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>('[data-boot-cover]')
+  ]
+  /** The bars the grey and the glow are seen through, read back from the mask. */
+  const bars = (): { y: number; width: string }[] => {
+    const mask = decodeURIComponent(part('shape')!.style.maskImage)
+    return [...mask.matchAll(/<rect y="(\d+)" width="([\d.]+%)"/g)].map((m) => ({
+      y: Number(m[1]),
+      width: m[2]
+    }))
+  }
+  /** Change the body's height, as a pane that is resized would. */
+  async function resizeTo(
+    { island, bodyBox }: { island: HTMLElement; bodyBox: { height: number } },
+    height: number
+  ): Promise<void> {
+    bodyBox.height = height
+    FakeResizeObserver.fire(island)
+    await nextTick()
   }
   /** Where the outline's tab goes up and comes down. */
   const tabSides = (): [number, number] => [outline()[0][0], outline()[1][0]]
@@ -225,35 +292,109 @@ describe('BootLight', () => {
     expect(mark.querySelector('.boot-mark-shine')).not.toBeNull()
   })
 
-  it('takes the chevron at once and fades the light over 140 ms', async () => {
-    const { island, q } = fakeIsland()
-    const wrapper = show(island)
+  it('writes the lines behind the chevron 150 ms into the boot', async () => {
+    const { island } = fakeIsland()
+    show(island)
+    await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS - 1)
+    expect(part('lines')).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+
+    // They come with the chevron, under it: later in the DOM is in front.
+    const lines = part('lines')!
+    expect(
+      lines.compareDocumentPosition(part('mark')!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0)
+    // Inside the terminal's inset, 17 rows of 20px in a body 368px tall.
+    const box = part('shape')!.parentElement!
+    expect([box.style.top, box.style.left, box.style.right, box.style.height]).toEqual([
+      '14px',
+      '24px',
+      '24px',
+      '340px'
+    ])
+    const written = bootLines(17)
+    expect(bars()).toEqual(written.map((l) => ({ y: l.row * 20 + 6, width: `${l.width}%` })))
+    // One cover on each bar, which shrinks away from left to right in the bar's turn.
+    expect(covers().map((c) => [c.style.animationDelay, c.style.animationDuration])).toEqual(
+      written.map((l) => [`${l.delay}ms`, `${l.duration}ms`])
+    )
+    expect(part('glow')).not.toBeNull()
+
+    // Written: the covers go.
+    await vi.advanceTimersByTimeAsync(600)
+    expect(covers()).toHaveLength(0)
+    expect(bars()).toHaveLength(written.length)
+    expect(part('glow')).not.toBeNull()
+  })
+
+  it('shows only the chevron in a pane too small for the lines', async () => {
+    const fake = fakeIsland()
+    fake.bodyBox.height = 240
+    show(fake.island)
     await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS)
     expect(part('mark')).not.toBeNull()
+    expect(part('lines')).toBeNull()
+
+    // It grows: the lines are there, already written.
+    await resizeTo(fake, 368)
+    expect(bars()).toHaveLength(bootLines(17).length)
+    expect(covers()).toHaveLength(0)
+  })
+
+  it('fills a new height without writing again', async () => {
+    const fake = fakeIsland()
+    show(fake.island)
+    await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS + 100)
+    const before = covers()
+    const timing = (): string[] => covers().map((c) => c.style.animationDelay)
+    const delays = timing()
+
+    // Taller: the new rows are written already, and the ones being written keep their turn.
+    await resizeTo(fake, 800)
+    expect(bars()).toHaveLength(bootLines(39).length)
+    expect(covers()).toEqual(before)
+    expect(timing()).toEqual(delays)
+
+    // Shorter, then taller again: a row that left does not come back to be written.
+    await resizeTo(fake, 300)
+    const kept = bootLines(14).length
+    expect(covers()).toEqual(before.slice(0, kept))
+    await resizeTo(fake, 800)
+    expect(covers()).toEqual(before.slice(0, kept))
+    expect(bars()).toHaveLength(bootLines(39).length)
+  })
+
+  it('fades the whole layer over 140 ms and then removes it', async () => {
+    const { island, q } = fakeIsland()
+    const wrapper = show(island)
+    await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS + 100)
+    const there = ['mark', 'backdrop', 'beam', 'lines']
+    for (const name of there) expect(part(name), name).not.toBeNull()
+    const writing = covers().length
 
     await wrapper.setProps({ boot: { id: 1, done: true } })
-    expect(part('mark')).toBeNull()
-    expect(part('backdrop')).toBeNull()
     expect(part('light')!.hasAttribute('data-leaving')).toBe(true)
-    expect(part('beam')).not.toBeNull()
-
-    expect(BOOT_LIGHT_FADE_MS).toBe(140)
+    // Everything is still there to fade together, the writing as it was: no bar shows up at once.
     await vi.advanceTimersByTimeAsync(139)
-    expect(part('light')).not.toBeNull()
-    await vi.advanceTimersByTimeAsync(1)
+    for (const name of there) expect(part(name), name).not.toBeNull()
+    expect(covers()).toHaveLength(writing)
+    // The end of the fade takes it away, not a clock: the frame the fade starts on can come late.
+    await faded()
     expect(part('light')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
     expect(FakeResizeObserver.all.size).toBe(0)
     expect(FakeResizeObserver.watching(q('[data-tab-list]'))).toBe(false)
     wrapper.unmount()
 
-    // A boot shorter than 150 ms: the chevron never shows.
+    // A boot shorter than 150 ms: no chevron and no lines, and the rest fades the same way.
     const quick = show(island)
     await vi.advanceTimersByTimeAsync(110)
     await quick.setProps({ boot: { id: 1, done: true } })
     await vi.advanceTimersByTimeAsync(40)
     expect(part('mark')).toBeNull()
-    await vi.advanceTimersByTimeAsync(100)
+    expect(part('lines')).toBeNull()
+    expect(part('backdrop')).not.toBeNull()
+    await faded()
     expect(part('light')).toBeNull()
     quick.unmount()
 
@@ -265,12 +406,31 @@ describe('BootLight', () => {
     later.unmount()
 
     // Taken off the page in the middle of a boot: nothing is left running.
-    show(island).unmount()
+    const cut = show(island)
+    await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS)
+    cut.unmount()
     expect(vi.getTimerCount()).toBe(0)
     expect(FakeResizeObserver.all.size).toBe(0)
   })
 
-  it('shows only a still chevron under reduced motion', async () => {
+  it('keeps the layer for a fade that started late, and removes it anyway if none runs', async () => {
+    const { island } = fakeIsland()
+    const wrapper = show(island)
+    await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS + 100)
+    await wrapper.setProps({ boot: { id: 1, done: true } })
+    // The first output is still being painted: the 140 ms are long gone and the fade has not been seen.
+    await vi.advanceTimersByTimeAsync(FADE_MS + 100)
+    expect(part('light')).not.toBeNull()
+    // Another transition is not the end of the fade.
+    await faded('transform')
+    await faded('opacity', part('backdrop')!)
+    expect(part('light')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(BOOT_EXIT_FALLBACK_MS - FADE_MS - 100)
+    expect(part('light')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('shows still lines and a still chevron under reduced motion', async () => {
     reducedMotion = true
     const { island } = fakeIsland()
     const wrapper = show(island)
@@ -282,7 +442,11 @@ describe('BootLight', () => {
     await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS)
     expect(part('mark')!.querySelector('svg path')).not.toBeNull()
     expect(part('mark')!.querySelector('.boot-mark-shine')).toBeNull()
+    expect(bars()).toHaveLength(bootLines(17).length)
+    expect(covers()).toHaveLength(0)
+    expect(part('glow')).toBeNull()
 
+    // No fade: everything goes at once.
     await wrapper.setProps({ boot: { id: 1, done: true } })
     expect(part('light')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
@@ -337,7 +501,7 @@ describe('the boot light values', () => {
 
   it('uses the design values', () => {
     for (const path of ['src/renderer/src/styles/themes.css', 'design.md']) {
-      expect(Number(/--dur:\s*(\d+)ms/.exec(read(path))?.[1]), path).toBe(BOOT_LIGHT_FADE_MS)
+      expect(Number(/--dur:\s*(\d+)ms/.exec(read(path))?.[1]), path).toBe(FADE_MS)
     }
     const main = collapsed(read('src/renderer/src/styles/main.css'))
     // The loops move `transform` only, and one turn takes 900ms.
@@ -353,6 +517,27 @@ describe('the boot light values', () => {
         }
       }`)
     )
-    expect(main).toContain('transition: opacity var(--dur) var(--ease);')
+    // The exit is one fade of the whole layer, and nothing inside fades a second time.
+    expect(main).toContain('.boot-light { transition: opacity var(--dur) var(--ease); }')
+    expect(main).toContain('.boot-light[data-leaving] { opacity: 0; }')
+    expect(main).not.toContain('[data-leaving] > .boot-light-beam')
+  })
+
+  it('draws the lines with the design values', () => {
+    const main = collapsed(read('src/renderer/src/styles/main.css'))
+    // They fade out around the chevron.
+    expect(main).toContain('mask-image: radial-gradient(circle, transparent 90px, black 200px);')
+    // Writing and glow move `transform` only.
+    expect(main).toContain('@keyframes boot-lines-write { to { transform: scaleX(0); } }')
+    const glow = /@keyframes boot-lines-glow \{ to \{ transform: translateY\(([\d.]+)%\); \} \}/
+    expect(main).toMatch(glow)
+    expect(main).toContain('animation: boot-lines-glow 1300ms linear infinite;')
+    // The glow goes down the lines as fast as they are written: one height every 480 ms.
+    expect(Number(glow.exec(main)![1])).toBeCloseTo((1300 / BOOT_LINES_WRITE_MS) * 100, 3)
+    // One accent colour, never the folder's.
+    expect(main).toContain('color-mix(in srgb, var(--color-accent) 70%, var(--color-bg))')
+    const component = read('src/renderer/src/components/BootLight.vue')
+    expect(component).toContain('bg-border')
+    expect(component).not.toContain('--fh')
   })
 })
