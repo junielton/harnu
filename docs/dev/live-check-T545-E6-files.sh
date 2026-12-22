@@ -311,6 +311,24 @@ updater_log() {
   fi
 }
 
+# agy changed. The checks are repeated once, on the new version: what the first pass left in the
+# workspaces is set aside, because some checks read a whole hook log or ask only whether a file is
+# there. A second change ends the checks. version-run.txt then stays behind, so every later call stops.
+version_changed() {
+  was="$(cat "$S/version-run.txt")"
+  [ ! -f "$S/version-changed.txt" ] || die "agy changed a second time. It was: $was. It is: $1.
+Run no more checks. Go to step 5, restore, and report which check ran on which version
+($S/versions.log)."
+  echo "$was" >"$S/version-changed.txt" || die "could not write $S/version-changed.txt"
+  for f in "$S"/ws-*/hooks.log "$S"/ws-*/*.txt; do
+    [ ! -f "$f" ] || mv "$f" "$f.first-pass" || die "could not set aside $f"
+  done
+  echo "$1" >"$S/version-run.txt" || die "could not write $S/version-run.txt"
+  die "agy changed during the run. It was: $was. It is: $1.
+The checks so far count for the old one only. Repeat them all from step 2, once, in this sitting, on
+the new one. Never take a second baseline."
+}
+
 # Records agy's version and binary around a check, and stops when they are not the run's. The first
 # call, right after the baseline, sets what the run's are.
 version_check() {
@@ -324,10 +342,7 @@ version_check() {
     die "could not write $S/versions.log"
   [ -f "$S/version-run.txt" ] || echo "$now" >"$S/version-run.txt"
   echo "version at $1: ${now%% *}"
-  [ "$now" = "$(cat "$S/version-run.txt")" ] ||
-    die "agy changed during the run. It was: $(cat "$S/version-run.txt"). It is: $now.
-The checks so far count for the old one only. Delete $S/version-run.txt, then repeat them all from
-step 2 in this sitting, on the new one. Never take a second baseline."
+  [ "$now" = "$(cat "$S/version-run.txt")" ] || version_changed "$now"
   updater_log
 }
 

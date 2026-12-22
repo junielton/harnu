@@ -108,18 +108,29 @@ echo "renderer $RPORT, CDP $CDP_PORT"
 ```
 
 **One version for the whole run.** Every check of this runbook and of E8's counts only if it ran on one
-`agy`. Three things hold that:
+`agy`. This is how:
 
 1. **Before the run, the operator closes Antigravity.** If they want a newer `agy`, they start it
    themselves first and let its update finish. That is their action: the run installs nothing.
 2. **No `agy` of this run updates itself.** `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set by the block above,
    by the script and by the app's `agy` wrapper. It is an environment variable: no file changes.
+   The source is `agy`'s own
+   [changelog](https://raw.githubusercontent.com/google-antigravity/antigravity-cli/main/CHANGELOG.md),
+   read on 2026-12-22 without running `agy`. Under 1.6.2 it says: "Fixed
+   `AGY_CLI_DISABLE_AUTO_UPDATE` being ignored unless set to exactly `true`; `1` and `on` now also
+   disable automatic updates." The installed program also holds the name and the message
+   "Auto-update disabled via environment variable". Whether `agy` obeys it has not been tried: if it
+   does not, item 3 catches the change.
 3. **The version is recorded before and after every check** in `$S/versions.log`, with the binary's
    checksum. The print-mode blocks do it themselves. For every check you do by hand (here in the app,
    and all of E8's), run this before you start it and again after its last block, naming the check:
    `bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "<check>, before"` (or `after`).
-   It stops when `agy` changed, and says what to repeat. It also says what `agy`'s own logs of the run
-   show about its updater. A log that says nothing is not a failure: the checksums are what count.
+   It also says what `agy`'s own logs of the run show about its updater. A log that says nothing is not
+   a failure: the checksums are what count.
+4. **A change allows one repeat.** The command stops, and sets the first pass's hook logs and tool
+   files aside (`*.first-pass`) so a repeat cannot read them. Repeat all of E6's and E8's checks once,
+   from step 2, in the same sitting. If `agy` changes a second time, run no more checks: go to step 5,
+   restore and report.
 
 Settle first, so that no update started earlier lands in the middle. This starts no `agy`:
 

@@ -647,14 +647,33 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
         env: { S, AGY_CLI_DISABLE_AUTO_UPDATE: '' }
       })
 
-    it('records the version of a check, and stops when agy changed', () => {
+    it('records the version of a check, and allows one repeat when agy changed', () => {
       expect(baseline().status).toBe(0)
       expect(version('one, before').status).toBe(0)
+      write(join(S, 'ws-start/hooks.log'), 'SessionStart {}\n')
+      write(join(S, 'ws-server/server.txt'), '')
       fake('agy', 'echo 1.6.2')
-      const r = version('one, after')
-      expect(r.status, r.out).not.toBe(0)
-      expect(r.out).toContain('agy changed during the run')
+      const first = version('one, after')
+      expect(first.status, first.out).not.toBe(0)
+      expect(first.out).toContain('Repeat them all from step 2, once')
       expect(read(join(S, 'versions.log'))).toContain('one, after')
+      // The repeat must not read what the first pass left.
+      expect(read(join(S, 'ws-start/hooks.log'))).toBeNull()
+      expect(read(join(S, 'ws-server/server.txt'))).toBeNull()
+      expect(read(join(S, 'ws-start/hooks.log.first-pass'))).toBe('SessionStart {}\n')
+      expect(version('two, before').status).toBe(0)
+    })
+
+    it('ends the checks when agy changes a second time', () => {
+      expect(baseline().status).toBe(0)
+      fake('agy', 'echo 1.6.2')
+      expect(version('one, after').status).not.toBe(0)
+      fake('agy', 'echo 1.6.3')
+      for (const label of ['two, before', 'two, after']) {
+        const r = version(label)
+        expect(r.status, r.out).not.toBe(0)
+        expect(r.out).toContain('agy changed a second time')
+      }
     })
 
     it('saves the conversation ids before a check can be repeated over them', () => {
