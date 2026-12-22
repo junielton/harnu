@@ -173,7 +173,7 @@ describe('the contract matches its snapshot', () => {
   it('a schema that drops a declared key is a provider-break naming it', () => {
     const latest = {
       ...snapshot,
-      version: '1.6.2',
+      version: '1.5.32',
       configKeys: snapshot.configKeys!.filter((k) => k !== 'verbosity')
     }
     expect(diffAntigravitySurface(snapshot, latest).removedDeclared).toEqual([
@@ -182,7 +182,7 @@ describe('the contract matches its snapshot', () => {
   })
 
   it.each([null, [] as string[]])('a schema that was not read (%j) removes no key', (keys) => {
-    const latest = { ...snapshot, version: '1.6.2', configKeys: keys }
+    const latest = { ...snapshot, version: '1.5.32', configKeys: keys }
     expect(diffAntigravitySurface(snapshot, latest).removedDeclared).toEqual([])
   })
 
