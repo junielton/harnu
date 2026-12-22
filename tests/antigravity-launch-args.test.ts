@@ -236,7 +236,6 @@ describe('a resume', () => {
 
 describe('what E3 does not wire', () => {
   it.each([
-    ['instructions', { instructions: 'doc' }],
     ['an MCP server', { mcp: { name: 'harnu', url: 'http://x', headers: {} } }],
     ['a message tool', { messageTool: { configPath: '/c.json' } }],
     ['a tool policy', { toolPolicy: { mode: 'allow', tools: [] } as never }]
@@ -244,6 +243,19 @@ describe('what E3 does not wire', () => {
     expect(() => antigravityLaunchArgs({ kind: 'new' }, { ...REQ, ...extra })).toThrow(
       /Antigravity CLI sessions cannot/
     )
+  })
+})
+
+// T545 E8: the launch carries the environment doc for the bridge's `SessionStart` reply, so the argv
+// builder takes the request and never puts the text on the command line.
+describe("Harnu's environment doc (T545 E8)", () => {
+  it('is accepted and never reaches argv', () => {
+    const args = antigravityLaunchArgs(
+      { kind: 'new' },
+      { ...REQ, instructions: 'DOC-MARKER', prompt: 'say hi' }
+    )
+    expect(args).toEqual(['--prompt-interactive=say hi'])
+    expect(args.join(' ')).not.toContain('DOC-MARKER')
   })
 })
 
