@@ -225,7 +225,7 @@ function onCardKeydown(event: KeyboardEvent): void {
           font-weight: 500;
           line-height: 1.4;
           height: 24px;
-          padding: 0 4px;
+          padding: 1px 4px 0;
           margin: 0 -4px;
         "
         @click.stop="onActionClick"

@@ -7552,7 +7552,8 @@ directly in another component is a contract violation.
   above and below, into the card's padding: the card's height and layout do not change.
   - Optional action button (ghost): `text-accent`, Inter `12px / 500`,
     `hover:underline`, no border (visual link). Hit area 24px tall with `4px` side padding,
-    cancelled by an equal negative margin. The label accepts an i18n key (`toast.actions.*`) or a
+    cancelled by an equal negative margin, and `1px` top padding: 12px text otherwise rounds up
+    almost a pixel above the 13px title's centre. The label accepts an i18n key (`toast.actions.*`) or a
     literal string — `Toast.vue` falls back automatically via `te()`.
   - Close button (X): `lucide` `X` 12px, `stroke-width: 1.6`,
     `text-text-3 hover:text-text`, in a 20×20 hit area (side margins `-4px`, so the glyph sits where
