@@ -172,8 +172,8 @@ open can show a blank pane. Select another row and come back. Do not count it as
 
 **Record the version around every check**, naming it, as the E6 runbook's "One version" says: run
 `bash "$REPO/docs/dev/live-check-T545-E6-files.sh" version "E8 check 1, before"` before you start a
-check, and again with `after` when its last block is done. A change means E6's and E8's checks are all
-repeated in this sitting.
+check, and again with `after` when its last block is done. After a first change, E6's and E8's checks are
+all repeated once, in this sitting. A second change ends the checks: restore and report.
 
 **A check with no reply in the pane has not run.** Where a check sends a prompt, wait for the reply
 before you run its block. Without a session, the log counts are equal whatever Harnu does.
