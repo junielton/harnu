@@ -240,10 +240,12 @@ describe('an experimental agent client in the PTY host', () => {
   // read only when `resolveAgentLaunch` finds the client takes it (the test above pins no read here).
   it("T545 E8: offers Harnu's environment doc to the launch, outside argv and env", async () => {
     const pty = await import('../src/main/pty')
-    pty.setHarnuPreambleProvider(() => 'ENVIRONMENT-DOC')
+    pty.setHarnuPreambleProvider((own) => own ?? 'ENVIRONMENT-DOC')
     await create({ agent: { provider: 'copilot' } })
-    const offered = h.launches.at(-1)!.instructions as () => string
+    const offered = h.launches.at(-1)!.instructions as (own?: string) => string
     expect(offered()).toBe('ENVIRONMENT-DOC')
+    // A client that brings its own document has it composed by the same provider.
+    expect(offered('THE-CLIENT-DOC')).toBe('THE-CLIENT-DOC')
     expect(h.spawned.at(-1)!.args.join(' ')).not.toContain('ENVIRONMENT-DOC')
     expect(JSON.stringify(h.spawned.at(-1)!.env)).not.toContain('ENVIRONMENT-DOC')
     pty.setHarnuPreambleProvider(() => '')

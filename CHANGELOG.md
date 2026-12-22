@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again. A session that started without it says so when you point at its row.
+- **Antigravity CLI sessions Harnu starts (experimental) now receive a short environment doc** with their first prompt. It is written for Antigravity, not the text Claude Code sessions get: it says the session runs inside Harnu without Harnu's tools, how tool calls wait in Needs you, where project memory is and where to put files you will keep. A resumed Antigravity session does not receive it again. A session that started without it says so when you point at its row.
 
 ### Fixed
 

@@ -812,7 +812,7 @@ app.whenReady().then(async () => {
   // wire the preamble provider so every `claude-*` spawn prepends the environment
   // doc to --append-system-prompt when the feature is on (default ON).
   registerHarnuFeaturesHandlers()
-  setHarnuPreambleProvider(() => harnuPreamble())
+  setHarnuPreambleProvider((clientDoc) => harnuPreamble(clientDoc))
   // "Claude config" Settings tab: read/patch the global ~/.claude/settings.json
   // through the hardened atomic + locked write layer (issue #16).
   registerClaudeSettingsHandlers()

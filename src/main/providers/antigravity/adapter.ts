@@ -7,7 +7,9 @@
  * Like every adapter it returns process specs and never spawns (P11). E2 brought the contract and
  * the probed manifest; E3 launches and resumes (`launch-args.ts`). Hooks and approvals land in E4,
  * listing and liveness in E5; until then the manifest claims nothing that is not wired (the D1 rule).
- * E8: Harnu's environment doc waits here, in memory, for the row's first `SessionStart`.
+ * E8: Harnu's environment doc waits here, in memory, for the row's first `SessionStart`. The text is
+ * Antigravity's own (`docs/harnu-features-antigravity.md`): Claude's describes verbs and commands an
+ * `agy` session does not have, and `agy` 1.6.2 kept only its first 48,692 characters.
  *
  * Each launch probes first: one async `stat` of the binary, the help only when it changed (P-13).
  * What the probed manifest does not list (a posture, an effort, resume) is refused before a spec is
@@ -28,6 +30,7 @@ import type {
   LaunchResult,
   ProcessSpec
 } from '../../../shared/agent-adapter'
+import rawEnvironmentDoc from '../../../../docs/harnu-features-antigravity.md?raw'
 import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import { providerProbeStore } from '../probe-store'
@@ -190,7 +193,7 @@ const MISSING_CLI = 'Antigravity CLI is not installed, or Harnu cannot find it o
 /** The most launched rows the adapter remembers a folder for: the router's own binding cap. */
 export const ANTIGRAVITY_ROWS_CAP = 4096
 
-/** The most rows whose environment doc waits for a first prompt (T545 E8): each holds about 150 KB. */
+/** The most rows whose environment doc waits for a first prompt (T545 E8). */
 export const ANTIGRAVITY_DOCS_CAP = 32
 
 export function createAntigravityAdapter(
@@ -459,6 +462,7 @@ export function createAntigravityAdapter(
   return {
     id: ANTIGRAVITY_PROVIDER_ID,
     displayName: ANTIGRAVITY_CLIENT_STATICS.displayName,
+    environmentDoc: rawEnvironmentDoc.trim(),
 
     probe(): Promise<CapabilityManifest> {
       return manifest()
