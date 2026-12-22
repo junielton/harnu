@@ -294,7 +294,12 @@
           <div class="viewport"><iframe loading="lazy" title="worker"></iframe></div>
           <p class="approval">Approval: <strong>draft</strong></p>
         </article>
-        <article class="screen" id="bot" data-screen="bot" data-states="default first-day">
+        <article
+          class="screen"
+          id="bot"
+          data-screen="bot"
+          data-states="default proposal-open first-day connectors connectors-tools connectors-code connectors-none connector-expired"
+        >
           <div class="bar">
             <h3>A bot, open <code>bot</code></h3>
             <div class="chips" data-role="viewports"></div>
@@ -304,10 +309,15 @@
           <p class="notes">
             Its day, the changes it suggests (in force only if you accept), its routines, and its
             memory as files you can open and edit. “Talk” opens a normal session with the memory
-            read in.
+            read in. The connector states draw what a bot may read outside Harnu: the list in its
+            form, the tools of one, the block when a routine can also run commands, none set up, and
+            an expired sign-in. The connector states are approved (2026-12-22); building them waits
+            for the security review.
           </p>
           <div class="viewport"><iframe loading="lazy" title="bot"></iframe></div>
-          <p class="approval">Approval: <strong>draft</strong></p>
+          <p class="approval">
+            Approval: <strong>draft</strong>, connector states <strong>approved</strong> 2026-12-22
+          </p>
         </article>
         <article class="screen" id="project" data-screen="project" data-states="default">
           <div class="bar">

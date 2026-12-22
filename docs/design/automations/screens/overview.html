@@ -46,6 +46,13 @@
         position: absolute;
         height: 860px;
       }
+      .ck.off > .box {
+        opacity: 0.6;
+      }
+      .ck.off .el,
+      .ck.off .t3 {
+        color: var(--color-text-2);
+      }
     </style>
   </head>
   <body
@@ -4420,6 +4427,112 @@ Plans my day from my notes and calendar. Short sentences. Warns me about what is
                     </div>
                     <span class="hint"
                       >Each routine is an automation that belongs to this bot.</span
+                    >
+                  </div>
+                </div>
+                <div class="fl" data-dsqa-part="connectors-field">
+                  <label>Connectors</label>
+                  <div>
+                    <div class="c" data-dsqa-part="connector-list">
+                      <div class="ck">
+                        <span
+                          class="box on"
+                          role="checkbox"
+                          aria-checked="true"
+                          aria-label="Google Calendar"
+                          ><svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="3"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M20 6 9 17l-5-5" /></svg></span
+                        ><span class="f1 el"
+                          >Google Calendar <span class="t3">· reads with 5 of 9 tools</span></span
+                        ><button
+                          class="ib"
+                          title="Show what it can read"
+                          aria-label="Show what Google Calendar can read"
+                          aria-expanded="false"
+                        >
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="m9 18 6-6-6-6" />
+                          </svg>
+                        </button>
+                      </div>
+                      <div class="ck">
+                        <span
+                          class="box"
+                          role="checkbox"
+                          aria-checked="false"
+                          aria-label="Linear"
+                        ></span
+                        ><span class="f1 el"
+                          >Linear <span class="t3">· reads with 11 of 26 tools</span></span
+                        ><button
+                          class="ib"
+                          title="Show what it can read"
+                          aria-label="Show what Linear can read"
+                          aria-expanded="false"
+                        >
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="m9 18 6-6-6-6" />
+                          </svg>
+                        </button>
+                      </div>
+                      <div class="ck off">
+                        <span
+                          class="box"
+                          role="checkbox"
+                          aria-checked="false"
+                          aria-disabled="true"
+                          aria-label="Notion"
+                        ></span
+                        ><span class="f1 el">Notion <span class="t3">· sign-in expired</span></span
+                        ><button class="btn s">Sign in</button>
+                      </div>
+                      <div class="ck off">
+                        <span
+                          class="box"
+                          role="checkbox"
+                          aria-checked="false"
+                          aria-disabled="true"
+                          aria-label="team-notes"
+                        ></span
+                        ><span class="f1 el"
+                          >team-notes
+                          <span class="t3">· does not say which tools only read</span></span
+                        ><span></span>
+                      </div>
+                    </div>
+                    <span class="hint"
+                      >From your Claude Code setup. A bot gets only the ones you tick, and only the
+                      tools that read. With one ticked it cannot run commands, in Talk either.</span
                     >
                   </div>
                 </div>
