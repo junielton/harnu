@@ -15,8 +15,8 @@ export interface SessionBoot {
 /** How long a boot lasts before the chevron and the lines show, so a fast one never flashes them. */
 export const BOOT_MARK_DELAY_MS = 150
 
-/** How long the whole layer takes to leave: `--dur` (design.md §9). */
-export const BOOT_LIGHT_FADE_MS = 140
+/** When the layer goes if its fade never ends (a hidden group runs no transition). */
+export const BOOT_EXIT_FALLBACK_MS = 600
 
 /** The chevron's outline on a 24 unit grid: every corner has the same 1.2 radius, the inner one included. */
 export const CHEVRON_PATH =

@@ -6,7 +6,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
-  BOOT_LIGHT_FADE_MS,
+  BOOT_EXIT_FALLBACK_MS,
   BOOT_LINE_ROW_PX,
   BOOT_LINES_WRITE_MS,
   BOOT_MARK_DELAY_MS,
@@ -177,10 +177,15 @@ watch(
       remove()
       return
     }
-    // The whole layer fades as one; what moves in it keeps moving meanwhile.
-    exitTimer = setTimeout(remove, BOOT_LIGHT_FADE_MS)
+    // The whole layer fades as one; what moves in it keeps moving meanwhile. The end of the fade removes
+    // it: painting the first output can hold the frame the fade starts on for longer than the fade takes.
+    exitTimer = setTimeout(remove, BOOT_EXIT_FALLBACK_MS)
   }
 )
+
+function faded(event: TransitionEvent): void {
+  if (props.boot.done && event.propertyName === 'opacity') remove()
+}
 
 onBeforeUnmount(stop)
 
@@ -257,6 +262,7 @@ const chevronMask = `url("data:image/svg+xml,${encodeURIComponent(
     aria-hidden="true"
     data-boot-light
     :data-leaving="boot.done ? '' : undefined"
+    @transitionend.self="faded"
   >
     <div
       v-if="backdrop"

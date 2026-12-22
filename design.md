@@ -7503,9 +7503,11 @@ written down the terminal behind it. No text, progress bar, mascot or tip.
     is drawn written; the glow goes on.
 - **Exit:** at the first byte the lines, the chevron, the backdrop and the light **fade out
   together** over `--dur` (140ms) with `--ease`, one opacity on the whole layer, and the terminal
-  comes up under them. A chevron still entering leaves from the opacity it had. Then everything is
-  removed and nothing keeps animating. A boot shorter than 150ms fades its backdrop and light the
-  same way.
+  comes up under them. A chevron still entering leaves from the opacity it had. When the fade ends,
+  everything is removed and nothing keeps animating. A boot shorter than 150ms fades its backdrop and
+  light the same way. **The end of the fade removes the layer, not a clock:** painting the first output
+  can hold the frame the fade starts on for longer than the fade takes, and the layer would cut
+  instead. Where no fade can run (a hidden group), the layer goes after 600ms.
 - **No timeout:** a process that prints nothing keeps the light until it prints or exits.
 - **Reduced motion:** the backdrop and, after 150ms, a **still** chevron with no highlight over
   still grey lines. No light, no fade: everything is removed at the first byte.

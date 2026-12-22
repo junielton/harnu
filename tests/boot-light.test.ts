@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import {
-  BOOT_LIGHT_FADE_MS,
+  BOOT_EXIT_FALLBACK_MS,
   BOOT_LINE_WIDTHS,
   BOOT_LINES_WRITE_MS,
   BOOT_MARK_DELAY_MS,
@@ -16,6 +16,9 @@ import {
   type BootShape
 } from '../src/renderer/src/lib/boot-light'
 import BootLight from '../src/renderer/src/components/BootLight.vue'
+
+/** `--dur`, the length of the one exit fade. */
+const FADE_MS = 140
 
 /**
  * The boot light (design.md §6 "Boot light"): its outline, its lines, its component and its values. jsdom lays
@@ -227,6 +230,13 @@ describe('BootLight', () => {
     const mask = part('beam')!.style.maskImage
     return corners(decodeURIComponent(/url\("data:image\/svg\+xml,(.*)"\)/.exec(mask)![1]))
   }
+  /** What the browser says when a transition ends; jsdom runs none. */
+  async function faded(property = 'opacity', on: Element = part('light')!): Promise<void> {
+    on.dispatchEvent(
+      Object.assign(new Event('transitionend', { bubbles: true }), { propertyName: property })
+    )
+    await nextTick()
+  }
   const covers = (): HTMLElement[] => [
     ...document.querySelectorAll<HTMLElement>('[data-boot-cover]')
   ]
@@ -363,13 +373,13 @@ describe('BootLight', () => {
     const writing = covers().length
 
     await wrapper.setProps({ boot: { id: 1, done: true } })
-    expect(BOOT_LIGHT_FADE_MS).toBe(140)
     expect(part('light')!.hasAttribute('data-leaving')).toBe(true)
     // Everything is still there to fade together, the writing as it was: no bar shows up at once.
     await vi.advanceTimersByTimeAsync(139)
     for (const name of there) expect(part(name), name).not.toBeNull()
     expect(covers()).toHaveLength(writing)
-    await vi.advanceTimersByTimeAsync(1)
+    // The end of the fade takes it away, not a clock: the frame the fade starts on can come late.
+    await faded()
     expect(part('light')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
     expect(FakeResizeObserver.all.size).toBe(0)
@@ -384,7 +394,7 @@ describe('BootLight', () => {
     expect(part('mark')).toBeNull()
     expect(part('lines')).toBeNull()
     expect(part('backdrop')).not.toBeNull()
-    await vi.advanceTimersByTimeAsync(100)
+    await faded()
     expect(part('light')).toBeNull()
     quick.unmount()
 
@@ -401,6 +411,23 @@ describe('BootLight', () => {
     cut.unmount()
     expect(vi.getTimerCount()).toBe(0)
     expect(FakeResizeObserver.all.size).toBe(0)
+  })
+
+  it('keeps the layer for a fade that started late, and removes it anyway if none runs', async () => {
+    const { island } = fakeIsland()
+    const wrapper = show(island)
+    await vi.advanceTimersByTimeAsync(BOOT_MARK_DELAY_MS + 100)
+    await wrapper.setProps({ boot: { id: 1, done: true } })
+    // The first output is still being painted: the 140 ms are long gone and the fade has not been seen.
+    await vi.advanceTimersByTimeAsync(FADE_MS + 100)
+    expect(part('light')).not.toBeNull()
+    // Another transition is not the end of the fade.
+    await faded('transform')
+    await faded('opacity', part('backdrop')!)
+    expect(part('light')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(BOOT_EXIT_FALLBACK_MS - FADE_MS - 100)
+    expect(part('light')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('shows still lines and a still chevron under reduced motion', async () => {
@@ -474,7 +501,7 @@ describe('the boot light values', () => {
 
   it('uses the design values', () => {
     for (const path of ['src/renderer/src/styles/themes.css', 'design.md']) {
-      expect(Number(/--dur:\s*(\d+)ms/.exec(read(path))?.[1]), path).toBe(BOOT_LIGHT_FADE_MS)
+      expect(Number(/--dur:\s*(\d+)ms/.exec(read(path))?.[1]), path).toBe(FADE_MS)
     }
     const main = collapsed(read('src/renderer/src/styles/main.css'))
     // The loops move `transform` only, and one turn takes 900ms.
