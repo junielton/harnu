@@ -9,13 +9,17 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
-import type { AdapterEvent } from '../src/shared/agent-adapter'
+import type { AdapterContext, AdapterEvent, AgentAdapter } from '../src/shared/agent-adapter'
+import { clientInfos, registerFactoryForTests } from '../src/main/adapter-registry'
+import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import {
   BINDINGS_CAP,
   EARLY_BUFFER_MAX_AGE_MS,
   EARLY_BUFFER_MAX_EVENTS,
   createAdapterRouter,
+  resetAdapterRouterForTests,
   sessionAddress,
+  startAdapterRouter,
   type RoutedEvent
 } from '../src/main/adapter-router'
 import { createClaudeHookFold, providerErrorKindOf } from '../src/main/providers/claude/hook-events'
@@ -367,5 +371,31 @@ describe('the Claude hook fold', () => {
     const b = fold.fold({ sessionId: 's', event: 'PreToolUse', ts: 2 })
     expect([...a, ...b].map((e) => e.type)).toEqual(['state.changed', 'state.changed'])
     fold.forget('s')
+  })
+})
+
+describe('the context an adapter starts with (T545 E6)', () => {
+  it('manifestChanged reaches the registry', async () => {
+    const told: AdapterContext[] = []
+    const manifest = { ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '9.9.9' }
+    const unregister = registerFactoryForTests('fake', {
+      make: () =>
+        ({
+          id: 'fake',
+          displayName: 'fake',
+          start: async (ctx: AdapterContext) => void told.push(ctx),
+          probe: async () => manifest
+        }) as unknown as AgentAdapter,
+      defaults: CLAUDE_MANIFEST_DEFAULTS
+    })
+    await startAdapterRouter(['fake'], {
+      dataDir: '',
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      runFile: async () => ({ stdout: '', stderr: '' })
+    })
+    told[0]!.manifestChanged!(manifest)
+    expect(clientInfos().find((c) => c.provider === 'fake')?.manifest).toEqual(manifest)
+    unregister()
+    resetAdapterRouterForTests()
   })
 })

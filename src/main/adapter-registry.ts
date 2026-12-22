@@ -229,12 +229,20 @@ export function warmProviderManifests(delayMs = MANIFEST_WARM_DELAY_MS): () => v
  */
 export async function probeManifest(provider: ProviderId): Promise<CapabilityManifest> {
   const manifest = await adapterFor(provider).probe()
+  recordManifest(provider, manifest)
+  return manifest
+}
+
+/**
+ * Keep `manifest` as what `provider` declares now. Synchronous, for an adapter whose manifest changed
+ * on its own (T545 E6): the next approval gate reads it.
+ */
+export function recordManifest(provider: ProviderId, manifest: CapabilityManifest): void {
   const before = probed.get(provider)
   probed.set(provider, manifest)
   if (before === undefined || JSON.stringify(before) !== JSON.stringify(manifest)) {
     notifyClientsChanged()
   }
-  return manifest
 }
 
 /** Tell the listeners that what {@link clientInfos} reports changed. */

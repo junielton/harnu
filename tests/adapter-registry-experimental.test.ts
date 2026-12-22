@@ -11,7 +11,9 @@ import {
   adapterFor,
   clientInfos,
   knownProviders,
+  onClientsChanged,
   probeClientInstalled,
+  recordManifest,
   resetAdaptersForTests
 } from '../src/main/adapter-registry'
 import {
@@ -84,5 +86,26 @@ describe('antigravity behind the flag (hidden while off)', () => {
       HARNU_EXPERIMENTAL_CLIENTS: 'antigravity'
     })
     expect(knownProviders()).toContain('antigravity')
+  })
+})
+
+/** T545 E6: an adapter tells the host its manifest changed, and the host records it at once. */
+describe('recordManifest', () => {
+  it('is what clientInfos reports, synchronously, and tells the listeners once per change', async () => {
+    await loadExperimentalClients(async () => ['copilot'], {})
+    const listener = vi.fn()
+    const off = onClientsChanged(listener)
+    const manifest = {
+      ...(await import('../src/main/providers/copilot/adapter')).COPILOT_MANIFEST_DEFAULTS,
+      cliVersion: '9.9.9'
+    }
+
+    recordManifest('copilot', manifest)
+    expect(clientInfos().find((c) => c.provider === 'copilot')?.manifest).toEqual(manifest)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    recordManifest('copilot', structuredClone(manifest))
+    expect(listener).toHaveBeenCalledTimes(1)
+    off()
   })
 })

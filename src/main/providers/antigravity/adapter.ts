@@ -46,6 +46,7 @@ import {
 import { ANTIGRAVITY_ROW_ENV } from './hook-script'
 import type { HookSource } from '../../hook-source'
 import {
+  antigravityUnreadableReply,
   createAntigravityHookFold,
   normalizeAntigravityHook,
   serializeAntigravityDecision
@@ -210,6 +211,11 @@ export function createAntigravityAdapter(
   /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
   let groupState: HookGroupState | null = null
 
+  /** The last probe's result, before {@link overrides}: what they are applied to. */
+  let lastManifest: CapabilityManifest | null = null
+  /** T545 E6: the last `PreToolUse` body could not be read, so its calls are asked in `agy`. */
+  let unreadableGate = false
+
   /** The `agy` version Harnu's hooks were last settled for; undefined before the first time. */
   let settledFor: string | null | undefined
   let settling: Promise<void> = Promise.resolve()
@@ -247,13 +253,26 @@ export function createAntigravityAdapter(
     version !== null && compareAntigravityVersions(version, ANTIGRAVITY_TESTED_RANGE.min) >= 0
 
   /**
-   * The probed manifest. While Harnu's group is not installed, approvals go back to the client and
-   * nothing gates a call, so the Sentinel cannot deny one either.
+   * What the adapter declares, from a probe result. While Harnu's group is not installed, or a gate
+   * body cannot be read, approvals go back to the client and nothing gates a call, so the Sentinel
+   * cannot deny one either.
    */
+  function overrides(m: CapabilityManifest): CapabilityManifest {
+    return groupState === 'installed' && !unreadableGate
+      ? m
+      : { ...m, answersApprovals: false, toolCallGate: 'none' }
+  }
+
+  /** Tell the host the manifest as it is now; before any probe there is none to tell. */
+  function announce(): void {
+    if (lastManifest) ctx?.manifestChanged?.(overrides(lastManifest))
+  }
+
   async function manifest(): Promise<CapabilityManifest> {
     const m = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
     await settleHooks(m.cliVersion)
-    return groupState === 'installed' ? m : { ...m, answersApprovals: false, toolCallGate: 'none' }
+    lastManifest = m
+    return overrides(m)
   }
 
   /**
@@ -263,7 +282,8 @@ export function createAntigravityAdapter(
   async function spec(start: AntigravitySessionStart, req: LaunchRequest): Promise<ProcessSpec> {
     const command = await resolveCommand()
     if (!command) throw new Error(MISSING_CLI)
-    const { manifest, missing } = await prober.probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    const { manifest: probed, missing } = await prober.probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    lastManifest = probed
     let hookEnv: Record<string, string> = {}
     await settleHooks(manifest.cliVersion)
     if (deps.hooks && hooksFit(manifest.cliVersion)) {
@@ -271,15 +291,17 @@ export function createAntigravityAdapter(
       groupState = h.state
       hookEnv = h.env
     }
-    if (start.kind === 'resume' && !manifest.resume) {
+    // A binary replaced in place shows its new version from this launch on (T545 E6).
+    announce()
+    if (start.kind === 'resume' && !probed.resume) {
       throw new Error(
         'This Antigravity CLI cannot resume a conversation: its help no longer lists --conversation'
       )
     }
-    if (req.posture && !manifest.launch.postures.includes(req.posture)) {
+    if (req.posture && !probed.launch.postures.includes(req.posture)) {
       throw new Error(`Antigravity CLI has no "${req.posture}" posture`)
     }
-    if (req.effort && !manifest.launch.effort) {
+    if (req.effort && !probed.launch.effort) {
       throw new Error('This Antigravity CLI takes no effort')
     }
     const args = antigravityLaunchArgs(start, req, {
@@ -349,7 +371,19 @@ export function createAntigravityAdapter(
     },
     foldHook: (input) => fold.fold(input),
     forgetHook: (nativeId) => fold.forget(nativeId),
-    normalizeHook: normalizeAntigravityHook,
+    /**
+     * A `PreToolUse` it cannot read closes the gate until one it can: told before it returns, so the
+     * bridge's next question to the operator reads the gate as it is now.
+     */
+    normalizeHook(event, body) {
+      const n = normalizeAntigravityHook(event, body)
+      if (event === 'PreToolUse' && unreadableGate !== (n === null)) {
+        unreadableGate = n === null
+        announce()
+      }
+      return n
+    },
+    unreadableReply: antigravityUnreadableReply,
     serializeDecision: serializeAntigravityDecision,
     /**
      * Harnu's own bound conversations only (`externalSessions: 'none'`, plan D-11 (b)). A missing
