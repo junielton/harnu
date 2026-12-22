@@ -19,6 +19,23 @@ const row = (r: Omit<LaunchRow, 'labelKey' | 'hintKey'>): LaunchRow => ({
 /** `agy`'s short flags that take a value: `-i` (--prompt-interactive) and `-r` (--conversation). */
 export const ANTIGRAVITY_VALUE_SHORT_FLAGS: readonly string[] = ['-i', '-r']
 
+/** The flags Harnu does not own, by whether the next argument is their value (1.5.30 help). */
+export const ANTIGRAVITY_USER_VALUE_FLAGS: readonly string[] = [
+  '--add-dir',
+  '--agent',
+  '--effort',
+  '--log-file',
+  '--mode',
+  '--model',
+  '--project'
+]
+export const ANTIGRAVITY_USER_BOOL_FLAGS: readonly string[] = [
+  '--dangerously-skip-permissions',
+  '--disable-slash-commands',
+  '--new-project',
+  '--sandbox'
+]
+
 export const ANTIGRAVITY_LAUNCH_CATALOG: LaunchCatalog = {
   endpoints: false,
   eyebrowPrefix: 'clientLaunch.sections',

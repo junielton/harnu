@@ -15,7 +15,12 @@
  */
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
 import { buildCatalogArgs, stripReserved } from '../../../shared/client-settings'
-import { ANTIGRAVITY_LAUNCH_CATALOG, ANTIGRAVITY_VALUE_SHORT_FLAGS } from './launch-catalog'
+import {
+  ANTIGRAVITY_LAUNCH_CATALOG,
+  ANTIGRAVITY_USER_BOOL_FLAGS,
+  ANTIGRAVITY_USER_VALUE_FLAGS,
+  ANTIGRAVITY_VALUE_SHORT_FLAGS
+} from './launch-catalog'
 
 export type AntigravitySessionStart = { kind: 'new' } | { kind: 'resume'; nativeId: string }
 
@@ -104,6 +109,38 @@ function userArgs(extra: readonly string[]): string[] {
   })
 }
 
+/**
+ * Refuse extra arguments that cost the first prompt, which goes after them (probed signed out on
+ * 1.6.1): `agy` takes nothing after a word no flag takes, `-`, `--` or an empty argument, and a
+ * value flag left last takes `--prompt-interactive=…` as its value. The word after a flag Harnu
+ * does not know may be its value, so it is left to `agy`, which rejects an unknown flag itself.
+ */
+function assertPromptSurvives(args: readonly string[]): void {
+  const long = args.map(goLongToDouble)
+  const refuse = (why: string): never => {
+    throw new Error(`EXTRA_ARGS_UNSUPPORTED: ${why}`)
+  }
+  for (let i = 0; i < long.length; i++) {
+    const arg = long[i]
+    if (!arg.startsWith('-') || arg === '-' || arg === '--') {
+      refuse(
+        `Antigravity CLI takes nothing after "${args[i]}" in Extra arguments, so the first prompt would be lost. Remove it, or write a value as --flag=value.`
+      )
+    }
+    if (ANTIGRAVITY_USER_VALUE_FLAGS.includes(arg)) {
+      if (i === long.length - 1) {
+        refuse(
+          `"${args[i]}" in Extra arguments needs a value, or Antigravity CLI takes the first prompt as it. Write it as ${args[i]}=value.`
+        )
+      }
+      i++
+    } else if (!arg.includes('=') && !ANTIGRAVITY_USER_BOOL_FLAGS.includes(arg)) {
+      // A flag Harnu does not know: its value, when the next word is not a flag.
+      if (long[i + 1] !== undefined && !long[i + 1].startsWith('-')) i++
+    }
+  }
+}
+
 export function antigravityLaunchArgs(
   start: AntigravitySessionStart,
   req: LaunchRequest,
@@ -152,7 +189,9 @@ export function antigravityLaunchArgs(
   if (posture) args.push(posture)
   args.push(...buildCatalogArgs(ANTIGRAVITY_LAUNCH_CATALOG, req.options ?? {}))
   // Extra arguments never carry a flag Harnu owns (T545 D5, D-5).
-  args.push(...userArgs(req.extraArgs ?? []))
+  const extra = userArgs(req.extraArgs ?? [])
+  assertPromptSurvives(extra)
+  args.push(...extra)
   if (start.kind === 'new' && req.prompt) args.push(`--prompt-interactive=${req.prompt}`)
   return args
 }
