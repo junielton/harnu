@@ -5,10 +5,10 @@
  * spec's environment, and only `session.started` naming the row. A resume names the conversation and
  * binds at spawn. Nothing here runs `agy`: the probe's deps are fakes over the 1.5.30 help.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
+import type { AdapterContext, AdapterEvent, CapabilityManifest } from '../src/shared/agent-adapter'
 import {
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   ANTIGRAVITY_ROW_ENV,
@@ -321,5 +321,138 @@ describe('hooks (E4)', () => {
     expect(hs.foldHook({ sessionId: ID, event: 'Stop', ts: 1 })).toEqual([
       { ref: { nativeId: ID }, at: 1, type: 'state.changed', state: 'idle' }
     ])
+  })
+})
+
+/**
+ * T545 E6: while a `PreToolUse` body cannot be read, approvals are back in the client, and the host
+ * hears every change of the manifest at once: a version replaced in place, the gate closing or
+ * opening. Temp directories only.
+ */
+describe('what the host is told (E6)', () => {
+  const UNREADABLE = { harnuRow: 'row-1', event: { conversationId: ID, toolCall: 'x' } }
+  const READABLE = {
+    harnuRow: 'row-1',
+    event: { conversationId: ID, toolCall: { name: 'run_command', args: {} } }
+  }
+
+  let dirs: string[] = []
+  afterEach(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true })
+    dirs = []
+  })
+
+  async function watched(): Promise<{
+    adapter: ReturnType<typeof createAntigravityAdapter>
+    hooks: HookSource
+    told: CapabilityManifest[]
+    update: (stamp: string, version: string) => void
+  }> {
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-told-'))
+    dirs.push(dir)
+    let stamp = `${BIN}|100|1`
+    let version = '1.5.30'
+    let text: string | null = null
+    const told: CapabilityManifest[] = []
+    const adapter = createAntigravityAdapter({
+      prober: {
+        resolveCommand: async () => BIN,
+        stamp: async () => stamp,
+        readVersion: async () => version,
+        runHelp: async () => TOP,
+        store: {
+          read: async () => text,
+          write: async (t) => {
+            text = t
+          }
+        }
+      },
+      hooks: {
+        hooksFile: join(dir, 'home', '.gemini', 'config', 'hooks.json'),
+        scriptDir: join(dir, 'userData', 'antigravity'),
+        markerFile: join(dir, 'userData', 'antigravity', 'hook-group.json'),
+        endpoint: () => '/ud/hook-endpoint'
+      },
+      log: () => {}
+    })
+    await adapter.start({
+      emit: () => {},
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      manifestChanged: (m: CapabilityManifest) => told.push(m)
+    } as unknown as AdapterContext)
+    return {
+      adapter,
+      hooks: adapter as unknown as HookSource,
+      told,
+      update: (s, v) => {
+        stamp = s
+        version = v
+      }
+    }
+  }
+
+  const gate = (m: CapabilityManifest | undefined): unknown => ({
+    answersApprovals: m?.answersApprovals,
+    toolCallGate: m?.toolCallGate
+  })
+  const OPEN = { answersApprovals: true, toolCallGate: 'per-call' }
+  const CLOSED = { answersApprovals: false, toolCallGate: 'none' }
+
+  it('a binary replaced in place is told at the next launch, with its new version', async () => {
+    const { adapter, told, update } = await watched()
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(told.at(-1)).toMatchObject({ cliVersion: '1.5.30', withinTestedRange: true })
+    update(`${BIN}|120|2`, '1.6.1')
+    await adapter.launch({ harnuSessionId: 'row-2', cwd: '/w' })
+    expect(told.at(-1)).toMatchObject({ cliVersion: '1.6.1', withinTestedRange: false })
+    expect(gate(told.at(-1))).toEqual(OPEN)
+  })
+
+  it('an unreadable PreToolUse closes the gate once; the next readable one opens it', async () => {
+    const { adapter, hooks, told } = await watched()
+    await adapter.probe()
+    told.length = 0
+
+    expect(hooks.normalizeHook!('PreToolUse', UNREADABLE)).toBeNull()
+    expect(told.map(gate)).toEqual([CLOSED])
+    expect(gate(await adapter.probe())).toEqual(CLOSED)
+
+    hooks.normalizeHook!('PreToolUse', UNREADABLE)
+    expect(told).toHaveLength(1)
+
+    // Told before normalizeHook returns: `askOperator` reads it right after (Review Focus 2).
+    expect(hooks.normalizeHook!('PreToolUse', READABLE)).not.toBeNull()
+    expect(told.map(gate)).toEqual([CLOSED, OPEN])
+    expect(gate(await adapter.probe())).toEqual(OPEN)
+  })
+
+  it('no other event changes the gate', async () => {
+    const { adapter, hooks, told } = await watched()
+    await adapter.probe()
+    told.length = 0
+    hooks.normalizeHook!('Stop', { harnuRow: 'row-1', event: { conversationId: ID } })
+    hooks.normalizeHook!('Stop', {
+      harnuRow: 'row-1',
+      event: { conversationId: ID, fullyIdle: true }
+    })
+    expect(told).toEqual([])
+    hooks.normalizeHook!('PreToolUse', UNREADABLE)
+    hooks.normalizeHook!('Stop', {
+      harnuRow: 'row-1',
+      event: { conversationId: ID, fullyIdle: true }
+    })
+    expect(told.map(gate)).toEqual([CLOSED])
+  })
+
+  it('before any probe nothing is told, and the first probe carries the closed gate', async () => {
+    const { adapter, hooks, told } = await watched()
+    hooks.normalizeHook!('PreToolUse', UNREADABLE)
+    expect(told).toEqual([])
+    expect(gate(await adapter.probe())).toEqual(CLOSED)
+  })
+
+  it('gives the bridge force_ask for a gate it could not read', async () => {
+    const { hooks } = await watched()
+    expect(hooks.unreadableReply!('PreToolUse')).toBe('{"decision":"force_ask"}')
   })
 })

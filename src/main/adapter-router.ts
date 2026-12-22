@@ -39,7 +39,12 @@ import type {
   ProviderId
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { adapterFor, mintsSessionIdFor, resetAdaptersForTests } from './adapter-registry'
+import {
+  adapterFor,
+  mintsSessionIdFor,
+  recordManifest,
+  resetAdaptersForTests
+} from './adapter-registry'
 import { isHookSource, type HookInput } from './hook-source'
 
 export const EARLY_BUFFER_MAX_EVENTS = 512
@@ -366,7 +371,7 @@ export function forgetHook(provider: ProviderId, nativeId: string): void {
  */
 export async function startAdapterRouter(
   providers: ProviderId[],
-  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions'>,
+  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions' | 'manifestChanged'>,
   host: {
     /** T545 E5: the own-session ledger's entries for a provider that lists only its own. */
     ownSessions?(provider: ProviderId): ReadonlyArray<AdapterOwnSession>
@@ -377,6 +382,7 @@ export async function startAdapterRouter(
     await adapter.start({
       ...context,
       emit: (ev) => void router.route(provider, ev),
+      manifestChanged: (m) => recordManifest(provider, m),
       // T545 E5: this provider's bindings only, copied, so an adapter can neither see another
       // client's rows nor change the router's.
       bindings: () =>

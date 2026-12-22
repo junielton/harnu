@@ -365,8 +365,27 @@ export interface AdapterLogger {
  * The runner's `spawnChild` is left out until an adapter needs a long-lived child: its stream
  * types are Node types this module cannot import.
  */
+/**
+ * T545 E6: something an adapter wants the operator to see in Activity. `titleKey` and
+ * `descriptionKey` translate it in the renderer; the plain text is what a reader without them shows.
+ */
+export interface AdapterNotice {
+  folderPath: string
+  title: string
+  description: string
+  kind: 'warning'
+  sessionId?: string
+  titleKey?: string
+  descriptionKey?: string
+  params?: Record<string, string | number>
+}
+
 export interface AdapterContext {
   emit(event: AdapterEvent): void
+  /** T545 E6: the adapter's manifest is now this. The host records it synchronously. */
+  manifestChanged?(manifest: CapabilityManifest): void
+  /** T545 E6: tell the operator. Absent: the host shows no notices. */
+  notice?(n: AdapterNotice): void
   dataDir: string
   log: AdapterLogger
   runFile(
