@@ -106,8 +106,16 @@ describe('the contract matches its snapshot', () => {
     expect(Object.keys(SUBS).sort()).toEqual([...ANTIGRAVITY_SURFACE_SUBCOMMANDS].sort())
   })
 
-  it('every declared flag and command is in the snapshot', () => {
-    expect(missingAntigravityDeclared(snapshot)).toEqual([])
+  it('every declared flag and command is in the snapshot, but those newer than it', () => {
+    // `--no-server` arrived in 1.6.0 (T545 E6): the 1.5.30 snapshot cannot list it.
+    expect(missingAntigravityDeclared(snapshot).map((m) => m.name)).toEqual(['--no-server'])
+    expect(ANTIGRAVITY_DECLARED_FLAGS.filter((f) => f.since).map((f) => [f.flag, f.since])).toEqual(
+      [['--no-server', '1.6.0']]
+    )
+  })
+
+  it('--no-server gates nothing: a help without it only stops it being passed', () => {
+    expect(ANTIGRAVITY_DECLARED_FLAGS.find((f) => f.flag === '--no-server')?.gates).toBeUndefined()
   })
 
   it('declares each item once, and only flags the 1.5.30 help or E0 recorded', () => {
@@ -120,6 +128,7 @@ describe('the contract matches its snapshot', () => {
         '--effort',
         '--mode',
         '--model',
+        '--no-server',
         '--prompt-interactive',
         '--settings',
         '--version'
@@ -201,6 +210,18 @@ describe('behaviour pins', () => {
 })
 
 describe('drift', () => {
+  it('a release older than a flag does not count it as dropped', () => {
+    expect(diffAntigravitySurface(snapshot, snapshot).removedDeclared).toEqual([])
+    const patch = { ...snapshot, version: '1.5.32' }
+    expect(diffAntigravitySurface(snapshot, patch).removedDeclared).toEqual([])
+  })
+
+  it('a release from that version on that lacks --no-server is a provider-break', () => {
+    const latest: AntigravitySurface = { ...snapshot, version: '1.7.0' }
+    expect(diffAntigravitySurface(snapshot, latest).removedDeclared.map((m) => m.name)).toEqual([
+      '--no-server'
+    ])
+  })
   it('a release that drops --conversation is a provider-break naming resume', () => {
     const latest: AntigravitySurface = {
       ...snapshot,
@@ -246,6 +267,18 @@ describe('the argv the adapter builds (T545 E3)', () => {
       { harnuSessionId: 'row', cwd: '/w', model: 'm', effort: 'max', posture: 'bypass' }
     )
   ]
+
+  it('declares --no-server, which a standalone launch or resume emits first', () => {
+    for (const start of [{ kind: 'new' }, { kind: 'resume', nativeId: ID }] as const) {
+      const [first] = antigravityLaunchArgs(
+        start,
+        { harnuSessionId: 'row', cwd: '/w' },
+        { standalone: true }
+      )
+      expect(first).toBe('--no-server')
+    }
+    expect(ANTIGRAVITY_DECLARED_FLAGS.map((f) => f.flag)).toContain('--no-server')
+  })
 
   it('uses only declared flags, each listed in the 1.5.30 help', () => {
     const declared = new Set(ANTIGRAVITY_DECLARED_FLAGS.map((f) => f.flag))

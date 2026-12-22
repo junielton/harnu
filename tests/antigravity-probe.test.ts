@@ -22,6 +22,11 @@ import {
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 const TOP = readFileSync(join(__dirname, 'fixtures/antigravity/1.5.30/help.txt'), 'utf8')
+/** A help that lists the flag 1.6.0 added. */
+const TOP_SERVER = TOP.replace(
+  /^( {2}--model .*)$/m,
+  '$1\n  --no-server                     Run standalone'
+)
 
 function memoryStore(initial: string | null = null): ProbeStore & { text: string | null } {
   return {
@@ -275,6 +280,40 @@ describe('the probe', () => {
     const doc = JSON.parse(f.store.text!)
     expect(Object.keys(doc).sort()).toEqual(['antigravity', 'copilot'])
     expect(doc.antigravity.version).toBe('1.5.30')
+  })
+})
+
+describe('the detailed probe result (T545 E6)', () => {
+  it('is empty when the help lists every declared item', async () => {
+    const f = fake()
+    f.setHelp(TOP_SERVER)
+    const r = await createAntigravityProber(f.deps).probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    expect(r.missing).toEqual([])
+    expect(r.manifest.cliVersion).toBe('1.5.30')
+  })
+
+  it('names --no-server on the 1.5.30 help, and switches nothing off for it', async () => {
+    const f = fake()
+    const prober = createAntigravityProber(f.deps)
+    const r = await prober.probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    expect(r.missing).toEqual(['--no-server'])
+    expect(r.manifest).toEqual({ ...ANTIGRAVITY_MANIFEST_DEFAULTS, cliVersion: '1.5.30' })
+    // One probe serves both: no extra process.
+    expect(await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)).toEqual(r.manifest)
+    expect(f.calls).toEqual(['--version', '--help'])
+  })
+
+  it('is null when the probe failed', async () => {
+    const f = fake()
+    f.setVersion(null)
+    const r = await createAntigravityProber(f.deps).probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    expect(r.missing).toBeNull()
+  })
+
+  it('is null when there is no agy', async () => {
+    const f = fake({ resolveCommand: async () => null })
+    const r = await createAntigravityProber(f.deps).probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    expect(r.missing).toBeNull()
   })
 })
 

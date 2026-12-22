@@ -110,9 +110,18 @@ export interface AntigravityProbeDeps {
   log?: (line: string) => void
 }
 
-export function createAntigravityProber(deps: AntigravityProbeDeps): {
+/** A manifest with the names of the declared items the installed help lacks; null: probe failed. */
+export interface DetailedProbe {
+  manifest: CapabilityManifest
+  missing: readonly string[] | null
+}
+
+export interface AntigravityProber {
   probe(defaults: ManifestDefaults): Promise<CapabilityManifest>
-} {
+  probeDetailed(defaults: ManifestDefaults): Promise<DetailedProbe>
+}
+
+export function createAntigravityProber(deps: AntigravityProbeDeps): AntigravityProber {
   const fingerprint = contractFingerprint()
   // Only the latest binary is remembered: an older stamp is never asked for again.
   let last: { key: string; outcome: Promise<ProbeOutcome> } | null = null
@@ -165,7 +174,7 @@ export function createAntigravityProber(deps: AntigravityProbeDeps): {
     const missing = missingAntigravityDeclared(surface)
     if (missing.length) {
       deps.log?.(
-        `[antigravity adapter] Antigravity CLI ${version} no longer lists: ${missing.map((m) => m.name).join(', ')}`
+        `[antigravity adapter] Antigravity CLI ${version} does not list: ${missing.map((m) => m.name).join(', ')}`
       )
     }
     try {
@@ -183,32 +192,47 @@ export function createAntigravityProber(deps: AntigravityProbeDeps): {
     return { version, missing }
   }
 
-  return {
-    async probe(defaults) {
-      const bin = await deps.resolveCommand()
-      if (!bin) return { ...unchecked(defaults, 'not-installed'), cliVersion: null }
-      const stamp = await deps.stamp(bin)
-      if (!stamp) return { ...unchecked(defaults, 'not-installed'), cliVersion: null }
+  async function probeDetailed(defaults: ManifestDefaults): Promise<DetailedProbe> {
+    const absent = {
+      manifest: { ...unchecked(defaults, 'not-installed'), cliVersion: null },
+      missing: null
+    }
+    const bin = await deps.resolveCommand()
+    if (!bin) return absent
+    const stamp = await deps.stamp(bin)
+    if (!stamp) return absent
 
-      const key = `${stamp}#${fingerprint}`
-      if (last?.key !== key) last = { key, outcome: runProbe(bin, key) }
-      const pending = last.outcome
-      const { version, missing } = await pending
-      if (!missing) {
-        // Not kept: a probe that failed is asked again next time.
-        if (last?.outcome === pending) last = null
-        return {
+    const key = `${stamp}#${fingerprint}`
+    if (last?.key !== key) last = { key, outcome: runProbe(bin, key) }
+    const pending = last.outcome
+    const { version, missing } = await pending
+    if (!missing) {
+      // Not kept: a probe that failed is asked again next time.
+      if (last?.outcome === pending) last = null
+      return {
+        manifest: {
           ...unchecked(defaults, 'probe-failed'),
           cliVersion: version,
           withinTestedRange: version ? withinAntigravityRange(version, defaults.testedRange) : false
-        }
+        },
+        missing: null
       }
-      const off = [...new Set(missing.flatMap((m) => m.gates))]
-      return {
+    }
+    const off = [...new Set(missing.flatMap((m) => m.gates))]
+    return {
+      manifest: {
         ...applyAntigravityGates(defaults, off),
         cliVersion: version,
         withinTestedRange: withinAntigravityRange(version!, defaults.testedRange)
-      }
+      },
+      missing: missing.map((m) => m.name)
+    }
+  }
+
+  return {
+    probeDetailed,
+    async probe(defaults) {
+      return (await probeDetailed(defaults)).manifest
     }
   }
 }

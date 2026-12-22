@@ -263,7 +263,7 @@ export function createAntigravityAdapter(
   async function spec(start: AntigravitySessionStart, req: LaunchRequest): Promise<ProcessSpec> {
     const command = await resolveCommand()
     if (!command) throw new Error(MISSING_CLI)
-    const manifest = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    const { manifest, missing } = await prober.probeDetailed(ANTIGRAVITY_MANIFEST_DEFAULTS)
     let hookEnv: Record<string, string> = {}
     await settleHooks(manifest.cliVersion)
     if (deps.hooks && hooksFit(manifest.cliVersion)) {
@@ -282,7 +282,9 @@ export function createAntigravityAdapter(
     if (req.effort && !manifest.launch.effort) {
       throw new Error('This Antigravity CLI takes no effort')
     }
-    const args = antigravityLaunchArgs(start, req)
+    const args = antigravityLaunchArgs(start, req, {
+      standalone: missing !== null && !missing.includes('--no-server')
+    })
     return {
       command,
       args,

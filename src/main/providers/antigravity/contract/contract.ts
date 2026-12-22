@@ -56,7 +56,18 @@ export const ANTIGRAVITY_SURFACE_SUBCOMMANDS = ['conversations', 'mcp', 'plugin'
 const LAUNCH = 'providers/antigravity/adapter.ts (launch and resume, T545 E3)'
 const SETTINGS = 'providers/antigravity/adapter.ts (a session-only settings object, T545 E7)'
 
-export const ANTIGRAVITY_DECLARED_FLAGS: readonly DeclaredFlag<AntigravityGate>[] = [
+/** A declared flag, with the release that added it when that is newer than the snapshot. */
+export type AntigravityFlag = DeclaredFlag<AntigravityGate> & {
+  /** A release older than this cannot have dropped the flag: it never had it. */
+  since?: string
+}
+
+export const ANTIGRAVITY_DECLARED_FLAGS: readonly AntigravityFlag[] = [
+  {
+    flag: '--no-server',
+    usedBy: `${LAUNCH}: every Harnu launch and resume runs standalone, never inside a shared CLI server (plan E6-2)`,
+    since: '1.6.0'
+  },
   {
     flag: '--conversation',
     usedBy: `${LAUNCH}: resume, as --conversation=<id> (E0, P-9)`,

@@ -25,6 +25,11 @@ vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 const TOP = readFileSync(join(__dirname, 'fixtures/antigravity/1.5.30/help.txt'), 'utf8')
 const BIN = '/u/.local/bin/agy'
+/** A help that lists the flag 1.6.0 added. */
+const TOP_SERVER = TOP.replace(
+  /^( {2}--model .*)$/m,
+  '$1\n  --no-server                     Run standalone'
+)
 const ID = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
 
 function setup(opts: { help?: string; bin?: string | null } = {}): {
@@ -98,6 +103,22 @@ describe('a new session', () => {
       adapter.launch({ harnuSessionId: 'r', cwd: '/w', prompt: 'x'.repeat(24_001) })
     ).rejects.toThrow(/^PROMPT_TOO_LARGE: /)
     expect(events).toEqual([])
+  })
+})
+
+describe('standalone (T545 E6, plan E6-2)', () => {
+  it('passes --no-server first while the installed help lists it, on launch and resume', async () => {
+    const { adapter } = setup({ help: TOP_SERVER })
+    const a = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(a.spec.args[0]).toBe('--no-server')
+    const b = await adapter.resume!({ harnuSessionId: 'row-2', cwd: '/w', nativeId: ID })
+    expect(b.spec.args).toEqual(['--no-server', `--conversation=${ID}`])
+  })
+
+  it('drops the argument, never the launch, when the help does not list it', async () => {
+    const { adapter } = setup()
+    const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w', model: 'm' })
+    expect(r.spec.args).toEqual(['--model=m'])
   })
 })
 
