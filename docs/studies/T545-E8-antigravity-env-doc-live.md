@@ -57,6 +57,9 @@ The line proves what Harnu answered, not what the model received.
   step was injected.
 - Whether several smaller steps would each be kept is **not known**: not measured.
 - The CLI logs of the run say nothing about truncation.
+- Only the head is kept: the note follows the marker, and no text of the doc's end.
+- These facts come from what was saved during the run. The run's conversations are removed, so nothing more can
+  be read from them, and `agy` was not run again.
 
 ## Consequences
 
