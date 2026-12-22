@@ -4,7 +4,7 @@ Measured 2026-12-22 with the perf suite (`npm run test:perf`, T697) against the 
 
 ## Result
 
-- **Every Antigravity job is inside both limits** in the median of five: busy run under 50 ms and CPU under 250 ms.
+- **Every Antigravity job is inside both limits** in the median of five: busy run under 50 ms and CPU under 250 ms. That includes the three own-session ledger jobs, measured after the study in their own section.
 - **Every Claude case matches the baseline** (table below).
 - **One case fails in every run, the baseline included:** `cold-boot.perf.ts` (p99 event-loop delay, limit 50 ms). Medians: baseline 523 ms, flag off 505 ms, flag env set 579 ms. The performance contract records that it fails on this machine and passes on CI.
 - **The app with the flag on was not measured against the app with it off.** These are perf-suite figures, not figures of the running app.
@@ -169,6 +169,27 @@ Figures are at reference scale (10,000 bound conversations, 15 live), flag off /
 **Launch preparation** (`main/antigravity-launch-prep`). Once per launch. For all 15 live launches together: busy 1.5 / 1.4 ms, CPU 5.7 / 5.7 ms, 30 fs calls.
 
 **Hook self-check** (`main/antigravity-hook-check`). On Windows, once per app run. PowerShell is stubbed, so this is Harnu's own part only: busy 0.0 / 0.0 ms, CPU 0.2 / 0.2 ms. What PowerShell itself costs on Windows is not measured.
+
+## The own-session ledger (measured after the study)
+
+Three jobs of the own-session ledger had no case when the 15 runs were taken. Their cases were added, their work was given owner names (`df36261c`), and the three were then run five times alone on the same machine (2026-12-22 12:01 to 12:02, `HARNU_EXPERIMENTAL_CLIENTS` unset):
+
+```
+PERF_REPORT=<file> npx vitest run -c vitest.perf.config.mts tests/perf/scale.perf.ts \
+  -t 'main/antigravity-(ledger-load|boot-prune|ledger-note):'
+```
+
+At the ledger's cap of 4,096 conversations, medians of the five runs; no run reported a violation:
+
+| Case                           | Busy run, ms (limit 50) | CPU, ms (limit 250) | At a quarter of the cap (busy / CPU, ms) |
+| ------------------------------ | ----------------------- | ------------------- | ---------------------------------------- |
+| `main/antigravity-boot-prune`  | 27.3 (25.5 to 28.2)     | 69.8                | 6.6 / 15.1                               |
+| `main/antigravity-ledger-load` | 2.4                     | 2.3                 | 0 / 0.8                                  |
+| `main/antigravity-ledger-note` | 1.7                     | 2.4                 | 0 / 1.0                                  |
+
+The boot check issues its 4,096 `stat` calls at once and stays inside the limit, so it was not batched. Its filesystem calls grow with the conversations (1,024, then 4,096).
+
+The load average rose from 4 to 17 during these runs: the samples show the vitest worker itself, `fseventsd` (the fixtures' file creation) and `OrbStack` in two samples (`load-sampler-ledger.txt`). Raw lines are in `ledger-1.jsonl` to `ledger-5.jsonl`. These owner names changed `own-session-ledger.ts` only, which no case of the 15 runs runs.
 
 ## Every Antigravity job that grows with conversations, rows or folders
 
