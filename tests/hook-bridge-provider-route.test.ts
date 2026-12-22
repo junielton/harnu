@@ -404,3 +404,67 @@ describe('a body the adapter cannot read', () => {
     expect(normalizeHook).toHaveBeenCalledWith('PreToolUse', {})
   })
 })
+
+// T545 E8: a hook that is not a gate can carry data back (Antigravity's `SessionStart`).
+describe('a reply to an event that is not a gate', () => {
+  const REPLY = '{"injectSteps":[]}'
+  const BODY = { harnuRow: 'row-1', event: { conversationId: ID } }
+
+  async function replying(replyTo?: HookSource['replyTo']): Promise<{
+    port: number
+    events: BridgeEvent[]
+    askOperator: ReturnType<typeof vi.fn>
+  }> {
+    const events: BridgeEvent[] = []
+    const askOperator = vi.fn(async () => ({ permissionDecision: 'allow' as const, by: 'test' }))
+    const s = await startHookServer((ev) => events.push(ev), TOKEN, {
+      agentHooks: () => ({ ...agyHooks, ...(replyTo ? { replyTo } : {}) }),
+      askOperator
+    })
+    close = s.close
+    return { port: s.port, events, askOperator }
+  }
+
+  const sessionStart = `/agent/antigravity/${TOKEN}/SessionStart`
+
+  it("answers with the adapter's reply, after the event is observed, and asks nobody", async () => {
+    const seen: number[] = []
+    const events: BridgeEvent[] = []
+    const replyTo = vi.fn(() => (seen.push(events.length), REPLY))
+    const s = await startHookServer((ev) => events.push(ev), TOKEN, {
+      agentHooks: () => ({ ...agyHooks, replyTo }),
+      askOperator: async () => null
+    })
+    close = s.close
+    expect(await post(s.port, sessionStart, BODY)).toEqual({ status: 200, text: REPLY })
+    expect(replyTo).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'SessionStart', harnuSessionId: 'row-1' })
+    )
+    expect(seen).toEqual([1])
+    expect(events[0]).toMatchObject({ harnuSessionId: 'row-1', event: 'SessionStart' })
+  })
+
+  it('a null reply answers {}', async () => {
+    const { port } = await replying(() => null)
+    expect((await post(port, sessionStart, BODY)).text).toBe('{}')
+  })
+
+  it('without replyTo the answer stays {} (Claude and Copilot do not change)', async () => {
+    const { port, askOperator } = await replying()
+    expect((await post(port, sessionStart, BODY)).text).toBe('{}')
+    expect(askOperator).not.toHaveBeenCalled()
+  })
+
+  it('a gate is never answered by replyTo: it goes to the operator', async () => {
+    const replyTo = vi.fn(() => REPLY)
+    const { port, askOperator } = await replying(replyTo)
+    const body = {
+      harnuRow: 'row-1',
+      event: { conversationId: ID, toolCall: { name: 'run_command', args: {} } }
+    }
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, body)
+    expect(r.text).toBe('{"decision":"auto_approve"}')
+    expect(askOperator).toHaveBeenCalledTimes(1)
+    expect(replyTo).not.toHaveBeenCalled()
+  })
+})

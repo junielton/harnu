@@ -79,7 +79,7 @@ function fake(over: Partial<AntigravityProbeDeps> = {}): Fake {
   }
 }
 
-describe('the manifest defaults (every gated capability off until its unit lands; E3 wired resume and launch)', () => {
+describe('the manifest defaults (every gated capability off until its unit lands; E3, E4 and E8 wired theirs)', () => {
   it('claims nothing that is not wired', () => {
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS).toEqual({
       provider: 'antigravity',
@@ -93,7 +93,7 @@ describe('the manifest defaults (every gated capability off until its unit lands
       toolRestriction: 'none',
       toolRestrictionExact: false,
       toolCallGate: 'per-call', // E4 D-7, while Harnu's hook group is installed
-      instructionInjection: 'none',
+      instructionInjection: 'append', // E8, while Harnu's hook group is installed
       mcpRegistration: 'none',
       headless: false,
       answersApprovals: true, // E4, while Harnu's hook group is installed

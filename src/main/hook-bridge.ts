@@ -138,7 +138,10 @@ export function routeAgentHook(
 }
 
 /** The part of a provider's adapter the `/agent` route calls. */
-type AgentHooks = Pick<HookSource, 'normalizeHook' | 'serializeDecision' | 'unreadableReply'>
+type AgentHooks = Pick<
+  HookSource,
+  'normalizeHook' | 'serializeDecision' | 'unreadableReply' | 'replyTo'
+>
 
 interface StartedServer {
   port: number
@@ -197,7 +200,7 @@ export function startHookServer(
     provider: string,
     event: string,
     hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>> &
-      Pick<HookSource, 'unreadableReply'>
+      Pick<HookSource, 'unreadableReply' | 'replyTo'>
   ): void {
     let raw = ''
     req.on('data', (c) => {
@@ -219,6 +222,11 @@ export function startHookServer(
       if (!handled) return respond(200, hooks.unreadableReply?.(event) ?? '{}')
       const { normalized, own } = handled
       if (own) return respond(200, hooks.serializeDecision(own.gate, own.decision))
+      // T545 E8: an event that is not a gate can carry data back.
+      if (!normalized.gate) {
+        const reply = hooks.replyTo?.(normalized) ?? null
+        if (reply) return respond(200, reply)
+      }
       if (!normalized.gate || !opts.askOperator) return respond(200, '{}')
       try {
         const decision = await opts.askOperator(provider, normalized)
@@ -277,7 +285,8 @@ export function startHookServer(
         handleAgentHook(req, proven, parts[1], parts[3], {
           normalizeHook: hooks.normalizeHook,
           serializeDecision: hooks.serializeDecision,
-          unreadableReply: hooks.unreadableReply
+          unreadableReply: hooks.unreadableReply,
+          replyTo: hooks.replyTo
         })
         return
       }

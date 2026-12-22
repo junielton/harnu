@@ -17,6 +17,8 @@
  *  - `serializeAntigravityDecision` writes plan D-5's replies: Allow is `auto_approve` (the only
  *    reply that grants past `request-review`, E0; it also overrides the operator's own `ask` rules,
  *    A6 check 7), Deny is `deny` with a reason, anything else `{}` (since 1.5.30: `agy`'s own rules).
+ *  - `antigravityInjectReply` is the one reply that carries data: Harnu's environment doc at
+ *    `SessionStart` (T545 E8).
  */
 import type { AdapterEvent } from '../../../shared/agent-adapter'
 import type { HookInput, NormalizedHook } from '../../hook-source'
@@ -114,6 +116,14 @@ export function createAntigravityHookFold(): AntigravityHookFold {
       // Nothing remembered.
     }
   }
+}
+
+/**
+ * The reply to `SessionStart` that puts `doc` in the conversation as one system message (T545 E8; the
+ * shape E0 pinned as `session-start-inject-steps`). `harnu-hook.sh` accepts exactly this form.
+ */
+export function antigravityInjectReply(doc: string): string {
+  return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: doc } }] })
 }
 
 const DENIED_IN_HARNU = 'Denied in Harnu'

@@ -97,6 +97,8 @@ export interface HookSource {
    * `{}` lets a gated call run names the reply that asks its own user instead. Never an allow.
    */
   unreadableReply?(event: string): string | null
+  /** The reply to a hook that is not a gate, when it carries data (T545 E8). Null: answer `{}`. */
+  replyTo?(n: NormalizedHook): string | null
   /** The reply the CLI reads for a gate's decision; `{}` for none. Never throws. */
   serializeDecision?(
     gate: 'PreToolUse' | 'PermissionRequest',
