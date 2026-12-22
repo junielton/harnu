@@ -14,6 +14,8 @@
  * until E4's live check shows it works.
  */
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import { buildCatalogArgs, stripReserved } from '../../../shared/client-settings'
+import { ANTIGRAVITY_LAUNCH_CATALOG, ANTIGRAVITY_VALUE_SHORT_FLAGS } from './launch-catalog'
 
 export type AntigravitySessionStart = { kind: 'new' } | { kind: 'resume'; nativeId: string }
 
@@ -21,12 +23,32 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * The postures Harnu can start `agy` under (1.5.30 help): `--mode` takes accept-edits, auto and
- * plan; bypass is `--dangerously-skip-permissions`. `ask` waits for E4's live check of
- * `toolPermission: request-review` in the TUI (plan, the capability table).
+ * plan; bypass is `--dangerously-skip-permissions`. `agy` has no mode for "ask before each tool
+ * call", so `ask` is a session-only `--settings` object (T545 E7-1), probed signed out on 1.6.1
+ * (docs/studies/T545-E7-antigravity-settings-probe.md).
  */
-export const ANTIGRAVITY_POSTURES: readonly Posture[] = ['accept-edits', 'auto', 'plan', 'bypass']
+export const ANTIGRAVITY_POSTURES: readonly Posture[] = [
+  'ask',
+  'accept-edits',
+  'auto',
+  'plan',
+  'bypass'
+]
+
+/** The Ask posture's settings: the default agent mode, with every tool call reviewed (E7-1). */
+export const ANTIGRAVITY_ASK_SETTINGS = '{"agentMode":"","toolPermission":"request-review"}'
+
+/** The flag each posture is set by: the probe drops a posture whose flag the CLI no longer lists. */
+export const ANTIGRAVITY_POSTURE_FLAG: Partial<Record<Posture, string>> = {
+  ask: '--settings',
+  'accept-edits': '--mode',
+  auto: '--mode',
+  plan: '--mode',
+  bypass: '--dangerously-skip-permissions'
+}
 
 const POSTURE_FLAGS: Partial<Record<Posture, string>> = {
+  ask: `--settings=${ANTIGRAVITY_ASK_SETTINGS}`,
   'accept-edits': '--mode=accept-edits',
   auto: '--mode=auto',
   plan: '--mode=plan',
@@ -53,6 +75,33 @@ export const ANTIGRAVITY_PROMPT_ARGV_MAX_CHARS = 24_000
 /** Throws unless `id` is a conversation id (a UUID, E0 fixtures): it lands in argv. */
 export function assertAntigravityConversationId(id: string): void {
   if (!UUID_RE.test(id)) throw new Error(`"${id}" is not a conversation id Antigravity CLI accepts`)
+}
+
+/**
+ * `agy`'s parser is Go's: `-model=x` is read as `--model=x` (probed on 1.6.1, plan P-12). One dash
+ * and two or more name characters is therefore a long flag.
+ */
+export function goLongToDouble(a: string): string {
+  return /^-[A-Za-z][A-Za-z0-9-]+(=.*)?$/.test(a) ? `-${a}` : a
+}
+
+/**
+ * The extra arguments without the flags Harnu owns, in every form `agy` reads them. They are judged
+ * in the `--` form; a kept one is passed exactly as written, so a value that happens to start with
+ * one dash is not rewritten.
+ */
+function userArgs(extra: readonly string[]): string[] {
+  const long = extra.map(goLongToDouble)
+  const kept = stripReserved(
+    long,
+    ANTIGRAVITY_LAUNCH_CATALOG.reservedFlags,
+    ANTIGRAVITY_VALUE_SHORT_FLAGS
+  )
+  let i = 0
+  return kept.map((arg) => {
+    while (long[i] !== arg) i++
+    return extra[i++]
+  })
 }
 
 export function antigravityLaunchArgs(
@@ -101,6 +150,9 @@ export function antigravityLaunchArgs(
   if (req.model) args.push(`--model=${req.model}`)
   if (req.effort) args.push(`--effort=${req.effort}`)
   if (posture) args.push(posture)
+  args.push(...buildCatalogArgs(ANTIGRAVITY_LAUNCH_CATALOG, req.options ?? {}))
+  // Extra arguments never carry a flag Harnu owns (T545 D5, D-5).
+  args.push(...userArgs(req.extraArgs ?? []))
   if (start.kind === 'new' && req.prompt) args.push(`--prompt-interactive=${req.prompt}`)
   return args
 }

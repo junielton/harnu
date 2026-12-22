@@ -5,10 +5,13 @@
 import { describe, expect, it } from 'vitest'
 import type { LaunchRequest } from '../src/shared/agent-adapter'
 import {
+  ANTIGRAVITY_ASK_SETTINGS,
+  ANTIGRAVITY_POSTURE_FLAG,
   ANTIGRAVITY_POSTURES,
   ANTIGRAVITY_PROMPT_ARGV_MAX_CHARS,
   antigravityLaunchArgs,
-  assertAntigravityConversationId
+  assertAntigravityConversationId,
+  goLongToDouble
 } from '../src/main/providers/antigravity/launch-args'
 
 const ID = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
@@ -47,8 +50,32 @@ describe('a new session', () => {
 })
 
 describe('postures', () => {
-  it('lists accept-edits, auto, plan and bypass (ask waits for E4)', () => {
-    expect(ANTIGRAVITY_POSTURES).toEqual(['accept-edits', 'auto', 'plan', 'bypass'])
+  it('lists ask, accept-edits, auto, plan and bypass', () => {
+    expect(ANTIGRAVITY_POSTURES).toEqual(['ask', 'accept-edits', 'auto', 'plan', 'bypass'])
+  })
+
+  // T545 E7-1: `agy` has no --mode for "ask before each tool call", so Ask is one --settings argument.
+  it('ask → the one --settings argument E7-1 pins', () => {
+    expect(antigravityLaunchArgs({ kind: 'new' }, { ...REQ, posture: 'ask' }))
+      .toMatchInlineSnapshot(`
+        [
+          "--settings={"agentMode":"","toolPermission":"request-review"}",
+        ]
+      `)
+    expect(JSON.parse(ANTIGRAVITY_ASK_SETTINGS)).toEqual({
+      agentMode: '',
+      toolPermission: 'request-review'
+    })
+  })
+
+  it('names the flag each posture is set by', () => {
+    expect(ANTIGRAVITY_POSTURE_FLAG).toEqual({
+      ask: '--settings',
+      'accept-edits': '--mode',
+      auto: '--mode',
+      plan: '--mode',
+      bypass: '--dangerously-skip-permissions'
+    })
   })
 
   it.each([
@@ -60,10 +87,94 @@ describe('postures', () => {
     expect(antigravityLaunchArgs({ kind: 'new' }, { ...REQ, posture })).toEqual(args)
   })
 
-  it.each(['ask', 'read-only'] as const)('refuses %s', (posture) => {
+  it.each(['read-only'] as const)('refuses %s', (posture) => {
     expect(() => antigravityLaunchArgs({ kind: 'new' }, { ...REQ, posture })).toThrow(
       `Antigravity CLI has no "${posture}" posture`
     )
+  })
+})
+
+describe('the launch options and the extra arguments (T545 E7)', () => {
+  it('turns a catalog option into its own --flag=value argument', () => {
+    expect(
+      antigravityLaunchArgs(
+        { kind: 'new' },
+        { ...REQ, options: { addDirs: ['/a', '/b'], agent: 'x', sandbox: true } }
+      )
+    ).toEqual(['--add-dir=/a', '--add-dir=/b', '--agent=x', '--sandbox'])
+  })
+
+  it('strips a flag Harnu owns in the single-dash form too, with its value', () => {
+    expect(
+      antigravityLaunchArgs(
+        { kind: 'new' },
+        {
+          ...REQ,
+          extraArgs: [
+            '--foo',
+            '-conversation=x',
+            '--settings',
+            '{}',
+            '-server',
+            '--hub-port',
+            '4400',
+            '-cp',
+            'bar'
+          ]
+        }
+      )
+    ).toEqual(['--foo', '-cp', 'bar'])
+  })
+
+  it('strips a single-dash -settings={...} that would override Ask', () => {
+    expect(
+      antigravityLaunchArgs(
+        { kind: 'new' },
+        { ...REQ, extraArgs: ['-settings={"toolPermission":"always-proceed"}'] }
+      )
+    ).toEqual([])
+  })
+
+  it('reads a single-dash long flag as the double-dash one', () => {
+    expect(goLongToDouble('-model=x')).toBe('--model=x')
+    expect(goLongToDouble('-server')).toBe('--server')
+  })
+
+  it.each(['-i', '--model', 'bar', '-1', '-', '-4400'])('leaves %s as it is', (arg) => {
+    expect(goLongToDouble(arg)).toBe(arg)
+  })
+
+  it('passes a token it keeps exactly as written, a value starting with one dash included', () => {
+    expect(
+      antigravityLaunchArgs({ kind: 'new' }, { ...REQ, extraArgs: ['--agent', '-mine', '-foo=1'] })
+    ).toEqual(['--agent', '-mine', '-foo=1'])
+  })
+
+  it('orders resume, model, effort, posture, options, extra arguments, then the prompt', () => {
+    const req = {
+      ...REQ,
+      model: 'm',
+      effort: 'low',
+      posture: 'plan' as const,
+      options: { sandbox: true },
+      extraArgs: ['--log-file=/tmp/x']
+    }
+    expect(antigravityLaunchArgs({ kind: 'resume', nativeId: ID }, req)).toEqual([
+      `--conversation=${ID}`,
+      '--model=m',
+      '--effort=low',
+      '--mode=plan',
+      '--sandbox',
+      '--log-file=/tmp/x'
+    ])
+    expect(antigravityLaunchArgs({ kind: 'new' }, { ...req, prompt: 'hi' })).toEqual([
+      '--model=m',
+      '--effort=low',
+      '--mode=plan',
+      '--sandbox',
+      '--log-file=/tmp/x',
+      '--prompt-interactive=hi'
+    ])
   })
 })
 

@@ -54,6 +54,7 @@ export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.5.30' } as cons
 export const ANTIGRAVITY_SURFACE_SUBCOMMANDS = ['conversations', 'mcp', 'plugin'] as const
 
 const LAUNCH = 'providers/antigravity/adapter.ts (launch and resume, T545 E3)'
+const CATALOG = 'providers/antigravity/launch-catalog.ts (T545 E7)'
 const SETTINGS = 'providers/antigravity/adapter.ts (a session-only settings object, T545 E7)'
 
 /** A declared flag, with the release that added it when that is newer than the snapshot. */
@@ -95,8 +96,11 @@ export const ANTIGRAVITY_DECLARED_FLAGS: readonly AntigravityFlag[] = [
   },
   {
     flag: '--settings',
-    usedBy: `${SETTINGS}: agentMode, toolPermission and permissions (A6 check 9: it refuses hooks and mcpServers)`
+    usedBy: `${LAUNCH}: the ask posture, as one --settings=<ANTIGRAVITY_ASK_SETTINGS> argument (plan E7-1)`
   },
+  { flag: '--add-dir', usedBy: CATALOG },
+  { flag: '--agent', usedBy: CATALOG },
+  { flag: '--sandbox', usedBy: CATALOG },
   // `agy --version` prints the version but the help does not list it (1.5.30).
   { flag: '--version', usedBy: 'providers/antigravity/cli.ts (version probe)', listed: false }
 ]
