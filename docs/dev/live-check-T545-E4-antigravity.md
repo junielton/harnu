@@ -5,7 +5,8 @@
 > repeated step 0 overwrites both backups with the changed files. Use
 > [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) instead, as the
 > [E6 runbook](live-check-T545-E6-antigravity.md) does: `baseline` in place of step 0's copies, and
-> `restore` then `verify` in place of step 9's.
+> `restore` then `verify` in place of step 9's. It needs `S`, and `baseline` also needs `KEEP`, set as
+> step 0 of that runbook sets it.
 
 **Runs only with the operator's explicit yes for this run** (plan D-10). It touches the operator's
 real `~/.gemini/config/hooks.json`, `~/.gemini/antigravity-cli/settings.json` (folder trust) and

@@ -20,11 +20,12 @@ passes.** One failed pin leaves the range at 1.5.30.
 | logs, caches, update status, shared-server state under `~/.gemini/`                    | `agy` itself                                                        | left in place, and listed in the study                                                         |
 | `agy`'s shared server process                                                          | step 3, if it was not already running                               | `agy server stop`, only if this run started it                                                 |
 | `$S/…` (scratchpad)                                                                    | everything else: userData, workspaces, backups, logs                | deleted at the end                                                                             |
-| `~/.harnu-live-check-backups/<time>/`                                                  | step 0, a second copy of the two files                              | left in place; the operator deletes it                                                         |
+| `<main checkout>/.harnu/out/T545-E/live-check-backup/<time>/`                          | step 0, a second copy of the two files (gitignored; step 0 checks)  | left in place; the operator deletes it                                                         |
 
 Nothing is written under `~/.claude`: the isolated instance gets `hook-prefs.json` =
-`{"enabled": false}`, so it installs no Claude hook (docs/dev/live-verify-second-instance.md). Nothing
-is written in any repository.
+`{"enabled": false}`, so it installs no Claude hook (docs/dev/live-verify-second-instance.md). No
+tracked file is written in any repository: the one thing left in the main checkout is the gitignored
+second copy.
 
 ## Processes
 
@@ -52,6 +53,8 @@ or the baseline is not there.
 if [ -n "$ZSH_VERSION" ]; then setopt interactivecomments no_nomatch; fi
 export S="${SCRATCHPAD:?set SCRATCHPAD to the scratchpad of the running session}/e6-live"
 export REPO="$(pwd)"   # this worktree; `node_modules` and `npm` are read from here
+export MAIN="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"   # the main checkout
+export KEEP="$MAIN/.harnu/out/T545-E/live-check-backup"   # the second copy, gitignored
 mkdir -p "$S"
 cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 # Two ports nobody is using: other sessions on this machine serve on fixed ones.
@@ -63,12 +66,16 @@ echo "renderer $RPORT, CDP $CDP_PORT"
 
 The baseline, **once**. [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) copies the two
 real files into `$S`, with their checksums, modes and link targets, or notes that a file was not there. It puts a second copy
-in `~/.harnu-live-check-backups/`, and it refuses to run again, so a changed file can never replace
-the original. Step 1 does not start without it.
+in a dated folder under `$KEEP`, and it refuses to run again, so a changed file can never replace
+the original. Step 1 does not start without it. **Write the path it prints in the report:** it is
+what is left if the scratch folder is cleared.
 
 ```bash
 (
 [ -n "$S" ] && [ -d "$S" ] || { echo "STOP: S is not set. Run the first block." >&2; exit 1; }
+git -C "$MAIN" check-ignore -q "$KEEP/probe" ||
+  { echo "STOP: $KEEP is not ignored by git. Nothing was changed." >&2; exit 1; }
+mkdir -p "$KEEP" || exit 1
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" baseline || exit 1
 touch "$S/start-marker" && : > "$S/conversation-ids.txt"
 unset HARNU_ANTIGRAVITY_ROW HARNU_ANTIGRAVITY_ENDPOINT
@@ -308,7 +315,7 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" verify
 step 0, brings back each file's mode and symlink, and compares all three. The last line of the block
 compares them again, after the `agy` commands that follow the restore. It removes a file only when step 0 noted there was none. If a
 backup is missing or altered it changes nothing and says `NOT RESTORED`: then take the original from
-`~/.harnu-live-check-backups/` by hand. What it writes over is kept in `$S/replaced-*`, so copy that
+the second copy by hand: its path is in `$S/durable-copy.txt` and in the report. What it writes over is kept in `$S/replaced-*`, so copy that
 out before the scratch folder is deleted if the operator changed those files during the run.
 
 If the conversation list differs, remove only ids that are in `created-ids.txt`. A conversation that
@@ -317,7 +324,7 @@ is not there may be the operator's: leave it and say so.
 ## Results to report
 
 Write `docs/studies/T545-E6-antigravity-1.6.1-pins.md` with one row per line below (pass or fail, with
-the evidence), the version before and after, and the output of the final check.
+the evidence), the version before and after, the output of the final check, and the path of the second copy.
 
 | Check                             | Pass when                                                                                         |
 | --------------------------------- | ------------------------------------------------------------------------------------------------- |

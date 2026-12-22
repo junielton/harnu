@@ -6,7 +6,8 @@
 #   bash live-check-T545-E6-files.sh restore    # any number of times, after the app is gone
 #   bash live-check-T545-E6-files.sh verify     # last: content, mode and link as before?
 #
-# Needs S (the run's scratch folder). It deletes a file only when `baseline` recorded that there was
+# Needs S (the run's scratch folder). `baseline` also needs KEEP, an existing folder outside S where a
+# second copy goes, so a cleared scratch folder does not lose the originals. It deletes a file only when `baseline` recorded that there was
 # none, and it saves whatever it writes over. A save can turn a 0600 file into 0644, or a symlink into
 # a regular file, so both are recorded and brought back. Tested by tests/live-check-runbook.test.ts.
 
@@ -55,9 +56,20 @@ judge() {
   fi
 }
 
+# Where the second copy is: as step 0 recorded it, or as much as is known without the scratch folder.
+second_copy() {
+  if [ -n "$S" ] && [ -f "$S/durable-copy.txt" ]; then
+    cat "$S/durable-copy.txt"
+  else
+    echo "the folder step 0 printed${KEEP:+, under $KEEP}"
+  fi
+}
+
 require_scratch() {
-  [ -n "$S" ] || die "S is not set. Nothing was changed."
-  [ -d "$S" ] || die "S is not a folder: $S. Nothing was changed."
+  [ -n "$S" ] || die "S is not set. Nothing was changed.
+If step 0 already ran, the second copy is in $(second_copy)."
+  [ -d "$S" ] || die "S is not a folder: $S. Nothing was changed.
+If step 0 already ran, the second copy is in $(second_copy)."
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME is not a folder. Nothing was changed."
 }
 
@@ -67,11 +79,23 @@ require_baseline() {
   for name in $NAMES; do
     judge "$name" >/dev/null ||
       die "$1: the $name backup is missing or altered, and nothing says there was no file.
-Look in $S and in $HOME/.harnu-live-check-backups/ and put the file back by hand."
+Look in $S and in $(second_copy) and put the file back by hand."
   done
 }
 
+# Sets keep_at, the absolute path of KEEP.
+require_keep() {
+  [ -n "${KEEP:-}" ] || die "KEEP is not set: the folder for the second copy. Nothing was changed."
+  [ -d "$KEEP" ] || die "KEEP is not an existing folder: $KEEP. Nothing was changed."
+  keep_at="$(cd "$KEEP" && pwd -P)" && scratch_at="$(cd "$S" && pwd -P)" ||
+    die "could not open KEEP or S. Nothing was changed."
+  case "$keep_at/" in
+    "$scratch_at"/*) die "KEEP is the scratch folder or inside it: $KEEP. Nothing was changed." ;;
+  esac
+}
+
 baseline() {
+  require_keep
   for name in $NAMES; do
     for kept in "$S/$name.json.before" "$S/$name.sha-before" "$S/$name.absent" \
       "$S/$name.mode" "$S/$name.link" "$S/home"; do
@@ -83,8 +107,8 @@ Taking it again would save the files the run has changed. To undo the run, use: 
   done
 
   umask 077
-  durable="$HOME/.harnu-live-check-backups/$(date +%Y%m%d-%H%M%S)-$$"
-  mkdir -p "$durable" || die "could not create $durable."
+  durable="$keep_at/$(date +%Y%m%d-%H%M%S)-$$"
+  mkdir "$durable" || die "could not create $durable."
   for name in $NAMES; do
     real="$(target "$name")"
     if [ -f "$real" ]; then
@@ -107,7 +131,8 @@ Taking it again would save the files the run has changed. To undo the run, use: 
     fi
   done
   printf '%s\n' "$HOME" >"$S/home"
-  echo "second copy, outside the scratch folder: $durable" | tee "$S/durable-copy.txt"
+  printf '%s\n' "$durable" >"$S/durable-copy.txt"
+  echo "second copy, outside the scratch folder: $durable (write this path in the report)"
 }
 
 # What is not as the baseline recorded it, e.g. "content, mode". Empty when all is.
