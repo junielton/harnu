@@ -6338,6 +6338,13 @@
       "bypass": "Bypass"
     },
     "pane": {
+      "hookProblem": {
+        "check-pending": "Checking that Harnu's hook runs. Until then approvals stay in the client.",
+        "check-failed": "Harnu's hook did not run on this computer (PowerShell policy or setup), so approvals stay in the client. Harnu tries again at the next session or restart.",
+        "path-percent": "Harnu will not write its hook group: the path of its script holds a % sign, so approvals stay in the client.",
+        "path-quote": "Harnu will not write its hook group: the path of its script holds a \" sign, so approvals stay in the client.",
+        "system-root": "Harnu will not write its hook group: SystemRoot gives no usable path to Windows PowerShell, so approvals stay in the client."
+      },
       "hookFile": {
         "installed": "Harnu keeps one hook group, harnu, in {path}.",
         "disabled": "You switched Harnu's hook group off in {path}, so approvals stay in the client.",

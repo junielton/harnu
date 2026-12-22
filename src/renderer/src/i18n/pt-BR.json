@@ -6338,6 +6338,13 @@
       "bypass": "Ignorar permissões"
     },
     "pane": {
+      "hookProblem": {
+        "check-pending": "Verificando se o hook do Harnu roda. Até lá, as aprovações ficam no cliente.",
+        "check-failed": "O hook do Harnu não rodou neste computador (política ou instalação do PowerShell), então as aprovações ficam no cliente. O Harnu tenta de novo na próxima sessão ou reinício.",
+        "path-percent": "O Harnu não vai gravar o grupo de hooks: o caminho do script tem um sinal %, então as aprovações ficam no cliente.",
+        "path-quote": "O Harnu não vai gravar o grupo de hooks: o caminho do script tem um sinal \", então as aprovações ficam no cliente.",
+        "system-root": "O Harnu não vai gravar o grupo de hooks: SystemRoot não dá um caminho utilizável para o Windows PowerShell, então as aprovações ficam no cliente."
+      },
       "hookFile": {
         "installed": "O Harnu mantém um grupo de hooks, harnu, em {path}.",
         "disabled": "Você desativou o grupo de hooks do Harnu em {path}, então as aprovações ficam no cliente.",

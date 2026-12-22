@@ -174,6 +174,23 @@ describe('ClientsPane', () => {
     expect(line.classes()).toContain('text-warning')
   })
 
+  // T545 E10 (delta 2): the file's state alone would say all is well, or promise a rewrite.
+  it.each([
+    ['installed', 'check-pending', 'Checking that'],
+    ['installed', 'check-failed', 'did not run'],
+    ['missing', 'path-percent', 'holds a % sign'],
+    ['changed', 'path-quote', 'holds a " sign'],
+    ['missing', 'system-root', 'SystemRoot']
+  ] as const)('%s with %s says why, in the warning colour', async (state, problem, said) => {
+    list = [CLAUDE, { ...HOOKED, hookFile: { path: '~/h.json', state, problem } }]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toContain(said)
+    expect(line.text()).toContain('approvals stay in the client')
+    expect(line.text()).not.toContain('writes it again')
+    expect(line.classes()).toContain('text-warning')
+  })
+
   it('shows no such line for a client that writes none, or one that is off', async () => {
     list = [CLAUDE, { ...HOOKED, hookFile: null }]
     let w = await open()

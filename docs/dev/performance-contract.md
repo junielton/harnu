@@ -142,7 +142,8 @@ _enforced_ by `tests/perf/monitor-overhead.perf.ts`.
 **An adapter must** run its work under an owner that names the adapter, so a stall from a second provider is
 never reported as Claude's or as unowned. The scheme is `adapter:<provider>.<job>` with the owner kind `job`
 (ADR-0028 §10): for Copilot, `list`, `boot-watch`, `hook:<event>` and `headless-parse`; for Antigravity,
-`list`, `boot-watch`, `hook:<event>` and `launch` (`tests/stall-owner-adapter.test.ts`). Each Antigravity job
+`list`, `boot-watch`, `hook:<event>`, `launch` and, on Windows, `hook-check`
+(`tests/stall-owner-adapter.test.ts`, `tests/antigravity-hook-check.test.ts`). Each Antigravity job
 has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 
 | Case                                | Owner                              | Runs                |
@@ -151,6 +152,7 @@ has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 | `main/antigravity-boot-watch`       | `adapter:antigravity.boot-watch`   | once per launch     |
 | `main/antigravity-hook-burst`       | `adapter:antigravity.hook:<event>` | once per hook event |
 | `main/antigravity-launch-prep`      | `adapter:antigravity.launch`       | once per launch     |
+| `main/antigravity-hook-check`       | `adapter:antigravity.hook-check`   | once per app run    |
 
 An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a
 refresh sits after an `await` in the shared config reader, so a stall there is named by the sampled stack.

@@ -81,10 +81,47 @@ function commandFor(
   systemRoot: string | undefined
 ): string | null {
   if (platform !== 'win32') return `bash ${shellQuote(scriptPath)} ${event}`
-  const powershell = windowsPowerShell(systemRoot)
-  return powershell
-    ? `${powershell} -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ps1Of(scriptPath)}" ${event}`
-    : null
+  const argv = windowsHookArgv(scriptPath, event, systemRoot)
+  if (!argv) return null
+  const ps1 = ps1Of(scriptPath)
+  return [argv.file, ...argv.args.map((a) => (a === ps1 ? `"${a}"` : a))].join(' ')
+}
+
+/**
+ * The program and arguments of one Windows entry, as a list: the group writes them as a command line,
+ * and the self-check (`hook-check.ts`) runs them. Null when there is no path to PowerShell.
+ */
+export function windowsHookArgv(
+  scriptPath: string,
+  event: string,
+  systemRoot: string | undefined = process.env.SystemRoot
+): { file: string; args: string[] } | null {
+  const file = windowsPowerShell(systemRoot)
+  if (!file) return null
+  return {
+    file,
+    args: [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      ps1Of(scriptPath),
+      event
+    ]
+  }
+}
+
+/** Why Harnu will not write its group for this script, or null when it can. */
+export function unwritableReason(
+  scriptPath: string,
+  platform: NodeJS.Platform = process.platform,
+  systemRoot: string | undefined = process.env.SystemRoot
+): 'path-percent' | 'path-quote' | 'system-root' | null {
+  if (platform !== 'win32') return null
+  const unsafe = unsafeForCmd(ps1Of(scriptPath))
+  if (unsafe) return `path-${unsafe}`
+  return windowsPowerShell(systemRoot) ? null : 'system-root'
 }
 
 /**
@@ -147,17 +184,13 @@ export async function ensureHarnuGroup(
 ): Promise<HookGroupState> {
   const state = await checkHarnuGroup(hooksFile, scriptPath, platform, systemRoot)
   if (state !== 'missing' && state !== 'changed') return state
-  const unsafe = platform === 'win32' ? unsafeForCmd(ps1Of(scriptPath)) : null
-  if (unsafe) {
-    log(
-      `[antigravity] not writing Harnu's hook group: the script path holds a ${unsafe} sign, which cmd.exe cannot pass`
-    )
-    return 'missing'
-  }
-  const group = harnuHookGroup(scriptPath, platform, systemRoot)
+  const reason = unwritableReason(scriptPath, platform, systemRoot)
+  const group = reason ? null : harnuHookGroup(scriptPath, platform, systemRoot)
   if (!group) {
     log(
-      "[antigravity] not writing Harnu's hook group: SystemRoot does not give a full path to PowerShell that cmd.exe can run unquoted"
+      reason === 'path-percent' || reason === 'path-quote'
+        ? `[antigravity] not writing Harnu's hook group: the script path holds a ${reason.slice('path-'.length)} sign, which cmd.exe cannot pass`
+        : "[antigravity] not writing Harnu's hook group: SystemRoot does not give a full path to PowerShell that cmd.exe can run unquoted"
     )
     return 'missing'
   }

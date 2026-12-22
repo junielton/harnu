@@ -133,10 +133,14 @@ const eyebrowStyle =
           <SettingHint
             v-if="c.enabled && c.hookFile"
             data-test="hook-file"
-            :class="{ 'text-warning': c.hookFile.state !== 'installed' }"
+            :class="{ 'text-warning': c.hookFile.problem || c.hookFile.state !== 'installed' }"
             style="width: 100%; margin-top: -8px; overflow-wrap: anywhere"
           >
-            {{ t(`clients.pane.hookFile.${c.hookFile.state}`, { path: c.hookFile.path }) }}
+            {{
+              c.hookFile.problem
+                ? t(`clients.pane.hookProblem.${c.hookFile.problem}`)
+                : t(`clients.pane.hookFile.${c.hookFile.state}`, { path: c.hookFile.path })
+            }}
           </SettingHint>
         </div>
       </div>

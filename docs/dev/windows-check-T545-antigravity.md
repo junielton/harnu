@@ -125,7 +125,10 @@ Start Harnu with its own scratch data, so your usual Harnu (if any) is not touch
       If it says Not installed, Harnu did not find the binary: send the W-2 output.
 - [ ] Turn the Antigravity CLI switch on. Quit Harnu and start it again the same way.
 - [ ] Settings → Clients still shows Antigravity CLI on, with the line "Harnu keeps one hook group,
-      harnu, in ~\.gemini\config\hooks.json." If it shows another line instead, send its exact text.
+      harnu, in ~\.gemini\config\hooks.json." For a few seconds after the start it may read
+      "Checking that Harnu's hook runs." If it settles on any other line, send its exact text. The
+      normal line means Harnu ran its script once with Windows PowerShell and got `{}` back. It does
+      not test `agy`, `cmd.exe` or the connection to Harnu: W-5 to W-7 do.
 
 ## W-4 Harnu's hook group is in Antigravity's file
 
@@ -152,9 +155,7 @@ New-Item -ItemType Directory -Force "$env:TEMP\agy check folder" | Out-Null
 ```
 
 - [ ] Add the folder `%TEMP%\agy check folder` in Harnu (sidebar, **Add folder**).
-- [ ] On its tab strip, **+** → **New session**, and pick **Antigravity CLI** in the client picker.
-- [ ] Antigravity asks whether to trust the folder; answer yes.
-- [ ] Before the first prompt, record the folder a hook starts in. These lines add a second, temporary
+- [ ] Before you start the session, so that `agy` reads it, record the folder a hook starts in. These lines add a second, temporary
       group to `hooks.json`, next to Harnu's, and keep a copy of the file:
 
   ```powershell
@@ -166,6 +167,8 @@ New-Item -ItemType Directory -Force "$env:TEMP\agy check folder" | Out-Null
   [System.IO.File]::WriteAllText($hooks, ($json | ConvertTo-Json -Depth 10))
   ```
 
+- [ ] On its tab strip, **+** → **New session**, and pick **Antigravity CLI** in the client picker.
+- [ ] Antigravity asks whether to trust the folder; answer yes.
 - [ ] Type the first prompt, `Say hello and nothing else.` Within about 10 seconds of pressing
       Enter, the row's dot in the sidebar turns to working and then idle. It is not dashed ("no
       signal").

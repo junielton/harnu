@@ -8973,7 +8973,10 @@ content, the card was widened to `min(92vw, 940px)`.
   - **A file outside Harnu**: a client that writes a file outside Harnu's own data shows, while it is
     on, one `SettingHint` line naming the file and the state of Harnu's part of it, under the switch,
     across the whole row. `--text-3` while Harnu's part is in place, `--warning` otherwise. No new
-    token, no action.
+    token, no action. When the file's state alone would mislead (T545 E10, Windows), that one line says
+    why instead, in `--warning`, and never promises a rewrite: Harnu is still checking that its hook
+    runs; the check failed; or Harnu will not write its entry (a `%` or `"` in the script's path, or
+    no usable path to Windows PowerShell). Each ends by saying approvals stay in the client.
   - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
     the terminal-only tier recognizes, each with the Unmanaged badge, no action.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style

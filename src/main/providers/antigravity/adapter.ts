@@ -22,6 +22,7 @@ import type {
   AdapterEvent,
   AgentAdapter,
   CapabilityManifest,
+  ClientHookFile,
   ClientStatics,
   LaunchRequest,
   LaunchResult,
@@ -66,7 +67,13 @@ import {
   type AntigravityHookDeps
 } from './hook-launch'
 import { HARNU_ANTIGRAVITY_ENDPOINT_ENV } from './hook-script'
-import { checkHarnuGroup, type HookGroupState } from './hook-file'
+import {
+  checkHarnuGroup,
+  unwritableReason,
+  windowsHookArgv,
+  type HookGroupState
+} from './hook-file'
+import { createHookCheck, runHookOnce, type HookCheckState } from './hook-check'
 import { createUnreadableNotice } from './unreadable-notice'
 
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
@@ -280,19 +287,60 @@ export function createAntigravityAdapter(
   /** T545 E6: the last `PreToolUse` body could not be read, so its calls are asked in `agy`. */
   let unreadableGate = false
 
+  /** Read when used, like every other value of `deps.hooks`. */
+  const hookPlatform = (): NodeJS.Platform => deps.hooks?.platform ?? process.platform
   /**
-   * What the adapter declares, from a probe result. While Harnu's group is not installed, or a gate
-   * body cannot be read, approvals go back to the client and nothing gates a call, so the Sentinel
-   * cannot deny one either. Without the group no reply can carry the environment doc (T545 E8).
+   * T545 E10: on Windows a group can read `installed` while its script never runs, so Harnu claims
+   * nothing until the hook has run once (`hook-check.ts`). Elsewhere there is nothing to check.
+   */
+  const hookCheck = createHookCheck({
+    run: (file, args, opts) => (deps.hooks?.run ?? runHookOnce)(file, args, opts),
+    settled: () => {
+      ctx?.clientChanged?.()
+      announce()
+    },
+    log
+  })
+  const selfCheck = (): HookCheckState =>
+    hookPlatform() === 'win32' ? hookCheck.state() : 'passed'
+
+  /** Start the self-check when one is due; never waits for it. `retryNow`: a launch is asking. */
+  function checkHook(retryNow: boolean): void {
+    if (!deps.hooks || hookPlatform() !== 'win32' || groupState !== 'installed') return
+    const argv = windowsHookArgv(
+      antigravityScriptPath(deps.hooks),
+      'PreToolUse',
+      deps.hooks.systemRoot
+    )
+    if (argv) hookCheck.request(argv, deps.hooks.scriptDir, retryNow)
+  }
+
+  /** Why the file's state alone would mislead Settings → Clients, or undefined. */
+  function hookProblem(hooks: AntigravityHookDeps): ClientHookFile['problem'] {
+    if (groupState === 'installed') {
+      const check = selfCheck()
+      return check === 'passed' ? undefined : `check-${check}`
+    }
+    if (groupState !== 'missing' && groupState !== 'changed') return undefined
+    const reason = unwritableReason(antigravityScriptPath(hooks), hookPlatform(), hooks.systemRoot)
+    return reason ?? undefined
+  }
+
+  /**
+   * What the adapter declares, from a probe result. While Harnu's group is not installed, its script
+   * is not known to run, or a gate body cannot be read, approvals go back to the client and nothing
+   * gates a call, so the Sentinel cannot deny one either. Without the group, or with a script that
+   * failed its check, no reply can carry the environment doc (T545 E8).
    */
   function overrides(m: CapabilityManifest): CapabilityManifest {
     const installed = groupState === 'installed'
-    if (installed && !unreadableGate) return m
+    const check = selfCheck()
+    if (installed && check === 'passed' && !unreadableGate) return m
     return {
       ...m,
       answersApprovals: false,
       toolCallGate: 'none',
-      ...(installed ? {} : { instructionInjection: 'none' as const })
+      ...(installed && check !== 'failed' ? {} : { instructionInjection: 'none' as const })
     }
   }
 
@@ -336,6 +384,7 @@ export function createAntigravityAdapter(
           deps.hooks.systemRoot
         )
       )
+      checkHook(false)
     }
     return overrides(lastManifest)
   }
@@ -356,7 +405,10 @@ export function createAntigravityAdapter(
     if (deps.hooks) {
       const h = await antigravityHookEnv(deps.hooks, log)
       readGroup(h.state)
-      hookEnv = h.env
+      checkHook(true)
+      // A script that failed its check gets no endpoint: it prints {} and the client asks, as the
+      // Clients row says.
+      hookEnv = selfCheck() === 'failed' ? {} : h.env
     }
     // The launch's own synchronous work, named as such (P9). `withOwner` times no further than an
     // `await`, so it wraps this segment and not the async body around it.
@@ -400,7 +452,10 @@ export function createAntigravityAdapter(
     async start(context): Promise<void> {
       ctx = context
       // Only while the client is on: the registry starts no adapter for a client that is off.
-      if (deps.hooks) readGroup(await prepareAntigravityHooks(deps.hooks, log))
+      if (deps.hooks) {
+        readGroup(await prepareAntigravityHooks(deps.hooks, log))
+        checkHook(false)
+      }
     },
     async dispose(): Promise<void> {
       await unreadable.settle()
@@ -454,7 +509,12 @@ export function createAntigravityAdapter(
     },
     hookFile() {
       if (!deps.hooks || groupState === null) return null
-      return { path: tildify(deps.hooks.hooksFile), state: groupState }
+      const problem = hookProblem(deps.hooks)
+      return {
+        path: tildify(deps.hooks.hooksFile),
+        state: groupState,
+        ...(problem ? { problem } : {})
+      }
     },
     foldHook: (input) => fold.fold(input),
     forgetHook: (nativeId) => fold.forget(nativeId),

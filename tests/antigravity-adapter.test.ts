@@ -25,6 +25,7 @@ import {
   createAntigravityAdapter
 } from '../src/main/providers/antigravity/adapter'
 import type { AntigravityProbeDeps } from '../src/main/providers/antigravity/probe'
+import type { HookRunner } from '../src/main/providers/antigravity/hook-check'
 import type { AntigravityHookDeps } from '../src/main/providers/antigravity/hook-launch'
 import { HARNU_ANTIGRAVITY_ENDPOINT_ENV } from '../src/main/providers/antigravity/hook-script'
 import { checkHarnuGroup, harnuHookGroup } from '../src/main/providers/antigravity/hook-file'
@@ -399,13 +400,111 @@ describe('hooks (E4)', () => {
 
   // Delta 1: the Windows group names PowerShell under SystemRoot, at launch and at every probe.
   it('on Windows, reads its own group as installed with the same SystemRoot', async () => {
-    const { adapter, deps, dir } = hookSetup('/ud/hook-endpoint')
-    deps.platform = 'win32'
-    deps.systemRoot = 'C:\\Windows'
+    const { adapter, deps, dir } = windowsSetup(async () => ({ stdout: '{}' }))
     await adapter.start(ctx)
     await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
-    expect((await adapter.probe()).answersApprovals).toBe(true)
     expect(adapter.hookFile!()!.state).toBe('installed')
+    expect(deps.systemRoot).toBe('C:\\Windows')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  // Delta 2: the group can read installed while the script never runs, and agy then fails open.
+  function windowsSetup(run: HookRunner): ReturnType<typeof hookSetup> {
+    const setup = hookSetup()
+    setup.deps.platform = 'win32'
+    setup.deps.systemRoot = 'C:\\Windows'
+    setup.deps.run = run
+    return setup
+  }
+  const settle = (): Promise<void> => new Promise((r) => setImmediate(r))
+
+  it('on Windows, claims nothing while the self-check is out, and approvals once it passes', async () => {
+    let answer: (r: { stdout: string }) => void = () => {}
+    const run = vi.fn<HookRunner>(() => new Promise((r) => (answer = r)))
+    const { adapter, dir } = windowsSetup(run)
+    const told: CapabilityManifest[] = []
+    const clientChanged = vi.fn()
+    // `start` and `probe` come back with the check still out: neither waits for PowerShell.
+    await adapter.start({ ...ctx, manifestChanged: (m) => told.push(m), clientChanged })
+    const pending = await adapter.probe()
+    expect(pending.answersApprovals).toBe(false)
+    expect(pending.toolCallGate).toBe('none')
+    // The doc can still arrive if the hook turns out to run.
+    expect(pending.instructionInjection).toBe('append')
+    expect(adapter.hookFile!()).toMatchObject({ state: 'installed', problem: 'check-pending' })
+    expect(run).toHaveBeenCalledTimes(1)
+    clientChanged.mockClear()
+
+    answer({ stdout: '{}' })
+    await settle()
+    expect(clientChanged).toHaveBeenCalled()
+    expect(told.at(-1)).toMatchObject({ answersApprovals: true, toolCallGate: 'per-call' })
+    expect(adapter.hookFile!()).not.toHaveProperty('problem')
+    expect((await adapter.probe()).answersApprovals).toBe(true)
+    expect(run).toHaveBeenCalledTimes(1)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('on Windows, a self-check that fails claims nothing, says why, and runs again at a launch only', async () => {
+    const run = vi.fn<HookRunner>(async () => ({ stdout: '{"decision":"deny","reason":"x"}' }))
+    const { adapter, dir } = windowsSetup(run)
+    const events: AdapterEvent[] = []
+    await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+    await settle()
+    const m = await adapter.probe()
+    expect(m).toMatchObject({
+      answersApprovals: false,
+      toolCallGate: 'none',
+      instructionInjection: 'none'
+    })
+    expect(adapter.hookFile!()).toMatchObject({ state: 'installed', problem: 'check-failed' })
+    await adapter.probe()
+    await settle()
+    expect(run).toHaveBeenCalledTimes(1)
+
+    const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w', instructions: 'the doc' })
+    await settle()
+    expect(run).toHaveBeenCalledTimes(2)
+    // No endpoint: what the row says, approvals in the client, is then what happens.
+    expect(r.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
+    // No hook, no doc: the row says it started without one.
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'session.metadata.updated',
+        metadata: { environmentDoc: 'missed' }
+      })
+    )
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('on macOS and Linux there is no self-check', async () => {
+    const { adapter, deps, dir } = hookSetup()
+    const run = vi.fn<HookRunner>()
+    deps.platform = 'darwin'
+    deps.run = run
+    await adapter.start(ctx)
+    expect((await adapter.probe()).answersApprovals).toBe(true)
+    expect(adapter.hookFile!()).not.toHaveProperty('problem')
+    expect(run).not.toHaveBeenCalled()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  // Note 5: "written again at the next start" is not true of a group Harnu will not write.
+  it('on Windows, says why when it cannot write its group', async () => {
+    const run = vi.fn<HookRunner>()
+    const { adapter, deps, dir } = windowsSetup(run)
+    deps.systemRoot = 'Windows'
+    await adapter.start(ctx)
+    expect(adapter.hookFile!()).toMatchObject({ state: 'missing', problem: 'system-root' })
+    mkdirSync(join(deps.hooksFile, '..'), { recursive: true })
+    writeFileSync(deps.hooksFile, '{"harnu":{"Stop":[]}}')
+    await adapter.probe()
+    expect(adapter.hookFile!()).toMatchObject({ state: 'changed', problem: 'system-root' })
+    deps.systemRoot = 'C:\\Windows'
+    deps.scriptDir = join(dir, 'a%b')
+    await adapter.probe()
+    expect(adapter.hookFile!()).toMatchObject({ state: 'changed', problem: 'path-percent' })
+    expect(run).not.toHaveBeenCalled()
     rmSync(dir, { recursive: true, force: true })
   })
 
