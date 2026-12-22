@@ -192,7 +192,8 @@ A line under the Antigravity switch names that file and says how the group is:
 - **Missing** or **edited**: Harnu writes it again at its next start.
 - **Unreadable**: the file is not readable JSON, so Harnu leaves it alone. Fix it, then restart.
 
-In every state but the first, approvals stay in Antigravity's own terminal.
+In every state but the first, approvals stay in Antigravity's own terminal, and a new session gets no
+[environment doc](sessions.md#sessions-of-another-client).
 
 Antigravity updates itself. When the installed version is one Harnu has not tested, Settings → Clients
 and the session's hover say "tested up to …" with the last

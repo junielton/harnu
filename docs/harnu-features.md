@@ -1,4 +1,4 @@
-<!-- harnu-features v199 (2026-12-21) -->
+<!-- harnu-features v200 (2026-12-22) -->
 
 # You are running inside Harnu
 
@@ -107,7 +107,9 @@ that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you pa
 client runs its own defaults, never the folder's Claude boot config. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
-through them; read its result from the repo (a commit, a PR) or its row.
+through them; read its result from the repo (a commit, a PR) or its row. An Antigravity session Harnu starts gets
+this doc as a system message with its first prompt (not on a resume, and only while the `harnu` group is
+installed), and no `mcp__harnu__*` verbs.
 
 **`create_session` blocks until materialized (up to ~60s)** — treat it as a slow verb in
 a fan-out. `ok:false` with `SPAWN_NOT_MATERIALIZED` means the spawn did not confirm in

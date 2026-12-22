@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-22
+
+### Added
+
+- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again.
+
 ## 2026-12-21
 
 ### Added
