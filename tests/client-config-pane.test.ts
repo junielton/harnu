@@ -194,6 +194,22 @@ describe('an unknown version (verification of E7)', () => {
   })
 })
 
+describe('a long choice list (verification of E7)', () => {
+  it('lets the control drop under its label and wrap, instead of squeezing the label out', async () => {
+    const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    await chooseCopilot(w)
+    const group = w.find('[role="radiogroup"][aria-label="Default permission mode"]').element
+    const control = group.parentElement!.parentElement!
+    const row = control.parentElement!
+    expect(row.classList.contains('flex-wrap')).toBe(true)
+    expect(control.classList.contains('shrink-0')).toBe(false)
+    expect(control.classList.contains('min-w-0')).toBe(true)
+    // The label keeps a width of its own to wrap against.
+    expect((row.firstElementChild as HTMLElement).style.flexBasis).toBe('220px')
+    expect(control.querySelector('button[title]')!.classList.contains('shrink-0')).toBe(true)
+  })
+})
+
 describe('configurableClients', () => {
   it('counts enabled clients that declare a config file, Claude first', async () => {
     const { configurableClients } = await import('../src/renderer/src/lib/client-choice')

@@ -9117,10 +9117,15 @@ the editor's state).
   Controls on the right by type:
   - **toggle:** 34×20px pill switch (`bg-accent` on / `bg-surface-2` off, border
     `--border-2`, knob `--accent-ink`/`--text-3`).
-  - **select:** bordered `<select>` (`border --border`, `bg-surface`, radius `5px`, 12px).
+  - **select:** `SegmentedControl` `size="sm"`, with the raw value as an extra option when the file
+    holds one the list doesn't name.
   - **number / text:** bordered input (same anatomy; number in `font-mono`).
   - **reset:** `rotate-ccw` icon 13px `--text-4` → hover `--text-2`, disabled (opacity
     `0.3`) when the option isn't "Set". Reverts the key to its default (delete via `UNSET`).
+  - **A control too wide for the row** (a long choice list, such as Antigravity's colour scheme):
+    the row wraps. The label column keeps at least 220px; a control that cannot sit beside it moves
+    to its own line under the label, right-aligned, and the segmented options wrap inside that
+    width. The label is never squeezed and the reset button stays inside the row.
 - **Advanced (raw):** on-disk keys **not covered** by a catalog control, in read-only
   mode (`<pre>` `font-mono` 11px `--text-4` over `--surface-2`), preserved intact on
   save. Covers both unknown top-level keys and **orphaned sub-keys** of a partially

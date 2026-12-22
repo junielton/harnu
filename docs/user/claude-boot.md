@@ -34,6 +34,10 @@ Antigravity's form has:
 
 It has no tool allow or deny list. Flags Harnu manages itself (`--conversation`, `--prompt-interactive`, `--settings`, `--print` and a few more, in their one-dash form too) are dropped from **Extra arguments**.
 
+Antigravity takes nothing after a stray word, and a flag that needs a value and is left last would take
+your first prompt as that value. Harnu does not start the session in those cases: it shows a message
+naming the argument. Write values as `--flag=value`, and remove `--`, `-` and words no flag takes.
+
 With only Claude Code on, these screens look exactly as before.
 
 ## Custom endpoints

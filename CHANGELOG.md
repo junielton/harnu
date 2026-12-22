@@ -16,6 +16,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Antigravity CLI (experimental) can be picked like Copilot.** It now shows in the New session dialog, the + menu and **Settings → Clients**, with its own launch options (including an **Ask** posture) and a settings tab for the keys Harnu knows. **Settings → Clients** names the hooks file Harnu edits and whether its group is in place. It stays off until you turn it on, and it cannot run an automation. The settings tab is read-only on an Antigravity version Harnu has not tested, also right after Antigravity updates itself.
 
+### Fixed
+
+- **A client's settings tab is read-only while its version is unknown.** If Harnu cannot find Antigravity or Copilot, or cannot read its version, the tab says so and nothing is written.
+- **Saving a client's settings changes only the key you edited.** Lists and objects written on one line are no longer spread over several lines, the file keeps its permissions (a `600` file stays `600`, as does its backup) and a symlinked settings file stays a link.
+- **A long choice list in Client config is fully visible.** Antigravity's color scheme choices wrap under their label instead of covering it.
+- **Antigravity: extra arguments that would swallow your first prompt are refused**, with a message naming the argument.
+
 ### Changed
 
 - **Antigravity CLI (experimental): a new version is named.** When Antigravity updates itself to a version Harnu has not tested, Settings → Clients and the session's hover say "tested up to …", Antigravity's settings become read-only in Harnu, and Harnu's hooks keep working.
