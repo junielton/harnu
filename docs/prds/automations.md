@@ -179,13 +179,13 @@ Harnu never flips your switch. _Paused_ is Harnu waiting for something, and it c
 
 **States**
 
-| State     | Pill               | What is running  | How it leaves                                |
-| --------- | ------------------ | ---------------- | -------------------------------------------- |
-| Working   | green, pulsing dot | A Claude session | Its turn ends → Asleep, Needs you or Stopped |
-| Asleep    | neutral, moon      | Nothing          | A wake event, Wake now, or the finish fact   |
-| Needs you | amber              | Nothing          | You answer, approve or extend the limit      |
-| Stopped   | red                | Nothing          | Try again, or End it                         |
-| Finished  | neutral, check     | Nothing          | Final. Its session stays readable            |
+| State     | Pill               | What is running                                                                     | How it leaves                                |
+| --------- | ------------------ | ----------------------------------------------------------------------------------- | -------------------------------------------- |
+| Working   | green, pulsing dot | A Claude session                                                                    | Its turn ends → Asleep, Needs you or Stopped |
+| Asleep    | neutral, moon      | Nothing                                                                             | A wake event, Wake now, or the finish fact   |
+| Needs you | amber              | Nothing, except while a permission prompt waits: stopping the process would lose it | You answer, approve or extend the limit      |
+| Stopped   | red                | Nothing                                                                             | Try again, or End it                         |
+| Finished  | neutral, check     | Nothing                                                                             | Final. Its session stays readable            |
 
 ```
 start ─▶ Working ─▶ Asleep ──event──▶ Working
@@ -208,9 +208,12 @@ The worker then reads the details itself, with its own permissions.
 
 **Rules**
 
-- Events for the same worker within 60 seconds become one wake.
+- Events for the same worker within 30 seconds become one wake (D-24).
 - An approval with no comment does not wake a worker whose only missing step is the merge.
-- A worker's own push or comment never wakes it.
+- A worker's own push or comment never wakes it. It uses your GitHub sign-in, so nothing under your login wakes it, your own comments included (D-21). You steer it from its session or with Wake now.
+- A review or comment wakes it only when its author is a collaborator with push access (D-20). Red checks and conflicts always do.
+- **It shares its folder.** It runs in a new session in the folder of the session that handed it off, and waits while another session is working there. When it finds uncommitted changes that are not its own, it messages that session to settle them, and never commits, stashes or discards them itself. With no answer in 15 minutes it works around them, and asks you only when its fix needs those same files (D-23).
+- The brief and the summary for a long conversation come from one small-model call over the transcript, with plain facts when it fails (D-25).
 - If an event arrives while it is working, it is delivered after the turn ends, as one wake.
 - At most **2 workers awake at once**. Others show "Waiting for its turn" and keep the order of their events.
 - **Long conversations.** When the session has used more than 60% of its context, the next wake starts a new session from a summary (goal, what was done, what is open, the deal). The worker keeps its identity, history and limits. The old session stays readable from the history.
@@ -226,8 +229,8 @@ The worker then reads the details itself, with its own permissions.
 | You                  | New → Worker                                                                                                         |
 | A session you are in | Right-click it → **Hand off to a worker…**. The form opens already filled. The session itself is not moved or closed |
 | A session, by itself | `start_worker` with `goal` and `finish` (section 8.5)                                                                |
-| A mission            | A step dispatched to its own session is a worker, with the step as its finish                                        |
-| An automation        | Do → Start a worker                                                                                                  |
+| A mission            | A step dispatched to its own session is a worker, with the step as its finish. After phase 6 (D-22)                  |
+| An automation        | Do → Start a worker. After phase 6 (D-22)                                                                            |
 | A bot or an idea     | With your acceptance                                                                                                 |
 
 ### 5.3 Bots
@@ -337,7 +340,7 @@ One install ran a homemade assistant as two timed workers for over five weeks. W
 2. **Make changes + a trigger that strangers can cause** needs a "from these people" condition. The form does not save without it. "Your team" means the repo's collaborators with push access (D-12): one `repos/{owner}/{repo}/collaborators?permission=push` read per repo, cached for a day, listed by name and editable.
 3. The same rule holds in `create_automation`, which returns `TRIGGER_NEEDS_PEOPLE`.
 4. Read only stays what it is today: an allowlist of read tools, no shell, web off unless turned on.
-5. A worker is never more powerful than a new session in the same project, and its permission requests come to you.
+5. A worker is never more powerful than a new session in the same project, and its permission requests come to you. One exception: it may message a session you opened, only in its own folder (D-23). That message is input to the other session, never permission.
 6. Runs and wakes are excluded from session triggers. Without this, "a session stops" would fire on itself.
 7. A blocked folder cannot be a project of an automation created by an agent.
 8. **A bot cannot change its own rules** (5.3). Matching the text of a shell command is not enough, because a script can write the file, so the phase 8 spec must choose a gate that also holds against the shell on every platform Harnu ships, and prove it with tests. If a platform cannot enforce it, a bot there gets no shell.
@@ -1126,7 +1129,7 @@ the picked folder (summed with any it has); **Remove it here** drops them.
 sources (clock, github reader, hooks, missions, files)
    └─▶ event { kind, key, line, trust, folder }
          ├─▶ automations: match → dedupe → 30 s join → conditions → queue (2 at once) → claude -p
-         └─▶ workers: match → 60 s join → finish check → wake (2 at once) → session turn
+         └─▶ workers: match → 30 s join → finish check → wake (2 at once) → session turn
 ```
 
 | Module (new, in `src/main/automations/`) | Job                                             | Tests                      |
@@ -1168,6 +1171,7 @@ Existing `scheduler:*` channels stay until the old screen is removed in phase 4.
 | `list_workers`                                               | Each row gains `kind: 'worker' \| 'automation'`, so old callers still find theirs                                                                     |
 | `update_worker`, `delete_worker`                             | Work on both kinds by id                                                                                                                              |
 | `finish_worker`                                              | New. Only for a worker that ends with "I confirm", only from its own session: it asks you, it does not end it                                         |
+| `message_session`                                            | A worker may also reach a session you opened, only in its own folder (D-23)                                                                           |
 
 Limits for sessions: 5 live workers for each session that starts them, 20 in all; more is `WORKER_LIMIT`. A worker cannot start a worker.
 
@@ -1262,30 +1266,30 @@ Each is checked by a session that did not build it.
 
 ## 10. Edge cases
 
-| Case                                                | Behaviour                                                                                                                     |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| A project folder is deleted or moved                | The automation is paused there, in Needs you: "{project} was not found" · Remove it here · Choose folder                      |
-| A worktree is cleaned up while its worker sleeps    | Cleanup treats a live worker as in use. If the folder is gone anyway: Stopped, with "Its folder is gone"                      |
-| The worker's branch is force-pushed by someone else | A wake with "branch changed by {login}"                                                                                       |
-| The PR is closed without merging                    | Finished, "Closed, not merged", neutral icon                                                                                  |
-| The PR is reopened later                            | Nothing. A finished worker stays finished; the PR can be handed off again                                                     |
-| Two workers for the same PR                         | The second is refused, and the form links to the first                                                                        |
-| You type in the worker's session                    | It is your session too. The worker stays Working; your turn is not counted as a wake                                          |
-| You archive or delete its session                   | Refused while the worker is not finished, with the way to End it                                                              |
-| Harnu quits while a worker works                    | On boot: one wake, "Harnu was closed while you were working"                                                                  |
-| The usage limit is reached                          | Workers and automations wait until the reset time. One Needs-you row only if it is more than 5 hours away                     |
-| GitHub budget exhausted                             | Reads stop, the bottom caption says until when, nothing is marked as failed                                                   |
-| Laptop sleeps and wakes                             | The clock trigger uses wall time; missed times follow "if missed"                                                             |
-| The computer's clock jumps back                     | A time that already ran today does not run again                                                                              |
-| A repo without GitHub                               | PR triggers are disabled in the form with the reason                                                                          |
-| Two GitHub accounts                                 | Reads use the account `gh` picks for that repo; "you" is that login                                                           |
-| The trigger's file does not exist yet               | It is watched through its parent folder; creation counts as a change                                                          |
-| 50 events at once (a bot updates 50 PRs)            | One run per PR key, 2 at once; over 20 pending in one automation: Needs you, "50 PRs at once. Run all, or only the newest 5?" |
-| A prompt names a skill that is gone                 | The run starts and the row says "Skill not found: /name"                                                                      |
-| An automation is deleted during a run               | The dialog says one is running. Deleting stops it                                                                             |
-| The operator turns the Control server off           | Workers keep waking; sessions cannot create new ones                                                                          |
-| Very long names                                     | One line with an ellipsis, and the full name in the tooltip                                                                   |
-| A theme with a light background                     | Same tokens. Avatar and header tints are mixed from the theme's own colours                                                   |
+| Case                                                | Behaviour                                                                                                                               |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A project folder is deleted or moved                | The automation is paused there, in Needs you: "{project} was not found" · Remove it here · Choose folder                                |
+| A worktree is cleaned up while its worker sleeps    | Cleanup treats a live worker as in use. If the folder is gone anyway: Stopped, with "Its folder is gone"                                |
+| The worker's branch is force-pushed by someone else | No wake by itself: the PR read does not say who pushed. A red check or conflict it causes wakes the worker, which fetches at every wake |
+| The PR is closed without merging                    | Finished, "Closed, not merged", neutral icon                                                                                            |
+| The PR is reopened later                            | Nothing. A finished worker stays finished; the PR can be handed off again                                                               |
+| Two workers for the same PR                         | The second is refused, and the form links to the first                                                                                  |
+| You type in the worker's session                    | It is your session too. The worker stays Working; your turn is not counted as a wake                                                    |
+| You archive or delete its session                   | Refused while the worker is not finished, with the way to End it                                                                        |
+| Harnu quits while a worker works                    | On boot: one wake, "Harnu was closed while you were working"                                                                            |
+| The usage limit is reached                          | Workers and automations wait until the reset time. One Needs-you row only if it is more than 5 hours away                               |
+| GitHub budget exhausted                             | Reads stop, the bottom caption says until when, nothing is marked as failed                                                             |
+| Laptop sleeps and wakes                             | The clock trigger uses wall time; missed times follow "if missed"                                                                       |
+| The computer's clock jumps back                     | A time that already ran today does not run again                                                                                        |
+| A repo without GitHub                               | PR triggers are disabled in the form with the reason                                                                                    |
+| Two GitHub accounts                                 | Reads use the account `gh` picks for that repo; "you" is that login                                                                     |
+| The trigger's file does not exist yet               | It is watched through its parent folder; creation counts as a change                                                                    |
+| 50 events at once (a bot updates 50 PRs)            | One run per PR key, 2 at once; over 20 pending in one automation: Needs you, "50 PRs at once. Run all, or only the newest 5?"           |
+| A prompt names a skill that is gone                 | The run starts and the row says "Skill not found: /name"                                                                                |
+| An automation is deleted during a run               | The dialog says one is running. Deleting stops it                                                                                       |
+| The operator turns the Control server off           | Workers keep waking; sessions cannot create new ones                                                                                    |
+| Very long names                                     | One line with an ellipsis, and the full name in the tooltip                                                                             |
+| A theme with a light background                     | Same tokens. Avatar and header tints are mixed from the theme's own colours                                                             |
 
 ## 11. Delivery
 
@@ -1333,7 +1337,7 @@ It failed, even if it works, if: you need to open the screen every day to check 
 
 ## 14. Decisions
 
-D-1 to D-14 were resolved with the operator on 2026-12-04, and D-15 to D-19 on 2026-12-22 (card T96). Where the answer differs from the PRD's first draft, the "Changes" column names the sections that were rewritten to match.
+D-1 to D-14 were resolved with the operator on 2026-12-04, D-15 to D-19 on 2026-12-22 (phase 8, card T96) and D-20 to D-25 on 2026-12-22 (phase 6, card T27). Where the answer differs from the PRD's first draft, the "Changes" column names the sections that were rewritten to match.
 
 | Id   | Question                                                    | Decided                                                                                                                                                                                                                                                           | Sections changed                                                                                                                             | Phase   |
 | ---- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
@@ -1356,6 +1360,12 @@ D-1 to D-14 were resolved with the operator on 2026-12-04, and D-15 to D-19 on 2
 | D-17 | What a suggested change can target                          | **`bot.md` text, and an existing routine's times, prompt and on/off switch**                                                                                                                                                                                      | 5.3, AC-36                                                                                                                                   | 8       |
 | D-18 | When connectors for bots ship                               | **In phase 8, as its last step**, after the drawing and the security review                                                                                                                                                                                       | 5.3, 5.10 rule 9, 11 (phase 8 grows from M to L), AC-37                                                                                      | 8       |
 | D-19 | A bot with a connector that can also run commands           | **Blocked, not only warned about**, until the security review is done                                                                                                                                                                                             | 5.3, 5.10 rule 9, AC-38                                                                                                                      | 8       |
+| D-20 | Whose reviews and comments wake a worker                    | **Collaborators with push access, nobody else**: no extra list, no review bots (2026-12-22)                                                                                                                                                                       | 5.2                                                                                                                                          | 6       |
+| D-21 | How a worker's comments are told from yours                 | **They are not.** Everything under your login counts as yours, and none of it wakes the worker (2026-12-22)                                                                                                                                                       | 5.2                                                                                                                                          | 6       |
+| D-22 | Which ways to start a worker ship first                     | **New → Worker, "Hand off to a worker…" and `start_worker`.** Mission steps and an automation's Do come later (2026-12-22)                                                                                                                                        | 5.2                                                                                                                                          | 6       |
+| D-23 | Where a handed-off worker runs                              | **In the same folder, taking turns.** It settles uncommitted changes with the other session by message, not by asking you (2026-12-22)                                                                                                                            | 5.2, 5.10                                                                                                                                    | 6       |
+| D-24 | How long a worker's events join                             | **30 seconds**, so a red check still wakes it within 2 minutes (2026-12-22)                                                                                                                                                                                       | 5.2, 8.3                                                                                                                                     | 6       |
+| D-25 | Who writes the brief and the summary                        | **A small-model call**, with plain facts as the fallback (2026-12-22)                                                                                                                                                                                             | 5.2                                                                                                                                          | 6       |
 
 ## 15. Risks
 
