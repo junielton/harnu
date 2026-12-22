@@ -720,9 +720,9 @@ describe('what the host is told (E6)', () => {
     const { adapter, told, update } = await watched()
     await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
     expect(told.at(-1)).toMatchObject({ cliVersion: '1.5.30', withinTestedRange: true })
-    update(`${BIN}|120|2`, '1.6.1')
+    update(`${BIN}|120|2`, '1.7.0')
     await adapter.launch({ harnuSessionId: 'row-2', cwd: '/w' })
-    expect(told.at(-1)).toMatchObject({ cliVersion: '1.6.1', withinTestedRange: false })
+    expect(told.at(-1)).toMatchObject({ cliVersion: '1.7.0', withinTestedRange: false })
     expect(gate(told.at(-1))).toEqual(OPEN)
   })
 
@@ -781,7 +781,7 @@ describe('what the host is told (E6)', () => {
  */
 /** True for every kind of unreadable hook (verification of E6, finding 1). */
 const UNREADABLE_DESCRIPTION =
-  'Harnu was tested up to 1.5.30. Any tool call Harnu cannot read is asked in Antigravity CLI itself.'
+  'Harnu was tested up to 1.6.2. Any tool call Harnu cannot read is asked in Antigravity CLI itself.'
 
 describe('one notice per version (E6)', () => {
   let dir = ''
@@ -797,7 +797,7 @@ describe('one notice per version (E6)', () => {
   ): Promise<unknown> => adapter.launch({ harnuSessionId, cwd: '/work/row' })
 
   async function run(
-    version: string | (() => string) = '1.6.1',
+    version: string | (() => string) = '1.7.0',
     deliver?: (n: AdapterNotice) => Promise<unknown>
   ): Promise<{
     adapter: ReturnType<typeof createAntigravityAdapter>
@@ -855,13 +855,13 @@ describe('one notice per version (E6)', () => {
     expect(notices).toEqual([
       {
         folderPath: '/work/example',
-        title: 'Harnu could not read a hook from Antigravity CLI 1.6.1',
+        title: 'Harnu could not read a hook from Antigravity CLI 1.7.0',
         description: UNREADABLE_DESCRIPTION,
         kind: 'warning',
         sessionId: 'row-a',
         titleKey: 'clients.notice.unreadableHookTitle',
         descriptionKey: 'clients.notice.unreadableHookDescription',
-        params: { client: 'Antigravity CLI', version: '1.6.1', tested: '1.5.30' }
+        params: { client: 'Antigravity CLI', version: '1.7.0', tested: '1.6.2' }
       }
     ])
   })
@@ -875,7 +875,7 @@ describe('one notice per version (E6)', () => {
       (): Promise<unknown> => Promise.resolve({ ok: true })
     ]
     let asked = 0
-    const { adapter, hooks, logs, scriptDir } = await run('1.6.1', () => outcomes[asked++]())
+    const { adapter, hooks, logs, scriptDir } = await run('1.7.0', () => outcomes[asked++]())
     await launched(adapter)
     const failed = (): number => logs.filter((l) => l.includes('notice failed')).length
     for (const attempt of [1, 2]) {
@@ -887,7 +887,7 @@ describe('one notice per version (E6)', () => {
     hooks.normalizeHook!('PreToolUse', bad('/work/example', 'row-a'))
     await adapter.dispose()
     expect(asked).toBe(3)
-    expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({ versions: ['1.6.1'] })
+    expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({ versions: ['1.7.0'] })
   })
 
   it('an unreadable Stop claims nothing about approvals, and a recovery cannot make it false', async () => {
@@ -897,7 +897,7 @@ describe('one notice per version (E6)', () => {
     hooks.normalizeHook!('Stop', { harnuRow: 'row-a', event: { conversationId: ID } })
     await adapter.dispose()
     expect(notices.map((n) => [n.title, n.description])).toEqual([
-      ['Harnu could not read a hook from Antigravity CLI 1.6.1', UNREADABLE_DESCRIPTION]
+      ['Harnu could not read a hook from Antigravity CLI 1.7.0', UNREADABLE_DESCRIPTION]
     ])
   })
 
@@ -906,13 +906,13 @@ describe('one notice per version (E6)', () => {
     let installed = '1.5.30'
     const { adapter, hooks, notices, logs } = await run(() => installed)
     await launched(adapter, 'row-old')
-    installed = '1.6.1'
+    installed = '1.7.0'
     await launched(adapter, 'row-new')
     hooks.normalizeHook!('PreToolUse', bad('/w', 'row-old'))
     hooks.normalizeHook!('PreToolUse', bad('/w', 'row-new'))
     hooks.normalizeHook!('PreToolUse', bad('/w', 'row-old'))
     await adapter.dispose()
-    expect(notices.map((n) => n.params?.version)).toEqual(['1.5.30', '1.6.1'])
+    expect(notices.map((n) => n.params?.version)).toEqual(['1.5.30', '1.7.0'])
     expect(logs.filter((l) => l.includes('unreadable'))[0]).toContain('from 1.5.30 ')
   })
 
@@ -931,7 +931,7 @@ describe('one notice per version (E6)', () => {
         kind: 'warning',
         titleKey: 'clients.notice.unreadableHookTitleUnknown',
         descriptionKey: 'clients.notice.unreadableHookDescription',
-        params: { client: 'Antigravity CLI', tested: '1.5.30' }
+        params: { client: 'Antigravity CLI', tested: '1.6.2' }
       }
     ])
     // Not remembered on disk: it would silence every later run.
@@ -1020,7 +1020,7 @@ describe('one notice per version (E6)', () => {
     hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await adapter.dispose()
     expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({
-      versions: [...old.slice(1), '1.6.1']
+      versions: [...old.slice(1), '1.7.0']
     })
     if (process.platform !== 'win32') expect(statSync(file(scriptDir)).mode & 0o777).toBe(0o600)
   })
@@ -1034,8 +1034,8 @@ describe('one notice per version (E6)', () => {
     hooks.normalizeHook!('PreToolUse', bad('/w', 'row-a'))
     await adapter.dispose()
     expect(logs.filter((l) => l.includes('unreadable'))).toEqual([
-      '[antigravity] unreadable PreToolUse hook from 1.6.1 (1 so far): toolCall',
-      '[antigravity] unreadable PreToolUse hook from 1.6.1 (2 so far): toolCall'
+      '[antigravity] unreadable PreToolUse hook from 1.7.0 (1 so far): toolCall',
+      '[antigravity] unreadable PreToolUse hook from 1.7.0 (2 so far): toolCall'
     ])
     expect(logs.join('\n')).not.toContain('MARKER-never-logged')
     expect(logs.join('\n')).not.toContain('/w')
@@ -1056,7 +1056,7 @@ describe('an untested version keeps the hook group (E6)', () => {
       prober: {
         resolveCommand: async () => BIN,
         stamp: async (b) => `${b}|100|1`,
-        readVersion: async () => '1.6.1',
+        readVersion: async () => '1.7.0',
         runHelp: async () => TOP,
         store: {
           read: async () => text,

@@ -345,10 +345,10 @@ describe('a version Harnu has not tested', () => {
   })
 
   it('names both versions, in the warning colour', async () => {
-    list = [CLAUDE, AGY('1.6.1', false)]
+    list = [CLAUDE, AGY('1.7.0', false)]
     const w = await open()
     const line = row(w, 'antigravity').get('[data-test="version-untested"]')
-    expect(line.text()).toBe('Installed · 1.6.1, tested up to 1.5.30')
+    expect(line.text()).toBe('Installed · 1.7.0, tested up to 1.6.2')
     expect(line.classes()).toContain('text-warning')
   })
 
