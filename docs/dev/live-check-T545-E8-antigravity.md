@@ -18,7 +18,7 @@ baseline and no restore of its own.
 | 6     | Stop and restore (always, even after a failure)                 | E6 runbook, step 5    |
 
 E6's checks start some Antigravity sessions from the isolated Harnu. With E8 in the build, those
-sessions receive the environment doc too, so `harnu.log` already holds "environment doc sent" lines
+sessions receive the environment doc too, so `harnu.log` already holds "environment doc answered" lines
 before the first check here. Every count below is taken relative to that.
 
 ## What E8's checks change in a real file
@@ -58,7 +58,7 @@ node -e '
   const doc = fs.readFileSync("docs/harnu-features.md", "utf8").trim()
   for (const l of ["en", "pt-BR"]) console.log(`${l}: ${doc.length + 2 + memoryLanguageLine(l).length}`)
 ' "$S/memory-language.cjs" | tee "$S/e8-expected-length.txt"
-grep -c 'environment doc sent' "$S/harnu.log" | tee "$S/e8-sent-before.txt"
+grep -c 'environment doc answered' "$S/harnu.log" | tee "$S/e8-answered-before.txt"
 echo "add these two folders in the isolated Harnu: $S/ws-doc and $S/ws-doc-off"
 )
 ```
@@ -73,9 +73,9 @@ Type nothing. Wait 20 seconds, then:
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-sent-before.txt" ] ||
+[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-before.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
-echo "sent before: $(cat "$S/e8-sent-before.txt"), now: $(grep -c 'environment doc sent' "$S/harnu.log")"
+echo "answered before: $(cat "$S/e8-answered-before.txt"), now: $(grep -c 'environment doc answered' "$S/harnu.log")"
 )
 ```
 
@@ -92,9 +92,9 @@ In that session, send:
 (
 [ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-expected-length.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
-grep 'environment doc sent' "$S/harnu.log" | tail -n 1
+grep 'environment doc answered' "$S/harnu.log" | tail -n 1
 cat "$S/e8-expected-length.txt"
-grep -c 'environment doc sent' "$S/harnu.log" | tee "$S/e8-sent-after-first.txt"
+grep -c 'environment doc answered' "$S/harnu.log" | tee "$S/e8-answered-after-first.txt"
 )
 ```
 
@@ -115,9 +115,9 @@ prompt.
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-sent-after-first.txt" ] ||
+[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then the checks above." >&2; exit 1; }
-echo "sent after the first prompt: $(cat "$S/e8-sent-after-first.txt"), now: $(grep -c 'environment doc sent' "$S/harnu.log")"
+echo "answered after the first prompt: $(cat "$S/e8-answered-after-first.txt"), now: $(grep -c 'environment doc answered' "$S/harnu.log")"
 )
 ```
 
@@ -131,9 +131,9 @@ session and send the same prompt. Then:
 
 ```bash
 (
-[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-sent-after-first.txt" ] ||
+[ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then the checks above." >&2; exit 1; }
-echo "sent after the first prompt: $(cat "$S/e8-sent-after-first.txt"), now: $(grep -c 'environment doc sent' "$S/harnu.log")"
+echo "answered after the first prompt: $(cat "$S/e8-answered-after-first.txt"), now: $(grep -c 'environment doc answered' "$S/harnu.log")"
 )
 ```
 
@@ -167,7 +167,7 @@ with its evidence, and the two log lines.
 
 | Check                   | Pass when                                                                 |
 | ----------------------- | ------------------------------------------------------------------------- |
-| Nothing before a prompt | no new "environment doc sent" line                                        |
+| Nothing before a prompt | no new "environment doc answered" line                                    |
 | Sent with the first     | one new line with the expected length, and the answer quotes the sentence |
 | Hover                   | no "no environment doc"                                                   |
 | Resume                  | no new line (whether the model still knows the text: recorded either way) |

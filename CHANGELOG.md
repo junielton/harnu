@@ -14,7 +14,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again.
+- **Antigravity CLI sessions Harnu starts (experimental) now receive Harnu's environment doc** with their first prompt, like Claude Code sessions. A resumed Antigravity session does not receive it again. A session that started without it says so when you point at its row.
+
+### Fixed
+
+- **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added.
 
 ## 2026-12-21
 
