@@ -231,6 +231,8 @@ describe('the PowerShell twin, read as text', () => {
     const ci = readFileSync(join(__dirname, '../.github/workflows/ci.yml'), 'utf8')
     const step = ci.slice(ci.indexOf('- name: Agent-client tests on Windows'))
     expect(step.slice(0, step.indexOf('\n\n'))).toMatch(/^\s+tests\/antigravity-$/m)
+    // Every case is named in the log: a fast real one (the healthy self-check) is otherwise not printed.
+    expect(step.slice(0, step.indexOf('\n\n'))).toMatch(/^\s+--reporter=verbose$/m)
   })
 
   it.runIf(process.platform === 'win32')('finds Windows PowerShell on a Windows machine', () => {
