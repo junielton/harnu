@@ -104,16 +104,15 @@ describe('the manifest defaults (every gated capability off until its unit lands
       launch: {
         models: 'free-text',
         effort: true,
-        postures: ['accept-edits', 'auto', 'plan', 'bypass']
+        postures: ['ask', 'accept-edits', 'auto', 'plan', 'bypass']
       },
       extensions: []
     })
   })
 
-  it('names the client Antigravity CLI and declares no settings or resume command yet', () => {
+  it('names the client Antigravity CLI and declares no resume command yet', () => {
     expect(ANTIGRAVITY_CLIENT_STATICS.displayName).toBe('Antigravity CLI')
     expect(ANTIGRAVITY_CLIENT_STATICS.resumeCommand).toBeNull()
-    expect(ANTIGRAVITY_CLIENT_STATICS.settings).toBeNull()
   })
 })
 
@@ -238,6 +237,15 @@ describe('the probe', () => {
       launch: ALL_ON.launch,
       ...off
     })
+  })
+
+  it('without --settings in the help, only the Ask posture goes away (T545 E7)', async () => {
+    const f = fake()
+    const line = /^ {2}--settings .*$/m
+    expect(TOP).toMatch(line)
+    f.setHelp(TOP.replace(line, ''))
+    const m = await createAntigravityProber(f.deps).probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    expect(m.launch.postures).toEqual(['accept-edits', 'auto', 'plan', 'bypass'])
   })
 
   it('no agy: not-installed, and nothing runs', async () => {

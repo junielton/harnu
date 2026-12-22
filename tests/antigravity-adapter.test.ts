@@ -70,13 +70,13 @@ function setup(opts: { help?: string; bin?: string | null } = {}): {
 const dropLine = (flag: string): string => TOP.replace(new RegExp(`^ {2}${flag} .*$`, 'm'), '')
 
 describe('the manifest E3 turns on', () => {
-  it('resumes, takes effort and lists four postures; still never mints', () => {
+  it('resumes, takes effort and lists five postures; still never mints', () => {
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS.resume).toBe(true)
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS.mintsSessionId).toBe(false)
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS.launch).toEqual({
       models: 'free-text',
       effort: true,
-      postures: ['accept-edits', 'auto', 'plan', 'bypass']
+      postures: ['ask', 'accept-edits', 'auto', 'plan', 'bypass']
     })
   })
 })
@@ -159,8 +159,16 @@ describe('a resume', () => {
 })
 
 describe('refused before anything starts', () => {
-  it('a posture the manifest does not list (ask waits for E4)', async () => {
+  it('a posture the manifest does not list', async () => {
     const { adapter, events } = setup()
+    await expect(
+      adapter.launch({ harnuSessionId: 'r', cwd: '/w', posture: 'read-only' })
+    ).rejects.toThrow(/"read-only" posture/)
+    expect(events).toEqual([])
+  })
+
+  it('Ask once the installed help drops --settings', async () => {
+    const { adapter, events } = setup({ help: dropLine('--settings') })
     await expect(
       adapter.launch({ harnuSessionId: 'r', cwd: '/w', posture: 'ask' })
     ).rejects.toThrow(/"ask" posture/)

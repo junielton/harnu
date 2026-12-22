@@ -26,11 +26,13 @@ import type {
   LaunchResult,
   ProcessSpec
 } from '../../../shared/agent-adapter'
+import { join } from 'node:path'
 import { providerProbeStore } from '../probe-store'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
-import { antigravityBrainDir } from './paths'
+import { antigravityBrainDir, antigravityCliDir } from './paths'
+import { ANTIGRAVITY_LAUNCH_CATALOG } from './launch-catalog'
 import {
   antigravitySessionExists,
   listAntigravitySessions,
@@ -64,14 +66,23 @@ export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 export { ANTIGRAVITY_ROW_ENV } from './hook-script'
 
 /**
- * What the client list says about Antigravity before any probe. The install and resume commands and
- * the launch catalog and config descriptor come with E7 (and resume itself with E3).
+ * What the client list says about Antigravity before any probe. The install and resume commands come
+ * with E7 (and resume itself with E3).
  */
 export const ANTIGRAVITY_CLIENT_STATICS: ClientStatics = {
   displayName: 'Antigravity CLI',
   installCommand: null,
   resumeCommand: null,
-  settings: null
+  settings: {
+    launch: ANTIGRAVITY_LAUNCH_CATALOG,
+    config: {
+      files: [{ id: 'settings', path: join(antigravityCliDir(), 'settings.json'), format: 'json' }],
+      groups: [],
+      known: [],
+      ownedKeys: [],
+      writable: []
+    }
+  }
 }
 
 /**
@@ -124,7 +135,7 @@ export const ANTIGRAVITY_MANIFEST_DEFAULTS: ManifestDefaults = {
   // counts from the first Enter Harnu writes, or from launch with a prompt on the command line
   // (ADR-0028 §5, plan D-4 (b)). M is measured: see ANTIGRAVITY_FIRST_EVENT_MS.
   liveness: { firstEventMs: ANTIGRAVITY_FIRST_EVENT_MS, countsFrom: 'first-prompt' },
-  // The effort flag, and --mode or --dangerously-skip-permissions (1.5.30 help); `ask` waits for E4.
+  // The effort flag, and --mode, --dangerously-skip-permissions or (ask) --settings (1.5.30 help).
   launch: { models: 'free-text', effort: true, postures: [...ANTIGRAVITY_POSTURES] },
   extensions: []
 }

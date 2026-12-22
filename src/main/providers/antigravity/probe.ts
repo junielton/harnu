@@ -21,6 +21,7 @@ import {
   type AntigravityGate
 } from './contract/contract'
 import { buildAntigravitySurface, missingAntigravityDeclared } from './contract/surface'
+import { ANTIGRAVITY_POSTURE_FLAG } from './launch-args'
 import { withinAntigravityRange } from './version'
 
 export type ManifestDefaults = Omit<CapabilityManifest, 'cliVersion'>
@@ -219,9 +220,15 @@ export function createAntigravityProber(deps: AntigravityProbeDeps): Antigravity
       }
     }
     const off = [...new Set(missing.flatMap((m) => m.gates))]
+    const gated = applyAntigravityGates(defaults, off)
+    // T545 E7: a posture goes with its own flag (Ask is `--settings`, which gates nothing else).
+    const gone = new Set(missing.map((m) => m.name))
+    gated.launch.postures = gated.launch.postures.filter(
+      (p) => !gone.has(ANTIGRAVITY_POSTURE_FLAG[p] ?? '')
+    )
     return {
       manifest: {
-        ...applyAntigravityGates(defaults, off),
+        ...gated,
         cliVersion: version,
         withinTestedRange: withinAntigravityRange(version!, defaults.testedRange)
       },

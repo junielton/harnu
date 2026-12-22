@@ -6383,6 +6383,38 @@
       "tools": "Ferramentas",
       "advanced": "Avançado"
     },
+    "antigravity": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "hint": "--model — qualquer modelo que `agy models` lista. Vazio usa o padrão do Antigravity."
+        },
+        "effort": {
+          "label": "Esforço",
+          "hint": "--effort — quanto tempo o modelo pensa antes de responder."
+        },
+        "posture": {
+          "label": "Postura",
+          "hint": "Perguntar confirma cada tool call, Aceitar edições e Auto aprovam mais por conta própria (--mode), Planejar planeja antes de agir, Ignorar permissões aprova tudo."
+        },
+        "addDirs": {
+          "label": "Diretórios extras",
+          "hint": "--add-dir — mais diretórios que o Antigravity pode ler e escrever, um por linha."
+        },
+        "agent": {
+          "label": "Agente",
+          "hint": "--agent — o agente com que começar (`agy agents` lista todos)."
+        },
+        "sandbox": {
+          "label": "Sandbox",
+          "hint": "--sandbox — executa comandos de terminal com restrições."
+        },
+        "extraArgs": {
+          "label": "Argumentos extras",
+          "hint": "Passados ao agy como estão. As flags que o Harnu define são removidas."
+        }
+      }
+    },
     "copilot": {
       "fields": {
         "model": {

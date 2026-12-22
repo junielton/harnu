@@ -6383,6 +6383,38 @@
       "tools": "Tools",
       "advanced": "Advanced"
     },
+    "antigravity": {
+      "fields": {
+        "model": {
+          "label": "Model",
+          "hint": "--model — any model `agy models` lists. Empty uses Antigravity's default."
+        },
+        "effort": {
+          "label": "Effort",
+          "hint": "--effort — how long the model thinks before it answers."
+        },
+        "posture": {
+          "label": "Posture",
+          "hint": "Ask reviews each tool call, Accept edits and Auto approve more on their own (--mode), Plan plans first, Bypass approves everything."
+        },
+        "addDirs": {
+          "label": "Extra directories",
+          "hint": "--add-dir — more directories Antigravity may read and write, one per line."
+        },
+        "agent": {
+          "label": "Agent",
+          "hint": "--agent — the agent to start with (`agy agents` lists them)."
+        },
+        "sandbox": {
+          "label": "Sandbox",
+          "hint": "--sandbox — run terminal commands with restrictions."
+        },
+        "extraArgs": {
+          "label": "Extra arguments",
+          "hint": "Passed to agy as they are. Flags Harnu sets itself are removed."
+        }
+      }
+    },
     "copilot": {
       "fields": {
         "model": {

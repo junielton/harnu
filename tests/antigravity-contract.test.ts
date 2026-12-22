@@ -123,6 +123,9 @@ describe('the contract matches its snapshot', () => {
     expect(new Set(flags).size).toBe(flags.length)
     expect(flags.sort()).toEqual(
       [
+        '--add-dir',
+        '--agent',
+        '--sandbox',
         '--conversation',
         '--dangerously-skip-permissions',
         '--effort',
