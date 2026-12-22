@@ -36,8 +36,11 @@ export type AntigravityGate =
   | 'launch.effort'
   | 'launch.postures'
 
-/** The version `surface.json` and the E0 probes were captured from (2026-12-12). */
-export const ANTIGRAVITY_TESTED_VERSION = '1.5.30'
+/**
+ * The version `surface.json` was captured from and the behaviour pins were last re-checked on,
+ * signed in (2026-12-22, `docs/studies/T545-E6-antigravity-1.6.1-pins.md`).
+ */
+export const ANTIGRAVITY_TESTED_VERSION = '1.6.2'
 
 /**
  * The versions the contract was verified against. `min` is 1.5.30 because before it a
@@ -45,7 +48,7 @@ export const ANTIGRAVITY_TESTED_VERSION = '1.5.30'
  * "no decision". A newer release is "outside the tested range" until a maintainer reviews its drift
  * report and raises `max`; past a minor version only after the pins below are re-checked signed in.
  */
-export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.5.30' } as const
+export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.6.2' } as const
 
 /**
  * The subcommands whose own help is part of the snapshot (top level is always read). The drift

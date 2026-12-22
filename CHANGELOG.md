@@ -16,6 +16,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Antigravity CLI sessions Harnu starts (experimental) now receive a short environment doc** with their first prompt. It is written for Antigravity, not the text Claude Code sessions get: it says the session runs inside Harnu without Harnu's tools, how tool calls wait in Needs you, where project memory is and where to put files you will keep. A resumed Antigravity session does not receive it again. A session that started without it says so when you point at its row.
 
+### Changed
+
+- **Antigravity CLI (experimental) is tested up to 1.6.2.** On that version Settings → Clients and the session's hover no longer say it is untested, and Antigravity's settings can be edited in Harnu again. A newer version is reported as before.
+
 ### Fixed
 
 - **A folder no longer leaves the sidebar while something runs in it.** Before, removing its worktree, a cleanup, deleting the folder or deleting transcript files by hand could take the row away while its sessions or terminals kept running with no way to reach them. It now stays until they end, and `remove_folder` is refused and names them. A launch that fails counts as ended.

@@ -83,7 +83,7 @@ describe('the manifest defaults (every gated capability off until its unit lands
   it('claims nothing that is not wired', () => {
     expect(ANTIGRAVITY_MANIFEST_DEFAULTS).toEqual({
       provider: 'antigravity',
-      testedRange: { min: '1.5.30', max: '1.5.30' },
+      testedRange: { min: '1.5.30', max: '1.6.2' },
       withinTestedRange: true,
       mintsSessionId: false,
       resume: true,
@@ -175,9 +175,9 @@ describe('the probe', () => {
     const prober = createAntigravityProber(f.deps)
     await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
     f.setStamp('/u/.local/bin/agy|120|2')
-    f.setVersion('1.5.31')
+    f.setVersion('1.7.0')
     const m = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
-    expect(m.cliVersion).toBe('1.5.31')
+    expect(m.cliVersion).toBe('1.7.0')
     expect(m.withinTestedRange).toBe(false)
     expect(f.calls).toEqual(['--version', '--help', '--version', '--help'])
     await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
