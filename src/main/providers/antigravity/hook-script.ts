@@ -28,6 +28,10 @@
  * variables it prints `{}` at once: no decision, so `agy` applies its own rules (changelog 1.5.30).
  *
  * Its working directory is the folder that holds `hooks.json` (E0), so it uses absolute paths only.
+ *
+ * On Windows `agy` runs a hook command through `cmd.exe` (vendor changelog 1.5.8), which cannot run a
+ * `.sh`: {@link ANTIGRAVITY_HOOK_PS1} is the same contract for PowerShell (T545 E10). It has not run
+ * under `agy` on Windows (`docs/dev/windows-check-T545-antigravity.md`).
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -237,16 +241,192 @@ exit 0
 `
 
 /**
- * Write the script as `harnu-hook.sh` under `dir`; returns its path. Idempotent: a file already right
- * is left alone, a changed one is replaced through a rename, so a running hook never reads half a file.
+ * The Windows twin of {@link ANTIGRAVITY_HOOK_SCRIPT}, for Windows PowerShell 5.1 (and `pwsh`). Plain
+ * ASCII: 5.1 reads a script with no BOM as ANSI. Stdin and stdout are raw bytes, so the console code
+ * page never touches the event or the reply. The proof key is handed to .NET method calls only, never
+ * to a cmdlet or a pipeline, whose arguments module logging can record.
  */
-export async function writeAntigravityHookScript(dir: string): Promise<string> {
-  const target = join(dir, 'harnu-hook.sh')
+export const ANTIGRAVITY_HOOK_PS1 = `# Harnu's Antigravity CLI hook for Windows (T545 E10). Harnu writes this file and rewrites it; do not
+# edit it. The twin of harnu-hook.sh: agy runs it for each event of the "harnu" group in
+# ~/.gemini/config/hooks.json, with the event's JSON on stdin. It forwards the JSON to Harnu's hook
+# bridge and prints Harnu's reply. It NEVER exits non-zero: agy ignores a failed hook, so when Harnu
+# cannot answer a gate (${ANTIGRAVITY_GATE_EVENTS.join(', ')}) it prints an explicit deny. SessionStart's reply is printed only when it is
+# proven to be Harnu's; every other event prints {}. In an agy session Harnu did not start, it prints {}.
+param([string]$HookEvent = '')
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+# Read all of stdin first: agy writes the event JSON there and must never write into a closed pipe.
+$stdin = [System.IO.MemoryStream]::new()
+try { [Console]::OpenStandardInput().CopyTo($stdin) } catch { }
+function Write-Reply([string]$text) {
+  $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($text)
+  $out = [Console]::OpenStandardOutput()
+  $out.Write($bytes, 0, $bytes.Length)
+  $out.Flush()
+}
+$gate = $false
+$proven = $false
+$max = ${HOOK_OBSERVE_MAX_TIME_S}
+if (@(${ANTIGRAVITY_GATE_EVENTS.map((e) => `'${e}'`).join(', ')}) -ccontains $HookEvent) {
+  $gate = $true
+  $proven = $true
+  $max = ${HOOK_CURL_MAX_TIME_S}
+} elseif ($HookEvent -ceq 'SessionStart') {
+  $proven = $true
+  $max = ${HOOK_SESSION_START_MAX_TIME_S}
+} elseif (@(${OBSERVED.map((e) => `'${e}'`).join(', ')}) -cnotcontains $HookEvent) {
+  Write-Reply '{}'
+  exit 0
+}
+function Stop-Hook {
+  if ($gate) {
+    Write-Reply '${HARNU_UNREACHABLE_DENY}'
+  } else {
+    Write-Reply '{}'
+  }
+  exit 0
+}
+try {
+  $row = $env:${ANTIGRAVITY_ROW_ENV}
+  $endpoint = $env:${HARNU_ANTIGRAVITY_ENDPOINT_ENV}
+  if (-not $row -or -not $endpoint) {
+    Write-Reply '{}'
+    exit 0
+  }
+  if ($row -cnotmatch '^[A-Za-z0-9-]+\\z') { Stop-Hook }
+  $lines = [System.IO.File]::ReadAllLines($endpoint)
+  if ($lines.Count -lt 1) { Stop-Hook }
+  $at = $lines[0].IndexOf(' ')
+  if ($at -lt 1) { Stop-Hook }
+  $port = $lines[0].Substring(0, $at)
+  $token = $lines[0].Substring($at + 1)
+  if ($port -cnotmatch '^[0-9]+\\z') { Stop-Hook }
+  if ($token -cnotmatch '^[A-Za-z0-9-]+\\z') { Stop-Hook }
+  $nonce = ''
+  $expected = ''
+  if ($proven) {
+    # A reply agy acts on. It must carry the HMAC-SHA256 of this nonce, made with the proof key Harnu
+    # keeps beside the endpoint file. The key is never sent, so a program that took the port and read
+    # the token and the nonce cannot make it. With no key, nothing is sent.
+    $random = [byte[]]::new(16)
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($random)
+    $nonce = [System.BitConverter]::ToString($random).Replace('-', '').ToLowerInvariant()
+    $keyPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($endpoint), '${HOOK_PROOF_KEY_FILE}')
+    $keyLines = [System.IO.File]::ReadAllLines($keyPath)
+    if ($keyLines.Count -lt 1) {
+      Stop-Hook
+    }
+    $key = $keyLines[0]
+    if ($key -cnotmatch '^[0-9a-f]{64}\\z') {
+      Stop-Hook
+    }
+    $keyBytes = [byte[]]::new(32)
+    for ($i = 0; $i -lt 32; $i++) { $keyBytes[$i] = [System.Convert]::ToByte($key.Substring($i * 2, 2), 16) }
+    $hmac = [System.Security.Cryptography.HMACSHA256]::new($keyBytes)
+    $hash = $hmac.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($nonce))
+    $expected = [System.BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
+  }
+  $body = [System.IO.MemoryStream]::new()
+  $head = [System.Text.Encoding]::ASCII.GetBytes('{"harnuRow":"' + $row + '","event":')
+  $body.Write($head, 0, $head.Length)
+  if ($stdin.Length -eq 0) {
+    $none = [System.Text.Encoding]::ASCII.GetBytes('null')
+    $body.Write($none, 0, $none.Length)
+  } else {
+    $stdin.WriteTo($body)
+  }
+  $body.WriteByte(125)
+  # HttpWebRequest, not Invoke-WebRequest: Windows PowerShell 5.1 has no -NoProxy, and a configured
+  # proxy would get the URL, token and all. Proxy = null sends it straight to 127.0.0.1.
+  [System.Net.ServicePointManager]::Expect100Continue = $false
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $req = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:' + $port + '/agent/antigravity/' + $token + '/' + $HookEvent)
+  $req.Method = 'POST'
+  $req.Proxy = $null
+  $req.AllowAutoRedirect = $false
+  $req.Timeout = $max * 1000
+  $req.ReadWriteTimeout = $max * 1000
+  $req.ContentType = 'application/json'
+  if ($proven) { $req.Headers.Add('${AGENT_REPLY_NONCE_HEADER}', $nonce) }
+  $req.ContentLength = $body.Length
+  $sending = $req.GetRequestStream()
+  $body.WriteTo($sending)
+  $sending.Close()
+  $resp = $req.GetResponse()
+  if (-not $proven) {
+    Write-Reply '{}'
+    exit 0
+  }
+  if ([int]$resp.StatusCode -ne 200) { Stop-Hook }
+  $proof = $resp.Headers['${AGENT_REPLY_PROOF_HEADER}']
+  if ($proof -cne $expected) { Stop-Hook }
+  # The whole exchange has one limit, as curl --max-time does: the timeouts above are per operation,
+  # so a reply sent a byte at a time would outlast them and agy would let the call run.
+  $stream = $resp.GetResponseStream()
+  $got = [System.IO.MemoryStream]::new()
+  $buffer = [byte[]]::new(65536)
+  while ($true) {
+    $left = [int]($max * 1000 - $clock.ElapsedMilliseconds)
+    if ($left -le 0) { Stop-Hook }
+    $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+    if (-not $read.Wait($left)) { Stop-Hook }
+    if ($read.Result -le 0) { break }
+    $got.Write($buffer, 0, $read.Result)
+  }
+  $text = [System.Text.Encoding]::UTF8.GetString($got.ToArray()).Trim(" \`t\`r\`n\`f\`v".ToCharArray())
+  # The body must be one Harnu writes, as the bridge writes it. For a gate, one of four answers; for
+  # SessionStart, {} or one system message and nothing else.
+  if ($gate) {
+    if ($text -ceq '{}' -or $text -ceq '{"decision":"auto_approve"}' -or $text -ceq '${ANTIGRAVITY_FORCE_ASK}') {
+      Write-Reply $text
+      exit 0
+    }
+    $open = '{"decision":"deny","reason":"'
+    $close = '"}'
+  } else {
+    if ($text -ceq '{}') {
+      Write-Reply $text
+      exit 0
+    }
+    $open = '{"injectSteps":[{"systemMessage":{"systemMessage":"'
+    $close = '"}}]}'
+  }
+  if ($text.Length -lt $open.Length + $close.Length) { Stop-Hook }
+  if (-not $text.StartsWith($open, [System.StringComparison]::Ordinal)) { Stop-Hook }
+  if (-not $text.EndsWith($close, [System.StringComparison]::Ordinal)) { Stop-Hook }
+  # One JSON string between them, nothing after it: once its escaped backslashes and quotes are gone,
+  # no quote may be left (a second object or key would need one).
+  $inside = $text.Substring($open.Length, $text.Length - $open.Length - $close.Length)
+  if ($inside.Replace('\\\\', '').Replace('\\"', '').Contains('"')) { Stop-Hook }
+  Write-Reply $text
+  exit 0
+} catch {
+  Stop-Hook
+}
+`
+
+async function writeIfChanged(dir: string, name: string, content: string): Promise<string> {
+  const target = join(dir, name)
   const current = await readFile(target, 'utf8').catch(() => null)
-  if (current === ANTIGRAVITY_HOOK_SCRIPT) return target
+  if (current === content) return target
   await mkdir(dir, { recursive: true })
   const tmp = `${target}.${process.pid}.tmp`
-  await writeFile(tmp, ANTIGRAVITY_HOOK_SCRIPT, { mode: 0o644 })
+  await writeFile(tmp, content, { mode: 0o644 })
   await rename(tmp, target)
   return target
+}
+
+/**
+ * Write the script as `harnu-hook.sh` under `dir`, and on Windows its twin `harnu-hook.ps1`; returns
+ * the paths. Idempotent: a file already right is left alone, a changed one is replaced through a
+ * rename, so a running hook never reads half a file.
+ */
+export async function writeAntigravityHookScript(
+  dir: string,
+  platform: NodeJS.Platform = process.platform
+): Promise<{ sh: string; ps1: string | null }> {
+  const sh = await writeIfChanged(dir, 'harnu-hook.sh', ANTIGRAVITY_HOOK_SCRIPT)
+  const ps1 =
+    platform === 'win32' ? await writeIfChanged(dir, 'harnu-hook.ps1', ANTIGRAVITY_HOOK_PS1) : null
+  return { sh, ps1 }
 }

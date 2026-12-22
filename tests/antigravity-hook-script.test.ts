@@ -85,7 +85,7 @@ const seen: Array<{
 
 beforeAll(async () => {
   dir = mkdtempSync(join(realTmpdir(), 'harnu agy hook-')) // a space, as in Application Support
-  script = await writeAntigravityHookScript(join(dir, "scr'ipt"))
+  script = (await writeAntigravityHookScript(join(dir, "scr'ipt"))).sh
   server = createServer((req, res) => {
     let body = ''
     req.on('data', (c) => (body += c))
