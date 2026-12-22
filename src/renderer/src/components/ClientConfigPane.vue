@@ -192,6 +192,11 @@ function optionLabel(opt: { value: string; labelKey?: string }): string {
  *  out-of-catalog effective value (hand-edited settings.json, newer Claude) is
  *  surfaced by SegmentedControl itself (it appends a pill for an unknown
  *  model-value), so this only needs the catalog. */
+/** A choice list too long to sit beside its label: its row wraps (design.md §6). */
+function isLongList(def: SettingDef): boolean {
+  return (def.options?.length ?? 0) > 6
+}
+
 function selectOptions(def: SettingDef): { value: string; label: string; danger?: boolean }[] {
   return (def.options ?? []).map((o) => ({
     value: o.value,
@@ -365,11 +370,14 @@ defineExpose({ dirty, saving, save, discard })
         <div
           v-for="def in fieldsFor(group)"
           :key="def.path"
-          class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
+          :class="
+            isLongList(def)
+              ? 'flex flex-wrap items-start justify-between gap-x-4 gap-y-2'
+              : 'flex items-start justify-between gap-4'
+          "
           style="padding: 8px 0; border-bottom: 1px solid var(--color-border)"
         >
-          <!-- A control too wide to sit beside 220px of label drops under it (design.md §6). -->
-          <div style="min-width: 0; flex: 1 1 220px">
+          <div :style="{ minWidth: '0', flex: isLongList(def) ? '1 1 220px' : '1' }">
             <div class="flex items-center gap-1.5">
               <span class="text-text-2" style="font-size: 12px; font-weight: 500">
                 {{ $t(def.labelKey) }}
@@ -393,7 +401,13 @@ defineExpose({ dirty, saving, save, discard })
           </div>
 
           <!-- Control -->
-          <div class="ml-auto flex min-w-0 max-w-full items-center gap-2">
+          <div
+            :class="
+              isLongList(def)
+                ? 'ml-auto flex min-w-0 max-w-full items-center gap-2'
+                : 'flex items-center gap-2 shrink-0'
+            "
+          >
             <!-- toggle -->
             <ToggleSwitch
               v-if="def.type === 'toggle'"
@@ -410,7 +424,7 @@ defineExpose({ dirty, saving, save, discard })
               :model-value="selectValue(def)"
               :disabled="readOnly"
               size="sm"
-              class="min-w-0"
+              :class="isLongList(def) ? 'min-w-0' : undefined"
               :aria-label="$t(def.labelKey)"
               @update:model-value="setField(def.path, $event as string)"
             />
@@ -460,7 +474,10 @@ defineExpose({ dirty, saving, save, discard })
             <!-- reset-to-default -->
             <button
               type="button"
-              class="shrink-0 text-text-3 hover:text-text transition disabled:opacity-30"
+              :class="[
+                'text-text-3 hover:text-text transition disabled:opacity-30',
+                { 'shrink-0': isLongList(def) }
+              ]"
               :disabled="readOnly || !isSet(def.path)"
               :aria-label="$t('claudeConfig.reset')"
               :title="$t('claudeConfig.reset')"

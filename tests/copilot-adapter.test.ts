@@ -215,8 +215,11 @@ describe('probe', () => {
 
 describe('a CLI removed after its version was read (verification of E7)', () => {
   it('is not installed any more, although the version is cached for the process', async () => {
-    const d = deps({ binaryExists: async () => false })
-    const m = await createCopilotAdapter(d).probe()
+    let there = true
+    const adapter = createCopilotAdapter(deps({ binaryExists: async () => there }))
+    expect((await adapter.probe()).cliVersion).toBe('1.0.124')
+    there = false
+    const m = await adapter.probe()
     expect(m.unchecked).toBe('not-installed')
     expect(m.cliVersion).toBeNull()
   })

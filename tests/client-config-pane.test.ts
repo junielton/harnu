@@ -198,7 +198,7 @@ describe('a long choice list (verification of E7)', () => {
   it('lets the control drop under its label and wrap, instead of squeezing the label out', async () => {
     const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
     await chooseCopilot(w)
-    const group = w.find('[role="radiogroup"][aria-label="Default permission mode"]').element
+    const group = w.find('[role="radiogroup"][aria-label="Reasoning effort"]').element
     const control = group.parentElement!.parentElement!
     const row = control.parentElement!
     expect(row.classList.contains('flex-wrap')).toBe(true)
