@@ -1,0 +1,48 @@
+{
+  "label": "integration-antigravity",
+  "ref": "working tree",
+  "sha": "d8a0480952b24cb174c9211e271abe96d9aebcfd",
+  "dirty": false,
+  "node": "v23.9.0",
+  "os": "macOS 27.2.1 (arm64)",
+  "cpu": "Apple M1 Pro",
+  "cores": 8,
+  "memoryGb": 16,
+  "env": {
+    "HARNU_EXPERIMENTAL_CLIENTS": "antigravity"
+  },
+  "overlaid": [],
+  "deps": "this checkout",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2026-12-22T14:24:47.904Z",
+      "loadavg": [27.45, 28.97, 22.57],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2026-12-22T14:27:21.425Z",
+      "loadavg": [35.35, 30.13, 23.95],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2026-12-22T14:29:57.148Z",
+      "loadavg": [36.48, 32.87, 26.03],
+      "exitCode": 1
+    },
+    {
+      "n": 4,
+      "started": "2026-12-22T14:32:34.588Z",
+      "loadavg": [40.47, 35.85, 28.31],
+      "exitCode": 1
+    },
+    {
+      "n": 5,
+      "started": "2026-12-22T14:35:08.866Z",
+      "loadavg": [21.37, 29.57, 26.94],
+      "exitCode": 1
+    }
+  ]
+}

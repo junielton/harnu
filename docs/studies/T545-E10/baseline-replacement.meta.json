@@ -1,0 +1,22 @@
+{
+  "label": "baseline-replacement",
+  "ref": "9b768eed",
+  "sha": "9b768eed70c3c543015d988b23e67b9288f6e5f5",
+  "dirty": false,
+  "node": "v23.9.0",
+  "os": "macOS 27.2.1 (arm64)",
+  "cpu": "Apple M1 Pro",
+  "cores": 8,
+  "memoryGb": 16,
+  "env": {},
+  "overlaid": [],
+  "deps": "linked from the measuring checkout (identical package-lock.json)",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2026-12-22T14:38:13.050Z",
+      "loadavg": [20.77, 27.34, 26.55],
+      "exitCode": 1
+    }
+  ]
+}
