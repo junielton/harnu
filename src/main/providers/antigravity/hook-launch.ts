@@ -37,6 +37,8 @@ export interface AntigravityHookDeps {
   endpoint: () => string | null
   /** The platform the group is written for; this machine's when absent. */
   platform?: NodeJS.Platform
+  /** `%SystemRoot%`, where the Windows group finds PowerShell; this process's when absent. */
+  systemRoot?: string
 }
 
 /** The real paths: `~/.gemini/config/hooks.json` and `<userData>/antigravity/`. */
@@ -72,7 +74,7 @@ export async function prepareAntigravityHooks(
 ): Promise<HookGroupState> {
   try {
     const { sh } = await writeAntigravityHookScript(deps.scriptDir, deps.platform)
-    const state = await ensureHarnuGroup(deps.hooksFile, sh, deps.platform, log)
+    const state = await ensureHarnuGroup(deps.hooksFile, sh, deps.platform, log, deps.systemRoot)
     if (state === 'installed') await writeMarker(deps)
     else
       log(
@@ -95,7 +97,12 @@ export async function antigravityHookEnv(
   deps: AntigravityHookDeps,
   log: (line: string) => void = (line) => console.warn(line)
 ): Promise<{ env: Record<string, string>; state: HookGroupState }> {
-  const state = await checkHarnuGroup(deps.hooksFile, antigravityScriptPath(deps), deps.platform)
+  const state = await checkHarnuGroup(
+    deps.hooksFile,
+    antigravityScriptPath(deps),
+    deps.platform,
+    deps.systemRoot
+  )
   if (state !== 'installed') {
     log(`[antigravity] Harnu's hook group is ${state}: launching with no Harnu gate`)
     return { env: {}, state }

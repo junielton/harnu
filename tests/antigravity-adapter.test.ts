@@ -397,6 +397,18 @@ describe('hooks (E4)', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  // Delta 1: the Windows group names PowerShell under SystemRoot, at launch and at every probe.
+  it('on Windows, reads its own group as installed with the same SystemRoot', async () => {
+    const { adapter, deps, dir } = hookSetup('/ud/hook-endpoint')
+    deps.platform = 'win32'
+    deps.systemRoot = 'C:\\Windows'
+    await adapter.start(ctx)
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect((await adapter.probe()).answersApprovals).toBe(true)
+    expect(adapter.hookFile!()!.state).toBe('installed')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('shows the home folder as ~', async () => {
     const { adapter, dir } = hookSetup('/ud/hook-endpoint', (d) => join(d, 'home'))
     await adapter.start(ctx)
