@@ -161,9 +161,18 @@ function inline(value: unknown, spaced: boolean): string {
 const block = (value: unknown, indent: string, l: { eol: string; unit: string }): string =>
   JSON.stringify(value, null, l.unit).replace(/\n/g, l.eol + indent)
 
-/** The property named `key`: the last one, which is the one a parse reads. */
+/** An edit Harnu will not make; its message is what the operator reads. */
+class Refusal extends Error {}
+
+/** The property named `key`. A key written twice is refused: which one is meant is not ours to guess. */
 function propertyOf(node: Node, key: string): Node | undefined {
-  return node.children?.filter((p) => p.children?.[0].value === key).pop()
+  const found = node.children?.filter((p) => p.children?.[0].value === key) ?? []
+  if (found.length > 1) {
+    throw new Refusal(
+      `"${key}" is written more than once in the file: remove the extra one by hand, then try again`
+    )
+  }
+  return found[0]
 }
 
 const spacedAfterColon = (text: string, property: Node): boolean => {
@@ -255,6 +264,27 @@ function setAt(text: string, path: string[], value: unknown): string {
   return text
 }
 
+/** Cut one token, and the line it was on when nothing else is left of it. */
+function cutToken(text: string, from: number, to: number): string {
+  let out = splice(text, from, to)
+  const start = lineStart(out, from)
+  if (out.slice(start, from).trim() === '') {
+    let next = from
+    while (/[ \t]/.test(out[next] ?? '')) next++
+    out = splice(out, from, next)
+  }
+  let end = lineEnd(out, start)
+  // The cut left the end of its line: the space that led up to it goes too.
+  const at = Math.min(from, end)
+  if (out.slice(at, end).trim() === '') {
+    let back = at
+    while (back > start && /[ \t]/.test(out[back - 1])) back--
+    out = splice(out, back, at)
+    end -= at - back
+  }
+  return out.slice(start, end).trim() === '' && end < out.length ? splice(out, start, end + 1) : out
+}
+
 /** Delete one property with its comma. Comments stay. */
 function removeAt(text: string, path: string[]): string {
   let node: Node = parseTree(text, [], PARSE_OPTIONS)!
@@ -277,6 +307,24 @@ function removeAt(text: string, path: string[]): string {
   if (!hasComma && index > 0) {
     const before = properties[index - 1]
     previousComma = nextToken(text, before.offset + before.length)
+  }
+
+  // A comment between the property's parts, or before its comma, stays: cut the parts one by one.
+  const [name, value] = property.children!
+  const nameEnd = name.offset + name.length
+  const gaps =
+    text.slice(nameEnd, value.offset) +
+    text.slice(value.offset + value.length, hasComma ? commaAt : value.offset + value.length)
+  if (/\/[/*]/.test(gaps)) {
+    const colonAt = nextToken(text, nameEnd)
+    const spans: [number, number][] = [
+      [name.offset, nameEnd],
+      [colonAt, colonAt + 1],
+      [value.offset, value.offset + value.length]
+    ]
+    if (hasComma) spans.push([commaAt, commaAt + 1])
+    else if (previousComma !== -1) spans.unshift([previousComma, previousComma + 1])
+    return spans.reduceRight((out, [a, b]) => cutToken(out, a, b), text)
   }
 
   const start = lineStart(text, from)
@@ -303,6 +351,31 @@ function removeAt(text: string, path: string[]): string {
 
   const out = splice(text, from, to)
   return previousComma === -1 ? out : splice(out, previousComma, previousComma + 1)
+}
+
+/** `current` with `patch` applied as data: what the edited text must parse to. */
+function intended(
+  current: Record<string, unknown>,
+  patch: ClientConfigPatch
+): Record<string, unknown> {
+  const out = structuredClone(current)
+  const apply = (path: string, value: unknown): void => {
+    const keys = path.split('.')
+    const last = keys.pop()!
+    let node = out
+    for (const key of keys) {
+      if (node[key] === undefined) {
+        if (value === undefined) return
+        node[key] = {}
+      }
+      node = node[key] as Record<string, unknown>
+    }
+    if (value === undefined) delete node[last]
+    else node[last] = JSON.parse(JSON.stringify(value))
+  }
+  for (const [path, value] of Object.entries(patch.set ?? {})) apply(path, value)
+  for (const path of patch.unset ?? []) apply(path, undefined)
+  return out
 }
 
 /**
@@ -335,13 +408,22 @@ export async function patchClientConfig(
     if (parseObject(before) === null) return { ok: false, error: 'corrupt: not written' }
 
     let text = before.trim() === '' ? '{}\n' : before
-    for (const [p, value] of Object.entries(patch.set ?? {})) {
-      text = value === undefined ? removeAt(text, p.split('.')) : setAt(text, p.split('.'), value)
+    try {
+      for (const [p, value] of Object.entries(patch.set ?? {})) {
+        text = value === undefined ? removeAt(text, p.split('.')) : setAt(text, p.split('.'), value)
+      }
+      for (const p of patch.unset ?? []) text = removeAt(text, p.split('.'))
+    } catch (err) {
+      if (err instanceof Refusal) return { ok: false, error: `${err.message}. Not written.` }
+      throw err
     }
-    for (const p of patch.unset ?? []) text = removeAt(text, p.split('.'))
 
     const settings = parseObject(text)
     if (settings === null) return { ok: false, error: 'edit produced invalid JSON: not written' }
+    // The last guard: what would be written must hold the asked change and nothing else.
+    if (!isDeepStrictEqual(settings, intended(parseObject(before)!, patch))) {
+      return { ok: false, error: 'the edit did not make the intended change: not written' }
+    }
     if (text === before) return { ok: true, settings }
     if (raw !== null && opts.backup !== false)
       // Its source's mode, so a backup is never more open than the file it copies.

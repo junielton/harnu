@@ -124,14 +124,12 @@ function assertPromptSurvives(args: readonly string[]): void {
     const arg = long[i]
     if (!arg.startsWith('-') || arg === '-' || arg === '--') {
       refuse(
-        `Antigravity CLI takes nothing after "${args[i]}" in Extra arguments, so the first prompt would be lost. Remove it, or write a value as --flag=value.`
+        `Antigravity CLI takes nothing after "${args[i]}" in Extra arguments. Remove it, or write a value as --flag=value.`
       )
     }
     if (ANTIGRAVITY_USER_VALUE_FLAGS.includes(arg)) {
       if (i === long.length - 1) {
-        refuse(
-          `"${args[i]}" in Extra arguments needs a value, or Antigravity CLI takes the first prompt as it. Write it as ${args[i]}=value.`
-        )
+        refuse(`"${args[i]}" in Extra arguments needs a value. Write it as ${args[i]}=value.`)
       }
       i++
     } else if (!arg.includes('=') && !ANTIGRAVITY_USER_BOOL_FLAGS.includes(arg)) {

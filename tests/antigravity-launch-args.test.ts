@@ -316,3 +316,16 @@ describe('extra arguments that would cost the first prompt', () => {
     expect(launch(['--hub-port', '4400', '--continue'])).toEqual(['--prompt-interactive=hi'])
   })
 })
+
+describe('the refusal reads right on a resume, which has no first prompt', () => {
+  it.each([[['stray']], [['--log-file']]])('says nothing of a prompt for %j', (extraArgs) => {
+    let message = ''
+    try {
+      antigravityLaunchArgs({ kind: 'resume', nativeId: ID }, { ...REQ, extraArgs })
+    } catch (e) {
+      message = (e as Error).message
+    }
+    expect(message).toMatch(/^EXTRA_ARGS_UNSUPPORTED/)
+    expect(message).not.toMatch(/prompt/i)
+  })
+})

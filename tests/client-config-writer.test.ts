@@ -391,3 +391,98 @@ describe.skipIf(process.platform === 'win32')('permissions, links and atomicity'
     }
   })
 })
+
+/** Verification of E7, round 2: a reset could take a comment, a duplicate or a CR-only file with it. */
+describe('a reset removes the key, its value and one comma, nothing else', () => {
+  const KEYS = ['v', 'n.v', 'model']
+  async function run(before: string, patch: Parameters<typeof patchClientConfig>[2]) {
+    await fs.writeFile(file, before)
+    const result = await patchClientConfig(file, KEYS, patch, { backup: false })
+    return { result, after: await fs.readFile(file, 'utf8') }
+  }
+
+  it.each([
+    [
+      'a block comment before the comma',
+      '{\n  "v": 2 /* keep */,\n  "z": 1\n}\n',
+      '{\n  /* keep */\n  "z": 1\n}\n'
+    ],
+    [
+      'a line comment with the comma on the next line',
+      '{\n  "v": 2 // keep\n  ,\n  "z": 1\n}\n',
+      '{\n  // keep\n  "z": 1\n}\n'
+    ],
+    [
+      'comments between the key and the value',
+      '{\n  "v" /* a */: /* b */ 2,\n  "z": 1\n}\n',
+      '{\n  /* a */ /* b */\n  "z": 1\n}\n'
+    ]
+  ])('keeps %s', async (_, before, expected) => {
+    const { result, after } = await run(before, { unset: ['v'] })
+    expect(result.ok).toBe(true)
+    expect(after).toBe(expected)
+  })
+
+  it('keeps every comment and every other key, wherever the comments are', async () => {
+    let seed = 11
+    const next = (n: number): number => {
+      seed = (seed * 48271) % 2147483647
+      return seed % n
+    }
+    for (let round = 0; round < 1500; round++) {
+      const eol = next(2) ? '\n' : '\r\n'
+      let count = 0
+      const gap = (): string => {
+        const kind = next(6)
+        if (kind === 0) return ` /*c${count++}*/ `
+        if (kind === 1) return ` //c${count++}${eol}`
+        return ['', ' ', eol, `${eol}  `][next(4)]
+      }
+      const value = (): string => ['1', '"a, } // x"', '["/w"]', '{}'][next(4)]
+      const others = ['a', 't', 'z'].slice(0, next(4))
+      const keys = [...others]
+      // First, middle, last or the only one.
+      keys.splice(next(others.length + 1), 0, 'v')
+      const nested = next(3) === 0
+      const object = (names: string[]): string =>
+        '{' +
+        gap() +
+        names.map((k) => `"${k}"${gap()}:${gap()}${value()}${gap()}`).join(`,${gap()}`) +
+        (next(4) === 0 ? `,${gap()}` : '') +
+        '}'
+      const inner = object(keys)
+      const before = nested ? `{${gap()}"n":${gap()}${inner}${gap()}}${eol}` : `${inner}${eol}`
+      const key = nested ? 'n.v' : 'v'
+      await fs.writeFile(file, before)
+      const expected = (await readClientConfig(file)).settings
+      delete ((nested ? expected.n : expected) as Record<string, unknown>).v
+      const { result, after } = await run(before, { unset: [key] })
+      const context = JSON.stringify({ before, after })
+      expect(result.ok, context).toBe(true)
+      expect((await readClientConfig(file)).settings, context).toEqual(expected)
+      const comments = (t: string): string[] => t.match(/\/\*c\d+\*\/|\/\/c\d+/g) ?? []
+      expect(comments(after), context).toEqual(comments(before))
+    }
+  })
+
+  it.each([
+    ['a reset', { unset: ['v'] }],
+    ['a change', { set: { v: 3 } }],
+    ['a reset of a nested key', { unset: ['n.v'] }]
+  ])('refuses %s of a key written twice', async (_, patch) => {
+    const before = '{\n  "v": 1,\n  "v": 2,\n  "n": { "v": 1, "v": 2 }\n}\n'
+    const { result, after } = await run(before, patch)
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/written more than once/)
+    expect(after).toBe(before)
+  })
+
+  it('writes nothing when the edited text would not hold the change', async () => {
+    // CR alone ends a line for the parser, not for the editor: the key would land in the comment.
+    const before = '{\r  "z": 1 // c\r}\r'
+    const { result, after } = await run(before, { set: { model: 'x' } })
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/not written/)
+    expect(after).toBe(before)
+  })
+})
