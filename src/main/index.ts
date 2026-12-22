@@ -1,4 +1,13 @@
-import { app, shell, BrowserWindow, ipcMain, session, dialog, utilityProcess } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  ipcMain,
+  session,
+  dialog,
+  utilityProcess,
+  MessageChannelMain
+} from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
@@ -50,7 +59,7 @@ if (IS_DEV) {
 import icon from '../../resources/icon.png?asset'
 import {
   registerPtyHandlers,
-  killAllPtys,
+  quitPtys,
   stopHibernationSweep,
   foregroundProcessForSession,
   setHarnuPreambleProvider,
@@ -59,8 +68,21 @@ import {
   setCompanionSpawnProvider,
   dropOperatorScreenModels,
   livePtyDescriptors,
-  waitForSessionReady
+  waitForSessionReady,
+  onSpawnFailures,
+  clearRendererPauses
 } from './pty'
+import {
+  closeSpawnAdmission,
+  hostLink,
+  isPtyHostReady,
+  onLink,
+  startAppPtyHost
+} from './pty-host/client'
+import { registerPtyLink, watchLinkWindow, type PtyLink } from './pty-link'
+import { createQuitFlow, createShutdown } from './pty-host/quit'
+import { utilityHost } from './pty-host/supervisor'
+import { MAIN_PID_ARG } from './pty-host/protocol'
 import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
 import {
   bindBrowserBridge,
@@ -155,7 +177,12 @@ import { registerMemoryReadHandlers } from './memory-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
-import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store'
+import {
+  drainTabLayoutWindows,
+  quitTabLayouts,
+  registerTabLayoutsHandlers,
+  tabLayoutsStore
+} from './tab-layouts-store'
 import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
@@ -213,7 +240,7 @@ import { registerUsageBiHandlers } from './usage-bi'
 import { registerHaikuHandlers, closeHaiku } from './haiku'
 import { registerBadge } from './badge'
 import { registerWindowAttention } from './window-attention'
-import { registerNotifications } from './notifications'
+import { ptyHostNotices, registerNotifications } from './notifications'
 import { registerSpeechHandlers, killAllSpeech } from './speech'
 import {
   cancelKokoroInstall,
@@ -359,6 +386,8 @@ function isAllowedExternalProtocol(url: string): boolean {
 }
 
 let mainWindow: BrowserWindow | null = null
+/** The PTY data port to the window's document (S-4a); `undefined` until `registerPtyLink` ran. */
+let ptyLink: PtyLink | undefined
 /** Stops the mission observer's cadence (Missions v4 S-3); `null` until it starts. */
 let stopMissionObserver: (() => void) | null = null
 /** Automations P5 S-2: stops the local event sources. */
@@ -439,9 +468,17 @@ function createWindow(): void {
 
   // T579: the X button. `before-quit` carries the same guard for Ctrl+Q / the app menu; once
   // the operator picks "Quit anyway" both pass, so a quit attempt asks once.
-  mainWindow.on('close', (event) => guardQuit(event, () => mainWindow))
+  mainWindow.on('close', (event) => {
+    guardQuit(event, () => mainWindow)
+    if (event.defaultPrevented) return
+    // Linux and Windows unload the renderer before `before-quit`, which destroys the operator's helper shells: the
+    // close becomes a quit, so the shutdown runs with every PTY still live.
+    quitFlow.windowClose(event)
+  })
   // A reloaded / crashed renderer lost its unsaved-drafts registry; drop main's stale copy.
   watchRendererReset(mainWindow.webContents)
+  // The PTY data link lives and dies with the window's document (S-4a); a no-op unless it is on.
+  if (ptyLink) watchLinkWindow(mainWindow.webContents, mainWindow, ptyLink, isRendererUrl)
   // F5 / Ctrl+R inside this window's DevTools would reload the whole window and every session in it.
   guardDevToolsReload(mainWindow.webContents)
   // Windows logoff / shutdown: never hold the session hostage.
@@ -653,7 +690,34 @@ app.whenReady().then(async () => {
   void configureTickSessionStore(app.getPath('userData'), {
     transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
   })
+  // S-3b: every PTY runs in a utility process of its own, started here, before anything can ask for
+  // one. With `HARNU_PTY_HOST` unset the process runs; `0` is a no-op here and the core stays in this process.
+  startAppPtyHost(
+    () =>
+      utilityHost(
+        utilityProcess.fork(join(__dirname, 'pty-host.js'), [`${MAIN_PID_ARG}${process.pid}`], {
+          serviceName: 'harnu-pty-host',
+          stdio: 'inherit'
+        }),
+        new MessageChannelMain()
+      ),
+    {
+      notice: (type, count) => ptyHostNotices.notice(type, count),
+      resolved: (type) => ptyHostNotices.resolved(type),
+      // A host is up: a document that is already loaded gets its data link to it (S-4a).
+      ready: () => ptyLink?.hostReady()
+    }
+  )
+
   registerPtyHandlers(() => mainWindow)
+  ptyLink = registerPtyLink({
+    ipcMain,
+    MessageChannelMain,
+    getWindow: () => mainWindow,
+    host: { ...hostLink, onLink },
+    isHostReady: isPtyHostReady,
+    clearRendererPauses
+  })
   // T564 U1: the browser pane's view host + IPC (bounds, freeze, navigate, Disconnect/Pause).
   registerBrowserIpc(() => mainWindow)
   // T127: System Monitor main core. `monitor:heap` heartbeat starts immediately
@@ -908,6 +972,7 @@ app.whenReady().then(async () => {
   // it overrides pty's `--mcp-config` provider, so it must run AFTER
   // `registerPtyHandlers` set the default (order satisfied above).
   const cmdBridge = registerCommandBridge(() => mainWindow)
+  onSpawnFailures(cmdBridge.spawnFailures)
   // Missions v4 S-16b: the hand-off door starts its session the way the operator's own dispatch does
   // (`session.dispatchCard` over this bridge, never the agent-controlled `session.create`).
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
@@ -1103,7 +1168,7 @@ app.whenReady().then(async () => {
   // guards on `app.isPackaged`); in packaged builds it polls 5s after ready
   // and then hourly. Per finding 06 §8: AppImage updates in place, the
   // .deb does not — that asymmetry is documented in README + CLAUDE.md.
-  registerUpdater(() => mainWindow)
+  registerUpdater(() => mainWindow, quitFlow)
 
   // Fullscreen over IPC (B-3), because the renderer can't reach
   // `BrowserWindow#setFullScreen` directly. The application menu has F11 wired
@@ -1459,52 +1524,67 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('before-quit', async (event) => {
+/**
+ * The quit transaction (typing-path S-3b-2, AC-8). Once the guard lets a quit through, `before-quit` is cancelled at
+ * once and `shutdownTransaction` runs: spawn admission closes, the working sessions are read from memory, a 3 s
+ * deadline starts and the PTY host's cleanup is posted before any other step; the steps then start together and none
+ * waits for another. When all have ended, or at the deadline, the quit goes through.
+ */
+const shutdownTransaction = createShutdown({
+  closeAdmission: closeSpawnAdmission,
+  workingSessions: () =>
+    [...getTaskStates()].filter(([, state]) => state === 'working').map(([sessionId]) => sessionId),
+  cleanupHost: () => quitPtys(),
+  steps: [
+    // BUG-54 (D7): record the sessions that were still `working` at this instant as the new `lastShutdown` set. The
+    // ledger is the only component present here, so it is the only place that can tell "interrupted by THIS quit"
+    // from a transcript's dirty tail 71 hours old. Best-effort: a hard crash records nothing, and the safe fallback
+    // is BUG-53's `idle`.
+    (working) => recordShutdownSnapshot(working, Date.now()),
+    // Tabs shell S-1: a layout changed just before quitting is written now, not after the save delay.
+    () => quitTabLayouts(tabLayoutsStore(), { answers: drainTabLayoutWindows() }),
+    () => stopServices(),
+    () => closeWatchers(),
+    () => closeServers()
+  ]
+})
+const quitFlow = createQuitFlow({
+  shutdown: () => shutdownTransaction.shutdown(),
+  quit: () => app.quit(),
+  exit: (code) => app.exit(code),
+  platform: process.platform
+})
+
+app.on('before-quit', (event) => {
   stopGithubBudget()
   stopRoadmapPrWatch()
   // T579: ask first when agents are mid-turn. Cancel keeps everything alive (nothing below runs).
   guardQuit(event, () => mainWindow)
   if (event.defaultPrevented) return
-  // Tabs shell S-1: a layout changed just before quitting is written now, not after the save delay.
-  flushTabLayouts()
-  // We always synchronously kill PTYs; the watcher close is async but
-  // best-effort. Defer Electron's actual quit until the watcher is closed
-  // so chokidar's file descriptors are released cleanly.
+  quitFlow.beforeQuit(event)
+})
+
+/** The synchronous teardown of the quit. Below the guard: a cancelled quit keeps every service alive. */
+function stopServices(): void {
   stopHibernationSweep()
-  // Below the guard: a cancelled quit keeps every service alive, and the observer is never restarted.
+  // The observer is never restarted.
   stopMissionObserver?.()
   stopAutomationEvents?.()
   stopGithubEvents?.()
   closeYourMove()
-  killAllPtys()
   killAllSpeech()
   cancelKokoroInstall()
-  // BUG-54 (D7): record the sessions that were still `working` at this instant
-  // as the new `lastShutdown` set — the ledger is the only component present
-  // here, so it's the only place that can distinguish "interrupted by THIS
-  // quit" from a transcript's dirty tail 71 hours old. Best-effort: a hard
-  // crash records nothing, and the safe fallback is BUG-53's `idle`.
-  try {
-    const workingSessionIds = [...getTaskStates()]
-      .filter(([, state]) => state === 'working')
-      .map(([sessionId]) => sessionId)
-    await recordShutdownSnapshot(workingSessionIds, Date.now())
-  } catch (err) {
-    console.error('[terminal-ledger] shutdown snapshot failed', err)
-  }
   stopHeartbeat()
   stopFullSamplerForced()
   void getStallMonitor()?.stop()
   // MCP teardown (fail-closed): deny every parked agent confirm + reject every
   // in-flight CommandBridge dispatch synchronously, so nothing actuates during
   // shutdown. The server's async close (stop listener + SSE connections + delete
-  // harnu.mcp.json) is awaited in the watcher branch below.
+  // harnu.mcp.json) is awaited in `closeServers`.
   closeMcpConfirm()
   closeCommandBridge()
   // Quitting destroys every browser pane (T579: here, below the guard — not a listener of its own).
   closeBrowserIpc()
-  await closeAllMarkdownWatchers()
-  await closeAllCanvasWatchers()
   closeUsagePoller()
   closeClaudeChangelog()
   closeClaudeStatus()
@@ -1521,32 +1601,29 @@ app.on('before-quit', async (event) => {
   closeHaiku()
   closeWorktreeTracker?.()
   closeWorktreeTracker = null
+}
+
+/** The watchers whose close is asynchronous: their file descriptors are released cleanly. */
+async function closeWatchers(): Promise<void> {
+  await Promise.all([closeAllMarkdownWatchers(), closeAllCanvasWatchers()])
   if (watcherHandle) {
-    event.preventDefault()
     const handle = watcherHandle
     watcherHandle = null
-    try {
-      await closeMcpServer() // closeAllConnections + delete harnu.mcp.json (SSE-safe)
-    } catch {
-      /* swallow — best effort */
-    }
-    try {
-      await handle.close()
-    } catch {
-      /* swallow — best effort */
-    }
-    await closeSettingsWatcher()
-    await closeKeybindingsWatcher()
-    app.quit()
-  } else {
-    // No claude watcher running (e.g. renderer never called `folders:load`),
-    // but the settings watcher / MCP server may still hold an fd. Close both
-    // best-effort (the config file is force-rewritten on next boot regardless).
-    void closeMcpServer()
-    void closeSettingsWatcher()
-    void closeKeybindingsWatcher()
+    await handle.close().catch(() => {
+      /* best effort */
+    })
   }
-})
+}
+
+/** The MCP server (stop listener + SSE connections + delete harnu.mcp.json) and the settings watchers. */
+async function closeServers(): Promise<void> {
+  const closing: Promise<unknown>[] = [
+    closeMcpServer(),
+    closeSettingsWatcher(),
+    closeKeybindingsWatcher()
+  ]
+  await Promise.allSettled(closing)
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

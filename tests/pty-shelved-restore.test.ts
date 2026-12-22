@@ -105,7 +105,6 @@ beforeEach(() => {
 
 const fakeDeps = (): Parameters<typeof pty.createPty>[1] => ({
   getWindow: () => ({ webContents: { send: () => {} } }) as never,
-  flushNow: () => {},
   runPolicy: () => []
 })
 

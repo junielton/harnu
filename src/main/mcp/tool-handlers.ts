@@ -78,12 +78,16 @@ import {
   ShelvedRestoreError,
   discardTerminalPty,
   ensureTerminalScreenModel,
+  flushTerminalPty,
   liveSessionKeys,
   sessionOwnedByHarnu,
   spawnOriginForSession,
   waitForSessionReady,
-  writeTerminalPty
+  writeTerminalPty,
+  isPtyHostDown,
+  PtyHostDownError
 } from '../pty'
+import { PTY_HOST_DOWN } from '../pty-host/protocol'
 import { ensureShelvedRestored } from '../gc/shelve-restore-shell'
 import {
   AGENT_TERMINAL_SIZE,
@@ -265,7 +269,8 @@ import {
   evictObservedSessions,
   listInflightSessions,
   registerInflightSession,
-  type InflightEntry
+  type InflightEntry,
+  evictInflightSessionById
 } from './inflight-session-registry'
 import { clearInjectionEscalation, getInjectionEscalations } from './injection-escalation-registry'
 import {
@@ -1152,6 +1157,8 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   const caller = declaredCaller(args)
   if (!caller.ok) return errorResult(caller.error)
+  // S-3b: with the PTY host down nothing can start, so nothing is restored or reserved either.
+  if (isPtyHostDown()) return steerError(PTY_HOST_DOWN, ctx.folder)
   // U2.3a (design C3): a session opened in a shelved worktree brings it back first, here as well as
   // in `createPty`, so a failure is this call's error and not an `ok:true` with a session that never
   // materializes.
@@ -1231,6 +1238,11 @@ const createSessionHandler: Handler = async (args, ctx) => {
     },
     awaitMaterialization: (syntheticId, timeoutMs) =>
       bridge.awaitMaterialization(syntheticId, timeoutMs),
+    materializationFailure: (syntheticId) => bridge.materializationFailure?.(syntheticId),
+    onSpawnFailed: (syntheticId) => {
+      evictInflightSessionById(syntheticId)
+      if (stepSpawn) dropPendingSpawn(folder)
+    },
     tryReserve: (f) => tryReserveInFlight(f),
     attachSyntheticId: (f, syntheticId) => attachSyntheticId(f, syntheticId),
     release: (f) => releaseInFlight(f),
@@ -1346,6 +1358,7 @@ const spawnTerminalHandler: Handler = async (args, ctx) => {
     if (err instanceof ShelvedRestoreError) {
       return steerError(`SHELVED_RESTORE_FAILED: ${err.reason}: ${err.message}`, ctx.folder)
     }
+    if (err instanceof PtyHostDownError) return steerError(PTY_HOST_DOWN, ctx.folder)
     throw err
   } finally {
     // Registered by now (or the spawn failed): the record, not the reservation, holds the slot.
@@ -1364,12 +1377,14 @@ const spawnTerminalHandler: Handler = async (args, ctx) => {
     discardTerminalPty(ptyId)
     return textResult({ ok: true, op: 'spawn_terminal', result })
   }
+  // S-3b: the shell can have ended while its pane opened, so look before saying how it is.
+  const ended = terminalRegistry.get(terminalId)
   return textResult({
     ok: true,
     op: 'spawn_terminal',
     terminalId,
     ownerSessionId,
-    state: 'running',
+    ...(ended?.state === 'exited' ? { state: 'exited', exit: ended.exit } : { state: 'running' }),
     size: { ...AGENT_TERMINAL_SIZE },
     result
   })
@@ -1431,9 +1446,12 @@ const readTerminalHandler: Handler = async (args, ctx) => {
   const model = ensureTerminalScreenModel(terminalId)
   if (!model) return steerError('TERMINAL_NOT_FOUND', ctx.folder)
   const home = os.homedir()
+  // The PTY the gate judged. A terminal id can be bound to another one while this call waits.
+  const ptyId = rec.ptyId
 
   const numArg = (key: string): number | undefined =>
     typeof args[key] === 'number' ? (args[key] as number) : undefined
+  await flushWithin(terminalId, BARRIER_TIMEOUT_MS)
   const read = await model.read({
     mode,
     ...(since !== undefined ? { since } : {}),
@@ -1442,13 +1460,24 @@ const readTerminalHandler: Handler = async (args, ctx) => {
     scrub: (text) => scrubTerminalText(text, home)
   })
   if (!read.ok) return steerError(read.error, ctx.folder)
+  // The flush and the read are awaits a Disconnect, a folder block or a rebind can cross.
+  const file = await readUserProjects()
+  const after = await resolveTerminalGate(terminalId, file)
+  const lateRefusal = gateTerminalOp('read_terminal', after.state)
+  if (lateRefusal) return steerError(lateRefusal, ctx.folder)
+  // Read with no await after it, so this is the record the answer is about.
+  const now = terminalRegistry.get(terminalId)
+  if (!now || now.ptyId !== ptyId) return steerError('TERMINAL_EXITED', ctx.folder)
+  if (now.disconnected) return steerError('TERMINAL_DISCONNECTED', ctx.folder)
+  const denied = file.projects.filter((p) => p.agentDenied === true).map((p) => p.path)
+  if (isFolderDenied(now.folder, denied, home)) return steerError('FOLDER_NOT_ALLOWED', ctx.folder)
   terminalRegistry.noteAgentRead(terminalId)
   const { ok: _ok, ...screen } = read
   return textResult({
     ok: true,
     terminalId,
-    state: rec.state,
-    ...(rec.exit ? { exit: { code: rec.exit.code, reason: rec.exit.reason } } : {}),
+    state: now.state,
+    ...(now.exit ? { exit: { code: now.exit.code, reason: now.exit.reason } } : {}),
     ...screen,
     note: TERMINAL_NOTE
   })
@@ -1463,6 +1492,22 @@ const needsLease = (rec: { origin: string }, ctx: ToolHandlerCtx): boolean =>
   rec.origin === 'operator' || ctx.opts?.viaLease === true
 
 const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Bring the screen model and the registry up to what the PTY has written: the host coalesces
+ * output, so a verb that reads either asks for it first. `budgetMs` is what is left of the verb's
+ * own timeout; past it the verb reads what it has.
+ */
+async function flushWithin(terminalId: string, budgetMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    flushTerminalPty(terminalId),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, budgetMs)
+    })
+  ])
+  clearTimeout(timer)
+}
 
 /**
  * T482 B5: type into a terminal (spec §4.4). The access rules ran at PLAN level; the same pure gate
@@ -1504,6 +1549,10 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
     if (needsLease(first.rec, ctx) && !first.state.leaseActive) {
       return steerError('TERMINAL_LEASE_ENDED', ctx.folder)
     }
+    // The PTY this call was judged against. A terminal id can be bound to another one while the
+    // call waits; from then on nothing is typed and nothing of the screen is returned.
+    const ptyId = first.rec.ptyId
+    const rebound = (): boolean => terminalRegistry.get(terminalId)?.ptyId !== ptyId
     model = ensureTerminalScreenModel(terminalId)
     if (!model) return steerError('TERMINAL_NOT_FOUND', ctx.folder)
 
@@ -1520,6 +1569,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
       let stopped = null as string | null
       let written: { written: number; complete: boolean }
       try {
+        await flushWithin(terminalId, BARRIER_TIMEOUT_MS)
         // The terminal may have ended or been disconnected while this call waited its turn.
         const again = await resolveTerminalGate(terminalId)
         const lateRefusal = gateTerminalOp('send_terminal', again.state)
@@ -1528,6 +1578,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
         if (again.rec && needsLease(again.rec, ctx) && !again.state.leaseActive) {
           return steerError('TERMINAL_LEASE_ENDED', ctx.folder)
         }
+        if (rebound()) return steerError('TERMINAL_EXITED', ctx.folder)
         prep = await model.prepareSend()
         sendMark = prep.cursor
         const b = buildSend(
@@ -1565,6 +1616,11 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
         written = await writeSegments(built.segments, {
           write: async (data) => {
             if (!(await mayWrite())) return false
+            // Judged with no await before the write: `writeTerminalPty` finds the PTY by id.
+            if (rebound()) {
+              stopped = 'TERMINAL_EXITED'
+              return false
+            }
             const ok = writeTerminalPty(terminalId, data)
             if (ok) {
               terminalWriteQueue.noteWrite(terminalId, scope)
@@ -1645,20 +1701,26 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
       // full barrier: a short budget would resolve it late, and a late read shows later output.
       const liveModel = model
       const cut: {
+        /** Set at the Disconnect; the two reads follow the host's `flushed`. */
+        taken: Promise<void> | null
         read: ReturnType<typeof liveModel.read> | null
         /** The tail read, started at the same instant, for when the send's line scrolled away. */
         tail: ReturnType<typeof liveModel.read> | null
-      } = { read: null, tail: null }
+      } = { taken: null, read: null, tail: null }
       let wake: () => void = () => {}
       const woken = new Promise<void>((resolve) => {
         wake = resolve
       })
       const unwatch = terminalRegistry.onDisconnect(terminalId, () => {
-        cut.read ??= liveModel.read(readOpts())
-        cut.tail ??= liveModel.read({ mode: 'tail', lines: 500, scrub })
+        // What the host had received before this instant may still be waiting there: flush it
+        // and start both reads inside the answer, so nothing printed afterwards can be in them.
+        cut.taken ??= flushTerminalPty(terminalId, () => {
+          cut.read ??= liveModel.read(readOpts())
+          cut.tail ??= liveModel.read({ mode: 'tail', lines: 500, scrub })
+        })
         wake()
       })
-      const abort = { is: () => cut.read !== null, wake: () => woken }
+      const abort = { is: () => cut.taken !== null, wake: () => woken }
       let wait: { reason: string; waitedMs: number; match?: string; patternDisabled?: true }
       try {
         if (waitSpec) {
@@ -1676,18 +1738,30 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
               ? r.text
               : matchSurface(r.text, r.onCursorRow ? prep.cursorOffset : 0, input)
           }
-          const result = await waitForOutput(
-            {
-              now: Date.now,
-              sleep: sleepMs,
-              sentAt,
-              lastOutputAt: () => terminalRegistry.get(terminalId)?.lastOutputAt ?? 0,
-              hasExited: () => (terminalRegistry.get(terminalId)?.state ?? 'exited') === 'exited',
-              surface,
-              abort
-            },
-            waitSpec
-          )
+          const io = {
+            now: Date.now,
+            sleep: sleepMs,
+            sentAt,
+            lastOutputAt: () => terminalRegistry.get(terminalId)?.lastOutputAt ?? 0,
+            hasExited: () => rebound() || terminalRegistry.get(terminalId)?.state !== 'running',
+            surface,
+            abort
+          }
+          const waitStarted = Date.now()
+          let result = await waitForOutput(io, waitSpec)
+          // Output the host had not delivered yet was invisible to the wait: deliver it and
+          // try the pattern once more before calling the program quiet or the time up.
+          const gaveUp = result.reason === 'idle' || result.reason === 'timeout'
+          if (gaveUp && waitSpec.pattern !== undefined && !result.patternDisabled) {
+            await flushWithin(terminalId, barrierBudget())
+            const last = await waitForOutput(
+              { ...io, surface: () => surface(barrierBudget()) },
+              { pattern: waitSpec.pattern, timeoutMs: 0 }
+            )
+            if (last.reason === 'pattern' || last.reason === 'disconnected') {
+              result = { ...last, waitedMs: Date.now() - waitStarted }
+            }
+          }
           wait = {
             reason: result.reason,
             waitedMs: result.waitedMs,
@@ -1704,25 +1778,50 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
             sentAt,
             abort
           })
-          wait = { reason: cut.read !== null ? 'disconnected' : 'none', waitedMs }
+          wait = { reason: cut.taken !== null ? 'disconnected' : 'none', waitedMs }
         }
+        // The screen returned below includes what the host still holds. After a Disconnect the
+        // reads were already taken, and nothing is flushed again.
+        if (!cut.taken) await flushWithin(terminalId, barrierBudget())
       } finally {
         unwatch()
       }
 
+      await cut.taken
       let read = await (cut.read ?? model.read(readOpts(barrierBudget())))
       // The send's anchor is gone: the last 500 lines are the best left, and not exact.
       const lostAnchor = !read.ok
       if (!read.ok) read = await (cut.tail ?? model.read({ mode: 'tail', lines: 500, scrub }))
       if (!read.ok) return steerError('CURSOR_EXPIRED', ctx.folder)
 
+      // Built from a fresh lookup with no await before it: state, exit and `operatorTyped` come
+      // from the record the fence compared.
       const rec = terminalRegistry.get(terminalId)
       const { ok: _ok, cursorPos: _cursorPos, size: _size, ...screen } = read
+      if (!rec || rec.ptyId !== ptyId) {
+        const { match: _match, ...unmatched } = wait
+        return textResult({
+          ok: true,
+          terminalId,
+          state: 'exited',
+          sent,
+          wait: unmatched,
+          output: '',
+          truncated: false,
+          droppedLines: 0,
+          altScreen: false,
+          approximate: screen.approximate || prep.approximate || lostAnchor,
+          othersWrote: scope.othersWrote,
+          operatorTyped: false,
+          note: TERMINAL_NOTE,
+          cursor: null
+        })
+      }
       return textResult({
         ok: true,
         terminalId,
-        state: rec?.state ?? 'exited',
-        ...(rec?.exit ? { exit: { code: rec.exit.code, reason: rec.exit.reason } } : {}),
+        state: rec.state,
+        ...(rec.exit ? { exit: { code: rec.exit.code, reason: rec.exit.reason } } : {}),
         sent,
         wait,
         output: screen.text,
@@ -1732,7 +1831,7 @@ const sendTerminalHandler: Handler = async (args, ctx) => {
         approximate: screen.approximate || prep.approximate || lostAnchor,
         othersWrote: scope.othersWrote,
         operatorTyped:
-          rec?.lastOperatorWriteAt != null && rec.lastOperatorWriteAt >= scope.startedAt,
+          rec.lastOperatorWriteAt != null && rec.lastOperatorWriteAt >= scope.startedAt,
         note: TERMINAL_NOTE,
         cursor: screen.cursor
       })

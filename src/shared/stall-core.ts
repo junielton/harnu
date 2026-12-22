@@ -26,7 +26,8 @@ export const SOLO_RATIO = 0.5
 /** An unbroken busy run is reported in chunks of at most this long. */
 export const MAX_RUN_MS = 5_000
 
-export type Thread = 'main' | 'renderer'
+/** `pty-host`: the event loop of the PTY host process, reported by its heartbeat to main. */
+export type Thread = 'main' | 'renderer' | 'pty-host'
 
 /**
  * Who was running. `ipc` (a main-process handler), `event` (a renderer IPC event callback), `timer`, `job`, `action` and `component` are known owners (a wrapper saw
@@ -262,12 +263,17 @@ export function createStallAggregator(opts: { windowMs?: number; max?: number } 
   const windowMs = opts.windowMs ?? SUMMARY_WINDOW_MS
   const max = opts.max ?? 4096
   const all: StallRecord[] = []
+  // Capped apart, so a struggling PTY host never pushes a main or renderer record out.
+  const host: StallRecord[] = []
+  const listOf = (thread: Thread): StallRecord[] => (thread === 'pty-host' ? host : all)
 
   const prune = (nowMs: number): void => {
-    let drop = 0
-    while (drop < all.length && all[drop].atMs < nowMs - windowMs) drop++
-    if (drop > 0) all.splice(0, drop)
-    if (all.length > max) all.splice(0, all.length - max)
+    for (const list of [all, host]) {
+      let drop = 0
+      while (drop < list.length && list[drop].atMs < nowMs - windowMs) drop++
+      if (drop > 0) list.splice(0, drop)
+      if (list.length > max) list.splice(0, list.length - max)
+    }
   }
 
   const summarize = (thread: Thread, nowMs: number): ThreadSummary => {
@@ -306,17 +312,18 @@ export function createStallAggregator(opts: { windowMs?: number; max?: number } 
 
   return {
     add(record) {
-      all.push(record)
+      listOf(record.thread).push(record)
       prune(record.atMs)
     },
     summary(nowMs) {
       prune(nowMs)
       return { main: summarize('main', nowMs), renderer: summarize('renderer', nowMs) }
     },
-    records: (thread) => (thread ? all.filter((r) => r.thread === thread) : all),
+    records: (thread) =>
+      thread ? listOf(thread).filter((r) => r.thread === thread) : [...all, ...host],
     stalledMs(thread, nowMs, spanMs) {
       let total = 0
-      for (const r of all)
+      for (const r of listOf(thread))
         if (r.thread === thread && r.atMs >= nowMs - spanMs) total += r.durationMs
       return total
     }
@@ -345,7 +352,7 @@ const KINDS: ReadonlySet<string> = new Set([
 export function sanitizeRecord(raw: unknown, nowMs: number): StallRecord | null {
   if (typeof raw !== 'object' || raw === null) return null
   const r = raw as Record<string, unknown>
-  if (r.thread !== 'main' && r.thread !== 'renderer') return null
+  if (r.thread !== 'main' && r.thread !== 'renderer' && r.thread !== 'pty-host') return null
   const durationMs = Number(r.durationMs)
   if (!Number.isFinite(durationMs) || durationMs < STALL_THRESHOLD_MS || durationMs > 3_600_000)
     return null

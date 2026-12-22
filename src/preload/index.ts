@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import { createPreloadLink, type PreloadPort } from './pty-link'
+import { ptyHideEnabled, type RevealAnswer } from '../main/pty-host/protocol'
 import type { SessionEntry, SessionStatus } from '../main/claude-reader'
 import type { FolderEntry, GitMeta } from '../main/folder-model'
 import type { EditorSetting } from '../main/editor-launch'
@@ -53,7 +55,7 @@ import type {
 } from '../main/worktree-core'
 import type { IdentityBoundWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
-import type { NotifyPayload } from '../main/notifications'
+import type { NotifyPayload, PtyHostEvent, PtyHostNotice } from '../main/notifications'
 import type { SpeechSayRequest, SpeechSayResult } from '../main/speech'
 import type { KokoroInstallPlan, KokoroProgress, KokoroStatus } from '../main/speech-kokoro-plan'
 import type { AgentSpeechPrefs } from '../main/speech-gate-core'
@@ -722,6 +724,8 @@ interface PtyExitEvent {
    * must gate on this. Absent means `'natural'` (back-compat wire shape).
    */
   reason?: PtyExitReason
+  /** The PTY host process was lost, and this PTY with it: it did not end on its own. */
+  hostRestart?: boolean
 }
 
 // Multiplexed PTY IPC payloads — see `findings/05-ipc-streaming-perf.md` §3.
@@ -733,6 +737,8 @@ interface PtyDataPayload {
   data: string
   /** Cumulative bytes emitted by this PTY after this chunk (for adoption dedup). */
   seq: number
+  /** Sent at once by the echo fast path, not by the 16 ms coalesce. */
+  fast?: boolean
 }
 
 interface PtyExitPayload {
@@ -740,6 +746,9 @@ interface PtyExitPayload {
   exitCode: number
   signal?: number
   reason?: PtyExitReason
+  hostRestart?: boolean
+  /** Main's last applied output offset for the PTY: an exit follows the output through it (S-4a). */
+  seq?: number
 }
 
 /** One live PTY as enumerated by `pty:list` (re-adoption on renderer mount). */
@@ -763,28 +772,146 @@ export interface PtyReplay {
 const ptyDataListeners = new Map<string, Set<(data: string, seq: number) => void>>()
 const ptyExitListeners = new Map<string, Set<(evt: PtyExitEvent) => void>>()
 
+/**
+ * What an id printed, and how it ended, before the renderer could be listening. Electron sends
+ * the `pty:create` answer and these events over different pipes, so a new PTY's first output, or
+ * its exit, can arrive before the create that names it has resolved.
+ */
+interface KeptPtyEvents {
+  data: PtyDataPayload[]
+  /** Length of the data kept. */
+  size: number
+  exit: PtyExitEvent | null
+}
+
+const KEPT_PTY_DATA_MAX = 1024 * 1024
+const keptPtyEvents = new Map<string, KeptPtyEvents>()
+/** Ids whose first event was not kept, or whose keeping is over: nothing more is kept of them. */
+const settledPtyIds = new Set<string>()
+/** `ptyCreate` calls not yet answered, and ids answered whose turn to subscribe is still on. */
+let ptyCreates = 0
+const createdPtyIds = new Set<string>()
+/**
+ * How every PTY ended, for every observer that subscribes later: one small entry per PTY, until
+ * `ptyDestroy`. A late subscriber (a pane that mounts after the exit) gets an ordinary exit too.
+ */
+const ptyExits = new Map<string, PtyExitEvent>()
+
+/** The keeping of an id, when there is one: from its first event, while a create is in flight. */
+function keptFor(id: string): KeptPtyEvents | undefined {
+  let kept = keptPtyEvents.get(id)
+  if (kept) return kept
+  if (ptyCreates === 0 || settledPtyIds.has(id)) {
+    settledPtyIds.add(id)
+    return undefined
+  }
+  keptPtyEvents.set(id, (kept = { data: [], size: 0, exit: null }))
+  return kept
+}
+
+function settlePtyId(id: string): void {
+  keptPtyEvents.delete(id)
+  settledPtyIds.add(id)
+}
+
+function ptyCreateAnswered(id: string | undefined): void {
+  ptyCreates--
+  if (id !== undefined) createdPtyIds.add(id)
+  // What no create in flight can still name is nobody's.
+  if (ptyCreates === 0) {
+    for (const key of [...keptPtyEvents.keys()]) if (!createdPtyIds.has(key)) settlePtyId(key)
+  }
+  // One task for the caller to subscribe in.
+  if (id !== undefined) {
+    setTimeout(() => {
+      createdPtyIds.delete(id)
+      settlePtyId(id)
+    }, 0)
+  }
+}
+
+/** One chunk of output, from IPC or from the data port, to whoever listens (S-4a). */
+function dispatchPtyData(payload: PtyDataPayload): void {
+  const kept = keptFor(payload.id)
+  if (kept) {
+    kept.data.push(payload)
+    kept.size += payload.data.length
+    while (kept.size > KEPT_PTY_DATA_MAX && kept.data.length > 1) {
+      kept.size -= kept.data.shift()!.data.length
+    }
+  }
+  const set = ptyDataListeners.get(payload.id)
+  if (!set) return
+  for (const cb of set) cb(payload.data, payload.seq)
+}
+
+function dispatchPtyExit(payload: PtyExitPayload): void {
+  const evt: PtyExitEvent = {
+    exitCode: payload.exitCode,
+    signal: payload.signal,
+    reason: payload.reason,
+    ...(payload.hostRestart ? { hostRestart: true } : {})
+  }
+  ptyExits.set(payload.id, evt)
+  const kept = keptFor(payload.id)
+  if (kept) kept.exit = evt
+  const set = ptyExitListeners.get(payload.id)
+  if (!set) return
+  for (const cb of set) cb(evt)
+}
+
+/** Reveal answers, per PTY, and the loss of the route one may be in flight on (S-5b). */
+const ptyRevealedListeners = new Map<string, Set<(answer: RevealAnswer) => void>>()
+const ptyRouteListeners = new Set<() => void>()
+
+/**
+ * The data port to the PTY host (spec S-4a; on by default since S-4b, `HARNU_PTY_PORT=0` turns it off): output may arrive on
+ * it, and input may leave on it, once main has switched the document over. Everything it delivers
+ * goes through the two dispatchers above, so a page cannot tell the routes apart.
+ */
+const ptyLink = createPreloadLink({
+  send: (channel, ...args) => ipcRenderer.send(channel, ...args),
+  deliverData: (payload) => dispatchPtyData(payload),
+  deliverExit: (payload) => dispatchPtyExit(payload),
+  deliverRevealed: (answer) => {
+    for (const cb of ptyRevealedListeners.get(answer.id) ?? []) cb(answer)
+  },
+  routeDropped: () => {
+    for (const cb of ptyRouteListeners) cb()
+  },
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  log: (message) => console.error(message),
+  // S-5b: unless `HARNU_PTY_HIDE=0`, this document names itself and sends delivery sets.
+  ...(ptyHideEnabled(process.env) ? { doc: crypto.randomUUID() } : {})
+})
+
 // Single, lifetime-scoped dispatchers — registered once at preload boot. This
 // is the optimization called out in `findings/05` §3.2: it eliminates the
 // "N listeners per PTY" pattern of the previous `pty:data:<id>` design.
 ipcRenderer.on(
   'pty:data',
-  ownedEvent('pty:data', (_e: unknown, payload: PtyDataPayload): void => {
-    const set = ptyDataListeners.get(payload.id)
-    if (!set) return
-    for (const cb of set) cb(payload.data, payload.seq)
-  })
+  ownedEvent('pty:data', (_e: unknown, payload: PtyDataPayload): void => ptyLink.onIpcData(payload))
 )
 
-ipcRenderer.on('pty:exit', (_e, payload: PtyExitPayload) => {
-  const set = ptyExitListeners.get(payload.id)
-  if (!set) return
-  const evt: PtyExitEvent = {
-    exitCode: payload.exitCode,
-    signal: payload.signal,
-    reason: payload.reason
+ipcRenderer.on('pty:exit', (_e, payload: PtyExitPayload) => ptyLink.onIpcExit(payload))
+ipcRenderer.on('pty:revealed', (_e, answer: RevealAnswer) => ptyLink.onIpcRevealed(answer))
+
+ipcRenderer.on('pty:port', (event, info: { v: number; link: number }) => {
+  const port = (event as unknown as { ports?: MessagePort[] }).ports?.[0]
+  if (!port) return
+  const wrapped: PreloadPort = {
+    postMessage: (message) => port.postMessage(message),
+    onMessage: (listener) => {
+      port.onmessage = (e) => listener(e.data)
+      port.start()
+    },
+    close: () => port.close()
   }
-  for (const cb of set) cb(evt)
+  ptyLink.onPort(info, wrapped)
 })
+ipcRenderer.on('pty:linkActive', (_e, message) => ptyLink.onLinkActive(message))
+ipcRenderer.on('pty:linkDown', (_e, message) => ptyLink.onLinkDown(message))
 
 // IPC payload shapes for watcher events. Kept inline (rather than importing
 // from claude-watcher.ts) so the preload's contract is self-documenting and
@@ -1344,13 +1471,29 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
-  ptyCreate: (opts: PtyCreateOpts): Promise<string> => ipcRenderer.invoke('pty:create', opts),
-  ptyWrite: (id: string, data: string): void => ipcRenderer.send('pty:write', id, data),
-  ptyResize: (id: string, cols: number, rows: number): void =>
-    ipcRenderer.send('pty:resize', id, cols, rows),
+  ptyCreate: async (opts: PtyCreateOpts): Promise<string> => {
+    ptyCreates++
+    let id: string | undefined
+    try {
+      id = (await ipcRenderer.invoke('pty:create', opts)) as string
+      return id
+    } finally {
+      ptyCreateAnswered(id)
+    }
+  },
+  /**
+   * `operator`: true for an operator key (`lib/key-provenance.ts`), never for a paste, a program's
+   * query reply or a write of the app's own. Main then sends that PTY's echo without the coalesce.
+   */
+  ptyWrite: (id: string, data: string, operator?: boolean): void =>
+    ptyLink.write(id, data, operator === true),
+  ptyResize: (id: string, cols: number, rows: number): void => ptyLink.resize(id, cols, rows),
   ptyDestroy: (id: string): void => {
     ptyDataListeners.delete(id)
     ptyExitListeners.delete(id)
+    ptyExits.delete(id)
+    ptyLink.forget(id)
+    settlePtyId(id)
     ipcRenderer.send('pty:destroy', id)
   },
   /**
@@ -1360,8 +1503,33 @@ const api = {
    * without ever disposing its renderer terminal.
    */
   ptyPark: (sessionKey: string): Promise<void> => ipcRenderer.invoke('pty:park', sessionKey),
-  ptyPauseFlow: (id: string): void => ipcRenderer.send('pty:flow:pause', id),
-  ptyResumeFlow: (id: string): void => ipcRenderer.send('pty:flow:resume', id),
+  ptyPauseFlow: (id: string): void => ptyLink.pause(id),
+  ptyResumeFlow: (id: string): void => ptyLink.resume(id),
+  /** Whether hidden terminals get no output in this run (S-5b; false only with `HARNU_PTY_HIDE=0`). */
+  ptyHideEnabled: ptyHideEnabled(process.env),
+  /** Stop sending these PTYs' output to this window; only a reveal turns one on again. */
+  ptySetDelivery: (hidden: string[]): void => ptyLink.setDelivery(hidden),
+  /** Ask for what a PTY printed after `fromSeq` and turn its delivery on; returns the request. */
+  ptyReveal: (id: string, fromSeq: number | 'none' | 'live'): number => ptyLink.reveal(id, fromSeq),
+  onPtyRevealed: (id: string, cb: (answer: RevealAnswer) => void): (() => void) => {
+    let set = ptyRevealedListeners.get(id)
+    if (!set) ptyRevealedListeners.set(id, (set = new Set()))
+    set.add(cb)
+    return () => {
+      set.delete(cb)
+      if (set.size === 0) ptyRevealedListeners.delete(id)
+    }
+  },
+  /** The data port was lost: a reveal sent on it gets no answer. */
+  onPtyRouteDropped: (cb: () => void): (() => void) => {
+    ptyRouteListeners.add(cb)
+    return () => void ptyRouteListeners.delete(cb)
+  },
+  /** The theme's colours and the cell size, which the PTY host's screen models report. */
+  ptyTheme: (looks: {
+    colors: Record<string, string | undefined>
+    cell?: { width: number; height: number }
+  }): void => ipcRenderer.send('pty:theme', looks),
   /**
    * Tell the main process to move a session's pty-index binding from one
    * logical key to another — used when a synthetic session migrates to its
@@ -1378,6 +1546,8 @@ const api = {
     ipcRenderer.send('pty:setOnScreen', [...sessionKeys]),
   /** Enumerate the live Claude PTYs so the renderer can re-adopt them on mount (I4). */
   ptyListLive: (): Promise<LivePty[]> => ipcRenderer.invoke('pty:list'),
+  /** Every live PTY's id, agent and helper terminals included. */
+  ptyIds: (): Promise<string[]> => ipcRenderer.invoke('pty:ids'),
   /** Drain + snapshot a PTY's scrollback ring buffer for re-adoption replay (I4). */
   ptyReplay: (ptyId: string): Promise<PtyReplay> => ipcRenderer.invoke('pty:replay', ptyId),
   /** Snapshot a PTY's scrollback by sessionKey (Fleet status board last-line). */
@@ -1422,6 +1592,12 @@ const api = {
   /** T474: this terminal's renderer xterm was disposed (the PTY stays alive). */
   terminalXtermGone: (terminalId: string): void =>
     ipcRenderer.send('terminal:xtermGone', terminalId),
+  /** The PTY host's notices, live; `ptyHostState` answers for the ones raised before this. */
+  onPtyHostEvent: (cb: (event: PtyHostEvent) => void): (() => void) =>
+    subscribe('pty:hostEvent', cb),
+  ptyHostState: (): Promise<{ notices: PtyHostNotice[]; recovered: number }> =>
+    ipcRenderer.invoke('pty:hostState'),
+  ptyHostNoticeShown: (seq: number): void => ipcRenderer.send('pty:hostNoticeShown', seq),
   onPtyData: (id: string, cb: (data: string, seq: number) => void): (() => void) => {
     let set = ptyDataListeners.get(id)
     if (!set) {
@@ -1429,6 +1605,16 @@ const api = {
       ptyDataListeners.set(id, set)
     }
     set.add(cb)
+    const kept = keptPtyEvents.get(id)?.data.slice()
+    if (kept?.length) {
+      // Ahead of any later event: a microtask runs before the next message from main.
+      queueMicrotask(() => {
+        for (const chunk of kept) {
+          if (!ptyDataListeners.get(id)?.has(cb)) return
+          cb(chunk.data, chunk.seq)
+        }
+      })
+    }
     return () => {
       const s = ptyDataListeners.get(id)
       if (!s) return
@@ -1443,6 +1629,12 @@ const api = {
       ptyExitListeners.set(id, set)
     }
     set.add(cb)
+    const ended = ptyExits.get(id) ?? keptPtyEvents.get(id)?.exit
+    if (ended) {
+      queueMicrotask(() => {
+        if (ptyExitListeners.get(id)?.has(cb)) cb(ended)
+      })
+    }
     return () => {
       const s = ptyExitListeners.get(id)
       if (!s) return
@@ -2125,7 +2317,7 @@ const api = {
    * Main parked a cold session to reclaim memory (T119). Drop its xterm — the sidebar row
    * stays, and clicking it respawns via the normal `claude-resume` path.
    */
-  onPtyHibernated: (cb: (payload: { sessionKey: string }) => void): (() => void) =>
+  onPtyHibernated: (cb: (payload: { sessionKey: string; ptyId?: string }) => void): (() => void) =>
     subscribe('pty:hibernated', cb),
   onProjectAdded: (cb: (payload: ProjectAddedEvent) => void): (() => void) =>
     subscribe('claude:project:added', cb),
@@ -3703,6 +3895,11 @@ const api = {
     waitMs?: number
   }): Promise<unknown> => ipcRenderer.invoke('companion:debug:enqueue', req)
 }
+
+// The quit (typing-path S-3b-2): main asks each window to say it has sent every tab-layout change. The preload
+// answers at once, from here and not from the page, so the answer follows everything `tabLayoutsSet` had already
+// sent (IPC from one sender is in order) and a page that is busy or gone cannot hold the quit.
+ipcRenderer.on('tabLayouts:drain', () => ipcRenderer.send('tabLayouts:drained'))
 
 if (process.contextIsolated) {
   try {

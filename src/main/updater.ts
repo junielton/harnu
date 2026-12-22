@@ -7,6 +7,7 @@ import { judgeUpdateAttempt, type MacUpdateContext, type UpdateAttempt } from '.
 import { startUpdaterFlow, type NativeUpdaterLike, type UpdaterFlow } from './updater-flow'
 import { detectMacUpdateContext } from './updater-mac'
 import { bypassQuitConfirm, confirmRestart } from './quit-confirm'
+import type { QuitFlow } from './pty-host/quit'
 
 /**
  * Module-level guard preventing `ipcMain.handle('updater:install', ...)`
@@ -51,7 +52,10 @@ function attemptPath(): string {
  * will just no-op because `autoUpdater` has nothing to install in dev — no
  * pending download was ever staged).
  */
-export function registerUpdater(getWindow: () => BrowserWindow | null): void {
+export function registerUpdater(
+  getWindow: () => BrowserWindow | null,
+  quitFlow: Pick<QuitFlow, 'installUpdate'>
+): void {
   if (!installHandlerRegistered) {
     // "Restart now". It asks first, like quitting, when an agent is working or a file has unsaved
     // changes (`confirmRestart`); on a no it installs nothing and returns false, so the renderer
@@ -63,7 +67,8 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
       if (target) writeAttempt({ version: target })
       // Asked already: the quit that follows must not ask again.
       bypassQuitConfirm('update-install')
-      autoUpdater.quitAndInstall()
+      // The shutdown runs first with every PTY live; then the install, then a quit even if it failed to start one.
+      await quitFlow.installUpdate(() => autoUpdater.quitAndInstall())
       return true
     })
     installHandlerRegistered = true

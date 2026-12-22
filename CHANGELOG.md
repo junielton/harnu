@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **The boot light goes out on a terminal that started while you were elsewhere.** Coming back to it now ends the light as soon as the screen is painted.
 - **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
 - **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
 - **Toast buttons are lined up and easier to hit.** The action and the X sit on the same line as the toast's title, and both have a larger click area.
@@ -67,6 +68,15 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - The Fleet panel now lists every session instead of folding the list after four: it grows to fit, then
   scrolls. To bring the fold back, set **Rows before folding** in the panel's filter popover.
+- **Terminals you are not looking at stay out of your typing's way.** While a session's or a side shell's
+  terminal is behind another tab or in another folder, Harnu no longer sends its output to the window; it catches
+  up when you show it. In a test with ten terminals printing in the background, 95% of keys echoed in under 6 ms.
+  A terminal that was resized while hidden, or that printed more than about 1 MB while hidden, comes back
+  redrawn, with its text and history, but without inline images. If you had scrolled up, you stay at the lines
+  you were reading, or at the same distance from the end when Harnu cannot find them at once. Folder terminals
+  are not affected. Set `HARNU_PTY_HIDE=0` to turn this off.
+- **Side terminals now draw on the GPU, so typing stays fast with many on screen.** Past 14 terminals drawn
+  this way at once, the rest keep the slower drawing until one leaves the screen.
 
 ### Fixed
 
@@ -86,6 +96,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Three walk modes.** A guided walk is now **Just the steps** (the real flow, one instruction per line, nothing explained until you press Explain more), **Learn it** (a training: what each field means, how to read the result, the common errors and their fix, enough to explain or demo the feature) or **Test it with me** (only what needs your eyes or hands). A clear phrase picks the mode; a bare `/walk` asks once. The end-of-feature offer lists the three plus Not now.
+- **Typing can skip the app's main thread.** The window gets a direct channel to the terminal process, so keystrokes and what a terminal prints no longer wait behind whatever Harnu is busy with. Start Harnu with `HARNU_PTY_PORT=0`, or with `HARNU_PTY_HOST=0`, and terminals behave as before. If the channel ever fails to start, Harnu drops it and the terminals keep working the old way.
 
 ### Changed
 
@@ -93,17 +104,23 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A walk no longer hands you what the session can verify itself.** Anything a REPL, a test, a database query, `curl` or `gh` can confirm is run by the session and shown as already verified, in every mode.
 - A guided walk check now reads in the order you use it: **Where**, **You should see**, then **Do** and
   **I'll check**. You see where to go and what you are looking for before you start the steps.
+- **Terminals now run in their own process, and quitting Harnu leaves no shell behind.** Quitting stops every terminal's processes, including background jobs a shell started, within three seconds, and no helper process is left running. If Harnu itself is killed, the shells still get the hangup; a job that ignores it can survive. Set `HARNU_PTY_HOST=0` to keep terminals inside the main process for one more release.
+- **A key's echo no longer waits for the main process.** The direct channel between the window and the terminal process is now on by default, so a keystroke's echo no longer waits behind work Harnu is doing elsewhere. `HARNU_PTY_PORT=0` turns it off.
+- **The terminal process now answers what a program asks its terminal.** When a CLI asks for the terminal's size, colours or features, the reply comes from the process that runs it, so it no longer waits for the window to be free. Nothing should look different. Each open terminal uses about 20 MB more memory when its history is full.
+- **Busy terminals no longer hold back your typing.** The process that runs your terminals now reads their screens on a thread of its own, so a key's echo no longer waits while it works through a long or fast-printing terminal. Nothing should look different.
 
 ## 2026-12-14
 
 ### Added
 
 - **Set up event triggers in the automation dialog.** **Add another** now lists every trigger in groups: Time, Sessions, Missions and board, Files and GitHub. A file trigger asks for its path inside the project, a card trigger for the column it moves to, and a check trigger can be narrowed to pull requests you wrote. GitHub triggers are greyed out, with the reason, when a project is not on GitHub. **Only if** offers only the conditions your triggers can answer: From these people, Not a draft, Has a label, Branch matches and Paths match, beside the window of hours. **From these people** lists everyone who can push to the project and also takes a typed login. An automation that makes changes and that other people can set off cannot be saved without it, and the dialog says why. An open run in an automation's history now says which event started it.
+- **Terminals can run in their own process (opt-in: start Harnu with `HARNU_PTY_HOST=1`).** If that process crashes, Harnu restarts it, ends the sessions it held the normal way (a Claude session can be resumed, a terminal keeps its text and says the terminal process restarted) and tells you once. After four crashes in a minute it stops and says so instead of looping, and an agent's request for a session or a terminal fails at once. A process that goes quiet while terminals are running is never killed for it. Without the variable, nothing changes
 
 ### Changed
 
 - **The PR Stack reads pull requests through Harnu's shared GitHub reader.** The canvas, your automations and the mission facts on the same repo now share one pull request read, made at most once a minute (every five minutes while your GitHub budget runs low), so an open PR Stack next to automations on one repo no longer adds list reads of its own. Opening the canvas and the **Refresh** button still read GitHub afresh. The canvas also shows every open pull request, up to 200, not only those among the newest 100. The canvas of a linked worktree shares the read of its main checkout. The GitHub budget popover and **Settings → GitHub API** show that shared read in a row of its own, **Shared PR read**, and what only automations read in a row called **Automations**, so the rows add up to Harnu's total again. In `github_budget` the shared read is counted as `reader`.
 - **The Automations screen no longer says events come later.** Its bottom line now reads "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed."
+- **Typing echoes sooner while terminals are busy.** For a tenth of a second after you press a key in a terminal, its output is shown as soon as it arrives instead of waiting for the next 16 ms batch, so what you type no longer lags a frame behind. A paste does not start it, and what may skip the batch is capped (32 KiB and 16 sends each time), so a program flooding the screen or a held key stays within fixed limits
 
 ### Fixed
 

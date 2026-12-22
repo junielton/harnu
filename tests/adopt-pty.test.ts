@@ -294,3 +294,27 @@ describe("adoptTerminal: the pane's xterm answers only what main did not (T480, 
     expect(t.listeners()).toBe(0)
   })
 })
+
+describe('adoptPtyStream on a link whose port is not ordered with the replay', () => {
+  it('a late chunk below the replay offset is dropped', async () => {
+    const pty = fakePty()
+    pty.emit('one\n')
+    const written: string[] = []
+    const subscribers = new Set<(data: string, seq: number) => void>()
+    const api: AdoptApi = {
+      onPtyData: (_id, cb) => {
+        subscribers.add(cb)
+        return () => void subscribers.delete(cb)
+      },
+      ptyReplay: async () => ({ data: 'one\n', seq: 4 })
+    }
+    const off = await adoptPtyStream(api, 'p1', (d) => written.push(d))
+    // The port delivers a chunk the snapshot already holds, after the replay reply, and then a new one.
+    for (const cb of subscribers) cb('one\n', 4)
+    for (const cb of subscribers) cb('two\n', 8)
+    // A chunk that ends at or below the floor is a duplicate, however late it comes.
+    for (const cb of subscribers) cb('old\n', 2)
+    expect(written).toEqual(['one\n', 'two\n'])
+    off()
+  })
+})
