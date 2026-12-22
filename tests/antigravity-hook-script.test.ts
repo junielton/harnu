@@ -108,6 +108,8 @@ function run(
     let stderr = ''
     let stdinError: string | null = null
     child.stdin.on('error', (e: NodeJS.ErrnoException) => (stdinError = e.code ?? e.message))
+    // Decoded as one stream: `+=` of raw chunks splits a multi-byte character of a long reply.
+    child.stdout.setEncoding('utf8')
     child.stdout.on('data', (c) => (stdout += c))
     child.stderr.on('data', (c) => (stderr += c))
     child.on('close', (code) =>
