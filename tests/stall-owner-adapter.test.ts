@@ -28,7 +28,10 @@ import {
 import { createCopilotAdapter } from '../src/main/providers/copilot/adapter'
 import { routeAgentHook, startHookServer } from '../src/main/hook-bridge'
 import { createAntigravityAdapter } from '../src/main/providers/antigravity/adapter'
-import { realTmpdir } from './helpers/tmp'
+import { rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createOwnSessionLedger } from '../src/main/own-session-ledger'
+import { mkRealTmp, realTmpdir } from './helpers/tmp'
 import { normalizeAntigravityHook } from '../src/main/providers/antigravity/hook-events'
 import { listAntigravitySessions } from '../src/main/providers/antigravity/session-store'
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
@@ -181,5 +184,73 @@ describe('Antigravity work runs under adapter owners (T545 E10)', () => {
       }
     } as never)
     expect(ownerSince(t0)).toBe('adapter:antigravity.launch')
+  })
+})
+
+describe('the own-session ledger runs under owners (T545 E10)', () => {
+  /** Spin inside the `JSON` call that handles the ledger's document, on either side of the disk. */
+  function slowLedgerJson(method: 'parse' | 'stringify'): () => void {
+    const real = JSON[method] as (...args: unknown[]) => unknown
+    const spy = vi.spyOn(JSON, method).mockImplementation(((...args: unknown[]) => {
+      const doc = method === 'parse' ? real(...args) : args[0]
+      if (doc && typeof doc === 'object' && 'providers' in doc) busy(30)
+      return method === 'parse' ? doc : real(...args)
+    }) as never)
+    return () => spy.mockRestore()
+  }
+
+  async function withLedgerFile(run: (file: string) => Promise<void>): Promise<void> {
+    const dir = mkRealTmp('ledger-owner-')
+    try {
+      await run(join(dir, 'own-sessions.json'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  // Two clients, so the label can only come from the provider the ledger was handed.
+  for (const provider of ['antigravity', 'copilot']) {
+    it(`the boot check of ${provider} is adapter:${provider}.boot-check`, async () => {
+      const ledger = createOwnSessionLedger({ ownOnly: () => true })
+      ledger.note(provider, ID, '/work/w')
+      const t0 = performance.now()
+      await ledger.prune(provider, () => {
+        busy(30)
+        return Promise.resolve(true)
+      })
+      expect(ownerSince(t0)).toBe(`adapter:${provider}.boot-check`)
+    })
+
+    it(`writing what ${provider} added is adapter:${provider}.ledger-save`, async () => {
+      await withLedgerFile(async (file) => {
+        const ledger = createOwnSessionLedger({ file, ownOnly: () => true })
+        const restore = slowLedgerJson('stringify')
+        const t0 = performance.now()
+        try {
+          ledger.note(provider, ID, '/work/w')
+          await ledger.flush()
+          expect(ownerSince(t0)).toBe(`adapter:${provider}.ledger-save`)
+        } finally {
+          restore()
+        }
+      })
+    })
+  }
+
+  it('reading the file, which holds every client, is ledger:own-sessions.load', async () => {
+    await withLedgerFile(async (file) => {
+      const entry = { nativeId: ID, cwd: '/work/w', boundAt: 1 }
+      await writeFile(file, JSON.stringify({ version: 1, providers: { antigravity: [entry] } }))
+      const ledger = createOwnSessionLedger({ file, ownOnly: () => true })
+      const restore = slowLedgerJson('parse')
+      const t0 = performance.now()
+      try {
+        await ledger.load()
+        expect(ledger.ids('antigravity').size).toBe(1)
+        expect(ownerSince(t0)).toBe('ledger:own-sessions.load')
+      } finally {
+        restore()
+      }
+    })
   })
 })
