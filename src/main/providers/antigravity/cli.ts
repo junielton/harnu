@@ -107,3 +107,14 @@ export async function readAgyVersion(bin: string): Promise<string | null> {
     return null
   }
 }
+
+/**
+ * The installed version, or null when there is no `agy` (T545 E7). Settings → Clients asks it for a
+ * client that is off: one `--version`, no adapter.
+ */
+export async function resolveAntigravityVersion(
+  resolve: () => Promise<string | null> = resolveAgyPath
+): Promise<string | null> {
+  const bin = await resolve()
+  return bin ? readAgyVersion(bin) : null
+}

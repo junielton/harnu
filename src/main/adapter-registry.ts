@@ -35,6 +35,7 @@ import {
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   ANTIGRAVITY_PROVIDER_ID
 } from './providers/antigravity/adapter'
+import { resolveAntigravityVersion } from './providers/antigravity/cli'
 import {
   defaultAntigravityHookDeps,
   removeAntigravityHooks
@@ -93,10 +94,9 @@ const factories = new Map<ProviderId, Factory>([
       // The real `~/.gemini` and user-data paths are given here and nowhere else (T545 E4).
       make: () => createAntigravityAdapter({ hooks: defaultAntigravityHookDeps() }),
       experimental: true,
-      // Until E7 offers it in Settings → Clients: on only through the environment or settings.json.
-      listedWhenOff: false,
       statics: ANTIGRAVITY_CLIENT_STATICS,
       defaults: ANTIGRAVITY_MANIFEST_DEFAULTS,
+      installedVersion: () => resolveAntigravityVersion(),
       // Only when a marker in Harnu's user data says the group was written (plan D-1).
       onDisabled: () => removeAntigravityHooks(defaultAntigravityHookDeps().markerFile)
     }
@@ -245,6 +245,11 @@ export function recordManifest(provider: ProviderId, manifest: CapabilityManifes
   }
 }
 
+/** An adapter says its own row changed (T545 E7, `AdapterContext.clientChanged`). */
+export function clientChanged(): void {
+  notifyClientsChanged()
+}
+
 /** Tell the listeners that what {@link clientInfos} reports changed. */
 export function notifyClientsChanged(): void {
   for (const listener of changeListeners) {
@@ -309,7 +314,9 @@ export function clientInfos(): ClientInfo[] {
       enabledAfterRestart: !f.experimental || isClientEnabledAfterRestart(provider),
       installed: manifest ? manifest.cliVersion !== null : checked ? version !== null : null,
       cliVersion: manifest ? manifest.cliVersion : version,
-      manifest: described
+      manifest: described,
+      // Only an adapter already built has read anything: none is built to answer this (D-2).
+      hookFile: enabled ? (adapters.get(provider)?.hookFile?.() ?? null) : null
     }
   })
 }

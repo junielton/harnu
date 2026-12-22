@@ -1,8 +1,8 @@
 /**
  * The Antigravity CLI adapter (T545 E2, ADR-0028 and its Antigravity column, the A6 study and the
- * E0 probes of 1.5.30). Experimental, and hidden while off: the registry lists it only while the
- * `experimentalClients` flag names `antigravity` (`../../experimental-clients.ts`), so with the flag
- * off nothing here runs.
+ * E0 probes of 1.5.30). Experimental: with the flag off the registry only lists it (T545 E7), and
+ * builds the adapter only while `experimentalClients` names `antigravity`
+ * (`../../experimental-clients.ts`), so with the flag off nothing here reads or writes `~/.gemini`.
  *
  * Like every adapter it returns process specs and never spawns (P11). E2 brought the contract and
  * the probed manifest; E3 launches and resumes (`launch-args.ts`). Hooks and approvals land in E4,
@@ -26,7 +26,8 @@ import type {
   LaunchResult,
   ProcessSpec
 } from '../../../shared/agent-adapter'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { join, sep } from 'node:path'
 import { providerProbeStore } from '../probe-store'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
@@ -65,14 +66,19 @@ import { createUnreadableNotice } from './unreadable-notice'
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 export { ANTIGRAVITY_ROW_ENV } from './hook-script'
 
-/**
- * What the client list says about Antigravity before any probe. The install and resume commands come
- * with E7 (and resume itself with E3).
- */
+/** The vendor's installer (antigravity.google, read 2026-12-21): PowerShell on Windows. */
+export function antigravityInstallCommand(platform: NodeJS.Platform): string {
+  return platform === 'win32'
+    ? 'irm https://antigravity.google/cli/install.ps1 | iex'
+    : 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+}
+
+/** What the client list says about Antigravity before any probe. */
 export const ANTIGRAVITY_CLIENT_STATICS: ClientStatics = {
   displayName: 'Antigravity CLI',
-  installCommand: null,
-  resumeCommand: null,
+  installCommand: antigravityInstallCommand(process.platform),
+  // E0, P-9: the conversation id is named with `--conversation`.
+  resumeCommand: 'agy --conversation={id}',
   settings: {
     launch: ANTIGRAVITY_LAUNCH_CATALOG,
     config: {
@@ -154,6 +160,8 @@ export interface AntigravityAdapterDeps {
    * test never reaches the operator's `~/.gemini`.
    */
   hooks?: AntigravityHookDeps
+  /** The home folder shown as `~` in the hooks file's path; the OS's by default. */
+  homedir?: () => string
 }
 
 function defaultProbeDeps(log: (line: string) => void): AntigravityProbeDeps {
@@ -222,6 +230,16 @@ export function createAntigravityAdapter(
   const fold = createAntigravityHookFold()
   /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
   let groupState: HookGroupState | null = null
+  /** A new reading; Settings → Clients shows it, so a change is announced (T545 E7). */
+  function readGroup(state: HookGroupState): void {
+    if (state === groupState) return
+    groupState = state
+    ctx?.clientChanged?.()
+  }
+  function tildify(path: string): string {
+    const home = (deps.homedir ?? homedir)()
+    return path.startsWith(home + sep) ? `~${path.slice(home.length)}` : path
+  }
 
   /** The last probe's result, before {@link overrides}: what they are applied to. */
   let lastManifest: CapabilityManifest | null = null
@@ -283,7 +301,7 @@ export function createAntigravityAdapter(
     let hookEnv: Record<string, string> = {}
     if (deps.hooks) {
       const h = await antigravityHookEnv(deps.hooks, log)
-      groupState = h.state
+      readGroup(h.state)
       hookEnv = h.env
     }
     // A binary replaced in place shows its new version from this launch on (T545 E6).
@@ -321,7 +339,7 @@ export function createAntigravityAdapter(
     async start(context): Promise<void> {
       ctx = context
       // Only while the client is on: the registry starts no adapter for a client that is off.
-      if (deps.hooks) groupState = await prepareAntigravityHooks(deps.hooks, log)
+      if (deps.hooks) readGroup(await prepareAntigravityHooks(deps.hooks, log))
     },
     async dispose(): Promise<void> {
       await unreadable.settle()
@@ -362,6 +380,10 @@ export function createAntigravityAdapter(
         for (const ev of events) ctx.emit(ev)
       }
       return { spec: s, nativeId: req.nativeId }
+    },
+    hookFile() {
+      if (!deps.hooks || groupState === null) return null
+      return { path: tildify(deps.hooks.hooksFile), state: groupState }
     },
     foldHook: (input) => fold.fold(input),
     forgetHook: (nativeId) => fold.forget(nativeId),

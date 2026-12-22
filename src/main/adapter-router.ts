@@ -44,7 +44,8 @@ import {
   adapterFor,
   mintsSessionIdFor,
   recordManifest,
-  resetAdaptersForTests
+  resetAdaptersForTests,
+  clientChanged
 } from './adapter-registry'
 import { isHookSource, type HookInput } from './hook-source'
 
@@ -387,6 +388,8 @@ export async function startAdapterRouter(
       emit: (ev) => void router.route(provider, ev),
       manifestChanged: (m) => recordManifest(provider, m),
       ...(host.notice ? { notice: (n: AdapterNotice) => host.notice!(provider, n) } : {}),
+      // T545 E7: Settings → Clients re-reads the list.
+      clientChanged: () => clientChanged(),
       // T545 E5: this provider's bindings only, copied, so an adapter can neither see another
       // client's rows nor change the router's.
       bindings: () =>

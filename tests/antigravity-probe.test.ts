@@ -110,9 +110,8 @@ describe('the manifest defaults (every gated capability off until its unit lands
     })
   })
 
-  it('names the client Antigravity CLI and declares no resume command yet', () => {
+  it('names the client Antigravity CLI', () => {
     expect(ANTIGRAVITY_CLIENT_STATICS.displayName).toBe('Antigravity CLI')
-    expect(ANTIGRAVITY_CLIENT_STATICS.resumeCommand).toBeNull()
   })
 })
 

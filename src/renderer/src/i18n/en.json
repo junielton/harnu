@@ -6337,6 +6337,13 @@
       "bypass": "Bypass"
     },
     "pane": {
+      "hookFile": {
+        "installed": "Harnu keeps one hook group, harnu, in {path}.",
+        "disabled": "You switched Harnu's hook group off in {path}, so approvals stay in the client.",
+        "missing": "Harnu's hook group is missing from {path}. Harnu writes it again at its next start; until then approvals stay in the client.",
+        "changed": "Harnu's hook group in {path} was edited. Harnu writes it again at its next start; until then approvals stay in the client.",
+        "corrupt": "Harnu cannot read {path}, so it leaves the file alone and approvals stay in the client. Fix the file, then restart Harnu."
+      },
       "title": "Clients",
       "hint": "The agent CLIs Harnu can run sessions with. An experimental client stays off until you turn it on here.",
       "version": "Installed · {version}",

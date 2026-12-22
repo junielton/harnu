@@ -8966,6 +8966,10 @@ content, the card was widened to `min(92vw, 940px)`.
     overwrites), the same place shows a `--warning` `SettingHint` "Couldn't save this. Check that
     Harnu's settings.json is valid JSON." instead. Opening the pane re-checks every client not known
     to be installed, so an install made while Harnu runs shows its version.
+  - **A file outside Harnu**: a client that writes a file outside Harnu's own data shows, while it is
+    on, one `SettingHint` line naming the file and the state of Harnu's part of it, under the switch,
+    across the whole row. `--text-3` while Harnu's part is in place, `--warning` otherwise. No new
+    token, no action.
   - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
     the terminal-only tier recognizes, each with the Unmanaged badge, no action.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style

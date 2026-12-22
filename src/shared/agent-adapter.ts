@@ -410,6 +410,8 @@ export interface AdapterContext {
    * Harnu's own sessions (`externalSessions: 'none'`); a fresh copy per call.
    */
   ownSessions?(): ReadonlyArray<AdapterOwnSession>
+  /** T545 E7: what the client list says about this adapter changed. Absent: nobody listens. */
+  clientChanged?(): void
 }
 
 /** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
@@ -448,6 +450,12 @@ export interface AgentAdapter {
   ): Promise<'allowed' | 'denied' | 'expired' | 'already-settled'>
   applyToolPolicy?(ref: SessionRef, policy: ToolPolicy | null): Promise<'applied' | 'unsupported'>
   interrupt?(ref: SessionRef): Promise<void>
+
+  /**
+   * T545 E7: the file outside Harnu this adapter writes into, as last read. Null before it was read,
+   * absent for an adapter that writes none. Never reads anything itself.
+   */
+  hookFile?(): ClientHookFile | null
 
   /** Release provider-side resources after the PTY host closed the session's PTY. */
   release(ref: SessionRef, why: 'stop' | 'park' | 'archive'): Promise<void>
@@ -559,6 +567,22 @@ export interface ClientStatics {
   settings: ClientSettings | null
 }
 
+/**
+ * The state of Harnu's own part of a file a client keeps outside Harnu's data (T545 E7):
+ * - `installed`: it is there, as Harnu writes it.
+ * - `missing`: no entry, or no file.
+ * - `disabled`: the operator switched it off.
+ * - `changed`: it differs from what Harnu writes.
+ * - `corrupt`: the file is unreadable or does not parse.
+ */
+export type ClientHookFileState = 'installed' | 'missing' | 'disabled' | 'changed' | 'corrupt'
+
+/** A file Harnu writes into outside its own data. `path` shows the home folder as `~`. */
+export interface ClientHookFile {
+  path: string
+  state: ClientHookFileState
+}
+
 /** One client Harnu ships an adapter for, as `clients:list` reports it. */
 export interface ClientInfo extends ClientStatics {
   provider: ProviderId
@@ -575,4 +599,6 @@ export interface ClientInfo extends ClientStatics {
    * all-off until it does. A disabled client is described from its static defaults.
    */
   manifest: CapabilityManifest | null
+  /** The file outside Harnu the client's adapter writes into (T545 E7); null when there is none. */
+  hookFile: ClientHookFile | null
 }

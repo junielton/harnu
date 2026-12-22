@@ -18,8 +18,10 @@ import {
 import { join } from 'node:path'
 import type { AdapterContext, AdapterEvent, CapabilityManifest } from '../src/shared/agent-adapter'
 import {
+  ANTIGRAVITY_CLIENT_STATICS,
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   ANTIGRAVITY_ROW_ENV,
+  antigravityInstallCommand,
   createAntigravityAdapter
 } from '../src/main/providers/antigravity/adapter'
 import type { AntigravityProbeDeps } from '../src/main/providers/antigravity/probe'
@@ -68,6 +70,23 @@ function setup(opts: { help?: string; bin?: string | null } = {}): {
 }
 
 const dropLine = (flag: string): string => TOP.replace(new RegExp(`^ {2}${flag} .*$`, 'm'), '')
+
+describe('what Settings → Clients shows (E7)', () => {
+  it("has the vendor's install command for each platform, and the resume command", () => {
+    expect(antigravityInstallCommand('win32')).toBe(
+      'irm https://antigravity.google/cli/install.ps1 | iex'
+    )
+    for (const platform of ['darwin', 'linux'] as const) {
+      expect(antigravityInstallCommand(platform)).toBe(
+        'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+      )
+    }
+    expect(ANTIGRAVITY_CLIENT_STATICS.installCommand).toBe(
+      antigravityInstallCommand(process.platform)
+    )
+    expect(ANTIGRAVITY_CLIENT_STATICS.resumeCommand).toBe('agy --conversation={id}')
+  })
+})
 
 describe('the manifest E3 turns on', () => {
   it('resumes, takes effort and lists five postures; still never mints', () => {
@@ -210,7 +229,10 @@ describe('refused before anything starts', () => {
 describe('hooks (E4)', () => {
   const TOKEN_FREE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 
-  function hookSetup(endpoint: string | null = '/ud/hook-endpoint'): {
+  function hookSetup(
+    endpoint: string | null = '/ud/hook-endpoint',
+    home?: (dir: string) => string
+  ): {
     adapter: ReturnType<typeof createAntigravityAdapter>
     deps: AntigravityHookDeps
     dir: string
@@ -235,7 +257,12 @@ describe('hooks (E4)', () => {
         }
       }
     }
-    const adapter = createAntigravityAdapter({ prober, hooks: deps, log: () => {} })
+    const adapter = createAntigravityAdapter({
+      prober,
+      hooks: deps,
+      log: () => {},
+      ...(home ? { homedir: () => home(dir) } : {})
+    })
     return { adapter, deps, dir }
   }
 
@@ -321,6 +348,47 @@ describe('hooks (E4)', () => {
     expect(existsSync(deps.markerFile)).toBe(false)
     expect((await adapter.probe()).answersApprovals).toBe(false)
     expect((await adapter.probe()).toolCallGate).toBe('none')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  // T545 E7: Settings → Clients names the file Harnu writes and the state of its group.
+  it('reports no hooks file before start, and the installed group after', async () => {
+    const { adapter, deps, dir } = hookSetup()
+    expect(adapter.hookFile!()).toBeNull()
+    const clientChanged = vi.fn()
+    await adapter.start({ ...ctx, clientChanged })
+    expect(adapter.hookFile!()).toEqual({ path: deps.hooksFile, state: 'installed' })
+    expect(clientChanged).toHaveBeenCalledTimes(1)
+
+    // A launch that reads the same state says nothing.
+    clientChanged.mockClear()
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(clientChanged).not.toHaveBeenCalled()
+
+    // The operator switched the group off: the next launch sees it, once.
+    writeFileSync(
+      deps.hooksFile,
+      JSON.stringify({
+        harnu: { ...harnuHookGroup(join(deps.scriptDir, 'harnu-hook.sh')), enabled: false }
+      })
+    )
+    await adapter.launch({ harnuSessionId: 'row-2', cwd: '/w' })
+    expect(adapter.hookFile!()).toEqual({ path: deps.hooksFile, state: 'disabled' })
+    expect(clientChanged).toHaveBeenCalledTimes(1)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('shows the home folder as ~', async () => {
+    const { adapter, dir } = hookSetup('/ud/hook-endpoint', (d) => join(d, 'home'))
+    await adapter.start(ctx)
+    expect(adapter.hookFile!()!.path).toBe('~/.gemini/config/hooks.json')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('leaves a path that only starts like the home folder as it is', async () => {
+    const { adapter, deps, dir } = hookSetup('/ud/hook-endpoint', (d) => join(d, 'ho'))
+    await adapter.start(ctx)
+    expect(adapter.hookFile!()!.path).toBe(deps.hooksFile)
     rmSync(dir, { recursive: true, force: true })
   })
 

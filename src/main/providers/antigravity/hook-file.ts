@@ -22,6 +22,7 @@
  * `{ matcher, hooks }` entries, the other events a bare list of handlers.
  */
 import { isDeepStrictEqual } from 'node:util'
+import type { ClientHookFileState } from '../../../shared/agent-adapter'
 import { patchClientConfig, readClientConfig } from '../../client-config-writer'
 import { ANTIGRAVITY_HOOK_EVENTS, HOOK_GROUP_TIMEOUT_S } from './hook-script'
 
@@ -31,15 +32,8 @@ export const HARNU_HOOK_GROUP = 'harnu'
 /** The events whose entries take a tool `matcher` (vendor hooks page). */
 const MATCHER_EVENTS = new Set(['PreToolUse', 'PostToolUse'])
 
-/**
- * What the group holds:
- * - `installed`: the group is there, as Harnu writes it.
- * - `missing`: no group, or no file.
- * - `disabled`: the operator set `"enabled": false`.
- * - `changed`: the group differs from what Harnu writes (a hand edit, or another script path).
- * - `corrupt`: the file is unreadable, or does not parse to an object.
- */
-export type HookGroupState = 'installed' | 'missing' | 'disabled' | 'changed' | 'corrupt'
+/** What the group holds ({@link ClientHookFileState}): the one definition is the shared type. */
+export type HookGroupState = ClientHookFileState
 
 /** Single-quote `s` for `sh -c` (the hook runs through `sh -c`, E0). */
 function shellQuote(s: string): string {

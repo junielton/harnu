@@ -6337,6 +6337,13 @@
       "bypass": "Ignorar permissões"
     },
     "pane": {
+      "hookFile": {
+        "installed": "O Harnu mantém um grupo de hooks, harnu, em {path}.",
+        "disabled": "Você desativou o grupo de hooks do Harnu em {path}, então as aprovações ficam no cliente.",
+        "missing": "O grupo de hooks do Harnu não está em {path}. O Harnu grava ele de novo na próxima inicialização; até lá as aprovações ficam no cliente.",
+        "changed": "O grupo de hooks do Harnu em {path} foi editado. O Harnu grava ele de novo na próxima inicialização; até lá as aprovações ficam no cliente.",
+        "corrupt": "O Harnu não consegue ler {path}, então não mexe no arquivo e as aprovações ficam no cliente. Corrija o arquivo e reinicie o Harnu."
+      },
       "title": "Clientes",
       "hint": "As CLIs de agente com que o Harnu pode rodar sessões. Um cliente experimental fica desligado até você ligá-lo aqui.",
       "version": "Instalado · {version}",
