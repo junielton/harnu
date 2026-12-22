@@ -455,6 +455,28 @@ describe('hooks (E4)', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  // The app names no platform (`defaultAntigravityHookDeps`), so only this reaches the host default
+  // on Windows: every other case here pins one. Elsewhere there is no check to wait for.
+  it.runIf(process.platform === 'win32')(
+    'on a Windows host, with no platform named, waits for the self-check before claiming approvals',
+    async () => {
+      let answer: (r: { stdout: string }) => void = () => {}
+      const run = vi.fn<HookRunner>(() => new Promise((r) => (answer = r)))
+      const { adapter, deps, dir } = hookSetup()
+      delete deps.platform
+      deps.run = run
+      await adapter.start(ctx)
+      expect((await adapter.probe()).answersApprovals).toBe(false)
+      expect(adapter.hookFile!()).toMatchObject({ state: 'installed', problem: 'check-pending' })
+      expect(run).toHaveBeenCalledTimes(1)
+
+      answer({ stdout: '{}' })
+      await settle()
+      expect((await adapter.probe()).answersApprovals).toBe(true)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  )
+
   it('on Windows, a self-check that fails claims nothing, says why, and runs again at a launch only', async () => {
     const run = vi.fn<HookRunner>(async () => ({ stdout: '{"decision":"deny","reason":"x"}' }))
     const { adapter, dir } = windowsSetup(run)
