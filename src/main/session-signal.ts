@@ -143,9 +143,23 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     }
   }
 
+  /**
+   * `e` is the session `nativeId` names from now on. A row that moved to its native id can be
+   * launched again before its old process ended: the old entry then speaks for its own row only, or
+   * its end would clear what the new one shows. True when the old one had left flags under the id.
+   */
+  function own(e: Entry, nativeId: string): boolean {
+    const before = byNative.get(nativeId)
+    e.nativeId = nativeId
+    byNative.set(nativeId, e)
+    if (before === undefined || before === e) return false
+    before.nativeId = undefined
+    return flagged(before)
+  }
+
   function track(e: Entry): void {
     byRow.set(e.harnuSessionId, e)
-    if (e.nativeId !== undefined) byNative.set(e.nativeId, e)
+    if (e.nativeId !== undefined && own(e, e.nativeId)) emit(e)
     if (byRow.size > SIGNAL_CAP) drop(byRow.values().next().value as Entry)
   }
 
@@ -213,9 +227,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
           if (!e) return
           if (e.nativeId !== undefined && byNative.get(e.nativeId) === e)
             byNative.delete(e.nativeId)
-          e.nativeId = event.nativeId
-          byNative.set(event.nativeId, e)
-          if (flagged(e)) emit(e)
+          const leftFlags = own(e, event.nativeId)
+          if (leftFlags || flagged(e)) emit(e)
           return
         }
         case 'session.ended': {
