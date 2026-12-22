@@ -27,6 +27,7 @@ import {
   groupByRepo,
   nestByLineage
 } from '../../src/renderer/src/stores/folder-zones'
+import { ANTIGRAVITY_MAIN_CASES } from './antigravity-cases'
 import { COPILOT_MAIN_CASES } from './copilot-cases'
 import type { PerfCase, JobContext } from './support/harness'
 import type { ScaleFixture } from './support/scale-fixture'
@@ -346,4 +347,9 @@ export const RENDERER_CASES: PerfCase[] = [
   copilotGroupingCase
 ]
 
-export const ALL_CASES: PerfCase[] = [...MAIN_CASES, ...COPILOT_MAIN_CASES, ...RENDERER_CASES]
+export const ALL_CASES: PerfCase[] = [
+  ...MAIN_CASES,
+  ...COPILOT_MAIN_CASES,
+  ...ANTIGRAVITY_MAIN_CASES,
+  ...RENDERER_CASES
+]

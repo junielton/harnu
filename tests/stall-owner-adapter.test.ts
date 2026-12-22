@@ -21,12 +21,16 @@ vi.mock('../src/main/providers/copilot/headless-output', async (importOriginal) 
 
 import { adapterOwner, spans } from '../src/main/monitor/stall-owner'
 import { refreshProviderSessions } from '../src/main/adapter-sessions'
-import { startHookServer } from '../src/main/hook-bridge'
 import {
   normalizeCopilotHook,
   serializeCopilotDecision
 } from '../src/main/providers/copilot/hook-events'
 import { createCopilotAdapter } from '../src/main/providers/copilot/adapter'
+import { routeAgentHook, startHookServer } from '../src/main/hook-bridge'
+import { createAntigravityAdapter } from '../src/main/providers/antigravity/adapter'
+import { normalizeAntigravityHook } from '../src/main/providers/antigravity/hook-events'
+import { listAntigravitySessions } from '../src/main/providers/antigravity/session-store'
+import { tmpdir } from 'node:os'
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
 import { ALL_OFF_MANIFEST } from '../src/shared/capability-gates'
 
@@ -115,5 +119,67 @@ describe('Copilot work runs under adapter owners', () => {
     const t0 = performance.now()
     adapter.parseHeadlessOutput?.('')
     expect(ownerSince(t0)).toBe('adapter:copilot.headless-parse')
+  })
+})
+
+describe('Antigravity work runs under adapter owners (T545 E10)', () => {
+  it('its own listing work is adapter:antigravity.list', async () => {
+    const t0 = performance.now()
+    // `limit` is read while the page is cut: inside the listing's synchronous segment.
+    await listAntigravitySessions(tmpdir(), [{ nativeId: ID, cwd: '/work/w', boundAt: 1 }], {
+      get limit() {
+        busy(30)
+        return 10
+      }
+    })
+    expect(ownerSince(t0)).toBe('adapter:antigravity.list')
+  })
+
+  it('a hook on the provider route is adapter:antigravity.hook:<event>', () => {
+    const t0 = performance.now()
+    const handled = routeAgentHook(
+      'antigravity',
+      'PreToolUse',
+      JSON.stringify({
+        harnuRow: 'synthetic-1',
+        event: {
+          conversationId: ID,
+          workspacePaths: ['/work/example-web'],
+          toolCall: { name: 'run_command', args: { CommandLine: 'ls' } }
+        }
+      }),
+      { normalizeHook: normalizeAntigravityHook },
+      () => busy(30)
+    )
+    expect(handled).not.toBeNull()
+    expect(ownerSince(t0)).toBe('adapter:antigravity.hook:PreToolUse')
+  })
+
+  it('building a launch is adapter:antigravity.launch', async () => {
+    const adapter = createAntigravityAdapter({
+      resolveCommand: async () => '/usr/local/bin/agy',
+      prober: {
+        resolveCommand: async () => '/usr/local/bin/agy',
+        stamp: async () => null,
+        readVersion: async () => null,
+        runHelp: async () => '',
+        store: { read: async () => null, write: async () => {} }
+      },
+      log: () => {}
+    })
+    let t0 = 0
+    await adapter.launch({
+      harnuSessionId: 'synthetic-1' as never,
+      cwd: '/work/example-web',
+      // Read while the argv is built: the launch's own synchronous work, after the probe.
+      get prompt() {
+        if (!t0) {
+          t0 = performance.now()
+          busy(30)
+        }
+        return 'hello'
+      }
+    } as never)
+    expect(ownerSince(t0)).toBe('adapter:antigravity.launch')
   })
 })
