@@ -42,6 +42,12 @@ const TOP_SERVER = TOP.replace(
   '$1\n  --no-server                     Run standalone'
 )
 const ID = '16c52828-cdf5-4d3b-a5a2-6135902006f7'
+/**
+ * The platform every shared setup and group comparison pins. With none, the adapter takes the host's,
+ * and on Windows runs the real hook self-check: approvals stay closed until it answers, and the folder
+ * it runs in cannot be removed. The Windows cases set `win32` themselves, with a stub for the run.
+ */
+const PLATFORM = 'linux'
 
 function setup(opts: { help?: string; bin?: string | null } = {}): {
   adapter: ReturnType<typeof createAntigravityAdapter>
@@ -262,7 +268,8 @@ describe('hooks (E4)', () => {
       hooksFile: join(dir, 'home', '.gemini', 'config', 'hooks.json'),
       scriptDir: join(dir, 'userData', 'antigravity'),
       markerFile: join(dir, 'userData', 'antigravity', 'hook-group.json'),
-      endpoint: () => endpoint
+      endpoint: () => endpoint,
+      platform: PLATFORM
     }
     let text: string | null = null
     const prober: AntigravityProbeDeps = {
@@ -303,9 +310,9 @@ describe('hooks (E4)', () => {
     const { adapter, deps, dir } = hookSetup()
     await adapter.start(ctx)
     expect(existsSync(join(deps.scriptDir, 'harnu-hook.sh'))).toBe(true)
-    expect(await checkHarnuGroup(deps.hooksFile, join(deps.scriptDir, 'harnu-hook.sh'))).toBe(
-      'installed'
-    )
+    expect(
+      await checkHarnuGroup(deps.hooksFile, join(deps.scriptDir, 'harnu-hook.sh'), PLATFORM)
+    ).toBe('installed')
     expect(JSON.parse(readFileSync(deps.markerFile, 'utf8'))).toEqual({ hooksFile: deps.hooksFile })
     expect((await adapter.probe()).answersApprovals).toBe(true)
     // D-7: the live check passed (docs/studies/T545-E4-antigravity-live-check.md), so the
@@ -341,7 +348,7 @@ describe('hooks (E4)', () => {
       if (how === 'disabled') {
         writeFileSync(
           deps.hooksFile,
-          JSON.stringify({ harnu: { ...harnuHookGroup(script), enabled: false } })
+          JSON.stringify({ harnu: { ...harnuHookGroup(script, PLATFORM), enabled: false } })
         )
       } else if (how === 'missing') {
         writeFileSync(deps.hooksFile, '{}')
@@ -360,7 +367,7 @@ describe('hooks (E4)', () => {
     const { adapter, deps, dir } = hookSetup()
     mkdirSync(join(deps.hooksFile, '..'), { recursive: true })
     const before = JSON.stringify({
-      harnu: { ...harnuHookGroup(join(deps.scriptDir, 'harnu-hook.sh')), enabled: false }
+      harnu: { ...harnuHookGroup(join(deps.scriptDir, 'harnu-hook.sh'), PLATFORM), enabled: false }
     })
     writeFileSync(deps.hooksFile, before)
     await adapter.start(ctx)
@@ -389,7 +396,10 @@ describe('hooks (E4)', () => {
     writeFileSync(
       deps.hooksFile,
       JSON.stringify({
-        harnu: { ...harnuHookGroup(join(deps.scriptDir, 'harnu-hook.sh')), enabled: false }
+        harnu: {
+          ...harnuHookGroup(join(deps.scriptDir, 'harnu-hook.sh'), PLATFORM),
+          enabled: false
+        }
       })
     )
     await adapter.launch({ harnuSessionId: 'row-2', cwd: '/w' })
@@ -678,7 +688,8 @@ describe('what the host is told (E6)', () => {
         hooksFile: join(dir, 'home', '.gemini', 'config', 'hooks.json'),
         scriptDir: join(dir, 'userData', 'antigravity'),
         markerFile: join(dir, 'userData', 'antigravity', 'hook-group.json'),
-        endpoint: () => '/ud/hook-endpoint'
+        endpoint: () => '/ud/hook-endpoint',
+        platform: PLATFORM
       },
       log: () => {}
     })
@@ -816,7 +827,8 @@ describe('one notice per version (E6)', () => {
         hooksFile: join(dir, 'home', '.gemini', 'config', 'hooks.json'),
         scriptDir,
         markerFile: join(scriptDir, 'hook-group.json'),
-        endpoint: () => '/ud/hook-endpoint'
+        endpoint: () => '/ud/hook-endpoint',
+        platform: PLATFORM
       },
       log: (l) => logs.push(l)
     })
@@ -1058,7 +1070,8 @@ describe('an untested version keeps the hook group (E6)', () => {
         hooksFile,
         scriptDir,
         markerFile: join(scriptDir, 'hook-group.json'),
-        endpoint: () => '/ud/hook-endpoint'
+        endpoint: () => '/ud/hook-endpoint',
+        platform: PLATFORM
       },
       log: () => {}
     })
@@ -1107,7 +1120,7 @@ describe("Harnu's environment doc (T545 E8)", () => {
       writeFileSync(
         hooksFile,
         JSON.stringify({
-          harnu: { ...harnuHookGroup(join(scriptDir, 'harnu-hook.sh')), enabled: false }
+          harnu: { ...harnuHookGroup(join(scriptDir, 'harnu-hook.sh'), PLATFORM), enabled: false }
         })
       )
     }
@@ -1130,7 +1143,8 @@ describe("Harnu's environment doc (T545 E8)", () => {
         hooksFile,
         scriptDir,
         markerFile: join(scriptDir, 'hook-group.json'),
-        endpoint: () => endpoint
+        endpoint: () => endpoint,
+        platform: PLATFORM
       },
       log: (line) => logs.push(line)
     })
@@ -1211,7 +1225,7 @@ describe("Harnu's environment doc (T545 E8)", () => {
     expect((await adapter.probe()).instructionInjection).toBe('none')
     const hooksFile = join(dirs.at(-1)!, 'home', '.gemini', 'config', 'hooks.json')
     const script = join(dirs.at(-1)!, 'userData', 'antigravity', 'harnu-hook.sh')
-    writeFileSync(hooksFile, JSON.stringify({ harnu: harnuHookGroup(script) }))
+    writeFileSync(hooksFile, JSON.stringify({ harnu: harnuHookGroup(script, PLATFORM) }))
     // Asked before the launch, with nothing launched since the switch.
     expect((await adapter.probe()).instructionInjection).toBe('append')
     await launch(adapter, 'row-1')
