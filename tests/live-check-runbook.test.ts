@@ -1,12 +1,12 @@
 /**
- * T545 E6: the live-check runbook changes the operator's real Antigravity files. Its baseline and
- * restore steps run here exactly as the doc writes them, against a scratch `HOME`.
+ * T545 E6: the live-check runbook changes the operator's real Antigravity files. Its blocks run
+ * here exactly as the doc writes them, against a scratch `HOME`.
  *
- * `kill`, `pgrep` and `sleep` are shell functions in the runner and `agy` is a fake, so a block
- * stops no process and starts no real client.
+ * `kill`, `pgrep` and `sleep` are shell functions in the runner; `agy`, `npm`, `python3` and
+ * Electron are fakes, so a block stops no process and starts no real client or app.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
@@ -17,6 +17,8 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -37,10 +39,21 @@ const step = (n: number): string => {
 }
 /** Every block that reads `$S`, except the one that sets it. */
 const USERS_OF_S = bashBlocks(DOC).filter((b) => /\$\{?S\b/.test(b) && !b.includes('export S='))
+/** The first block of step 0, which sets every variable the later ones read. */
+const ENV_BLOCK = bashBlocks(DOC).find((b) => b.includes('export S=')) ?? ''
+const LATER_BLOCKS = bashBlocks(DOC).filter((b) => b !== ENV_BLOCK)
 
 const SHELLS = ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'true']).status === 0)
 const ORIGINAL = { hooks: '{"mine":{}}\n', settings: '{"agentMode":"plan"}\n' }
-const CHANGED = { hooks: '{"mine":{},"harnu":{}}\n', settings: '{"sharedServer":"auto-start"}\n' }
+/** What a run writes: Harnu's hook group, and the shared server of step 3. */
+const CHANGED = {
+  hooks: '{"mine":{},"harnu":{}}\n',
+  settings: '{"agentMode":"plan","sharedServer":"auto-start"}\n'
+}
+const SECRET = 'sk-not-to-be-printed'
+/** A save through a link that the run replaced afterwards: only run changes. */
+const THROUGH_LINK = '{"agentMode":"plan","trustedWorkspaces":[]}\n'
+const PREFS = ['hook-prefs.json', 'statusline-prefs.json']
 
 let dir: string
 let home: string
@@ -64,11 +77,16 @@ const change = (): void => {
   write(files.hooks, CHANGED.hooks)
   write(files.settings, CHANGED.settings)
 }
-/** The content the restore saved before it wrote over the real files. */
-const saved = (name: 'hooks' | 'settings'): (string | null)[] =>
-  readdirSync(S)
+/** The folders where restores saved what they wrote over, under the second copy in KEEP. */
+const replacedDirs = (): string[] =>
+  readdirSync(secondCopy())
     .filter((d) => d.startsWith('replaced-'))
-    .map((d) => read(join(S, d, `${name}.json`)))
+    .map((d) => join(secondCopy(), d))
+const saved = (name: 'hooks' | 'settings'): (string | null)[] =>
+  replacedDirs().map((d) => read(join(d, `${name}.json`)))
+const claudeSettings = (): string => join(home, '.claude/settings.json')
+const fake = (name: string, body: string): void =>
+  write(join(home, '.local/bin', name), `#!/bin/sh\n${body}\n`, 0o755)
 
 /** `0600 file`, or `0644 link -> <target>`: what a save from a client can silently change. */
 const shape = (file: string): string => {
@@ -95,12 +113,21 @@ function setup(): void {
   write(files.hooks, ORIGINAL.hooks)
   write(files.settings, ORIGINAL.settings)
   for (const bin of ['agy', 'npm', 'python3']) {
-    write(
-      join(home, '.local/bin', bin),
-      `#!/bin/sh\necho "${bin} $*" >> "$CALLS"\necho 1.6.1\n`,
-      0o755
-    )
+    fake(bin, `echo "${bin} $* HOME=$HOME" >> "$CALLS"\necho 1.6.1`)
   }
+  // Stands in for the app: it says which HOME it got, and runs `agy` as the app finds it, through
+  // the login shell's PATH.
+  write(
+    join(repo, 'node_modules/electron/cli.js'),
+    [
+      "const fs = require('fs')",
+      "const { execFileSync } = require('child_process')",
+      "const agy = execFileSync('/bin/sh', ['-lic', 'command -v agy'], { encoding: 'utf8' }).trim()",
+      "execFileSync(agy, ['from-the-app'])",
+      "fs.appendFileSync(process.env.CALLS, `app HOME=${process.env.HOME} agy=${agy} ${process.argv.slice(2).join(' ')}\\n`)",
+      ''
+    ].join('\n')
+  )
   mkdirSync(join(repo, 'docs/dev'), { recursive: true })
   copyFileSync(join(ROOT, SCRIPT), join(repo, SCRIPT))
   write(join(repo, '.gitignore'), '.harnu/\n')
@@ -114,6 +141,8 @@ const homeOutsideGemini = (): string[] =>
     .sort()
 /** The dated folder of the second copy that the last baseline made. */
 const secondCopy = (): string => read(join(S, 'durable-copy.txt'))?.trim() ?? ''
+const calledApp = (): string[] =>
+  (read(calls) ?? '').split('\n').filter((l) => l.startsWith('app '))
 
 function run(
   shell: string,
@@ -173,10 +202,12 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       rmSync(files.hooks)
       expect(baseline().status).toBe(0)
       change()
+      // The app made the file, so it holds Harnu's group and nothing else.
+      write(files.hooks, '{"harnu":{}}\n')
       const r = restore()
       expect(r.status, r.out).toBe(0)
       expect(real()).toEqual({ hooks: null, settings: ORIGINAL.settings })
-      expect(saved('hooks')).toEqual([CHANGED.hooks])
+      expect(saved('hooks')).toEqual(['{"harnu":{}}\n'])
     })
 
     it('can run twice, and the second run keeps the first run save', () => {
@@ -251,28 +282,25 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       symlinkSync(linkTo(target), files.settings)
       baseline()
       resave(files.settings, CHANGED.settings)
-      writeFileSync(target, '{"changed":"through the old link"}\n')
+      writeFileSync(target, THROUGH_LINK)
       const r = restore()
       expect(r.status, r.out).toBe(0)
       expect(shape(files.settings)).toBe(`0600 link -> ${linkTo(target)}`)
       expect(read(target)).toBe(ORIGINAL.settings)
       expect(saved('settings')).toEqual([CHANGED.settings])
-      const through = readdirSync(S).filter((d) => d.startsWith('replaced-'))
-      expect(read(join(S, through[0], 'settings.target.json'))).toBe(
-        '{"changed":"through the old link"}\n'
-      )
+      expect(read(join(replacedDirs()[0], 'settings.target.json'))).toBe(THROUGH_LINK)
     })
 
-    it('does not write through a link the run left where a file was', () => {
+    it('does not write through a link that appeared where a file was', () => {
       const other = join(home, 'other.json')
       write(other, 'not ours\n')
       baseline()
       rmSync(files.settings)
       symlinkSync(other, files.settings)
       const r = restore()
-      expect(r.status, r.out).toBe(0)
-      expect(shape(files.settings)).toMatch(/ file$/)
-      expect(real().settings).toBe(ORIGINAL.settings)
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('link')
+      expect(shape(files.settings)).toContain(`link -> ${other}`)
       expect(read(other)).toBe('not ours\n')
     })
 
@@ -298,6 +326,33 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(r.status, r.out).toBe(0)
       expect(read(calls) ?? '').not.toContain('kill')
       expect(real()).toEqual(ORIGINAL)
+    })
+
+    it('stops a helper that outlived the app, then restores', async () => {
+      baseline()
+      change()
+      // A real process of this run, as an orphaned Electron helper: only its arguments name the run.
+      const helper = spawn(
+        process.execPath,
+        ['-e', 'setTimeout(() => {}, 60000)', '--', `--user-data-dir=${S}/userData`],
+        { stdio: 'ignore' }
+      )
+      const gone = new Promise((resolve) => helper.on('exit', resolve))
+      try {
+        const unstubbed = [
+          'kill() { command kill "$@"; }',
+          'pgrep() { command pgrep "$@"; }',
+          'sleep() { command sleep 0.05; }',
+          step(5)
+        ].join('\n')
+        const r = run(shell, unstubbed, { env: { S, REPO: repo } })
+        expect(r.status, r.out).toBe(0)
+        expect(real()).toEqual(ORIGINAL)
+        await gone
+        expect(helper.signalCode).toBe('SIGTERM')
+      } finally {
+        helper.kill('SIGKILL')
+      }
     })
 
     it('puts the second copy in KEEP, private, and nothing new in HOME', () => {
@@ -367,6 +422,403 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       refused(r)
       expect(r.out).toContain('the folder step 0 printed')
       expect(r.out).toContain(KEEP)
+    })
+
+    // F1: restore only overwrites what the run itself writes.
+    it.each([
+      ['a setting the operator edited', 'settings', { agentMode: 'accept-edits' }, 'agentMode'],
+      ['a key the operator added', 'settings', { agentMode: 'plan', env: SECRET }, 'env'],
+      [
+        'another shared-server value',
+        'settings',
+        { agentMode: 'plan', sharedServer: SECRET },
+        'sharedServer'
+      ],
+      ['a key the operator removed', 'settings', { sharedServer: 'auto-start' }, 'agentMode'],
+      ['a hook group of the operator', 'hooks', { mine: {}, other: SECRET, harnu: {} }, 'other'],
+      [
+        'a folder trusted outside the scratch folder',
+        'settings',
+        { agentMode: 'plan', trustedWorkspaces: ['/elsewhere'] },
+        'trustedWorkspaces'
+      ],
+      [
+        'a sibling of the scratch folder',
+        'settings',
+        { agentMode: 'plan', trustedWorkspaces: ['SCRATCH-other'] },
+        'trustedWorkspaces'
+      ]
+    ] as [string, 'hooks' | 'settings', object, string][])(
+      'changes neither file when there is %s, and names the key only',
+      (_name, file, content, key) => {
+        baseline()
+        change()
+        write(files[file], JSON.stringify(content).replace('SCRATCH', S) + '\n')
+        const before = real()
+        const r = restore()
+        expect(r.status, r.out).not.toBe(0)
+        expect(r.out).toContain('NOT RESTORED')
+        expect(r.out).toContain(`${file}.json`)
+        expect(r.out).toContain(key)
+        expect(r.out).not.toContain(SECRET)
+        expect(real()).toEqual(before)
+        expect(replacedDirs()).toEqual([])
+      }
+    )
+
+    it.each(['not json', '[]', '{"mine":{},}'])('changes nothing when a file became %s', (text) => {
+      baseline()
+      change()
+      writeFileSync(files.hooks, text)
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('hooks.json')
+      expect(real()).toEqual({ hooks: text, settings: CHANGED.settings })
+    })
+
+    it('counts folders trusted under the scratch folder as the run', () => {
+      baseline()
+      change()
+      const trusted = [join(S, 'ws-start'), join(realpathSync(S), 'ws-server'), S]
+      write(files.settings, JSON.stringify({ agentMode: 'plan', trustedWorkspaces: trusted }))
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(real()).toEqual(ORIGINAL)
+    })
+
+    it('keeps a folder the operator had trusted, and refuses when it is gone', () => {
+      const mine = '{"trustedWorkspaces":["/w"]}\n'
+      writeFileSync(files.settings, mine)
+      baseline()
+      write(files.settings, JSON.stringify({ trustedWorkspaces: [join(S, 'ws-start')] }))
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      write(files.settings, JSON.stringify({ trustedWorkspaces: ['/w', join(S, 'ws-start')] }))
+      expect(restore().status).toBe(0)
+      expect(real().settings).toBe(mine)
+    })
+
+    it('does not delete a file that did not exist when someone else wrote to it', () => {
+      rmSync(files.hooks)
+      baseline()
+      write(files.hooks, `{"harnu":{},"mine":"${SECRET}"}`)
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('mine')
+      expect(r.out).not.toContain(SECRET)
+      expect(read(files.hooks)).toContain(SECRET)
+    })
+
+    it('puts back a file that is gone', () => {
+      baseline()
+      change()
+      rmSync(files.settings)
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(real()).toEqual(ORIGINAL)
+    })
+
+    it('changes nothing when the file a link points to was edited', () => {
+      const target = join(home, 'dotfiles/settings.json')
+      write(target, ORIGINAL.settings)
+      rmSync(files.settings)
+      symlinkSync(target, files.settings)
+      baseline()
+      resave(files.settings, CHANGED.settings)
+      writeFileSync(target, `{"agentMode":"plan","env":"${SECRET}"}`)
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('env')
+      expect(read(target)).toContain(SECRET)
+    })
+
+    it('keeps what it wrote over after the scratch folder is deleted', () => {
+      baseline()
+      change()
+      restore()
+      const dirs = replacedDirs()
+      rmSync(S, { recursive: true })
+      expect(dirs).toHaveLength(1)
+      expect(dirname(dirname(dirs[0]))).toBe(KEEP)
+      expect(read(join(dirs[0], 'settings.json'))).toBe(CHANGED.settings)
+    })
+
+    it('takes no baseline of a file it could not compare later', () => {
+      writeFileSync(files.settings, '// a comment\n{}\n')
+      const r = baseline()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('settings.json')
+      expect(existsSync(join(S, 'home'))).toBe(false)
+      expect(readdirSync(KEEP)).toEqual([])
+    })
+
+    it('does not advise a restore that would refuse', () => {
+      baseline()
+      change()
+      restore()
+      writeFileSync(files.settings, '{"agentMode":"accept-edits"}')
+      const r = run(shell, `bash "$REPO/${SCRIPT}" verify`, { env: { S, REPO: repo } })
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('agentMode')
+      expect(r.out).not.toContain('use: restore')
+    })
+
+    // The checks a planted fault used to get past.
+    const changesAfterTheRestore = (body: string): { status: number | null; out: string } => {
+      fake('agy', `if [ "$1" = --version ]; then ${body}; fi\necho 1.6.1`)
+      return restore()
+    }
+
+    it('ends with a check of the content', () => {
+      baseline()
+      change()
+      const r = changesAfterTheRestore(`printf '%s' '{"agentMode":"plan" }' > "${files.settings}"`)
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('differs from the baseline: settings (content)')
+    })
+
+    it('ends with a check of the link', () => {
+      const target = join(home, 'dotfiles/settings.json')
+      write(target, ORIGINAL.settings, 0o644)
+      chmodSync(target, 0o644)
+      rmSync(files.settings)
+      symlinkSync(target, files.settings)
+      baseline()
+      change()
+      const r = changesAfterTheRestore(
+        `rm "${files.settings}"; cp -p "${target}" "${files.settings}"`
+      )
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('differs from the baseline: settings (link)')
+    })
+
+    it('checks each file after writing it', () => {
+      baseline()
+      change()
+      fake('mv', 'printf junk > "$3"')
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('NOT RESTORED')
+      expect(r.out).toContain('content')
+    })
+
+    it('takes no baseline when the copy differs from the file', () => {
+      fake('cp', 'case "$3" in *.json.before) printf junk > "$3" ;; *) /bin/cp "$@" ;; esac')
+      const r = baseline()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('differs')
+      expect(existsSync(join(S, 'home'))).toBe(false)
+    })
+
+    it('restores only into the HOME the baseline came from', () => {
+      baseline()
+      change()
+      const other = join(dir, 'other-home')
+      write(join(other, '.gemini/antigravity-cli/settings.json'), CHANGED.settings)
+      const r = restore({ HOME: other })
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('no baseline for HOME=')
+      expect(read(join(other, '.gemini/antigravity-cli/settings.json'))).toBe(CHANGED.settings)
+    })
+
+    it('restores a file the operator keeps read only, twice', () => {
+      chmodSync(files.settings, 0o400)
+      baseline()
+      resave(files.settings, CHANGED.settings)
+      chmodSync(files.settings, 0o400)
+      for (const attempt of [1, 2]) {
+        const r = restore()
+        expect(r.status, `${attempt}: ${r.out}`).toBe(0)
+      }
+      expect(shape(files.settings)).toBe('0400 file')
+      expect(real().settings).toBe(ORIGINAL.settings)
+    })
+
+    // F4, F5: a later run must not record the earlier run's files as the originals.
+    it('takes no new baseline while an earlier run was not verified', () => {
+      baseline()
+      const first = secondCopy()
+      change()
+      const again = (scratch: string): { status: number | null; out: string } =>
+        run(shell, step(0), { env: { SCRATCHPAD: join(dir, scratch) } })
+      const r = again('later')
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain(first)
+      expect(existsSync(join(dir, 'later/e6-live/home'))).toBe(false)
+      expect(restore().status).toBe(0)
+      expect(again('later').status).toBe(0)
+    })
+
+    it('says to start again elsewhere after a baseline that stopped half-way', () => {
+      fake('cp', 'case "$3" in */settings.json.before) exit 1 ;; *) /bin/cp "$@" ;; esac')
+      expect(baseline().status).not.toBe(0)
+      rmSync(join(home, '.local/bin/cp'))
+      const r = baseline()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('new scratch folder')
+      expect(r.out).not.toContain('use: restore')
+      expect(run(shell, step(0), { env: { SCRATCHPAD: join(dir, 'fresh') } }).status).toBe(0)
+    })
+
+    // F2: nothing outside `$S` but the two files.
+    /** Step 1, then wait for the app it left in the background. */
+    const launch = (): { status: number | null; out: string } =>
+      run(
+        shell,
+        [
+          ENV_BLOCK,
+          step(1),
+          'result=$?; n=0',
+          'while [ -f "$S/harnu.pid" ] && command kill -0 "$(cat "$S/harnu.pid")" 2>/dev/null &&',
+          '  [ $n -lt 200 ]; do command sleep 0.05; n=$((n + 1)); done',
+          'exit $result'
+        ].join('\n')
+      )
+
+    it('writes both preference files before the baseline', () => {
+      fake('cp', 'exit 1')
+      expect(baseline().status).not.toBe(0)
+      for (const prefs of PREFS) {
+        expect(read(join(S, 'userData', prefs))).toBe('{"enabled": false}\n')
+      }
+    })
+
+    it.each(
+      PREFS.flatMap((p) => [
+        [p, null],
+        [p, '{"enabled": true}\n']
+      ])
+    )('does not start the app when %s is %j', (prefs, content) => {
+      baseline()
+      const file = join(S, 'userData', prefs as string)
+      if (content === null) rmSync(file)
+      else writeFileSync(file, content)
+      const r = launch()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain(prefs)
+      expect(calledApp()).toEqual([])
+    })
+
+    it('starts the app with its own HOME, and agy with the real one', () => {
+      baseline()
+      const r = launch()
+      const app = calledApp()
+      expect(app, r.out).toHaveLength(1)
+      expect(app[0]).toContain(`app HOME=${S}/apphome agy=${S}/bin/agy `)
+      expect(app[0]).toContain(`--user-data-dir=${S}/userData`)
+      expect(read(calls)).toContain(`agy from-the-app HOME=${home}\n`)
+      expect(readlinkSync(join(S, 'apphome/.gemini'))).toBe(join(home, '.gemini'))
+      expect((readdirSync(join(S, 'apphome')) as string[]).sort()).toEqual(['.gemini', '.profile'])
+    })
+
+    it('removes the link to the real folder at the end, and nothing behind it', () => {
+      baseline()
+      launch()
+      write(join(home, '.gemini/keep-me'), 'mine\n')
+      rmSync(join(S, 'harnu.pid'))
+      rmSync(join(S, 'static.pid'))
+      const r = restore()
+      expect(r.status, r.out).toBe(0)
+      expect(() => lstatSync(join(S, 'apphome/.gemini'))).toThrow()
+      expect(read(join(home, '.gemini/keep-me'))).toBe('mine\n')
+    })
+
+    it.each([
+      ['its content', () => writeFileSync(claudeSettings(), `{"env":"${SECRET}-2"}`), 'content'],
+      ['its mode', () => chmodSync(claudeSettings(), 0o644), 'mode'],
+      [
+        'a file that became a link',
+        () => {
+          renameSync(claudeSettings(), `${claudeSettings()}.moved`)
+          symlinkSync(`${claudeSettings()}.moved`, claudeSettings())
+        },
+        'link'
+      ],
+      ['its removal', () => rmSync(claudeSettings()), 'content']
+    ] as [string, () => void, string][])(
+      'reports a change to the Claude settings: %s',
+      (_name, edit, what) => {
+        write(claudeSettings(), `{"env":"${SECRET}"}`, 0o600)
+        const taken = baseline()
+        change()
+        edit()
+        const after = read(claudeSettings())
+        const r = restore()
+        expect(r.status, r.out).not.toBe(0)
+        expect(r.out).toContain('.claude/settings.json')
+        expect(r.out).toContain(what)
+        expect(`${taken.out}${r.out}`).not.toContain(SECRET)
+        expect(read(claudeSettings())).toBe(after)
+        expect(real()).toEqual(ORIGINAL)
+      }
+    )
+
+    it('reports a Claude settings file that appeared', () => {
+      baseline()
+      write(claudeSettings(), '{}')
+      const r = restore()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('.claude/settings.json')
+    })
+
+    it('copies no Claude setting anywhere', () => {
+      write(claudeSettings(), `{"env":"${SECRET}"}`)
+      baseline()
+      launch()
+      change()
+      for (const root of [S, KEEP]) {
+        for (const f of readdirSync(root, { recursive: true }) as string[]) {
+          const file = join(root, f)
+          if (f.startsWith('apphome') || !statSync(file).isFile()) continue
+          expect(read(file), file).not.toContain(SECRET)
+        }
+      }
+    })
+
+    // Step 0 prints nothing of what is in the files.
+    it('prints no content of the settings it records', () => {
+      writeFileSync(
+        files.settings,
+        `{"agentMode":"plan","toolPermission":"proceed","env":"${SECRET}"}`
+      )
+      const r = baseline()
+      expect(r.status, r.out).toBe(0)
+      expect(r.out).not.toContain(SECRET)
+      expect(read(join(S, 'operator-modes.txt'))).toBe('agentMode=plan\ntoolPermission=proceed\n')
+    })
+
+    // F3: every variable is there in a later shell, or the block says so.
+    it('gives a later shell every variable the blocks read', () => {
+      baseline()
+      const exported = run(shell, `${ENV_BLOCK}\nenv -0 > "${join(dir, 'env')}"`)
+      expect(exported.status, exported.out).toBe(0)
+      const env = Object.fromEntries(
+        readFileSync(join(dir, 'env'), 'utf8')
+          .split('\0')
+          .filter((l) => /^(S|REPO|MAIN|KEEP|RPORT|CDP_PORT|REVIEW|ASK|RM)=/.test(l))
+          .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])
+      )
+      for (const block of LATER_BLOCKS) {
+        const r = run(shell, `set -u\n${block}`, { env })
+        expect(r.out, block).not.toMatch(
+          /unbound variable|parameter not set|command not found: cap|cap: command not found/
+        )
+      }
+      const settings = (read(calls) ?? '').match(/--settings=\S*/g) ?? []
+      // The two grant pins, the ask rule, row 3r and the six print-mode replies.
+      expect(settings.length).toBeGreaterThanOrEqual(10)
+      expect(settings.every((s) => s.startsWith('--settings={'))).toBe(true)
+    })
+
+    it('stops with a message in a shell that has only the scratch folder', () => {
+      baseline()
+      for (const block of LATER_BLOCKS) {
+        rmSync(calls, { force: true })
+        const r = run(shell, block, { env: { S } })
+        expect(r.status, block).not.toBe(0)
+        expect(r.out, block).toContain('first block')
+        expect(read(calls), block).toBeNull()
+      }
     })
 
     it.each([

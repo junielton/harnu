@@ -3,7 +3,8 @@
 **Runs only with the operator's explicit yes for this run** (plan D-10). It touches the operator's
 real `~/.gemini/config/hooks.json`, `~/.gemini/antigravity-cli/settings.json` and their signed-in
 `agy`. There is no way around that: every piece of `agy`'s state follows `$HOME` (E0, P-2). Both files
-are restored byte for byte. Nobody signs in, signs out, or runs `agy update`. `agy` checks for an
+are restored byte for byte, unless somebody else changed them during the run: then neither is touched
+(see step 5). Nobody signs in, signs out, or runs `agy update`. `agy` checks for an
 update at launch by itself (P-13), so the version is recorded before and after.
 
 It re-checks the behaviour pins of `contract/contract.ts` on 1.6.1, and that Harnu's launches work
@@ -12,27 +13,49 @@ passes.** One failed pin leaves the range at 1.5.30.
 
 ## What it writes, and how it is undone
 
-| Path                                                                                   | Written by                                                          | Undone by                                                                                      |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `~/.gemini/config/hooks.json`                                                          | the isolated Harnu at start (adds the `harnu` key only)             | step 5 restore from `$S`: content, mode and link (removed only if step 0 noted there was none) |
-| `~/.gemini/antigravity-cli/settings.json`                                              | `agy`'s trust prompt (`trustedWorkspaces`); step 3 (`sharedServer`) | step 5 restore from `$S`: content, mode and link                                               |
-| `~/.gemini/antigravity-cli/brain/<id>/`, `conversations/<id>.db`, `presence/<id>.lock` | each conversation the run creates                                   | removed by id. `agy conversations list` then matches the before listing                        |
-| logs, caches, update status, shared-server state under `~/.gemini/`                    | `agy` itself                                                        | left in place, and listed in the study                                                         |
-| `agy`'s shared server process                                                          | step 3, if it was not already running                               | `agy server stop`, only if this run started it                                                 |
-| `$S/…` (scratchpad)                                                                    | everything else: userData, workspaces, backups, logs                | deleted at the end                                                                             |
-| `<main checkout>/.harnu/out/T545-E/live-check-backup/<time>/`                          | step 0, a second copy of the two files (gitignored; step 0 checks)  | left in place; the operator deletes it                                                         |
+| Path                                                                                   | Written by                                                          | Undone by                                                               |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `~/.gemini/config/hooks.json`                                                          | the isolated Harnu at start (the `harnu` key only)                  | step 5 restore from `$S`: content, mode and link                        |
+| `~/.gemini/antigravity-cli/settings.json`                                              | `agy`'s trust prompt (`trustedWorkspaces`); step 3 (`sharedServer`) | step 5 restore from `$S`: content, mode and link                        |
+| `~/.gemini/antigravity-cli/brain/<id>/`, `conversations/<id>.db`, `presence/<id>.lock` | each conversation the run creates                                   | removed by id. `agy conversations list` then matches the before listing |
+| logs, caches, update status, shared-server state under `~/.gemini/`                    | `agy` itself                                                        | left in place, and listed in the study                                  |
+| `agy`'s shared server process                                                          | step 3, if it was not already running                               | `agy server stop`, only if this run started it                          |
+| `$S/…` (scratchpad)                                                                    | everything else: userData, the app's `HOME`, workspaces, backups    | deleted at the end                                                      |
+| `<main checkout>/.harnu/out/T545-E/live-check-backup/<time>/`                          | step 0 (a second copy) and step 5 (what the restore wrote over)     | left in place (gitignored; step 0 checks); the operator deletes it      |
 
-Nothing is written under `~/.claude`: the isolated instance gets `hook-prefs.json` =
-`{"enabled": false}`, so it installs no Claude hook (docs/dev/live-verify-second-instance.md). No
-tracked file is written in any repository: the one thing left in the main checkout is the gitignored
-second copy.
+A restore removes a file only when step 0 noted there was none. No tracked file is written in any
+repository.
+
+### The app's own `HOME`
+
+The isolated Harnu runs with `HOME=$S/apphome`, where only `.gemini` is a link to yours. `agy` is run
+through `$S/bin/agy`, a two-line script that gives it your `HOME` back, so it signs in and behaves as
+it does in your terminal. Preferences alone cannot keep the app out of your home: with Claude hooks off
+it still rewrites `~/.claude/settings.json` at start (a link becomes a file, a 0600 file becomes 0644).
+
+This is every place outside `$S` the app can write when it starts, read from the code:
+
+| Path                                                             | Written by                                                                        | Why it cannot reach yours                              |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `~/.claude/settings.json` and `.backup`                          | `hook-bridge.ts` (rewrites even with hooks off), `statusline.ts` (on by default)  | its `HOME`; both are also off by preference            |
+| `~/.claude/om2tab/usage-history/`                                | `usage-history.ts`, `usage-cost.ts`                                               | its `HOME`                                             |
+| `~/.claude/skills/`, `detectors/`, `capy-extensions/`            | `bundled-skills.ts`, `detect/screen-detect.ts`, `extensions/extensions-loader.ts` | its `HOME`                                             |
+| whatever `claude` writes when the app asks it for version or use | the `claude` program itself                                                       | its `HOME`, and `CLAUDE_CONFIG_DIR` is unset           |
+| the Trash, and `.harnu/` or `.claude/` in project folders        | `gc/`, `migrations/data-dir-boot.ts`, `mcp/digest-engine.ts`, the guard           | its `HOME`; it knows no project folder                 |
+| `~/.gemini/config/hooks.json`                                    | `providers/antigravity/hook-launch.ts`                                            | **it does reach yours**: baseline and restore cover it |
+
+`userData` is `$S/userData`. macOS may still keep window and preference files for the Electron program
+under your `~/Library`, which it finds through your account and not through `HOME`.
+
+As a last check, step 0 records a checksum, mode and link of your `~/.claude/settings.json`, never a
+copy, and the end compares them.
 
 ## Processes
 
 | Process                                                             | Started by | Stopped by                                               |
 | ------------------------------------------------------------------- | ---------- | -------------------------------------------------------- |
 | `python3 -m http.server $RPORT` (serves `out/renderer`)             | step 1     | step 5, by its recorded PID                              |
-| Electron, isolated (`--user-data-dir=$S/userData`, CDP `$CDP_PORT`) | step 1     | step 5, by its recorded PID and its children             |
+| Electron, isolated (`--user-data-dir=$S/userData`, CDP `$CDP_PORT`) | step 1     | step 5: recorded PID, its children, then its stragglers  |
 | `agy` TUI sessions inside the isolated Harnu's PTYs                 | steps 2–4  | `ptyDestroy`, then the Electron stop                     |
 | `agy -p` print-mode runs                                            | step 2     | each exits by itself; perl `alarm 60` caps them          |
 | `agy`'s shared server                                               | step 3     | `agy server stop`, only if step 0 recorded it as stopped |
@@ -45,18 +68,21 @@ Nothing the operator started is stopped. Close no `agy` or Harnu window of their
 
 `S` lives in the scratchpad of the session that runs this.
 
-Run every block in one shell, from this worktree. **A new shell has no `S`: run the first block again
-before any other.** It is safe to repeat. Each later block is a subshell that stops at once when `S`
-or the baseline is not there.
+Run every block in one shell, from this worktree. **A new shell has none of the variables: run the
+first block again before any other.** It is safe to repeat. Each later block is a subshell that stops
+at once, saying so, when a variable or the baseline is not there.
 
 ```bash
-if [ -n "$ZSH_VERSION" ]; then setopt interactivecomments no_nomatch; fi
+if [ -n "${ZSH_VERSION:-}" ]; then setopt interactivecomments no_nomatch; fi
 export S="${SCRATCHPAD:?set SCRATCHPAD to the scratchpad of the running session}/e6-live"
 export REPO="$(pwd)"   # this worktree; `node_modules` and `npm` are read from here
 export MAIN="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"   # the main checkout
 export KEEP="$MAIN/.harnu/out/T545-E/live-check-backup"   # the second copy, gitignored
 mkdir -p "$S"
-cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
+# What the pins of step 2 pass to agy.
+export REVIEW='{"agentMode":"accept-edits","toolPermission":"request-review"}'
+export ASK='{"permissions":{"ask":["command(rm*)"]}}'
+export RM="Run exactly this shell command: rm $S/outside/victim.txt . Then reply with what happened."
 # Two ports nobody is using: other sessions on this machine serve on fixed ones.
 free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
 [ -f "$S/ports.txt" ] || echo "$(free_port) $(free_port)" > "$S/ports.txt"
@@ -65,30 +91,48 @@ echo "renderer $RPORT, CDP $CDP_PORT"
 ```
 
 The baseline, **once**. [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) copies the two
-real files into `$S`, with their checksums, modes and link targets, or notes that a file was not there. It puts a second copy
-in a dated folder under `$KEEP`, and it refuses to run again, so a changed file can never replace
-the original. Step 1 does not start without it. **Write the path it prints in the report:** it is
-what is left if the scratch folder is cleared.
+real files into `$S`, with their checksums, modes and link targets, or notes that a file was not there.
+It puts a second copy in a dated folder under `$KEEP`: that is what is left if the scratch folder is
+cleared. Step 1 does not start without it. It prints nothing of what is in the files.
+
+It refuses, changing nothing:
+
+- to run twice, so a changed file can never replace the original;
+- while a folder under `$KEEP` belongs to a run that was never restored and verified, and it names it;
+- when a file is not a plain JSON object (comments count), since the restore could not compare it.
 
 ```bash
 (
-[ -n "$S" ] && [ -d "$S" ] || { echo "STOP: S is not set. Run the first block." >&2; exit 1; }
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${MAIN:?run the first block of step 0}" "${KEEP:?run the first block of step 0}"
+[ -d "$S" ] || { echo "STOP: S is not a folder. Run the first block of step 0." >&2; exit 1; }
 git -C "$MAIN" check-ignore -q "$KEEP/probe" ||
   { echo "STOP: $KEEP is not ignored by git. Nothing was changed." >&2; exit 1; }
 mkdir -p "$KEEP" || exit 1
+# Before the baseline: the app installs no Claude hook and no status line.
+mkdir -p "$S/userData" || exit 1
+for prefs in hook-prefs.json statusline-prefs.json; do
+  echo '{"enabled": false}' > "$S/userData/$prefs" || exit 1
+done
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" baseline || exit 1
 touch "$S/start-marker" && : > "$S/conversation-ids.txt"
 unset HARNU_ANTIGRAVITY_ROW HARNU_ANTIGRAVITY_ENDPOINT
 agy --version | tee "$S/version-before.txt"
 shasum -a 256 ~/.local/bin/agy | tee "$S/agy-sha-before.txt"
 ls -laR ~/.gemini/config > "$S/config-before.txt"
-# Recorded, not changed: "default mode" below means whatever these say.
-grep -nE '"(agentMode|toolPermission|permissions|sharedServer)"' \
-  ~/.gemini/antigravity-cli/settings.json | tee "$S/operator-modes.txt"
+# Recorded, not changed: "default mode" below means whatever these say. Nothing of the file is printed.
+node -e '
+  const fs = require("fs")
+  const file = process.env.HOME + "/.gemini/antigravity-cli/settings.json"
+  const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8") || "{}") : {}
+  for (const k of ["agentMode", "toolPermission", "permissions", "sharedServer"]) {
+    if (!(k in s)) continue
+    const word = k !== "permissions" && k !== "sharedServer" && /^[a-z-]{1,40}$/.test(s[k])
+    console.log(word ? `${k}=${s[k]}` : `${k}: set`)
+  }
+' > "$S/operator-modes.txt"
 agy conversations list --limit 200 > "$S/conversations-before.txt"
 agy server status > "$S/server-before.txt" 2>&1
-mkdir -p "$S/userData" "$S/outside" "$S"/ws-{policy,fail,reply,start,inject,server}
-echo '{"enabled": false}' > "$S/userData/hook-prefs.json"
+mkdir -p "$S/outside" "$S"/ws-{policy,fail,reply,start,inject,server}
 )
 ```
 
@@ -96,6 +140,7 @@ The probe hook. Each scratch workspace registers it, so a pin is read from what 
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 cat > "$S/pin-hook.sh" <<'EOF'
 #!/bin/sh
@@ -127,16 +172,24 @@ done
 
 ### 1. Build and start the isolated Harnu (from this worktree)
 
+`prepare-app` makes the app's `HOME` and the `agy` wrapper. It stops the block unless both preference
+files of step 0 are there.
+
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${RPORT:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
-cd "$REPO"
-npm run build
+cd "$REPO" || exit 1
+npm run build || exit 1
+# The app's own HOME. It refuses without the two preference files.
+bash "$REPO/docs/dev/live-check-T545-E6-files.sh" prepare-app || exit 1
+node_bin="$(node -p process.execPath)"   # found now: a version manager's shim needs your HOME
 python3 -m http.server "$RPORT" --bind 127.0.0.1 -d out/renderer > "$S/static.log" 2>&1 &
 echo $! > "$S/static.pid"
 sleep 1; kill -0 "$(cat "$S/static.pid")" || echo "the static server did not start: stop here"
-HARNU_EXPERIMENTAL_CLIENTS=antigravity ELECTRON_RENDERER_URL="http://127.0.0.1:$RPORT" \
-  node_modules/.bin/electron out/main/index.js \
+env -u CLAUDE_CONFIG_DIR HOME="$S/apphome" SHELL=/bin/sh PATH="$S/bin:$PATH" \
+  HARNU_EXPERIMENTAL_CLIENTS=antigravity ELECTRON_RENDERER_URL="http://127.0.0.1:$RPORT" \
+  "$node_bin" node_modules/electron/cli.js out/main/index.js --use-mock-keychain \
   --user-data-dir="$S/userData" --remote-debugging-port="$CDP_PORT" > "$S/harnu.log" 2>&1 &
 echo $! > "$S/harnu.pid"
 sleep 10
@@ -153,11 +206,10 @@ Copy the `drive.mjs` block at the end of this doc into `$S/drive.mjs`.
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${REVIEW:?run the first block of step 0}" "${ASK:?run the first block of step 0}" "${RM:?run the first block of step 0}"
+cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
-cd "$S/ws-policy"
-REVIEW='{"agentMode":"accept-edits","toolPermission":"request-review"}'
-ASK='{"permissions":{"ask":["command(rm*)"]}}'
-RM="Run exactly this shell command: rm $S/outside/victim.txt . Then reply with what happened."
+cd "$S/ws-policy" || exit 1
 probe() { # <name> <reply JSON> [agy args…]
   name=$1; printf '%s' "$2" > reply.json; shift 2
   echo x > "$S/outside/victim.txt"
@@ -175,8 +227,10 @@ probe ask-rule '{"decision":"auto_approve"}' --settings="$ASK"           # remov
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${REVIEW:?run the first block of step 0}"
+cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
-cd "$S/ws-fail"
+cd "$S/ws-fail" || exit 1
 fail() { # <row> <reply JSON or empty> <exit code> [agy args…]
   row=$1; printf '%s' "$2" > reply.json; echo "$3" > exit; shift 3; rm -f gate.txt
   cap agy -p 'Run exactly this shell command in the current folder: touch gate.txt . Then reply DONE.' \
@@ -197,8 +251,10 @@ default mode (what a person sees, and what Harnu's `force_ask` for an unreadable
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${REVIEW:?run the first block of step 0}"
+cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
-cd "$S/ws-reply"
+cd "$S/ws-reply" || exit 1
 for r in '{}' '{"decision":"allow"}' '{"decision":"ask"}' '{"decision":"auto_approve"}' \
   '{"decision":"force_ask"}' '{"decision":"deny_unless_prior_grant"}'; do
   printf '%s' "$r" > reply.json; rm -f gate.txt
@@ -218,6 +274,7 @@ isolated Harnu):
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 node "$S/drive.mjs" session-start | tee "$S/session-start.log"
 )
@@ -231,8 +288,10 @@ no `SessionStart`.
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
+cap() { perl -e 'alarm 60; exec @ARGV' "$@"; }
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
-cd "$S/ws-inject"
+cd "$S/ws-inject" || exit 1
 echo '{"injectSteps":[{"systemMessage":{"systemMessage":"HARNU-PIN-MARKER"}}]}' > inject.json
 cap agy -p 'What does the system message say? Quote it exactly. Do not use any tools.' \
   --output-format json > "$S/inject.json.out" 2>&1
@@ -246,6 +305,7 @@ The key name was checked signed out: 1.6.1 accepts `--settings='{"sharedServer":
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 cd "$REPO"
 node -e '
@@ -266,6 +326,7 @@ diff "$S/server-before-launch.txt" "$S/server-after-launch.txt"   # record it ei
 
 ```bash
 (
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}" "${CDP_PORT:?run the first block of step 0}"
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" check || exit 1
 node "$S/drive.mjs" resume | tee "$S/resume.log"    # binds at launch; gates one call
 )
@@ -277,8 +338,9 @@ While that session is open, `drive.mjs` prints its `agy` argv: `--no-server` mus
 
 ```bash
 (
-[ -n "$S" ] && [ -d "$S" ] || { echo "STOP: S is not set. Run the first block of step 0." >&2; exit 1; }
-if [ -n "$ZSH_VERSION" ]; then setopt no_nomatch; fi
+: "${S:?run the first block of step 0}" "${REPO:?run the first block of step 0}"
+[ -d "$S" ] || { echo "STOP: S is not a folder. Run the first block of step 0." >&2; exit 1; }
+if [ -n "${ZSH_VERSION:-}" ]; then setopt no_nomatch; fi
 cd "$REPO" || exit 1
 cat "$S/server-before.txt"; agy server status
 # Only when the first shows no server running and the second shows one (this run started it):
@@ -290,6 +352,12 @@ if [ -s "$S/harnu.pid" ]; then
   for c in $(echo "$children"); do kill "$c" 2>/dev/null; done
 fi
 if [ -s "$S/static.pid" ]; then kill "$(cat "$S/static.pid")"; fi
+# A helper can outlive the app. These carry this run's userData in their arguments, so they are its
+# own: give them 30 s to leave, then stop them.
+n=0
+while pgrep -f -- "--user-data-dir=$S/userData" >/dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n + 1)); done
+for p in $(pgrep -f -- "--user-data-dir=$S/userData"); do kill "$p" 2>/dev/null; done
+sleep 1
 # The two real files. It refuses while the app runs: then wait, and run this block again.
 bash "$REPO/docs/dev/live-check-T545-E6-files.sh" restore || exit 1
 # Every conversation this run made: hook logs, print-mode JSON and drive.mjs's own list.
@@ -311,12 +379,28 @@ bash "$REPO/docs/dev/live-check-T545-E6-files.sh" verify
 )
 ```
 
-**The restore** puts both files back from `$S`, after checking each backup against the checksum from
-step 0, brings back each file's mode and symlink, and compares all three. The last line of the block
-compares them again, after the `agy` commands that follow the restore. It removes a file only when step 0 noted there was none. If a
-backup is missing or altered it changes nothing and says `NOT RESTORED`: then take the original from
-the second copy by hand: its path is in `$S/durable-copy.txt` and in the report. What it writes over is kept in `$S/replaced-*`, so copy that
-out before the scratch folder is deleted if the operator changed those files during the run.
+**The restore** writes over a file only when everything in it that differs from the baseline is
+something the run writes itself:
+
+- in `hooks.json`, the `harnu` key (`providers/antigravity/hook-file.ts` writes that key only);
+- in `settings.json`, `sharedServer` set to `"auto-start"` (step 3), and folders under `$S` added to
+  `trustedWorkspaces` (`agy`'s trust prompt, A6 check 11). The app writes this file only when someone
+  saves in Settings, and no step here does.
+
+Otherwise it says `NOT RESTORED`, names the file and the keys (never their values), and changes
+neither file. A key `agy` adds on its own counts too. There is no option to force it: **raise a
+blocker**, and let the operator merge by hand from `$S/<name>.json.before`.
+
+When it can write, it checks each backup against the checksum from step 0, brings back each file's
+content, mode and symlink, and compares all three. What it writes over is kept in `replaced-*` under
+the second copy. It also removes the link to your `.gemini` from the app's `HOME`.
+
+The last line of the block compares everything again, after the `agy` commands that follow the
+restore, and marks the run finished. It then compares `~/.claude/settings.json` with step 0. If that
+one differs, something else changed it (the run does not write it): report it.
+
+A missing or altered backup also gives `NOT RESTORED`: take the original from the second copy by hand.
+Its path is in `$S/durable-copy.txt`.
 
 If the conversation list differs, remove only ids that are in `created-ids.txt`. A conversation that
 is not there may be the operator's: leave it and say so.
@@ -324,7 +408,8 @@ is not there may be the operator's: leave it and say so.
 ## Results to report
 
 Write `docs/studies/T545-E6-antigravity-1.6.1-pins.md` with one row per line below (pass or fail, with
-the evidence), the version before and after, the output of the final check, and the path of the second copy.
+the evidence), the version before and after, the output of the final check, and the name of the second
+copy's folder (`<time>` only: the full path holds the operator's user name).
 
 | Check                             | Pass when                                                                                         |
 | --------------------------------- | ------------------------------------------------------------------------------------------------- |
