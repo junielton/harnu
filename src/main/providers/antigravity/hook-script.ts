@@ -253,155 +253,181 @@ export const ANTIGRAVITY_HOOK_PS1 = `# Harnu's Antigravity CLI hook for Windows 
 # cannot answer a gate (${ANTIGRAVITY_GATE_EVENTS.join(', ')}) it prints an explicit deny. SessionStart's reply is printed only when it is
 # proven to be Harnu's; every other event prints {}. In an agy session Harnu did not start, it prints {}.
 param([string]$HookEvent = '')
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-# Read all of stdin first: agy writes the event JSON there and must never write into a closed pipe.
-$stdin = [System.IO.MemoryStream]::new()
-try { [Console]::OpenStandardInput().CopyTo($stdin) } catch { }
-function Write-Reply([string]$text) {
-  $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($text)
-  $out = [Console]::OpenStandardOutput()
-  $out.Write($bytes, 0, $bytes.Length)
-  $out.Flush()
-}
-$gate = $false
-$proven = $false
-$max = ${HOOK_OBSERVE_MAX_TIME_S}
-if (@(${ANTIGRAVITY_GATE_EVENTS.map((e) => `'${e}'`).join(', ')}) -ccontains $HookEvent) {
-  $gate = $true
-  $proven = $true
-  $max = ${HOOK_CURL_MAX_TIME_S}
-} elseif ($HookEvent -ceq 'SessionStart') {
-  $proven = $true
-  $max = ${HOOK_SESSION_START_MAX_TIME_S}
-} elseif (@(${OBSERVED.map((e) => `'${e}'`).join(', ')}) -cnotcontains $HookEvent) {
-  Write-Reply '{}'
-  exit 0
-}
-function Stop-Hook {
-  if ($gate) {
-    Write-Reply '${HARNU_UNREACHABLE_DENY}'
-  } else {
-    Write-Reply '{}'
-  }
-  exit 0
-}
+# Everything is inside this try: whatever throws, something is still printed and the exit is 0.
 try {
-  $row = $env:${ANTIGRAVITY_ROW_ENV}
-  $endpoint = $env:${HARNU_ANTIGRAVITY_ENDPOINT_ENV}
-  if (-not $row -or -not $endpoint) {
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  $replied = $false
+  $gate = $false
+  function Write-Reply([string]$text) {
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($text)
+    $out = [Console]::OpenStandardOutput()
+    # Once a byte may be out, nothing else is printed: two replies are not JSON.
+    $script:replied = $true
+    $out.Write($bytes, 0, $bytes.Length)
+    $out.Flush()
+  }
+  function Stop-Hook {
+    if ($gate) {
+      Write-Reply '${HARNU_UNREACHABLE_DENY}'
+    } else {
+      Write-Reply '{}'
+    }
+    exit 0
+  }
+  # Read all of stdin first: agy writes the event JSON there and must never write into a closed pipe.
+  $stdin = [System.IO.MemoryStream]::new()
+  try { [Console]::OpenStandardInput().CopyTo($stdin) } catch { }
+  # Names and replies are compared byte for byte: -ceq compares by culture, which skips U+200B, U+FEFF,
+  # U+00AD and NUL.
+  function Test-Name([string]$name) {
+    [string]::Equals($HookEvent, $name, [System.StringComparison]::Ordinal)
+  }
+  $proven = $false
+  $max = ${HOOK_OBSERVE_MAX_TIME_S}
+  if (${ANTIGRAVITY_GATE_EVENTS.map((e) => `(Test-Name '${e}')`).join(' -or ')}) {
+    $gate = $true
+    $proven = $true
+    $max = ${HOOK_CURL_MAX_TIME_S}
+  } elseif (Test-Name 'SessionStart') {
+    $proven = $true
+    $max = ${HOOK_SESSION_START_MAX_TIME_S}
+  } elseif (-not (${OBSERVED.map((e) => `(Test-Name '${e}')`).join(' -or ')})) {
     Write-Reply '{}'
     exit 0
   }
-  if ($row -cnotmatch '^[A-Za-z0-9-]+\\z') { Stop-Hook }
-  $lines = [System.IO.File]::ReadAllLines($endpoint)
-  if ($lines.Count -lt 1) { Stop-Hook }
-  $at = $lines[0].IndexOf(' ')
-  if ($at -lt 1) { Stop-Hook }
-  $port = $lines[0].Substring(0, $at)
-  $token = $lines[0].Substring($at + 1)
-  if ($port -cnotmatch '^[0-9]+\\z') { Stop-Hook }
-  if ($token -cnotmatch '^[A-Za-z0-9-]+\\z') { Stop-Hook }
-  $nonce = ''
-  $expected = ''
-  if ($proven) {
-    # A reply agy acts on. It must carry the HMAC-SHA256 of this nonce, made with the proof key Harnu
-    # keeps beside the endpoint file. The key is never sent, so a program that took the port and read
-    # the token and the nonce cannot make it. With no key, nothing is sent.
-    $random = [byte[]]::new(16)
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($random)
-    $nonce = [System.BitConverter]::ToString($random).Replace('-', '').ToLowerInvariant()
-    $keyPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($endpoint), '${HOOK_PROOF_KEY_FILE}')
-    $keyLines = [System.IO.File]::ReadAllLines($keyPath)
-    if ($keyLines.Count -lt 1) {
-      Stop-Hook
+    $row = $env:${ANTIGRAVITY_ROW_ENV}
+    $endpoint = $env:${HARNU_ANTIGRAVITY_ENDPOINT_ENV}
+    if (-not $row -or -not $endpoint) {
+      Write-Reply '{}'
+      exit 0
     }
-    $key = $keyLines[0]
-    if ($key -cnotmatch '^[0-9a-f]{64}\\z') {
-      Stop-Hook
+    if ($row -cnotmatch '^[A-Za-z0-9-]+\\z') { Stop-Hook }
+    $lines = [System.IO.File]::ReadAllLines($endpoint)
+    if ($lines.Count -lt 1) { Stop-Hook }
+    $at = $lines[0].IndexOf(' ')
+    if ($at -lt 1) { Stop-Hook }
+    $port = $lines[0].Substring(0, $at)
+    $token = $lines[0].Substring($at + 1)
+    if ($port -cnotmatch '^[0-9]+\\z') { Stop-Hook }
+    if ($token -cnotmatch '^[A-Za-z0-9-]+\\z') { Stop-Hook }
+    $nonce = ''
+    $expected = ''
+    if ($proven) {
+      # A reply agy acts on. It must carry the HMAC-SHA256 of this nonce, made with the proof key Harnu
+      # keeps beside the endpoint file. The key is never sent, so a program that took the port and read
+      # the token and the nonce cannot make it. With no key, nothing is sent.
+      $random = [byte[]]::new(16)
+      [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($random)
+      $nonce = [System.BitConverter]::ToString($random).Replace('-', '').ToLowerInvariant()
+      $keyPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($endpoint), '${HOOK_PROOF_KEY_FILE}')
+      $keyLines = [System.IO.File]::ReadAllLines($keyPath)
+      if ($keyLines.Count -lt 1) {
+        Stop-Hook
+      }
+      $key = $keyLines[0]
+      if ($key -cnotmatch '^[0-9a-f]{64}\\z') {
+        Stop-Hook
+      }
+      $keyBytes = [byte[]]::new(32)
+      for ($i = 0; $i -lt 32; $i++) { $keyBytes[$i] = [System.Convert]::ToByte($key.Substring($i * 2, 2), 16) }
+      $hmac = [System.Security.Cryptography.HMACSHA256]::new($keyBytes)
+      $hash = $hmac.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($nonce))
+      $expected = [System.BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
     }
-    $keyBytes = [byte[]]::new(32)
-    for ($i = 0; $i -lt 32; $i++) { $keyBytes[$i] = [System.Convert]::ToByte($key.Substring($i * 2, 2), 16) }
-    $hmac = [System.Security.Cryptography.HMACSHA256]::new($keyBytes)
-    $hash = $hmac.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($nonce))
-    $expected = [System.BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
-  }
-  $body = [System.IO.MemoryStream]::new()
-  $head = [System.Text.Encoding]::ASCII.GetBytes('{"harnuRow":"' + $row + '","event":')
-  $body.Write($head, 0, $head.Length)
-  if ($stdin.Length -eq 0) {
-    $none = [System.Text.Encoding]::ASCII.GetBytes('null')
-    $body.Write($none, 0, $none.Length)
-  } else {
-    $stdin.WriteTo($body)
-  }
-  $body.WriteByte(125)
-  # HttpWebRequest, not Invoke-WebRequest: Windows PowerShell 5.1 has no -NoProxy, and a configured
-  # proxy would get the URL, token and all. Proxy = null sends it straight to 127.0.0.1.
-  [System.Net.ServicePointManager]::Expect100Continue = $false
-  $clock = [System.Diagnostics.Stopwatch]::StartNew()
-  $req = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:' + $port + '/agent/antigravity/' + $token + '/' + $HookEvent)
-  $req.Method = 'POST'
-  $req.Proxy = $null
-  $req.AllowAutoRedirect = $false
-  $req.Timeout = $max * 1000
-  $req.ReadWriteTimeout = $max * 1000
-  $req.ContentType = 'application/json'
-  if ($proven) { $req.Headers.Add('${AGENT_REPLY_NONCE_HEADER}', $nonce) }
-  $req.ContentLength = $body.Length
-  $sending = $req.GetRequestStream()
-  $body.WriteTo($sending)
-  $sending.Close()
-  $resp = $req.GetResponse()
-  if (-not $proven) {
-    Write-Reply '{}'
+    $body = [System.IO.MemoryStream]::new()
+    $head = [System.Text.Encoding]::ASCII.GetBytes('{"harnuRow":"' + $row + '","event":')
+    $body.Write($head, 0, $head.Length)
+    if ($stdin.Length -eq 0) {
+      $none = [System.Text.Encoding]::ASCII.GetBytes('null')
+      $body.Write($none, 0, $none.Length)
+    } else {
+      $stdin.WriteTo($body)
+    }
+    $body.WriteByte(125)
+    # HttpWebRequest, not Invoke-WebRequest: Windows PowerShell 5.1 has no -NoProxy, and a configured
+    # proxy would get the URL, token and all. Proxy = null sends it straight to 127.0.0.1.
+    [System.Net.ServicePointManager]::Expect100Continue = $false
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $req = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:' + $port + '/agent/antigravity/' + $token + '/' + $HookEvent)
+    $req.Method = 'POST'
+    $req.Proxy = $null
+    $req.AllowAutoRedirect = $false
+    $req.Timeout = $max * 1000
+    $req.ReadWriteTimeout = $max * 1000
+    $req.ContentType = 'application/json'
+    if ($proven) { $req.Headers.Add('${AGENT_REPLY_NONCE_HEADER}', $nonce) }
+    $req.ContentLength = $body.Length
+    $sending = $req.GetRequestStream()
+    $body.WriteTo($sending)
+    $sending.Close()
+    $resp = $req.GetResponse()
+    if (-not $proven) {
+      Write-Reply '{}'
+      exit 0
+    }
+    if ([int]$resp.StatusCode -ne 200) { Stop-Hook }
+    $proof = $resp.Headers['${AGENT_REPLY_PROOF_HEADER}']
+    if (-not [string]::Equals($proof, $expected, [System.StringComparison]::Ordinal)) { Stop-Hook }
+    # The whole exchange has one limit, as curl --max-time does: the timeouts above are per operation,
+    # so a reply sent a byte at a time would outlast them and agy would let the call run.
+    $stream = $resp.GetResponseStream()
+    $got = [System.IO.MemoryStream]::new()
+    $buffer = [byte[]]::new(65536)
+    while ($true) {
+      $left = [int]($max * 1000 - $clock.ElapsedMilliseconds)
+      if ($left -le 0) { Stop-Hook }
+      $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+      if (-not $read.Wait($left)) { Stop-Hook }
+      if ($read.Result -le 0) { break }
+      $got.Write($buffer, 0, $read.Result)
+    }
+    $text = [System.Text.Encoding]::UTF8.GetString($got.ToArray()).Trim(" \`t\`r\`n\`f\`v".ToCharArray())
+    # The body must be one Harnu writes, as the bridge writes it. For a gate, one of four answers; for
+    # SessionStart, {} or one system message and nothing else.
+    if ($gate) {
+      $whole = @('{}', '{"decision":"auto_approve"}', '${ANTIGRAVITY_FORCE_ASK}')
+      $open = '{"decision":"deny","reason":"'
+      $close = '"}'
+    } else {
+      $whole = @('{}')
+      $open = '{"injectSteps":[{"systemMessage":{"systemMessage":"'
+      $close = '"}}]}'
+    }
+    # A fixed reply is printed from this script's own text, never from what came in.
+    foreach ($answer in $whole) {
+      if ([string]::Equals($text, $answer, [System.StringComparison]::Ordinal)) {
+        Write-Reply $answer
+        exit 0
+      }
+    }
+    if ($text.Length -lt $open.Length + $close.Length) { Stop-Hook }
+    if (-not $text.StartsWith($open, [System.StringComparison]::Ordinal)) { Stop-Hook }
+    if (-not $text.EndsWith($close, [System.StringComparison]::Ordinal)) { Stop-Hook }
+    # One JSON string between them, nothing after it: once its escaped backslashes and quotes are gone,
+    # no quote may be left (a second object or key would need one). A raw control character is not JSON
+    # either, and agy lets a call run on a reply it cannot read.
+    $inside = $text.Substring($open.Length, $text.Length - $open.Length - $close.Length)
+    if ($inside -cmatch '[\\x00-\\x1f]') { Stop-Hook }
+    if ($inside.Replace('\\\\', '').Replace('\\"', '').Contains('"')) { Stop-Hook }
+    Write-Reply $text
     exit 0
-  }
-  if ([int]$resp.StatusCode -ne 200) { Stop-Hook }
-  $proof = $resp.Headers['${AGENT_REPLY_PROOF_HEADER}']
-  if ($proof -cne $expected) { Stop-Hook }
-  # The whole exchange has one limit, as curl --max-time does: the timeouts above are per operation,
-  # so a reply sent a byte at a time would outlast them and agy would let the call run.
-  $stream = $resp.GetResponseStream()
-  $got = [System.IO.MemoryStream]::new()
-  $buffer = [byte[]]::new(65536)
-  while ($true) {
-    $left = [int]($max * 1000 - $clock.ElapsedMilliseconds)
-    if ($left -le 0) { Stop-Hook }
-    $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
-    if (-not $read.Wait($left)) { Stop-Hook }
-    if ($read.Result -le 0) { break }
-    $got.Write($buffer, 0, $read.Result)
-  }
-  $text = [System.Text.Encoding]::UTF8.GetString($got.ToArray()).Trim(" \`t\`r\`n\`f\`v".ToCharArray())
-  # The body must be one Harnu writes, as the bridge writes it. For a gate, one of four answers; for
-  # SessionStart, {} or one system message and nothing else.
-  if ($gate) {
-    if ($text -ceq '{}' -or $text -ceq '{"decision":"auto_approve"}' -or $text -ceq '${ANTIGRAVITY_FORCE_ASK}') {
-      Write-Reply $text
-      exit 0
-    }
-    $open = '{"decision":"deny","reason":"'
-    $close = '"}'
-  } else {
-    if ($text -ceq '{}') {
-      Write-Reply $text
-      exit 0
-    }
-    $open = '{"injectSteps":[{"systemMessage":{"systemMessage":"'
-    $close = '"}}]}'
-  }
-  if ($text.Length -lt $open.Length + $close.Length) { Stop-Hook }
-  if (-not $text.StartsWith($open, [System.StringComparison]::Ordinal)) { Stop-Hook }
-  if (-not $text.EndsWith($close, [System.StringComparison]::Ordinal)) { Stop-Hook }
-  # One JSON string between them, nothing after it: once its escaped backslashes and quotes are gone,
-  # no quote may be left (a second object or key would need one).
-  $inside = $text.Substring($open.Length, $text.Length - $open.Length - $close.Length)
-  if ($inside.Replace('\\\\', '').Replace('\\"', '').Contains('"')) { Stop-Hook }
-  Write-Reply $text
-  exit 0
 } catch {
-  Stop-Hook
+  if (-not $replied) {
+    try { Stop-Hook } catch { }
+  }
+  # Stop-Hook could not print (.NET is refused in Constrained Language Mode): a cmdlet can. Only a
+  # session Harnu started is denied. A culture comparison is enough here, since it only matches more
+  # names, and a match denies. Write-Output ends the line, which Harnu's self-check reads as a failure.
+  if (-not $replied) {
+    $ours = $env:${ANTIGRAVITY_ROW_ENV} -and $env:${HARNU_ANTIGRAVITY_ENDPOINT_ENV}
+    if ($ours -and @(${ANTIGRAVITY_GATE_EVENTS.map((e) => `'${e}'`).join(', ')}) -ccontains $HookEvent) {
+      Write-Output '${HARNU_UNREACHABLE_DENY}'
+    } else {
+      Write-Output '{}'
+    }
+  }
+  exit 0
 }
 `
 

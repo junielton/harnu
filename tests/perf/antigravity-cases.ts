@@ -15,6 +15,8 @@
  *    carries Harnu's environment doc, then 100 hook bodies through the real route (`routeAgentHook`:
  *    parse, normalize) and the adapter's fold, the HTTP layer left out.
  *  - `main/antigravity-launch-prep`: what each launch does before a spec exists.
+ *  - `main/antigravity-hook-check`: the Windows self-check's own work (the environment it builds, the
+ *    answer it reads), once per run of the app. PowerShell itself is a stub.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,6 +26,8 @@ import type { FleetState } from '../../src/main/fleet-model-core'
 import { routeAgentHook } from '../../src/main/hook-bridge'
 import { agyBinaryStamp } from '../../src/main/providers/antigravity/cli'
 import { createAntigravityAdapter } from '../../src/main/providers/antigravity/adapter'
+import { createHookCheck } from '../../src/main/providers/antigravity/hook-check'
+import { windowsHookArgv } from '../../src/main/providers/antigravity/hook-file'
 import { createSignalMonitor } from '../../src/main/session-signal'
 import type { PerfCase } from './support/harness'
 import type { ScaleFixture } from './support/scale-fixture'
@@ -285,9 +289,31 @@ const launchPrepCase: PerfCase = {
   }
 }
 
+const hookCheckCase: PerfCase = {
+  id: 'main/antigravity-hook-check',
+  thread: 'main',
+  describes:
+    'Antigravity hook self-check (Windows, once per app run): the command, the environment without a row, the answer; PowerShell is stubbed',
+  prepare(ctx) {
+    const dir = join(ctx.fixture.home, 'harnu-data', 'antigravity')
+    const argv = windowsHookArgv(join(dir, 'harnu-hook.sh'), 'PreToolUse', 'C:\\Windows')!
+    return async () => {
+      const check = createHookCheck({
+        run: async () => ({ stdout: '{}' }),
+        settled: () => {},
+        log: () => {}
+      })
+      check.request(argv, dir, false)
+      await check.idle()
+      if (check.state() !== 'passed') throw new Error(`the self-check ended ${check.state()}`)
+    }
+  }
+}
+
 export const ANTIGRAVITY_MAIN_CASES: PerfCase[] = [
   refreshCase,
   bootWatchCase,
   hookBurstCase,
-  launchPrepCase
+  launchPrepCase,
+  hookCheckCase
 ]

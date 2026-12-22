@@ -17,6 +17,7 @@ import { app } from 'electron'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { currentHookEndpoint, currentHookProofKey } from '../../hook-endpoint-file'
+import type { HookRunner } from './hook-check'
 import {
   checkHarnuGroup,
   ensureHarnuGroup,
@@ -39,6 +40,8 @@ export interface AntigravityHookDeps {
   platform?: NodeJS.Platform
   /** `%SystemRoot%`, where the Windows group finds PowerShell; this process's when absent. */
   systemRoot?: string
+  /** Runs the Windows self-check (`hook-check.ts`); the spawn runner when absent. */
+  run?: HookRunner
 }
 
 /** The real paths: `~/.gemini/config/hooks.json` and `<userData>/antigravity/`. */

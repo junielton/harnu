@@ -191,12 +191,22 @@ their tool calls for your Allow or Deny in Needs you (see
 nothing else in that file. It removes the group when you turn the client off, or at the next start
 after you remove the key by hand, but only if Harnu wrote it there.
 
+**On Windows, Harnu also runs the hook once** before it takes over approvals, because a PowerShell
+policy (or no PowerShell) can stop the script while the group looks fine, and Antigravity then runs
+the call anyway. Until that run has answered, approvals stay in Antigravity. It proves that Windows
+PowerShell runs Harnu's script and gets a reply out of it. It does not go through Antigravity or
+`cmd.exe`, and it does not reach Harnu, so it is no proof that an approval will arrive. Harnu runs
+it again after a failure at your next Antigravity session or restart, or a few minutes later.
+
 A line under the Antigravity switch names that file and says how the group is:
 
 - **In place**: "Harnu keeps one hook group, harnu, in …".
 - **Switched off**: you set the group to `"enabled": false`. Harnu leaves it that way.
 - **Missing** or **edited**: Harnu writes it again at its next start.
 - **Unreadable**: the file is not readable JSON, so Harnu leaves it alone. Fix it, then restart.
+- **On Windows only**: the line can instead say that Harnu is checking the hook, that the hook did not
+  run, or why Harnu will not write its group (a `%` or `"` in the path of its script, or no usable path
+  to Windows PowerShell). Approvals stay in Antigravity in each case.
 
 In every state but the first, approvals stay in Antigravity's own terminal, and a new session gets no
 [environment doc](sessions.md#sessions-of-another-client).

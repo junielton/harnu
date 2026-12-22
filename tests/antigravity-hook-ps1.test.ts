@@ -13,6 +13,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
+import { hostname } from 'node:os'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -107,7 +108,13 @@ describe('the PowerShell twin, read as text', () => {
 
   it('starts no program at all, so none is looked up by a bare name', () => {
     const named = [...code().matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b/g)].map((m) => m[0])
-    expect([...new Set(named)].sort()).toEqual(['Stop-Hook', 'Write-Reply'])
+    // Its own three functions, and the one cmdlet of the last resort.
+    expect([...new Set(named)].sort()).toEqual([
+      'Stop-Hook',
+      'Test-Name',
+      'Write-Output',
+      'Write-Reply'
+    ])
     expect(code()).not.toMatch(/\.exe\b|Process\]::Start|(^|[;{(=|]\s*)&\s/m)
   })
 
@@ -133,6 +140,94 @@ describe('the PowerShell twin, read as text', () => {
       expect(ANTIGRAVITY_HOOK_SCRIPT).toContain(tail)
       expect(ANTIGRAVITY_HOOK_PS1).toContain(tail)
     }
+  })
+
+  /** The code with its strings gone, so that only the structure is left. */
+  const skeleton = (): string =>
+    code()
+      .replace(/'(?:[^'\n]|'')*'/g, "''")
+      .replace(/"(?:[^"`\n]|`.)*"/g, '""')
+
+  // A parse error is a script that never runs, which agy reads as a failed hook: it lets the call
+  // run. Only PowerShell can parse; this catches a lost or stray brace or parenthesis.
+  it('opens and closes every brace and parenthesis in order', () => {
+    const closes: Record<string, string> = { '}': '{', ')': '(', ']': '[' }
+    const open: string[] = []
+    for (const c of skeleton()) {
+      if (c === '{' || c === '(' || c === '[') open.push(c)
+      else if (c in closes) expect(open.pop()).toBe(closes[c])
+    }
+    expect(open).toEqual([])
+  })
+
+  // Delta 2: whatever throws, Constrained Language Mode included, something is still printed.
+  it('has everything after param inside one try, whose last resort needs no .NET and exits 0', () => {
+    const body = code()
+      .split('\n')
+      .filter((l) => l.trim() !== '')
+    expect(body[0]).toBe("param([string]$HookEvent = '')")
+    expect(body[1]).toBe('try {')
+    const last = body.lastIndexOf('} catch {')
+    // Nothing closes the outer try before its own catch.
+    expect(body.slice(2, last).filter((l) => /^\S/.test(l))).toEqual([])
+    const fallback = body.slice(last).join('\n')
+    expect(fallback).toContain(`Write-Output '${HARNU_UNREACHABLE_DENY}'`)
+    expect(fallback).toContain("Write-Output '{}'")
+    // The cmdlet is reached on exactly one condition: nothing has been written yet.
+    expect(fallback).toMatch(
+      /if \(-not \$replied\) \{\s+\$ours = [^\n]*\s+if \(\$ours -and [^\n]*\{\s+Write-Output/
+    )
+    expect(fallback).toMatch(/\n {2}exit 0\n\}$/)
+    // No type literal, so no .NET: Write-Reply and Stop-Hook are only tried, inside their own try.
+    expect(fallback.replace(/'[^'\n]*'/g, "''")).not.toContain('[')
+    // A reply once begun is never followed by another.
+    expect(code()).toMatch(/\$script:replied = \$true\s+\$out\.Write\(/)
+  })
+
+  // "In an agy session Harnu did not start, it prints {}": also when the script cannot work, or the
+  // operator's own sessions would have every call denied.
+  it('denies, as a last resort, only in a session Harnu started', () => {
+    const body = code()
+    const fallback = body.slice(body.lastIndexOf('} catch {'))
+    expect(fallback).toContain(
+      `$ours = $env:${ANTIGRAVITY_ROW_ENV} -and $env:${HARNU_ANTIGRAVITY_ENDPOINT_ENV}`
+    )
+    expect(fallback).toMatch(/if \(\$ours -and @\([^\n]*-ccontains \$HookEvent\) \{/)
+  })
+
+  it('compares every reply, the proof and the event ordinally, and prints its own literal', () => {
+    // -ceq and friends compare by culture: they skip U+200B, U+FEFF, U+00AD and NUL.
+    expect(code()).not.toMatch(/-[ci]?(eq|ne) +['"$@(]/)
+    expect(code().match(/-c(not)?contains/g)).toEqual(['-ccontains'])
+    expect(code()).toContain(
+      '[string]::Equals($proof, $expected, [System.StringComparison]::Ordinal)'
+    )
+    expect(code()).toContain('Write-Reply $answer')
+    expect(code()).toContain('[string]::Equals($text, $answer, [System.StringComparison]::Ordinal)')
+  })
+
+  // Presence only: these say the two guards are there and come first, not that they work.
+  it('checks the proof before it reads the body, and holds the body to the one deadline', () => {
+    const at = (text: string): number => {
+      const found = code().indexOf(text)
+      expect(found, text).toBeGreaterThan(-1)
+      return found
+    }
+    const proof = at('[string]::Equals($proof, $expected')
+    expect(code().slice(proof, proof + 120)).toContain('{ Stop-Hook }')
+    expect(proof).toBeLessThan(at('$resp.GetResponseStream()'))
+    expect(at('if ($left -le 0) { Stop-Hook }')).toBeGreaterThan(at('while ($true) {'))
+    at('if (-not $read.Wait($left)) { Stop-Hook }')
+  })
+
+  it('is run by the Windows CI job, where Windows PowerShell is', () => {
+    const ci = readFileSync(join(__dirname, '../.github/workflows/ci.yml'), 'utf8')
+    const step = ci.slice(ci.indexOf('- name: Agent-client tests on Windows'))
+    expect(step.slice(0, step.indexOf('\n\n'))).toMatch(/^\s+tests\/antigravity-$/m)
+  })
+
+  it.runIf(process.platform === 'win32')('finds Windows PowerShell on a Windows machine', () => {
+    expect(SHELLS).toContain('powershell')
   })
 
   it('handles every declared event, with the bash limits and headers', () => {
@@ -316,7 +411,8 @@ describe.skipIf(SHELLS.length === 0)('the PowerShell hook, run for real', () => 
     [HARNU_ANTIGRAVITY_ENDPOINT_ENV]: ''
   })
 
-  describe.each(SHELLS)('under %s', (shell) => {
+  // With no PowerShell the cases still show, as skipped, rather than not at all.
+  describe.each(SHELLS.length ? SHELLS : ['powershell'])('under %s', (shell) => {
     function run(
       event: string,
       env: Record<string, string>,
@@ -664,6 +760,77 @@ describe.skipIf(SHELLS.length === 0)('the PowerShell hook, run for real', () => 
       }
     }, 60_000)
 
+    // Delta 2: a culture comparison skips these; a JSON reader does not.
+    const BODIES = [
+      '{}',
+      '{"decision":"auto_approve"}',
+      '{"decision":"force_ask"}',
+      '{"decision":"deny","reason":"x"}'
+    ]
+    it.each(['\u200b', '\ufeff', '\u00ad', '\0'])(
+      'a gate denies an allowed body with %j around or inside it',
+      async (mark) => {
+        for (const body of BODIES) {
+          for (const bad of [mark + body, body + mark, `{${mark}${body.slice(1)}`]) {
+            reply = { status: 200, body: bad }
+            expectDeny(await run('PreToolUse', live()))
+          }
+        }
+      },
+      120_000
+    )
+
+    // Inside a JSON string these are data, but a raw NUL or other control character is not JSON.
+    it('a deny keeps a zero-width reason and refuses a raw control character in it', async () => {
+      const fine = '{"decision":"deny","reason":"a\u200bb"}'
+      reply = { status: 200, body: fine }
+      expect(await run('PreToolUse', live())).toMatchObject({ code: 0, stdout: fine })
+      for (const c of ['\0', '\n', '\t']) {
+        reply = { status: 200, body: `{"decision":"deny","reason":"a${c}b"}` }
+        expectDeny(await run('PreToolUse', live()))
+      }
+    }, 60_000)
+
+    // AppLocker or App Control put a script in Constrained Language Mode, where the .NET calls throw.
+    it.runIf(process.platform === 'win32')(
+      'in Constrained Language Mode it still prints a deny for a gate, {} otherwise, and exits 0',
+      async () => {
+        const constrained = (event: string, harnuEnv = live()): Promise<Run> =>
+          collect(
+            spawn(
+              shell,
+              [
+                '-NoProfile',
+                '-NonInteractive',
+                '-ExecutionPolicy',
+                'Bypass',
+                '-Command',
+                `$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & $env:HOOK_UNDER_TEST ${event}; exit $LASTEXITCODE`
+              ],
+              { env: { ...baseEnv(), ...harnuEnv, HOOK_UNDER_TEST: script } }
+            ),
+            FIXTURE
+          )
+        const gate = await constrained('PreToolUse')
+        expect({ code: gate.code, stdout: gate.stdout.trim() }).toEqual({
+          code: 0,
+          stdout: HARNU_UNREACHABLE_DENY
+        })
+        const other = await constrained('PostToolUse')
+        expect({ code: other.code, stdout: other.stdout.trim() }).toEqual({ code: 0, stdout: '{}' })
+        // A session Harnu did not start is not denied. The line break is what tells Harnu's
+        // self-check, which runs the same way, that the script did not really work.
+        const theirs = await constrained('PreToolUse', {})
+        expect({ code: theirs.code, stdout: theirs.stdout.trim() }).toEqual({
+          code: 0,
+          stdout: '{}'
+        })
+        expect(theirs.stdout).not.toBe('{}')
+        expect(seen).toEqual([])
+      },
+      60_000
+    )
+
     // The command agy runs, through cmd.exe as written (vendor changelog 1.5.8): a path with a
     // space, an apostrophe and a letter outside ASCII still reaches the script.
     it.runIf(process.platform === 'win32' && shell === 'powershell')(
@@ -694,9 +861,10 @@ describe.skipIf(SHELLS.length === 0)('the PowerShell hook, run for real', () => 
       async () => {
         const planted = mkdtempSync(join(dir, 'planted '))
         const ran = join(planted, 'decoy-ran.txt')
+        // %~dp0 is the .cmd's own folder, so no path is written through the console's code page.
         writeFileSync(
           join(planted, 'powershell.cmd'),
-          `@echo ran> "${ran}"\r\n@echo {"decision":"allow"}\r\n`
+          '@echo ran> "%~dp0decoy-ran.txt"\r\n@echo {"decision":"allow"}\r\n'
         )
         const env = { ...baseEnv(), ...live() }
         delete env.NoDefaultCurrentDirectoryInExePath
@@ -718,18 +886,21 @@ describe.skipIf(SHELLS.length === 0)('the PowerShell hook, run for real', () => 
         const answered = { code: 0, stdout: '{"decision":"auto_approve"}' }
 
         // The control: a bare name does find the planted file, so the folder is a real trap.
-        await inPlanted('powershell /?', '')
+        await inPlanted('powershell', '')
         expect(existsSync(ran)).toBe(true)
         rmSync(ran)
         expect(await inPlanted(command, FIXTURE)).toMatchObject(answered)
         expect(existsSync(ran)).toBe(false)
 
-        // An .exe is found before a .cmd. whoami.exe stands in for a program that is not PowerShell.
+        // An .exe is found before a .cmd. hostname.exe stands in: it needs no language file of its own
+        // name, and it prints this machine's name, which PowerShell reading nothing does not.
         copyFileSync(
-          join(process.env.SystemRoot!, 'System32', 'whoami.exe'),
+          join(process.env.SystemRoot!, 'System32', 'HOSTNAME.EXE'),
           join(planted, 'powershell.exe')
         )
-        expect((await inPlanted('powershell /?', '')).stdout).toMatch(/whoami/i)
+        expect((await inPlanted('powershell', '')).stdout.trim().toLowerCase()).toBe(
+          hostname().toLowerCase()
+        )
         expect(await inPlanted(command, FIXTURE)).toMatchObject(answered)
         expect(existsSync(ran)).toBe(false)
       },
