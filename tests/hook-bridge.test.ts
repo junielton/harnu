@@ -35,6 +35,11 @@ import {
   resetExperimentalClientsForTests
 } from '../src/main/experimental-clients'
 import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+import {
+  currentHookProofKey,
+  removeHookEndpointSync,
+  writeHookProofKey
+} from '../src/main/hook-endpoint-file'
 import { readUserProjects } from '../src/main/user-projects'
 import { markHibernated, resetHibernation } from '../src/main/hibernation'
 import {
@@ -156,6 +161,28 @@ it('boots with a proof key of its own, answers with it and removes it on close',
     else process.env.HOME = home
     resetExperimentalClientsForTests()
     rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
+// A key that stayed the same from one start to the next would let an old answer pass again.
+it('makes a new proof key at every start', async () => {
+  const userData = mkdtempSync(join(realTmpdir(), 'hook-proof-key-'))
+  const keyFile = join(userData, 'hook-proof-key')
+  try {
+    const keys: string[] = []
+    // Two starts after a quit that removed the files, then one after a kill that left them.
+    for (const quit of [true, false, false]) {
+      await writeHookProofKey(userData)
+      const key = readFileSync(keyFile, 'utf8').trim()
+      expect(key).toMatch(/^[0-9a-f]{64}$/)
+      expect(currentHookProofKey()).toBe(key)
+      keys.push(key)
+      if (quit) removeHookEndpointSync(join(userData, 'hook-endpoint'))
+    }
+    expect(new Set(keys).size).toBe(3)
+  } finally {
+    removeHookEndpointSync(join(userData, 'hook-endpoint'))
+    rmSync(userData, { recursive: true, force: true })
   }
 })
 

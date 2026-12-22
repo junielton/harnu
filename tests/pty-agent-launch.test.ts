@@ -331,6 +331,25 @@ describe('an experimental agent client in the PTY host', () => {
     clients.resetExperimentalClientsForTests()
   })
 
+  // T545 E8: what the adapter holds under a row that runs again is the new process's.
+  it('does not release a session whose row already runs again', async () => {
+    const clients = await import('../src/main/experimental-clients')
+    await clients.loadExperimentalClients(async () => ['copilot'], {})
+    const registry = await import('../src/main/adapter-registry')
+    const release = vi.spyOn(registry.adapterFor('copilot'), 'release')
+    const first = await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-again' })
+    const old = h.spawned.at(-1)!
+    h.listeners.get('pty:destroy')!({}, first)
+    await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-again' })
+    expect(h.spawned.at(-1)).not.toBe(old)
+    old.exit({ exitCode: 0 })
+    expect(release).not.toHaveBeenCalled()
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(release).toHaveBeenCalledTimes(1)
+    release.mockRestore()
+    clients.resetExperimentalClientsForTests()
+  })
+
   it('a refused launch spawns nothing', async () => {
     const before = h.spawned.length
     h.failLaunch = true
