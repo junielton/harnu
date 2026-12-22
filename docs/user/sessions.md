@@ -199,9 +199,11 @@ The panel closes with its `x`, with the Fleet icon, with `Esc` while you are in 
 
 With [Your move](settings.md#your-move) set to **Off** or **Observe**, it lists the sessions you probably forgot: waiting for input and not looked at for about ten minutes.
 
-With **Live**, it lists **one row per session** that has something only you can unblock, the session that has waited longest first. The heading counts sessions; hover it to see how many cards that is (`3 sessions, 5 cards waiting`). Open, the section is about 380 pixels tall (or 45% of the window height, whichever is smaller) and the rows scroll inside it; the heading stays in place.
+With **Live**, it lists **one row per session** that has something only you can unblock, the session that has waited longest first. The heading counts rows; hover it to see how many sessions and cards that is (`3 sessions, 5 cards waiting`). Open, the section is about 380 pixels tall (or 45% of the window height, whichever is smaller) and the rows scroll inside it; the heading stays in place.
 
 Each row shows the session's name and folder, then the question that has waited longest, with how long it has waited (`47m`, `3h`, `8d`; hover the row for the exact clock) and, when the session has more than one card, how many. Click a row to open it: you see that oldest card in full, and the session's other cards as one-line rows under it. Click one of those to open it in place; nothing else closes. Click the row again to close it.
+
+Cards from your [automations](automations.md) belong to no session, so they share one row named **Automations**. It opens like any other row, and each card in it keeps its own buttons.
 
 The order holds while the section is open: a card that arrives meanwhile goes at the end, and the rows are sorted again the next time you open the section. When you deal with a card while the pointer or the keyboard is in the section, it stays where it is, dimmed, with what closed it in place of its buttons (**Already handled**, **Not for me**), so nothing under your pointer moves. It leaves a moment after the pointer and the focus leave the section. For the same reason, a card that arrives for a session you have open is not drawn while you are in the section: the session's count and the heading's tooltip count it right away, and it shows up at the end of that session when the pointer and the focus leave (or when you close and open that session again).
 

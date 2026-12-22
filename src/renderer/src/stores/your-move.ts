@@ -12,7 +12,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 import type { CardView, YourMoveMode } from '../../../main/your-move/core'
-import { groupBySession, queueCards, type AnswerRequest } from '../lib/your-move-view'
+import {
+  SESSIONLESS_KEY,
+  groupBySession,
+  queueCards,
+  type AnswerRequest
+} from '../lib/your-move-view'
 import { useSessionsStore } from './sessions'
 
 export type CardExitLabel = 'not-for-me' | 'already-handled'
@@ -41,7 +46,11 @@ export const useYourMoveStore = defineStore('yourMove', () => {
   const count = computed(() => queue.value.length)
   /** The queue by session, oldest waiting first: the rows of Return here in mode Live. */
   const groups = computed(() => groupBySession(queue.value))
-  const sessionCount = computed(() => groups.value.length)
+  /** What the dock head counts: the rows, the one of the cards with no session included. */
+  const rowCount = computed(() => groups.value.length)
+  const sessionCount = computed(
+    () => groups.value.filter((g) => g.sessionId !== SESSIONLESS_KEY).length
+  )
   const oldestAt = computed<number | null>(() => queue.value[0]?.openedAt ?? null)
 
   async function refresh(): Promise<void> {
@@ -118,6 +127,7 @@ export const useYourMoveStore = defineStore('yourMove', () => {
     count,
     groups,
     sessionCount,
+    rowCount,
     oldestAt,
     init,
     refresh,

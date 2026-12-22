@@ -16,6 +16,8 @@ import { useI18n } from 'vue-i18n'
 import type { CardView } from '../../../main/your-move/core'
 import {
   QUEUE_PAGE,
+  SESSIONLESS_KEY,
+  askText,
   formatAge,
   formatClock,
   moreKeyOf,
@@ -50,22 +52,22 @@ const yourMove = useYourMoveStore()
 const MINUTE = 60_000
 
 const first = computed(() => props.session.cards[0])
+/** The row of the cards with no session is named for where they come from, with no folder. */
+const sessionless = computed(() => props.session.sessionId === SESSIONLESS_KEY)
 // One lookup by id into the store's index: naming a session never scans the folders (BUG-261).
 const known = computed(() => sessions.sessionIndex.get(props.session.sessionId))
 const name = computed(() => {
+  if (sessionless.value) return t('automations.title')
   const s = known.value?.session
   return (s && sessionTitle(s, sessions.allSessions, t)) || props.session.sessionId.slice(0, 8)
 })
 const folder = computed(() => {
+  if (sessionless.value) return ''
   const f = first.value?.card.folder ?? ''
   return known.value?.folderAlias || f.split('/').filter(Boolean).pop() || f
 })
 
-/** A system card renders its own key; the English `ask` stays the fallback for an unknown one. */
-const askOf = (c: CardView): string => {
-  const k = c.askKey
-  return k && te(k.key) ? t(k.key, k.params) : c.ask
-}
+const askOf = (c: CardView): string => askText(c, t, te)
 
 /**
  * The oldest card's clock to the minute, for the row's tooltip and name: it changes once a
@@ -81,18 +83,19 @@ const oldestClock = computed(() => (first.value ? clockOf(first.value.card.opene
 const cardsText = computed(() =>
   t('yourMove.queue.cards', { n: props.session.left }, props.session.left)
 )
+/** `name · folder`, or the name alone: the row of the sessionless cards has no folder. */
+const who = (separator: string): string =>
+  [name.value, folder.value].filter(Boolean).join(separator)
 const rowTitle = computed(() =>
   t('yourMove.queue.rowTitle', {
-    name: name.value,
-    folder: folder.value,
+    who: who(' · '),
     cards: cardsText.value,
     clock: oldestClock.value
   })
 )
 const rowLabel = computed(() =>
   t('yourMove.queue.rowLabel', {
-    name: name.value,
-    folder: folder.value,
+    who: who(', '),
     cards: cardsText.value,
     clock: oldestClock.value,
     ask: first.value ? askOf(first.value.card) : ''
@@ -176,7 +179,7 @@ const rowTip = (c: CardView, open: boolean): string => {
     >
       <span class="ym-tx">
         <span class="ym-nm truncate" data-ym-name>{{ name }}</span>
-        <span class="ym-fo truncate" data-ym-folder>{{ folder }}</span>
+        <span v-if="folder" class="ym-fo truncate" data-ym-folder>{{ folder }}</span>
         <Lane :opened-at="first.card.openedAt" :open="open" chevrons />
       </span>
     </button>

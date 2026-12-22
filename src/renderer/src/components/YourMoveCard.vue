@@ -45,6 +45,11 @@ const buttons = computed(() => buttonsFor(props.card))
 /** The old watchdogs offer belongs to no session: it shows why, and has no exits but its own. */
 const isWatchdogOffer = computed(() => props.card.source === 'watchdogs')
 
+/** The watchdogs offer says why it is asking: it has no session context of its own. */
+const context = computed(
+  () => props.card.context ?? (isWatchdogOffer.value ? t('automations.update.why') : '')
+)
+
 /** `Decide · Blocks: the retry worker`: the kind moved here from the old badge. */
 const meta = computed(() =>
   [
@@ -101,13 +106,18 @@ async function run(action: CardAction): Promise<void> {
       if (url) void window.api.shellOpenExternal(url)
       return
     }
-    case 'keep-watchdogs':
-      // A Keep that could not be saved leaves the card, and says so like a failed exit.
-      exitFailed.value = !(await window.api.schedulerWatchdogsKeep().then(
+    case 'keep-watchdogs': {
+      // A Keep that could not be saved leaves the card, and says so like a failed exit. A saved
+      // one deals with it, so the focus moves on like after an exit (spec AC-16).
+      const hadFocus = root.value?.contains(document.activeElement) ?? false
+      const saved = await window.api.schedulerWatchdogsKeep().then(
         () => true,
         () => false
-      ))
+      )
+      exitFailed.value = !saved
+      if (saved) emit('dealt', hadFocus)
       return
+    }
     case 'review-watchdogs':
       // The dialog lives over the Scheduler takeover: open the takeover, then ask for the dialog.
       watchdogReviewRequested.value = true
@@ -143,7 +153,7 @@ async function run(action: CardAction): Promise<void> {
     :data-card-id="card.id"
     data-testid="your-move-card"
   >
-    <p v-if="card.context" class="ym-cx" data-testid="your-move-context">{{ card.context }}</p>
+    <p v-if="context" class="ym-cx" data-testid="your-move-context">{{ context }}</p>
     <p class="ym-mt">{{ meta }}</p>
 
     <div class="ym-bt">

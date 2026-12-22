@@ -3127,8 +3127,9 @@
       "sessions": "{n} session | {n} sessions",
       "cards": "{n} card | {n} cards",
       "waiting": "{sessions}, {cards} waiting",
-      "rowTitle": "{name} · {folder}\n{cards} waiting, oldest {clock}",
-      "rowLabel": "{name}, {folder}, {cards} waiting, oldest {clock}. {ask}"
+      "waitingCards": "{cards} waiting",
+      "rowTitle": "{who}\n{cards} waiting, oldest {clock}",
+      "rowLabel": "{who}, {cards} waiting, oldest {clock}. {ask}"
     },
     "receipt": {
       "sent": "Sent: {text}",

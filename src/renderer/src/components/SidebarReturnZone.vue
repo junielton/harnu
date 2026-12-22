@@ -54,18 +54,16 @@ const { t, te } = useI18n()
 onMounted(() => void yourMove.init())
 
 const live = computed(() => yourMove.mode === 'live')
-/** In Live the head counts sessions, like the rows (spec AC-13); the cards are in its title. */
-const count = computed(() =>
-  live.value ? yourMove.sessionCount : sessions.forgottenSessions.length
-)
-const headTitle = computed(() =>
-  live.value
-    ? t('yourMove.queue.waiting', {
-        sessions: t('yourMove.queue.sessions', { n: yourMove.sessionCount }, yourMove.sessionCount),
-        cards: t('yourMove.queue.cards', { n: yourMove.count }, yourMove.count)
-      })
-    : undefined
-)
+/** In Live the head counts the rows (spec AC-13); its title counts sessions and cards. */
+const count = computed(() => (live.value ? yourMove.rowCount : sessions.forgottenSessions.length))
+const headTitle = computed(() => {
+  if (!live.value) return undefined
+  const cards = t('yourMove.queue.cards', { n: yourMove.count }, yourMove.count)
+  const n = yourMove.sessionCount
+  return n > 0
+    ? t('yourMove.queue.waiting', { sessions: t('yourMove.queue.sessions', { n }, n), cards })
+    : t('yourMove.queue.waitingCards', { cards })
+})
 /** A forgotten session has been waiting since its last activity. */
 const oldestAt = computed(() =>
   live.value

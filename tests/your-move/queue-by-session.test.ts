@@ -19,6 +19,7 @@ import SidebarReturnZone from '../../src/renderer/src/components/SidebarReturnZo
 import {
   QUEUE_PAGE,
   SESSION_PAGE,
+  SESSIONLESS_KEY,
   formatAge,
   groupBySession,
   inHeldOrder,
@@ -757,5 +758,94 @@ describe('show more by keyboard (delta 1 D)', () => {
       sessionEl(w, 'sess-a').get('[data-ym-card="a-25"] [data-ym-row]').element
     )
     expect(tabStops(w)).toBe(1)
+  })
+})
+
+describe('cards with no session (automations, watchdogs)', () => {
+  const needs = (over: Partial<CardView> = {}): CardView =>
+    card('', 3 * HOUR, {
+      id: 'n1',
+      source: 'automations',
+      kind: 'provide',
+      ask: 'nightly-triage failed 3 times in api-gateway',
+      needs: { rowId: 'failures:nightly-triage', action: 'tryAgain' },
+      ...over
+    })
+  const offer = (over: Partial<CardView> = {}): CardView =>
+    card('', HOUR, {
+      id: 'w1',
+      source: 'watchdogs',
+      ask: '2 old delivery watchdogs are no longer needed',
+      askKey: { key: 'automations.update.row', params: { n: '2' } },
+      ...over
+    })
+  const automationsRow = (w: VueWrapper) => sessionEl(w, SESSIONLESS_KEY)
+
+  it('keeps them in one group of their own, every card still in exactly one group', () => {
+    const queue = queueCards([card('sess-a', DAY, { id: 'a1' }), needs(), offer()])
+    const groups = groupBySession(queue)
+    expect(groups.map((g) => g.sessionId)).toEqual(['sess-a', SESSIONLESS_KEY])
+    expect(groups.map((g) => g.cards.map((c) => c.id))).toEqual([['a1'], ['n1', 'w1']])
+  })
+
+  it('names the row Automations, with no folder and no empty key', async () => {
+    const w = await mountZone([card('sess-a', DAY, { id: 'a1' }), needs(), offer()])
+    const row = automationsRow(w)
+    expect(row.get('[data-ym-name]').text()).toBe('Automations')
+    expect(row.find('[data-ym-folder]').exists()).toBe(false)
+    expect(row.get('[data-ym-count]').text()).toBe('2')
+    expect(row.get('[data-ym-ask]').text()).toBe('nightly-triage failed 3 times in api-gateway')
+    const head = row.get('[data-ym-row]')
+    expect(head.attributes('data-ym-key')).toBe(SESSIONLESS_KEY)
+    expect(head.attributes('title')).toContain('Automations\n2 cards')
+    expect(head.attributes('title')).not.toContain('·')
+    expect(head.attributes('aria-label')).toContain('Automations, 2 cards')
+  })
+
+  it('renders the plural ask of a system card from its own key', async () => {
+    const w = await mountZone([offer({ ask: 'fallback' })])
+    expect(automationsRow(w).get('[data-ym-ask]').text()).toBe(
+      '2 old delivery watchdogs are no longer needed'
+    )
+  })
+
+  it('counts the row in the dock head, and only real sessions in its tooltip', async () => {
+    const w = await mountZone([card('sess-a', DAY, { id: 'a1' }), needs(), offer()])
+    const head = w.get('[data-dock-head]')
+    expect(head.text()).toContain('2')
+    expect(head.attributes('title')).toBe('1 session, 3 cards waiting')
+    await relist([needs(), offer()])
+    expect(w.get('[data-dock-head]').attributes('title')).toBe('2 cards waiting')
+  })
+
+  it('gives the watchdogs offer its why line, its two buttons and no exits', async () => {
+    const w = await mountZone([offer()])
+    const body = w.get('[data-card-id="w1"]')
+    expect(body.text()).toContain('Harnu now watches missions by itself, without using Claude')
+    expect(body.findAll('button').map((b) => b.text())).toEqual(['Keep them', 'Review'])
+  })
+
+  it('moves the focus on once Keep them has dealt with the offer', async () => {
+    const w = await mountZone([offer(), card('sess-a', MIN, { id: 'a1' })])
+    const keepCall = vi.fn(async () => undefined)
+    ;(window.api as unknown as Record<string, unknown>).schedulerWatchdogsKeep = keepCall
+    await automationsRow(w).get('[data-ym-row]').trigger('click')
+    await nextTick()
+    const keep = w.get('[data-card-id="w1"] button')
+    ;(keep.element as HTMLElement).focus()
+    await keep.trigger('click')
+    await flushPromises()
+    expect(keepCall).toHaveBeenCalled()
+    expect(document.activeElement?.getAttribute('data-ym-key')).toBe('sess-a')
+  })
+
+  it('gives an Automations card its solving button and both exits', async () => {
+    const w = await mountZone([needs()])
+    const body = w.get('[data-card-id="n1"]')
+    expect(body.findAll('button').map((b) => b.text())).toEqual([
+      'Try again',
+      'Not for me',
+      'Already handled'
+    ])
   })
 })

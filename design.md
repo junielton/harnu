@@ -2777,9 +2777,17 @@ and Observe it keeps the rows above unchanged. The island, its `data-island="sid
 attribute and the position are the same in both layouts. The zone is global: it never filters by
 the folder the sidebar is focused on (R-3).
 
-- **Head.** The dock head: `Return here`, the number of **sessions** (it matches the rows) and the
-  oldest card's running clock. The head's `title` and accessible name also say how many cards:
-  `3 sessions, 5 cards waiting` (`yourMove.queue.waiting`).
+- **Head.** The dock head: `Return here`, the number of **rows** (the sessions, plus one for the
+  Automations row below when it is there) and the oldest card's running clock. The head's `title`
+  and accessible name say how many sessions and cards: `3 sessions, 5 cards waiting`
+  (`yourMove.queue.waiting`), or `1 card waiting` (`yourMove.queue.waitingCards`) when no card
+  belongs to a session.
+- **The Automations row.** Cards with no session (`automations` and `watchdogs`) share **one row**,
+  named `Automations` (`automations.title`) with no folder; their ask names the automation and the
+  project. It orders, counts, opens and walks like a session row, and every one of them is reachable
+  from it. Its cards keep their own buttons: an `automations` card its solving button and the two
+  exits, the watchdogs offer only **Keep them** and **Review**. A kept offer moves the focus on like
+  an exit.
 - **Order.** Oldest first, for sessions (by their oldest card) and inside a session (`openedAt`
   ascending). **The order is held while the panel is open:** a session or a card that arrives joins
   at the end, and nothing re-sorts until the panel is folded and opened again.
@@ -15082,8 +15090,8 @@ without its Remove click. **Existing tokens only.**
 
 **The Your move card** (`YourMoveCard.vue`, source `watchdogs`, kind `go_no_go`): the ask is
 `automations.update.row` ("{n} old delivery watchdogs are no longer needed"). It has no session, so
-the session label is replaced by `automations.update.why` ("Harnu now watches missions by itself,
-without using Claude"). Two buttons in the usual card row: **Keep them**
+it sits under the Automations row, and the open card's context line is `automations.update.why`
+("Harnu now watches missions by itself, without using Claude"). Two buttons in the usual card row: **Keep them**
 (`automations.update.keep`) closes the card and removes nothing; **Review**
 (`automations.update.review`) opens the dialog. Both in the card's usual button style. It carries no
 Open session, Not for me or Already handled; a Keep that cannot be saved shows the card's

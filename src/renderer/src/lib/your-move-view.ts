@@ -102,6 +102,12 @@ export function formatAge(ms: number): string {
 /** How many session rows the panel renders at a time (spec AC-17). */
 export const SESSION_PAGE = 50
 
+/**
+ * The group of the cards that have no session (`automations`, `watchdogs`: their `sessionId` is
+ * empty). Never a session id, and never empty: the panel reads it back from `data-ym-key`.
+ */
+export const SESSIONLESS_KEY = 'no-session'
+
 /** One session of the queue: its open live cards, oldest first. */
 export interface SessionGroup {
   sessionId: string
@@ -111,12 +117,14 @@ export interface SessionGroup {
 /**
  * The queue grouped by session. `queue` is oldest first ({@link queueCards}), so a session's
  * place is its oldest card's and its cards stay oldest first; every card lands in one group.
+ * The cards with no session share the group {@link SESSIONLESS_KEY}.
  */
 export function groupBySession(queue: readonly CardView[]): SessionGroup[] {
   const byId = new Map<string, SessionGroup>()
   for (const c of queue) {
-    let g = byId.get(c.sessionId)
-    if (!g) byId.set(c.sessionId, (g = { sessionId: c.sessionId, cards: [] }))
+    const key = c.sessionId || SESSIONLESS_KEY
+    let g = byId.get(key)
+    if (!g) byId.set(key, (g = { sessionId: key, cards: [] }))
     g.cards.push(c)
   }
   return [...byId.values()]
@@ -258,6 +266,18 @@ export function nextFocusAfter(shown: readonly ShownSession[], cardId: string): 
     .concat(shown.slice(0, at).reverse())
     .find((x) => x.waiting > 0 || x.cards.some((c) => !c.gone && c.card.id !== cardId))
   return other ? { row: other.sessionId } : 'head'
+}
+
+/** A system card renders its own key; the English `ask` stays the fallback for an unknown one. */
+export function askText(
+  card: CardView,
+  t: (key: string, params: Record<string, string>, plural: number) => string,
+  te: (key: string) => boolean
+): string {
+  const k = card.askKey
+  if (!k || !te(k.key)) return card.ask
+  const n = Number(k.params?.n)
+  return t(k.key, k.params ?? {}, Number.isFinite(n) ? n : 1)
 }
 
 /** A model-written link is only ever followed when it is a plain http(s) URL. */
