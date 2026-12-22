@@ -135,6 +135,9 @@ function fakeApi() {
     return () => map.get(id)?.delete(cb)
   }
   const api = {
+    tabLayoutsGet: vi.fn(async () => null),
+    tabLayoutsSet: vi.fn(async () => {}),
+    onTabLayoutsRemoved: () => () => {},
     ptyCreate: vi.fn(async () => `pty-${++n}`),
     onPtyData: (id: string, cb: (data: string, seq: number) => void) => sub(dataSubs, id, cb),
     onPtyExit: (id: string, cb: Listener<{ exitCode: number; reason?: string }>) =>
@@ -227,8 +230,6 @@ beforeEach(() => {
   env = fakeApi()
   ;(window as unknown as { api: unknown }).api = env.api
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeResizeObserver
-  // A pane shows the boot wave, and jsdom has no canvas: say so without its warning.
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -628,7 +629,7 @@ async function loadWatched() {
   return { host, sessions, becomeReal }
 }
 
-describe('the boot record (session loading wave)', () => {
+describe('the boot record (boot light)', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
@@ -686,7 +687,7 @@ describe('the boot record (session loading wave)', () => {
     await host.showInHost('A', 's2')
     expect(host.sessionBoot('s2')!.done).toBe(true)
 
-    // A refusal that arrives while the font loads: no process, and no wave left behind.
+    // A refusal that arrives while the font loads: no process, and no boot left behind.
     const pending = host.showInHost('A', 's3')
     sessions.findSessionById('s3')!.resumable = false
     await pending
@@ -770,89 +771,111 @@ describe('the boot record (session loading wave)', () => {
   })
 })
 
-describe('the boot wave in a pane (session loading wave)', () => {
-  /** Mount a `TerminalPane`, the way the main area (no `sessionId`) and a side tab do. */
-  async function mountPane(props: Record<string, unknown>) {
+describe('the boot light in a tab group (boot light)', () => {
+  const FOLDER = '/work/acme'
+
+  /**
+   * Two groups side by side: g-1 shows session 1 and holds a file behind it, g-2 shows session 2. Each is mounted as
+   * `TabLayout` mounts it, session host included.
+   */
+  async function mountGroups() {
     const { mount } = await import('@vue/test-utils')
     const { i18n } = await import('../src/renderer/src/i18n')
-    const TerminalPane = (await import('../src/renderer/src/components/TerminalPane.vue')).default
-    const wrapper = mount(TerminalPane, {
-      props,
-      global: { plugins: [i18n] },
-      attachTo: document.body
-    })
+    const layouts = await import('../src/renderer/src/lib/tab-layout')
+    const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
+    const TabGroup = (await import('../src/renderer/src/components/TabGroup.vue')).default
+    const env_ = await loadWatched()
+    const tabs = useTabsStore()
+
+    await tabs.load(FOLDER)
+    let layout = layouts.createLayout()
+    layout = layouts.openTab(layout, { kind: 'session', target: 's1' })
+    layout = layouts.openTab(layout, { kind: 'file', target: `${FOLDER}/notes.md` })
+    const beside = Object.keys(layout.groups)[0]
+    layout = layouts.openTabInNewGroup(layout, { kind: 'session', target: 's2' }, beside)
+    const [first, second] = Object.keys(layout.groups)
+    const tabOf = (kind: string, target: string): string =>
+      Object.values(layout.tabs).find((t) => t.kind === kind && t.target === target)!.id
+    layout = layouts.focusTab(layout, tabOf('session', 's1'))
+    tabs.update(FOLDER, () => layout)
+
+    const group = (groupId: string) =>
+      mount(TabGroup, {
+        props: { folder: FOLDER, groupId, covered: false, maximized: false },
+        global: { plugins: [i18n] },
+        attachTo: document.body
+      })
+    const left = group(first)
     await settle(20)
-    return wrapper
+    const right = group(second)
+    await settle(20)
+    const show = (tabId: string): void => tabs.update(FOLDER, (l) => layouts.focusTab(l, tabId))
+    return { ...env_, tabs, left, right, show, tabOf }
   }
-  const waveOf = (pane: { element: Element }): Element | null =>
-    pane.element.querySelector('[data-boot-wave]')
 
-  it('the wave follows the session the pane shows', async () => {
+  const lightOf = (group: { element: Element }): Element | null =>
+    group.element.querySelector('[data-boot-light]')
+
+  it('only the group that shows a booting session lights up', async () => {
     const { nextTick } = await import('vue')
-    const { sessions, becomeReal } = await loadWatched()
-    const main = await mountPane({ hostId: 'main' })
+    const { left, right, show, tabOf } = await mountGroups()
 
-    // s1 has booted already: its terminal is live.
-    sessions.selectedId = 's1'
-    await settle(20)
-    expect(waveOf(main)).not.toBeNull()
+    // The layer is beside the island, not inside its clip.
+    for (const group of [left, right]) {
+      expect(lightOf(group)).not.toBeNull()
+      expect(group.element.querySelector('[data-island] [data-boot-light]')).toBeNull()
+    }
+
+    // s1 prints: its group's light goes, and the other one stays.
     env.emit('pty-1', 'ready')
-    await settle(750)
-    expect(waveOf(main)).toBeNull()
+    await settle(200)
+    expect(lightOf(left)).toBeNull()
+    expect(lightOf(right)).not.toBeNull()
 
-    const temp = sessions.createNewSession('/work/acme')!
-    await settle(20)
-    expect(waveOf(main)).not.toBeNull()
-
-    // Dropped at once on a switch, and back on return while still booting.
-    sessions.selectedId = 's1'
+    // A group that shows another tab draws none, and none while it is covered.
+    show(tabOf('file', `${FOLDER}/notes.md`))
     await nextTick()
-    expect(waveOf(main)).toBeNull()
-    sessions.selectedId = temp
-    await nextTick()
-    expect(waveOf(main)).not.toBeNull()
+    expect(lightOf(left)).toBeNull()
+    await right.setProps({ covered: true })
+    expect(lightOf(right)).toBeNull()
+    await right.setProps({ covered: false })
+    expect(lightOf(right)).not.toBeNull()
 
-    // None while another view covers the pane.
-    await main.setProps({ covered: true })
-    expect(waveOf(main)).toBeNull()
-    await main.setProps({ covered: false })
-    expect(waveOf(main)).not.toBeNull()
-
-    // Two panes asking for one booting session both show it.
-    const side = await mountPane({ hostId: 'side', sessionId: temp, registerFocus: false })
-    // A side tab is renamed by a migrate handler of its own (`lib/pane-tab-sync.ts`).
-    sessions.registerMigrateHandler((from, to) => {
-      if (side.props('sessionId') === from) void side.setProps({ sessionId: to })
-    })
-    const inMain = waveOf(main)
-    const inSide = waveOf(side)
-    expect(inMain).not.toBeNull()
-    expect(inSide).not.toBeNull()
-
-    // The id changes in the middle of the boot: the same wave stays.
-    await becomeReal(temp, 'r1')
-    expect(sessions.selectedId).toBe('r1')
-    expect(waveOf(main)).toBe(inMain)
-    expect(waveOf(side)).toBe(inSide)
-    expect(inMain!.hasAttribute('data-leaving')).toBe(false)
-
-    // Typing while the wave leaves reaches the process, and the focus stays in the terminal.
+    // What the operator types while the light leaves reaches the process, and the focus stays in the terminal.
     const term = termOf('pty-2')
     term.element!.tabIndex = 0
     term.element!.focus()
-    expect(document.activeElement).toBe(term.element)
     env.emit('pty-2', 'hello')
     await nextTick()
-    expect(inMain!.hasAttribute('data-leaving')).toBe(true)
+    expect(lightOf(right)!.hasAttribute('data-leaving')).toBe(true)
     term.type('y')
     expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'y')
     expect(document.activeElement).toBe(term.element)
-    await settle(750)
-    expect(waveOf(main)).toBeNull()
-    expect(waveOf(side)).toBeNull()
+    await settle(200)
+    expect(lightOf(right)).toBeNull()
     expect(document.activeElement).toBe(term.element)
 
-    main.unmount()
-    side.unmount()
+    left.unmount()
+    right.unmount()
+  })
+
+  it('a change of session id in the middle of a boot keeps the same light', async () => {
+    const { left, tabs, sessions, becomeReal } = await mountGroups()
+    const layouts = await import('../src/renderer/src/lib/tab-layout')
+    const { retargetSessionTab } = await import('../src/renderer/src/lib/pane-tabs')
+    // The tab follows the new id from a migrate handler of its own (`lib/pane-tab-sync.ts`).
+    sessions.registerMigrateHandler((from, to) =>
+      tabs.update(FOLDER, (l) => retargetSessionTab(l, from, to))
+    )
+
+    const temp = sessions.createNewSession('/work/acme')!
+    tabs.update(FOLDER, (l) => layouts.openTab(l, { kind: 'session', target: temp }))
+    await settle(20)
+    const before = lightOf(left)
+    expect(before).not.toBeNull()
+
+    await becomeReal(temp, 'r1')
+    expect(lightOf(left)).toBe(before)
+    left.unmount()
   })
 })

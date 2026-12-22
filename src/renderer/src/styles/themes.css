@@ -82,8 +82,6 @@
   --dur-slow: 220ms;
   --dur-slower: 360ms;
   --dur-enter: 400ms;
-  --dur-boot-fade: 700ms;
-  --ease-soft: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* shadow (popovers only) */
   --shadow-pop:

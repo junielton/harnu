@@ -6,6 +6,9 @@ tier: large
 
 # Dot grid wave while a session boots
 
+> **Superseded (2026-12-21)** by [Boot light](../2026-12-21-boot-light/spec.md): the dot wave it describes was removed
+> before it was released, and is kept here as history.
+
 ## Problem
 
 Clicking a session that has no running process leaves its pane blank until the CLI draws. Two gaps add up: Harnu
