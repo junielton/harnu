@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **The boot light goes out on a terminal that started while you were elsewhere.** Coming back to it now ends the light as soon as the screen is painted.
 - **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
 - **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
 - **Toast buttons are lined up and easier to hit.** The action and the X sit on the same line as the toast's title, and both have a larger click area.
@@ -119,6 +120,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **The PR Stack reads pull requests through Harnu's shared GitHub reader.** The canvas, your automations and the mission facts on the same repo now share one pull request read, made at most once a minute (every five minutes while your GitHub budget runs low), so an open PR Stack next to automations on one repo no longer adds list reads of its own. Opening the canvas and the **Refresh** button still read GitHub afresh. The canvas also shows every open pull request, up to 200, not only those among the newest 100. The canvas of a linked worktree shares the read of its main checkout. The GitHub budget popover and **Settings → GitHub API** show that shared read in a row of its own, **Shared PR read**, and what only automations read in a row called **Automations**, so the rows add up to Harnu's total again. In `github_budget` the shared read is counted as `reader`.
 - **The Automations screen no longer says events come later.** Its bottom line now reads "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed."
+- **Typing echoes sooner while terminals are busy.** For a tenth of a second after you press a key in a terminal, its output is shown as soon as it arrives instead of waiting for the next 16 ms batch, so what you type no longer lags a frame behind. A paste does not start it, and what may skip the batch is capped (32 KiB and 16 sends each time), so a program flooding the screen or a held key stays within fixed limits
 
 ### Fixed
 
@@ -127,10 +129,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The people picker mentions the PR's author only when it applies.** "The PR's author must be on the list too" now shows only with a review-requested or reply trigger, the two kinds where Harnu checks the author. With an issue or another pull request trigger, the picker no longer shows it.
 - **Leaving a terminal no longer freezes the window.** Switching from a terminal to a folder, or to another session tab, could lock the whole app for several seconds, longer the more folders and sessions were on screen.
 - **The active tab is fully in view in a crowded tab strip.** When a strip had more tabs than fit, switching to the last tab could leave its end a few pixels clipped, because the tab grows to show its whole title just after it is brought into view. The strip now brings it into view again once it has grown.
-
-### Changed
-
-- **Typing echoes sooner while terminals are busy.** For a tenth of a second after you press a key in a terminal, its output is shown as soon as it arrives instead of waiting for the next 16 ms batch, so what you type no longer lags a frame behind. A paste does not start it, and what may skip the batch is capped (32 KiB and 16 sends each time), so a program flooding the screen or a held key stays within fixed limits
 
 ## 2026-12-13
 

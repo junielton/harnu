@@ -655,3 +655,27 @@ describe('a park while a terminal is re-adopted (AC-25)', () => {
     expect(fakes.FakeTerminal.all[0]!.written).toEqual([])
   })
 })
+
+describe('a boot that ran while its terminal was hidden (boot light)', () => {
+  it('the boot ends when the reveal writes what was missed', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    await host.showInHost('A', 's2')
+    expect(host.sessionBoot('s1')!.done).toBe(false)
+
+    vi.useFakeTimers()
+    await host.showInHost('A', 's1')
+    // Nothing missed yet: the light stays.
+    env.answer('pty-1', { request: lastRequest(), endSeq: 0 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(host.sessionBoot('s1')!.done).toBe(false)
+
+    await host.showInHost('A', 's2')
+    await host.showInHost('A', 's1')
+    env.answer('pty-1', { request: lastRequest(), data: 'welcome', endSeq: 7 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(termOf('pty-1').written).toContain('welcome')
+    expect(host.sessionBoot('s1')!.done).toBe(true)
+  })
+})

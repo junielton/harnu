@@ -668,6 +668,8 @@ function wireLiveTerminal(
         live.sizing = false
       },
       write: (data, done) => {
+        // What a hidden terminal missed comes through here, not through `onPtyData`: it ends a boot too.
+        endBoot(bootId)
         t.write(data, done)
         if (screenMode) scheduleScreenSnapshot(live)
       }
