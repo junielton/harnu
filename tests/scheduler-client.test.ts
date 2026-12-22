@@ -15,6 +15,7 @@ import {
 } from '../src/main/scheduler-core'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
 import { validateCopilotModel } from '../src/main/providers/copilot/headless-args'
 
 const claude: ClientForWorker = {
@@ -25,6 +26,11 @@ const copilot: ClientForWorker = {
   enabled: true,
   manifest: { ...COPILOT_MANIFEST_DEFAULTS, cliVersion: '1.0.124' } as CapabilityManifest,
   validateModel: validateCopilotModel
+}
+const antigravity: ClientForWorker = {
+  displayName: 'Antigravity CLI',
+  enabled: true,
+  manifest: { ...ANTIGRAVITY_MANIFEST_DEFAULTS, cliVersion: '1.6.1' } as CapabilityManifest
 }
 const CREATE: WorkerChange = { isCreate: true, modelSet: true }
 const EDIT: WorkerChange = { isCreate: false, modelSet: false }
@@ -64,6 +70,19 @@ describe('workerClientRefusal', () => {
     expect(code(workerClientRefusal(w({ provider: 'copilot', model: 'auto' }), off, CREATE))).toBe(
       'CLIENT_DISABLED'
     )
+  })
+
+  // An edit is judged only when it touches the client, mode, model or system prompt.
+  it.each([
+    ['observe', 'at create', CREATE],
+    ['act', 'on an edit that changes the mode', { ...EDIT, modeSet: true }],
+    ['observe', 'on an edit that moves it there', { ...EDIT, providerSet: true }]
+  ] as const)('refuses an %s automation on Antigravity %s (T545 E7)', (mode, _, change) => {
+    const worker = w({ provider: 'antigravity', model: 'x', mode })
+    expect(workerClientRefusal(worker, antigravity, change)).toEqual({
+      code: 'HEADLESS_NOT_SUPPORTED',
+      message: 'Antigravity CLI cannot run an automation: Harnu has no headless run for it.'
+    })
   })
 
   it('HEADLESS_NOT_SUPPORTED for a client with no headless run', () => {

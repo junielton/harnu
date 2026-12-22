@@ -16,7 +16,7 @@ Per-folder launch settings are also where you configure the model-routing table 
 
 ## Launch options for another client
 
-When a second client is on (today the GitHub Copilot CLI, turned on in [Settings → Clients](settings.md#clients)), **Settings → Startup** and a folder's **Startup options…** start with an **Options for** row: one chip per client, Claude Code first. Pick **Copilot CLI** and the form below becomes **Copilot CLI options**, Copilot's own launch options at that level. Each client's options are saved separately, so Copilot's never change what Claude Code starts with, and the reverse. In a folder's dialog this row is separate from the **Default client** row above it: one chooses which client `Cmd/Ctrl+N` starts there, the other whose options you are editing.
+When a second client is on (today the GitHub Copilot CLI or Antigravity CLI, turned on in [Settings → Clients](settings.md#clients)), **Settings → Startup** and a folder's **Startup options…** start with an **Options for** row: one chip per client, Claude Code first. Pick **Copilot CLI** and the form below becomes **Copilot CLI options**, Copilot's own launch options at that level. Each client's options are saved separately, so Copilot's never change what Claude Code starts with, and the reverse. In a folder's dialog this row is separate from the **Default client** row above it: one chooses which client `Cmd/Ctrl+N` starts there, the other whose options you are editing.
 
 Copilot's form has:
 
@@ -25,7 +25,16 @@ Copilot's form has:
 - **Allowed tools** and **Denied tools** (`--allow-tool` and `--deny-tool` rules, one per line, like `shell(npm:*)`) and **No built-in MCP servers** (`--disable-builtin-mcps`).
 - **Experimental features** (on, off or inherit), **Log level** and **Extra arguments**.
 
-Only what Copilot supports is shown: no Chrome, IDE, endpoint or permission-mode row. If an installed Copilot stops offering a posture you saved, the session starts with Copilot's default posture rather than a different one. Flags Harnu manages itself (`--resume`, `--session-id`, `--prompt`, `--plugin-dir` and a few more) are dropped from **Extra arguments**. Copilot checks model names and effort levels itself. With only Claude Code on, these screens look exactly as before.
+Only what Copilot supports is shown: no Chrome, IDE, endpoint or permission-mode row. If an installed Copilot stops offering a posture you saved, the session starts with Copilot's default posture rather than a different one. Flags Harnu manages itself (`--resume`, `--session-id`, `--prompt`, `--plugin-dir` and a few more) are dropped from **Extra arguments**. Copilot checks model names and effort levels itself.
+
+Antigravity's form has:
+
+- **Model** (free text, empty means Antigravity's own default), **Effort** (`--effort`: none, low, medium, high, xhigh or max) and **Posture**: Ask, Accept edits, Auto, Plan or Bypass. **Ask** reviews each tool call; it is passed with `--settings` for that session only, so your `settings.json` is not changed.
+- **Extra directories** (`--add-dir`, one per line), **Agent** (`--agent`), **Sandbox** (`--sandbox`) and **Extra arguments**.
+
+It has no tool allow or deny list. Flags Harnu manages itself (`--conversation`, `--prompt-interactive`, `--settings`, `--print` and a few more, in their one-dash form too) are dropped from **Extra arguments**.
+
+With only Claude Code on, these screens look exactly as before.
 
 ## Custom endpoints
 
