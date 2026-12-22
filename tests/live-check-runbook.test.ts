@@ -48,6 +48,7 @@ let repo: string
 let calls: string
 let files: { hooks: string; settings: string }
 let S: string
+let KEEP: string
 
 function write(file: string, content: string, mode?: number): void {
   mkdirSync(dirname(file), { recursive: true })
@@ -79,6 +80,40 @@ const resave = (file: string, content: string): void => {
   rmSync(file)
   write(file, content, 0o644)
 }
+
+function setup(): void {
+  dir = mkdtempSync(join(realTmpdir(), 'harnu-runbook-'))
+  home = join(dir, 'home')
+  repo = join(dir, 'repo')
+  calls = join(dir, 'calls')
+  S = join(dir, 'scratch/e6-live')
+  KEEP = join(repo, '.harnu/out/T545-E/live-check-backup')
+  files = {
+    hooks: join(home, '.gemini/config/hooks.json'),
+    settings: join(home, '.gemini/antigravity-cli/settings.json')
+  }
+  write(files.hooks, ORIGINAL.hooks)
+  write(files.settings, ORIGINAL.settings)
+  for (const bin of ['agy', 'npm', 'python3']) {
+    write(
+      join(home, '.local/bin', bin),
+      `#!/bin/sh\necho "${bin} $*" >> "$CALLS"\necho 1.6.1\n`,
+      0o755
+    )
+  }
+  mkdirSync(join(repo, 'docs/dev'), { recursive: true })
+  copyFileSync(join(ROOT, SCRIPT), join(repo, SCRIPT))
+  write(join(repo, '.gitignore'), '.harnu/\n')
+  spawnSync('git', ['init', '-q'], { cwd: repo, env: { HOME: home, PATH: process.env.PATH } })
+}
+
+/** Every path under `HOME`, leaving `.gemini` out. */
+const homeOutsideGemini = (): string[] =>
+  (readdirSync(home, { recursive: true }) as string[])
+    .filter((p) => p !== '.gemini' && !p.startsWith('.gemini/'))
+    .sort()
+/** The dated folder of the second copy that the last baseline made. */
+const secondCopy = (): string => read(join(S, 'durable-copy.txt'))?.trim() ?? ''
 
 function run(
   shell: string,
@@ -113,28 +148,7 @@ function run(
 describe.skipIf(process.platform === 'win32').each(SHELLS)(
   'the E6 live-check runbook in %s',
   (shell) => {
-    beforeEach(() => {
-      dir = mkdtempSync(join(realTmpdir(), 'harnu-runbook-'))
-      home = join(dir, 'home')
-      repo = join(dir, 'repo')
-      calls = join(dir, 'calls')
-      S = join(dir, 'scratch/e6-live')
-      files = {
-        hooks: join(home, '.gemini/config/hooks.json'),
-        settings: join(home, '.gemini/antigravity-cli/settings.json')
-      }
-      write(files.hooks, ORIGINAL.hooks)
-      write(files.settings, ORIGINAL.settings)
-      for (const bin of ['agy', 'npm', 'python3']) {
-        write(
-          join(home, '.local/bin', bin),
-          `#!/bin/sh\necho "${bin} $*" >> "$CALLS"\necho 1.6.1\n`,
-          0o755
-        )
-      }
-      mkdirSync(join(repo, 'docs/dev'), { recursive: true })
-      if (existsSync(join(ROOT, SCRIPT))) copyFileSync(join(ROOT, SCRIPT), join(repo, SCRIPT))
-    })
+    beforeEach(setup)
     afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
     const baseline = (): { status: number | null; out: string } => run(shell, step(0))
@@ -286,6 +300,75 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(real()).toEqual(ORIGINAL)
     })
 
+    it('puts the second copy in KEEP, private, and nothing new in HOME', () => {
+      const before = homeOutsideGemini()
+      const taken = baseline()
+      expect(taken.status, taken.out).toBe(0)
+      const copy = secondCopy()
+      expect(dirname(copy)).toBe(KEEP)
+      expect(taken.out).toContain(copy)
+      expect(read(join(copy, 'hooks.json'))).toBe(ORIGINAL.hooks)
+      expect(read(join(copy, 'settings.json'))).toBe(ORIGINAL.settings)
+      expect(statSync(copy).mode & 0o777).toBe(0o700)
+      change()
+      restore()
+      expect(homeOutsideGemini()).toEqual(before)
+    })
+
+    it.each([
+      ['unset', () => undefined],
+      ['empty', () => ''],
+      ['not an existing folder', () => join(dir, 'nowhere')],
+      ['a file', () => join(repo, '.gitignore')],
+      ['the scratch folder', () => S],
+      ['the scratch folder by another name', () => `${S}/../e6-live/.`],
+      ['inside the scratch folder', () => join(S, 'keep')]
+    ] as [string, () => string | undefined][])(
+      'takes no baseline when KEEP is %s',
+      (_name, keep) => {
+        mkdirSync(join(S, 'keep'), { recursive: true })
+        const value = keep()
+        const r = run(shell, `bash "$REPO/${SCRIPT}" baseline`, {
+          env: { S, REPO: repo, ...(value === undefined ? {} : { KEEP: value }) }
+        })
+        expect(r.status, r.out).not.toBe(0)
+        expect(r.out).toContain('KEEP')
+        expect(readdirSync(S)).toEqual(['keep'])
+        expect(readdirSync(join(S, 'keep'))).toEqual([])
+        expect(real()).toEqual(ORIGINAL)
+      }
+    )
+
+    it('takes no baseline when git does not ignore the KEEP folder', () => {
+      rmSync(join(repo, '.gitignore'))
+      const r = baseline()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('not ignored')
+      expect(existsSync(KEEP)).toBe(false)
+      expect(existsSync(join(S, 'home'))).toBe(false)
+    })
+
+    it('names the recorded second copy when it cannot restore', () => {
+      baseline()
+      const copy = secondCopy()
+      change()
+      rmSync(join(S, 'hooks.json.before'))
+      expect(restore().out).toContain(copy)
+      expect(read(join(copy, 'hooks.json'))).toBe(ORIGINAL.hooks)
+    })
+
+    it('still says where to look when the scratch folder is gone', () => {
+      baseline()
+      change()
+      rmSync(S, { recursive: true })
+      const r = run(shell, `bash "$REPO/${SCRIPT}" restore`, {
+        env: { S, REPO: repo, KEEP }
+      })
+      refused(r)
+      expect(r.out).toContain('the folder step 0 printed')
+      expect(r.out).toContain(KEEP)
+    })
+
     it.each([
       ['unset', {}],
       ['empty', { S: '' }],
@@ -305,22 +388,7 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
 )
 
 describe.skipIf(!SHELLS.includes('zsh'))('the E6 live-check runbook pasted into zsh', () => {
-  beforeEach(() => {
-    dir = mkdtempSync(join(realTmpdir(), 'harnu-runbook-'))
-    home = join(dir, 'home')
-    repo = join(dir, 'repo')
-    calls = join(dir, 'calls')
-    S = join(dir, 'scratch/e6-live')
-    files = {
-      hooks: join(home, '.gemini/config/hooks.json'),
-      settings: join(home, '.gemini/antigravity-cli/settings.json')
-    }
-    write(files.hooks, ORIGINAL.hooks)
-    write(files.settings, ORIGINAL.settings)
-    write(join(home, '.local/bin/agy'), '#!/bin/sh\necho 1.6.1\n', 0o755)
-    mkdirSync(join(repo, 'docs/dev'), { recursive: true })
-    if (existsSync(join(ROOT, SCRIPT))) copyFileSync(join(ROOT, SCRIPT), join(repo, SCRIPT))
-  })
+  beforeEach(setup)
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   it('stops the children of the app and restores the files', () => {
