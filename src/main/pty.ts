@@ -128,6 +128,7 @@ import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
 import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
 import { noteAgentInput } from './session-signal'
+import { setRunningProcessSource, type RunningProcess } from './running-processes'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -362,6 +363,16 @@ export function onPtyGone(fn: () => void): () => void {
   ptyGoneListeners.add(fn)
   return () => {
     ptyGoneListeners.delete(fn)
+  }
+}
+
+function announcePtyGone(): void {
+  for (const fn of ptyGoneListeners) {
+    try {
+      fn()
+    } catch (err) {
+      console.error('[pty] gone listener threw', err)
+    }
   }
 }
 
@@ -704,7 +715,7 @@ export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>
  * argv-build step can read it without an await. Applied to every `claude-*` kind
  * (new/resume/fork, agent AND non-agent branches); NEVER to `shell`.
  */
-let harnuPreambleProvider: () => string = () => ''
+let harnuPreambleProvider: (clientDoc?: string) => string = () => ''
 
 /**
  * Prompt files written for a pty's oversized `--*-system-prompt` values (see
@@ -727,7 +738,7 @@ function removeSpilledPromptFiles(ptyId: string): void {
 }
 
 /** Wire the Harnu self-awareness preamble provider (called once by the integrator). */
-export function setHarnuPreambleProvider(fn: () => string): void {
+export function setHarnuPreambleProvider(fn: (clientDoc?: string) => string): void {
   harnuPreambleProvider = fn
 }
 
@@ -1155,6 +1166,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     destroyPty(id, flushNow)
   })
 
+  ipcMain.on('pty:cancelCreate', (_e, sessionKey: string) => {
+    for (const launch of preparingLaunches) if (launch.key === sessionKey) launch.cancelled = true
+  })
+
   // Renderer-driven backpressure (T-3.6 wires the watermark math).
   ipcMain.on('pty:flow:pause', (_e, id: string) => {
     const rec = ptys.get(id)
@@ -1311,6 +1326,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 }
 
 export function killAllPtys(): void {
+  // A launch still being prepared would spawn after this.
+  for (const launch of preparingLaunches) launch.cancelled = true
   for (const [id, rec] of ptys) {
     if (rec.flush.timer) clearTimeout(rec.flush.timer)
     try {
@@ -1770,9 +1787,18 @@ export interface CreatePtyDeps {
  * after the adapter call and cleared once the PTY is wired, from when `onExit` routes the end.
  */
 export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
-  const launch: LaunchGuard = {}
+  const launch: LaunchGuard = {
+    ...(opts.sessionKey ? { key: opts.sessionKey } : {}),
+    ...(opts.cwd ? { folder: opts.cwd } : {}),
+    terminal: (opts.kind ?? 'shell') === 'shell' && !opts.agent,
+    ...(opts.terminal ? { terminalId: opts.terminal.terminalId } : {})
+  }
+  preparingLaunches.add(launch)
+  let started = false
   try {
-    return await createPtyUnguarded(opts, deps, launch)
+    const ptyId = await createPtyUnguarded(opts, deps, launch)
+    started = true
+    return ptyId
   } catch (err) {
     if (launch.announcedKey !== undefined) {
       routeAdapterEvent(launch.announcedProvider ?? DEFAULT_SESSION_PROVIDER, {
@@ -1781,10 +1807,34 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         type: 'session.ended',
         reason: 'failed'
       })
+      if (launch.announcedProvider) {
+        releaseAgentSession(launch.announcedProvider, launch.announcedKey, 'stop')
+      }
     }
     throw err
   } finally {
+    preparingLaunches.delete(launch)
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
+    // BUG-13: a launch that never got a process no longer holds its folder, and no exit will say so.
+    if (!started) announcePtyGone()
+  }
+}
+
+/**
+ * T545 E8: the process of an agent client's row ended, so its adapter releases what it held for it
+ * (`AgentAdapter.release`): Antigravity holds a session's environment doc until its first prompt, and
+ * a closed session must not keep it. Never throws: the exit path goes on.
+ */
+function releaseAgentSession(
+  provider: ProviderId,
+  harnuSessionId: string,
+  why: 'stop' | 'park'
+): void {
+  const failed = (err: unknown): void => console.error('[pty] adapter release failed', err)
+  try {
+    void adapterFor(provider).release({ harnuSessionId }, why).catch(failed)
+  } catch (err) {
+    failed(err)
   }
 }
 
@@ -1795,7 +1845,48 @@ interface LaunchGuard {
   announcedProvider?: ProviderId
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
+  /** The row it was asked for, when it names one. */
+  key?: string
+  /** BUG-13: the folder it was asked to start in: held while the launch is prepared. */
+  folder?: string
+  /** A plain shell, not a session. */
+  terminal?: boolean
+  terminalId?: string
+  /** That row was closed, or Harnu is quitting: spawn nothing. */
+  cancelled?: boolean
 }
+
+/** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
+const preparingLaunches = new Set<LaunchGuard>()
+
+/** How many launches are being prepared now; 0 once each has spawned or failed (tests). */
+export function preparingLaunchCount(): number {
+  return preparingLaunches.size
+}
+
+/** BUG-13: what Harnu runs, or is starting: every PTY, then every launch still being prepared. */
+function runningProcesses(): RunningProcess[] {
+  const out: RunningProcess[] = []
+  for (const [id, rec] of ptys) {
+    const terminalId = terminalRegistry.getByPtyId(id)?.terminalId
+    out.push({
+      kind: rec.kind === 'shell' && !rec.agent ? 'terminal' : 'session',
+      id: terminalId ?? rec.sessionKey ?? rec.agent?.harnuSessionId ?? id,
+      folders: [rec.stageFolder, rec.cwd].filter((f) => f !== '')
+    })
+  }
+  for (const launch of preparingLaunches) {
+    if (launch.cancelled || !launch.folder) continue
+    const kind = launch.terminal ? 'terminal' : 'session'
+    const name = launch.terminalId ?? launch.key
+    // Wired but not settled yet: the PTY above already names it. A launch with no name of its own
+    // is never taken for another one: each holds its own folder.
+    if (name !== undefined && out.some((p) => p.id === name)) continue
+    out.push({ kind, id: name ?? `a starting ${kind}`, folders: [launch.folder] })
+  }
+  return out
+}
+setRunningProcessSource(runningProcesses)
 
 /**
  * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
@@ -2162,6 +2253,8 @@ async function createPtyUnguarded(
       nativeId: null
     }
     const agentLaunch = await resolveAgentLaunch({
+      // T545 E8: Harnu's environment doc, read only for a client that takes it.
+      instructions: (clientDoc) => harnuPreambleProvider(clientDoc),
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
       harnuSessionId: agentRoute.harnuSessionId,
@@ -2241,6 +2334,13 @@ async function createPtyUnguarded(
     runCommand = notice.command
     runArgs = notice.args
     runCwd = os.homedir()
+  }
+
+  // Closed (or quitting) while this launch was being prepared: an adapter can take seconds. No
+  // await lies between here and the spawn, so a later close finds the PTY.
+  if (launch.cancelled) {
+    removeSpilledPromptFiles(id)
+    throw new Error('The session was closed before it started')
   }
 
   // T389: the spawn token. It never survives from the parent env, and is minted only when
@@ -2447,13 +2547,7 @@ async function createPtyUnguarded(
       const r = ptys.get(id)
       if (r?.flush.timer) clearTimeout(r.flush.timer)
       ptys.delete(id)
-      for (const fn of ptyGoneListeners) {
-        try {
-          fn()
-        } catch (err) {
-          console.error('[pty] gone listener threw', err)
-        }
-      }
+      announcePtyGone()
       dropSessionScreen(id)
       // Prune the dead session's hook state (T13/BUG-1) before dropping the index
       // entry — resolve the key while the reverse lookup still holds it.
@@ -2488,15 +2582,26 @@ async function createPtyUnguarded(
         (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
         (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
       const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
+      // A restart can put a new process under this row before the old one ends: what the adapter,
+      // the router and the signal monitor hold under the row is then the new launch's. A row that
+      // has since moved to its real id is another name, and what is left under it still ends here.
+      const replaced = reopened && rec.agent?.harnuSessionId === rec.endedKey
       if (rec.agent) {
-        routeAdapterEvent(rec.agent.provider, {
-          ref: { harnuSessionId: rec.agent.harnuSessionId },
-          at: Date.now(),
-          type: 'session.ended',
-          reason,
-          ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
-          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
-        })
+        if (!replaced) {
+          releaseAgentSession(
+            rec.agent.provider,
+            rec.agent.harnuSessionId,
+            reason === 'park' ? 'park' : 'stop'
+          )
+          routeAdapterEvent(rec.agent.provider, {
+            ref: { harnuSessionId: rec.agent.harnuSessionId },
+            at: Date.now(),
+            type: 'session.ended',
+            reason,
+            ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+            ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+          })
+        }
       } else if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')

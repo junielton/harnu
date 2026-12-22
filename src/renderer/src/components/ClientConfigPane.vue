@@ -45,6 +45,8 @@ type DraftValue = unknown | typeof UNSET
 const read = ref<ClaudeSettingsRead | null>(null)
 /** Another client outside the range Harnu was tested against: shown, never edited (§5.11). */
 const readOnly = ref(false)
+/** Read only because the client's installed version is unknown: main says which way (T545 E7). */
+const versionUnknown = ref<'not-installed' | 'unreadable'>()
 const outOfRangeText = computed(() =>
   t('clientConfig.outOfRange', {
     client: clientName.value,
@@ -70,6 +72,7 @@ async function load(): Promise<void> {
     } else {
       const r = await window.api.clientSettingsRead(props.provider)
       readOnly.value = r.readOnly
+      versionUnknown.value = r.versionUnknown
       read.value = r
     }
   } catch (err) {
@@ -90,6 +93,7 @@ watch(
     try {
       const r = await window.api.clientSettingsRead(props.provider)
       readOnly.value = r.readOnly
+      versionUnknown.value = r.versionUnknown
       if (!dirty.value) read.value = r
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
@@ -188,6 +192,11 @@ function optionLabel(opt: { value: string; labelKey?: string }): string {
  *  out-of-catalog effective value (hand-edited settings.json, newer Claude) is
  *  surfaced by SegmentedControl itself (it appends a pill for an unknown
  *  model-value), so this only needs the catalog. */
+/** A choice list too long to sit beside its label: its row wraps (design.md §6). */
+function isLongList(def: SettingDef): boolean {
+  return (def.options?.length ?? 0) > 6
+}
+
 function selectOptions(def: SettingDef): { value: string; label: string; danger?: boolean }[] {
   return (def.options ?? []).map((o) => ({
     value: o.value,
@@ -296,6 +305,19 @@ defineExpose({ dirty, saving, save, discard })
     >
       {{ $t('clientConfig.checking', { client: clientName }) }}
     </p>
+    <!-- No version to judge (another client): the CLI is gone or did not answer. -->
+    <p
+      v-else-if="read && readOnly && versionUnknown"
+      data-test="version-unknown"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{
+        versionUnknown === 'not-installed'
+          ? $t('clientConfig.versionNotFound', { client: clientName })
+          : $t('clientConfig.versionUnreadable', { client: clientName })
+      }}
+    </p>
     <!-- Out of the tested range (another client): one line, then every control disabled. -->
     <p
       v-else-if="read && readOnly"
@@ -348,10 +370,14 @@ defineExpose({ dirty, saving, save, discard })
         <div
           v-for="def in fieldsFor(group)"
           :key="def.path"
-          class="flex items-start justify-between gap-4"
+          :class="
+            isLongList(def)
+              ? 'flex flex-wrap items-start justify-between gap-x-4 gap-y-2'
+              : 'flex items-start justify-between gap-4'
+          "
           style="padding: 8px 0; border-bottom: 1px solid var(--color-border)"
         >
-          <div style="min-width: 0; flex: 1">
+          <div :style="{ minWidth: '0', flex: isLongList(def) ? '1 1 220px' : '1' }">
             <div class="flex items-center gap-1.5">
               <span class="text-text-2" style="font-size: 12px; font-weight: 500">
                 {{ $t(def.labelKey) }}
@@ -375,7 +401,13 @@ defineExpose({ dirty, saving, save, discard })
           </div>
 
           <!-- Control -->
-          <div class="flex items-center gap-2 shrink-0">
+          <div
+            :class="
+              isLongList(def)
+                ? 'ml-auto flex min-w-0 max-w-full items-center gap-2'
+                : 'flex items-center gap-2 shrink-0'
+            "
+          >
             <!-- toggle -->
             <ToggleSwitch
               v-if="def.type === 'toggle'"
@@ -392,6 +424,7 @@ defineExpose({ dirty, saving, save, discard })
               :model-value="selectValue(def)"
               :disabled="readOnly"
               size="sm"
+              :class="isLongList(def) ? 'min-w-0' : undefined"
               :aria-label="$t(def.labelKey)"
               @update:model-value="setField(def.path, $event as string)"
             />
@@ -441,7 +474,10 @@ defineExpose({ dirty, saving, save, discard })
             <!-- reset-to-default -->
             <button
               type="button"
-              class="text-text-3 hover:text-text transition disabled:opacity-30"
+              :class="[
+                'text-text-3 hover:text-text transition disabled:opacity-30',
+                { 'shrink-0': isLongList(def) }
+              ]"
               :disabled="readOnly || !isSet(def.path)"
               :aria-label="$t('claudeConfig.reset')"
               :title="$t('claudeConfig.reset')"

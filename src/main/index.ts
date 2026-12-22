@@ -89,7 +89,7 @@ import {
 } from './bundled-skills'
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
-import { registerAdapterRouter } from './adapter-router-ipc'
+import { registerAdapterRouter, setAdapterNoticeSink } from './adapter-router-ipc'
 import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
@@ -812,7 +812,7 @@ app.whenReady().then(async () => {
   // wire the preamble provider so every `claude-*` spawn prepends the environment
   // doc to --append-system-prompt when the feature is on (default ON).
   registerHarnuFeaturesHandlers()
-  setHarnuPreambleProvider(() => harnuPreamble())
+  setHarnuPreambleProvider((clientDoc) => harnuPreamble(clientDoc))
   // "Claude config" Settings tab: read/patch the global ~/.claude/settings.json
   // through the hardened atomic + locked write layer (issue #16).
   registerClaudeSettingsHandlers()
@@ -977,6 +977,8 @@ app.whenReady().then(async () => {
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
   // Activity line, so the operator sees why a card moved without them.
   setReviewMoveNotifier((n) => cmdBridge.bridge.dispatch('notify.push', n))
+  // T545 E6: an agent client's adapter says when it can no longer read its client's hooks.
+  setAdapterNoticeSink((n) => cmdBridge.bridge.dispatch('notify.push', n))
   // Clean a worktree when its PR merges or closes: each release, archive and early shelve is one
   // Activity line, so the operator sees what Cleanup did and why.
   setGcActivitySink((n) => cmdBridge.bridge.dispatch('notify.push', n))

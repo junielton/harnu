@@ -3,8 +3,9 @@
 What Harnu depends on in the Antigravity CLI (`agy`), and the evidence that the installed CLI still
 has it ([spec §5.11](../../../../../docs/specs/T545-agent-adapter-layer.md#511-provider-drift),
 [ADR-0028 §8 and §9](../../../../../docs/adr/0028-agent-adapter-seam.md),
-[the A6 study](../../../../../docs/studies/T545-A6-antigravity-cli-checks.md), and the E0 probes of
-1.5.30 in `docs/studies/T545-E0-antigravity-probes.md`). Contributor guide:
+[the A6 study](../../../../../docs/studies/T545-A6-antigravity-cli-checks.md), the E0 probes of
+1.5.30 in `docs/studies/T545-E0-antigravity-probes.md`, and the signed-in re-check of the pins on 1.6.2
+in `docs/studies/T545-E6-antigravity-1.6.1-pins.md`). Contributor guide:
 [`docs/dev/provider-drift.md`](../../../../../docs/dev/provider-drift.md#antigravity-cli).
 
 | File              | What it is                                                                                                                                                                                                           |

@@ -1,7 +1,7 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
 import type { ClientLaunchConfig } from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
-import type { CapabilityGates } from '../../../shared/capability-gates'
+import { withApprovalsInClient, type CapabilityGates } from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
 import { isPickableClient } from '../lib/client-choice'
 import { defineStore } from 'pinia'
@@ -24,6 +24,8 @@ import type {
 } from '../../../preload'
 import {
   classifyFolder,
+  isRunningFolder,
+  isRunningSession,
   groupByRepo,
   groupByParentDir,
   isFolderGroup,
@@ -354,6 +356,8 @@ export interface Session {
    * JSONL for the same folder — see U-1.6 reconciliation in `init()`.
    */
   synthetic?: boolean
+  /** BUG-13: a launch being prepared, or the last one, which failed (`beginLaunch`). */
+  launch?: 'pending' | 'failed'
   /**
    * For synthetic sessions created via `createForkedSession`: the
    * `sessionId` of the source session this fork branches from. Read by
@@ -532,6 +536,8 @@ export interface Folder extends Omit<FolderEntry, 'sessions'> {
    * it always lists (with or without sessions). Set by `mergeFolders`.
    */
   gitListed?: boolean
+  /** BUG-13: left a list while on screen, kept while something runs (`holdRunningFolders`). */
+  held?: boolean
 }
 
 /** Result of {@link dispatchCardSession} (BUG-40 §3.2) — a named reason on failure. */
@@ -2140,16 +2146,25 @@ export const useSessionsStore = defineStore('sessions', () => {
    * its native id), so a synthetic row and the row it migrates into read the same flag. Mutated in
    * place, like `registryStates`, so one session's flip wakes only what reads it.
    */
-  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean }>>(new Map())
+  const signalFlags = ref<
+    Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean; approvalsInClient: boolean }>
+  >(new Map())
 
   function applySessionSignal(w: {
     harnuSessionId?: unknown
     nativeId?: unknown
     noSignal?: unknown
     unknown?: unknown
+    noDoc?: unknown
+    approvalsInClient?: unknown
   }): void {
-    const flags = { noSignal: w.noSignal === true, unknown: w.unknown === true }
-    const set = flags.noSignal || flags.unknown
+    const flags = {
+      noSignal: w.noSignal === true,
+      unknown: w.unknown === true,
+      noDoc: w.noDoc === true,
+      approvalsInClient: w.approvalsInClient === true
+    }
+    const set = flags.noSignal || flags.unknown || flags.noDoc || flags.approvalsInClient
     for (const id of [w.harnuSessionId, w.nativeId]) {
       if (typeof id !== 'string' || id.length === 0) continue
       if (set) signalFlags.value.set(id, flags)
@@ -2159,10 +2174,19 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * The gates of a row's client (T545 D2): what its dot, menu and footer may show. The clients store
-   * decides; a row with no provider is the default client's.
+   * decides; a row with no provider is the default client's. A session started with no way for
+   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10).
    */
-  function gatesOf(s: Pick<Session, 'provider'>): CapabilityGates {
-    return useClientsStore().gatesForSession(s)
+  function gatesOf(s: Pick<Session, 'provider'> & { sessionId?: string }): CapabilityGates {
+    const gates = useClientsStore().gatesForSession(s)
+    return signalFlags.value.get(s.sessionId ?? '')?.approvalsInClient
+      ? withApprovalsInClient(gates)
+      : gates
+  }
+
+  /** T545 E8: whether a session started without Harnu's environment doc. */
+  function missedEnvironmentDoc(sessionId: string): boolean {
+    return signalFlags.value.get(sessionId)?.noDoc === true
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
@@ -2545,8 +2569,15 @@ export const useSessionsStore = defineStore('sessions', () => {
       nowMs: Date.now(),
       activeWindowMs: activeWindowMs.value,
       hiddenPaths: manuallyHiddenPaths.value,
-      livePtySessionIds: livePtySessionIds.value
+      livePtySessionIds: livePtySessionIds.value,
+      terminalFolders: terminalFolders.value
     }
+  }
+
+  /** BUG-13: folders with a running pane terminal. The helpers store, which owns the panes, reports them. */
+  const terminalFolders = shallowRef<Set<string>>(new Set())
+  function setTerminalFolders(paths: string[]): void {
+    terminalFolders.value = new Set(paths)
   }
 
   /**
@@ -3097,7 +3128,38 @@ export const useSessionsStore = defineStore('sessions', () => {
    * flags, re-flag, inject new placeholders, then reconcile in place.
    */
   function applyWorktreeListings(): void {
-    commitFolders(applyGitListings(stripGitListings(folders.value, lastBasePaths), gitListings()))
+    const next = applyGitListings(stripGitListings(folders.value, lastBasePaths), gitListings())
+    commitFolders(holdRunningFolders(next))
+  }
+
+  /**
+   * BUG-13: a folder that `next` no longer lists stays in the model while something runs in it or
+   * under it. `held` also keeps it on screen, set only for one that was there: nothing comes into the
+   * list this way. Both commits that can drop a folder pass through here.
+   */
+  function holdRunningFolders(next: Folder[], absorbed: ReadonlySet<string> = new Set()): Folder[] {
+    const ctx = buildClassifyCtx()
+    const byPath = new Map(next.map((f) => [f.path, f]))
+    const shown = new Set(next.flatMap((f) => f.sessions.map((s) => s.sessionId)))
+    const out = [...next]
+    for (const f of folders.value) {
+      if (!isRunningFolder(f, ctx)) continue
+      const onScreen = classifyFolder(f, ctx) !== 'stale'
+      const kept = byPath.get(f.path)
+      if (kept) {
+        const leaving = f.held || f.gitListed || kept.diskExists === false
+        if (onScreen && leaving && !kept.gitListed) kept.held = true
+        continue
+      }
+      const sessions = f.sessions.filter(
+        (s) =>
+          !shown.has(s.sessionId) &&
+          !absorbed.has(s.sessionId) &&
+          isRunningSession(s, ctx.livePtySessionIds)
+      )
+      out.push({ ...f, pinned: false, gitListed: false, held: onScreen, sessions })
+    }
+    return out
   }
 
   /**
@@ -3214,6 +3276,32 @@ export const useSessionsStore = defineStore('sessions', () => {
       console.warn('[sessions] worktreesTrack failed:', err)
     })
   }
+
+  // BUG-13: what was kept only for its process goes when the process ends. A held folder first.
+  watch(
+    () => {
+      const running = {
+        livePtySessionIds: livePtySessionIds.value,
+        terminalFolders: terminalFolders.value
+      }
+      return folders.value.some((f) => f.held && !isRunningFolder(f, running))
+    },
+    (released) => {
+      if (released) void reloadModelDebounced()
+    }
+  )
+
+  // Then a row whose transcript was deleted while its process ran.
+  const rowsWithoutTranscript = new Set<string>()
+  watch(livePtySessionIds, (live) => {
+    for (const id of rowsWithoutTranscript) {
+      if (live.has(id)) continue
+      rowsWithoutTranscript.delete(id)
+      void reloadModelDebounced().then(() => {
+        if (selectedId.value === id && !findSessionById(id)) selectedId.value = null
+      })
+    }
+  })
 
   // Debounced 500 ms from the FIRST change (never slid by later ones), so a
   // steady stream of session updates cannot starve the send; the timer reads
@@ -5531,6 +5619,18 @@ export const useSessionsStore = defineStore('sessions', () => {
   })
 
   /**
+   * BUG-13: marks a row as starting. The returned call ends that; a failed launch counts as ended.
+   * It holds the row, not the id, which a new session can change while main is being asked.
+   */
+  function beginLaunch(sessionId: string): (failed: boolean) => void {
+    const row = findSessionById(sessionId)
+    if (row) row.launch = 'pending'
+    return (failed) => {
+      if (row) row.launch = failed ? 'failed' : undefined
+    }
+  }
+
+  /**
    * Process-liveness overlay for task-state (session-state spec §3.3). Called on
    * a session's NATURAL pty exit only. Clean exit → `completed`, otherwise →
    * `failed`. Routes through `applyTaskState` so the exit also notifies.
@@ -5660,7 +5760,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     'agentControlled', // MCP agent-created session (withhold mcp-config + downgrade)
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
     'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
-    'resumeAnyway' // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
+    'resumeAnyway', // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
+    'launch' // BUG-13: a launch being prepared must outlive a rescan
   ])
 
   function reconcileSessions(curArr: Session[], nextArr: Session[], keepOrder = false): void {
@@ -6458,11 +6559,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     // A8: in-place migrated rows the model has not confirmed yet survive until
     // it confirms them or looks at their folder's slug and omits them.
     keepRowsAwaitingConfirm(merged, coverage)
+    const onDisk = new Set(merged.flatMap((m) => m.sessions.map((s) => s.sessionId)))
     // The re-injection reads the live rows HERE, synchronously with the commit (S-2 AC-15): nothing
     // created or removed while the disk was read can be missed or resurrected.
     for (const f of folders.value) {
       for (const session of f.sessions) {
-        if (session.synthetic !== true && !session.isShellTerminal) continue
+        // BUG-13: a row whose process runs stays even when the disk no longer has its transcript.
+        const running =
+          !onDisk.has(session.sessionId) && isRunningSession(session, livePtySessionIds.value)
+        if (session.synthetic !== true && !session.isShellTerminal && !running) continue
         if (absorbedSynthIds.has(session.sessionId)) continue
         const target = merged.find((m) => m.path === f.path)
         if (target && !target.sessions.some((x) => x.sessionId === session.sessionId)) {
@@ -6474,7 +6579,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // After a streamed boot the rows on screen keep their places; the complete list only adds and drops.
     const keepOrder = foldersStreamed
     foldersStreamed = false
-    commitFolders(merged, keepOrder)
+    commitFolders(holdRunningFolders(merged, absorbedSynthIds), keepOrder)
   }
 
   function scheduleIdle(sessionId: string): void {
@@ -7020,7 +7125,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   function onFolderRemoved(payload: FolderRemovedPayload): void {
     adoptedGitByPath.delete(payload.path)
     const idx = folders.value.findIndex((f) => f.path === payload.path)
-    if (idx !== -1) folders.value.splice(idx, 1)
+    // BUG-13: main refuses while a process it knows runs; a queued start is a row it has not seen.
+    const holds = folders.value[idx]?.sessions.some((s) =>
+      isRunningSession(s, livePtySessionIds.value)
+    )
+    if (idx !== -1 && !holds) folders.value.splice(idx, 1)
     if (selectedId.value) {
       const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
       if (!stillExists) selectedId.value = null
@@ -7138,7 +7247,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       window.api.onProjectRemoved(({ slug }) =>
         whenLoaded(() => {
           const folder = findFolderBySlugOrPath(slug)
-          if (folder) {
+          // BUG-13: transcripts deleted under a running session or terminal take no row away.
+          if (folder && isRunningFolder(folder, buildClassifyCtx())) void reloadModelDebounced()
+          else if (folder) {
             const idx = folders.value.indexOf(folder)
             if (idx !== -1) folders.value.splice(idx, 1)
           }
@@ -7157,6 +7268,12 @@ export const useSessionsStore = defineStore('sessions', () => {
           // not stay pending or awaiting confirmation forever.
           pendingCollapse.delete(sessionId)
           awaitingConfirm.delete(sessionId)
+          // BUG-13: the row is the only way to a running process. It goes when that ends.
+          const row = findSessionById(sessionId)
+          if (row && isRunningSession(row, livePtySessionIds.value)) {
+            rowsWithoutTranscript.add(sessionId)
+            return
+          }
           const folder = findFolderBySlugOrPath(slug)
           if (!folder) return
           const idx = folder.sessions.findIndex((s) => s.sessionId === sessionId)
@@ -7619,6 +7736,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     applyQueryAsFilter,
     onFolderAdopted,
     onFolderRemoved,
+    setTerminalFolders,
     applyTaskState,
     applyScreenState,
     unmanagedClientOf,
@@ -7671,6 +7789,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     registerMigrateHandler,
     registerReloadHandler,
     markSessionExited,
+    beginLaunch,
     toggleFolder,
     toggleGroup,
     groupInVisible,
@@ -7710,6 +7829,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     sessionSignal,
+    missedEnvironmentDoc,
     gatesOf,
     applySessionSignal,
     forgottenSessions,

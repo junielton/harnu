@@ -1,0 +1,46 @@
+{
+  "label": "integration-flag-off",
+  "ref": "working tree",
+  "sha": "d8a0480952b24cb174c9211e271abe96d9aebcfd",
+  "dirty": false,
+  "node": "v23.9.0",
+  "os": "macOS 27.2.1 (arm64)",
+  "cpu": "Apple M1 Pro",
+  "cores": 8,
+  "memoryGb": 16,
+  "env": {},
+  "overlaid": [],
+  "deps": "this checkout",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2026-12-22T14:12:30.088Z",
+      "loadavg": [29.46, 21.06, 14.16],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2026-12-22T14:14:56.576Z",
+      "loadavg": [30.68, 24.76, 16.66],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2026-12-22T14:17:15.943Z",
+      "loadavg": [18.28, 22.04, 16.76],
+      "exitCode": 1
+    },
+    {
+      "n": 4,
+      "started": "2026-12-22T14:19:45.398Z",
+      "loadavg": [27.63, 23.94, 18.28],
+      "exitCode": 1
+    },
+    {
+      "n": 5,
+      "started": "2026-12-22T14:22:16.668Z",
+      "loadavg": [37.55, 30.6, 21.9],
+      "exitCode": 1
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import {
   type SettingsPatch,
   UNSET
 } from './claude-settings'
-import { clientInfos, configDescriptorFor } from './adapter-registry'
+import { clientInfos, configDescriptorFor, probeManifest } from './adapter-registry'
 import { patchClientConfig, readClientConfig } from './client-config-writer'
 import type { CapabilityManifest, ProviderId } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
@@ -109,24 +109,50 @@ async function applyWirePatch(wire: ClaudeSettingsWire): Promise<ClaudeSettingsP
 
 /** What the config tab reads for one client: its file, and whether it may be edited. */
 export interface ClientSettingsRead extends ClaudeSettingsRead {
-  /** The client is outside the range Harnu was tested against: every write is refused. */
+  /** The client's version is unknown or outside the tested range: every write is refused. */
   readOnly: boolean
+  /** Set when the version is unknown (T545 E7): the CLI is not found, or did not answer. */
+  versionUnknown?: VersionUnknown
 }
 
+export type VersionUnknown = 'not-installed' | 'unreadable'
+
 /**
- * Whether another client's config file is read-only: it is, unless the client is enabled and its
- * probed manifest says it is inside the tested range. A probe that has not answered yet is not a
- * yes (spec §5.11: config writes stop out of range).
+ * Whether another client's config file is read-only: it is, unless the client is enabled, its
+ * installed version is known, and that version is inside the range Harnu was tested against
+ * (spec §5.11: config writes stop out of range). A probe that has not answered yet is not a yes.
+ * A CLI that is not found keeps the manifest's default `withinTestedRange`, so the version itself
+ * is checked too.
  */
 export function configReadOnly(
   info: { enabled: boolean; manifest: CapabilityManifest | null } | undefined
 ): boolean {
   if (!info?.enabled || !info.manifest) return true
-  return !info.manifest.withinTestedRange
+  return info.manifest.cliVersion === null || !info.manifest.withinTestedRange
 }
 
-function readOnlyFor(provider: ProviderId): boolean {
-  return configReadOnly(clientInfos().find((c) => c.provider === provider))
+type ConfigAccess = Pick<ClientSettingsRead, 'readOnly' | 'versionUnknown'>
+
+/**
+ * A client that is on is probed again first, so it is judged on what is installed now (T545 E7):
+ * `agy` replaces its binary while Harnu runs, and any CLI can be removed. An unchanged binary costs
+ * one `stat`. A probe that throws, or that finds no version, is read-only.
+ */
+async function accessFor(provider: ProviderId): Promise<ConfigAccess> {
+  const info = (): ReturnType<typeof clientInfos>[number] | undefined =>
+    clientInfos().find((c) => c.provider === provider)
+  if (!info()?.enabled) return { readOnly: true }
+  try {
+    await probeManifest(provider)
+  } catch {
+    return { readOnly: true, versionUnknown: 'unreadable' }
+  }
+  const now = info()
+  if (now?.manifest?.cliVersion === null) {
+    const gone = now.manifest.unchecked === 'not-installed'
+    return { readOnly: true, versionUnknown: gone ? 'not-installed' : 'unreadable' }
+  }
+  return { readOnly: configReadOnly(now) }
 }
 
 /**
@@ -137,7 +163,7 @@ export async function readClientSettings(provider: ProviderId): Promise<ClientSe
   if (provider === DEFAULT_SESSION_PROVIDER) return { ...(await readForUi()), readOnly: false }
   const d = configDescriptorFor(provider)
   if (!d || d.files.length === 0) throw new Error(`Client "${provider}" declares no config file`)
-  return { ...(await readClientConfig(d.files[0].path)), readOnly: readOnlyFor(provider) }
+  return { ...(await readClientConfig(d.files[0].path)), ...(await accessFor(provider)) }
 }
 
 /** Patch a client's config file: Claude's writer for the default client, the span writer else. */
@@ -149,8 +175,11 @@ export async function patchClientSettings(
   const d = configDescriptorFor(provider)
   if (!d || d.files.length === 0) return { ok: false, error: 'no config file' }
   try {
+    const access = await accessFor(provider)
     return await patchClientConfig(d.files[0].path, d.writable, wire, {
-      readOnly: readOnlyFor(provider)
+      readOnly: access.versionUnknown
+        ? "read-only: the client's installed version is unknown"
+        : access.readOnly
     })
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

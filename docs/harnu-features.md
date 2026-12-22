@@ -1,4 +1,4 @@
-<!-- harnu-features v197 (2026-12-13) -->
+<!-- harnu-features v202 (2026-12-22) -->
 
 # You are running inside Harnu
 
@@ -99,14 +99,18 @@ call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there). Harn
 session's state only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json`; a missing,
 switched-off or unreadable group turns `answersApprovals` and `toolCallGate` off in the client's manifest.
 While the group is installed, each of the session's tool calls waits 3.5 s in Needs you for the user's Allow or
-Deny; with no answer it falls to Antigravity's own rules.
+Deny; with no answer it falls to Antigravity's own rules. A tool call whose hook Harnu cannot read never
+reaches Needs you: Antigravity asks in its own prompt.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
 client runs its own defaults, never the folder's Claude boot config. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
-through them; read its result from the repo (a commit, a PR) or its row.
+through them; read its result from the repo (a commit, a PR) or its row. An Antigravity session Harnu starts has
+no `mcp__harnu__*` verbs either, and does not get this doc: with its first prompt (not on a resume, and only while
+the `harnu` group is installed) it gets a short note of its own, which covers where it runs, the Needs you wait,
+project memory and where a deliverable goes. Put anything else it must know in its `prePrompt`.
 
 **`create_session` blocks until materialized (up to ~60s)** — treat it as a slow verb in
 a fan-out. `ok:false` with `SPAWN_NOT_MATERIALIZED` means the spawn did not confirm in
@@ -561,8 +565,9 @@ you write a worker's prompt, report findings with `notify` and a `key`, not ever
 
 **Run an automation on another client — `provider` (when enabled).** `create_automation`,
 `update_automation` and the `create_worker` / `update_worker` wrappers take `provider` (`claude`,
-`copilot`); omitted, the automation runs on the default client, as before. Everything below says
+`copilot`, `antigravity`); omitted, the automation runs on the default client, as before. Everything below says
 worker and holds the same for an automation.
+`antigravity` has no headless run, so an automation on it is refused `HEADLESS_NOT_SUPPORTED`.
 Another client must be turned on in Settings → Clients and runs `observe` workers only, under
 its own exact allowlist (Copilot CLI: `view`, `grep`, `glob`, `skill`, plus `web_fetch` with
 `allowNetwork`, and the same Harnu read verbs). It needs `model` in that client's own names
@@ -1398,14 +1403,17 @@ session or terminal waits until it ends); don't call the verb for that. Two exce
 pinned when the worktree was removed while Harnu was closed, because nothing tells them from a
 plain subfolder a branch switch deleted: a worktree inside the main checkout but outside
 `.claude/worktrees/` (a `WORKTREE.md` `dir`), and any worktree of a submodule; call
-`remove_folder` for those. `get_fleet` keeps listing its sessions. If any other folder's directory was already deleted — by Reaper's sweep, by a manual git
+`remove_folder` for those. **A folder stays listed while Harnu runs or is starting a session or
+terminal in it or under it**, whoever tries to remove it, and nothing is stopped for you:
+`remove_folder` then refuses `SESSIONS_RUNNING`, naming them, and changes nothing; retry after
+they end. `get_fleet` keeps listing its sessions. If any other folder's directory was already deleted — by Reaper's sweep, by a manual git
 worktree removal, by an `rm -rf` outside Harnu entirely — but its entry lingers in
 the sidebar with a broken session, call `remove_folder({ folder })` to reconcile:
 it unpins/unhides the path and drops it (and its sessions) from the live model, no
 app restart needed. It ONLY ever touches Harnu's own bookkeeping — it refuses with
 `DIRECTORY_STILL_EXISTS` if the directory is still there (never a way to hide live
 data), and with `FOLDER_UNKNOWN` if the path isn't pinned, hidden, or known via
-session history at all, and with `OPEN_CARDS` (nothing removed) if the operator's Your move
+session history at all, with `SESSIONS_RUNNING` as above, and with `OPEN_CARDS` (nothing removed) if the operator's Your move
 queue holds an open card for exactly that folder, because removing a folder would close it. An
 `automations` card (a Needs you problem of the automations: a sign-in expired, three failures, a
 project folder not found) does not count: its folder is only a label, and only its cause going

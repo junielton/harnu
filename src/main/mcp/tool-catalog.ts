@@ -1644,7 +1644,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'remove_folder',
     description:
-      "Remove a folder from the Harnu sidebar whose underlying directory no longer exists on disk — cleans up the ghost left behind after a worktree or folder was deleted outside this exact call (e.g. by Reaper, by `rm -rf`, by a manual `git worktree remove`). Refuses with DIRECTORY_STILL_EXISTS if the directory still exists — this verb only ever removes ghosts, never hides live data. Refuses with FOLDER_UNKNOWN if the path isn't pinned, hidden, or known via session history — nothing to clean up. Refuses with OPEN_CARDS, removing nothing, if the operator still has a Your move card open for exactly that folder in their queue (only the operator may close a card; an Observe-mode card does not count).",
+      "Remove a folder from the Harnu sidebar whose underlying directory no longer exists on disk — cleans up the ghost left behind after a worktree or folder was deleted outside this exact call (e.g. by Reaper, by `rm -rf`, by a manual `git worktree remove`). Refuses with DIRECTORY_STILL_EXISTS if the directory still exists — this verb only ever removes ghosts, never hides live data. Refuses with FOLDER_UNKNOWN if the path isn't pinned, hidden, or known via session history — nothing to clean up. Refuses with SESSIONS_RUNNING, naming them and removing nothing, while Harnu runs or is starting a session or terminal in the folder or under it. Refuses with OPEN_CARDS, removing nothing, if the operator still has a Your move card open for exactly that folder in their queue (only the operator may close a card; an Observe-mode card does not count).",
     inputSchema: z.object({
       folder: z
         .string()

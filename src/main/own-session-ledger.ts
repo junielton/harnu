@@ -17,6 +17,7 @@
 import { promises as nodeFs } from 'node:fs'
 import { dirname } from 'node:path'
 import type { ProviderId } from '../shared/agent-adapter'
+import { adapterOwner, withOwner } from './monitor/stall-owner'
 import type { RoutedEvent } from './adapter-router'
 
 /** The file's name under Harnu's data folder. */
@@ -116,12 +117,14 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     return JSON.stringify({ version: 1, providers }, null, 2) + '\n'
   }
 
-  async function writeNow(file: string): Promise<void> {
+  async function writeNow(file: string, provider: ProviderId): Promise<void> {
     dirty = false
     const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
     try {
       await fs.mkdir(dirname(file), { recursive: true })
-      await fs.writeFile(tmp, serialize(), { mode: 0o600 })
+      // The save's synchronous work, named (P9) after the client whose change queued it.
+      const text = withOwner(adapterOwner(provider, 'ledger-save'), 'job', serialize)
+      await fs.writeFile(tmp, text, { mode: 0o600 })
       await fs.rename(tmp, file)
     } catch (err) {
       await fs.rm(tmp, { force: true }).catch(() => undefined)
@@ -129,12 +132,36 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     }
   }
 
-  function save(): void {
+  function save(provider: ProviderId): void {
     const file = deps.file
     if (!file || dirty) return
     dirty = true
     // One write at a time; notes that land while one runs ride the next.
-    writing = writing.then(() => writeNow(file))
+    writing = writing.then(() => writeNow(file, provider))
+  }
+
+  /** Read the file's text into the tables. */
+  function absorb(file: string, text: string): void {
+    let parsed: { providers?: Record<string, unknown> } | null = null
+    try {
+      parsed = JSON.parse(text) as { providers?: Record<string, unknown> }
+    } catch {
+      parsed = null
+    }
+    const providers = parsed?.providers
+    if (!providers || typeof providers !== 'object') {
+      if (!loggedCorrupt) {
+        loggedCorrupt = true
+        log(`[own-sessions] ${file} is not a ledger, starting empty`)
+      }
+      return
+    }
+    for (const [p, list] of Object.entries(providers)) {
+      if (!deps.ownOnly(p) || !Array.isArray(list)) continue
+      for (const e of list) {
+        if (validEntry(e)) put(p, { nativeId: e.nativeId, cwd: e.cwd, boundAt: e.boundAt })
+      }
+    }
   }
 
   return {
@@ -151,31 +178,13 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
         }
         return
       }
-      let parsed: { providers?: Record<string, unknown> } | null = null
-      try {
-        parsed = JSON.parse(text) as { providers?: Record<string, unknown> }
-      } catch {
-        parsed = null
-      }
-      const providers = parsed?.providers
-      if (!providers || typeof providers !== 'object') {
-        if (!loggedCorrupt) {
-          loggedCorrupt = true
-          log(`[own-sessions] ${file} is not a ledger, starting empty`)
-        }
-        return
-      }
-      for (const [p, list] of Object.entries(providers)) {
-        if (!deps.ownOnly(p) || !Array.isArray(list)) continue
-        for (const e of list) {
-          if (validEntry(e)) put(p, { nativeId: e.nativeId, cwd: e.cwd, boundAt: e.boundAt })
-        }
-      }
+      // One file holds every client, so its owner names no adapter.
+      withOwner('ledger:own-sessions.load', 'job', () => absorb(file, text))
     },
     note(provider, nativeId, cwd) {
       if (!deps.ownOnly(provider)) return
       put(provider, { nativeId, cwd, boundAt: now() })
-      save()
+      save(provider)
     },
     ids: (provider) => new Set(byProvider.get(provider)?.keys() ?? []),
     entries: (provider) => [...(byProvider.get(provider)?.values() ?? [])].map((e) => ({ ...e })),
@@ -183,7 +192,8 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
       const t = byProvider.get(provider)
       if (!t || t.size === 0) return 0
       const gone: string[] = []
-      await Promise.all(
+      // Issuing every check at once is the synchronous work here (P9).
+      const checks = withOwner(adapterOwner(provider, 'boot-check'), 'job', () =>
         [...t.keys()].map(async (id) => {
           try {
             if ((await exists(id)) === false) gone.push(id)
@@ -192,8 +202,9 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
           }
         })
       )
+      await Promise.all(checks)
       for (const id of gone) t.delete(id)
-      if (gone.length > 0) save()
+      if (gone.length > 0) save(provider)
       return gone.length
     },
     async flush() {

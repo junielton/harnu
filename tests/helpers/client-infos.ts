@@ -20,6 +20,7 @@ export function claudeClientInfoForTests(cliVersion = '2.1.300'): ClientInfo {
     experimental: false,
     enabled: true,
     enabledAfterRestart: true,
+    unverifiedHere: false,
     installed: true,
     cliVersion,
     manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion }
@@ -33,6 +34,7 @@ export function copilotClientInfoForTests(cliVersion = '1.0.124'): ClientInfo {
     experimental: true,
     enabled: true,
     enabledAfterRestart: true,
+    unverifiedHere: false,
     installed: true,
     cliVersion,
     manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion }

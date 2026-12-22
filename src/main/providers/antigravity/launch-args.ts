@@ -7,13 +7,21 @@
  * with `--conversation=<id>` (E0, P-9). Every value flag is one `--flag=value` argument, so a value
  * starting with a dash (a prompt, a model) is never read as a flag.
  *
- * E3 declares no instruction injection, MCP registration, message tool or tool policy, so a request
- * for one is refused here rather than silently dropped. The same holds for a prompt on a resume:
+ * E3 declares no MCP registration, message tool or tool policy, so a request for one is refused here
+ * rather than silently dropped. Harnu's instructions (T545 E8) are taken and never reach argv: the
+ * bridge's reply to the first `SessionStart` delivers them. The same holds for a prompt on a resume:
  * whether `--prompt-interactive` beside `--conversation` reaches the resumed conversation is
  * unverified (the vendor changelog states it for `--remote-agent` only, 1.5.9), so it is refused
  * until E4's live check shows it works.
  */
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import { buildCatalogArgs, stripReserved } from '../../../shared/client-settings'
+import {
+  ANTIGRAVITY_LAUNCH_CATALOG,
+  ANTIGRAVITY_USER_BOOL_FLAGS,
+  ANTIGRAVITY_USER_VALUE_FLAGS,
+  ANTIGRAVITY_VALUE_SHORT_FLAGS
+} from './launch-catalog'
 
 export type AntigravitySessionStart = { kind: 'new' } | { kind: 'resume'; nativeId: string }
 
@@ -21,12 +29,32 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * The postures Harnu can start `agy` under (1.5.30 help): `--mode` takes accept-edits, auto and
- * plan; bypass is `--dangerously-skip-permissions`. `ask` waits for E4's live check of
- * `toolPermission: request-review` in the TUI (plan, the capability table).
+ * plan; bypass is `--dangerously-skip-permissions`. `agy` has no mode for "ask before each tool
+ * call", so `ask` is a session-only `--settings` object (T545 E7-1), probed signed out on 1.6.1
+ * (docs/studies/T545-E7-antigravity-settings-probe.md).
  */
-export const ANTIGRAVITY_POSTURES: readonly Posture[] = ['accept-edits', 'auto', 'plan', 'bypass']
+export const ANTIGRAVITY_POSTURES: readonly Posture[] = [
+  'ask',
+  'accept-edits',
+  'auto',
+  'plan',
+  'bypass'
+]
+
+/** The Ask posture's settings: the default agent mode, with every tool call reviewed (E7-1). */
+export const ANTIGRAVITY_ASK_SETTINGS = '{"agentMode":"","toolPermission":"request-review"}'
+
+/** The flag each posture is set by: the probe drops a posture whose flag the CLI no longer lists. */
+export const ANTIGRAVITY_POSTURE_FLAG: Partial<Record<Posture, string>> = {
+  ask: '--settings',
+  'accept-edits': '--mode',
+  auto: '--mode',
+  plan: '--mode',
+  bypass: '--dangerously-skip-permissions'
+}
 
 const POSTURE_FLAGS: Partial<Record<Posture, string>> = {
+  ask: `--settings=${ANTIGRAVITY_ASK_SETTINGS}`,
   'accept-edits': '--mode=accept-edits',
   auto: '--mode=auto',
   plan: '--mode=plan',
@@ -55,13 +83,74 @@ export function assertAntigravityConversationId(id: string): void {
   if (!UUID_RE.test(id)) throw new Error(`"${id}" is not a conversation id Antigravity CLI accepts`)
 }
 
+/**
+ * `a` in the one form the guards below know. `agy`'s parser is Go's, which reads one dash and two
+ * alike: `-model=x` is `--model=x` (probed on 1.6.1, plan P-12) and `--p` is `-p` (1.6.2). So a long
+ * name gets two dashes and a short flag Harnu owns gets one. Any other single letter is no flag of
+ * `agy`'s and stays as it is: as `-z=p` it would read as a cluster that holds `-p`.
+ */
+export function canonicalFlag(a: string): string {
+  if (/^--[A-Za-z](=.*)?$/.test(a)) {
+    return ANTIGRAVITY_LAUNCH_CATALOG.reservedFlags.includes(a.slice(1, 3)) ? a.slice(1) : a
+  }
+  return /^-[A-Za-z][A-Za-z0-9-]+(=.*)?$/.test(a) ? `-${a}` : a
+}
+
+/**
+ * The extra arguments without the flags Harnu owns, in every form `agy` reads them. They are judged
+ * in their {@link canonicalFlag} form; a kept one is passed exactly as written, so a value that
+ * happens to start with one dash is not rewritten.
+ */
+function userArgs(extra: readonly string[]): string[] {
+  const long = extra.map(canonicalFlag)
+  const kept = stripReserved(
+    long,
+    ANTIGRAVITY_LAUNCH_CATALOG.reservedFlags,
+    ANTIGRAVITY_VALUE_SHORT_FLAGS
+  )
+  let i = 0
+  return kept.map((arg) => {
+    while (long[i] !== arg) i++
+    return extra[i++]
+  })
+}
+
+/**
+ * Refuse extra arguments that cost the first prompt, which goes after them (probed signed out on
+ * 1.6.1): `agy` takes nothing after a word no flag takes, `-`, `--` or an empty argument, and a
+ * value flag left last takes `--prompt-interactive=…` as its value. The word after a flag Harnu
+ * does not know may be its value, so it is left to `agy`, which rejects an unknown flag itself.
+ */
+function assertPromptSurvives(args: readonly string[]): void {
+  const long = args.map(canonicalFlag)
+  const refuse = (why: string): never => {
+    throw new Error(`EXTRA_ARGS_UNSUPPORTED: ${why}`)
+  }
+  for (let i = 0; i < long.length; i++) {
+    const arg = long[i]
+    if (!arg.startsWith('-') || arg === '-' || arg === '--') {
+      refuse(
+        `Antigravity CLI takes nothing after "${args[i]}" in Extra arguments. Remove it, or write a value as --flag=value.`
+      )
+    }
+    if (ANTIGRAVITY_USER_VALUE_FLAGS.includes(arg)) {
+      if (i === long.length - 1) {
+        refuse(`"${args[i]}" in Extra arguments needs a value. Write it as ${args[i]}=value.`)
+      }
+      i++
+    } else if (!arg.includes('=') && !ANTIGRAVITY_USER_BOOL_FLAGS.includes(arg)) {
+      // A flag Harnu does not know: its value, when the next word is not a flag.
+      if (long[i + 1] !== undefined && !long[i + 1].startsWith('-')) i++
+    }
+  }
+}
+
 export function antigravityLaunchArgs(
   start: AntigravitySessionStart,
-  req: LaunchRequest
+  req: LaunchRequest,
+  /** `standalone`: pass `--no-server`, only when the installed help lists it (plan E6-2). */
+  opts: { standalone: boolean } = { standalone: false }
 ): string[] {
-  if (req.instructions !== undefined) {
-    throw new Error('Antigravity CLI sessions cannot take Harnu instructions yet')
-  }
   if (req.mcp !== undefined) {
     throw new Error('Antigravity CLI sessions cannot register an MCP server yet')
   }
@@ -94,10 +183,16 @@ export function antigravityLaunchArgs(
   }
 
   const args: string[] = []
+  if (opts.standalone) args.push('--no-server')
   if (start.kind === 'resume') args.push(`--conversation=${start.nativeId}`)
   if (req.model) args.push(`--model=${req.model}`)
   if (req.effort) args.push(`--effort=${req.effort}`)
   if (posture) args.push(posture)
+  args.push(...buildCatalogArgs(ANTIGRAVITY_LAUNCH_CATALOG, req.options ?? {}))
+  // Extra arguments never carry a flag Harnu owns (T545 D5, D-5).
+  const extra = userArgs(req.extraArgs ?? [])
+  assertPromptSurvives(extra)
+  args.push(...extra)
   if (start.kind === 'new' && req.prompt) args.push(`--prompt-interactive=${req.prompt}`)
   return args
 }

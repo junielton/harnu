@@ -16,7 +16,8 @@
 import { app } from 'electron'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { currentHookEndpoint } from '../../hook-endpoint-file'
+import { currentHookEndpoint, currentHookProofKey } from '../../hook-endpoint-file'
+import type { HookRunner } from './hook-check'
 import {
   checkHarnuGroup,
   ensureHarnuGroup,
@@ -33,8 +34,14 @@ export interface AntigravityHookDeps {
   scriptDir: string
   /** The marker that says Harnu wrote its group, and in which file. */
   markerFile: string
-  /** The bridge's endpoint file, null while it is not listening. */
+  /** The bridge's endpoint file, null while it is not listening or has no proof key. */
   endpoint: () => string | null
+  /** The platform the group is written for; this machine's when absent. */
+  platform?: NodeJS.Platform
+  /** `%SystemRoot%`, where the Windows group finds PowerShell; this process's when absent. */
+  systemRoot?: string
+  /** Runs the Windows self-check (`hook-check.ts`); the spawn runner when absent. */
+  run?: HookRunner
 }
 
 /** The real paths: `~/.gemini/config/hooks.json` and `<userData>/antigravity/`. */
@@ -44,7 +51,7 @@ export function defaultAntigravityHookDeps(): AntigravityHookDeps {
     hooksFile: antigravityHooksFile(),
     scriptDir,
     markerFile: join(scriptDir, 'hook-group.json'),
-    endpoint: () => currentHookEndpoint()
+    endpoint: () => (currentHookProofKey() ? currentHookEndpoint() : null)
   }
 }
 
@@ -69,8 +76,8 @@ export async function prepareAntigravityHooks(
   log: (line: string) => void = (line) => console.warn(line)
 ): Promise<HookGroupState> {
   try {
-    const script = await writeAntigravityHookScript(deps.scriptDir)
-    const state = await ensureHarnuGroup(deps.hooksFile, script)
+    const { sh } = await writeAntigravityHookScript(deps.scriptDir, deps.platform)
+    const state = await ensureHarnuGroup(deps.hooksFile, sh, deps.platform, log, deps.systemRoot)
     if (state === 'installed') await writeMarker(deps)
     else
       log(
@@ -93,7 +100,12 @@ export async function antigravityHookEnv(
   deps: AntigravityHookDeps,
   log: (line: string) => void = (line) => console.warn(line)
 ): Promise<{ env: Record<string, string>; state: HookGroupState }> {
-  const state = await checkHarnuGroup(deps.hooksFile, antigravityScriptPath(deps))
+  const state = await checkHarnuGroup(
+    deps.hooksFile,
+    antigravityScriptPath(deps),
+    deps.platform,
+    deps.systemRoot
+  )
   if (state !== 'installed') {
     log(`[antigravity] Harnu's hook group is ${state}: launching with no Harnu gate`)
     return { env: {}, state }

@@ -8954,6 +8954,14 @@ content, the card was widened to `min(92vw, 940px)`.
   - **One row per client** (the Bundled skills pane's row anatomy: name 12.5px/500 `--text`, the
     Experimental badge when it has one, a `SettingHint` line with the installed CLI version or "Not
     installed", and the client's install command as a copyable code chip when it is not installed).
+    An installed experimental client whose version is outside the range Harnu was tested against
+    (T545 E6) reads "Installed · {version}, tested up to {max}" instead, in `--warning`
+    (`text-warning`), a `SettingHint` like the line it replaces. Never for Claude Code, whose row is
+    as it was. No new token.
+    A client whose adapter names this platform as unverified (T545 E10, D-13: Antigravity on Windows)
+    shows one more `SettingHint` line under the version one, "Not yet checked on this system. It may
+    not work here.", in `--warning` (`text-warning`), whether the client is on or off. No new token,
+    no action.
     An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
     Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
     `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
@@ -8962,6 +8970,13 @@ content, the card was widened to `min(92vw, 940px)`.
     overwrites), the same place shows a `--warning` `SettingHint` "Couldn't save this. Check that
     Harnu's settings.json is valid JSON." instead. Opening the pane re-checks every client not known
     to be installed, so an install made while Harnu runs shows its version.
+  - **A file outside Harnu**: a client that writes a file outside Harnu's own data shows, while it is
+    on, one `SettingHint` line naming the file and the state of Harnu's part of it, under the switch,
+    across the whole row. `--text-3` while Harnu's part is in place, `--warning` otherwise. No new
+    token, no action. When the file's state alone would mislead (T545 E10, Windows), that one line says
+    why instead, in `--warning`, and never promises a rewrite: Harnu is still checking that its hook
+    runs; the check failed; or Harnu will not write its entry (a `%` or `"` in the script's path, or
+    no usable path to Windows PowerShell). Each ends by saying approvals stay in the client.
   - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
     the terminal-only tier recognizes, each with the Unmanaged badge, no action.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
@@ -9109,10 +9124,15 @@ the editor's state).
   Controls on the right by type:
   - **toggle:** 34×20px pill switch (`bg-accent` on / `bg-surface-2` off, border
     `--border-2`, knob `--accent-ink`/`--text-3`).
-  - **select:** bordered `<select>` (`border --border`, `bg-surface`, radius `5px`, 12px).
+  - **select:** `SegmentedControl` `size="sm"`, with the raw value as an extra option when the file
+    holds one the list doesn't name.
   - **number / text:** bordered input (same anatomy; number in `font-mono`).
   - **reset:** `rotate-ccw` icon 13px `--text-4` → hover `--text-2`, disabled (opacity
     `0.3`) when the option isn't "Set". Reverts the key to its default (delete via `UNSET`).
+  - **A control too wide for the row** (a long choice list, such as Antigravity's colour scheme):
+    the row wraps. The label column keeps at least 220px; a control that cannot sit beside it moves
+    to its own line under the label, right-aligned, and the segmented options wrap inside that
+    width. The label is never squeezed and the reset button stays inside the row.
 - **Advanced (raw):** on-disk keys **not covered** by a catalog control, in read-only
   mode (`<pre>` `font-mono` 11px `--text-4` over `--surface-2`), preserved intact on
   save. Covers both unknown top-level keys and **orphaned sub-keys** of a partially
@@ -10152,7 +10172,24 @@ Absent for a client that gives up none of them (Claude Code). No icon, no warnin
 fact about the client, not an error. The same card reads no transcript line for such a row: when
 Harnu does not read the client's transcript (`transcriptTruth` off), the message count in the
 footer is left out rather than shown as `0 messages`, and the statusLine cost line follows the
-`usagePanels` gate. No new token.
+`usagePanels` gate. No new token. A session started with no way for Harnu to answer it (T545 E10:
+its client's hook was off, or did not run, at launch) keeps **approvals are answered in the client**
+for as long as its process runs, whatever its client's other sessions read by then.
+
+**Missed environment doc line (T545 E8).** A session that started without Harnu's environment doc,
+though its client takes one, gets one line right after the client limits line, with its size and
+colour (`--text-3`, `11px`, `margin-bottom: 6px`), reading **Started without Harnu's environment
+doc** (`sessionLimits.docMissed`). Three causes, all known to Harnu: the doc was dropped because 32
+sessions were already waiting for their first prompt, the hook group was off at launch, or the hook
+bridge was not listening. It lasts while the session's process runs, and is not kept across a
+restart. Absent when the client limits line already says **no environment doc**. It claims nothing
+about a session without it: Harnu cannot see whether a doc it answered with reached the client. No
+icon, no warning colour, no new token.
+
+**Untested version line (T545 E6).** A session of an experimental client whose installed version is
+outside the tested range gets one line under the client limits line, with its size and colour
+(`--text-3`, `11px`, `margin-bottom: 6px`), reading **{client} {version}, tested up to {max}**
+(`sessionLimits.untested`). Never for Claude Code. No icon, no warning colour, no new token.
 
 ### Folder preview (hover card)
 

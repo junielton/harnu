@@ -88,6 +88,10 @@ export interface SessionMetadata {
   branch?: string
   model?: string
   cwd?: string
+  /** T545 E8: the session started without Harnu's environment doc, or lost it before it arrived. */
+  environmentDoc?: 'missed'
+  /** T545 E10: the session started with no way for Harnu to answer it: the client asks, for its life. */
+  approvals?: 'client'
 }
 
 /** ADR-0028 §8: a subagent is a child of one row, never a row of its own. */
@@ -177,6 +181,8 @@ export interface LaunchRequest {
   posture?: Posture
   /** Harnu's environment doc; applied per `instructionInjection`. */
   instructions?: string
+  /** T545 E8: there is a doc, and the client cannot take it at this launch. */
+  instructionsWithheld?: true
   /** Harnu's MCP server; applied per `mcpRegistration`. */
   mcp?: { name: string; url: string; headers: Record<string, string> }
   /**
@@ -365,8 +371,30 @@ export interface AdapterLogger {
  * The runner's `spawnChild` is left out until an adapter needs a long-lived child: its stream
  * types are Node types this module cannot import.
  */
+/**
+ * T545 E6: something an adapter wants the operator to see in Activity. `titleKey` and
+ * `descriptionKey` translate it in the renderer; the plain text is what a reader without them shows.
+ */
+export interface AdapterNotice {
+  folderPath: string
+  title: string
+  description: string
+  kind: 'warning'
+  sessionId?: string
+  titleKey?: string
+  descriptionKey?: string
+  params?: Record<string, string | number>
+}
+
 export interface AdapterContext {
   emit(event: AdapterEvent): void
+  /** T545 E6: the adapter's manifest is now this. The host records it synchronously. */
+  manifestChanged?(manifest: CapabilityManifest): void
+  /**
+   * T545 E6: tell the operator. Absent: the host shows no notices. A rejection or `{ ok: false }`
+   * means the notice was not shown.
+   */
+  notice?(n: AdapterNotice): unknown
   dataDir: string
   log: AdapterLogger
   runFile(
@@ -388,6 +416,8 @@ export interface AdapterContext {
    * Harnu's own sessions (`externalSessions: 'none'`); a fresh copy per call.
    */
   ownSessions?(): ReadonlyArray<AdapterOwnSession>
+  /** T545 E7: what the client list says about this adapter changed. Absent: nobody listens. */
+  clientChanged?(): void
 }
 
 /** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
@@ -407,6 +437,11 @@ export interface AdapterBinding {
 export interface AgentAdapter {
   readonly id: ProviderId
   readonly displayName: string
+  /**
+   * T545 E8: this client's own environment doc, when Harnu's default one would mislead its sessions.
+   * Absent: the default. It reaches a session only through `LaunchRequest.instructions`.
+   */
+  readonly environmentDoc?: string
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>
@@ -426,6 +461,12 @@ export interface AgentAdapter {
   ): Promise<'allowed' | 'denied' | 'expired' | 'already-settled'>
   applyToolPolicy?(ref: SessionRef, policy: ToolPolicy | null): Promise<'applied' | 'unsupported'>
   interrupt?(ref: SessionRef): Promise<void>
+
+  /**
+   * T545 E7: the file outside Harnu this adapter writes into, as last read. Null before it was read,
+   * absent for an adapter that writes none. Never reads anything itself.
+   */
+  hookFile?(): ClientHookFile | null
 
   /** Release provider-side resources after the PTY host closed the session's PTY. */
   release(ref: SessionRef, why: 'stop' | 'park' | 'archive'): Promise<void>
@@ -535,6 +576,29 @@ export interface ClientStatics {
   resumeCommand: string | null
   /** The client's launch catalog and config descriptor (T545 D5, spec §5.13); null when it declares none. */
   settings: ClientSettings | null
+  /** Platforms Harnu has the client's code for but has never run it on (T545 E10). */
+  unverifiedPlatforms?: readonly NodeJS.Platform[]
+}
+
+/**
+ * The state of Harnu's own part of a file a client keeps outside Harnu's data (T545 E7):
+ * - `installed`: it is there, as Harnu writes it.
+ * - `missing`: no entry, or no file.
+ * - `disabled`: the operator switched it off.
+ * - `changed`: it differs from what Harnu writes.
+ * - `corrupt`: the file is unreadable or does not parse.
+ */
+export type ClientHookFileState = 'installed' | 'missing' | 'disabled' | 'changed' | 'corrupt'
+
+/** A file Harnu writes into outside its own data. `path` shows the home folder as `~`. */
+export interface ClientHookFile {
+  path: string
+  state: ClientHookFileState
+  /**
+   * T545 E10, Windows: why `state` alone would mislead. `check-pending` and `check-failed`: the entry
+   * is there, but Harnu has not seen its script run. The others: Harnu will not write the entry.
+   */
+  problem?: 'check-pending' | 'check-failed' | 'path-percent' | 'path-quote' | 'system-root'
 }
 
 /** One client Harnu ships an adapter for, as `clients:list` reports it. */
@@ -543,6 +607,8 @@ export interface ClientInfo extends ClientStatics {
   experimental: boolean
   /** The flag turned it on (always true for a non-experimental client). */
   enabled: boolean
+  /** This machine's platform is one of the client's `unverifiedPlatforms`. */
+  unverifiedHere: boolean
   /** What the next start turns on (T545 D4, D-6): Settings → Clients saved it, or the environment names it. */
   enabledAfterRestart: boolean
   /** From the cached probe: null until probed, false when no CLI is installed. */
@@ -553,4 +619,6 @@ export interface ClientInfo extends ClientStatics {
    * all-off until it does. A disabled client is described from its static defaults.
    */
   manifest: CapabilityManifest | null
+  /** The file outside Harnu the client's adapter writes into (T545 E7); null when there is none. */
+  hookFile: ClientHookFile | null
 }

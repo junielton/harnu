@@ -14,6 +14,7 @@ import { setUnmanagedClientsEnabled } from '../src/renderer/src/lib/unmanaged-cl
 import type { ClientInfo } from '../src/shared/agent-adapter'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
 
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
 
@@ -27,6 +28,8 @@ const CLAUDE: ClientInfo = {
   enabledAfterRestart: true,
   installed: true,
   cliVersion: '2.1.300',
+  hookFile: null,
+  unverifiedHere: false,
   manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
 }
 const COPILOT_OFF: ClientInfo = {
@@ -39,6 +42,8 @@ const COPILOT_OFF: ClientInfo = {
   enabledAfterRestart: false,
   installed: true,
   cliVersion: '1.0.124',
+  hookFile: null,
+  unverifiedHere: false,
   manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
 }
 
@@ -131,6 +136,70 @@ describe('ClientsPane', () => {
       "Couldn't save this. Check that Harnu's settings.json is valid JSON."
     )
     expect(w.text()).not.toContain('Applies after you restart Harnu.')
+  })
+
+  // T545 E7: a client that writes a file outside Harnu names it, with its state.
+  const HOOKED: ClientInfo = {
+    ...COPILOT_OFF,
+    enabled: true,
+    enabledAfterRestart: true,
+    hookFile: { path: '~/.gemini/config/hooks.json', state: 'corrupt' }
+  }
+
+  it('names the file Harnu writes and warns when its group is not in place', async () => {
+    list = [CLAUDE, HOOKED]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toBe(
+      'Harnu cannot read ~/.gemini/config/hooks.json, so it leaves the file alone and approvals stay in the client. Fix the file, then restart Harnu.'
+    )
+    // SettingHint's base colour stays on the node, as on the pane's "couldn't save" line.
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  it('says it quietly while the group is in place', async () => {
+    list = [CLAUDE, { ...HOOKED, hookFile: { path: '~/h.json', state: 'installed' } }]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toBe('Harnu keeps one hook group, harnu, in ~/h.json.')
+    expect(line.classes()).toContain('text-text-3')
+    expect(line.classes()).not.toContain('text-warning')
+  })
+
+  it.each(['disabled', 'missing', 'changed'] as const)('warns when it is %s', async (state) => {
+    list = [CLAUDE, { ...HOOKED, hookFile: { path: '~/h.json', state } }]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toContain('~/h.json')
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  // T545 E10 (delta 2): the file's state alone would say all is well, or promise a rewrite.
+  it.each([
+    ['installed', 'check-pending', 'Checking that'],
+    ['installed', 'check-failed', 'did not run'],
+    ['missing', 'path-percent', 'holds a % sign'],
+    ['changed', 'path-quote', 'holds a " sign'],
+    ['missing', 'system-root', 'SystemRoot']
+  ] as const)('%s with %s says why, in the warning colour', async (state, problem, said) => {
+    list = [CLAUDE, { ...HOOKED, hookFile: { path: '~/h.json', state, problem } }]
+    const w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-file"]')
+    expect(line.text()).toContain(said)
+    expect(line.text()).toContain('approvals stay in the client')
+    expect(line.text()).not.toContain('writes it again')
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  it('shows no such line for a client that writes none, or one that is off', async () => {
+    list = [CLAUDE, { ...HOOKED, hookFile: null }]
+    let w = await open()
+    expect(w.find('[data-test="hook-file"]').exists()).toBe(false)
+    w.unmount()
+    list = [CLAUDE, { ...HOOKED, enabled: false }]
+    setActivePinia(createPinia())
+    w = await open()
+    expect(w.find('[data-test="hook-file"]').exists()).toBe(false)
   })
 
   it('lists the Unmanaged CLIs only while that setting is on', async () => {
@@ -253,5 +322,70 @@ describe('ClientMenu → Turn on', () => {
     await w.get('[data-test="client-turn-on"]').trigger('click')
     expect(opened).toHaveBeenCalledWith('clients')
     expect(w.emitted('close')).toHaveLength(1)
+  })
+})
+
+/** T545 E6: an installed experimental client outside its tested range says which one it was. */
+describe('a version Harnu has not tested', () => {
+  const AGY = (version: string, within: boolean): ClientInfo => ({
+    provider: 'antigravity',
+    displayName: 'Antigravity CLI',
+    installCommand: null,
+    resumeCommand: null,
+    experimental: true,
+    enabled: true,
+    enabledAfterRestart: true,
+    installed: true,
+    cliVersion: version,
+    manifest: {
+      ...structuredClone(ANTIGRAVITY_MANIFEST_DEFAULTS),
+      cliVersion: version,
+      withinTestedRange: within
+    }
+  })
+
+  it('names both versions, in the warning colour', async () => {
+    list = [CLAUDE, AGY('1.7.0', false)]
+    const w = await open()
+    const line = row(w, 'antigravity').get('[data-test="version-untested"]')
+    expect(line.text()).toBe('Installed · 1.7.0, tested up to 1.6.2')
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  it('is the plain line in range, and for Claude Code whatever its version', async () => {
+    list = [
+      {
+        ...CLAUDE,
+        manifest: { ...CLAUDE.manifest!, withinTestedRange: false }
+      },
+      AGY('1.5.30', true)
+    ]
+    const w = await open()
+    expect(w.find('[data-test="version-untested"]').exists()).toBe(false)
+    expect(row(w, 'antigravity').text()).toContain('Installed · 1.5.30')
+    expect(row(w, 'claude').text()).toContain('Installed · 2.1.300')
+    expect(row(w, 'antigravity').find('.text-warning').exists()).toBe(false)
+  })
+})
+
+// T545 E10 (D-13): a client whose Windows code nobody has run says so on its row.
+describe('a client Harnu has not checked on this system', () => {
+  const HERE: ClientInfo = { ...COPILOT_OFF, unverifiedHere: true }
+
+  it('says so under the version, in the warning colour, on or off', async () => {
+    for (const enabled of [false, true]) {
+      setActivePinia(createPinia())
+      list = [CLAUDE, { ...HERE, enabled, enabledAfterRestart: enabled }]
+      const w = await open()
+      const line = row(w, 'copilot').get('[data-test="unverified-here"]')
+      expect(line.text()).toBe('Not yet checked on this system. It may not work here.')
+      expect(line.classes()).toContain('text-warning')
+      expect(row(w, 'copilot').text()).toContain('Installed · 1.0.124')
+    }
+  })
+
+  it('shows no such line for a checked client', async () => {
+    const w = await open()
+    expect(w.find('[data-test="unverified-here"]').exists()).toBe(false)
   })
 })

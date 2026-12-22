@@ -311,7 +311,9 @@ jobs:
       - name: Agent-client tests on Windows
         run: >-
           npx vitest run
+          --reporter=verbose
           tests/copilot-
+          tests/antigravity-
           tests/claude-cli
           tests/hook-bridge-provider-route.test.ts
           tests/session-folder-match.test.ts

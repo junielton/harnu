@@ -668,14 +668,17 @@ const NOTIFY_KINDS: ReadonlySet<string> = new Set(['info', 'success', 'warning',
  * `kind` falls back to `'info'` for anything unrecognized rather than
  * rejecting the call — a cosmetic default, not a validation boundary.
  */
-/** Translation keys a main-built notice may carry; only `scheduler.notice.*` keys are honored. */
+/**
+ * Translation keys a main-built notice may carry; only `scheduler.notice.*` and `clients.notice.*`
+ * keys are honored.
+ */
 export interface NoticeI18n {
   titleKey?: string
   descriptionKey?: string
   params?: Record<string, string | number>
 }
 
-const NOTICE_KEY_PATTERN = /^scheduler\.notice\.[A-Za-z]+$/
+const NOTICE_KEY_PATTERN = /^(scheduler|clients)\.notice\.[A-Za-z]+$/
 
 /** Read the optional i18n part of a `notify.push` payload; anything malformed is ignored. */
 export function noticeI18nOf(payload: Record<string, unknown>): NoticeI18n | undefined {

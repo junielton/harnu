@@ -150,6 +150,7 @@ function fakeApi() {
     ptyPauseFlow: vi.fn(),
     ptyResumeFlow: vi.fn(),
     ptyDestroy: vi.fn(),
+    ptyCancelCreate: vi.fn(),
     ptyRekey: vi.fn(),
     ptyListLive: vi.fn(async () => [] as unknown[]),
     ptyReplay: vi.fn(async () => ({ data: '', seq: 0 })),
@@ -548,5 +549,188 @@ describe('coming back to a terminal (BUG-337)', () => {
     expect(themeSetOnPage.mock.invocationCallOrder[0]).toBeLessThan(
       env.api.ptyResize.mock.invocationCallOrder[0]
     )
+  })
+})
+
+/** A `ptyCreate` that answers when the test says, as one that waits for a client's self-check. */
+function heldCreate(): { answer: (ptyId: string) => void; refuse: (reason: string) => void } {
+  let answer: (ptyId: string) => void = () => {}
+  let refuse: (reason: string) => void = () => {}
+  env.api.ptyCreate.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        answer = resolve
+        refuse = (reason) => reject(new Error(reason))
+      })
+  )
+  return { answer: (id) => answer(id), refuse: (reason) => refuse(reason) }
+}
+
+describe('a session closed while its launch is still being prepared', () => {
+  async function opening(): Promise<{
+    host: Awaited<ReturnType<typeof load>>['host']
+    sessions: Awaited<ReturnType<typeof load>>['sessions']
+    held: ReturnType<typeof heldCreate>
+    shown: Promise<void>
+  }> {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = heldCreate()
+    const shown = host.showInHost('A', 's1')
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    return { host, sessions, held, shown }
+  }
+
+  it.each(['closeSession', 'archiveSession'] as const)(
+    '%s: tells main to start nothing, and kills what it answers with',
+    async (how) => {
+      const { host, sessions, held, shown } = await opening()
+
+      sessions[how]('s1')
+      expect(env.api.ptyCancelCreate).toHaveBeenCalledWith('s1')
+      held.answer('pty-late')
+      await shown
+
+      expect(env.api.ptyDestroy).toHaveBeenCalledWith('pty-late')
+      expect(host.livePtyIdFor('s1')).toBeNull()
+      expect(fakes.FakeTerminal.all[0].disposed).toBe(true)
+    }
+  )
+
+  it('closed before main was asked, nothing is asked', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+
+    const shown = host.showInHost('A', 's1')
+    sessions.closeSession('s1')
+    await shown
+    await settle()
+
+    expect(env.api.ptyCreate).not.toHaveBeenCalled()
+    expect(fakes.FakeTerminal.all[0].disposed).toBe(true)
+  })
+
+  it('the refusal of a closed launch is not reported as a failed spawn', async () => {
+    const { sessions, held, shown } = await opening()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+
+    sessions.closeSession('s1')
+    held.refuse('The session was closed before it started')
+    await shown
+
+    expect(useUiStore().toasts).toEqual([])
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('archived, restored and shown again: the first is killed, then one new process', async () => {
+    const { host, sessions, held, shown } = await opening()
+
+    sessions.archiveSession('s1')
+    sessions.unarchiveSession('s1')
+    const again = host.showInHost('A', 's1')
+    await settle()
+    // The second launch waits for the first to answer, so main never dedupes onto the doomed one.
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
+    env.api.ptyCreate.mockImplementationOnce(async () => 'pty-2')
+    held.answer('pty-first')
+    await Promise.all([shown, again])
+
+    expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-first']])
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(2)
+    expect(host.livePtyIdFor('s1')).toBe('pty-2')
+  })
+
+  it.each([
+    ['claude', 's1'],
+    ['copilot', 'copilot:0f8fad5b-d9cb-469f-a165-70867728950e']
+  ])('a %s row launches, restarts and closes as before', async (provider, id) => {
+    const { host, sessions } = await load()
+    if (provider === 'copilot') {
+      sessions.folders[0].sessions.push({
+        ...sessions.folders[0].sessions[0],
+        sessionId: id,
+        provider: 'copilot'
+      })
+    }
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+
+    await host.showInHost('A', id)
+    expect(host.livePtyIdFor(id)).toBe('pty-1')
+    sessions.reloadSession(id)
+    await vi.waitFor(() => expect(host.livePtyIdFor(id)).toBe('pty-2'))
+    sessions.closeSession(id)
+
+    expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-1'], ['pty-2']])
+    expect(env.api.ptyCancelCreate).not.toHaveBeenCalled()
+    expect(host.livePtyIdFor(id)).toBeNull()
+  })
+})
+
+describe('a launch that failed counts as ended (BUG-13)', () => {
+  type Sessions = Awaited<ReturnType<typeof load>>['sessions']
+  const STARTS: Array<[string, (s: Sessions) => string]> = [
+    ['a new session', (s) => s.createNewSession('/work/acme')!],
+    ['a fork', (s) => s.createForkedSession('s1')!],
+    ['a resume', () => 's2']
+  ]
+
+  it.each(STARTS)('%s does not keep a deleted folder listed', async (_name, start) => {
+    const { host, sessions } = await load()
+    const { classifyFolder } = await import('../src/renderer/src/stores/folder-zones')
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockRejectedValue(new Error('no such folder'))
+    const id = start(sessions)
+    await host.showInHost('A', id)
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    await settle()
+
+    const folder = sessions.folders[0]
+    const zone = classifyFolder(
+      { ...folder, diskExists: false },
+      {
+        nowMs: Date.now(),
+        activeWindowMs: 60_000,
+        hiddenPaths: new Set(),
+        livePtySessionIds: new Set<string>()
+      }
+    )
+    expect(zone).toBe('stale')
+  })
+
+  it('the next launch counts as starting again', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('busy'))
+    const id = sessions.createNewSession('/work/acme')!
+    await host.showInHost('A', id)
+    await settle()
+    const row = (): { launch?: string } =>
+      sessions.folders[0].sessions.find((s) => s.sessionId === id)!
+    expect(row().launch).toBe('failed')
+
+    const held = heldCreate()
+    await host.showInHost('A', null)
+    const again = host.showInHost('A', id)
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalledTimes(2))
+    expect(row().launch).toBe('pending')
+    held.answer('pty-2')
+    await again
+    expect(row().launch).toBeUndefined()
+  })
+
+  it('a resume being prepared is running, and is not once its row is archived', async () => {
+    const { host, sessions } = await load()
+    const { isRunningSession } = await import('../src/renderer/src/stores/folder-zones')
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = heldCreate()
+    const shown = host.showInHost('A', 's1')
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    const row = (): never => sessions.folders[0].sessions.find((s) => s.sessionId === 's1') as never
+    expect(isRunningSession(row(), new Set<string>())).toBe(true)
+
+    sessions.archiveSession('s1')
+    held.refuse('closed')
+    await shown
+    expect(isRunningSession(row(), new Set<string>())).toBe(false)
   })
 })

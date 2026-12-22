@@ -6289,7 +6289,9 @@
     "title": "Com {client}: {limits}",
     "approvalsInClient": "aprovações são respondidas no cliente",
     "noEnvironmentDoc": "sem documento de ambiente",
-    "noMcpVerbs": "sem verbos do Harnu"
+    "noMcpVerbs": "sem verbos do Harnu",
+    "untested": "{client} {version}, testado até {max}",
+    "docMissed": "Iniciada sem o documento de ambiente do Harnu"
   },
   "clients": {
     "runWith": "Executar com",
@@ -6336,9 +6338,25 @@
       "bypass": "Ignorar permissões"
     },
     "pane": {
+      "hookProblem": {
+        "check-pending": "Verificando se o hook do Harnu roda. Até lá, as aprovações ficam no cliente.",
+        "check-failed": "O hook do Harnu não rodou neste computador (política ou instalação do PowerShell), então as aprovações ficam no cliente. O Harnu tenta de novo na próxima sessão ou reinício.",
+        "path-percent": "O Harnu não vai gravar o grupo de hooks: o caminho do script tem um sinal %, então as aprovações ficam no cliente.",
+        "path-quote": "O Harnu não vai gravar o grupo de hooks: o caminho do script tem um sinal \", então as aprovações ficam no cliente.",
+        "system-root": "O Harnu não vai gravar o grupo de hooks: SystemRoot não dá um caminho utilizável para o Windows PowerShell, então as aprovações ficam no cliente."
+      },
+      "hookFile": {
+        "installed": "O Harnu mantém um grupo de hooks, harnu, em {path}.",
+        "disabled": "Você desativou o grupo de hooks do Harnu em {path}, então as aprovações ficam no cliente.",
+        "missing": "O grupo de hooks do Harnu não está em {path}. O Harnu grava ele de novo na próxima inicialização; até lá as aprovações ficam no cliente.",
+        "changed": "O grupo de hooks do Harnu em {path} foi editado. O Harnu grava ele de novo na próxima inicialização; até lá as aprovações ficam no cliente.",
+        "corrupt": "O Harnu não consegue ler {path}, então não mexe no arquivo e as aprovações ficam no cliente. Corrija o arquivo e reinicie o Harnu."
+      },
       "title": "Clientes",
       "hint": "As CLIs de agente com que o Harnu pode rodar sessões. Um cliente experimental fica desligado até você ligá-lo aqui.",
       "version": "Instalado · {version}",
+      "versionUntested": "Instalado · {version}, testado até {max}",
+      "unverifiedHere": "Ainda não verificado neste sistema. Pode não funcionar aqui.",
       "use": "Usar {client}",
       "unmanaged": "CLIs não gerenciadas",
       "unmanagedHint": "O Harnu reconhece estas em um terminal, mas não as executa nem gerencia.",
@@ -6364,7 +6382,12 @@
       "title": "{client} · Experimental"
     },
     "defaultClient": "Cliente padrão",
-    "defaultPill": "{client} (padrão)"
+    "defaultPill": "{client} (padrão)",
+    "notice": {
+      "unreadableHookTitle": "O Harnu não conseguiu ler um hook do {client} {version}",
+      "unreadableHookTitleUnknown": "O Harnu não conseguiu ler um hook do {client}, de versão desconhecida",
+      "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}."
+    }
   },
   "clientLaunch": {
     "optionsHeading": "Opções do {client}",
@@ -6376,6 +6399,38 @@
       "context": "Contexto",
       "tools": "Ferramentas",
       "advanced": "Avançado"
+    },
+    "antigravity": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "hint": "--model — qualquer modelo que `agy models` lista. Vazio usa o padrão do Antigravity."
+        },
+        "effort": {
+          "label": "Esforço",
+          "hint": "--effort — quanto tempo o modelo pensa antes de responder."
+        },
+        "posture": {
+          "label": "Postura",
+          "hint": "Perguntar confirma cada tool call, Aceitar edições e Auto aprovam mais por conta própria (--mode), Planejar planeja antes de agir, Ignorar permissões aprova tudo."
+        },
+        "addDirs": {
+          "label": "Diretórios extras",
+          "hint": "--add-dir — mais diretórios que o Antigravity pode ler e escrever, um por linha."
+        },
+        "agent": {
+          "label": "Agente",
+          "hint": "--agent — o agente com que começar (`agy agents` lista todos)."
+        },
+        "sandbox": {
+          "label": "Sandbox",
+          "hint": "--sandbox — executa comandos de terminal com restrições."
+        },
+        "extraArgs": {
+          "label": "Argumentos extras",
+          "hint": "Passados ao agy como estão. As flags que o Harnu define são removidas."
+        }
+      }
     },
     "copilot": {
       "fields": {
@@ -6435,7 +6490,60 @@
     "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
     "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
     "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
+    "versionNotFound": "{client} não foi encontrado, então a versão é desconhecida. Somente leitura até o Harnu encontrá-lo de novo.",
+    "versionUnreadable": "O Harnu não consegue ler a versão do {client}. Somente leitura até ele responder.",
     "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
+    "antigravity": {
+      "options": {
+        "agentModeDefault": "Padrão"
+      },
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "desc": "O modelo com que as novas sessões começam. Vazio usa o padrão do Antigravity."
+        },
+        "agentMode": {
+          "label": "Modo do agente",
+          "desc": "Quanto o Antigravity faz sozinho. Padrão é o que mais pergunta; Planejar planeja antes de agir."
+        },
+        "toolPermission": {
+          "label": "Permissão de ferramentas",
+          "desc": "Quando uma tool call precisa da sua revisão. Sempre prosseguir executa todas sem perguntar."
+        },
+        "allowNonWorkspaceAccess": {
+          "label": "Arquivos fora do workspace",
+          "desc": "Permite que o Antigravity leia e escreva fora da pasta em que foi iniciado."
+        },
+        "enableTerminalSandbox": {
+          "label": "Sandbox de terminal",
+          "desc": "Executa comandos de terminal com restrições."
+        },
+        "notifications": {
+          "label": "Notificações",
+          "desc": "Notificações na área de trabalho quando o Antigravity precisa de você."
+        },
+        "showThinking": {
+          "label": "Mostrar raciocínio",
+          "desc": "Mostra o raciocínio do modelo enquanto ele trabalha."
+        },
+        "verbosity": {
+          "label": "Verbosidade",
+          "desc": "Quanto detalhe o Antigravity mostra sobre cada passo."
+        },
+        "colorScheme": {
+          "label": "Esquema de cores",
+          "desc": "As cores da interface de terminal do Antigravity."
+        },
+        "editorMode": {
+          "label": "Modo do editor",
+          "desc": "Atalhos do Vim no prompt."
+        },
+        "historySize": {
+          "label": "Tamanho do histórico",
+          "desc": "Quantos prompts o Antigravity guarda. -1 guarda todos."
+        }
+      }
+    },
     "copilot": {
       "fields": {
         "model": {

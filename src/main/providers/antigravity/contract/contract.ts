@@ -6,8 +6,8 @@
  *  - the probe (`../probe.ts`) turns a capability off when the installed CLI no longer lists a
  *    flag or subcommand that capability `gates` on;
  *  - `tests/antigravity-contract.test.ts` checks, on every PR, that the declared usage is in the
- *    surface snapshot (`surface.json`) and that the snapshot is what the committed 1.5.30 help
- *    pages (`tests/fixtures/antigravity/1.5.30/`) parse to;
+ *    surface snapshot (`surface.json`) and that the snapshot is what the committed 1.6.2 help
+ *    pages (`tests/fixtures/antigravity/1.6.2/`) parse to;
  *  - the drift watcher (`scripts/provider-drift/antigravity-drift.ts`, run daily by
  *    `.github/workflows/provider-drift.yml`) diffs the latest release's surface against the snapshot.
  *
@@ -16,7 +16,7 @@
  * {@link ANTIGRAVITY_BEHAVIOUR_PINS}, with its evidence: a maintainer re-checks them by hand before
  * raising the tested range past a minor version (plan D-8).
  *
- * Only what the 1.5.30 help or a probe (A6, E0) recorded is declared here: nothing unverified.
+ * Only what a vendor help page or a probe (A6, E0) recorded is declared here: nothing unverified.
  *
  * Pure data: no Node or Electron import, so the drift script loads it as is.
  */
@@ -36,8 +36,11 @@ export type AntigravityGate =
   | 'launch.effort'
   | 'launch.postures'
 
-/** The version `surface.json` and the E0 probes were captured from (2026-12-12). */
-export const ANTIGRAVITY_TESTED_VERSION = '1.5.30'
+/**
+ * The version `surface.json` was captured from and the behaviour pins were last re-checked on,
+ * signed in (2026-12-22, `docs/studies/T545-E6-antigravity-1.6.1-pins.md`).
+ */
+export const ANTIGRAVITY_TESTED_VERSION = '1.6.2'
 
 /**
  * The versions the contract was verified against. `min` is 1.5.30 because before it a
@@ -45,7 +48,7 @@ export const ANTIGRAVITY_TESTED_VERSION = '1.5.30'
  * "no decision". A newer release is "outside the tested range" until a maintainer reviews its drift
  * report and raises `max`; past a minor version only after the pins below are re-checked signed in.
  */
-export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.5.30' } as const
+export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.6.2' } as const
 
 /**
  * The subcommands whose own help is part of the snapshot (top level is always read). The drift
@@ -54,9 +57,20 @@ export const ANTIGRAVITY_TESTED_RANGE = { min: '1.5.30', max: '1.5.30' } as cons
 export const ANTIGRAVITY_SURFACE_SUBCOMMANDS = ['conversations', 'mcp', 'plugin'] as const
 
 const LAUNCH = 'providers/antigravity/adapter.ts (launch and resume, T545 E3)'
-const SETTINGS = 'providers/antigravity/adapter.ts (a session-only settings object, T545 E7)'
+const CATALOG = 'providers/antigravity/launch-catalog.ts (T545 E7)'
 
-export const ANTIGRAVITY_DECLARED_FLAGS: readonly DeclaredFlag<AntigravityGate>[] = [
+/** A declared flag, with the release that added it when that is newer than the snapshot. */
+export type AntigravityFlag = DeclaredFlag<AntigravityGate> & {
+  /** A release older than this cannot have dropped the flag: it never had it. */
+  since?: string
+}
+
+export const ANTIGRAVITY_DECLARED_FLAGS: readonly AntigravityFlag[] = [
+  {
+    flag: '--no-server',
+    usedBy: `${LAUNCH}: every Harnu launch and resume runs standalone, never inside a shared CLI server (plan E6-2)`,
+    since: '1.6.0'
+  },
   {
     flag: '--conversation',
     usedBy: `${LAUNCH}: resume, as --conversation=<id> (E0, P-9)`,
@@ -84,11 +98,24 @@ export const ANTIGRAVITY_DECLARED_FLAGS: readonly DeclaredFlag<AntigravityGate>[
   },
   {
     flag: '--settings',
-    usedBy: `${SETTINGS}: agentMode, toolPermission and permissions (A6 check 9: it refuses hooks and mcpServers)`
+    usedBy: `${LAUNCH}: the ask posture, as one --settings=<ANTIGRAVITY_ASK_SETTINGS> argument (plan E7-1)`
   },
+  { flag: '--add-dir', usedBy: CATALOG },
+  { flag: '--agent', usedBy: CATALOG },
+  { flag: '--sandbox', usedBy: CATALOG },
   // `agy --version` prints the version but the help does not list it (1.5.30).
   { flag: '--version', usedBy: 'providers/antigravity/cli.ts (version probe)', listed: false }
 ]
+
+/*
+ * Windows (T545 E10). Read from the vendor's docs and changelog, never run on a Windows machine
+ * (`docs/dev/windows-check-T545-antigravity.md`, W-2 and W-4):
+ *  - the CLI installs as `%LOCALAPPDATA%\agy\bin\agy.exe` (`cli.ts`);
+ *  - it keeps `.gemini` under `%USERPROFILE%` (`paths.ts`);
+ *  - it runs hook commands through `cmd.exe` (changelog 1.5.8), so Harnu's group names PowerShell
+ *    (`hook-file.ts`).
+ * The tested range above says nothing about Windows.
+ */
 
 export const ANTIGRAVITY_DECLARED_COMMANDS: readonly DeclaredCommand<AntigravityGate>[] = [
   {
@@ -151,15 +178,32 @@ export const ANTIGRAVITY_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<Antigr
   { event: 'Stop', usedBy: `${HOOKS}: task state (fullyIdle, terminationReason)` }
 ]
 
+const TAB = 'providers/antigravity/config-descriptor.ts (T545 E7)'
+const ASK = 'providers/antigravity/launch-args.ts: the ask posture, through --settings (E7-1)'
+const TAB_AND_ASK = `${TAB}; ${ASK}`
+const READ_ONLY =
+  'providers/antigravity/config-descriptor.ts: shown read-only, never written (plan E7-2)'
+
 /**
- * The `--settings` keys Harnu passes (A6 check 9). `agy`'s help documents no key list, so the
- * surface has none and these are never compared: declared for the record.
+ * The `settings.json` keys Harnu relies on: the ones the config tab edits, the two the Ask posture
+ * sets and the two the tab only shows. `agy`'s help documents no key list, so the drift job compares
+ * them with the top-level properties of the vendor's settings schema (`settings-schema.ts`, E7-3).
  */
 export const ANTIGRAVITY_DECLARED_CONFIG_KEYS: readonly DeclaredConfigKey<AntigravityGate>[] = [
-  'agentMode',
-  'toolPermission',
-  'permissions'
-].map((key) => ({ key, usedBy: SETTINGS }))
+  { key: 'model', usedBy: TAB },
+  { key: 'agentMode', usedBy: TAB_AND_ASK },
+  { key: 'toolPermission', usedBy: TAB_AND_ASK },
+  { key: 'allowNonWorkspaceAccess', usedBy: TAB },
+  { key: 'enableTerminalSandbox', usedBy: TAB },
+  { key: 'notifications', usedBy: TAB },
+  { key: 'showThinking', usedBy: TAB },
+  { key: 'verbosity', usedBy: TAB },
+  { key: 'colorScheme', usedBy: TAB },
+  { key: 'editorMode', usedBy: TAB },
+  { key: 'historySize', usedBy: TAB },
+  { key: 'permissions', usedBy: READ_ONLY },
+  { key: 'trustedWorkspaces', usedBy: READ_ONLY }
+]
 
 /** A behaviour Harnu relies on that the vendor does not document, or documents differently. */
 export interface BehaviourPin {

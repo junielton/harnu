@@ -189,11 +189,26 @@ jobs:
           fi
           echo "AGY_BIN=$bin" >> "$GITHUB_ENV"
 
+      # T545 E7: `agy`'s help lists no settings keys; the vendor's public schema does. A download
+      # that fails leaves no file, and the script reports it without failing the job.
+      - name: Download the settings schema
+        id: settings-schema
+        continue-on-error: true
+        run: |
+          code=$(curl -sS -o "$RUNNER_TEMP/agy-settings-schema.json" -w '%{http_code}' --max-time 30 https://antigravity.google/schemas/v1/settings.json || echo 000)
+          echo "schema_http=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" = 200 ] || rm -f "$RUNNER_TEMP/agy-settings-schema.json"
+
       - name: Compare with the contract
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          schema=()
+          if [ -f "$RUNNER_TEMP/agy-settings-schema.json" ]; then
+            schema=(--settings-schema "$RUNNER_TEMP/agy-settings-schema.json")
+          fi
           npx vite-node scripts/provider-drift/antigravity-drift.ts -- check \
+            "${schema[@]}" \
             --bin "$AGY_BIN" \
             --installer-url https://antigravity.google/cli/install.sh \
             --installer-script "$RUNNER_TEMP/install.sh" \

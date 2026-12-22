@@ -34,12 +34,19 @@
 import type {
   AdapterContext,
   AdapterEvent,
+  AdapterNotice,
   AdapterOwnSession,
   HarnuSessionId,
   ProviderId
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { adapterFor, mintsSessionIdFor, resetAdaptersForTests } from './adapter-registry'
+import {
+  adapterFor,
+  mintsSessionIdFor,
+  recordManifest,
+  resetAdaptersForTests,
+  clientChanged
+} from './adapter-registry'
 import { isHookSource, type HookInput } from './hook-source'
 
 export const EARLY_BUFFER_MAX_EVENTS = 512
@@ -366,10 +373,12 @@ export function forgetHook(provider: ProviderId, nativeId: string): void {
  */
 export async function startAdapterRouter(
   providers: ProviderId[],
-  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions'>,
+  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions' | 'manifestChanged' | 'notice'>,
   host: {
     /** T545 E5: the own-session ledger's entries for a provider that lists only its own. */
     ownSessions?(provider: ProviderId): ReadonlyArray<AdapterOwnSession>
+    /** T545 E6: show the operator an adapter's notice; its answer goes back to the adapter. */
+    notice?(provider: ProviderId, n: AdapterNotice): unknown
   } = {}
 ): Promise<void> {
   for (const provider of providers) {
@@ -377,6 +386,10 @@ export async function startAdapterRouter(
     await adapter.start({
       ...context,
       emit: (ev) => void router.route(provider, ev),
+      manifestChanged: (m) => recordManifest(provider, m),
+      ...(host.notice ? { notice: (n: AdapterNotice) => host.notice!(provider, n) } : {}),
+      // T545 E7: Settings → Clients re-reads the list.
+      clientChanged: () => clientChanged(),
       // T545 E5: this provider's bindings only, copied, so an adapter can neither see another
       // client's rows nor change the router's.
       bindings: () =>

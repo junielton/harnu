@@ -112,7 +112,10 @@ deterministically, and never committed.
 `fleet-palette.perf.ts`, `cold-boot.perf.ts`) runs on this fixture. A case that sets
 `fixture: { copilot: true }` also gets a Copilot CLI session store (T545 D8): 10,000 sessions under
 `session-state/<id>/`, 15 of them holding a lock, spread over the worktrees. Every other case builds the
-Claude fixture exactly as before. `scripts/perf/reference-fleet.mjs` runs the suite at a pinned commit, folds
+Claude fixture exactly as before. A case that sets `fixture: { antigravity: true }` gets Antigravity
+conversations (T545 E10): 10,000 bound to Harnu, a `brain/<id>/` folder for all but every 10th, and 15 held by
+a launched row. That is above what the app holds (it keeps at most 4,096 bound conversations per client,
+`own-session-ledger.ts`). `scripts/perf/reference-fleet.mjs` runs the suite at a pinned commit, folds
 several runs into medians, and compares two folds (`--compare`).
 
 **An adapter must** be measured on the reference fleet before its feature flag is lifted (spec §5.12, plan
@@ -138,8 +141,28 @@ _enforced_ by `tests/perf/monitor-overhead.perf.ts`.
 
 **An adapter must** run its work under an owner that names the adapter, so a stall from a second provider is
 never reported as Claude's or as unowned. The scheme is `adapter:<provider>.<job>` with the owner kind `job`
-(ADR-0028 §10): for Copilot, `list`, `boot-watch`, `hook:<event>` and `headless-parse`
-(`tests/stall-owner-adapter.test.ts`).
+(ADR-0028 §10): for Copilot, `list`, `boot-watch`, `hook:<event>` and `headless-parse`; for Antigravity,
+`list`, `boot-watch`, `hook:<event>`, `launch` and, on Windows, `hook-check`
+(`tests/stall-owner-adapter.test.ts`, `tests/antigravity-hook-check.test.ts`); the own-session ledger adds
+`boot-check` and `ledger-save`. Each Antigravity job
+has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
+
+| Case                                | Owner                              | Runs                 |
+| ----------------------------------- | ---------------------------------- | -------------------- |
+| `main/antigravity-sessions-refresh` | `adapter:antigravity.list`         | every 30 s           |
+| `main/antigravity-boot-watch`       | `adapter:antigravity.boot-watch`   | once per launch      |
+| `main/antigravity-hook-burst`       | `adapter:antigravity.hook:<event>` | once per hook event  |
+| `main/antigravity-launch-prep`      | `adapter:antigravity.launch`       | once per launch      |
+| `main/antigravity-hook-check`       | `adapter:antigravity.hook-check`   | once per app run     |
+| `main/antigravity-ledger-load`      | `ledger:own-sessions.load`         | once at start        |
+| `main/antigravity-boot-prune`       | `adapter:antigravity.boot-check`   | once at start        |
+| `main/antigravity-ledger-note`      | `adapter:antigravity.ledger-save`  | per new conversation |
+
+The last three are the own-session ledger (`own-session-ledger.ts`, T545 E5), run at its cap of 4,096
+conversations. Its file holds every client, so reading it names no adapter.
+
+An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a
+refresh sits after an `await` in the shared config reader, so a stall there is named by the sampled stack.
 
 ### Numbers not cited anywhere: P2, P5, P6, P7
 

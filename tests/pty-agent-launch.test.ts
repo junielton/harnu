@@ -236,6 +236,21 @@ describe('an experimental agent client in the PTY host', () => {
     expect(h.launches.at(-1)).not.toHaveProperty('prompt')
   })
 
+  // T545 E8: the PTY host offers Harnu's environment doc to every agent launch as a function, so it is
+  // read only when `resolveAgentLaunch` finds the client takes it (the test above pins no read here).
+  it("T545 E8: offers Harnu's environment doc to the launch, outside argv and env", async () => {
+    const pty = await import('../src/main/pty')
+    pty.setHarnuPreambleProvider((own) => own ?? 'ENVIRONMENT-DOC')
+    await create({ agent: { provider: 'copilot' } })
+    const offered = h.launches.at(-1)!.instructions as (own?: string) => string
+    expect(offered()).toBe('ENVIRONMENT-DOC')
+    // A client that brings its own document has it composed by the same provider.
+    expect(offered('THE-CLIENT-DOC')).toBe('THE-CLIENT-DOC')
+    expect(h.spawned.at(-1)!.args.join(' ')).not.toContain('ENVIRONMENT-DOC')
+    expect(JSON.stringify(h.spawned.at(-1)!.env)).not.toContain('ENVIRONMENT-DOC')
+    pty.setHarnuPreambleProvider(() => '')
+  })
+
   it("spawns the adapter's spec, with its env over the sanitized base", async () => {
     await create({ agent: { provider: 'copilot', model: 'gpt-5', posture: 'plan' } })
     expect(h.launches.at(-1)).toMatchObject({
@@ -281,6 +296,60 @@ describe('an experimental agent client in the PTY host', () => {
     expect(ended[0]).toMatchObject({ provider: 'copilot', address: `copilot:${NATIVE}` })
     expect(ended[0].event).toMatchObject({ reason: 'natural', exitCode: 0 })
     expect(router.adapterBindings().some((b) => b.harnuSessionId === harnuSessionId)).toBe(false)
+  })
+
+  // T545 E8: the adapter may hold something for a session until it is used (Antigravity: the
+  // environment doc, about 150 KB, 32 sessions at most), so a session that ends is released.
+  it('releases the session at the adapter when its process ends, is closed, parked or fails', async () => {
+    const clients = await import('../src/main/experimental-clients')
+    await clients.loadExperimentalClients(async () => ['copilot'], {})
+    const registry = await import('../src/main/adapter-registry')
+    const release = vi.spyOn(registry.adapterFor('copilot'), 'release')
+    const released = (): unknown[] => release.mock.calls.map(([ref, why]) => [ref, why])
+    const last = (): string => String(h.launches.at(-1)!.harnuSessionId)
+
+    await create({ agent: { provider: 'copilot' } })
+    expect(released()).toEqual([])
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+
+    release.mockClear()
+    const closed = await create({ agent: { provider: 'copilot' } })
+    h.listeners.get('pty:destroy')!({}, closed)
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+
+    release.mockClear()
+    await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-park' })
+    h.handlers.get('pty:park')!({}, 'synthetic-e8-park')
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'park']])
+
+    release.mockClear()
+    h.failNextSpawn = true
+    await expect(create({ agent: { provider: 'copilot' } })).rejects.toThrow(/posix_spawnp/)
+    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+    release.mockRestore()
+    clients.resetExperimentalClientsForTests()
+  })
+
+  // T545 E8: what the adapter holds under a row that runs again is the new process's.
+  it('does not release a session whose row already runs again', async () => {
+    const clients = await import('../src/main/experimental-clients')
+    await clients.loadExperimentalClients(async () => ['copilot'], {})
+    const registry = await import('../src/main/adapter-registry')
+    const release = vi.spyOn(registry.adapterFor('copilot'), 'release')
+    const first = await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-again' })
+    const old = h.spawned.at(-1)!
+    h.listeners.get('pty:destroy')!({}, first)
+    await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-again' })
+    expect(h.spawned.at(-1)).not.toBe(old)
+    old.exit({ exitCode: 0 })
+    expect(release).not.toHaveBeenCalled()
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(release).toHaveBeenCalledTimes(1)
+    release.mockRestore()
+    clients.resetExperimentalClientsForTests()
   })
 
   it('a refused launch spawns nothing', async () => {
@@ -393,4 +462,62 @@ describe('a client that returns its own session id in the PTY host (T545 E1)', (
     expect(pty.agentPtyIdentity(row)?.nativeId).toBeNull()
     h.spawned.at(-1)!.exit({ exitCode: 0 })
   })
+})
+
+/**
+ * A restart replaces the process of a row. The old one can end after the new one runs: that end is
+ * not the row's, so the new launch keeps its binding and what Harnu knows of it.
+ */
+describe('the end of a replaced agent process', () => {
+  it.each(['copilot', 'antigravity'])('%s: leaves the new launch alone', async (provider) => {
+    const router = await import('../src/main/adapter-router')
+    const { createSignalMonitor } = await import('../src/main/session-signal')
+    const monitor = createSignalMonitor({
+      deadlineMs: () => 60_000,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      onChange: () => {}
+    })
+    const stopMonitor = router.addRouterSink((routedEvent) => monitor.observe(routedEvent))
+    const key = `synthetic-replaced-${provider}`
+    const first = await create({ agent: { provider }, sessionKey: key })
+    const old = h.spawned.at(-1)!
+    h.listeners.get('pty:destroy')!({}, first)
+    await create({ agent: { provider }, sessionKey: key })
+    router.routeAdapterEvent(provider, {
+      ref: { harnuSessionId: key },
+      at: Date.now(),
+      type: 'session.metadata.updated',
+      metadata: { approvals: 'client' }
+    })
+    routed.length = 0
+
+    old.exit({ exitCode: 0, signal: 1 })
+
+    expect(routed.filter((r) => r.event.type === 'session.ended')).toEqual([])
+    expect(monitor.snapshot()).toMatchObject([{ harnuSessionId: key, approvalsInClient: true }])
+    expect(router.adapterBindings().some((b) => b.harnuSessionId === key)).toBe(true)
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    expect(routed.filter((r) => r.event.type === 'session.ended')).toHaveLength(1)
+    expect(monitor.snapshot()).toEqual([])
+    stopMonitor()
+  })
+})
+
+// A new client's row moves to its real id once the transcript is listed, and a restart launches it
+// under that one. What the first launch left under the old name still ends with its process.
+it('a replaced process of a row that moved to its real id still ends its old name', async () => {
+  const first = await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-moved' })
+  const old = h.spawned.at(-1)!
+  h.listeners.get('pty:rekey')!({}, 'synthetic-moved', 'copilot:moved')
+  h.listeners.get('pty:destroy')!({}, first)
+  await create({ agent: { provider: 'copilot' }, sessionKey: 'copilot:moved' })
+  routed.length = 0
+
+  old.exit({ exitCode: 0, signal: 1 })
+
+  expect(
+    routed.filter((r) => r.event.type === 'session.ended').map((r) => r.event.ref.harnuSessionId)
+  ).toEqual(['synthetic-moved'])
+  h.spawned.at(-1)!.exit({ exitCode: 0 })
 })

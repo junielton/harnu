@@ -16,11 +16,18 @@
  * transcripts: a heavy user who moved all their work to Copilot) and 15 live. No real heavy Copilot
  * fleet has been measured, so this is the worst case, not a measurement. A case that does not ask
  * gets exactly the fixture it got before D8.
+ *
+ * T545 E10 (plan E10-2): a case that measures the Antigravity adapter asks for its conversations
+ * (`{ antigravity: true }`): 10,000 Harnu bound, each with its `brain/<id>/` folder except every
+ * 10th (bound, but `agy` never wrote it), and 15 launched rows still held. The same worst case as
+ * Copilot's; no real heavy Antigravity fleet has been measured. The app itself keeps at most 4,096
+ * bound conversations per client (`own-session-ledger.ts`), so this is above what it can hold.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { V3Mission } from '../../../src/main/missions/v3-read'
+import type { OwnedConversation } from '../../../src/main/providers/antigravity/session-store'
 import { buildV3MissionFile, v3MissionPath } from '../../helpers/v3-mission-file'
 import { realTmpdir } from '../../helpers/tmp'
 
@@ -38,6 +45,10 @@ export interface ScaleSpec {
   copilotSessions: number
   /** Copilot sessions Harnu launched and still holds (each has its `inuse.<pid>.lock`). */
   copilotLive: number
+  /** Antigravity conversations Harnu bound (built only with `{ antigravity: true }`). */
+  antigravitySessions: number
+  /** Antigravity rows Harnu launched and still holds. */
+  antigravityLive: number
 }
 
 export const REFERENCE_SCALE: ScaleSpec = {
@@ -48,7 +59,9 @@ export const REFERENCE_SCALE: ScaleSpec = {
   missions: 50,
   liveSessions: 15,
   copilotSessions: 10_000,
-  copilotLive: 15
+  copilotLive: 15,
+  antigravitySessions: 10_000,
+  antigravityLive: 15
 }
 
 /** The spec at `factor` of the reference scale; every dimension keeps at least 1 (live sessions at least 3). */
@@ -62,7 +75,9 @@ export function scaled(spec: ScaleSpec, factor: number): ScaleSpec {
     missions: f(spec.missions),
     liveSessions: f(spec.liveSessions, 3),
     copilotSessions: f(spec.copilotSessions),
-    copilotLive: f(spec.copilotLive, 3)
+    copilotLive: f(spec.copilotLive, 3),
+    antigravitySessions: f(spec.antigravitySessions),
+    antigravityLive: f(spec.antigravityLive, 3)
   }
 }
 
@@ -92,12 +107,20 @@ export interface ScaleFixture {
   copilotSessionIds: string[]
   /** The Copilot sessions Harnu holds: each folder has a lock of a running Copilot. */
   copilotLiveIds: string[]
+  /** `agy`'s `brain/`; it does not exist unless the fixture was built with `{ antigravity: true }`. */
+  antigravityBrainRoot: string
+  /** The conversations Harnu bound, oldest first. */
+  antigravityOwned: OwnedConversation[]
+  /** The newest of them: the launched rows Harnu still holds. */
+  antigravityLiveIds: string[]
   cleanup(): Promise<void>
 }
 
 export interface FixtureOptions {
   /** Build the Copilot session store too (T545 D8). */
   copilot?: boolean
+  /** Build the Antigravity conversations too (T545 E10). */
+  antigravity?: boolean
   /**
    * Build here instead of a fresh temp dir: an empty or missing directory, for a fleet a live run
    * keeps (`scripts/perf/materialize-fleet.mjs`, which checks the path first).
@@ -124,6 +147,41 @@ async function writeAll(files: string[], body: string): Promise<void> {
 /** A Copilot session id, deterministic in `n` and never equal to a Claude one. */
 export const copilotIdOf = (n: number): string =>
   `${hex(n, 8)}-c0d1-4000-8000-${hex(n * 104729 + 7, 12)}`
+
+/** An Antigravity conversation id, deterministic in `n` and never equal to a Copilot one. */
+export const antigravityIdOf = (n: number): string =>
+  `${hex(n, 8)}-a000-4000-8000-${hex(n * 104729 + 7, 12)}`
+
+/**
+ * Antigravity's `brain/`: one folder per conversation with a small file in it. Every 10th bound
+ * conversation has no folder, the case the listing reports as not resumable. Harnu keeps the
+ * conversations it bound, so they are returned as that list, not read back from disk.
+ */
+async function buildAntigravity(
+  root: string,
+  spec: ScaleSpec,
+  folders: string[]
+): Promise<{ owned: OwnedConversation[]; live: string[] }> {
+  await mkdir(root, { recursive: true })
+  const owned = Array.from({ length: spec.antigravitySessions }, (_, n) => ({
+    nativeId: antigravityIdOf(n),
+    cwd: folders[n % folders.length],
+    boundAt: Date.UTC(2026, 11, 1, 9) + n * 1000
+  }))
+  const overview = 'x'.repeat(63) + '\n'
+  const BATCH = 64
+  for (let i = 0; i < owned.length; i += BATCH) {
+    await Promise.all(
+      owned.slice(i, i + BATCH).map(async (c, k) => {
+        if ((i + k) % 10 === 0) return
+        const dir = join(root, c.nativeId)
+        await mkdir(dir, { recursive: true })
+        await writeFile(join(dir, 'overview.txt'), overview)
+      })
+    )
+  }
+  return { owned, live: owned.slice(-spec.antigravityLive).map((c) => c.nativeId) }
+}
 
 /**
  * Copilot's session store, in the shapes of Copilot CLI 1.0.124 (A4 study, the committed
@@ -260,6 +318,15 @@ export async function buildScaleFixture(
       )
     : { ids: [], live: [] }
 
+  const antigravityBrainRoot = join(home, '.gemini', 'antigravity-cli', 'brain')
+  const antigravity = opts.antigravity
+    ? await buildAntigravity(
+        antigravityBrainRoot,
+        spec,
+        worktrees.map((w) => w.path)
+      )
+    : { owned: [], live: [] }
+
   return {
     spec,
     home,
@@ -268,6 +335,9 @@ export async function buildScaleFixture(
     copilotStateRoot,
     copilotSessionIds: copilot.ids,
     copilotLiveIds: copilot.live,
+    antigravityBrainRoot,
+    antigravityOwned: antigravity.owned,
+    antigravityLiveIds: antigravity.live,
     slugs,
     knownSessionIds,
     liveSessionIds,

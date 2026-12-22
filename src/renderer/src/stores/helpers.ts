@@ -609,6 +609,33 @@ export const useHelpersStore = defineStore('helpers', () => {
     { flush: 'sync' }
   )
 
+  // BUG-13: panes with no process behind them: the launch failed, it ended at once and the pane was
+  // kept, or the pane was put back after a restart and has not launched (off screen it never mounts).
+  const deadPanes = ref<Set<string>>(new Set())
+
+  function setPaneProcess(paneId: string, alive: boolean): void {
+    if (deadPanes.value.has(paneId) !== alive) return
+    const next = new Set(deadPanes.value)
+    if (alive) next.delete(paneId)
+    else next.add(paneId)
+    deadPanes.value = next
+  }
+
+  // BUG-13: a pane that runs a process holds its folder in the sidebar like a session row does.
+  const holdsFolder = (p: AnyHelperPane): boolean =>
+    paneRegistry[p.type]?.ptyKind !== undefined && !('exited' in p) && !deadPanes.value.has(p.id)
+
+  watch(
+    () =>
+      [...byWorktree.value]
+        .filter(([, state]) => state.panes.some(holdsFolder))
+        .map(([path]) => path)
+        .sort()
+        .join('\n'),
+    (key) => sessions.setTerminalFolders(key ? key.split('\n') : []),
+    { immediate: true }
+  )
+
   /** Whether the operator looks at `worktreePath`'s tabs: its folder is on screen and not behind its Folder View. */
   function tabsOnScreen(worktreePath: string): boolean {
     return worktreePath === currentWorktreePath.value && !tabsStore.isFolderViewHeld(worktreePath)
@@ -681,6 +708,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     const held = new Set((byWorktree.value.get(worktreePath)?.panes ?? []).map((p) => p.id))
     const fresh = panes.filter((p) => !held.has(p.id))
     if (fresh.length === 0) return
+    // Its launch marks it running (`HelperPane.vue`).
+    for (const p of fresh) setPaneProcess(p.id, false)
     mutateWorktree(worktreePath, (s) => ({
       ...s,
       splitVisible: true,
@@ -1435,6 +1464,7 @@ export const useHelpersStore = defineStore('helpers', () => {
       }
       clearTimeout(armed)
       stalePaneTimers.delete(paneId)
+      setPaneProcess(paneId, false)
       ui.pushToast({
         title: t('helperPane.staleSession.title'),
         kind: 'danger',
@@ -1608,6 +1638,7 @@ export const useHelpersStore = defineStore('helpers', () => {
     restorePanes,
     setPaneListener,
     addShellHelper,
+    setPaneProcess,
     addResumeHelper,
     addMarkdownHelper,
     addCanvasHelper,

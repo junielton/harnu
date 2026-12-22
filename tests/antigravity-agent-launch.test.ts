@@ -89,10 +89,20 @@ describe('Antigravity through resolveAgentLaunch', () => {
   it('a posture the manifest does not list is refused', async () => {
     await expect(
       resolveAgentLaunch(
-        { provider: 'antigravity', cwd: '/w', harnuSessionId: 'r', posture: 'ask' },
+        { provider: 'antigravity', cwd: '/w', harnuSessionId: 'r', posture: 'read-only' },
         deps()
       )
-    ).rejects.toThrow(/"ask" posture/)
+    ).rejects.toThrow(/"read-only" posture/)
+  })
+
+  it('Ask launches with the one --settings argument E7-1 pins', async () => {
+    const launch = await resolveAgentLaunch(
+      { provider: 'antigravity', cwd: '/w', harnuSessionId: 'r', posture: 'ask' },
+      deps()
+    )
+    expect(launch.spec.args).toEqual([
+      '--settings={"agentMode":"","toolPermission":"request-review"}'
+    ])
   })
 
   it('with the flag off, no adapter is asked', async () => {
