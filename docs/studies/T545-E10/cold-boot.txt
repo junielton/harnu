@@ -1,0 +1,16 @@
+baseline run 1: AssertionError: event-loop p99 lag 583.5 ms: expected 583.494015 to be less than 50
+baseline run 2: AssertionError: event-loop p99 lag 472.6 ms: expected 472.607103 to be less than 50
+baseline run 3: AssertionError: event-loop p99 lag 515.6 ms: expected 515.598719 to be less than 50
+baseline run 4: AssertionError: event-loop p99 lag 540.5 ms: expected 540.502399 to be less than 50
+baseline run 5: AssertionError: event-loop p99 lag 523.2 ms: expected 523.200895 to be less than 50
+integration-flag-off run 1: AssertionError: event-loop p99 lag 526.9 ms: expected 526.870911 to be less than 50
+integration-flag-off run 2: AssertionError: event-loop p99 lag 467.1 ms: expected 467.102079 to be less than 50
+integration-flag-off run 3: AssertionError: event-loop p99 lag 468.9 ms: expected 468.937087 to be less than 50
+integration-flag-off run 4: AssertionError: event-loop p99 lag 562.5 ms: expected 562.522495 to be less than 50
+integration-flag-off run 5: AssertionError: event-loop p99 lag 505.1 ms: expected 505.11295900000005 to be less than 50
+integration-antigravity run 1: AssertionError: event-loop p99 lag 540.0 ms: expected 539.978111 to be less than 50
+integration-antigravity run 2: AssertionError: event-loop p99 lag 605.0 ms: expected 604.989823 to be less than 50
+integration-antigravity run 3: AssertionError: event-loop p99 lag 603.4 ms: expected 603.416959 to be less than 50
+integration-antigravity run 4: AssertionError: event-loop p99 lag 568.8 ms: expected 568.813951 to be less than 50
+integration-antigravity run 5: AssertionError: event-loop p99 lag 578.8 ms: expected 578.775423 to be less than 50
+baseline-replacement run 1: AssertionError: event-loop p99 lag 631.2 ms: expected 631.204223 to be less than 50
