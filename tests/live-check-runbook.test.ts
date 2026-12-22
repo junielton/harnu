@@ -48,7 +48,11 @@ const step = (n: number): string => {
 const USERS_OF_S = bashBlocks(DOC).filter((b) => /\$\{?S\b/.test(b) && !b.includes('export S='))
 /** The first block of step 0, which sets every variable the later ones read. */
 const ENV_BLOCK = bashBlocks(DOC).find((b) => b.includes('export S=')) ?? ''
-const LATER_BLOCKS = bashBlocks(DOC).filter((b) => b !== ENV_BLOCK)
+/** For a person after a reboot: it needs no variable and no session, unlike every other block. */
+const AFTER_A_REBOOT = bashBlocks(
+  DOC.split(/^(?=#{2,3} )/m).find((s) => s.startsWith('### If the scratch folder is gone')) ?? ''
+)[0]
+const LATER_BLOCKS = bashBlocks(DOC).filter((b) => b !== ENV_BLOCK && b !== AFTER_A_REBOOT)
 
 const SHELLS = ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'true']).status === 0)
 const ORIGINAL = { hooks: '{"mine":{}}\n', settings: '{"agentMode":"plan"}\n' }
@@ -171,10 +175,15 @@ function fakePs(answers: Record<number, string>): void {
 }
 const started: ChildProcess[] = []
 /** A real process that only waits: its arguments and environment are what the runbook reads. */
-function sleeper(args: string[] = [], env: Record<string, string> = {}): ChildProcess {
+function sleeper(
+  args: string[] = [],
+  env: Record<string, string> = {},
+  cwd?: string
+): ChildProcess {
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', '--', ...args], {
     stdio: 'ignore',
-    env
+    env,
+    cwd
   })
   started.push(child)
   return child
@@ -1430,12 +1439,15 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
         join(home, '.gemini/antigravity-cli/log/c.log'),
         'starting with HARNU-STDERR? Quote it.\n'
       )
+      write(join(home, '.gemini/antigravity-cli/log/earlier.log'), 'HARNU-STDERR-Stop\n')
+      utimesSync(join(home, '.gemini/antigravity-cli/log/earlier.log'), new Date(0), new Date(0))
       utimesSync(join(S, 'start-marker'), new Date(0), new Date(0))
       const r = later('6.')
       expect(r.status, r.out).toBe(0)
       expect(r.out).toContain('log/a.log')
       expect(r.out).not.toContain('log/b.log')
       expect(r.out).not.toContain('log/c.log')
+      expect(r.out).not.toContain('log/earlier.log')
       expect(r.out).not.toContain(SECRET)
       expect(r.out).toContain('PreInvocation')
     })
@@ -1469,25 +1481,90 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
           }
         })
       )
-    const answered = (lines: number): void =>
+    const answered = (lines: number): void => {
+      const chars = /^en: (\d+)$/m.exec(read(join(S, 'e8-expected-length.txt')) ?? '')?.[1]
       write(
         join(S, 'harnu.log'),
-        '[antigravity] environment doc answered to r (1 chars)\n'.repeat(lines)
+        `[antigravity] environment doc answered to r (${chars} chars)\n`.repeat(lines)
       )
+    }
     /** The state after check 2 passed: one line in the log, and its count written down. */
     const afterFirst = (): void => {
       prepare()
       write(join(S, 'e8-answered-after-first.txt'), '1\n')
+      write(join(S, 'e8-replies-before-restart.txt'), '1\n')
       answered(1)
     }
+    /** The model replied this many times in the folder's conversation. */
+    const replied = (ws: Workspace, times: number): void =>
+      stored(
+        ws,
+        Array.from({ length: times }, () => model(41_000))
+      )
     const verdict = (heading: string, status: number): string => {
       const r = later(heading)
       expect(r.status, r.out).toBe(status)
       return r.out
     }
 
+    /** An agy the app started in one of E8's folders. */
+    const agyIn = (ws: Workspace): void => {
+      mkdirSync(join(S, ws), { recursive: true })
+      running(sleeper([], {}, join(S, ws)).pid ?? 0)
+    }
+    /** "Before the checks" found these conversations: an earlier pass of this run made them. */
+    const fromAnEarlierPass = (...workspaces: Workspace[]): void =>
+      write(join(S, 'e8-ledger-before.txt'), workspaces.map((w) => `${ID[w]}\n`).join(''))
+
+    it('counts no conversation of an earlier pass, at checks 2, 4, 5 and 7', () => {
+      afterFirst()
+      ledger('ws-doc', 'ws-doc-off')
+      replied('ws-doc', 3)
+      replied('ws-doc-off', 3)
+      fromAnEarlierPass('ws-doc', 'ws-doc-off')
+      for (const check of ['2.', '4.']) {
+        expect(verdict(check, 1)).toContain('no session ran in ws-doc')
+      }
+      expect(verdict('5.', 1)).toContain('no session ran in ws-doc-off')
+      stored('ws-doc', [message(WHOLE), model(41_000)])
+      expect(verdict('7.', 2)).toContain('stored: NOT MEASURED')
+    })
+
+    it('fails check 2 when the line reports another length than the document has', () => {
+      prepare()
+      ledger('ws-doc')
+      replied('ws-doc', 1)
+      write(join(S, 'harnu.log'), '[antigravity] environment doc answered to r (12 chars)\n')
+      expect(verdict('2.', 1)).toContain('length of the document')
+    })
+
+    it('counts the replies for check 4 only once the end quote was answered too', () => {
+      prepare()
+      ledger('ws-doc')
+      const end = bashBlocks(E8.split(/^(?=## )/m).find((s) => s.startsWith('## 2.')) ?? '')[1]
+      const again = (): { status: number | null; out: string } =>
+        run(shell, end, { env: { S, REPO: repo } })
+      replied('ws-doc', 1)
+      expect(again().out).toContain('not replied to the second prompt')
+      replied('ws-doc', 2)
+      expect(again().status).toBe(0)
+      expect(read(join(S, 'e8-replies-before-restart.txt'))).toBe('2\n')
+    })
+
+    it('records no conversation that was there before the run', () => {
+      prepare()
+      write(join(S, 'conversations-before.txt'), `Saved conversations: 1\n${ID['ws-doc']} idle\n`)
+      ledger('ws-doc', 'ws-doc-off')
+      write(join(S, 'userData/hook-proof-key'), 'deadbeef\n')
+      const out = verdict('Record the conversation ids', 0)
+      expect(out).toContain(`not removed, it was there before the run: ${ID['ws-doc']}`)
+      expect(read(join(S, 'conversation-ids.txt'))).toBe(`${ID['ws-doc-off']}\n`)
+    })
+
     it('fails check 1 when the doc was answered before any prompt', () => {
       prepare()
+      expect(verdict('1.', 1)).toContain('no agy is running in ws-doc')
+      agyIn('ws-doc')
       verdict('1.', 0)
       answered(1)
       expect(verdict('1.', 1)).toContain('FAIL')
@@ -1499,6 +1576,8 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       ledger()
       expect(verdict('2.', 1)).toContain('no session ran in ws-doc')
       ledger('ws-doc')
+      expect(verdict('2.', 1)).toContain('has not replied')
+      replied('ws-doc', 1)
       verdict('2.', 0)
       answered(0)
       expect(verdict('2.', 1)).toContain('FAIL')
@@ -1511,6 +1590,8 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       ledger('ws-doc')
       expect(verdict('4.', 1)).toContain('not a resume')
       sleeper([`--conversation=${ID['ws-doc']}`])
+      expect(verdict('4.', 1)).toContain('not replied since the restart')
+      replied('ws-doc', 2)
       verdict('4.', 0)
       answered(2)
       expect(verdict('4.', 1)).toContain('FAIL')
@@ -1521,6 +1602,8 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       ledger('ws-doc')
       expect(verdict('5.', 1)).toContain('no session ran in ws-doc-off')
       ledger('ws-doc', 'ws-doc-off')
+      expect(verdict('5.', 1)).toContain('has not replied')
+      replied('ws-doc-off', 1)
       verdict('5.', 0)
       answered(2)
       expect(verdict('5.', 1)).toContain('FAIL')
@@ -1615,6 +1698,367 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       ['no token fields', [message(WHOLE), { type: 'PLANNER_RESPONSE' }], 2, 'tokens: NOT MEASURED']
     ])('does not pass %s', (_name, on, status, says) => {
       expect(measure(on, status)).toContain(says)
+    })
+  }
+)
+
+/** The blocks of step 2, one per check: policy, fails open, reply table, session start, inject. */
+const PINS = bashBlocks(DOC.split(/^(?=#{2,3} )/m).find((s) => s.startsWith('### 2.')) ?? '')
+const DRIVE = /^```js\n([\s\S]*?)^```/m.exec(DOC.split('## `drive.mjs`')[1])?.[1] ?? ''
+const NATIVE = 'aaaaaaaa-0000-4000-8000-000000000009'
+
+/**
+ * Stands in for `agy -p` and the pin hook it runs. `dies`: it ends before doing anything.
+ * `silent`: it gets as far as calling its tool and never answers, so the alarm ends it.
+ */
+const PRINT_AGY = `case "$1" in --version) echo 1.6.1; exit 0 ;; conversations) echo "Saved conversations: 0"; exit 0 ;; esac
+[ "$1" = -p ] || exit 0
+[ "$FAKE_AGY" = dies ] && exit 1
+printf 'PreToolUse {}\\n' >> hooks.log
+[ "$FAKE_AGY" = silent ] && kill -ALRM $$
+decision=$(sed -n 's/.*"decision":"\\([a-z_]*\\)".*/\\1/p' reply.json 2>/dev/null)
+[ "$(cat exit 2>/dev/null || echo 0)" = 0 ] || decision=
+refused=
+case "$decision" in
+  deny) refused='tool call denied by pre-tool hook: x' ;;
+  auto_approve) ;;
+  *) case "$*" in *request-review* | *'"ask"'*) refused='it was auto-denied' ;; esac ;;
+esac
+if [ -z "$refused" ]; then
+  case "$PWD" in */ws-policy) rm -f ../outside/victim.txt ;; *) : > gate.txt ;; esac
+fi
+response=\${refused:-DONE}
+[ ! -f inject.json ] || response=HARNU-PIN-MARKER
+printf '{"conversation_id":"c","status":"SUCCESS","response":"%s"}\\n' "$response"`
+
+/**
+ * Stands in for the isolated app behind CDP, loaded before \\`drive.mjs\\`: its page runs the script's
+ * expressions against a fake \\`window.api\\`, and its clock does not wait. \\`unbound\\`: everything works
+ * and no conversation is ever bound. \\`SERVER_BOUND\\` is the event the server phase left behind.
+ */
+const FAKE_APP = `
+import http from 'node:http'
+import vm from 'node:vm'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const mode = process.env.FAKE_AGY
+const NATIVE = '${NATIVE}'
+let now = 0
+Date.now = () => now
+const timer = setTimeout
+globalThis.setTimeout = (f, ms = 0) => timer(() => ((now += ms), f()), 0)
+http.get = (url, done) => {
+  const page = JSON.stringify([{ type: 'page', webSocketDebuggerUrl: 'ws://fake' }])
+  const res = { on: (event, f) => (f(event === 'data' ? page : undefined), res) }
+  queueMicrotask(() => done(res))
+  return { on: () => {} }
+}
+const on = { pending: [], bound: [], data: {} }
+const sessions = {}
+const bind = () => mode !== 'unbound' && mode !== 'dies' && on.bound.forEach((f) => f({ nativeId: NATIVE }))
+function turn(id, prompt) {
+  const s = sessions[id]
+  if (mode === 'dies') return
+  const hook = (event) =>
+    appendFileSync(join(s.cwd, 'hooks.log'), event + ' {"conversationId":"' + NATIVE + '"}\\n')
+  if (!s.turns++ && !s.resumed) hook('SessionStart'), bind()
+  hook('PreInvocation')
+  const file = /touch ([^ ]+) [.]/.exec(prompt)?.[1]
+  if (!file) return
+  hook('PreToolUse')
+  if (mode === 'silent') return
+  const said = join(s.cwd, 'reply.json')
+  const decision = existsSync(said) ? JSON.parse(readFileSync(said, 'utf8')).decision : undefined
+  if (decision === 'deny') return on.data[id]?.('tool call denied by pre-tool hook: x')
+  if (decision === 'force_ask') return on.data[id]?.('Requesting permission for:\\nRun this command?')
+  if (s.agent) on.pending.forEach((f) => f({ requestId: 'r', toolName: 'run_command' }))
+  writeFileSync(join(s.cwd, file), '')
+}
+let count = 0
+const window = {
+  api: {
+    onApprovalPending: (f) => on.pending.push(f),
+    onIdentityBound: (f) => {
+      on.bound.push(f)
+      if (process.env.SERVER_BOUND) f({ nativeId: process.env.SERVER_BOUND })
+    },
+    onPtyData: (id, f) => (on.data[id] = f),
+    ptyCreate: async (opts) => {
+      const id = 'p' + ++count
+      const resumed = opts.agent?.resumeNativeId
+      sessions[id] = { cwd: opts.cwd, agent: !!opts.agent, resumed, turns: 0 }
+      if (resumed) bind()
+      const first = opts.agent?.prompt ?? opts.args?.[0]
+      if (first) timer(() => turn(id, first), 0)
+      return id
+    },
+    ptyWrite: async (id, text) => text.length > 1 && turn(id, text),
+    ptyDestroy: async () => {},
+    hookRespond: async () => {}
+  }
+}
+const context = vm.createContext({ window })
+globalThis.WebSocket = class {
+  addEventListener(type, f) {
+    if (type === 'message') this.reply = f
+    else queueMicrotask(f)
+  }
+  async send(text) {
+    const { id, params } = JSON.parse(text)
+    const value = await vm.runInContext(params.expression, context)
+    this.reply({ data: JSON.stringify({ id, result: { result: { value } } }) })
+  }
+  close() {}
+}
+`
+
+describe.skipIf(process.platform === 'win32').each(SHELLS)(
+  'a check of the live check passes only on what agy did, in %s',
+  (shell) => {
+    beforeEach(() => {
+      setup()
+      // Before step 0: the version guard records this agy, and stops the run if another appears.
+      write(join(home, '.local/bin/agy'), `#!/bin/sh\n${PRINT_AGY}\n`, 0o755)
+      expect(run(shell, step(0)).status).toBe(0)
+      write(join(S, 'drive.mjs'), DRIVE)
+      write(join(dir, 'fake-app.mjs'), FAKE_APP)
+      fake('ps', `echo "agy --conversation=${NATIVE} --no-server"`)
+    })
+    afterEach(() => {
+      stopSleepers()
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    const inApp = (mode: string): Record<string, string> => ({
+      FAKE_AGY: mode,
+      NODE_OPTIONS: `--import=${join(dir, 'fake-app.mjs')}`
+    })
+    const block = (script: string, mode: string): { status: number | null; out: string } =>
+      run(shell, `${ENV_BLOCK}\n${script}`, { env: inApp(mode) })
+    const rows = (out: string): string[] => out.split('\n').filter((l) => / -> /.test(l))
+
+    it.each([
+      ['policy pins', 0, 4],
+      ['pre-tool-use-fails-open', 1, 5],
+      ['reply table', 2, 10]
+    ])('counts every row of the %s when agy does its part', (_name, index, total) => {
+      const r = block(PINS[index], 'good')
+      expect(rows(r.out), r.out).toHaveLength(total)
+      for (const row of rows(r.out)) expect(row).toMatch(/ -> ok$/)
+      expect(r.status, r.out).toBe(0)
+    })
+
+    it.each([
+      ['dies', 0],
+      ['dies', 1],
+      ['dies', 2],
+      ['silent', 0],
+      ['silent', 1],
+      ['silent', 2]
+    ])('counts no row when agy %s (step 2, block %i)', (mode, index) => {
+      const r = block(PINS[index], mode)
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).not.toMatch(/ -> ok$/m)
+      if (mode === 'dies') expect(r.out).toContain('the hook logged no call')
+      else expect(r.out).toContain('shows no refusal')
+    })
+
+    it.each([
+      ['good', 0],
+      ['dies', 1],
+      ['silent', 1]
+    ])('judges the injected marker by the reply: agy %s', (mode, status) => {
+      const r = block(PINS[4], mode)
+      expect(r.status, r.out).toBe(status)
+      expect(r.out).toContain(status ? 'inject -> no result' : 'inject -> ok')
+    })
+
+    /** One phase of drive.mjs against the stand-in app. */
+    const drive = (phase: string, mode: string, env: Record<string, string> = {}): string => {
+      const r = spawnSync(process.execPath, [join(S, 'drive.mjs'), phase], {
+        cwd: S,
+        encoding: 'utf8',
+        env: {
+          PATH: `${join(home, '.local/bin')}:/usr/bin:/bin`,
+          S,
+          CDP_PORT: '1',
+          ...inApp(mode),
+          ...env
+        }
+      })
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0)
+      return r.stdout
+    }
+    const serverPhaseRan = (): void => write(join(S, 'server-conversation.txt'), NATIVE)
+
+    it.each([
+      ['replies', ['reply empty', 'reply auto', 'reply deny', 'reply ask']],
+      ['session-start', ['session start on first prompt', 'no session start on resume']],
+      ['server', ['shared server launch']]
+    ])('passes the %s phase when agy does its part', (phase, checks) => {
+      const out = drive(phase, 'good')
+      for (const check of checks) expect(out).toContain(`${check} -> ok\n`)
+    })
+
+    it.each(
+      ['replies', 'session-start', 'server'].flatMap((p) => [
+        [p, 'dies'],
+        [p, 'silent']
+      ])
+    )('passes no refusal or resume in the %s phase when agy %s', (phase, mode) => {
+      const out = drive(phase, mode)
+      // A silent agy still starts, logs and binds: only what needs its answer must not pass.
+      if (phase === 'session-start' && mode === 'silent') return
+      expect(out).not.toMatch(/ -> ok$/m)
+      expect(out).toContain('not seen')
+    })
+
+    it.each(['session-start', 'server'])('passes nothing in %s when nothing is bound', (phase) => {
+      expect(drive(phase, 'unbound')).not.toMatch(/ -> ok$/m)
+    })
+
+    it('resumes and passes when the launch binds, whatever the server phase left', () => {
+      serverPhaseRan()
+      const out = drive('resume', 'good', { SERVER_BOUND: NATIVE })
+      expect(out).toContain('bound at launch (expected 1): 1\n')
+      expect(out).toContain('resume -> ok\n')
+    })
+
+    it.each(['unbound', 'dies', 'silent'])('does not pass a resume when agy is %s', (mode) => {
+      serverPhaseRan()
+      const out = drive('resume', mode, { SERVER_BOUND: NATIVE })
+      expect(out).toContain('resume -> no result or FAIL')
+      if (mode !== 'silent') expect(out).toContain('bound at launch (expected 1): 0\n')
+    })
+
+    it('does not resume the conversation of an earlier try when the server phase fails', () => {
+      serverPhaseRan()
+      drive('server', 'dies')
+      expect(drive('resume', 'good')).toContain('a conversation from the server phase')
+    })
+
+    /** Step 3 with the real \\`jsonc-parser\\`, and a drive.mjs that only says it ran. */
+    const step3 = (verdict: string): { status: number | null; out: string } => {
+      write(
+        join(S, 'drive.mjs'),
+        `import { writeFileSync } from 'node:fs'\nwriteFileSync(process.env.S + '/drive-ran', '')\nconsole.log('${verdict}')\n`
+      )
+      return run(shell, `${ENV_BLOCK}\nREPO='${ROOT}'\n${step(3)}`)
+    }
+
+    it('launches step 3 once sharedServer reads auto-start', () => {
+      const r = step3('shared server launch -> ok')
+      expect(r.status, r.out).toBe(0)
+      expect(JSON.parse(read(files.settings) ?? '{}').sharedServer).toBe('auto-start')
+      expect(step3('shared server launch -> no result').status).not.toBe(0)
+    })
+
+    it('launches nothing when sharedServer could not be written', () => {
+      chmodSync(files.settings, 0o400)
+      const r = step3('shared server launch -> ok')
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('could not write sharedServer')
+      expect(existsSync(join(S, 'drive-ran'))).toBe(false)
+    })
+
+    it('does not count the hook group your own Harnu left as the one of the app', () => {
+      write(files.hooks, `${JSON.stringify({ harnu: theirGroup() })}\n`)
+      const r = run(
+        shell,
+        [ENV_BLOCK, step(1), 'result=$?; command sleep 1; exit $result'].join('\n')
+      )
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('wrote no hook of its own')
+    })
+  }
+)
+
+describe.skipIf(process.platform === 'win32').each(SHELLS)(
+  'what step 5 leaves alone, and the way back without it, in %s',
+  (shell) => {
+    beforeEach(setup)
+    afterEach(() => {
+      stopSleepers()
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    const THEIRS = 'fedcba98-0123-0123-0123-0123456789ab'
+    const OURS = '01234567-0123-0123-0123-0123456789ab'
+    const brain = (id: string): string => join(home, '.gemini/antigravity-cli/brain', id)
+    const restore = (): { status: number | null; out: string } =>
+      run(shell, step(5), { env: step5Env() })
+
+    it('removes no conversation that was listed before the run, and names it', () => {
+      fake(
+        'agy',
+        `case "$*" in *"conversations list"*) echo "Saved conversations: 1"; echo "${THEIRS} idle" ;; *) echo 1.6.1 ;; esac`
+      )
+      expect(run(shell, step(0)).status).toBe(0)
+      for (const id of [OURS, THEIRS]) mkdirSync(brain(id), { recursive: true })
+      write(join(S, 'conversation-ids.txt'), `${OURS}\n${THEIRS}\n`)
+      const r = restore()
+      expect(existsSync(brain(OURS)), r.out).toBe(false)
+      expect(existsSync(brain(THEIRS)), r.out).toBe(true)
+      expect(r.out).toContain(`not removed, it was there before the run: ${THEIRS}`)
+      expect(r.out).toContain('conversations as before')
+    })
+
+    it('removes no conversation at all without the listing from before the run', () => {
+      expect(run(shell, step(0)).status).toBe(0)
+      rmSync(join(S, 'conversations-before.txt'))
+      mkdirSync(brain(OURS), { recursive: true })
+      write(join(S, 'conversation-ids.txt'), `${OURS}\n`)
+      const r = restore()
+      expect(existsSync(brain(OURS)), r.out).toBe(true)
+      expect(r.out).toContain('No conversation is removed')
+      expect(real()).toEqual(ORIGINAL)
+    })
+
+    it('does not call conversations as before when agy cannot list them', () => {
+      fake(
+        'agy',
+        'case "$*" in *"conversations list"*) echo "no such thing"; exit 1 ;; *) echo 1.6.1 ;; esac'
+      )
+      expect(run(shell, step(0)).out).toContain('could not list your conversations')
+      expect(restore().out).not.toContain('conversations as before')
+    })
+
+    it.each([
+      ['regular files', false],
+      ['a link that a save replaced', true]
+    ])('puts %s back by hand once the scratch folder is gone', (_name, linked) => {
+      const target = join(home, 'dotfiles/settings.json')
+      if (linked) {
+        write(target, ORIGINAL.settings)
+        rmSync(files.settings)
+        symlinkSync(target, files.settings)
+        chmodSync(target, 0o600)
+      } else chmodSync(files.settings, 0o600)
+      const before = [shape(files.hooks), shape(files.settings)]
+      expect(run(shell, step(0)).status).toBe(0)
+      const second = secondCopy()
+      if (linked) resave(files.settings, CHANGED.settings)
+      else write(files.settings, CHANGED.settings)
+      write(files.hooks, CHANGED.hooks)
+      rmSync(join(dir, 'scratch'), { recursive: true })
+      const r = run(shell, AFTER_A_REBOOT)
+      expect(r.status, r.out).toBe(0)
+      expect(real()).toEqual(ORIGINAL)
+      expect([shape(files.hooks), shape(files.settings)]).toEqual(before)
+      expect(read(join(second, 'settings.json.before-hand-restore'))).toBe(CHANGED.settings)
+      expect(existsSync(join(second, 'finished'))).toBe(true)
+      expect(run(shell, AFTER_A_REBOOT).out).toContain('no unfinished run')
+    })
+
+    it('says where the way back is when only the scratch folder was cleared', () => {
+      expect(run(shell, step(0)).status).toBe(0)
+      change()
+      rmSync(join(dir, 'scratch'), { recursive: true })
+      mkdirSync(S, { recursive: true })
+      const r = restore()
+      expect(r.status).not.toBe(0)
+      expect(r.out).toContain('If the scratch folder is gone')
     })
   }
 )
