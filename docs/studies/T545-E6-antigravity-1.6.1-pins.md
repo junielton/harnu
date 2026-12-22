@@ -9,6 +9,13 @@ scratch folder).
 card names 1.6.1, which was no longer installed: `agy` replaced itself during run 1. The range goes up
 only to a version on which every pin passed, and that is 1.6.2.
 
+Two limits of that range:
+
+- **1.6.1 is inside it with one pin measured on it**, `auto-approve-grants-past-policy` (run 1).
+- **The settings keys were probed on 1.6.1 and not on 1.6.2**
+  ([E7's settings probe](T545-E7-antigravity-settings-probe.md)). The range is what lets Harnu edit
+  Antigravity's settings, so on 1.6.2 it now edits keys that were not probed there.
+
 ## Run 2 (`agy` 1.6.2): every pin passed
 
 From commit `f1af6bcc`, 16:28 to 16:49. `agy` was 1.6.2, sha256
@@ -60,7 +67,7 @@ The run made 25 conversations. Their `brain/`, `conversations/` and `presence/` 
 id, and `agy conversations list` shows the same 4 saved conversations as the baseline. Left, because the
 runbook removes nothing else: `antigravity-cli/annotations/` (9 files named after ids of this run),
 new files under `implicit/`, `log/`, `cache/`, `crashes/` and `sandbox/profiles`, and changes to
-`history.jsonl` and `conversation_summaries.db`.
+`conversation_summaries.db`. `history.jsonl` keeps 13 lines that name the run's scratch folder.
 
 ### The 1.6.2 snapshot
 

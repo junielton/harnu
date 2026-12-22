@@ -22,6 +22,9 @@ of the long one that run 1 found cut. Every check ran on 1.6.2.
 | Proof key               | pass     | In no file under `$S` outside `userData`; gone after E6 step 5.                                                                                                           |
 | Restored                | pass     | See the [E6 study](T545-E6-antigravity-1.6.1-pins.md#restore-after-run-2).                                                                                                |
 
+At check 5 the new session first showed a blank pane, the known app bug the runbooks list; selecting
+another row and coming back showed it, and the check then ran.
+
 On resume `agy` showed `Conversation already open` again, as in run 1; the reply came through. In check 6
 the Needs you row was allowed and `agy` did not ask on its own. The model's step in the stored
 conversation is still named `PLANNER_RESPONSE` on 1.6.2.
