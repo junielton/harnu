@@ -8,7 +8,7 @@ import {
   type SettingsPatch,
   UNSET
 } from './claude-settings'
-import { clientInfos, configDescriptorFor } from './adapter-registry'
+import { clientInfos, configDescriptorFor, probeManifest } from './adapter-registry'
 import { patchClientConfig, readClientConfig } from './client-config-writer'
 import type { CapabilityManifest, ProviderId } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
@@ -125,8 +125,21 @@ export function configReadOnly(
   return !info.manifest.withinTestedRange
 }
 
-function readOnlyFor(provider: ProviderId): boolean {
-  return configReadOnly(clientInfos().find((c) => c.provider === provider))
+/**
+ * A client that is on is probed again first, so one that updated itself since the last probe is
+ * judged on the version installed now (T545 E7): `agy` replaces its binary while Harnu runs. An
+ * unchanged binary costs one `stat`. A probe that fails is read-only.
+ */
+async function readOnlyFor(provider: ProviderId): Promise<boolean> {
+  const info = (): ReturnType<typeof clientInfos>[number] | undefined =>
+    clientInfos().find((c) => c.provider === provider)
+  if (!info()?.enabled) return true
+  try {
+    await probeManifest(provider)
+  } catch {
+    return true
+  }
+  return configReadOnly(info())
 }
 
 /**
@@ -137,7 +150,7 @@ export async function readClientSettings(provider: ProviderId): Promise<ClientSe
   if (provider === DEFAULT_SESSION_PROVIDER) return { ...(await readForUi()), readOnly: false }
   const d = configDescriptorFor(provider)
   if (!d || d.files.length === 0) throw new Error(`Client "${provider}" declares no config file`)
-  return { ...(await readClientConfig(d.files[0].path)), readOnly: readOnlyFor(provider) }
+  return { ...(await readClientConfig(d.files[0].path)), readOnly: await readOnlyFor(provider) }
 }
 
 /** Patch a client's config file: Claude's writer for the default client, the span writer else. */
@@ -150,7 +163,7 @@ export async function patchClientSettings(
   if (!d || d.files.length === 0) return { ok: false, error: 'no config file' }
   try {
     return await patchClientConfig(d.files[0].path, d.writable, wire, {
-      readOnly: readOnlyFor(provider)
+      readOnly: await readOnlyFor(provider)
     })
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

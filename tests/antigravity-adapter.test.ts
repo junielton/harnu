@@ -142,6 +142,25 @@ describe('standalone (T545 E6, plan E6-2)', () => {
     expect(b.spec.args).toEqual(['--no-server', `--conversation=${ID}`])
   })
 
+  it('keeps --no-server with the launch options and the Ask posture, on launch and resume', async () => {
+    const { adapter } = setup({ help: TOP_SERVER })
+    // An extra argument cannot turn the standalone run off: Harnu owns both forms of the flag.
+    const options = {
+      cwd: '/w',
+      model: 'm',
+      posture: 'ask',
+      extraArgs: ['--no-server=false', '-server', '--sandbox']
+    }
+    const a = await adapter.launch({ harnuSessionId: 'row-1', ...options })
+    const b = await adapter.resume!({ harnuSessionId: 'row-2', nativeId: ID, ...options })
+    for (const { args } of [a.spec, b.spec]) {
+      expect(args[0]).toBe('--no-server')
+      expect(args.filter((x) => /server/.test(x))).toEqual(['--no-server'])
+      expect(args.filter((x) => x.startsWith('--settings='))).toHaveLength(1)
+      expect(args).toContain('--sandbox')
+    }
+  })
+
   it('drops the argument, never the launch, when the help does not list it', async () => {
     const { adapter } = setup()
     const r = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w', model: 'm' })
