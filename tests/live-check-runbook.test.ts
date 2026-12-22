@@ -1275,8 +1275,9 @@ describe.skipIf(!SHELLS.includes('zsh'))('the E6 live-check runbook pasted into 
 })
 
 const E8 = readFileSync('docs/dev/live-check-T545-E8-antigravity.md', 'utf8')
+/** The first block of a section: its check. Each block is pasted, and judged, on its own. */
 const e8 = (heading: string): string =>
-  bashBlocks(E8.split(/^(?=## )/m).find((s) => s.startsWith(`## ${heading}`)) ?? '').join('\n')
+  bashBlocks(E8.split(/^(?=## )/m).find((s) => s.startsWith(`## ${heading}`)) ?? '')[0] ?? ''
 
 describe.skipIf(process.platform === 'win32').each(SHELLS)(
   'the E8 checks, run in the same sitting, in %s',
@@ -1344,11 +1345,17 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       write(join(S, 'ws-stderr/hooks.log'), 'PreInvocation {}\n')
       write(join(home, '.gemini/antigravity-cli/log/a.log'), `x ${SECRET} HARNU-STDERR-Stop\n`)
       write(join(home, '.gemini/antigravity-cli/log/b.log'), 'nothing\n')
+      // The check's own second prompt is stored too, and must not count.
+      write(
+        join(home, '.gemini/antigravity-cli/log/c.log'),
+        'starting with HARNU-STDERR? Quote it.\n'
+      )
       utimesSync(join(S, 'start-marker'), new Date(0), new Date(0))
       const r = later('6.')
       expect(r.status, r.out).toBe(0)
       expect(r.out).toContain('log/a.log')
       expect(r.out).not.toContain('log/b.log')
+      expect(r.out).not.toContain('log/c.log')
       expect(r.out).not.toContain(SECRET)
       expect(r.out).toContain('PreInvocation')
     })
@@ -1364,6 +1371,158 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       const r = later('Record the conversation ids')
       expect(r.status, r.out).toBe(status)
       expect(r.out).not.toContain('deadbeef')
+    })
+
+    const ID = {
+      'ws-doc': `aaaaaaaa-0000-4000-8000-${String(process.pid).padStart(12, '0')}`,
+      'ws-doc-off': 'bbbbbbbb-0000-4000-8000-000000000002',
+      'ws-stderr': 'cccccccc-0000-4000-8000-000000000003'
+    }
+    type Workspace = keyof typeof ID
+    const ledger = (...workspaces: Workspace[]): void =>
+      write(
+        join(S, 'userData/own-sessions.json'),
+        JSON.stringify({
+          version: 1,
+          providers: {
+            antigravity: workspaces.map((w) => ({ nativeId: ID[w], cwd: join(S, w), boundAt: 1 }))
+          }
+        })
+      )
+    const answered = (lines: number): void =>
+      write(
+        join(S, 'harnu.log'),
+        '[antigravity] environment doc answered to r (1 chars)\n'.repeat(lines)
+      )
+    /** The state after check 2 passed: one line in the log, and its count written down. */
+    const afterFirst = (): void => {
+      prepare()
+      write(join(S, 'e8-answered-after-first.txt'), '1\n')
+      answered(1)
+    }
+    const verdict = (heading: string, status: number): string => {
+      const r = later(heading)
+      expect(r.status, r.out).toBe(status)
+      return r.out
+    }
+
+    it('fails check 1 when the doc was answered before any prompt', () => {
+      prepare()
+      verdict('1.', 0)
+      answered(1)
+      expect(verdict('1.', 1)).toContain('FAIL')
+    })
+
+    it('fails check 2 when no session ran in ws-doc, or nothing was answered', () => {
+      prepare()
+      answered(1)
+      ledger()
+      expect(verdict('2.', 1)).toContain('no session ran in ws-doc')
+      ledger('ws-doc')
+      verdict('2.', 0)
+      answered(0)
+      expect(verdict('2.', 1)).toContain('FAIL')
+    })
+
+    it('fails check 4 unless agy was started again with the conversation', () => {
+      afterFirst()
+      ledger()
+      expect(verdict('4.', 1)).toContain('no session ran in ws-doc')
+      ledger('ws-doc')
+      expect(verdict('4.', 1)).toContain('not a resume')
+      sleeper([`--conversation=${ID['ws-doc']}`])
+      verdict('4.', 0)
+      answered(2)
+      expect(verdict('4.', 1)).toContain('FAIL')
+    })
+
+    it('fails check 5 when no session ran in ws-doc-off, or the doc was answered', () => {
+      afterFirst()
+      ledger('ws-doc')
+      expect(verdict('5.', 1)).toContain('no session ran in ws-doc-off')
+      ledger('ws-doc', 'ws-doc-off')
+      verdict('5.', 0)
+      answered(2)
+      expect(verdict('5.', 1)).toContain('FAIL')
+    })
+
+    it('records all three conversations, so the restore removes each', () => {
+      prepare()
+      ledger('ws-doc', 'ws-doc-off', 'ws-stderr')
+      write(join(S, 'userData/hook-proof-key'), 'deadbeef\n')
+      verdict('Record the conversation ids', 0)
+      for (const id of Object.values(ID))
+        expect(read(join(S, 'conversation-ids.txt'))).toContain(id)
+    })
+
+    it.each([
+      ['there is no key file', null, null],
+      ['the key file is empty', '', null],
+      ['the key is in a file elsewhere under S', 'deadbeef\n', 'apphome/Library/app.log']
+    ])('stops the key search when %s', (_name, key, leak) => {
+      prepare()
+      ledger('ws-doc')
+      if (key !== null) write(join(S, 'userData/hook-proof-key'), key)
+      if (leak) write(join(S, leak), 'x deadbeef x\n')
+      const out = verdict('Record the conversation ids', 1)
+      expect(out).toContain('STOP')
+      expect(out).not.toContain('is in no file')
+    })
+
+    it('says at check 7 that no session ran when there is no ledger', () => {
+      prepare()
+      expect(verdict('7.', 1)).toContain('no session ran')
+    })
+
+    const stored = (ws: Workspace, steps: object[], file = 'transcript.jsonl'): void =>
+      write(
+        join(home, '.gemini/antigravity-cli/brain', ID[ws], '.system_generated/logs', file),
+        steps.map((s) => `${JSON.stringify(s)}\n`).join('')
+      )
+    const WHOLE = `${readFileSync('docs/harnu-features.md', 'utf8').trim()}\n\n${memoryLanguageLine('en')}`
+    const CUT = `${WHOLE.slice(0, 40_000)}\n[...]\n${WHOLE.slice(100_000)}`
+    const message = (content: string): object => ({ type: 'SYSTEM_MESSAGE', content })
+    const model = (tokens: number): object => ({
+      type: 'PLANNER_RESPONSE',
+      input_tokens: tokens - 1000,
+      cache_read_tokens: 1000
+    })
+    /** ws-doc holds these steps; ws-doc-off was billed 3,000 tokens. */
+    const measure = (on: object[], status: number): string => {
+      prepare()
+      ledger('ws-doc', 'ws-doc-off')
+      stored('ws-doc', on)
+      stored('ws-doc-off', [model(3000)])
+      return verdict('7.', status)
+    }
+
+    it('passes a whole stored doc, also with a label around it', () => {
+      const out = measure([message(`injected by a hook: ${WHOLE}`), model(41_000)], 0)
+      expect(out).toContain('stored: PASS')
+      expect(out).toContain('38000')
+    })
+
+    it('takes the whole doc from the full transcript when the short one is clipped', () => {
+      prepare()
+      ledger('ws-doc', 'ws-doc-off')
+      stored('ws-doc', [message(CUT), model(41_000)])
+      stored('ws-doc', [message(WHOLE)], 'transcript_full.jsonl')
+      stored('ws-doc-off', [model(3000)])
+      expect(verdict('7.', 0)).toContain('stored: PASS')
+    })
+
+    it.each([
+      ['a doc cut in the middle', [message(CUT), model(41_000)], 1, 'stored: FAIL'],
+      ['too few tokens for the doc', [message(WHOLE), model(5000)], 1, 'tokens: FAIL'],
+      [
+        'no step of that name',
+        [{ type: 'OTHER', text: WHOLE }, model(41_000)],
+        2,
+        'stored: NOT MEASURED'
+      ],
+      ['no token fields', [message(WHOLE), { type: 'PLANNER_RESPONSE' }], 2, 'tokens: NOT MEASURED']
+    ])('does not pass %s', (_name, on, status, says) => {
+      expect(measure(on, status)).toContain(says)
     })
   }
 )

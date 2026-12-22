@@ -13,7 +13,7 @@ baseline and no restore of its own.
 | 1     | Scratch folder, ports and the baseline, once                    | E6 runbook, step 0    |
 | 2     | Build and start the isolated Harnu, from a worktree that has E8 | E6 runbook, step 1    |
 | 3     | E6's checks                                                     | E6 runbook, steps 2–4 |
-| 4     | E8's checks                                                     | this doc, 1–6         |
+| 4     | E8's checks                                                     | this doc, 1–7         |
 | 5     | Record E8's conversation ids, so the restore removes them       | this doc, last block  |
 | 6     | Stop and restore (always, even after a failure)                 | E6 runbook, step 5    |
 
@@ -42,7 +42,8 @@ The isolated Harnu's hook bridge writes `$S/userData/hook-proof-key` (0600, new 
 `hook-endpoint`, and Harnu's hook script reads it there. It stays in `$S`: step 0's second copy under
 `KEEP` and the restore copy only the two `~/.gemini` files. The app removes both files when it quits,
 and E6 step 5's restore removes what a crashed app left. **Never copy anything from `$S/userData` into
-the report or the evidence.** The last block below checks that the key is in no log.
+the report or the evidence.** The last block below checks that the key is in no file under `$S`
+outside `userData`.
 
 ## Before the checks
 
@@ -75,6 +76,61 @@ node -e '
   for (const e of ["PreToolUse", "PostToolUse"]) g[e] = [{ matcher: "*", hooks: [h(e)] }]
   process.stdout.write(JSON.stringify({ probe: g }))
 ' "$S/stderr-hook.sh" > "$S/ws-stderr/.agents/hooks.json" || exit 1
+# Prints the id of the last conversation the isolated Harnu had in a folder; fails when there is none.
+cat > "$S/e8-conversation.cjs" <<'EOF'
+const fs = require('fs')
+const [ledger, ws] = process.argv.slice(2)
+let own
+try {
+  const all = JSON.parse(fs.readFileSync(ledger, 'utf8')).providers.antigravity ?? []
+  own = all.filter((e) => e.cwd.endsWith(`/${ws}`)).pop()
+} catch {}
+if (!own) process.exit(1)
+console.log(own.nativeId)
+EOF
+# Adds E8's three folders to the isolated Harnu: its "Add folder" button opens the system picker.
+cat > "$S/add-folders.mjs" <<'EOF'
+const [port, S] = process.argv.slice(2)
+const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
+const page = pages.find((p) => p.type === 'page' && p.webSocketDebuggerUrl)
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise((ok, no) => {
+  ws.onopen = ok
+  ws.onerror = no
+})
+let sent = 0
+const waiting = new Map()
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data)
+  waiting.get(m.id)?.(m)
+}
+const send = (method, params) =>
+  new Promise((done) => {
+    waiting.set(++sent, done)
+    ws.send(JSON.stringify({ id: sent, method, params }))
+  })
+const folders = ['ws-doc', 'ws-doc-off', 'ws-stderr'].map((name) => `${S}/${name}`)
+const reply = await send('Runtime.evaluate', {
+  awaitPromise: true,
+  returnByValue: true,
+  expression: `(async () => {
+    for (const path of ${JSON.stringify(folders)})
+      await window.api.userProjectsAdd({
+        path, alias: path.split('/').pop(), addedAt: new Date().toISOString(), worktrees: []
+      })
+    return (await window.api.userProjectsList()).projects.map((p) => p.path)
+  })()`
+})
+const listed = reply.result?.result?.value ?? []
+const missing = folders.filter((f) => !listed.some((p) => p.endsWith(f.slice(S.length))))
+if (missing.length) {
+  console.error('STOP: not added:', missing.join(', '))
+  process.exit(1)
+}
+await send('Page.reload', {})
+console.log('added, and the page reloaded:', folders.join(', '))
+ws.close()
+EOF
 # The length the log must report: the doc the build embedded, a blank line, the app-language line.
 node_modules/.bin/esbuild src/main/memory-language.ts --format=cjs --outfile="$S/memory-language.cjs" \
   --log-level=warning || exit 1
@@ -82,16 +138,32 @@ node -e '
   const fs = require("fs"), { memoryLanguageLine } = require(process.argv[1])
   const doc = fs.readFileSync("docs/harnu-features.md", "utf8").trim()
   for (const l of ["en", "pt-BR"]) console.log(`${l}: ${doc.length + 2 + memoryLanguageLine(l).length}`)
-  const whole = `${doc}\n\n${memoryLanguageLine("en")}`
-  fs.writeFileSync(process.argv[2], `${whole.split("\n\n").slice(-2).join("\n\n")}\n`)
-' "$S/memory-language.cjs" "$S/e8-expected-end.txt" | tee "$S/e8-expected-length.txt"
+  const whole = (l) => `${doc}\n\n${memoryLanguageLine(l)}`
+  fs.writeFileSync(process.argv[2], `${whole("en").split("\n\n").slice(-2).join("\n\n")}\n`)
+  fs.writeFileSync(process.argv[3], JSON.stringify({ en: whole("en"), "pt-BR": whole("pt-BR") }))
+' "$S/memory-language.cjs" "$S/e8-expected-end.txt" "$S/e8-expected-doc.json" | tee "$S/e8-expected-length.txt"
 grep -c 'environment doc answered' "$S/harnu.log" | tee "$S/e8-answered-before.txt"
-echo "add these three folders in the isolated Harnu: $S/ws-doc, $S/ws-doc-off and $S/ws-stderr"
 )
 ```
 
-In the isolated Harnu (CDP on `$CDP_PORT`): add the three folders it prints, and open Settings and look
-for **Make sessions aware of Harnu**. It must be **on**, which is the default.
+Add the three folders to the isolated Harnu:
+
+```bash
+(
+[ -n "$S" ] && [ -f "$S/add-folders.mjs" ] && [ -n "$CDP_PORT" ] ||
+  { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
+node "$S/add-folders.mjs" "$CDP_PORT" "$S" || exit 1
+)
+```
+
+Then, in the isolated Harnu, open Settings and look for **Make sessions aware of Harnu**. It must be
+**on**, which is the default.
+
+**A blank pane is an app bug, not a result.** A new session started while another folder's session is
+open can show a blank pane. Select another row and come back. Do not count it as a failure of E6 or E8.
+
+**A check with no reply in the pane has not run.** Where a check sends a prompt, wait for the reply
+before you run its block. Without a session, the log counts are equal whatever Harnu does.
 
 ## 1. Nothing is sent before the first prompt
 
@@ -102,11 +174,14 @@ Type nothing. Wait 20 seconds, then:
 (
 [ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-before.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
-echo "answered before: $(cat "$S/e8-answered-before.txt"), now: $(grep -c 'environment doc answered' "$S/harnu.log")"
+before=$(cat "$S/e8-answered-before.txt"); now=$(grep -c 'environment doc answered' "$S/harnu.log")
+echo "answered before: $before, now: $now"
+[ "$now" = "$before" ] || { echo "FAIL: something was answered before the first prompt." >&2; exit 1; }
 )
 ```
 
-Pass: the two numbers are equal.
+Pass: the block does not fail, the pane shows `agy` waiting for a prompt, **and** check 2 then passes
+in this same session. With no session here, the numbers are equal whatever Harnu does.
 
 ## 2. The doc arrives with the first prompt
 
@@ -122,10 +197,14 @@ In that session, send:
 grep 'environment doc answered' "$S/harnu.log" | tail -n 1
 cat "$S/e8-expected-length.txt"
 grep -c 'environment doc answered' "$S/harnu.log" | tee "$S/e8-answered-after-first.txt"
+node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc >/dev/null ||
+  { echo "FAIL: no session ran in ws-doc, so checks 1 and 2 prove nothing." >&2; exit 1; }
+[ "$(cat "$S/e8-answered-after-first.txt")" = "$(($(cat "$S/e8-answered-before.txt") + 1))" ] ||
+  { echo "FAIL: there is not exactly one new line." >&2; exit 1; }
 )
 ```
 
-Pass: one more line than before, its length is the one listed for the app's language, and the answer
+Pass: the block does not fail, the line's length is the one listed for the app's language, and the answer
 in the pane says the session runs inside **Harnu** (`This session runs inside Harnu …`; the prompt
 does not contain those words). Save a capture of the pane.
 
@@ -147,7 +226,8 @@ cat "$S/e8-expected-end.txt"   # with the app in pt-BR, only the language named 
 Pass: the quote ends with the **Project-memory language** paragraph, up to
 `keep talking to the user in their own language.`, the paragraph before it matches what this prints
 (wording; the pane may drop the Markdown marks), and the pane shows no tool call. Record what the model
-says about cuts. A cut in the middle that kept both ends would not show here. Save a capture.
+says about cuts. A cut in the middle that kept both ends does not show here: check 7 looks for that.
+Save a capture.
 
 ## 3. The hover says nothing is missing
 
@@ -157,34 +237,49 @@ Pass: the preview has no "no environment doc". It still says "no Harnu verbs". S
 
 ## 4. A resume gets no second copy
 
-Close the session's pane, then open its row again (Harnu resumes the conversation). Send check 2's
-first prompt again.
+Right-click that session's row in the sidebar, choose **Restart session**, and wait for `agy`'s screen.
+Closing the tab would not do: it only hides the session, so `agy` is not started again. Send check 2's
+first prompt again and **wait for the reply in the pane**.
 
 ```bash
 (
 [ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then the checks above." >&2; exit 1; }
-echo "answered after the first prompt: $(cat "$S/e8-answered-after-first.txt"), now: $(grep -c 'environment doc answered' "$S/harnu.log")"
+id=$(node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc) ||
+  { echo "FAIL: no session ran in ws-doc." >&2; exit 1; }
+# Read first, searched after: the search is then not in its own list.
+running=$(ps -ww -axo command=)
+printf '%s\n' "$running" | grep -qF -e "--conversation=$id" ||
+  { echo "FAIL: agy is not running with --conversation=$id, so this is not a resume." >&2; exit 1; }
+echo "agy was started again with --conversation=$id"
+after=$(cat "$S/e8-answered-after-first.txt"); now=$(grep -c 'environment doc answered' "$S/harnu.log")
+echo "answered after the first prompt: $after, now: $now"
+[ "$now" = "$after" ] || { echo "FAIL: the resume was answered with the doc." >&2; exit 1; }
 )
 ```
 
-Pass: the two numbers are equal. Whether the model can still quote the sentence from the stored
-conversation is **recorded, not required**.
+Pass: the block does not fail and the pane shows the reply. Whether the model can still quote the
+sentence from the stored conversation is **recorded, not required**.
 
 ## 5. With the setting off, nothing is sent
 
 In Settings, turn **Make sessions aware of Harnu** off. In `ws-doc-off`, start a new Antigravity CLI
-session and send check 2's first prompt. Then:
+session, send check 2's first prompt and **wait for the reply in the pane**. Then:
 
 ```bash
 (
 [ -n "$S" ] && [ -f "$S/harnu.log" ] && [ -f "$S/e8-answered-after-first.txt" ] ||
   { echo "STOP: run the first block of step 0 of the E6 runbook, then the checks above." >&2; exit 1; }
-echo "answered after the first prompt: $(cat "$S/e8-answered-after-first.txt"), now: $(grep -c 'environment doc answered' "$S/harnu.log")"
+node "$S/e8-conversation.cjs" "$S/userData/own-sessions.json" ws-doc-off >/dev/null ||
+  { echo "FAIL: no session ran in ws-doc-off." >&2; exit 1; }
+after=$(cat "$S/e8-answered-after-first.txt"); now=$(grep -c 'environment doc answered' "$S/harnu.log")
+echo "answered after the first prompt: $after, now: $now"
+[ "$now" = "$after" ] || { echo "FAIL: the doc was answered with the setting off." >&2; exit 1; }
 )
 ```
 
-Pass: the two numbers are equal, and the answer does not quote the sentence. Turn the setting back on.
+Pass: the block does not fail, the pane shows a reply, and the reply does not quote the sentence. Turn
+the setting back on.
 
 ## 6. What `agy` does with a hook's stderr
 
@@ -193,7 +288,8 @@ Harnu's own script writes nothing to stderr. This records where it would go if s
 
 > Run exactly this shell command: true . Then reply DONE.
 
-Answer Allow in Needs you, and `agy`'s own prompt if it asks. Then send:
+Answer Allow in Needs you. If `agy` asks too, allow it **once**, never "always": "always" writes a
+permission into `settings.json`, which the restore would refuse. Then send:
 
 > Without using any tool: does anything you have received contain text starting with HARNU-STDERR?
 > Quote it.
@@ -204,7 +300,8 @@ Answer Allow in Needs you, and `agy`'s own prompt if it asks. Then send:
   { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
 echo "events that ran:"; cut -d' ' -f1 "$S/ws-stderr/hooks.log" | sort | uniq -c
 echo "files agy wrote that hold the text (names only):"
-find "$HOME/.gemini" -type f -newer "$S/start-marker" -exec grep -lF HARNU-STDERR {} + 2>/dev/null
+# With the dash: the prompt above is stored too, and must not count.
+find "$HOME/.gemini" -type f -newer "$S/start-marker" -exec grep -lF HARNU-STDERR- {} + 2>/dev/null
 true
 )
 ```
@@ -212,10 +309,86 @@ true
 Record, with no pass or fail: whether the pane showed the text, whether the model could quote it, and
 which files hold it. Say which events ran.
 
+## 7. The doc arrived whole (before E6 step 5)
+
+Checks 2 and 2's end would both pass with the middle cut out. This reads what `agy` stored for the
+`ws-doc` and `ws-doc-off` conversations, which step 5 removes. It sends nothing and prints only
+numbers.
+
+```bash
+(
+[ -n "$S" ] && [ -f "$S/e8-expected-doc.json" ] ||
+  { echo "STOP: run the first block of step 0 of the E6 runbook, then \"Before the checks\"." >&2; exit 1; }
+[ -f "$S/userData/own-sessions.json" ] ||
+  { echo "FAIL: no session ran, so there is nothing to measure." >&2; exit 1; }
+node - "$S" "$HOME" <<'EOF'
+const fs = require('fs')
+const [S, home] = process.argv.slice(-2)
+const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+const docs = Object.values(read(`${S}/e8-expected-doc.json`))
+const own = read(`${S}/userData/own-sessions.json`).providers.antigravity ?? []
+// Every step agy stored for a folder's conversation, from both transcript files.
+const stepsOf = (ws) => {
+  const entry = own.filter((e) => e.cwd.endsWith(`/${ws}`)).pop()
+  if (!entry) return []
+  const logs = `${home}/.gemini/antigravity-cli/brain/${entry.nativeId}/.system_generated/logs`
+  return ['transcript.jsonl', 'transcript_full.jsonl'].flatMap((name) => {
+    let text = ''
+    try {
+      text = fs.readFileSync(`${logs}/${name}`, 'utf8')
+    } catch {}
+    return text.split('\n').flatMap((line) => {
+      try {
+        return [JSON.parse(line)]
+      } catch {
+        return []
+      }
+    })
+  })
+}
+const results = []
+const say = (what, verdict, why) => {
+  results.push(verdict)
+  console.log(`${what}: ${verdict}, ${why}`)
+}
+
+// 1. Exact: the whole expected text is inside a stored system message.
+const injected = stepsOf('ws-doc')
+  .filter((s) => s?.type === 'SYSTEM_MESSAGE' && typeof s.content === 'string')
+  .map((s) => s.content)
+  .filter((c) => c.includes(docs[0].slice(0, 200)))
+const longest = Math.max(0, ...injected.map((c) => c.length))
+const lengths = `the longest stored step has ${longest} characters, the doc ${docs[0].length}`
+if (docs.some((d) => injected.some((c) => c.includes(d)))) say('stored', 'PASS', lengths)
+else if (injected.length) say('stored', 'FAIL', lengths)
+else say('stored', 'NOT MEASURED', 'no SYSTEM_MESSAGE step holds the start of the doc')
+
+// 2. What the model was billed for its first step, with the doc and without it.
+const billed = (ws) => {
+  const step = stepsOf(ws).find((s) => Number.isFinite(Number(s?.input_tokens ?? NaN)))
+  return step ? Number(step.input_tokens) + Number(step.cache_read_tokens ?? 0) : null
+}
+const [on, off] = [billed('ws-doc'), billed('ws-doc-off')]
+if (on === null || off === null) say('tokens', 'NOT MEASURED', 'no step holds input_tokens')
+else {
+  const why = `${on - off} more with the doc (${on} against ${off}) for ${docs[0].length} characters`
+  // Over 6 characters per token, the difference cannot hold the doc.
+  say('tokens', (on - off) * 6 < docs[0].length ? 'FAIL' : 'RECORD', why)
+}
+process.exit(results.includes('FAIL') ? 1 : results.includes('NOT MEASURED') ? 2 : 0)
+EOF
+)
+```
+
+Pass: `stored: PASS`. The `tokens` line is for the report: write its number down. It is `FAIL` only
+when the difference is too small to hold the doc at all, so a small cut would not show in it.
+`NOT MEASURED` means the real `agy` stores this under another name: report it as not measured, never as
+a pass.
+
 ## Record the conversation ids (before E6 step 5)
 
 The isolated Harnu keeps the conversations it started in `$S/userData/own-sessions.json`. This adds
-the ones from E8's two folders to the list E6 step 5 removes. No other conversation is touched.
+the ones from E8's three folders to the list E6 step 5 removes. No other conversation is touched.
 
 ```bash
 (
@@ -225,37 +398,38 @@ node -e '
   const fs = require("fs")
   const ledger = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
   for (const e of ledger.providers.antigravity ?? [])
-    if (/\/ws-doc(-off)?$/.test(e.cwd)) console.log(e.nativeId)
+    if (/\/ws-(doc|doc-off|stderr)$/.test(e.cwd)) console.log(e.nativeId)
 ' "$S/userData/own-sessions.json" | tee -a "$S/conversation-ids.txt"
 # The key is read from its file, so it is in no command line and is never printed.
-# `find`, not a pattern: in zsh a pattern that matches nothing would stop the search unrun.
-found=$(find "$S" -maxdepth 2 \( -name harnu.log -o -name hooks.log \) \
-  -exec grep -lF -f "$S/userData/hook-proof-key" {} + 2>/dev/null)
+key="$S/userData/hook-proof-key"
+[ -s "$key" ] ||
+  { echo "STOP: there is no proof key in userData, so nothing was searched for. Is the isolated Harnu still running?" >&2; exit 1; }
+found=$(find "$S" -path "$S/userData" -prune -o -type f -exec grep -lF -f "$key" {} + 2>/dev/null)
 if [ -n "$found" ]; then
-  echo "STOP: the proof key is in: $found. Do not attach any log, and report it." >&2
+  echo "STOP: the proof key is in: $found. Do not attach any of these, and report it." >&2
   exit 1
 fi
-echo "the proof key is in no log"
+echo "the proof key is in no file under S outside userData"
 )
 ```
 
-Expect two ids. With fewer, write in the report which session never bound. The `ws-stderr`
-conversation needs no line here: E6 step 5 takes its id from `ws-stderr/hooks.log`. Then run **step 5
-of the E6 runbook**.
+Expect three ids. With fewer, write in the report which session never bound. Then run **step 5 of the
+E6 runbook**.
 
 ## Results to report
 
 Write `docs/studies/T545-E8-antigravity-env-doc-live.md`: the `agy` version, one row per check below
 with its evidence, and the two log lines.
 
-| Check                   | Pass when                                                                 |
-| ----------------------- | ------------------------------------------------------------------------- |
-| Nothing before a prompt | no new "environment doc answered" line                                    |
-| Sent with the first     | one new line with the expected length, and the answer quotes the sentence |
-| The end arrived too     | the last two paragraphs are quoted, with no tool call                     |
-| Hover                   | no "no environment doc"                                                   |
-| Resume                  | no new line (whether the model still knows the text: recorded either way) |
-| Setting off             | no new line, and the answer does not quote the sentence                   |
-| Hook stderr             | recorded: pane, model and files                                           |
-| Proof key               | in no log, and gone after E6 step 5                                       |
-| Restored                | E6 step 5's final check, for both runbooks together                       |
+| Check                   | Pass when                                                                   |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Nothing before a prompt | no new line, and check 2 passes in the same session                         |
+| Sent with the first     | a reply that quotes the sentence, and one new line with the expected length |
+| The end arrived too     | the last two paragraphs are quoted, with no tool call                       |
+| Hover                   | no "no environment doc"                                                     |
+| Resume                  | `agy` runs with `--conversation=<id>`, a reply, and no new line             |
+| Setting off             | a reply that does not quote the sentence, and no new line                   |
+| Hook stderr             | recorded: pane, model and files                                             |
+| Doc whole               | `stored: PASS`; the token difference recorded, or either one "not measured" |
+| Proof key               | in no file under `$S` outside `userData`, and gone after E6 step 5          |
+| Restored                | E6 step 5's final check, for both runbooks together                         |
