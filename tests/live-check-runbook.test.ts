@@ -1567,6 +1567,18 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
 
     it.each([
       ['a doc cut in the middle', [message(CUT), model(41_000)], 1, 'stored: FAIL'],
+      [
+        'a doc cut to its head, as agy 1.6.2 cuts one',
+        [message(`${WHOLE.slice(0, 1200)}\n<truncated 1286 bytes>`), model(41_000)],
+        1,
+        'end missing'
+      ],
+      [
+        'a doc cut to its tail',
+        [message(`<truncated 1286 bytes>\n${WHOLE.slice(-1200)}`), model(41_000)],
+        1,
+        'beginning missing'
+      ],
       ['too few tokens for the doc', [message(WHOLE), model(3100)], 1, 'tokens: FAIL'],
       [
         'no step of that name',

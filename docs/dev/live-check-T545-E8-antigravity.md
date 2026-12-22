@@ -5,7 +5,7 @@
 document Claude gets
 ([study](../studies/T545-E8-antigravity-env-doc-live.md)). Antigravity now gets its own short one,
 [`harnu-features-antigravity.md`](../harnu-features-antigravity.md), and these checks are written for it.
-Build from a branch that has it.
+Build from a branch that has it. "Before the checks" reads the expected text and its size from that file.
 
 **It runs in the same sitting as the E6 check**
 ([`live-check-T545-E6-antigravity.md`](live-check-T545-E6-antigravity.md), "the E6 runbook"), with
@@ -369,7 +369,8 @@ const say = (what, verdict, why) => {
 const injected = stepsOf('ws-doc')
   .filter((s) => s?.type === 'SYSTEM_MESSAGE' && typeof s.content === 'string')
   .map((s) => s.content)
-  .filter((c) => c.includes(docs[0].slice(0, 200)))
+  // A step holding only one end of the doc is a cut one, not an unrelated one.
+  .filter((c) => docs.some((d) => c.includes(d.slice(0, 200)) || c.includes(d.slice(-200))))
 const longest = Math.max(0, ...injected.map((c) => c.length))
 const has = (part) => injected.some((c) => docs.some((d) => c.includes(part(d))))
 const yes = (found) => (found ? 'there' : 'missing')
@@ -379,7 +380,7 @@ const lengths =
   `end ${yes(has((d) => d.slice(-200)))}`
 if (docs.some((d) => injected.some((c) => c.includes(d)))) say('stored', 'PASS', lengths)
 else if (injected.length) say('stored', 'FAIL', lengths)
-else say('stored', 'NOT MEASURED', 'no SYSTEM_MESSAGE step holds the start of the doc')
+else say('stored', 'NOT MEASURED', 'no SYSTEM_MESSAGE step holds either end of the doc')
 
 // 2. What the model was billed for its first step, with the doc and without it.
 const billed = (ws) => {
