@@ -146,13 +146,19 @@ never reported as Claude's or as unowned. The scheme is `adapter:<provider>.<job
 (`tests/stall-owner-adapter.test.ts`, `tests/antigravity-hook-check.test.ts`). Each Antigravity job
 has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 
-| Case                                | Owner                              | Runs                |
-| ----------------------------------- | ---------------------------------- | ------------------- |
-| `main/antigravity-sessions-refresh` | `adapter:antigravity.list`         | every 30 s          |
-| `main/antigravity-boot-watch`       | `adapter:antigravity.boot-watch`   | once per launch     |
-| `main/antigravity-hook-burst`       | `adapter:antigravity.hook:<event>` | once per hook event |
-| `main/antigravity-launch-prep`      | `adapter:antigravity.launch`       | once per launch     |
-| `main/antigravity-hook-check`       | `adapter:antigravity.hook-check`   | once per app run    |
+| Case                                | Owner                              | Runs                 |
+| ----------------------------------- | ---------------------------------- | -------------------- |
+| `main/antigravity-sessions-refresh` | `adapter:antigravity.list`         | every 30 s           |
+| `main/antigravity-boot-watch`       | `adapter:antigravity.boot-watch`   | once per launch      |
+| `main/antigravity-hook-burst`       | `adapter:antigravity.hook:<event>` | once per hook event  |
+| `main/antigravity-launch-prep`      | `adapter:antigravity.launch`       | once per launch      |
+| `main/antigravity-hook-check`       | `adapter:antigravity.hook-check`   | once per app run     |
+| `main/antigravity-ledger-load`      | none yet                           | once at start        |
+| `main/antigravity-boot-prune`       | none yet                           | once at start        |
+| `main/antigravity-ledger-note`      | none yet                           | per new conversation |
+
+The last three are the own-session ledger (`own-session-ledger.ts`, T545 E5), run at its cap of 4,096
+conversations; a stall there is named by the sampled stack.
 
 An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a
 refresh sits after an `await` in the shared config reader, so a stall there is named by the sampled stack.
