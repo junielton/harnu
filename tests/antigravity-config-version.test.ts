@@ -16,11 +16,13 @@ const h = vi.hoisted(() => {
   const { join } = require('node:path') as typeof import('node:path')
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { tmpdir: osTmp } = require('node:os') as typeof import('node:os')
-  // The config file's path comes from HOME when the adapter module loads.
+  // The config file's path comes from HOME (USERPROFILE on Windows) when the adapter module loads.
   const home = mkdtempSync(join(realpathSync(osTmp()), 'harnu-agy-home-'))
   const previousHome = process.env.HOME
+  const previousProfile = process.env.USERPROFILE
   process.env.HOME = home
-  return { home, previousHome }
+  process.env.USERPROFILE = home
+  return { home, previousHome, previousProfile }
 })
 vi.mock('electron', () => ({
   app: { getPath: (): string => join(realTmpdir(), 'harnu-ud') },
@@ -90,6 +92,8 @@ afterEach(() => {
 
 afterAll(() => {
   process.env.HOME = h.previousHome
+  if (h.previousProfile === undefined) delete process.env.USERPROFILE
+  else process.env.USERPROFILE = h.previousProfile
 })
 
 const edit = (): ReturnType<typeof patchClientSettings> =>

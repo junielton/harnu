@@ -6349,6 +6349,7 @@
       "hint": "The agent CLIs Harnu can run sessions with. An experimental client stays off until you turn it on here.",
       "version": "Installed · {version}",
       "versionUntested": "Installed · {version}, tested up to {max}",
+      "unverifiedHere": "Not yet checked on this system. It may not work here.",
       "use": "Use {client}",
       "unmanaged": "Unmanaged CLIs",
       "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them.",

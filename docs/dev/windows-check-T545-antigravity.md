@@ -5,8 +5,9 @@ Harnu end to end. It is the evidence for the main plan's criterion "An Antigravi
 to end on Windows" (`docs/plans/2026-12-12-T545-E-antigravity-adapter.md`, D-13). Until it passes,
 Harnu's docs and its Settings → Clients row say Antigravity has not been checked on Windows.
 
-**Run it only once the E10 pull request has merged** (`docs/plans/2026-12-21-T545-E10-antigravity-measure-windows.md`):
-it checks the Windows code that unit adds.
+**Run it only once the T545 E10 work has merged** into `integration/T545-track-d` or `main`
+(`docs/plans/2026-12-21-T545-E10-antigravity-measure-windows.md`): it checks the Windows code that
+unit adds.
 
 You do not need to know how the Windows support was built. Run the items in order, tick each box, and
 send back what each item asks for. An item that does not behave as written is a finding, not a
@@ -32,10 +33,17 @@ PowerShell hook against a local server).
 
    Items W-5 to W-8 check them.
 
-4. **Text that is not ASCII.** Windows PowerShell reads stdin in the console's code page unless told
-   otherwise. The script switches to UTF-8. Item W-8 checks it.
+4. **Text that is not ASCII.** Windows PowerShell reads stdin as text in the console's code page
+   unless told otherwise. The script passes the event and the reply through as bytes, never as
+   console text. Items W-8 and W-9 check it.
 5. **Folder matching.** Harnu compares a conversation's folder ignoring case and slash direction on
    Windows. Item W-5 uses a folder with a space in its path.
+6. **Who can read the proof key.** Harnu writes the secret behind each approval's proof to
+   `hook-proof-key` in its data folder. On macOS and Linux only you can read that file. Windows has no
+   such file mode: the file gets its folder's permissions, and Harnu does not change them. Item W-4
+   records them.
+7. **A `%` in your user folder's name.** `cmd.exe` cannot pass such a path, so Harnu writes no hook
+   group at all, and Settings → Clients shows the group as missing.
 
 ## This check touches your real Antigravity folder
 
@@ -75,7 +83,7 @@ Keep this PowerShell window open for the whole check. Every command below runs i
 ```powershell
 git clone https://github.com/junielton/harnu.git
 cd harnu
-git checkout integration/T545-track-d
+git checkout integration/T545-track-d   # or main, once the whole track has merged there
 npm ci
 npm run build:unpack
 ```
@@ -126,7 +134,12 @@ Get-Content "$env:USERPROFILE\.gemini\config\hooks.json"
       `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` and ends with an event
       name such as `PreToolUse`.
 
-Send back: the `"harnu"` part of the file. This checks unverified items 2 and 3.
+- [ ] Run `icacls "$env:TEMP\harnu-win-check\hook-proof-key"`. It names your account, `SYSTEM` and
+      `Administrators`, and no other account or group. (An installed Harnu keeps the file in
+      `%APPDATA%` instead; this check uses its own data folder, set in W-3.)
+
+Send back: the `"harnu"` part of the file and the `icacls` output. This checks unverified items 2, 3
+and 6. **Never send the key file itself or print what is in it.**
 
 ## W-5 Start an Antigravity session
 

@@ -18,7 +18,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
-- **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added.
+- **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added. A program running as your own user can still read that secret.
+- **Antigravity CLI (experimental) has its Windows code**: Harnu finds `agy` in its Windows install folder, and its approval hook runs under PowerShell. It has not been checked on a Windows machine yet, and **Settings → Clients** says so on Windows.
 
 ## 2026-12-21
 

@@ -88,7 +88,9 @@ export const ANTIGRAVITY_CLIENT_STATICS: ClientStatics = {
   settings: {
     launch: ANTIGRAVITY_LAUNCH_CATALOG,
     config: antigravityConfigDescriptor()
-  }
+  },
+  // D-13: until docs/dev/windows-check-T545-antigravity.md has been run on Windows.
+  unverifiedPlatforms: ['win32']
 }
 
 /**

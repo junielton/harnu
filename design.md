@@ -8958,6 +8958,10 @@ content, the card was widened to `min(92vw, 940px)`.
     (T545 E6) reads "Installed · {version}, tested up to {max}" instead, in `--warning`
     (`text-warning`), a `SettingHint` like the line it replaces. Never for Claude Code, whose row is
     as it was. No new token.
+    A client whose adapter names this platform as unverified (T545 E10, D-13: Antigravity on Windows)
+    shows one more `SettingHint` line under the version one, "Not yet checked on this system. It may
+    not work here.", in `--warning` (`text-warning`), whether the client is on or off. No new token,
+    no action.
     An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
     Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
     `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
