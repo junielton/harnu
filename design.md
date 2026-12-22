@@ -10172,7 +10172,9 @@ Absent for a client that gives up none of them (Claude Code). No icon, no warnin
 fact about the client, not an error. The same card reads no transcript line for such a row: when
 Harnu does not read the client's transcript (`transcriptTruth` off), the message count in the
 footer is left out rather than shown as `0 messages`, and the statusLine cost line follows the
-`usagePanels` gate. No new token.
+`usagePanels` gate. No new token. A session started with no way for Harnu to answer it (T545 E10:
+its client's hook was off, or did not run, at launch) keeps **approvals are answered in the client**
+for as long as its process runs, whatever its client's other sessions read by then.
 
 **Missed environment doc line (T545 E8).** A session that started without Harnu's environment doc,
 though its client takes one, gets one line right after the client limits line, with its size and

@@ -48,6 +48,8 @@ export interface SessionSignalWire {
   unknown: boolean
   /** T545 E8: the session started without Harnu's environment doc. Absent otherwise. */
   noDoc?: true
+  /** T545 E10: the session's approvals are answered in the client for as long as it lives. */
+  approvalsInClient?: true
 }
 
 export interface SignalMonitorDeps {
@@ -95,6 +97,7 @@ interface Entry {
   noSignal: boolean
   unknown: boolean
   noDoc?: boolean
+  approvalsInClient?: boolean
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
@@ -102,10 +105,12 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   ...(e.nativeId !== undefined ? { nativeId: e.nativeId } : {}),
   noSignal: e.noSignal,
   unknown: e.unknown,
-  ...(e.noDoc ? { noDoc: true as const } : {})
+  ...(e.noDoc ? { noDoc: true as const } : {}),
+  ...(e.approvalsInClient ? { approvalsInClient: true as const } : {})
 })
 
-const flagged = (e: Entry): boolean => e.noSignal || e.unknown || e.noDoc === true
+const flagged = (e: Entry): boolean =>
+  e.noSignal || e.unknown || e.noDoc === true || e.approvalsInClient === true
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
@@ -133,6 +138,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.noSignal = false
       e.unknown = false
       e.noDoc = false
+      e.approvalsInClient = false
       emit(e)
     }
   }
@@ -218,17 +224,19 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
           return
         }
         default: {
-          // T545 E8: Harnu's own fact about the launch, not a word from the client.
-          if (
-            event.type === 'session.metadata.updated' &&
-            event.metadata.environmentDoc === 'missed'
-          ) {
-            const row = find(ref)
-            if (row && !row.noDoc) {
-              row.noDoc = true
-              emit(row)
+          // T545 E8, E10: Harnu's own facts about the launch, not a word from the client.
+          if (event.type === 'session.metadata.updated') {
+            const noDoc = event.metadata.environmentDoc === 'missed'
+            const inClient = event.metadata.approvals === 'client'
+            if (noDoc || inClient) {
+              const row = find(ref)
+              if (row && ((noDoc && !row.noDoc) || (inClient && !row.approvalsInClient))) {
+                if (noDoc) row.noDoc = true
+                if (inClient) row.approvalsInClient = true
+                emit(row)
+              }
+              return
             }
-            return
           }
           let e = find(ref)
           if (!e) {

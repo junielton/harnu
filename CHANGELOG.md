@@ -18,8 +18,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **An Antigravity CLI session (experimental) that started without Harnu's approval hook keeps saying so.** Before, turning the hook on again made such a session look covered while Harnu never saw its tool calls. Its hover now keeps "approvals are answered in the client" until you close it and resume it.
 - **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added. A program running as your own user can still read that secret.
-- **Antigravity CLI (experimental) has its Windows code**: Harnu finds `agy` in its Windows install folder, and its approval hook runs under PowerShell. On Windows, Harnu first runs the hook once and takes over approvals only if it answers, and **Settings → Clients** says why when it does not. It has not been checked on a Windows machine yet, and **Settings → Clients** says so there.
+- **Antigravity CLI (experimental) has its Windows code**: Harnu finds `agy` in its Windows install folder, and its approval hook runs under PowerShell. On Windows, Harnu first runs the hook once and takes over approvals only if it answers (a new session waits up to 5 seconds for that), and **Settings → Clients** says why when it does not. It has not been checked on a Windows machine yet, and **Settings → Clients** says so there.
 
 ## 2026-12-21
 

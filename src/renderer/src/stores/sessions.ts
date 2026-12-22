@@ -1,7 +1,7 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
 import type { ClientLaunchConfig } from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
-import type { CapabilityGates } from '../../../shared/capability-gates'
+import { withApprovalsInClient, type CapabilityGates } from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
 import { isPickableClient } from '../lib/client-choice'
 import { defineStore } from 'pinia'
@@ -2140,9 +2140,9 @@ export const useSessionsStore = defineStore('sessions', () => {
    * its native id), so a synthetic row and the row it migrates into read the same flag. Mutated in
    * place, like `registryStates`, so one session's flip wakes only what reads it.
    */
-  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean }>>(
-    new Map()
-  )
+  const signalFlags = ref<
+    Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean; approvalsInClient: boolean }>
+  >(new Map())
 
   function applySessionSignal(w: {
     harnuSessionId?: unknown
@@ -2150,13 +2150,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     noSignal?: unknown
     unknown?: unknown
     noDoc?: unknown
+    approvalsInClient?: unknown
   }): void {
     const flags = {
       noSignal: w.noSignal === true,
       unknown: w.unknown === true,
-      noDoc: w.noDoc === true
+      noDoc: w.noDoc === true,
+      approvalsInClient: w.approvalsInClient === true
     }
-    const set = flags.noSignal || flags.unknown || flags.noDoc
+    const set = flags.noSignal || flags.unknown || flags.noDoc || flags.approvalsInClient
     for (const id of [w.harnuSessionId, w.nativeId]) {
       if (typeof id !== 'string' || id.length === 0) continue
       if (set) signalFlags.value.set(id, flags)
@@ -2166,10 +2168,14 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * The gates of a row's client (T545 D2): what its dot, menu and footer may show. The clients store
-   * decides; a row with no provider is the default client's.
+   * decides; a row with no provider is the default client's. A session started with no way for
+   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10).
    */
-  function gatesOf(s: Pick<Session, 'provider'>): CapabilityGates {
-    return useClientsStore().gatesForSession(s)
+  function gatesOf(s: Pick<Session, 'provider'> & { sessionId?: string }): CapabilityGates {
+    const gates = useClientsStore().gatesForSession(s)
+    return signalFlags.value.get(s.sessionId ?? '')?.approvalsInClient
+      ? withApprovalsInClient(gates)
+      : gates
   }
 
   /** T545 E8: whether a session started without Harnu's environment doc. */

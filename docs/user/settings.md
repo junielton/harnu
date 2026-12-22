@@ -192,11 +192,12 @@ nothing else in that file. It removes the group when you turn the client off, or
 after you remove the key by hand, but only if Harnu wrote it there.
 
 **On Windows, Harnu also runs the hook once** before it takes over approvals, because a PowerShell
-policy (or no PowerShell) can stop the script while the group looks fine, and Antigravity then runs
-the call anyway. Until that run has answered, approvals stay in Antigravity. It proves that Windows
-PowerShell runs Harnu's script and gets a reply out of it. It does not go through Antigravity or
-`cmd.exe`, and it does not reach Harnu, so it is no proof that an approval will arrive. Harnu runs
-it again after a failure at your next Antigravity session or restart, or a few minutes later.
+policy (or no PowerShell) can stop the script while the group looks fine, and Antigravity then
+ignores the hook and follows its own rules. The run gets 5 seconds, and a new session waits for it if
+it is still going. It proves that Windows PowerShell runs Harnu's script and gets a reply out of it.
+It does not go through Antigravity or `cmd.exe`, and it does not reach Harnu, so it is no proof that
+an approval will arrive. Harnu runs it again after a failure at your next Antigravity session or
+restart, or a few minutes later.
 
 A line under the Antigravity switch names that file and says how the group is:
 
@@ -210,6 +211,10 @@ A line under the Antigravity switch names that file and says how the group is:
 
 In every state but the first, approvals stay in Antigravity's own terminal, and a new session gets no
 [environment doc](sessions.md#sessions-of-another-client).
+
+**A session keeps what it started with.** One started without Harnu's hook (the group off, or the
+check failed) keeps its approvals in Antigravity, and its hover keeps saying so, even after this line
+is normal again. Close it and resume it to give it the hook.
 
 Antigravity updates itself. When the installed version is one Harnu has not tested, Settings → Clients
 and the session's hover say "tested up to …" with the last

@@ -267,6 +267,19 @@ export function createAntigravityAdapter(
     log(`[antigravity] environment doc dropped for ${oldest}: ${ANTIGRAVITY_DOCS_CAP} waiting`)
     docMissed(oldest)
   }
+  /**
+   * T545 E10: a process started without Harnu's endpoint is never heard from, for its whole life, so
+   * its row says approvals are the client's whatever the client claims later.
+   */
+  function markUnanswerable(row: string, env: ProcessSpec['env']): void {
+    if (!deps.hooks || HARNU_ANTIGRAVITY_ENDPOINT_ENV in env!) return
+    ctx?.emit({
+      ref: { harnuSessionId: row },
+      at: Date.now(),
+      type: 'session.metadata.updated',
+      metadata: { approvals: 'client' }
+    })
+  }
 
   const fold = createAntigravityHookFold()
   /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
@@ -304,7 +317,7 @@ export function createAntigravityAdapter(
   const selfCheck = (): HookCheckState =>
     hookPlatform() === 'win32' ? hookCheck.state() : 'passed'
 
-  /** Start the self-check when one is due; never waits for it. `retryNow`: a launch is asking. */
+  /** Start the self-check when one is due; returns at once. `retryNow`: a launch is asking. */
   function checkHook(retryNow: boolean): void {
     if (!deps.hooks || hookPlatform() !== 'win32' || groupState !== 'installed') return
     const argv = windowsHookArgv(
@@ -406,9 +419,10 @@ export function createAntigravityAdapter(
       const h = await antigravityHookEnv(deps.hooks, log)
       readGroup(h.state)
       checkHook(true)
-      // A script that failed its check gets no endpoint: it prints {} and the client asks, as the
-      // Clients row says.
-      hookEnv = selfCheck() === 'failed' ? {} : h.env
+      // No session starts on a pending answer: under a policy that stops the script, one that
+      // had the endpoint would be denied every call for life. Without a pass it gets none.
+      await hookCheck.wait()
+      hookEnv = selfCheck() === 'passed' ? h.env : {}
     }
     // The launch's own synchronous work, named as such (P9). `withOwner` times no further than an
     // `await`, so it wraps this segment and not the async body around it.
@@ -482,6 +496,7 @@ export function createAntigravityAdapter(
       if (req.instructionsWithheld || (req.instructions && !reachable)) {
         docMissed(req.harnuSessionId)
       }
+      markUnanswerable(req.harnuSessionId, s.env)
       return { spec: s }
     },
     /** The id is named at launch, so the row binds now, like a minted id. */
@@ -505,6 +520,7 @@ export function createAntigravityAdapter(
         ]
         for (const ev of events) ctx.emit(ev)
       }
+      markUnanswerable(req.harnuSessionId, s.env)
       return { spec: s, nativeId: req.nativeId }
     },
     hookFile() {

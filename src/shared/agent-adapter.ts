@@ -90,6 +90,8 @@ export interface SessionMetadata {
   cwd?: string
   /** T545 E8: the session started without Harnu's environment doc, or lost it before it arrived. */
   environmentDoc?: 'missed'
+  /** T545 E10: the session started with no way for Harnu to answer it: the client asks, for its life. */
+  approvals?: 'client'
 }
 
 /** ADR-0028 §8: a subagent is a child of one row, never a row of its own. */

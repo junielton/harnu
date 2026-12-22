@@ -489,6 +489,85 @@ describe('hooks (E4)', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  // Delta 3: a session says how it was launched, whatever the client claims later.
+  const approvalsInClient = (row: string): unknown =>
+    expect.objectContaining({
+      ref: { harnuSessionId: row },
+      type: 'session.metadata.updated',
+      metadata: { approvals: 'client' }
+    })
+
+  it('on Windows, a launch waits for the self-check that is running, then has the endpoint', async () => {
+    let answer: (r: { stdout: string }) => void = () => {}
+    const run = vi.fn<HookRunner>(() => new Promise((r) => (answer = r)))
+    const { adapter, dir } = windowsSetup(run)
+    const events: AdapterEvent[] = []
+    await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+    let launched = false
+    const out = adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' }).then((r) => {
+      launched = true
+      return r
+    })
+    // Longer than the launch's own file reads.
+    await new Promise((r) => setTimeout(r, 100))
+    expect(launched).toBe(false)
+
+    answer({ stdout: '{}' })
+    const r = await out
+    expect(r.spec.env).toHaveProperty(HARNU_ANTIGRAVITY_ENDPOINT_ENV)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(events).not.toContainEqual(approvalsInClient('row-1'))
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('a launch without the endpoint says so after it starts, and a relaunch decides again', async () => {
+    const answers = ['', '', '{}']
+    const run = vi.fn<HookRunner>(async () => ({ stdout: answers.shift() ?? '{}' }))
+    const { adapter, dir } = windowsSetup(run)
+    const events: AdapterEvent[] = []
+    await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+    await settle()
+
+    // The boot check failed, and so does the one this launch runs.
+    const first = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(first.spec.env).not.toHaveProperty(HARNU_ANTIGRAVITY_ENDPOINT_ENV)
+    const types = events.map((e) => e.type)
+    expect(events).toContainEqual(approvalsInClient('row-1'))
+    // The host drops a fact about a row it does not know yet.
+    expect(types.indexOf('session.metadata.updated')).toBeGreaterThan(
+      types.indexOf('session.started')
+    )
+
+    events.length = 0
+    const second = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(second.spec.env).toHaveProperty(HARNU_ANTIGRAVITY_ENDPOINT_ENV)
+    expect(events).not.toContainEqual(approvalsInClient('row-1'))
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it.each(['darwin', 'linux'] as const)(
+    'on %s, a launch or resume with the group switched off says approvals stay in the client',
+    async (platform) => {
+      const { adapter, deps, dir } = hookSetup()
+      deps.platform = platform
+      const events: AdapterEvent[] = []
+      await adapter.start({ ...ctx, emit: (e) => events.push(e) })
+      const file = JSON.parse(readFileSync(deps.hooksFile, 'utf8'))
+      file.harnu.enabled = false
+      writeFileSync(deps.hooksFile, JSON.stringify(file))
+
+      await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+      await adapter.resume!({
+        harnuSessionId: 'row-2',
+        nativeId: '11111111-2222-3333-4444-555555555555',
+        cwd: '/w'
+      })
+      expect(events).toContainEqual(approvalsInClient('row-1'))
+      expect(events).toContainEqual(approvalsInClient('row-2'))
+      rmSync(dir, { recursive: true, force: true })
+    }
+  )
+
   // Note 5: "written again at the next start" is not true of a group Harnu will not write.
   it('on Windows, says why when it cannot write its group', async () => {
     const run = vi.fn<HookRunner>()
