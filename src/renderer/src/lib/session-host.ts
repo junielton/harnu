@@ -586,6 +586,7 @@ async function buildLiveTerminal(
   publishTerminalLooks(t)
 
   let ptyId: string
+  const launched = sessions.beginLaunch(sessionId)
   try {
     ptyId = await window.api.ptyCreate({
       cols: t.cols,
@@ -610,6 +611,7 @@ async function buildLiveTerminal(
     })
   } catch (e) {
     // A closed launch is refused by main: that is what the close asked for.
+    launched(!pending.closed)
     if (!pending.closed) {
       const message = spawnFailureText(e)
       useUiStore().pushToast({
@@ -624,12 +626,14 @@ async function buildLiveTerminal(
 
   // Closed while main's answer was on the way: no row shows this process, so it ends here.
   if (pending.closed) {
+    launched(false)
     window.api.ptyDestroy(ptyId)
     t.dispose()
     return undefined
   }
 
   const live = wireLiveTerminal(sessionId, t, ptyId, into, bootId)
+  launched(false)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
   return live
 }

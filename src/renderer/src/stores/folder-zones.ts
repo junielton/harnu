@@ -25,6 +25,8 @@ interface ZoneSession {
   modified: string
   /** A row Harnu made before its session had a transcript. */
   synthetic?: boolean
+  /** BUG-13: a launch asked of main and not answered yet, or the last one, which failed. */
+  launch?: 'pending' | 'failed'
 }
 
 /** One folder/worktree as far as zoning cares. */
@@ -54,6 +56,11 @@ interface ZoneFolder {
    * folder, with or without sessions; such a folder always classifies active.
    */
   gitListed?: boolean
+  /**
+   * BUG-13: the folder was on screen when git, the disk or the pins stopped listing it, and is kept
+   * because something runs in it or under it.
+   */
+  held?: boolean
 }
 
 /**
@@ -176,12 +183,13 @@ export function isLiveFolder(folder: ZoneFolder, livePtySessionIds: Set<string>)
 }
 
 /**
- * BUG-13: a row Harnu runs or is starting. A synthetic row without a live PTY is still starting
- * (queued or preparing) until its task state says it ended.
+ * BUG-13: a row Harnu runs or is starting: a live PTY, a launch being prepared, or a synthetic row
+ * still queued, until its launch fails or its task state says it ended.
  */
 export function isRunningSession(s: ZoneSession, livePtySessionIds: Set<string>): boolean {
-  if (livePtySessionIds.has(s.sessionId)) return true
-  return s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
+  if (livePtySessionIds.has(s.sessionId) || s.launch === 'pending') return true
+  if (s.synthetic !== true || s.launch === 'failed') return false
+  return s.taskState !== 'completed' && s.taskState !== 'failed'
 }
 
 /** BUG-13: something runs in the folder or under it, so it stays listed. */
@@ -203,14 +211,20 @@ export function isRunningFolder(
  *   2. path is hidden        -> hidden
  *   3. pinned                -> pinned
  *   4. git-listed (T388)     -> active (a worktree of a repo the list shows)
- *   5. something runs in it or under it (BUG-13) -> active, gone from disk or not
+ *   5. held, or gone from disk with a session of its own running (BUG-13) -> active
  *   6. confirmed gone from disk (not pinned) -> stale (BUG-56 D5)
  *   7. live OR a recently-modified session within the active window -> active
  *   8. otherwise             -> stale
  */
 export function classifyFolder(folder: ZoneFolder, ctx: ClassifyCtx): Zone {
-  const running = isRunningFolder(folder, ctx)
-  if (folder.sessions.length === 0 && !folder.pinned && !folder.gitListed && !running) {
+  // BUG-13: what keeps a folder that would otherwise go. A folder held after leaving a list stays
+  // for anything running in it or under it; one found gone from disk, only for a session of its own.
+  // Neither brings a folder into the list that was not there.
+  const kept = folder.held
+    ? isRunningFolder(folder, ctx)
+    : folder.diskExists === false &&
+      folder.sessions.some((s) => isRunningSession(s, ctx.livePtySessionIds))
+  if (folder.sessions.length === 0 && !folder.pinned && !folder.gitListed && !kept) {
     return 'stale'
   }
   if (ctx.hiddenPaths.has(folder.path)) return 'hidden'
@@ -221,7 +235,7 @@ export function classifyFolder(folder: ZoneFolder, ctx: ClassifyCtx): Zone {
   // repo alive on its own.
   if (folder.gitListed) return 'active'
   // BUG-13: ahead of the gone-from-disk rule, so a running process never loses its row.
-  if (running) return 'active'
+  if (kept) return 'active'
 
   // BUG-56 D5: a folder whose directory is CONFIRMED gone, with nothing running
   // in it, can never classify as 'active' — belt-and-suspenders alongside the explicit `removeGhostFolder`

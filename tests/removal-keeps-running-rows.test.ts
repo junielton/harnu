@@ -47,9 +47,9 @@ describe('a folder gone from disk in the sidebar zones', () => {
     expect(classifyFolder(goneFolder([row(id, { synthetic: true })]), ctx())).toBe('active')
   })
 
-  it('stays listed with a terminal pane in it or under it', () => {
+  it('stays listed with a terminal pane in it or under it, once held', () => {
     const c = ctx({ terminalFolders: new Set([`${WT}/api`]) })
-    expect(classifyFolder(goneFolder([]), c)).toBe('active')
+    expect(classifyFolder({ ...(goneFolder([]) as object), held: true } as never, c)).toBe('active')
   })
 
   it('leaves as before when nothing runs', () => {
@@ -59,11 +59,32 @@ describe('a folder gone from disk in the sidebar zones', () => {
   })
 })
 
+describe('an old folder above a terminal (finding 4)', () => {
+  const old = (diskExists: boolean, pinned = false): never =>
+    ({ path: '/home/u', pinned, diskExists, sessions: [row('old')] }) as never
+  const below = ctx({ terminalFolders: new Set(['/home/u/org/api-gateway']) })
+
+  it.each([true, false])('does not come into the list (still on disk: %s)', (diskExists) => {
+    expect(classifyFolder(old(diskExists), ctx())).toBe('stale')
+    expect(classifyFolder(old(diskExists), below)).toBe('stale')
+  })
+
+  it('does not come into the list with no session at all', () => {
+    const empty = { path: '/home/u', pinned: false, diskExists: true, sessions: [] } as never
+    expect(classifyFolder(empty, below)).toBe('stale')
+  })
+})
+
 let disk: FolderEntry[]
+let pinnedList: Array<Record<string, unknown>>
 let projectRemoved: (e: { slug: string }) => void
+let sessionRemoved: (e: { slug: string; sessionId: string }) => void
+let worktreesChanged: (e: { repoId: string; entries: Array<Record<string, unknown>> }) => void
+let ptyExit: () => void
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  pinnedList = []
   disk = [
     {
       path: WT,
@@ -78,7 +99,22 @@ beforeEach(() => {
     {
       // A copy per call, as IPC gives: a shared array would carry one store's rows into the next.
       foldersLoad: vi.fn(async () => structuredClone(disk)),
-      userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] })),
+      userProjectsList: vi.fn(async () => ({
+        projects: structuredClone(pinnedList),
+        hiddenPaths: []
+      })),
+      onSessionRemoved: (cb: typeof sessionRemoved) => {
+        sessionRemoved = cb
+        return () => {}
+      },
+      onPtyExit: (_ptyId: string, cb: () => void) => {
+        ptyExit = cb
+        return () => {}
+      },
+      onWorktreesChanged: (cb: typeof worktreesChanged) => {
+        worktreesChanged = cb
+        return () => {}
+      },
       orchestratorListArmed: vi.fn(async () => []),
       approvalsList: vi.fn(async () => []),
       tabLayoutsGet: vi.fn(async () => null),
@@ -178,5 +214,179 @@ describe('the sidebar rows of a folder that is gone', () => {
     await nextTick()
     await store.reloadModel()
     expect(rowIds(store)).toBeUndefined()
+  })
+})
+
+const REPO = '/home/u/org/api-gateway'
+const GIT = `${REPO}/.git`
+const listing = (...paths: string[]): Array<Record<string, unknown>> =>
+  paths.map((path) => ({ path, branch: 'b', isMainWorktree: path === REPO }))
+const later = (): Promise<void> => new Promise((r) => setTimeout(r, 900))
+
+/** A booted store where git lists `WT`, a worktree with no session of its own. */
+async function gitListed(): Promise<ReturnType<typeof useSessionsStore>> {
+  const now = new Date().toISOString()
+  disk = [
+    {
+      path: REPO,
+      alias: 'api-gateway',
+      gitBranch: 'main',
+      repoId: GIT,
+      isMainWorktree: true,
+      diskExists: true,
+      sessions: [{ ...row('m', { modified: now }), created: now, projectPath: REPO, agents: [] }]
+    } as unknown as FolderEntry
+  ]
+  const store = useSessionsStore()
+  await store.init()
+  await later()
+  worktreesChanged({ repoId: GIT, entries: listing(REPO, WT) })
+  await nextTick()
+  return store
+}
+
+const onScreen = (store: ReturnType<typeof useSessionsStore>): boolean => {
+  const folder = store.folders.find((f) => f.path === WT)
+  if (!folder) return false
+  const zone = classifyFolder(folder, {
+    ...ctx({ activeWindowMs: 60_000 }),
+    terminalFolders: new Set([...useHelpersStore().byWorktree.keys()].filter(hasPane))
+  })
+  return zone !== 'stale'
+}
+const hasPane = (path: string): boolean => !!useHelpersStore().byWorktree.get(path)?.panes.length
+
+describe('git stops listing a worktree (finding 1)', () => {
+  it.each([WT, `${WT}/api`])(
+    'a terminal pane in %s holds it until the last one ends',
+    async (cwd) => {
+      const store = await gitListed()
+      const helpers = useHelpersStore()
+      const paneId = helpers.addShellHelper(cwd, cwd)
+      await nextTick()
+
+      worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+      await later()
+      expect(onScreen(store)).toBe(true)
+
+      // A later reload keeps it too.
+      await store.reloadModel()
+      expect(onScreen(store)).toBe(true)
+
+      helpers.removeHelper(cwd, paneId)
+      await later()
+      expect(store.folders.some((f) => f.path === WT)).toBe(false)
+    }
+  )
+
+  it('a Claude pane beside the folder holds it too', async () => {
+    const store = await gitListed()
+    useHelpersStore().restorePanes(WT, [
+      { id: 'pane-claude', type: 'claude', cwd: WT, ratio: 0, sessionId: 'sess-beside' } as never
+    ])
+    await nextTick()
+    worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+    await later()
+    expect(onScreen(store)).toBe(true)
+  })
+
+  it.each([
+    ['whose launch failed', (id: string) => useHelpersStore().setPaneProcess(id, false)],
+    [
+      'whose process ended at once',
+      (id: string) => {
+        useHelpersStore().watchPaneForExit(WT, id, 'pty-x')
+        ptyExit()
+      }
+    ]
+  ])('a pane %s does not hold it', async (_name, end) => {
+    const store = await gitListed()
+    const paneId = useHelpersStore().addShellHelper(WT, WT)
+    await nextTick()
+    end(paneId)
+    await nextTick()
+    worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+    await nextTick()
+    expect(store.folders.some((f) => f.path === WT)).toBe(false)
+  })
+
+  it('with nothing running it goes at once', async () => {
+    const store = await gitListed()
+    worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+    await nextTick()
+    expect(store.folders.some((f) => f.path === WT)).toBe(false)
+  })
+
+  it('a worktree with old sessions, gone on the next read, stays for its terminal', async () => {
+    const store = await gitListed()
+    disk = [
+      ...disk,
+      {
+        path: WT,
+        alias: 'PROJ-231',
+        gitBranch: 'b',
+        repoId: GIT,
+        diskExists: true,
+        sessions: [{ ...row('old'), projectPath: WT, agents: [] }]
+      } as unknown as FolderEntry
+    ]
+    await store.reloadModel()
+    useHelpersStore().addShellHelper(WT, WT)
+    await nextTick()
+
+    worktreesChanged({ repoId: GIT, entries: listing(REPO) })
+    disk[1] = { ...disk[1], diskExists: false }
+    await store.reloadModel()
+    expect(onScreen(store)).toBe(true)
+  })
+})
+
+describe('transcripts deleted by hand, with the events the watcher sends (finding 2)', () => {
+  const slug = encodePathToSlug(WT)
+
+  it.each([
+    ['unpinned', false],
+    ['pinned', true]
+  ])('a running session keeps its row in a %s folder until it ends', async (_name, pin) => {
+    if (pin) pinnedList = [{ path: WT, alias: 'PROJ-231', addedAt: '2026-01-01', worktrees: [] }]
+    const store = await hold(row('sess-claude'), true)
+    store.folders[0].sessions = store.folders[0].sessions.filter((x) => x.sessionId !== 'sess-old')
+
+    // The order the app sends: the project folder first, then one event per transcript.
+    disk = []
+    projectRemoved({ slug })
+    await later()
+    expect(rowIds(store)).toEqual(['sess-claude'])
+    sessionRemoved({ slug, sessionId: 'sess-claude' })
+    await later()
+    expect(rowIds(store)).toEqual(['sess-claude'])
+
+    store.unregisterLiveSession('sess-claude')
+    await later()
+    expect(rowIds(store) ?? []).toEqual([])
+  })
+
+  it('keeps the row beside the other sessions of the folder', async () => {
+    const store = await hold(row('sess-claude'), true)
+    sessionRemoved({ slug, sessionId: 'sess-claude' })
+    await store.reloadModel()
+    expect(rowIds(store)).toEqual(['sess-claude', 'sess-old'])
+  })
+
+  it('a resume being prepared keeps its row too', async () => {
+    const store = await hold(row('sess-claude', { launch: 'pending' }), false)
+    disk = []
+    projectRemoved({ slug })
+    sessionRemoved({ slug, sessionId: 'sess-claude' })
+    await later()
+    expect(rowIds(store)).toEqual(['sess-claude'])
+  })
+
+  it('Delete in Harnu closes the session first, and the row goes', async () => {
+    const store = await hold(row('sess-claude'), true)
+    store.closeSession('sess-claude')
+    sessionRemoved({ slug, sessionId: 'sess-claude' })
+    await later()
+    expect(rowIds(store)).toEqual(['sess-old'])
   })
 })
