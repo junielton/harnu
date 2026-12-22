@@ -8,6 +8,11 @@
 #   bash live-check-T545-E6-files.sh restore       # any number of times, after the app is gone
 #   bash live-check-T545-E6-files.sh keep-edits    # instead of restore, when the operator keeps an edit
 #   bash live-check-T545-E6-files.sh verify        # last: content, mode and link as before?
+#   bash live-check-T545-E6-files.sh version <check>          # one agy for the whole run
+#   bash live-check-T545-E6-files.sh calls <hook log>         # tool calls a pin hook logged
+#   bash live-check-T545-E6-files.sh row <7 values>           # does one row of a print pin count?
+#   bash live-check-T545-E6-files.sh own-ids                  # drops ids listed before the run
+#   bash live-check-T545-E6-files.sh agy-in <workspace>       # is an agy running in $S/<workspace>?
 #
 # Needs S (the run's scratch folder). `baseline` also needs KEEP, an existing folder outside S where a
 # second copy goes, so a cleared scratch folder does not lose the originals.
@@ -280,7 +285,9 @@ If step 0 already ran, the second copy is in $(second_copy)."
 require_baseline() {
   [ -f "$S/home" ] && [ "$(cat "$S/home")" = "$HOME" ] ||
     die "$1: step 0 recorded no baseline for HOME=$HOME in $S.
-If step 0 stopped half-way, it changed nothing: start again with a new scratch folder."
+If step 0 stopped half-way, it changed nothing: start again with a new scratch folder. If the scratch
+folder was cleared later (a reboot), your two files may still be changed: restore them by hand, as
+\"If the scratch folder is gone\" in the E6 runbook says."
   for name in $NAMES; do
     judge "$name" >/dev/null ||
       die "$1: the $name backup is missing or altered, and nothing says there was no file.
@@ -684,7 +691,60 @@ left as it is. Take that hook out by hand before you delete $S, then run keep-ed
 }
 
 require_scratch
+# The tool calls the pin hook has logged in a file so far.
+tool_calls() {
+  n="$(grep -c '^PreToolUse ' "$1" 2>/dev/null)"
+  echo "${n:-0}"
+}
+# One row of a print-mode pin. An agy that died or never answered leaves the file untouched, which
+# reads like a refusal: a row counts only when the hook logged the call and, where agy must refuse it,
+# agy's output says so.
+# <label> <expected: ran|refused> <seen: ran|not> <calls before> <hook log> <agy output> <what was seen>
+pin_row() {
+  if [ "$(tool_calls "$5")" -le "$4" ]; then
+    verdict="no result, the hook logged no call"
+  elif [ "$2" = ran ] && [ "$3" = ran ]; then
+    verdict=ok
+  elif [ "$2" = refused ] && [ "$3" = not ]; then
+    if grep -qiE 'denied|blocked' "$6"; then
+      verdict=ok
+    else
+      verdict="no result, the output of agy shows no refusal"
+    fi
+  else
+    verdict="FAIL, expected: $2"
+  fi
+  echo "$1: $7 -> $verdict"
+}
+# Reads ids, and writes back only those that were not there before the run.
+own_ids() {
+  require_scratch
+  listed="$S/conversations-before.txt"
+  [ -s "$listed" ] || die "there is no listing of the conversations from before the run ($listed).
+No conversation is removed: the run's cannot be told from yours."
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if grep -qF -e "$id" "$listed"; then
+      echo "not removed, it was there before the run: $id" >&2
+    else
+      echo "$id"
+    fi
+  done
+}
+# Succeeds when an agy process has $S/<workspace> as its folder.
+agy_in() {
+  require_scratch
+  want="$(cd "$S/$1" 2>/dev/null && pwd -P)" || die "there is no $S/$1."
+  for pid in $(pgrep -f -- '(^|/)agy( |$)' 2>/dev/null); do
+    [ "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" != "$want" ] || return 0
+  done
+  return 1
+}
 case "${1:-}" in
+  calls) tool_calls "${2:-}" ;;
+  row) pin_row "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" ;;
+  own-ids) own_ids ;;
+  agy-in) agy_in "${2:-}" ;;
   baseline) baseline ;;
   check) require_baseline "do not go on" ;;
   prepare-app) prepare_app ;;
@@ -693,5 +753,5 @@ case "${1:-}" in
   keep-edits) keep_edits ;;
   verify) verify ;;
   version) version_check "${2:-}" ;;
-  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|stop-server|restore|keep-edits|verify|version" ;;
+  *) die "usage: live-check-T545-E6-files.sh baseline|check|prepare-app|stop-server|restore|keep-edits|verify|version|calls|row|own-ids|agy-in" ;;
 esac
