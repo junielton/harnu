@@ -168,7 +168,7 @@ once at startup. A value it does not understand is ignored and leaves the client
 and restart to turn it off again. Harnu never writes to Copilot's own folder (`~/.copilot`).
 
 **Antigravity CLI** (`antigravity`) is the second experimental client, and it is further from
-finished. Settings → Clients does not list it yet, so it is turned on only with
+finished. Settings → Clients does not offer it yet, so it is turned on only with
 `"experimentalClients": ["antigravity"]` or `HARNU_EXPERIMENTAL_CLIENTS=antigravity`. Unlike Copilot,
 it **does write to Antigravity's own folder**. While it is on, Harnu keeps one group named `harnu` in
 `~/.gemini/config/hooks.json`, so Harnu can follow the sessions it starts and hold their tool calls
@@ -176,6 +176,11 @@ for your Allow or Deny in Needs you (see
 [Antigravity CLI sessions](approval-inbox.md#antigravity-cli-sessions-experimental)). Harnu changes nothing else
 in that file. It removes the group when you turn the client off, or at the next start after you
 remove the key by hand, but only if Harnu wrote it there.
+
+Antigravity updates itself. When the installed version is one Harnu has not tested, Settings → Clients
+(which lists the client while it is on) and the session's hover say "tested up to …" with the last
+tested version, and Antigravity's settings are read-only in Harnu. The `harnu` group stays in place and
+its hooks keep working. Sessions Harnu starts run standalone, never inside Antigravity's shared server.
 
 ## Quitting
 

@@ -1,4 +1,4 @@
-<!-- harnu-features v198 (2026-12-30) -->
+<!-- harnu-features v199 (2026-12-30) -->
 
 # You are running inside Harnu
 
@@ -100,7 +100,8 @@ whether to trust the folder, so tell the operator to look). Harnu follows an Ant
 session's state only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json` (needs `agy` 1.5.30 or later); a missing,
 switched-off or unreadable group turns `answersApprovals` and `toolCallGate` off in the client's manifest.
 While the group is installed, each of the session's tool calls waits 3.5 s in Needs you for the user's Allow or
-Deny; with no answer it falls to Antigravity's own rules.
+Deny; with no answer it falls to Antigravity's own rules. A tool call whose hook Harnu cannot read never
+reaches Needs you: Antigravity asks in its own prompt.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the

@@ -90,6 +90,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
 - **Toast buttons are lined up and easier to hit.** The action and the X sit on the same line as the toast's title, and both have a larger click area.
 
+## 2026-12-21
+
+### Changed
+
+- **Antigravity CLI (experimental): a new version is named.** When Antigravity updates itself to a version Harnu has not tested, Settings → Clients and the session's hover say "tested up to …", Antigravity's settings become read-only in Harnu, and Harnu's hooks keep working.
+- **A hook Harnu cannot read is never allowed.** A tool call of an Antigravity session whose hook Harnu cannot read is asked in Antigravity's own prompt instead of the Approval Inbox, and the first one of a version raises one Activity notice.
+- **Sessions Harnu starts in Antigravity always run standalone**, never inside Antigravity's shared server.
+
 ## 2026-12-18
 
 ### Changed
