@@ -25,11 +25,14 @@ PowerShell hook against a local server).
    when `HOME` is set (Git Bash sets it). Item W-4 checks it.
 3. **The hook.** On Windows, `agy` runs a hook command through `cmd.exe`, and `cmd.exe` cannot run
    the `.sh` script Harnu uses elsewhere. So Harnu's group runs
-   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "…\harnu-hook.ps1" <Event>`.
+   `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "…\harnu-hook.ps1" <Event>`
+   (under your `%SystemRoot%`; never a bare `powershell`, which `cmd.exe` would look for in the current
+   folder first).
    Several things are unverified:
    - that `agy` on Windows loads the global `hooks.json` at all;
    - that it passes the event JSON to that command's stdin;
-   - that PowerShell reaches `127.0.0.1` with no proxy in the way.
+   - that PowerShell reaches `127.0.0.1` with no proxy in the way;
+   - in which folder `agy` starts a hook (on macOS it is the folder of `hooks.json`).
 
    Items W-5 to W-8 check them.
 
@@ -130,9 +133,10 @@ Start Harnu with its own scratch data, so your usual Harnu (if any) is not touch
 Get-Content "$env:USERPROFILE\.gemini\config\hooks.json"
 ```
 
-- [ ] The file has a `"harnu"` key. Each command in it starts with
-      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` and ends with an event
-      name such as `PreToolUse`.
+- [ ] The file has a `"harnu"` key. Each command in it starts with the full path of Windows
+      PowerShell, `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` (the file shows each
+      backslash twice), followed by `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`, the
+      path of `harnu-hook.ps1` in quotes, and an event name such as `PreToolUse`.
 
 - [ ] Run `icacls "$env:TEMP\harnu-win-check\hook-proof-key"`. It names your account, `SYSTEM` and
       `Administrators`, and no other account or group. (An installed Harnu keeps the file in
@@ -150,11 +154,31 @@ New-Item -ItemType Directory -Force "$env:TEMP\agy check folder" | Out-Null
 - [ ] Add the folder `%TEMP%\agy check folder` in Harnu (sidebar, **Add folder**).
 - [ ] On its tab strip, **+** → **New session**, and pick **Antigravity CLI** in the client picker.
 - [ ] Antigravity asks whether to trust the folder; answer yes.
+- [ ] Before the first prompt, record the folder a hook starts in. These lines add a second, temporary
+      group to `hooks.json`, next to Harnu's, and keep a copy of the file:
+
+  ```powershell
+  $hooks = "$env:USERPROFILE\.gemini\config\hooks.json"
+  Copy-Item $hooks "$env:TEMP\harnu-win-check\hooks.before-cwd.json"
+  $json = [System.IO.File]::ReadAllText($hooks) | ConvertFrom-Json
+  $probe = @{ type = 'command'; command = 'cd > "%TEMP%\harnu-hook-cwd.txt" & echo {}'; timeout = 10 }
+  $json | Add-Member -NotePropertyName cwdprobe -NotePropertyValue @{ PreInvocation = @($probe) }
+  [System.IO.File]::WriteAllText($hooks, ($json | ConvertTo-Json -Depth 10))
+  ```
+
 - [ ] Type the first prompt, `Say hello and nothing else.` Within about 10 seconds of pressing
       Enter, the row's dot in the sidebar turns to working and then idle. It is not dashed ("no
       signal").
 
-Send back: a screenshot of the sidebar row.
+- [ ] Read the folder the hook started in, then put the file back:
+
+  ```powershell
+  Get-Content "$env:TEMP\harnu-hook-cwd.txt"
+  Copy-Item "$env:TEMP\harnu-win-check\hooks.before-cwd.json" $hooks -Force
+  ```
+
+Send back: a screenshot of the sidebar row, and the line from `harnu-hook-cwd.txt` (expected:
+`…\.gemini\config`; if it is the session's folder, say so).
 
 ## W-6 Approvals reach the Inbox; allow and deny
 

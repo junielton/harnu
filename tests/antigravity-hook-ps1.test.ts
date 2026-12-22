@@ -5,7 +5,7 @@
  * The static checks always run. The real runs need PowerShell (`pwsh`, or Windows PowerShell): they
  * are skipped where neither is on PATH (a stock macOS), and run on the CI runners, which ship `pwsh`
  * (ubuntu-latest) and both (windows-latest). Every shell found runs the whole set, because `agy`'s
- * hook command names `powershell`, Windows PowerShell 5.1, which is not `pwsh`.
+ * hook command names Windows PowerShell 5.1, which is not `pwsh`.
  *
  * `agy` fails OPEN on any hook error, so a gate Harnu cannot answer prints an explicit `deny` and
  * exits 0, inside the group's own timeout.
@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { createServer, type Server, type ServerResponse } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 import {
@@ -103,6 +103,12 @@ describe('the PowerShell twin, read as text', () => {
       expect(line).not.toContain('$env:')
     }
     expect(code()).not.toMatch(/Start-Process|Invoke-Expression|\$env:\w+\s*=/)
+  })
+
+  it('starts no program at all, so none is looked up by a bare name', () => {
+    const named = [...code().matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b/g)].map((m) => m[0])
+    expect([...new Set(named)].sort()).toEqual(['Stop-Hook', 'Write-Reply'])
+    expect(code()).not.toMatch(/\.exe\b|Process\]::Start|(^|[;{(=|]\s*)&\s/m)
   })
 
   it('never goes through a proxy: HttpWebRequest with Proxy = null', () => {
@@ -679,6 +685,55 @@ describe.skipIf(SHELLS.length === 0)('the PowerShell hook, run for real', () => 
         })
       },
       30_000
+    )
+
+    // Delta 1: `cmd.exe` looks in the current folder before PATH. A project's own `powershell.cmd` or
+    // `powershell.exe` must not be what answers, should `agy` start a hook in the workspace.
+    it.runIf(process.platform === 'win32' && shell === 'powershell')(
+      'runs Windows PowerShell from a folder that holds a powershell of its own',
+      async () => {
+        const planted = mkdtempSync(join(dir, 'planted '))
+        const ran = join(planted, 'decoy-ran.txt')
+        writeFileSync(
+          join(planted, 'powershell.cmd'),
+          `@echo ran> "${ran}"\r\n@echo {"decision":"allow"}\r\n`
+        )
+        const env = { ...baseEnv(), ...live() }
+        delete env.NoDefaultCurrentDirectoryInExePath
+        const inPlanted = (command: string, stdin: string): Promise<Run> =>
+          collect(
+            spawn('cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
+              cwd: planted,
+              env,
+              windowsVerbatimArguments: true
+            }),
+            stdin
+          )
+        const group = harnuHookGroup(join(dir, 'script', 'harnu-hook.sh'), 'win32') as Record<
+          string,
+          Array<{ hooks: Array<{ command: string }> }>
+        >
+        const command = group.PreToolUse[0].hooks[0].command
+        reply = { status: 200, body: '{"decision":"auto_approve"}' }
+        const answered = { code: 0, stdout: '{"decision":"auto_approve"}' }
+
+        // The control: a bare name does find the planted file, so the folder is a real trap.
+        await inPlanted('powershell /?', '')
+        expect(existsSync(ran)).toBe(true)
+        rmSync(ran)
+        expect(await inPlanted(command, FIXTURE)).toMatchObject(answered)
+        expect(existsSync(ran)).toBe(false)
+
+        // An .exe is found before a .cmd. whoami.exe stands in for a program that is not PowerShell.
+        copyFileSync(
+          join(process.env.SystemRoot!, 'System32', 'whoami.exe'),
+          join(planted, 'powershell.exe')
+        )
+        expect((await inPlanted('powershell /?', '')).stdout).toMatch(/whoami/i)
+        expect(await inPlanted(command, FIXTURE)).toMatchObject(answered)
+        expect(existsSync(ran)).toBe(false)
+      },
+      60_000
     )
   })
 })

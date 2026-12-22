@@ -372,7 +372,8 @@ export function createAntigravityAdapter(
         await checkHarnuGroup(
           deps.hooks.hooksFile,
           antigravityScriptPath(deps.hooks),
-          deps.hooks.platform
+          deps.hooks.platform,
+          deps.hooks.systemRoot
         )
       )
     }

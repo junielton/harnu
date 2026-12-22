@@ -21,6 +21,7 @@
  * and the doc the CLI ships; E4's live check records them. `PreToolUse` and `PostToolUse` take
  * `{ matcher, hooks }` entries, the other events a bare list of handlers.
  */
+import { win32 } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { ClientHookFileState } from '../../../shared/agent-adapter'
 import { patchClientConfig, readClientConfig } from '../../client-config-writer'
@@ -52,65 +53,99 @@ export function unsafeForCmd(path: string): 'percent' | 'quote' | null {
   return path.includes('"') ? 'quote' : null
 }
 
+/** A drive-letter folder with nothing in it that `cmd.exe` would split or read as a sign. */
+const PLAIN_WINDOWS_FOLDER = /^[A-Za-z]:\\[A-Za-z0-9_.\\-]*$/
+
 /**
- * The command of one entry. On Windows `agy` runs it through `cmd.exe` (vendor changelog 1.5.8), so
- * it is PowerShell on the twin, its path in double quotes.
+ * Windows PowerShell by its full path under `systemRoot`, or null when there is none that can be
+ * written. `cmd.exe` looks in the current folder first, so a bare `powershell` could run a project's
+ * own file. The path is resolved here, not left as `%SystemRoot%`: an unset variable stays in the line
+ * as text, which `cmd.exe` would then read as a folder under the current one. It is written unquoted
+ * because `cmd /c` drops the outer quotes of a line that starts with one and holds more, so a root
+ * that would need them is refused.
  */
-function commandFor(scriptPath: string, event: string, platform: NodeJS.Platform): string {
-  return platform === 'win32'
-    ? `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ps1Of(scriptPath)}" ${event}`
-    : `bash ${shellQuote(scriptPath)} ${event}`
+function windowsPowerShell(systemRoot: string | undefined): string | null {
+  if (!systemRoot || !PLAIN_WINDOWS_FOLDER.test(systemRoot)) return null
+  return win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 }
 
-/** The group Harnu writes for the script at `scriptPath`. Pure. */
+/**
+ * The command of one entry, or null when it cannot be written. On Windows `agy` runs it through
+ * `cmd.exe` (vendor changelog 1.5.8), so it is Windows PowerShell on the twin, the twin's path in
+ * double quotes.
+ */
+function commandFor(
+  scriptPath: string,
+  event: string,
+  platform: NodeJS.Platform,
+  systemRoot: string | undefined
+): string | null {
+  if (platform !== 'win32') return `bash ${shellQuote(scriptPath)} ${event}`
+  const powershell = windowsPowerShell(systemRoot)
+  return powershell
+    ? `${powershell} -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ps1Of(scriptPath)}" ${event}`
+    : null
+}
+
+/**
+ * The group Harnu writes for the script at `scriptPath`. Pure. Null on Windows when `systemRoot` gives
+ * no path to PowerShell ({@link windowsPowerShell}).
+ */
 export function harnuHookGroup(
   scriptPath: string,
-  platform: NodeJS.Platform = process.platform
-): Record<string, unknown> {
+  platform: NodeJS.Platform = process.platform,
+  systemRoot: string | undefined = process.env.SystemRoot
+): Record<string, unknown> | null {
   const group: Record<string, unknown> = {}
   for (const event of ANTIGRAVITY_HOOK_EVENTS) {
-    const handler = {
-      type: 'command',
-      command: commandFor(scriptPath, event, platform),
-      timeout: HOOK_GROUP_TIMEOUT_S
-    }
+    const command = commandFor(scriptPath, event, platform, systemRoot)
+    if (command === null) return null
+    const handler = { type: 'command', command, timeout: HOOK_GROUP_TIMEOUT_S }
     group[event] = MATCHER_EVENTS.has(event) ? [{ matcher: '*', hooks: [handler] }] : [handler]
   }
   return group
 }
 
-function stateOf(value: unknown, scriptPath: string, platform: NodeJS.Platform): HookGroupState {
+function stateOf(
+  value: unknown,
+  scriptPath: string,
+  platform: NodeJS.Platform,
+  systemRoot: string | undefined
+): HookGroupState {
   if (value === undefined) return 'missing'
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'changed'
   const { enabled, ...rest } = value as Record<string, unknown>
   if (enabled === false) return 'disabled'
   if (enabled !== undefined && enabled !== true) return 'changed'
-  return isDeepStrictEqual(rest, harnuHookGroup(scriptPath, platform)) ? 'installed' : 'changed'
+  const current = harnuHookGroup(scriptPath, platform, systemRoot)
+  return isDeepStrictEqual(rest, current) ? 'installed' : 'changed'
 }
 
 /** The state of Harnu's group in `hooksFile`. Reads only; never throws. */
 export async function checkHarnuGroup(
   hooksFile: string,
   scriptPath: string,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  systemRoot: string | undefined = process.env.SystemRoot
 ): Promise<HookGroupState> {
   const read = await readClientConfig(hooksFile)
   if (read.corrupt) return 'corrupt'
-  return stateOf(read.settings[HARNU_HOOK_GROUP], scriptPath, platform)
+  return stateOf(read.settings[HARNU_HOOK_GROUP], scriptPath, platform, systemRoot)
 }
 
 /**
  * Write Harnu's group when it is missing or changed; returns the state after the call. A disabled
- * group and a corrupt file are left exactly as they are, and on Windows a script path `cmd.exe` cannot
- * pass is never written.
+ * group and a corrupt file are left exactly as they are, and on Windows nothing is written for a
+ * script path `cmd.exe` cannot pass, or when `systemRoot` gives no path to PowerShell.
  */
 export async function ensureHarnuGroup(
   hooksFile: string,
   scriptPath: string,
   platform: NodeJS.Platform = process.platform,
-  log: (line: string) => void = (line) => console.warn(line)
+  log: (line: string) => void = (line) => console.warn(line),
+  systemRoot: string | undefined = process.env.SystemRoot
 ): Promise<HookGroupState> {
-  const state = await checkHarnuGroup(hooksFile, scriptPath, platform)
+  const state = await checkHarnuGroup(hooksFile, scriptPath, platform, systemRoot)
   if (state !== 'missing' && state !== 'changed') return state
   const unsafe = platform === 'win32' ? unsafeForCmd(ps1Of(scriptPath)) : null
   if (unsafe) {
@@ -119,14 +154,21 @@ export async function ensureHarnuGroup(
     )
     return 'missing'
   }
+  const group = harnuHookGroup(scriptPath, platform, systemRoot)
+  if (!group) {
+    log(
+      "[antigravity] not writing Harnu's hook group: SystemRoot does not give a full path to PowerShell that cmd.exe can run unquoted"
+    )
+    return 'missing'
+  }
   const r = await patchClientConfig(
     hooksFile,
     [HARNU_HOOK_GROUP],
-    { set: { [HARNU_HOOK_GROUP]: harnuHookGroup(scriptPath, platform) } },
+    { set: { [HARNU_HOOK_GROUP]: group } },
     { backup: false }
   )
   if (!r.ok) return 'corrupt'
-  return stateOf(r.settings?.[HARNU_HOOK_GROUP], scriptPath, platform)
+  return stateOf(r.settings?.[HARNU_HOOK_GROUP], scriptPath, platform, systemRoot)
 }
 
 /** Remove Harnu's group, whatever it holds. Nothing else in the file changes. */
