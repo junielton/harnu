@@ -71,7 +71,7 @@ import { useThemeStore } from './stores/theme'
 import { useSessionsStore } from './stores/sessions'
 import { useWalkStore } from './stores/walk'
 import { formatWindowTitle } from './stores/attention'
-import { useUiStore, SETTINGS_TAB_IDS } from './stores/ui'
+import { useUiStore, KEEP_TOAST, SETTINGS_TAB_IDS } from './stores/ui'
 import { useHelpersStore, isAgentTerminalPane } from './stores/helpers'
 import { useLayoutStore } from './stores/layout'
 import { useClaudeChangelogStore } from './stores/claudeChangelog'
@@ -1649,7 +1649,8 @@ async function onAddFolderSubmit(payload: { path: string; alias: string }): Prom
  *    accepted the update). `timeoutMs: 0` because the toast is actionable.
  *    "Restart now" calls `updaterInstallAndRestart`; the main process asks
  *    first, like quitting, when an agent is working or a file is unsaved.
- *    On a Cancel it resolves `false` and the toast is shown again.
+ *    On a Cancel it resolves `false` and the toast stays. Only the button
+ *    restarts (`cardClick: false`), never a click on the card.
  *
  *  - `onUpdateError`: with a `releaseUrl` (the automatic macOS flow could not
  *    download or install an update it found), a sticky `danger` toast with
@@ -1677,30 +1678,29 @@ onMounted(() => {
       typeof info === 'object' && info !== null && 'version' in info
         ? String((info as { version?: unknown }).version ?? '')
         : ''
-    const showReady = (): void => {
-      ui.pushToast({
-        title: t('toast.updateReady.title'),
-        description: version
-          ? t('toast.updateReady.descriptionVersion', { version })
-          : t('toast.updateReady.description'),
-        kind: 'success',
-        timeoutMs: 0,
-        action: {
-          label: 'toast.actions.restartNow',
-          handler: async () => {
-            // Cancelled in the "agents are working / unsaved files" dialog: nothing closed, so
-            // the toast comes back (the action dismisses it once the handler settles).
-            if (!(await window.api.updaterInstallAndRestart())) showReady()
-          }
-        }
-      })
-    }
-    showReady()
+    // The hourly check announces the same version again: `key` keeps it one toast.
+    ui.pushToast({
+      key: 'updater:ready',
+      title: t('toast.updateReady.title'),
+      description: version
+        ? t('toast.updateReady.descriptionVersion', { version })
+        : t('toast.updateReady.description'),
+      kind: 'success',
+      timeoutMs: 0,
+      cardClick: false,
+      action: {
+        label: 'toast.actions.restartNow',
+        // Cancelled in the "agents are working / unsaved files" dialog: nothing closed.
+        handler: async () =>
+          (await window.api.updaterInstallAndRestart()) ? undefined : KEEP_TOAST
+      }
+    })
   })
   unsubscribeUpdateError = window.api.onUpdateError((e) => {
     if (e?.releaseUrl) {
       const releaseUrl = e.releaseUrl
       ui.pushToast({
+        key: 'updater:error',
         title: t('toast.updateError.title'),
         description: e.version
           ? t('toast.updateError.descriptionVersion', { version: e.version })
@@ -1714,7 +1714,9 @@ onMounted(() => {
       })
       return
     }
+    // Its own key: a later bare message must not take the download button above off the screen.
     ui.pushToast({
+      key: 'updater:error-message',
       title: t('toast.updateError.title'),
       description: e?.message ?? '',
       kind: 'danger',
@@ -1730,6 +1732,7 @@ onMounted(() => {
         ? t('toast.updateManual.descriptionVersion', { version: e.version })
         : t('toast.updateManual.description')
     ui.pushToast({
+      key: 'updater:manual',
       title: t('toast.updateManual.title'),
       description,
       kind: 'info',

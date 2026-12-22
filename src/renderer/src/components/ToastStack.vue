@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useUiStore } from '../stores/ui'
+import { KEEP_TOAST, useUiStore } from '../stores/ui'
 import Toast from './Toast.vue'
 
 /**
@@ -30,8 +30,9 @@ const ui = useUiStore()
 /**
  * Handle an action click bubbled up from a Toast. Looks the toast up by id,
  * invokes its `action.handler` (await if it's a promise — but don't block
- * the dismiss on a rejection), then dismisses. If the toast or action has
- * already been removed (race), silently no-ops.
+ * the dismiss on a rejection), then dismisses, unless the handler returned
+ * `KEEP_TOAST`. If the toast or action has already been removed (race),
+ * silently no-ops.
  */
 async function onAction(id: string, artAction?: number): Promise<void> {
   const target = ui.toasts.find((t) => t.id === id)
@@ -41,7 +42,7 @@ async function onAction(id: string, artAction?: number): Promise<void> {
     return
   }
   try {
-    await action.handler()
+    if ((await action.handler()) === KEEP_TOAST) return
   } catch {
     // The action handler is the caller's responsibility — failures are
     // intentionally swallowed here so a broken handler can't trap the

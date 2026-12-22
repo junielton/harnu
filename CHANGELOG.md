@@ -10,6 +10,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-22
+
+### Fixed
+
+- **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
+- **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
+- **Toast buttons are lined up and easier to hit.** The action and the X sit on the same line as the toast's title, and both have a larger click area.
+
 ## 2026-12-21
 
 ### Added

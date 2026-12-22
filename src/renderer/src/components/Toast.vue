@@ -64,12 +64,14 @@ const kindBorderClass = computed<string>(() => {
 const actionLabel = computed<string>(() => resolveActionLabel(t, te, props.toast.action?.label))
 
 /**
- * The whole card is an actionable hit-target when (and only when) the toast
- * carries an `action`. Without one it stays a passive `role="status"` card —
+ * The whole card is an actionable hit-target when the toast carries an `action` and did not opt out
+ * with `cardClick: false`. Otherwise it stays a passive `role="status"` card —
  * no pointer cursor, no keyboard affordance. We compute this once so the
  * template's role / tabindex / cursor / handlers all key off the same flag.
  */
-const isActionable = computed<boolean>(() => Boolean(props.toast.action))
+const isActionable = computed<boolean>(
+  () => Boolean(props.toast.action) && props.toast.cardClick !== false
+)
 
 /**
  * Accessible name for the actionable card. Prefer the action label (e.g.
@@ -206,24 +208,36 @@ function onCardKeydown(event: KeyboardEvent): void {
     </div>
 
     <!--
-      Trailing column: optional action button + close button. Aligned to the
-      top so a multi-line description doesn't push the action down with it.
+      Trailing column: optional action button + close button, exactly as tall as the title's first
+      line so all three share one centre. The hit areas overflow it evenly into the card's padding.
     -->
-    <div v-if="!hasArt" class="flex shrink-0 items-start" style="gap: 8px">
+    <div
+      v-if="!hasArt"
+      class="flex shrink-0 items-center"
+      style="height: calc(13px * 1.4); gap: 8px"
+    >
       <button
         v-if="toast.action"
         type="button"
-        class="text-accent transition hover:underline"
-        style="font-size: 12px; font-weight: 500; line-height: 1.4; padding: 0"
+        class="whitespace-nowrap text-accent transition hover:underline"
+        style="
+          font-size: 12px;
+          font-weight: 500;
+          line-height: 1.4;
+          height: 24px;
+          padding: 0 4px;
+          margin: 0 -4px;
+        "
         @click.stop="onActionClick"
       >
         {{ actionLabel }}
       </button>
       <button
         type="button"
-        class="text-text-3 transition hover:text-text"
+        class="flex shrink-0 items-center justify-center text-text-3 transition hover:text-text"
+        :title="$t('toast.dismiss')"
         :aria-label="$t('toast.dismiss')"
-        style="padding: 0; line-height: 0"
+        style="width: 20px; height: 20px; padding: 0; margin: 0 -4px"
         @click.stop="onDismissClick"
       >
         <X :size="12" :stroke-width="1.6" />

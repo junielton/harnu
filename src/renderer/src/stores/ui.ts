@@ -298,13 +298,19 @@ export interface PaletteState {
  * `handler` runs when the user clicks the action. After the handler resolves
  * (or rejects — failures are swallowed; the caller is responsible for its
  * own error reporting) the toast is dismissed automatically by
- * `ToastStack.vue`'s `onAction` wrapper.
+ * `ToastStack.vue`'s `onAction` wrapper, unless it returned `KEEP_TOAST`.
  */
 export interface ToastAction {
   /** Localization key under `toast.actions.*` OR a literal label string. */
   label: string
-  handler: () => void | Promise<void>
+  handler: () => unknown
 }
+
+/**
+ * What an action handler returns (or resolves to) to leave its toast on screen. A symbol, not
+ * `false`: some handlers return `false` for "could not do it" and their toast must still close.
+ */
+export const KEEP_TOAST = Symbol('keep-toast')
 
 /** A button of an art toast's row; `ghost` unless it is the one to reach for first. */
 export interface ToastArtAction extends ToastAction {
@@ -338,6 +344,10 @@ export interface Toast {
   description?: string
   kind: 'info' | 'success' | 'warning' | 'danger'
   action?: ToastAction
+  /** `false`: only the action button runs the action, never a click or key on the card. */
+  cardClick?: boolean
+  /** A push with the key of a toast still on screen replaces that toast in place. */
+  key?: string
   /** Auto-dismiss after this many ms. 0 disables auto-dismiss. Default 6000. */
   timeoutMs?: number
   /**
@@ -378,6 +388,25 @@ export interface Toast {
    * clickable and do not require a sticky toast.
    */
   artActions?: ToastArtAction[]
+}
+
+/**
+ * Is `next` the notice `shown` already carries (design.md §6 Toast, "One notice, one card")? A
+ * keyed toast matches by key alone. An un-keyed one only when both are passive and read the same:
+ * two action toasts can read the same and hold different handlers.
+ */
+function isSameNotice(shown: Toast, next: Omit<Toast, 'id'>): boolean {
+  if (shown.key || next.key) return shown.key === next.key
+  const passive = (t: Omit<Toast, 'id'>): boolean => !t.action && !t.artActions && !t.art
+  return (
+    passive(shown) &&
+    passive(next) &&
+    shown.kind === next.kind &&
+    shown.title === next.title &&
+    shown.description === next.description &&
+    shown.sessionId === next.sessionId &&
+    JSON.stringify(shown.target) === JSON.stringify(next.target)
+  )
 }
 
 /**
@@ -1206,13 +1235,21 @@ export const useUiStore = defineStore('ui', () => {
    * history (T83 S1, `stores/notifications.ts`) — the durable log that survives
    * past the toast's own auto-dismiss. Pass `persist: false` for trivia that
    * isn't worth a history row (e.g. "copied to clipboard").
+   *
+   * A repeat of a notice still on screen (`isSameNotice`) takes its place under the same id
+   * instead of stacking. A keyed repeat with the same text adds no history row.
    */
   function pushToast(t: Omit<Toast, 'id'> & { persist?: boolean }): string {
     const { persist, ...toast } = t
-    const id = crypto.randomUUID()
-    toasts.value.push({ id, ...toast })
+    const index = toasts.value.findIndex((shown) => isSameNotice(shown, toast))
+    const prior = index >= 0 ? toasts.value[index] : undefined
+    const id = prior?.id ?? crypto.randomUUID()
+    const unchanged =
+      Boolean(toast.key) && prior?.title === toast.title && prior?.description === toast.description
+    if (prior) toasts.value[index] = { id, ...toast }
+    else toasts.value.push({ id, ...toast })
     armToastTimer(id, toast.timeoutMs ?? 6000)
-    if (persist !== false) {
+    if (persist !== false && !unchanged) {
       useNotificationsStore().notify({
         ts: Date.now(),
         source: 'app',
