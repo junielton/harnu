@@ -7,6 +7,13 @@
  * bridge's provider route and prints Harnu's reply. The port and token come from the endpoint file
  * {@link HARNU_ANTIGRAVITY_ENDPOINT_ENV} names (`../../hook-endpoint-file.ts`), never from argv.
  *
+ * A reply `agy` acts on is printed only with proof that it is Harnu's: the HMAC-SHA256 of the nonce the
+ * script sent, made with the proof key it reads beside the endpoint file
+ * (`../../../shared/agent-reply-proof.ts`). The key stays in the script's memory: the hash is computed
+ * with shell built-ins and `openssl`, `sha256sum` or `shasum` reading their standard input, so the key
+ * is in no argument, variable of the environment or request. With no key or no such tool the gate
+ * denies and `SessionStart` prints `{}`, and nothing is sent.
+ *
  * **It never exits non-zero.** `agy`'s user and workspace hooks fail OPEN on every error: a non-zero
  * exit, a timeout, an empty or invalid reply all let the call run, and a non-zero exit discards even a
  * printed `deny` (vendor changelog 1.5.25; measured on 1.5.30 in the E0 study, P-4). So a gate Harnu
@@ -24,6 +31,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { HOOK_PROOF_KEY_FILE } from '../../hook-endpoint-file'
 import {
   AGENT_REPLY_NONCE_HEADER,
   AGENT_REPLY_PROOF_HEADER
@@ -78,6 +86,8 @@ export const ANTIGRAVITY_HOOK_SCRIPT = `#!/usr/bin/env bash
 # non-zero: agy ignores a failed hook, so when Harnu cannot answer a gate (${ANTIGRAVITY_GATE_EVENTS.join(', ')})
 # it prints an explicit deny. SessionStart's reply is printed only when it is proven to be Harnu's; every
 # other event prints {}. In an agy session Harnu did not start, it prints {} and does nothing.
+# First, so an inherited xtrace never writes the proof key to stderr.
+set +x
 set -u
 # Read all of stdin first: agy writes the event JSON there and must never write into a closed pipe.
 body="$(cat 2>/dev/null)" || body=""
@@ -120,11 +130,55 @@ if [ "$proven" = 0 ]; then
 fi
 # A reply agy acts on: a gate, or SessionStart's system message. agy reads an empty, non-JSON or
 # unknown gate reply as "no hook" and runs the call (E0, P-4), so two guards stand between curl and
-# agy. 1. The reply must echo the nonce sent here: only the bridge that checked the token echoes it,
-# never a stranger that took the port after Harnu quit.
+# agy. 1. The reply must carry the HMAC-SHA256 of the nonce sent here, made with the proof key Harnu
+# keeps in a file only this user can read. The key is never sent, so a program that took the port and
+# read the token and the nonce cannot make it. One that runs as this user can read the file.
 nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
 case "$nonce" in ''|*[!0-9a-f]*) fail ;; esac
 [ "\${#nonce}" -eq 32 ] || fail
+# The expected proof, worked out before anything is sent: with no key or no hash tool, nothing is.
+# The key is read with a built-in and reaches the hash tool through a pipe, never as an argument.
+key=""
+{ IFS= read -r key || [ -n "$key" ]; } < "\${endpoint%[/\\\\]*}/${HOOK_PROOF_KEY_FILE}" 2>/dev/null || fail
+case "$key" in ''|*[!0-9a-f]*) fail ;; esac
+[ "\${#key}" -eq 64 ] || fail
+hasher=""
+for tool in openssl sha256sum shasum; do
+  if command -v "$tool" >/dev/null 2>&1; then hasher="$tool"; break; fi
+done
+[ -n "$hasher" ] || fail
+# The SHA-256 of stdin, as 64 hex characters.
+sha256() {
+  case "$hasher" in
+    openssl) digest="$(openssl dgst -sha256 2>/dev/null)" || return 1; digest="\${digest##* }" ;;
+    sha256sum) digest="$(sha256sum 2>/dev/null)" || return 1; digest="\${digest%% *}" ;;
+    *) digest="$(shasum -a 256 2>/dev/null)" || return 1; digest="\${digest%% *}" ;;
+  esac
+  case "$digest" in ''|*[!0-9a-f]*) return 1 ;; esac
+  [ "\${#digest}" -eq 64 ] || return 1
+  printf '%s' "$digest"
+}
+# HMAC (RFC 2104): the key padded to 64 bytes and XORed with 0x36 and 0x5c, as printf escapes.
+ipad=""
+opad=""
+i=0
+while [ "$i" -lt 64 ]; do
+  byte=0
+  [ "$i" -ge 32 ] || byte=$((16#\${key:$((i * 2)):2}))
+  printf -v esc '\\x%02x' $((byte ^ 0x36))
+  ipad="$ipad$esc"
+  printf -v esc '\\x%02x' $((byte ^ 0x5c))
+  opad="$opad$esc"
+  i=$((i + 1))
+done
+inner="$({ printf "$ipad"; printf '%s' "$nonce"; } | sha256)" || fail
+bytes=""
+i=0
+while [ "$i" -lt 64 ]; do
+  bytes="$bytes\\x\${inner:$i:2}"
+  i=$((i + 2))
+done
+expected="$({ printf "$opad"; printf "$bytes"; } | sha256)" || fail
 # -i puts the headers before the body. "Expect:" stops curl sending Expect: 100-continue, whose
 # interim answer would come first. --noproxy: a configured http_proxy would get the URL, token and all.
 resp="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --noproxy '*' --fail -i --max-time "$max" \\
@@ -133,7 +187,7 @@ resp="$(printf '{"harnuRow":"%s","event":%s}' "$row" "$body" | curl -sS --noprox
 hdrs="\${resp%%$'\\r\\n\\r\\n'*}"
 [ "$hdrs" != "$resp" ] || fail
 out="\${resp#*$'\\r\\n\\r\\n'}"
-case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $nonce"$'\\r\\n'*) ;; *) fail ;; esac
+case "$hdrs"$'\\r\\n' in *$'\\n'"${AGENT_REPLY_PROOF_HEADER}: $expected"$'\\r\\n'*) ;; *) fail ;; esac
 # 2. The body must be one Harnu writes, as the bridge writes it. For a gate, one of four answers (plan
 # D-5, and E6's force_ask for a body it could not read).
 out="\${out#"\${out%%[![:space:]]*}"}"

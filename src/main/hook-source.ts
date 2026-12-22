@@ -82,6 +82,11 @@ export interface NormalizedHook {
 
 /** An adapter that reads the hook bridge. Its fold is synchronous and pure over its own memory. */
 export interface HookSource {
+  /**
+   * T545 E8: this client's hook reads Harnu's reply proof as a keyed hash of its nonce
+   * (`shared/agent-reply-proof.ts`). Absent: it reads the nonce back (Copilot's).
+   */
+  readonly keyedReplyProof?: true
   /** Translate one hook into the events it means. Never throws. */
   foldHook(input: HookInput): AdapterEvent[]
   /** Drop what the fold remembers for a native id (its process is gone). */

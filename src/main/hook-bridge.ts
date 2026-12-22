@@ -9,12 +9,14 @@ import {
 } from './hook-source'
 import { adapterFor, knownProviders } from './adapter-registry'
 import { connect } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import {
   currentHookEndpoint,
+  currentHookProofKey,
   removeHookEndpointSync,
-  writeHookEndpoint
+  writeHookEndpoint,
+  writeHookProofKey
 } from './hook-endpoint-file'
 import {
   AGENT_REPLY_NONCE_HEADER,
@@ -140,7 +142,7 @@ export function routeAgentHook(
 /** The part of a provider's adapter the `/agent` route calls. */
 type AgentHooks = Pick<
   HookSource,
-  'normalizeHook' | 'serializeDecision' | 'unreadableReply' | 'replyTo'
+  'normalizeHook' | 'serializeDecision' | 'unreadableReply' | 'replyTo' | 'keyedReplyProof'
 >
 
 interface StartedServer {
@@ -173,6 +175,11 @@ export function startHookServer(
      * null for a provider Harnu has no hook-reading adapter for (or whose client is off): 404.
      */
     agentHooks?: (provider: string) => AgentHooks | null
+    /**
+     * T545 E8: the key a keyed client's reply proof is made with (hex), null while there is none.
+     * Absent or null: such a client gets no proof, so its hook fails closed.
+     */
+    proofKey?: () => string | null
     /**
      * T545 D7: whether an adapter's own proposed answer may be used for this session, a session Harnu
      * launched with the recipient credential. Absent = never: the hook goes through the ordinary gate.
@@ -270,15 +277,25 @@ export function startHookServer(
       if (isAgent) {
         const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
         if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
-        // T545 E4: echo the script's nonce, only now that the token checked out, so a hook script can
-        // tell this bridge's answer from a stranger's on a reused port (agent-reply-proof.ts).
-        const nonce = req.headers[AGENT_REPLY_NONCE_HEADER]
+        // T545 E4: answer the script's nonce, only now that the token checked out, so a hook script can
+        // tell this bridge's answer from a stranger's on a reused port (agent-reply-proof.ts). A keyed
+        // client (T545 E8) gets a hash made with the proof key, never the nonce itself.
+        const header = req.headers[AGENT_REPLY_NONCE_HEADER]
+        const nonce =
+          typeof header === 'string' && AGENT_REPLY_NONCE_RE.test(header) ? header : null
+        const key = hooks.keyedReplyProof ? (opts.proofKey?.() ?? null) : null
+        const proof =
+          nonce === null
+            ? null
+            : !hooks.keyedReplyProof
+              ? nonce
+              : key === null
+                ? null
+                : createHmac('sha256', Buffer.from(key, 'hex')).update(nonce).digest('hex')
         const proven = (code: number, body = '{}'): void => {
           res.writeHead(code, {
             'content-type': 'application/json',
-            ...(typeof nonce === 'string' && AGENT_REPLY_NONCE_RE.test(nonce)
-              ? { [AGENT_REPLY_PROOF_HEADER]: nonce }
-              : {})
+            ...(proof === null ? {} : { [AGENT_REPLY_PROOF_HEADER]: proof })
           })
           res.end(body)
         }
@@ -665,11 +682,19 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
     agentHooks: agentHooksFor,
+    proofKey: currentHookProofKey,
     ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true,
     askOperator
   })
   serverClose = started.close
   currentPort = started.port
+  // T545 E8: the proof key first, so no hook finds the endpoint without it. A write that fails only
+  // means a keyed client launches with no Harnu gate and a running one fails closed.
+  try {
+    await writeHookProofKey(app.getPath('userData'))
+  } catch (err) {
+    console.error('[hook-bridge] proof key not written:', err)
+  }
   // T545 D1: where a constant-command hook (Copilot's) finds this bridge. A write that fails only
   // means such a hook fails closed; Claude's hooks carry the port in their own config.
   try {
