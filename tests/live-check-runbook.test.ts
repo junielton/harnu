@@ -1096,6 +1096,76 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       expect(json(files.settings)).not.toHaveProperty('sharedServer')
     })
 
+    it('gives a file its mode back when a save during the run loosened it', () => {
+      chmodSync(files.settings, 0o600)
+      baseline()
+      change()
+      resave(files.settings, theirEdit())
+      const r = keepEdits()
+      expect(r.status, r.out).toBe(0)
+      expect(shape(files.settings)).toBe('0600 file')
+      expect(r.out).toContain('mode 600 back')
+    })
+
+    it('gives the mode back when there is no entry of the run left to remove', () => {
+      chmodSync(files.settings, 0o400)
+      baseline()
+      resave(files.settings, '{"env":"theirs"}\n')
+      expect(keepEdits().status).toBe(0)
+      expect(shape(files.settings)).toBe('0400 file')
+      expect(read(files.settings)).toBe('{"env":"theirs"}\n')
+    })
+
+    it.each([
+      ['600', '640'],
+      ['644', '600'],
+      ['755', '644']
+    ])('keeps a mode the operator set (%s to %s), and says so', (before, after) => {
+      chmodSync(files.settings, parseInt(before, 8))
+      baseline()
+      change()
+      chmodSync(files.settings, parseInt(after, 8))
+      const r = keepEdits()
+      expect(r.status, r.out).toBe(0)
+      expect(shape(files.settings)).toBe(`0${after} file`)
+      expect(r.out).toContain(`has mode ${after}`)
+    })
+
+    it('says what else a rewrite changes, and where the untouched file is', () => {
+      baseline()
+      change()
+      const r = keepEdits()
+      expect(r.out).toContain('layout')
+      expect(r.out).toContain('2^53')
+      expect(r.out).toContain('replaced-')
+    })
+
+    it('says how to finish after an edit that added a comment, and that way works', () => {
+      baseline()
+      change()
+      const commented = `// mine\n${theirEdit()}`
+      write(files.settings, commented)
+      const r = keepEdits()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('comment')
+      expect(real().settings).toBe(commented)
+      write(files.settings, theirEdit())
+      expect(keepEdits().status).toBe(0)
+      expect(existsSync(join(secondCopy(), 'finished'))).toBe(true)
+    })
+
+    it('keeps no edit while the isolated app is up', () => {
+      baseline()
+      change()
+      const app = sleeper([`--user-data-dir=${S}/userData`])
+      writeFileSync(join(S, 'harnu.pid'), `${app.pid}\n`)
+      const r = keepEdits()
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain('still running')
+      expect(real()).toEqual(CHANGED)
+      expect(existsSync(join(secondCopy(), 'finished'))).toBe(false)
+    })
+
     it('removes nothing while a file cannot be read', () => {
       baseline()
       change()

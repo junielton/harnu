@@ -534,7 +534,9 @@ drop_from() {
       if [ -f "$S/$1.absent" ] && [ "$(cat "$part")" = "{}" ]; then
         rm -f "$part" "$2" && echo "removed $2: it held only what the run wrote"
       else
-        chmod "$was_mode" "$part" && mv -f "$part" "$2" && echo "took the run's entries out of $2"
+        chmod "$was_mode" "$part" && mv -f "$part" "$2" && echo "took the run's entries out of $2.
+Its layout is rewritten (two spaces, LF) and an integer above 2^53 is rounded. The file as it was is
+in $replaced."
       fi || die "could not write $2. A copy of what it held is in $replaced."
       ;;
     6) rm -f "$part" ;;
@@ -543,6 +545,22 @@ drop_from() {
       die "could not take the run's entries out of $2. A copy of what it held is in $replaced."
       ;;
   esac
+}
+
+# A save during the run leaves 644, also on a file that was stricter: that one gets its mode back.
+# Any other change of mode is the operator's, and stays.
+mode_back() {
+  [ -f "$S/$1.mode" ] && [ -f "$2" ] || return 0
+  was="$(cat "$S/$1.mode")"
+  has="$(mode "$2")" || die "could not read the mode of $2."
+  [ "$has" != "$was" ] || return 0
+  if [ "$has" = 644 ] && [ $((0644 & ~0$was)) -ne 0 ]; then
+    chmod "$was" "$2" || die "could not give $2 its mode $was back."
+    echo "gave $2 its mode $was back: a save during the run had left it 644"
+  else
+    echo "note: $2 has mode $has, and it was $was before the run. A save of the run does not leave
+that, so it stays as you have it."
+  fi
 }
 
 # For when the operator keeps an edit made during the run.
@@ -556,17 +574,25 @@ keep_edits() {
     real="$(target "$name")"
     node -e "$JUDGE" -- valid "$name" "" "$real" ||
       die "nothing was changed: $real cannot be read as a JSON object, so the entries of the run cannot
-be told from yours. Take them out by hand, and keep $S until then."
+be told from yours. If you added a comment or a trailing comma: copy it aside, take it out, run
+keep-edits again, then put it back. Keep $S until this run is finished."
   done
 
   save_replaced
   for name in $NAMES; do
     real="$(target "$name")"
-    [ ! -f "$real" ] || drop_from "$name" "$(final_of "$real")"
+    if [ -f "$real" ]; then
+      content="$(final_of "$real")" || die "could not follow the link $real."
+      drop_from "$name" "$content"
+      mode_back "$name" "$content"
+    fi
     link="$(recorded_link "$name")"
     [ -n "$link" ] && [ ! -L "$real" ] || continue
     content="$(content_of "$real" "$link")"
-    [ ! -f "$content" ] || drop_from "$name" "$content"
+    if [ -f "$content" ]; then
+      drop_from "$name" "$content"
+      mode_back "$name" "$content"
+    fi
     echo "note: $real was a link to $link before the run and is not one now. It was left as it is."
   done
   echo "what was there is kept in $replaced"

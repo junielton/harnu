@@ -62,6 +62,8 @@ copy, and the end compares them.
 
 Nothing the operator started is stopped. Close no `agy` or Harnu window of theirs, and ask them to
 start no `agy` from step 3 to the end of step 5: the shared server is one for the whole machine.
+Above all not from the terminal where the first block ran: it has `S` set, so that `agy` would count as
+the run's own, and step 5 would stop the server under it.
 
 **Nobody acknowledges the first Docker cleanup report in the isolated app.** Cleanup's Docker actions
 and shelving only report until someone does, so the app cannot stop the operator's stacks. A
@@ -415,8 +417,20 @@ session would fail its hooks without it. The operator then finishes in one of tw
 
 - **they drop their edit:** undo it (compare with `$S/<name>.json.before`) and run step 5 again;
 - **they keep it:** `bash "$REPO/docs/dev/live-check-T545-E6-files.sh" keep-edits`. It takes out only
-  the run's entries, gives back the value each had, leaves the rest of both files as they are and
-  marks the run finished. It does not finish while a hook still runs a script under `$S`.
+  the run's entries, gives back the value each had, keeps every other value and marks the run
+  finished. It does not finish while a hook still runs a script under `$S`.
+
+**What else `keep-edits` changes.** A file it takes entries out of is written again: two spaces and
+LF, so tabs, CRLF and escapes are rewritten, an integer above 2^53 is rounded, and of two equal keys
+one goes. The file as it was is kept, untouched, in `replaced-*` under the second copy. A file that a
+save left at 644 gets its stricter mode back; a mode the operator set themselves stays, and the output
+says so.
+
+**If their edit added a comment or a trailing comma,** neither command can read the file. Have them
+copy the comment aside and take it out, run `keep-edits` (also after merging by hand), then put the
+comment back. A later step 0 will refuse that file for the same reason, until the comment is out. Do
+not delete anything under `KEEP` to get past this: it holds the originals, and it goes only after the
+operator has confirmed that both real files are right.
 
 The rest of step 5 runs even after a refusal, and running the block again is safe: it stops a saved
 PID only when its command line is still this run's.
