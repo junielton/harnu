@@ -440,6 +440,7 @@ async function createLiveTerminal(
   sessions.armAgentCorrelationForBoot(sessionId)
 
   let ptyId: string
+  const launched = sessions.beginLaunch(sessionId)
   try {
     ptyId = await window.api.ptyCreate({
       cols: t.cols,
@@ -464,6 +465,7 @@ async function createLiveTerminal(
     })
   } catch (e) {
     // A closed launch is refused by main: that is what the close asked for.
+    launched(!pending.closed)
     if (!pending.closed) {
       const message = e instanceof Error ? e.message : String(e)
       useUiStore().pushToast({
@@ -478,12 +480,14 @@ async function createLiveTerminal(
 
   // Closed while main's answer was on the way: no row shows this process, so it ends here.
   if (pending.closed) {
+    launched(false)
     window.api.ptyDestroy(ptyId)
     t.dispose()
     return undefined
   }
 
   const live = wireLiveTerminal(sessionId, t, ptyId, into)
+  launched(false)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
   return live
 }
