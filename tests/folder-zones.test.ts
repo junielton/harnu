@@ -166,13 +166,14 @@ describe('classifyFolder', () => {
       expect(classifyFolder(f, ctx())).toBe<Zone>('stale')
     })
 
-    it('diskExists:false, not pinned, live PTY session -> stale (belt-and-suspenders over isLiveFolder)', () => {
+    // BUG-13 reverses this one case: a running process keeps its row, so it can be reached.
+    it('diskExists:false, not pinned, live PTY session -> active', () => {
       const f = folder({
         pinned: false,
         diskExists: false,
         sessions: [session({ sessionId: 'pty-1' })]
       })
-      expect(classifyFolder(f, ctx({ livePtySessionIds: new Set(['pty-1']) }))).toBe<Zone>('stale')
+      expect(classifyFolder(f, ctx({ livePtySessionIds: new Set(['pty-1']) }))).toBe<Zone>('active')
     })
 
     it('diskExists:false BUT pinned -> still pinned (a human explicitly pinned it)', () => {
