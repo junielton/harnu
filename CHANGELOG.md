@@ -19,6 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **An Antigravity CLI session (experimental) that started without Harnu's approval hook keeps saying so.** Before, turning the hook on again made such a session look covered while Harnu never saw its tool calls. Its hover now keeps "approvals are answered in the client" for as long as it runs. To get the hook, close and resume a session you had resumed, or close a new one and start another.
+- **Antigravity CLI (experimental): a long list of conversations no longer holds up the app** each time Harnu refreshes it.
 - **Closing or archiving a session while it is still starting now stops it.** Before, its process could start anyway with no row in the sidebar and run until you quit Harnu.
 - **Restarting a session of another client (experimental) keeps what Harnu knows about it.** If the old process ended after the new one had started, the new session could lose its status and its approval state.
 - **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added. A program running as your own user can still read that secret.

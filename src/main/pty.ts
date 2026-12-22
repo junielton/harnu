@@ -1833,6 +1833,11 @@ interface LaunchGuard {
 /** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
 const preparingLaunches = new Set<LaunchGuard>()
 
+/** How many launches are being prepared now; 0 once each has spawned or failed (tests). */
+export function preparingLaunchCount(): number {
+  return preparingLaunches.size
+}
+
 /**
  * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
  * index yet. An older process of the same row that exits in that window must not route

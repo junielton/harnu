@@ -289,6 +289,9 @@ export async function resolveAgentLaunch(
       ? await opts.messageTool(`${opts.provider}:${nativeId}`)
       : undefined
   const withTool = configPath ? { ...req, messageTool: { configPath } } : req
+  // Read before the adapter is called: it says what the row is as it launches it, and the PTY host
+  // takes the launch as the row's only when this returns. No file read may sit between the two.
+  const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
   let spec: ProcessSpec
   if (opts.resumeNativeId && adapter.resume) {
     spec = (
@@ -307,7 +310,6 @@ export async function resolveAgentLaunch(
       })
     ).spec
   }
-  const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
   if (hooksDisabledByRepo) {
     deps.warn(
       `[agent-launch] ${opts.cwd} sets disableAllHooks: ${adapter.displayName} runs no Harnu hook there, so its tool calls never reach the Approval Inbox.`
