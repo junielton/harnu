@@ -13,7 +13,9 @@ passes.** One failed pin leaves the range at 1.5.30.
 
 **The E8 check runs in the same sitting,** with this doc's one baseline and one restore:
 [`live-check-T545-E8-antigravity.md`](live-check-T545-E8-antigravity.md). Do its checks after step 4
-and before step 5, from a build that has E8.
+and before step 5, from a build that has E8. A new session started while another folder's session is
+open can show a blank pane (an app bug): select another row and come back. It is not a failure of
+either check.
 
 ## What it writes, and how it is undone
 
