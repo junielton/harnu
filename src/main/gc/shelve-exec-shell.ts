@@ -16,6 +16,7 @@
 // the asar-safe `rawRm`; git is never asked to remove a worktree behind the repo's guards.
 
 import { rawRm } from '../raw-fs'
+import { runningIn } from '../running-processes'
 import { canUnregister, removeWorktreeAdmin } from '../reaper/worktree-admin-shell'
 import type { ShelveProbe } from './shelve-eligibility-core'
 import { readShelveManifest } from './shelve-manifest-shell'
@@ -115,7 +116,8 @@ export async function shelveWorktree(
       )
     }
     const busy = await deps.inUse(d.worktreePath).catch(() => true)
-    if (busy) return fail('in-use', 'in-use', 'a session is, or may be, working in this folder')
+    if (busy)
+      return fail('in-use', 'in-use', 'a session or terminal is, or may be, running in this folder')
     return null
   }
 
@@ -219,9 +221,21 @@ const gitOut = async (repo: string, args: string[]): Promise<string> =>
   ).stdout
 
 /**
+ * A worktree is never shelved while Harnu runs something in it or under it (BUG-13: its folder
+ * would leave the sidebar, and a terminal has no row under Shelved), nor while the Reaper's
+ * live-session sets hold it. Those are loaded lazily because they live behind electron.
+ */
+export async function shelveInUse(
+  folder: string,
+  sessionInUse: (p: string) => Promise<boolean> = async (p) =>
+    (await import('../reaper/scanner-shell')).isFolderInUse(p)
+): Promise<boolean> {
+  return (await runningIn(folder)).length > 0 || (await sessionInUse(folder))
+}
+
+/**
  * The real dependencies. `file` is the shelved store (`gc-shelved.json`); reads and writes of it
- * are serialised so two shelves never overwrite each other. `inUse` asks the Reaper's live-session
- * sets, loaded lazily because they live behind electron.
+ * are serialised so two shelves never overwrite each other. `inUse` is {@link shelveInUse}.
  */
 export function defaultShelveExecDeps(
   file: string,
@@ -229,7 +243,7 @@ export function defaultShelveExecDeps(
 ): ShelveExecDeps {
   return {
     probe: (d) => probeShelve({ item: { repoPath: d.repoPath, path: d.worktreePath } }),
-    inUse: async (p) => (await import('../reaper/scanner-shell')).isFolderInUse(p),
+    inUse: (p) => shelveInUse(p),
     canUnregister: (repo, p) => canUnregister(repo, p, gitOut),
     manifest: (repo) => readShelveManifest(repo),
     preserve: preserveWorktree,

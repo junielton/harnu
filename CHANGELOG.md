@@ -18,6 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A folder no longer leaves the sidebar while something runs in it.** Before, removing its worktree, a cleanup, or deleting the folder could take the row away while its sessions or terminals kept running with no way to reach them. It now stays until they end, and `remove_folder` is refused and names them.
 - **An Antigravity CLI session (experimental) that started without Harnu's approval hook keeps saying so.** Before, turning the hook on again made such a session look covered while Harnu never saw its tool calls. Its hover now keeps "approvals are answered in the client" for as long as it runs. To get the hook, close and resume a session you had resumed, or close a new one and start another.
 - **Closing or archiving a session while it is still starting now stops it.** Before, its process could start anyway with no row in the sidebar and run until you quit Harnu.
 - **Restarting a session of another client (experimental) keeps what Harnu knows about it.** If the old process ended after the new one had started, the new session could lose its status and its approval state.
