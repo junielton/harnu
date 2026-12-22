@@ -366,7 +366,13 @@ export function createAntigravityAdapter(
     lastManifest = m
     // The group as it is now: the operator may have switched it since the last launch (T545 E8).
     if (deps.hooks && hooksFit(m.cliVersion)) {
-      readGroup(await checkHarnuGroup(deps.hooks.hooksFile, antigravityScriptPath(deps.hooks)))
+      readGroup(
+        await checkHarnuGroup(
+          deps.hooks.hooksFile,
+          antigravityScriptPath(deps.hooks),
+          deps.hooks.platform
+        )
+      )
     }
     return overrides(m)
   }

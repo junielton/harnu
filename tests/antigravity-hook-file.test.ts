@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -27,8 +28,13 @@ import {
   checkHarnuGroup,
   ensureHarnuGroup,
   harnuHookGroup,
-  removeHarnuGroup
+  removeHarnuGroup,
+  unsafeForCmd
 } from '../src/main/providers/antigravity/hook-file'
+import {
+  antigravityHookEnv,
+  prepareAntigravityHooks
+} from '../src/main/providers/antigravity/hook-launch'
 import {
   ANTIGRAVITY_HOOK_EVENTS,
   HOOK_GROUP_TIMEOUT_S
@@ -48,7 +54,8 @@ afterEach(() => {
 })
 
 function write(text: string): void {
-  execFileSync('mkdir', ['-p', join(dir, 'config')])
+  // Not the `mkdir` program: Windows has none to run.
+  mkdirSync(join(dir, 'config'), { recursive: true })
   writeFileSync(file, text)
 }
 
@@ -62,7 +69,7 @@ const OTHER =
 
 describe('harnuHookGroup', () => {
   it('the vendor shape: matcher entries for the tool events, bare handlers for the rest', () => {
-    const g = harnuHookGroup(SCRIPT) as Record<string, unknown[]>
+    const g = harnuHookGroup(SCRIPT, 'darwin') as Record<string, unknown[]>
     expect(Object.keys(g).sort()).toEqual([...ANTIGRAVITY_HOOK_EVENTS].sort())
     const q = `'${SCRIPT}'`
     for (const event of ANTIGRAVITY_HOOK_EVENTS) {
@@ -186,5 +193,74 @@ describe('removeHarnuGroup', () => {
     write(OTHER)
     expect(await removeHarnuGroup(file)).toBe('absent')
     expect(readFileSync(file, 'utf8')).toBe(OTHER)
+  })
+})
+
+// T545 E10 (plan E10-1): on Windows `agy` runs a command through `cmd.exe`, which cannot run a `.sh`.
+describe("Harnu's group on Windows", () => {
+  const WIN = "C:\\Users\\Jos\u00e9 O'Neil\\AppData\\Roaming\\Harnu\\antigravity\\harnu-hook.sh"
+  const PS1 = WIN.replace(/\.sh$/, '.ps1')
+  type Group = Record<string, Array<{ hooks?: Array<{ command: string }>; command?: string }>>
+
+  it('runs the PowerShell twin, its path in double quotes', () => {
+    const g = harnuHookGroup(WIN, 'win32') as Group
+    expect(g.PreToolUse[0].hooks![0].command).toBe(
+      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${PS1}" PreToolUse`
+    )
+    expect(g.Stop[0].command).toBe(
+      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${PS1}" Stop`
+    )
+  })
+
+  it('macOS and Linux are unchanged', () => {
+    const g = harnuHookGroup('/opt/harnu/antigravity/harnu-hook.sh', 'darwin') as Group
+    expect(g.PreToolUse[0].hooks![0].command).toMatchInlineSnapshot(
+      `"bash '/opt/harnu/antigravity/harnu-hook.sh' PreToolUse"`
+    )
+    expect(harnuHookGroup(SCRIPT, 'linux')).toEqual(harnuHookGroup(SCRIPT, 'darwin'))
+  })
+
+  it('a group written for Windows reads as installed on Windows, and as changed elsewhere', async () => {
+    expect(await ensureHarnuGroup(file, WIN, 'win32')).toBe('installed')
+    expect(await checkHarnuGroup(file, WIN, 'win32')).toBe('installed')
+    expect(await checkHarnuGroup(file, WIN, 'darwin')).toBe('changed')
+  })
+
+  it.each([
+    ['%', 'percent'],
+    ['"', 'quote']
+  ])('a path holding %s cannot pass cmd.exe: no group is written', async (sign, reason) => {
+    const path = `C:\\Users\\a${sign}b\\harnu-hook.sh`
+    expect(unsafeForCmd(path)).toBe(reason)
+    write(OTHER)
+    const lines: string[] = []
+    expect(await ensureHarnuGroup(file, path, 'win32', (l) => lines.push(l))).toBe('missing')
+    expect(readFileSync(file, 'utf8')).toBe(OTHER)
+    expect(lines).toEqual([
+      `[antigravity] not writing Harnu's hook group: the script path holds a ${reason} sign, which cmd.exe cannot pass`
+    ])
+    // Only cmd.exe has that limit.
+    expect(await ensureHarnuGroup(file, path, 'darwin')).toBe('installed')
+  })
+
+  it('a path with a space and an apostrophe is safe for cmd.exe', () => {
+    expect(unsafeForCmd(PS1)).toBeNull()
+  })
+
+  it('the launch wiring writes the twin and hands over the endpoint', async () => {
+    const scriptDir = join(dir, 'antigravity')
+    const deps = {
+      hooksFile: file,
+      scriptDir,
+      markerFile: join(scriptDir, 'hook-group.json'),
+      endpoint: () => join(dir, 'hook-endpoint'),
+      platform: 'win32' as const
+    }
+    expect(await prepareAntigravityHooks(deps, () => {})).toBe('installed')
+    expect(existsSync(join(scriptDir, 'harnu-hook.ps1'))).toBe(true)
+    expect(readFileSync(file, 'utf8')).toContain('powershell -NoProfile')
+    const { state, env } = await antigravityHookEnv(deps, () => {})
+    expect(state).toBe('installed')
+    expect(env.HARNU_ANTIGRAVITY_ENDPOINT).toBe(join(dir, 'hook-endpoint'))
   })
 })

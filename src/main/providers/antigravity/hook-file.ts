@@ -13,7 +13,7 @@
  *  - Every entry runs Harnu's script, which does nothing in an `agy` Harnu did not start.
  *
  * Every function takes the file's path, so tests run on temp directories only (`paths.ts` spells the
- * real one).
+ * real one). On Windows the group runs the PowerShell twin of the script (T545 E10).
  *
  * The file's shape: the workspace `.agents/hooks.json` form was run live in A6 and E0 (event keys,
  * `command` handlers with a `timeout` in seconds). The global location, the named group and its
@@ -40,13 +40,38 @@ function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
+/** The PowerShell twin beside the bash script at `scriptPath`. */
+const ps1Of = (scriptPath: string): string => scriptPath.replace(/\.sh$/, '.ps1')
+
+/**
+ * The character that keeps `path` out of a `cmd.exe` command line, or null when it can be passed: a
+ * `%` is read as a variable even inside double quotes, and a `"` closes them.
+ */
+export function unsafeForCmd(path: string): 'percent' | 'quote' | null {
+  if (path.includes('%')) return 'percent'
+  return path.includes('"') ? 'quote' : null
+}
+
+/**
+ * The command of one entry. On Windows `agy` runs it through `cmd.exe` (vendor changelog 1.5.8), so
+ * it is PowerShell on the twin, its path in double quotes.
+ */
+function commandFor(scriptPath: string, event: string, platform: NodeJS.Platform): string {
+  return platform === 'win32'
+    ? `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ps1Of(scriptPath)}" ${event}`
+    : `bash ${shellQuote(scriptPath)} ${event}`
+}
+
 /** The group Harnu writes for the script at `scriptPath`. Pure. */
-export function harnuHookGroup(scriptPath: string): Record<string, unknown> {
+export function harnuHookGroup(
+  scriptPath: string,
+  platform: NodeJS.Platform = process.platform
+): Record<string, unknown> {
   const group: Record<string, unknown> = {}
   for (const event of ANTIGRAVITY_HOOK_EVENTS) {
     const handler = {
       type: 'command',
-      command: `bash ${shellQuote(scriptPath)} ${event}`,
+      command: commandFor(scriptPath, event, platform),
       timeout: HOOK_GROUP_TIMEOUT_S
     }
     group[event] = MATCHER_EVENTS.has(event) ? [{ matcher: '*', hooks: [handler] }] : [handler]
@@ -54,43 +79,54 @@ export function harnuHookGroup(scriptPath: string): Record<string, unknown> {
   return group
 }
 
-function stateOf(value: unknown, scriptPath: string): HookGroupState {
+function stateOf(value: unknown, scriptPath: string, platform: NodeJS.Platform): HookGroupState {
   if (value === undefined) return 'missing'
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'changed'
   const { enabled, ...rest } = value as Record<string, unknown>
   if (enabled === false) return 'disabled'
   if (enabled !== undefined && enabled !== true) return 'changed'
-  return isDeepStrictEqual(rest, harnuHookGroup(scriptPath)) ? 'installed' : 'changed'
+  return isDeepStrictEqual(rest, harnuHookGroup(scriptPath, platform)) ? 'installed' : 'changed'
 }
 
 /** The state of Harnu's group in `hooksFile`. Reads only; never throws. */
 export async function checkHarnuGroup(
   hooksFile: string,
-  scriptPath: string
+  scriptPath: string,
+  platform: NodeJS.Platform = process.platform
 ): Promise<HookGroupState> {
   const read = await readClientConfig(hooksFile)
   if (read.corrupt) return 'corrupt'
-  return stateOf(read.settings[HARNU_HOOK_GROUP], scriptPath)
+  return stateOf(read.settings[HARNU_HOOK_GROUP], scriptPath, platform)
 }
 
 /**
  * Write Harnu's group when it is missing or changed; returns the state after the call. A disabled
- * group and a corrupt file are left exactly as they are.
+ * group and a corrupt file are left exactly as they are, and on Windows a script path `cmd.exe` cannot
+ * pass is never written.
  */
 export async function ensureHarnuGroup(
   hooksFile: string,
-  scriptPath: string
+  scriptPath: string,
+  platform: NodeJS.Platform = process.platform,
+  log: (line: string) => void = (line) => console.warn(line)
 ): Promise<HookGroupState> {
-  const state = await checkHarnuGroup(hooksFile, scriptPath)
+  const state = await checkHarnuGroup(hooksFile, scriptPath, platform)
   if (state !== 'missing' && state !== 'changed') return state
+  const unsafe = platform === 'win32' ? unsafeForCmd(ps1Of(scriptPath)) : null
+  if (unsafe) {
+    log(
+      `[antigravity] not writing Harnu's hook group: the script path holds a ${unsafe} sign, which cmd.exe cannot pass`
+    )
+    return 'missing'
+  }
   const r = await patchClientConfig(
     hooksFile,
     [HARNU_HOOK_GROUP],
-    { set: { [HARNU_HOOK_GROUP]: harnuHookGroup(scriptPath) } },
+    { set: { [HARNU_HOOK_GROUP]: harnuHookGroup(scriptPath, platform) } },
     { backup: false }
   )
   if (!r.ok) return 'corrupt'
-  return stateOf(r.settings?.[HARNU_HOOK_GROUP], scriptPath)
+  return stateOf(r.settings?.[HARNU_HOOK_GROUP], scriptPath, platform)
 }
 
 /** Remove Harnu's group, whatever it holds. Nothing else in the file changes. */

@@ -35,6 +35,8 @@ export interface AntigravityHookDeps {
   markerFile: string
   /** The bridge's endpoint file, null while it is not listening or has no proof key. */
   endpoint: () => string | null
+  /** The platform the group is written for; this machine's when absent. */
+  platform?: NodeJS.Platform
 }
 
 /** The real paths: `~/.gemini/config/hooks.json` and `<userData>/antigravity/`. */
@@ -69,8 +71,8 @@ export async function prepareAntigravityHooks(
   log: (line: string) => void = (line) => console.warn(line)
 ): Promise<HookGroupState> {
   try {
-    const script = await writeAntigravityHookScript(deps.scriptDir)
-    const state = await ensureHarnuGroup(deps.hooksFile, script)
+    const { sh } = await writeAntigravityHookScript(deps.scriptDir, deps.platform)
+    const state = await ensureHarnuGroup(deps.hooksFile, sh, deps.platform, log)
     if (state === 'installed') await writeMarker(deps)
     else
       log(
@@ -93,7 +95,7 @@ export async function antigravityHookEnv(
   deps: AntigravityHookDeps,
   log: (line: string) => void = (line) => console.warn(line)
 ): Promise<{ env: Record<string, string>; state: HookGroupState }> {
-  const state = await checkHarnuGroup(deps.hooksFile, antigravityScriptPath(deps))
+  const state = await checkHarnuGroup(deps.hooksFile, antigravityScriptPath(deps), deps.platform)
   if (state !== 'installed') {
     log(`[antigravity] Harnu's hook group is ${state}: launching with no Harnu gate`)
     return { env: {}, state }
