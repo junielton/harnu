@@ -247,3 +247,50 @@ describe('a session that started without the environment doc', () => {
     expect(h.changes.at(-1)).not.toHaveProperty('noDoc')
   })
 })
+
+// T545 E10 (delta 3): a row launched without Harnu's endpoint stays marked for the life of its process.
+describe('a session launched with no way for Harnu to answer it', () => {
+  const launched = { ...started, ref: { harnuSessionId: 'synthetic-1' } } as AdapterEvent
+  const inClient = {
+    ref: { harnuSessionId: 'synthetic-1' },
+    at: 1,
+    type: 'session.metadata.updated',
+    metadata: { approvals: 'client' }
+  } as AdapterEvent
+
+  it('is marked, keeps the mark when it binds and is heard, and survives a reload', () => {
+    const h = harness()
+    h.route(launched)
+    h.route(inClient)
+    expect(h.changes).toEqual([
+      { harnuSessionId: 'synthetic-1', noSignal: false, unknown: false, approvalsInClient: true }
+    ])
+    h.route(bound)
+    h.route(state('working'))
+    expect(h.m.snapshot()).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        approvalsInClient: true
+      }
+    ])
+  })
+
+  it('a relaunch or the end of the process decides again', () => {
+    const h = harness()
+    h.route(launched)
+    h.route(inClient)
+    h.route(launched)
+    expect(h.m.snapshot()).toEqual([])
+    h.route(inClient)
+    h.route({
+      ref: { harnuSessionId: 'synthetic-1' },
+      at: 2,
+      type: 'session.ended'
+    } as AdapterEvent)
+    expect(h.m.snapshot()).toEqual([])
+    expect(h.changes.at(-1)).not.toHaveProperty('approvalsInClient')
+  })
+})

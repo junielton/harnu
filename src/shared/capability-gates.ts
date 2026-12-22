@@ -119,6 +119,18 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
 }
 
 /**
+ * The gates of one session started with no way for Harnu to answer it (T545 E10): its approvals are
+ * the client's for as long as it lives, whatever the client's manifest says by then.
+ */
+export function withApprovalsInClient(gates: CapabilityGates): CapabilityGates {
+  return {
+    ...gates,
+    approvalInbox: gate(false, 'approvals-in-client'),
+    orchestratorGuard: gate(false, 'refused')
+  }
+}
+
+/**
  * The manifest of a client Harnu knows nothing about yet: a row whose client is unknown, disabled
  * or not probed (T545 D2, D-2). Every capability is off, so such a row offers no feature and its dot
  * reads `unknown`: it never borrows the default client's features.

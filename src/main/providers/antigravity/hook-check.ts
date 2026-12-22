@@ -8,6 +8,9 @@
  * What it proves: this PowerShell, with these arguments, runs this script to a reply. What it does
  * not: it goes neither through `agy` nor through `cmd.exe`, and makes no request to the bridge.
  *
+ * A launch waits for a run in flight ({@link HookCheck.wait}), so no session starts on a pending
+ * answer; the run gets 5 s, a third of what `agy` allows the whole hook. Boot and probes never wait.
+ *
  * A pass is kept for the run of the app, per PowerShell path, script path and script content. A
  * failure is tried again at the next launch or app start, or by a probe once
  * {@link HOOK_CHECK_RETRY_MS} has passed: the listing timer probes every 30 s.
@@ -18,8 +21,7 @@ import { runFile } from '../../spawn-runner'
 import {
   ANTIGRAVITY_HOOK_PS1,
   ANTIGRAVITY_ROW_ENV,
-  HARNU_ANTIGRAVITY_ENDPOINT_ENV,
-  HOOK_GROUP_TIMEOUT_S
+  HARNU_ANTIGRAVITY_ENDPOINT_ENV
 } from './hook-script'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 
@@ -34,6 +36,9 @@ export type HookRunner = (
 
 /** How long a probe leaves a failed check before it runs PowerShell again. */
 export const HOOK_CHECK_RETRY_MS = 5 * 60_000
+
+/** How long one run may take, and so the longest a launch is held. */
+export const HOOK_CHECK_TIMEOUT_MS = 5_000
 
 /** The real runner: the shared spawn runner (P11). */
 export const runHookOnce: HookRunner = (file, args, opts) => runFile(file, args, opts)
@@ -55,11 +60,13 @@ export interface HookCheckDeps {
 }
 
 export interface HookCheck {
-  /** Start a run when one is due. Never waits for it. `retryNow`: a launch is asking. */
+  /** Start a run when one is due. Returns at once. `retryNow`: a launch is asking. */
   request(command: { file: string; args: string[] }, cwd: string, retryNow: boolean): void
   state(): HookCheckState
   /** Resolves when the run in flight, if any, has ended. */
   idle(): Promise<void>
+  /** {@link idle}, but never later than {@link HOOK_CHECK_TIMEOUT_MS}: what a launch awaits. */
+  wait(): Promise<void>
 }
 
 export function createHookCheck(deps: HookCheckDeps): HookCheck {
@@ -91,7 +98,7 @@ export function createHookCheck(deps: HookCheckDeps): HookCheck {
         env: checkEnv(),
         cwd,
         stdin: '',
-        timeout: HOOK_GROUP_TIMEOUT_S * 1000
+        timeout: HOOK_CHECK_TIMEOUT_MS
       })
     )
     const mine: Promise<void> = run
@@ -122,6 +129,18 @@ export function createHookCheck(deps: HookCheckDeps): HookCheck {
       }
     },
     state: () => state,
-    idle: () => flight ?? Promise.resolve()
+    idle: () => flight ?? Promise.resolve(),
+    wait() {
+      const run = flight
+      if (!run) return Promise.resolve()
+      return new Promise((resolve) => {
+        const timer = setTimeout(resolve, HOOK_CHECK_TIMEOUT_MS)
+        const done = (): void => {
+          clearTimeout(timer)
+          resolve()
+        }
+        void run.then(done, done)
+      })
+    }
   }
 }

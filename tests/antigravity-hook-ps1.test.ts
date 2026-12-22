@@ -23,6 +23,7 @@ import {
   ANTIGRAVITY_HOOK_PS1,
   ANTIGRAVITY_HOOK_SCRIPT,
   HARNU_ANTIGRAVITY_ENDPOINT_ENV,
+  HARNU_LAST_RESORT_DENY,
   HARNU_UNREACHABLE_DENY,
   HOOK_CURL_MAX_TIME_S,
   HOOK_GROUP_TIMEOUT_S,
@@ -135,7 +136,8 @@ describe('the PowerShell twin, read as text', () => {
         HARNU_UNREACHABLE_DENY
       ].sort()
     )
-    expect(replyLiterals(ANTIGRAVITY_HOOK_PS1)).toEqual(bash)
+    // PowerShell has one more, the short deny for when the script cannot work at all.
+    expect(replyLiterals(ANTIGRAVITY_HOOK_PS1)).toEqual([...bash, HARNU_LAST_RESORT_DENY].sort())
     for (const tail of [`'"}'`, `'"}}]}'`]) {
       expect(ANTIGRAVITY_HOOK_SCRIPT).toContain(tail)
       expect(ANTIGRAVITY_HOOK_PS1).toContain(tail)
@@ -171,8 +173,13 @@ describe('the PowerShell twin, read as text', () => {
     // Nothing closes the outer try before its own catch.
     expect(body.slice(2, last).filter((l) => /^\S/.test(l))).toEqual([])
     const fallback = body.slice(last).join('\n')
-    expect(fallback).toContain(`Write-Output '${HARNU_UNREACHABLE_DENY}'`)
-    expect(fallback).toContain("Write-Output '{}'")
+    // Short enough that no console width can wrap it into two lines, which would not be JSON.
+    expect(HARNU_LAST_RESORT_DENY.length).toBeLessThan(80)
+    expect(JSON.parse(HARNU_LAST_RESORT_DENY)).toMatchObject({ decision: 'deny' })
+    expect(fallback).toContain(`Write-Output '${HARNU_LAST_RESORT_DENY}'`)
+    // Never `{}`: the self-check takes exactly that for healthy, and this is a script that did not work.
+    expect(fallback).toContain("Write-Output '{ }'")
+    expect(fallback).not.toContain("'{}'")
     // The cmdlet is reached on exactly one condition: nothing has been written yet.
     expect(fallback).toMatch(
       /if \(-not \$replied\) \{\s+\$ours = [^\n]*\s+if \(\$ours -and [^\n]*\{\s+Write-Output/
@@ -814,18 +821,20 @@ describe.skipIf(SHELLS.length === 0)('the PowerShell hook, run for real', () => 
         const gate = await constrained('PreToolUse')
         expect({ code: gate.code, stdout: gate.stdout.trim() }).toEqual({
           code: 0,
-          stdout: HARNU_UNREACHABLE_DENY
+          stdout: HARNU_LAST_RESORT_DENY
         })
         const other = await constrained('PostToolUse')
-        expect({ code: other.code, stdout: other.stdout.trim() }).toEqual({ code: 0, stdout: '{}' })
-        // A session Harnu did not start is not denied. The line break is what tells Harnu's
-        // self-check, which runs the same way, that the script did not really work.
+        expect({ code: other.code, stdout: other.stdout.trim() }).toEqual({
+          code: 0,
+          stdout: '{ }'
+        })
+        // A session Harnu did not start is not denied. `{ }` is what tells Harnu's self-check, which
+        // runs the same way, that the script did not really work.
         const theirs = await constrained('PreToolUse', {})
         expect({ code: theirs.code, stdout: theirs.stdout.trim() }).toEqual({
           code: 0,
-          stdout: '{}'
+          stdout: '{ }'
         })
-        expect(theirs.stdout).not.toBe('{}')
         expect(seen).toEqual([])
       },
       60_000

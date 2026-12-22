@@ -78,6 +78,12 @@ export const HARNU_UNREACHABLE_DENY = JSON.stringify({
   reason: 'Harnu could not answer this approval, so the call is denied.'
 })
 
+/** The PowerShell script's deny when it cannot work at all: under 80 characters, so it never wraps. */
+export const HARNU_LAST_RESORT_DENY = JSON.stringify({
+  decision: 'deny',
+  reason: 'Harnu could not run its hook.'
+})
+
 /** The events whose reply is never used: Harnu only hears them. */
 const OBSERVED = ANTIGRAVITY_HOOK_EVENTS.filter(
   (e) => !ANTIGRAVITY_GATE_EVENTS.includes(e) && e !== 'SessionStart'
@@ -417,14 +423,15 @@ try {
     try { Stop-Hook } catch { }
   }
   # Stop-Hook could not print (.NET is refused in Constrained Language Mode): a cmdlet can. Only a
-  # session Harnu started is denied. A culture comparison is enough here, since it only matches more
-  # names, and a match denies. Write-Output ends the line, which Harnu's self-check reads as a failure.
+  # session Harnu started is denied, in a reply short enough that no console width wraps it. Elsewhere
+  # it prints { } and never {}, which Harnu's self-check takes for healthy. A culture comparison is
+  # enough here, since it only matches more names, and a match denies.
   if (-not $replied) {
     $ours = $env:${ANTIGRAVITY_ROW_ENV} -and $env:${HARNU_ANTIGRAVITY_ENDPOINT_ENV}
     if ($ours -and @(${ANTIGRAVITY_GATE_EVENTS.map((e) => `'${e}'`).join(', ')}) -ccontains $HookEvent) {
-      Write-Output '${HARNU_UNREACHABLE_DENY}'
+      Write-Output '${HARNU_LAST_RESORT_DENY}'
     } else {
-      Write-Output '{}'
+      Write-Output '{ }'
     }
   }
   exit 0
