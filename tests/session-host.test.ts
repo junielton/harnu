@@ -665,3 +665,72 @@ describe('a session closed while its launch is still being prepared', () => {
     expect(host.livePtyIdFor(id)).toBeNull()
   })
 })
+
+describe('a launch that failed counts as ended (BUG-13)', () => {
+  type Sessions = Awaited<ReturnType<typeof load>>['sessions']
+  const STARTS: Array<[string, (s: Sessions) => string]> = [
+    ['a new session', (s) => s.createNewSession('/work/acme')!],
+    ['a fork', (s) => s.createForkedSession('s1')!],
+    ['a resume', () => 's2']
+  ]
+
+  it.each(STARTS)('%s does not keep a deleted folder listed', async (_name, start) => {
+    const { host, sessions } = await load()
+    const { classifyFolder } = await import('../src/renderer/src/stores/folder-zones')
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockRejectedValue(new Error('no such folder'))
+    const id = start(sessions)
+    await host.showInHost('A', id)
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    await settle()
+
+    const folder = sessions.folders[0]
+    const zone = classifyFolder(
+      { ...folder, diskExists: false },
+      {
+        nowMs: Date.now(),
+        activeWindowMs: 60_000,
+        hiddenPaths: new Set(),
+        livePtySessionIds: new Set<string>()
+      }
+    )
+    expect(zone).toBe('stale')
+  })
+
+  it('the next launch counts as starting again', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('busy'))
+    const id = sessions.createNewSession('/work/acme')!
+    await host.showInHost('A', id)
+    await settle()
+    const row = (): { launch?: string } =>
+      sessions.folders[0].sessions.find((s) => s.sessionId === id)!
+    expect(row().launch).toBe('failed')
+
+    const held = heldCreate()
+    await host.showInHost('A', null)
+    const again = host.showInHost('A', id)
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalledTimes(2))
+    expect(row().launch).toBe('pending')
+    held.answer('pty-2')
+    await again
+    expect(row().launch).toBeUndefined()
+  })
+
+  it('a resume being prepared is running, and is not once its row is archived', async () => {
+    const { host, sessions } = await load()
+    const { isRunningSession } = await import('../src/renderer/src/stores/folder-zones')
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = heldCreate()
+    const shown = host.showInHost('A', 's1')
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    const row = (): never => sessions.folders[0].sessions.find((s) => s.sessionId === 's1') as never
+    expect(isRunningSession(row(), new Set<string>())).toBe(true)
+
+    sessions.archiveSession('s1')
+    held.refuse('closed')
+    await shown
+    expect(isRunningSession(row(), new Set<string>())).toBe(false)
+  })
+})

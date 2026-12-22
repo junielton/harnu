@@ -609,11 +609,26 @@ export const useHelpersStore = defineStore('helpers', () => {
     { flush: 'sync' }
   )
 
-  // BUG-13: a pane terminal holds its folder in the sidebar like a session row does.
+  // BUG-13: panes with no process behind them: the launch failed, or it ended at once and the pane
+  // was kept.
+  const deadPanes = ref<Set<string>>(new Set())
+
+  function setPaneProcess(paneId: string, alive: boolean): void {
+    if (deadPanes.value.has(paneId) !== alive) return
+    const next = new Set(deadPanes.value)
+    if (alive) next.delete(paneId)
+    else next.add(paneId)
+    deadPanes.value = next
+  }
+
+  // BUG-13: a pane that runs a process holds its folder in the sidebar like a session row does.
+  const holdsFolder = (p: AnyHelperPane): boolean =>
+    paneRegistry[p.type]?.ptyKind !== undefined && !('exited' in p) && !deadPanes.value.has(p.id)
+
   watch(
     () =>
       [...byWorktree.value]
-        .filter(([, state]) => state.panes.some((p) => p.type === 'shell' && !('exited' in p)))
+        .filter(([, state]) => state.panes.some(holdsFolder))
         .map(([path]) => path)
         .sort()
         .join('\n'),
@@ -1447,6 +1462,7 @@ export const useHelpersStore = defineStore('helpers', () => {
       }
       clearTimeout(armed)
       stalePaneTimers.delete(paneId)
+      setPaneProcess(paneId, false)
       ui.pushToast({
         title: t('helperPane.staleSession.title'),
         kind: 'danger',
@@ -1620,6 +1636,7 @@ export const useHelpersStore = defineStore('helpers', () => {
     restorePanes,
     setPaneListener,
     addShellHelper,
+    setPaneProcess,
     addResumeHelper,
     addMarkdownHelper,
     addCanvasHelper,

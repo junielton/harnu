@@ -481,6 +481,8 @@ async function createLiveHelper(
   const agentTerminal = isAgentTerminalPane(props.pane) ? props.pane : undefined
 
   let ptyId: string
+  // BUG-13: the pane counts as running again while this launch is prepared.
+  helpers.setPaneProcess(props.pane.id, true)
   try {
     ptyId = agentTerminal
       ? agentTerminal.ptyId
@@ -504,6 +506,7 @@ async function createLiveHelper(
           ...(props.pane.type === 'shell' ? { terminal: { terminalId: props.pane.id } } : {})
         })
   } catch (e) {
+    helpers.setPaneProcess(props.pane.id, false)
     const message = e instanceof Error ? e.message : String(e)
     ui.pushToast({
       kind: 'danger',
