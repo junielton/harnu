@@ -6,7 +6,15 @@
  * binds at spawn. Nothing here runs `agy`: the probe's deps are fakes over the 1.5.30 help.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
 import type { AdapterContext, AdapterEvent, CapabilityManifest } from '../src/shared/agent-adapter'
 import {
@@ -454,5 +462,184 @@ describe('what the host is told (E6)', () => {
   it('gives the bridge force_ask for a gate it could not read', async () => {
     const { hooks } = await watched()
     expect(hooks.unreadableReply!('PreToolUse')).toBe('{"decision":"force_ask"}')
+  })
+})
+
+/**
+ * T545 E6: the first hook body of a version Harnu cannot read raises one Activity notice, also across
+ * a restart. `dispose` is awaited before each assertion: it settles the notice and its file.
+ */
+describe('one notice per version (E6)', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  const fresh = (): void => {
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-notice-'))
+  }
+
+  async function run(version = '1.6.1'): Promise<{
+    adapter: ReturnType<typeof createAntigravityAdapter>
+    hooks: HookSource
+    notices: AdapterNotice[]
+    logs: string[]
+    scriptDir: string
+  }> {
+    const scriptDir = join(dir, 'userData', 'antigravity')
+    let text: string | null = null
+    const notices: AdapterNotice[] = []
+    const logs: string[] = []
+    const adapter = createAntigravityAdapter({
+      prober: {
+        resolveCommand: async () => BIN,
+        stamp: async (b) => `${b}|100|1`,
+        readVersion: async () => version,
+        runHelp: async () => TOP,
+        store: {
+          read: async () => text,
+          write: async (t) => {
+            text = t
+          }
+        }
+      },
+      hooks: {
+        hooksFile: join(dir, 'home', '.gemini', 'config', 'hooks.json'),
+        scriptDir,
+        markerFile: join(scriptDir, 'hook-group.json'),
+        endpoint: () => '/ud/hook-endpoint'
+      },
+      log: (l) => logs.push(l)
+    })
+    await adapter.start({
+      emit: () => {},
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      notice: (n: AdapterNotice) => notices.push(n)
+    } as unknown as AdapterContext)
+    return { adapter, hooks: adapter as unknown as HookSource, notices, logs, scriptDir }
+  }
+
+  const bad = (cwd?: string, row = 'row-unknown', extra: object = {}): Record<string, unknown> => ({
+    harnuRow: row,
+    event: { conversationId: ID, toolCall: 'x', ...(cwd ? { cwd } : {}), ...extra }
+  })
+  const file = (scriptDir: string): string => join(scriptDir, 'noticed-versions.json')
+
+  it('50 unreadable bodies make exactly one notice, with the body’s folder', async () => {
+    fresh()
+    const { adapter, hooks, notices } = await run()
+    await adapter.probe()
+    for (let i = 0; i < 50; i++) hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+    await adapter.dispose()
+    expect(notices).toEqual([
+      {
+        folderPath: '/work/example',
+        title: 'Antigravity CLI 1.6.1 sent a hook Harnu does not recognize',
+        description: 'Approvals for it are back in the client until Harnu is updated.',
+        kind: 'warning',
+        titleKey: 'clients.notice.unreadableHookTitle',
+        descriptionKey: 'clients.notice.unreadableHookDescription',
+        params: { client: 'Antigravity CLI', version: '1.6.1' }
+      }
+    ])
+  })
+
+  it('an event other than a gate counts too', async () => {
+    fresh()
+    const { adapter, hooks, notices } = await run()
+    await adapter.probe()
+    hooks.normalizeHook!('Stop', { harnuRow: 'r', event: { conversationId: ID, cwd: '/w' } })
+    await adapter.dispose()
+    expect(notices).toHaveLength(1)
+  })
+
+  it('a restart says nothing again for the version, and speaks for a new one', async () => {
+    fresh()
+    const first = await run()
+    await first.adapter.probe()
+    first.hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await first.adapter.dispose()
+
+    const second = await run()
+    await second.adapter.probe()
+    second.hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await second.adapter.dispose()
+    expect(second.notices).toEqual([])
+
+    const third = await run('1.6.2')
+    await third.adapter.probe()
+    third.hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await third.adapter.dispose()
+    expect(third.notices.map((n) => n.params?.version)).toEqual(['1.6.2'])
+  })
+
+  it('a body with no folder uses the latest row’s, and names the row it came from', async () => {
+    fresh()
+    const { adapter, hooks, notices } = await run()
+    await adapter.launch({ harnuSessionId: 'row-a', cwd: '/work/a' })
+    await adapter.launch({ harnuSessionId: 'row-b', cwd: '/work/b' })
+    hooks.normalizeHook!('PreToolUse', bad())
+    await adapter.dispose()
+    expect(notices.map((n) => [n.folderPath, n.sessionId])).toEqual([['/work/b', undefined]])
+
+    rmSync(dir, { recursive: true, force: true })
+    fresh()
+    const named = await run()
+    await named.adapter.launch({ harnuSessionId: 'row-a', cwd: '/work/a' })
+    await named.adapter.launch({ harnuSessionId: 'row-b', cwd: '/work/b' })
+    named.hooks.normalizeHook!('PreToolUse', bad(undefined, 'row-a'))
+    await named.adapter.dispose()
+    expect(named.notices.map((n) => [n.folderPath, n.sessionId])).toEqual([['/work/a', 'row-a']])
+  })
+
+  it('with no folder to be found it waits for a body that has one', async () => {
+    fresh()
+    const { adapter, hooks, notices, scriptDir } = await run()
+    await adapter.probe()
+    hooks.normalizeHook!('PreToolUse', bad())
+    hooks.normalizeHook!('PreToolUse', {})
+    expect(existsSync(file(scriptDir))).toBe(false)
+    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await adapter.dispose()
+    expect(notices.map((n) => n.folderPath)).toEqual(['/w'])
+  })
+
+  it('before the version is known it waits for the next body', async () => {
+    fresh()
+    const { adapter, hooks, notices } = await run()
+    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await adapter.probe()
+    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await adapter.dispose()
+    expect(notices).toHaveLength(1)
+  })
+
+  it('keeps the newest 20 versions in an owner-only file', async () => {
+    fresh()
+    const scriptDir = join(dir, 'userData', 'antigravity')
+    mkdirSync(scriptDir, { recursive: true })
+    const old = Array.from({ length: 20 }, (_, i) => `1.5.${i}`)
+    writeFileSync(file(scriptDir), JSON.stringify({ versions: old }))
+    const { adapter, hooks } = await run()
+    await adapter.probe()
+    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await adapter.dispose()
+    expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({
+      versions: [...old.slice(1), '1.6.1']
+    })
+    if (process.platform !== 'win32') expect(statSync(file(scriptDir)).mode & 0o777).toBe(0o600)
+  })
+
+  it('logs one counted line per body, never the body', async () => {
+    fresh()
+    const { adapter, hooks, logs } = await run()
+    await adapter.probe()
+    logs.length = 0
+    hooks.normalizeHook!('PreToolUse', bad('/w', 'r', { secret: 'MARKER-never-logged' }))
+    hooks.normalizeHook!('PreToolUse', bad('/w'))
+    await adapter.dispose()
+    expect(logs.filter((l) => l.includes('unreadable'))).toEqual([
+      '[antigravity] unreadable PreToolUse hook from 1.6.1 (1 so far): toolCall',
+      '[antigravity] unreadable PreToolUse hook from 1.6.1 (2 so far): toolCall'
+    ])
+    expect(logs.join('\n')).not.toContain('MARKER-never-logged')
+    expect(logs.join('\n')).not.toContain('/w')
   })
 })

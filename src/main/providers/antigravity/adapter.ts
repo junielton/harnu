@@ -46,8 +46,10 @@ import { ANTIGRAVITY_ROW_ENV } from './hook-script'
 import type { HookSource } from '../../hook-source'
 import {
   antigravityUnreadableReply,
+  checkAntigravityShape,
   createAntigravityHookFold,
   normalizeAntigravityHook,
+  objectOf,
   serializeAntigravityDecision
 } from './hook-events'
 import {
@@ -56,6 +58,7 @@ import {
   type AntigravityHookDeps
 } from './hook-launch'
 import type { HookGroupState } from './hook-file'
+import { createUnreadableNotice } from './unreadable-notice'
 
 export { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 export { ANTIGRAVITY_ROW_ENV } from './hook-script'
@@ -230,6 +233,28 @@ export function createAntigravityAdapter(
     if (lastManifest) ctx?.manifestChanged?.(overrides(lastManifest))
   }
 
+  const unreadable = createUnreadableNotice({
+    ...(deps.hooks ? { dir: deps.hooks.scriptDir } : {}),
+    log
+  })
+
+  /** A body Harnu cannot read belongs to its own folder, else its row's, else the latest row's. */
+  function noteUnreadable(event: string, body: Record<string, unknown>): void {
+    const ev = objectOf(body.event)
+    const named = typeof body.harnuRow === 'string' ? rows.get(body.harnuRow) : undefined
+    const cwd = typeof ev?.cwd === 'string' && ev.cwd !== '' ? ev.cwd : undefined
+    unreadable.note(
+      {
+        event,
+        field: ev ? (checkAntigravityShape(event, ev) ?? 'conversationId') : 'event',
+        version: lastManifest?.cliVersion ?? null,
+        folderPath: cwd ?? named?.cwd ?? [...rows.values()].at(-1)?.cwd ?? null,
+        ...(named ? { sessionId: body.harnuRow as string } : {})
+      },
+      ctx
+    )
+  }
+
   async function manifest(): Promise<CapabilityManifest> {
     lastManifest = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
     return overrides(lastManifest)
@@ -288,6 +313,7 @@ export function createAntigravityAdapter(
       if (deps.hooks) groupState = await prepareAntigravityHooks(deps.hooks, log)
     },
     async dispose(): Promise<void> {
+      await unreadable.settle()
       ctx = null
     },
     /** The returned-id path (ADR-0028 §2, E1): the row binds when the first hook posts the id. */
@@ -334,6 +360,7 @@ export function createAntigravityAdapter(
      */
     normalizeHook(event, body) {
       const n = normalizeAntigravityHook(event, body)
+      if (n === null) noteUnreadable(event, body)
       if (event === 'PreToolUse' && unreadableGate !== (n === null)) {
         unreadableGate = n === null
         announce()

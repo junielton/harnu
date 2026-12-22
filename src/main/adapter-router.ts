@@ -34,6 +34,7 @@
 import type {
   AdapterContext,
   AdapterEvent,
+  AdapterNotice,
   AdapterOwnSession,
   HarnuSessionId,
   ProviderId
@@ -371,10 +372,12 @@ export function forgetHook(provider: ProviderId, nativeId: string): void {
  */
 export async function startAdapterRouter(
   providers: ProviderId[],
-  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions' | 'manifestChanged'>,
+  context: Omit<AdapterContext, 'emit' | 'bindings' | 'ownSessions' | 'manifestChanged' | 'notice'>,
   host: {
     /** T545 E5: the own-session ledger's entries for a provider that lists only its own. */
     ownSessions?(provider: ProviderId): ReadonlyArray<AdapterOwnSession>
+    /** T545 E6: show the operator an adapter's notice. */
+    notice?(provider: ProviderId, n: AdapterNotice): void
   } = {}
 ): Promise<void> {
   for (const provider of providers) {
@@ -383,6 +386,7 @@ export async function startAdapterRouter(
       ...context,
       emit: (ev) => void router.route(provider, ev),
       manifestChanged: (m) => recordManifest(provider, m),
+      ...(host.notice ? { notice: (n: AdapterNotice) => host.notice!(provider, n) } : {}),
       // T545 E5: this provider's bindings only, copied, so an adapter can neither see another
       // client's rows nor change the router's.
       bindings: () =>

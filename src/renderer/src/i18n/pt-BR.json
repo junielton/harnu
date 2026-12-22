@@ -6364,7 +6364,11 @@
       "title": "{client} · Experimental"
     },
     "defaultClient": "Cliente padrão",
-    "defaultPill": "{client} (padrão)"
+    "defaultPill": "{client} (padrão)",
+    "notice": {
+      "unreadableHookTitle": "{client} {version} enviou um hook que o Harnu não reconhece",
+      "unreadableHookDescription": "As aprovações dele voltam a ser respondidas no cliente até o Harnu ser atualizado."
+    }
   },
   "clientLaunch": {
     "optionsHeading": "Opções do {client}",

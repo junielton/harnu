@@ -12,6 +12,7 @@
  * them.
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
+import type { AdapterNotice } from '../shared/agent-adapter'
 import {
   addDropSink,
   addReleaseSink,
@@ -57,6 +58,13 @@ export interface IdentityBoundWire {
   nativeId: string
   /** The address the session is known by from now on (the bare id for Claude). */
   address: string
+}
+
+let adapterNoticeSink: ((n: AdapterNotice) => unknown) | null = null
+
+/** T545 E6: where an adapter's notice is shown; main sets it once the command bridge exists. */
+export function setAdapterNoticeSink(fn: ((n: AdapterNotice) => unknown) | null): void {
+  adapterNoticeSink = fn
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
@@ -148,8 +156,12 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               prompt: messagePromptPort,
               runFile: (file, args, opts) => runFile(file, args, opts)
             },
-            // T545 E5: a client that lists only its own sessions reads them from the ledger.
-            { ownSessions: (provider) => ownSessions.entries(provider) }
+            {
+              // T545 E5: a client that lists only its own sessions reads them from the ledger.
+              ownSessions: (provider) => ownSessions.entries(provider),
+              // T545 E6: an adapter's notice goes to the Activity history.
+              notice: (_provider, n) => void adapterNoticeSink?.(n)
+            }
           )
       })
     )
