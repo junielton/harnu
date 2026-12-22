@@ -9,7 +9,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 import {
@@ -19,9 +19,11 @@ import {
   HOOK_CURL_MAX_TIME_S,
   HOOK_GROUP_TIMEOUT_S,
   HOOK_OBSERVE_MAX_TIME_S,
+  HOOK_SESSION_START_MAX_TIME_S,
   writeAntigravityHookScript
 } from '../src/main/providers/antigravity/hook-script'
 import { ANTIGRAVITY_ROW_ENV } from '../src/main/providers/antigravity/adapter'
+import { antigravityInjectReply } from '../src/main/providers/antigravity/hook-events'
 import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
 
 const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -91,10 +93,15 @@ interface Run {
   stdinError: string | null
 }
 
-function run(event: string, env: Record<string, string>, stdin = FIXTURE): Promise<Run> {
+function run(
+  event: string,
+  env: Record<string, string>,
+  stdin = FIXTURE,
+  shell = 'bash'
+): Promise<Run> {
   return new Promise((resolve) => {
     const started = Date.now()
-    const child = spawn('bash', [script, event], {
+    const child = spawn(shell, [script, event], {
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env }
     })
     let stdout = ''
@@ -211,11 +218,11 @@ describe.skipIf(!POSIX)('the hook script', () => {
     expect(seen).toEqual([])
   })
 
-  it('a row id that is not [A-Za-z0-9-]: a gate denies, an observation prints nothing, no request', async () => {
+  it('a row id that is not [A-Za-z0-9-]: a gate denies, an observation prints {}, no request', async () => {
     const ep = endpoint(`${port} ${TOKEN}`)
     for (const row of ['a"b', '$(touch pwned)', 'a b', '../x']) {
       expectDeny(await run('PreToolUse', harnu(ep, row)))
-      expect(await run('Stop', harnu(ep, row))).toMatchObject({ code: 0, stdout: '' })
+      expect(await run('Stop', harnu(ep, row))).toMatchObject({ code: 0, stdout: '{}' })
     }
     expect(seen).toEqual([])
   })
@@ -226,15 +233,12 @@ describe.skipIf(!POSIX)('the hook script', () => {
     expect(r.ms).toBeLessThan(HOOK_CURL_MAX_TIME_S * 1000 + 1000)
   })
 
-  it.each([403, 404, 500])(
-    'a %i: a gate denies, an observation event prints nothing',
-    async (s) => {
-      reply = { status: s, body: '{"decision":"auto_approve"}' }
-      const ep = endpoint(`${port} ${TOKEN}`)
-      expectDeny(await run('PreToolUse', harnu(ep)))
-      expect(await run('PostToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: '' })
-    }
-  )
+  it.each([403, 404, 500])('a %i: a gate denies, an observation event prints {}', async (s) => {
+    reply = { status: s, body: '{"decision":"auto_approve"}' }
+    const ep = endpoint(`${port} ${TOKEN}`)
+    expectDeny(await run('PreToolUse', harnu(ep)))
+    expect(await run('PostToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: '{}' })
+  })
 
   // A gate never fails open: agy reads an empty, non-JSON or unknown reply as "no hook" and runs the
   // call (E0, P-4). Two guards: the reply must carry the nonce the script sent (only the bridge that
@@ -273,19 +277,12 @@ describe.skipIf(!POSIX)('the hook script', () => {
     ['a JSON array', '["deny"]'],
     ['truncated JSON', '{"decision":"deny"'],
     ['an HTML page', '<html><body>ok</body></html>']
-  ])(
-    'a proven 200 with %s: a gate denies, an observation event passes it through',
-    async (_what, body) => {
-      reply = { status: 200, body }
-      const ep = endpoint(`${port} ${TOKEN}`)
-      expectDeny(await run('PreToolUse', harnu(ep)))
-      // `$(…)` drops trailing newlines; nothing else changes.
-      expect(await run('PostToolUse', harnu(ep))).toMatchObject({
-        code: 0,
-        stdout: body.replace(/\n+$/, '')
-      })
-    }
-  )
+  ])('a proven 200 with %s: a gate denies, an observation event prints {}', async (_what, body) => {
+    reply = { status: 200, body }
+    const ep = endpoint(`${port} ${TOKEN}`)
+    expectDeny(await run('PreToolUse', harnu(ep)))
+    expect(await run('PostToolUse', harnu(ep))).toMatchObject({ code: 0, stdout: '{}' })
+  })
 
   it("Harnu's three answers pass through with their proof (surrounding whitespace trimmed)", async () => {
     const ep = endpoint(`${port} ${TOKEN}`)
@@ -387,7 +384,7 @@ describe.skipIf(!POSIX)('the hook script', () => {
     async () => {
       reply = { status: 200, body: '', hang: true }
       const r = await run('Stop', harnu(endpoint(`${port} ${TOKEN}`)))
-      expect(r).toMatchObject({ code: 0, stdout: '' })
+      expect(r).toMatchObject({ code: 0, stdout: '{}' })
       expect(r.ms).toBeLessThan(HOOK_OBSERVE_MAX_TIME_S * 1000 + 1000)
     },
     (HOOK_OBSERVE_MAX_TIME_S + 5) * 1000
@@ -425,4 +422,121 @@ describe.skipIf(!POSIX)('the hook script', () => {
       expectDeny(await run('PreToolUse', harnu(endpoint(`${port} ${TOKEN}\n`))))
     }
   })
+})
+
+// T545 E8: the reply to `SessionStart` becomes a system message, so it gets a gate's proof and its
+// own shape check. A process that took Harnu's port after Harnu quit cannot write one.
+;(POSIX ? describe : describe.skip)('SessionStart and the environment doc', () => {
+  const harnuEnv = (): Record<string, string> => ({
+    ...harnu(endpoint(`${port} ${TOKEN}`)),
+    // `agy` runs the hook in the operator's locale, where bash matches characters, not bytes.
+    LANG: 'en_US.UTF-8'
+  })
+  const SHELLS = ['bash', ...(existsSync('/bin/bash') ? ['/bin/bash'] : [])]
+  const DOCS: Array<[string, string]> = [
+    ['160 000 characters of quotes and backslashes', 'a "b" \\ c\n'.repeat(16_000)],
+    ["Harnu's real environment doc", readFileSync('docs/harnu-features.md', 'utf8')]
+  ]
+
+  it('has its own limit, inside the group timeout', () => {
+    expect(HOOK_SESSION_START_MAX_TIME_S).toBe(5)
+    expect(HOOK_SESSION_START_MAX_TIME_S).toBeLessThan(HOOK_GROUP_TIMEOUT_S)
+  })
+
+  describe.each(SHELLS)('under %s', (shell) => {
+    it.each(DOCS)('prints exactly the proven reply for %s, within 2 s', async (_n, doc) => {
+      const body = antigravityInjectReply(doc)
+      reply = { status: 200, body }
+      const r = await run('SessionStart', harnuEnv(), FIXTURE, shell)
+      expect(r.code).toBe(0)
+      expect(r.stdout === body).toBe(true)
+      expect(r.ms).toBeLessThan(2000)
+    })
+
+    it('a large reply with one unescaped quote at its end: prints {}, within 2 s', async () => {
+      const body = antigravityInjectReply(DOCS[0][1]).replace('"}}]}', '" x"}}]}')
+      reply = { status: 200, body }
+      const r = await run('SessionStart', harnuEnv(), FIXTURE, shell)
+      expect(r).toMatchObject({ code: 0, stdout: '{}' })
+      expect(r.ms).toBeLessThan(2000)
+    })
+  })
+
+  it.each(['none', 'wrong'] as const)('the same reply with a %s proof: {}', async (proof) => {
+    reply = { status: 200, body: antigravityInjectReply('the doc'), proof }
+    expect(await run('SessionStart', harnuEnv())).toMatchObject({ code: 0, stdout: '{}' })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].nonce).toMatch(/^[0-9a-f]{32}$/)
+  })
+
+  it('{} passes, and so does a message with escaped quotes and backslashes', async () => {
+    for (const body of [
+      '{}',
+      antigravityInjectReply('a "q" \\ "}}]} \\"'),
+      antigravityInjectReply('')
+    ]) {
+      reply = { status: 200, body }
+      expect(await run('SessionStart', harnuEnv())).toMatchObject({ code: 0, stdout: body })
+    }
+  })
+
+  it.each([
+    [
+      'a second step',
+      '{"injectSteps":[{"systemMessage":{"systemMessage":"x"}},{"userMessage":"y"}]}'
+    ],
+    [
+      'a second system message',
+      '{"injectSteps":[{"systemMessage":{"systemMessage":"x"}},{"systemMessage":{"systemMessage":"y"}}]}'
+    ],
+    ['an unescaped quote', '{"injectSteps":[{"systemMessage":{"systemMessage":"a"b"}}]}'],
+    ['a second key', '{"injectSteps":[{"systemMessage":{"systemMessage":"x","other":"y"}}]}'],
+    [
+      'a second object after it',
+      '{"injectSteps":[{"systemMessage":{"systemMessage":"x"}}]}{"injectSteps":[{"systemMessage":{"systemMessage":"y"}}]}'
+    ],
+    ['another step kind', '{"injectSteps":[{"userMessage":"y"}]}'],
+    ["a gate's answer", '{"decision":"auto_approve"}'],
+    ['an empty body', ''],
+    ['an HTML page', '<html><body>ok</body></html>']
+  ])('a proven reply with %s: {}', async (_what, body) => {
+    reply = { status: 200, body }
+    expect(await run('SessionStart', harnuEnv())).toMatchObject({ code: 0, stdout: '{}' })
+  })
+
+  it('a gate never takes the inject reply: it denies', async () => {
+    reply = { status: 200, body: antigravityInjectReply('x') }
+    expectDeny(await run('PreToolUse', harnuEnv()))
+  })
+
+  it.each([403, 500])('a %i: {}', async (status) => {
+    reply = { status, body: antigravityInjectReply('x') }
+    expect(await run('SessionStart', harnuEnv())).toMatchObject({ code: 0, stdout: '{}' })
+  })
+
+  it('a closed port or a missing endpoint file: {}', async () => {
+    for (const ep of [endpoint(`${await deadPort()} ${TOKEN}`), join(dir, 'none')]) {
+      expect(await run('SessionStart', harnu(ep))).toMatchObject({ code: 0, stdout: '{}' })
+    }
+  })
+
+  it(
+    'a server that never answers: {} within 6 s',
+    async () => {
+      reply = { status: 200, body: '', hang: true }
+      const r = await run('SessionStart', harnuEnv())
+      expect(r).toMatchObject({ code: 0, stdout: '{}' })
+      expect(r.ms).toBeLessThan(6000)
+    },
+    (HOOK_SESSION_START_MAX_TIME_S + 5) * 1000
+  )
+
+  it.each(['PreInvocation', 'PostInvocation', 'PostToolUse', 'Stop'])(
+    '%s prints {} whatever the reply, and still posts',
+    async (event) => {
+      reply = { status: 200, body: antigravityInjectReply('x') }
+      expect(await run(event, harnuEnv())).toMatchObject({ code: 0, stdout: '{}' })
+      expect(seen.map((x) => x.url)).toEqual([`/agent/antigravity/${TOKEN}/${event}`])
+    }
+  )
 })
