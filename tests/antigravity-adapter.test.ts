@@ -476,7 +476,10 @@ describe('one notice per version (E6)', () => {
     dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-notice-'))
   }
 
-  async function run(version = '1.6.1'): Promise<{
+  async function run(
+    version = '1.6.1',
+    deliver?: (n: AdapterNotice) => Promise<unknown>
+  ): Promise<{
     adapter: ReturnType<typeof createAntigravityAdapter>
     hooks: HookSource
     notices: AdapterNotice[]
@@ -511,7 +514,7 @@ describe('one notice per version (E6)', () => {
     await adapter.start({
       emit: () => {},
       log: { info: () => {}, warn: () => {}, error: () => {} },
-      notice: (n: AdapterNotice) => notices.push(n)
+      notice: deliver ?? ((n: AdapterNotice) => notices.push(n))
     } as unknown as AdapterContext)
     return { adapter, hooks: adapter as unknown as HookSource, notices, logs, scriptDir }
   }
@@ -539,6 +542,30 @@ describe('one notice per version (E6)', () => {
         params: { client: 'Antigravity CLI', version: '1.6.1' }
       }
     ])
+  })
+
+  it('a notice that did not reach Activity is not recorded as given', async () => {
+    fresh()
+    // No window, then a refused push, then a delivered one.
+    const outcomes = [
+      (): Promise<unknown> => Promise.reject(new Error('NO_WINDOW')),
+      (): Promise<unknown> => Promise.resolve({ ok: false, error: 'BAD_ARGS' }),
+      (): Promise<unknown> => Promise.resolve({ ok: true })
+    ]
+    let asked = 0
+    const { adapter, hooks, logs, scriptDir } = await run('1.6.1', () => outcomes[asked++]())
+    await adapter.probe()
+    const failed = (): number => logs.filter((l) => l.includes('notice failed')).length
+    for (const attempt of [1, 2]) {
+      hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+      await vi.waitFor(() => expect(failed()).toBe(attempt), { timeout: 1000 })
+      expect(existsSync(file(scriptDir))).toBe(false)
+    }
+    hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+    hooks.normalizeHook!('PreToolUse', bad('/work/example'))
+    await adapter.dispose()
+    expect(asked).toBe(3)
+    expect(JSON.parse(readFileSync(file(scriptDir), 'utf8'))).toEqual({ versions: ['1.6.1'] })
   })
 
   it('an event other than a gate counts too', async () => {

@@ -1,11 +1,12 @@
 /**
  * T545 E6: hook bodies Harnu cannot read. Each one is a counted log line, never with the body. The
- * first of an `agy` version whose folder is known raises one Activity notice, remembered across
+ * first of an `agy` version whose folder is known raises one Activity notice. Once the notice is
+ * shown, the version is remembered across
  * restarts in `<scriptDir>/noticed-versions.json`.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AdapterContext } from '../../../shared/agent-adapter'
+import type { AdapterContext, AdapterNotice } from '../../../shared/agent-adapter'
 
 export const NOTICED_VERSIONS_FILE = 'noticed-versions.json'
 export const NOTICED_VERSIONS_CAP = 20
@@ -25,6 +26,12 @@ export interface UnreadableNotice {
   note(hook: UnreadableHook, host: AdapterContext | null): void
   /** Resolves once every notice taken so far is posted and written. */
   settle(): Promise<void>
+}
+
+/** Resolves only when the host did not refuse the notice. */
+async function deliver(host: AdapterContext, notice: AdapterNotice): Promise<void> {
+  const answer = (await host.notice!(notice)) as { ok?: unknown; error?: unknown } | undefined
+  if (answer?.ok === false) throw new Error(String(answer.error ?? 'refused'))
 }
 
 /** `dir`: where the noticed versions are kept; absent, they last as long as the process. */
@@ -74,16 +81,22 @@ export function createUnreadableNotice(deps: {
         .then(async () => {
           const versions = await (known ??= read())
           if (versions.includes(version)) return
-          host.notice!({
-            folderPath,
-            title: `Antigravity CLI ${version} sent a hook Harnu does not recognize`,
-            description: 'Approvals for it are back in the client until Harnu is updated.',
-            kind: 'warning',
-            ...(sessionId !== undefined ? { sessionId } : {}),
-            titleKey: 'clients.notice.unreadableHookTitle',
-            descriptionKey: 'clients.notice.unreadableHookDescription',
-            params: { client: 'Antigravity CLI', version }
-          })
+          try {
+            await deliver(host, {
+              folderPath,
+              title: `Antigravity CLI ${version} sent a hook Harnu does not recognize`,
+              description: 'Approvals for it are back in the client until Harnu is updated.',
+              kind: 'warning',
+              ...(sessionId !== undefined ? { sessionId } : {}),
+              titleKey: 'clients.notice.unreadableHookTitle',
+              descriptionKey: 'clients.notice.unreadableHookDescription',
+              params: { client: 'Antigravity CLI', version }
+            })
+          } catch (err) {
+            // Not shown (no window, or refused): a later body tries again.
+            taken.delete(version)
+            throw err
+          }
           await write([...versions, version].slice(-NOTICED_VERSIONS_CAP))
         })
         .catch((err: unknown) => {

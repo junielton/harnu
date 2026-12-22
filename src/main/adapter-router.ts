@@ -376,8 +376,8 @@ export async function startAdapterRouter(
   host: {
     /** T545 E5: the own-session ledger's entries for a provider that lists only its own. */
     ownSessions?(provider: ProviderId): ReadonlyArray<AdapterOwnSession>
-    /** T545 E6: show the operator an adapter's notice. */
-    notice?(provider: ProviderId, n: AdapterNotice): void
+    /** T545 E6: show the operator an adapter's notice; its answer goes back to the adapter. */
+    notice?(provider: ProviderId, n: AdapterNotice): unknown
   } = {}
 ): Promise<void> {
   for (const provider of providers) {
