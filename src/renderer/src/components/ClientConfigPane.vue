@@ -45,6 +45,8 @@ type DraftValue = unknown | typeof UNSET
 const read = ref<ClaudeSettingsRead | null>(null)
 /** Another client outside the range Harnu was tested against: shown, never edited (§5.11). */
 const readOnly = ref(false)
+/** Read only because the client's installed version is unknown: main says which way (T545 E7). */
+const versionUnknown = ref<'not-installed' | 'unreadable'>()
 const outOfRangeText = computed(() =>
   t('clientConfig.outOfRange', {
     client: clientName.value,
@@ -70,6 +72,7 @@ async function load(): Promise<void> {
     } else {
       const r = await window.api.clientSettingsRead(props.provider)
       readOnly.value = r.readOnly
+      versionUnknown.value = r.versionUnknown
       read.value = r
     }
   } catch (err) {
@@ -90,6 +93,7 @@ watch(
     try {
       const r = await window.api.clientSettingsRead(props.provider)
       readOnly.value = r.readOnly
+      versionUnknown.value = r.versionUnknown
       if (!dirty.value) read.value = r
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
@@ -295,6 +299,19 @@ defineExpose({ dirty, saving, save, discard })
       style="font-size: 12px; margin-bottom: 14px"
     >
       {{ $t('clientConfig.checking', { client: clientName }) }}
+    </p>
+    <!-- No version to judge (another client): the CLI is gone or did not answer. -->
+    <p
+      v-else-if="read && readOnly && versionUnknown"
+      data-test="version-unknown"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{
+        versionUnknown === 'not-installed'
+          ? $t('clientConfig.versionNotFound', { client: clientName })
+          : $t('clientConfig.versionUnreadable', { client: clientName })
+      }}
     </p>
     <!-- Out of the tested range (another client): one line, then every control disabled. -->
     <p

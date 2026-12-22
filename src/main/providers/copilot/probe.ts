@@ -107,6 +107,8 @@ interface StoredProbe {
 export interface CopilotProbeDeps {
   resolveCommand: () => Promise<string | null>
   resolveVersion: () => Promise<string | null>
+  /** Whether `bin` is still there: the path and version are cached for the process (T545 E7). */
+  binaryExists?: (bin: string) => Promise<boolean>
   /** Run the CLI and return what it printed. Goes through the spawn runner. */
   runHelp: (bin: string, args: string[]) => Promise<string>
   store: ProbeStore
@@ -187,6 +189,9 @@ export function createCopilotProber(deps: CopilotProbeDeps): {
       if (!cliVersion) return { ...uncheckedManifest(defaults, 'not-installed'), cliVersion: null }
       const withinTestedRange = withinCopilotRange(cliVersion, defaults.testedRange)
       const bin = await deps.resolveCommand()
+      if (bin && deps.binaryExists && !(await deps.binaryExists(bin))) {
+        return { ...uncheckedManifest(defaults, 'not-installed'), cliVersion: null }
+      }
       if (!bin)
         return { ...uncheckedManifest(defaults, 'probe-failed'), cliVersion, withinTestedRange }
 

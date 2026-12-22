@@ -118,6 +118,7 @@ import type { PushChannel, PushConfig, PushSendPayload, PushTestResult } from '.
 import type { ResolvedKeybindings } from '../main/keybindings-core'
 import type {
   ClaudeSettingsRead,
+  ClientSettingsRead,
   ClaudeSettingsWire,
   ClaudeSettingsPatchResult
 } from '../main/claude-settings-ipc'
@@ -483,6 +484,7 @@ export type { ExistingWorkMatch } from '../main/worktree-core'
 // keeps these framework-free shapes so the renderer's config pane can import them.
 export type {
   ClaudeSettingsRead,
+  ClientSettingsRead,
   ClaudeSettingsWire,
   ClaudeSettingsPatchResult
 } from '../main/claude-settings-ipc'
@@ -2736,9 +2738,9 @@ const api = {
   /**
    * T545 D5: any client's config file. The default client goes through the calls above; another is
    * read with a tolerant parser and edited one key at a time, keeping every other byte. `readOnly`
-   * is true while the client is outside the range Harnu was tested against.
+   * is true while the client's version is unknown or outside the range Harnu was tested against.
    */
-  clientSettingsRead: (provider: ProviderId): Promise<ClaudeSettingsRead & { readOnly: boolean }> =>
+  clientSettingsRead: (provider: ProviderId): Promise<ClientSettingsRead> =>
     ipcRenderer.invoke('clientSettings:read', provider),
   clientSettingsPatch: (
     provider: ProviderId,

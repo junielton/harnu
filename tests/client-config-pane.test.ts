@@ -167,6 +167,33 @@ describe('review fixes on #558', () => {
   })
 })
 
+describe('an unknown version (verification of E7)', () => {
+  it.each([
+    ['not-installed', 'is not found'],
+    ['unreadable', 'cannot read']
+  ])('says why the file is read only: %s', async (versionUnknown, words) => {
+    stubApi([claudeClientInfoForTests(), copilotClientInfoForTests()], true)
+    api.clientSettingsRead.mockResolvedValue({
+      path: COPILOT_FILE,
+      settings: {},
+      exists: true,
+      corrupt: false,
+      readOnly: true,
+      versionUnknown
+    })
+    await useClientsStore().load()
+    const w = mount(ClaudeConfigPane, { global: { plugins: [i18n] } })
+    wrappers.push(w)
+    await flushPromises()
+    await chooseCopilot(w)
+    const line = w.find('[data-test="version-unknown"]')
+    expect(line.text()).toContain(words)
+    expect(line.text()).not.toContain('?')
+    expect(w.find('[data-test="out-of-range"]').exists()).toBe(false)
+    expect((w.find('[aria-label="Beep"]').element as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
 describe('configurableClients', () => {
   it('counts enabled clients that declare a config file, Claude first', async () => {
     const { configurableClients } = await import('../src/renderer/src/lib/client-choice')

@@ -6481,6 +6481,8 @@
     "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
     "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
     "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
+    "versionNotFound": "{client} não foi encontrado, então a versão é desconhecida. Somente leitura até o Harnu encontrá-lo de novo.",
+    "versionUnreadable": "O Harnu não consegue ler a versão do {client}. Somente leitura até ele responder.",
     "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
     "antigravity": {
       "options": {
