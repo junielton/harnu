@@ -91,7 +91,9 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
 let root = ''
 let cwd = ''
 let pty: typeof import('../src/main/pty')
-const savedTmpdir = process.env.TMPDIR
+/** What `os.tmpdir()` reads: `TMPDIR`, and on Windows `TEMP` then `TMP`. */
+const TMP_VARS = ['TMPDIR', 'TEMP', 'TMP'] as const
+const savedTmp = TMP_VARS.map((name) => [name, process.env[name]] as const)
 
 beforeAll(async () => {
   root = mkRealTmp('harnu-spill-')
@@ -101,15 +103,17 @@ beforeAll(async () => {
   // "not under os.tmpdir()" could never hold.
   const tmp = path.join(root, 'tmp')
   for (const dir of [h.userDataDir, cwd, tmp]) mkdirSync(dir)
-  process.env.TMPDIR = tmp
+  for (const name of TMP_VARS) process.env[name] = tmp
   h.prompt = 'x'.repeat(100 * 1024)
   pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })
 
 afterAll(() => {
-  if (savedTmpdir === undefined) delete process.env.TMPDIR
-  else process.env.TMPDIR = savedTmpdir
+  for (const [name, value] of savedTmp) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
   rmSync(root, { recursive: true, force: true })
 })
 

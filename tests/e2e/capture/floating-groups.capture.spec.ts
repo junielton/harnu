@@ -1,9 +1,8 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchApp } from '../ci/fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from '../ci/fixtures/app-lifecycle'
-import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-12 (AC-46): the same screens, captured the same way at two commits, so the base and the head of the
@@ -43,7 +42,9 @@ const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
   // A fixed path, not a random one: the Folder View prints it, and both runs must draw the same text.
-  home = join(realTmpdir(), 'harnu-floating-capture')
+  // So it bypasses `realTmpdir()`: the global setup (`tests/setup/tmp-root.ts`) gives that a new root
+  // on every run. Nothing sweeps this path, so `afterAll` removes it. Resolved: macOS `/tmp` is a link.
+  home = join(realpathSync('/tmp'), 'harnu-floating-capture')
   rmSync(home, { recursive: true, force: true })
   mkdirSync(home, { recursive: true })
   const bin = join(home, 'bin')
