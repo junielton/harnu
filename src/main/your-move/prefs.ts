@@ -21,6 +21,12 @@ export interface YourMovePrefs {
   firstRunNoticeSeen: boolean
   /** Whether mid-turn cards reach the queue. No UI: flipped by the maintainer after Observe. */
   midTurnLive: boolean
+  /**
+   * The cutoff (epoch ms): nothing written before it is judged and the cards opened before it
+   * are closed. Set when Your move leaves Off and by Start fresh; never from a pane patch. Absent
+   * means no cutoff (an install that was already on when the cutoff shipped).
+   */
+  activeSince?: number
 }
 
 /** Off until the maintainer accepts a week of Observe cards (U5 moves the default to Live). */
@@ -66,7 +72,30 @@ function sanitize(input: unknown, base: YourMovePrefs): YourMovePrefs {
   }
   if (typeof o.firstRunNoticeSeen === 'boolean') out.firstRunNoticeSeen = o.firstRunNoticeSeen
   if (typeof o.midTurnLive === 'boolean') out.midTurnLive = o.midTurnLive
+  if (typeof o.activeSince === 'number' && Number.isFinite(o.activeSince) && o.activeSince > 0) {
+    out.activeSince = o.activeSince
+  }
   return out
+}
+
+/**
+ * What a patch from the pane becomes: it can never name `activeSince` itself, and the change
+ * that takes Your move out of Off sets it to `now`. Observe to Live and back keeps it.
+ */
+export function planPrefs(
+  prev: YourMovePrefs,
+  patch: unknown,
+  now: number
+): { patch: Partial<YourMovePrefs>; activated: boolean } {
+  const rest: Record<string, unknown> =
+    typeof patch === 'object' && patch !== null ? { ...(patch as Record<string, unknown>) } : {}
+  delete rest.activeSince
+  const next = sanitize(rest, prev)
+  const activated = needsCursorReset(effectiveMode(prev), effectiveMode(next))
+  return {
+    patch: activated ? { ...(rest as Partial<YourMovePrefs>), activeSince: now } : rest,
+    activated
+  }
 }
 
 export async function readYourMovePrefs(filePath: string): Promise<YourMovePrefs> {
@@ -83,6 +112,24 @@ export async function readYourMovePrefs(filePath: string): Promise<YourMovePrefs
   } catch {
     return defaults()
   }
+}
+
+/**
+ * Put the cutoff back to `since`, or remove it when `since` is undefined (T848): a Start fresh
+ * whose cards could not be closed undoes its cutoff. `written` is what that Start fresh just
+ * saved; the file is not read again, so prefs that cannot be read are never replaced by defaults.
+ */
+export async function restoreActiveSince(
+  filePath: string,
+  written: YourMovePrefs,
+  since: number | undefined
+): Promise<YourMovePrefs> {
+  const next = { ...written }
+  if (since === undefined) delete next.activeSince
+  else next.activeSince = since
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  await atomicWriteFile(filePath, JSON.stringify(next, null, 2) + '\n', 0o600)
+  return next
 }
 
 export async function writeYourMovePrefs(

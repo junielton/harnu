@@ -9,7 +9,12 @@
  * - a session first seen at its Stop has its recent tail judged (recall over noise);
  * - mid-turn inspection moves only `shadowOffset`, so a later Stop judges the same text;
  * - a judged Stop (or manual) turn the operator typed in supersedes the session's older judge
- *   cards; a turn made only of agent work closes nothing (BUG-308).
+ *   cards; a turn made only of agent work closes nothing (BUG-308);
+ * - with a cutoff (`activeSince`, T848) no entry timestamped before it reaches the judge, the
+ *   first-sight tail included; an entry with no readable timestamp is kept. A run that started
+ *   at or before the cutoff files nothing, whatever its result: a verdict or a judge failure
+ *   only moves its cursor, and any other failure is logged without a card. Such a run never moves
+ *   a cursor past an entry dated at or after the cutoff: that text is the next Stop's to judge.
  *
  * The transcript text never leaves this module except to the judge calls: the inspection log
  * rows carry counts and outcomes only.
@@ -27,7 +32,7 @@ import {
   type YourMoveState
 } from './core'
 import type { JudgeRunner } from './judge'
-import { lastReplyIn } from './operator'
+import { entryTime, lastReplyIn } from './operator'
 import { judgeSegment } from './pipeline'
 import {
   buildSegment,
@@ -64,6 +69,8 @@ export interface InspectorDeps {
   isFolderOff(folder: string): boolean
   mode(): YourMoveMode
   midTurnLive(): boolean
+  /** The cutoff (epoch ms): entries before it are never judged. Undefined means none. */
+  activeSince?(): number | undefined
   classify(lines: readonly unknown[]): 'interactive' | 'programmatic' | null
   /**
    * Does the transcript hold an operator entry? A session the operator never typed in is never
@@ -134,7 +141,18 @@ export function createInspector(deps: InspectorDeps): {
     }
   }
 
-  const fail = (req: InspectRequest, reason: string): InspectOutcome => {
+  /** Did the cutoff move to or past the moment this run started? */
+  const cutoffMoved = (startedAt: number): boolean => {
+    const since = deps.activeSince?.()
+    return since !== undefined && startedAt <= since
+  }
+
+  const fail = (req: InspectRequest, reason: string, startedAt?: number): InspectOutcome => {
+    if (startedAt !== undefined && cutoffMoved(startedAt)) {
+      // What this run looked at is from before the cutoff: its failure is no card (AC-6).
+      log(req, 'failed', { reason, cutoff: 'moved' })
+      return 'failed'
+    }
     log(req, 'failed', { reason })
     try {
       deps.onFailure?.(req, reason)
@@ -144,7 +162,8 @@ export function createInspector(deps: InspectorDeps): {
     return 'failed'
   }
 
-  async function inspect(req: InspectRequest): Promise<InspectOutcome> {
+  async function inspect(req: InspectRequest, startedAt: number): Promise<InspectOutcome> {
+    const failed = (reason: string): InspectOutcome => fail(req, reason, startedAt)
     const mode = deps.mode()
     if (
       mode === 'off' ||
@@ -160,7 +179,7 @@ export function createInspector(deps: InspectorDeps): {
         return 'skipped'
       }
     } catch (e) {
-      return fail(req, `eligibility unreadable: ${(e as Error).message}`)
+      return failed(`eligibility unreadable: ${(e as Error).message}`)
     }
     const field = req.trigger === 'mid-turn' ? 'shadowOffset' : 'offset'
     const cursor = deps.store.state().cursors[req.sessionId]
@@ -176,7 +195,7 @@ export function createInspector(deps: InspectorDeps): {
         from === null ? { tail: FIRST_SIGHT_TAIL_BYTES } : from
       )
     } catch (e) {
-      return fail(req, `transcript unreadable: ${(e as Error).message}`)
+      return failed(`transcript unreadable: ${(e as Error).message}`)
     }
     if (deps.classify(res.lines) === 'programmatic') return 'skipped'
 
@@ -186,6 +205,22 @@ export function createInspector(deps: InspectorDeps): {
         ? followLive(advanceCursor(s, req.sessionId, 'offset', to, at), req.sessionId, to)
         : advanceCursor(s, req.sessionId, 'shadowOffset', to, at)
 
+    /**
+     * May a run the cutoff overtook move its cursor? Only when nothing it read is dated at or after
+     * the current cutoff: the cutoff can move between the start and the read, and text written
+     * after it must reach the next Stop. Left in place, the next Stop drops the older dated
+     * entries itself. An undated entry does not hold the cursor back: the filter keeps it, so it
+     * would be judged again as new.
+     */
+    const overtakenMayMove = (): boolean => {
+      const since = deps.activeSince?.()
+      if (since === undefined) return true
+      return !res.lines.some((l) => {
+        const t = entryTime(l)
+        return t !== Infinity && t >= since
+      })
+    }
+
     const sync = async (
       apply: Parameters<typeof deps.store.transact<void>>[0]
     ): Promise<boolean> => {
@@ -193,7 +228,7 @@ export function createInspector(deps: InspectorDeps): {
         await deps.store.transact(apply)
         return true
       } catch (e) {
-        fail(req, `store write failed: ${(e as Error).message}`)
+        failed(`store write failed: ${(e as Error).message}`)
         return false
       }
     }
@@ -229,7 +264,11 @@ export function createInspector(deps: InspectorDeps): {
       return 'first-sight'
     }
 
-    let entries = buildSegment(res.lines)
+    // Nothing written before the cutoff is judged (T848). An entry that says no time is kept.
+    const cutoff = deps.activeSince?.()
+    const lines = cutoff === undefined ? res.lines : res.lines.filter((l) => entryTime(l) >= cutoff)
+
+    let entries = buildSegment(lines)
     const hook = req.lastAssistantMessage?.trim()
     if (hook && !entries.some((e) => e.tag === 'ASSISTANT' && e.text.includes(hook))) {
       entries = [...entries, { tag: 'ASSISTANT', text: hook }]
@@ -260,7 +299,20 @@ export function createInspector(deps: InspectorDeps): {
     for (const part of parts) {
       const open = openCardsFor(working, req.sessionId, lane).map((c) => ({ id: c.id, ask: c.ask }))
       const outcome = await judgeSegment({ detect: deps.detect, enrich: deps.enrich }, open, part)
-      if (!outcome.ok) return fail(req, outcome.reason)
+      if (!outcome.ok) {
+        // A run the cutoff overtook moves past what it read, as a stale verdict does, so the
+        // segment is never judged later as new, unless it read text from after the cutoff.
+        // Best effort: the failure stays the outcome.
+        if (cutoffMoved(startedAt) && overtakenMayMove()) {
+          await deps.store
+            .transact((s) => ({
+              next: moveCursor(s, res.nextOffset, deps.now()),
+              result: undefined
+            }))
+            .catch(() => undefined)
+        }
+        return failed(outcome.reason)
+      }
       cost += outcome.costUsd
       detectorFailures += outcome.detectorFailures
       if (outcome.enrichment === 'fallback') fallbacks++
@@ -284,7 +336,17 @@ export function createInspector(deps: InspectorDeps): {
     // One write: every part's verdict, then the cursor. Folded again on the state as it is
     // now, so a card the operator closed while the judge ran stays closed.
     const now = deps.now()
+    let stale = false
     const ok = await sync((s) => {
+      // The cutoff moved while the run was under way (Start fresh, or Your move switched on): it
+      // files and closes nothing. Its cursor advances only past text from before the cutoff.
+      stale = cutoffMoved(startedAt)
+      if (stale) {
+        return {
+          next: overtakenMayMove() ? moveCursor(s, res.nextOffset, now) : s,
+          result: undefined
+        }
+      }
       let next = s
       for (const f of folds) {
         next = applyVerdict(next, {
@@ -305,7 +367,7 @@ export function createInspector(deps: InspectorDeps): {
         // so (a first sight reads old turns; mid-turn cards are filed inside a turn), only the
         // cards older than the operator's last words close, and none when that time is unknown.
         const before =
-          from === null || deps.midTurnLive() ? (lastReplyIn(res.lines) ?? -Infinity) : undefined
+          from === null || deps.midTurnLive() ? (lastReplyIn(lines) ?? -Infinity) : undefined
         next = supersedeJudgeCards(next, req.sessionId, own, now, before)
       }
       return {
@@ -316,7 +378,8 @@ export function createInspector(deps: InspectorDeps): {
     if (!ok) return 'failed'
     log(req, 'judged', {
       parts: parts.length,
-      filed,
+      filed: stale ? 0 : filed,
+      ...(stale ? { reason: 'cutoff-moved' } : {}),
       costUsd: cost,
       detectorFailures,
       enrichFallbacks: fallbacks
@@ -330,8 +393,11 @@ export function createInspector(deps: InspectorDeps): {
   }
 
   function start(slot: Slot, req: InspectRequest): Promise<InspectOutcome> {
-    const run = inspect(req)
-      .catch((e): InspectOutcome => fail(req, `inspection crashed: ${(e as Error).message}`))
+    const startedAt = deps.now()
+    const run = inspect(req, startedAt)
+      .catch((e): InspectOutcome =>
+        fail(req, `inspection crashed: ${(e as Error).message}`, startedAt)
+      )
       .then((outcome) => {
         const next = slot.next
         slot.next = undefined
