@@ -1878,10 +1878,11 @@ function runningProcesses(): RunningProcess[] {
   for (const launch of preparingLaunches) {
     if (launch.cancelled || !launch.folder) continue
     const kind = launch.terminal ? 'terminal' : 'session'
-    const name = launch.terminalId ?? launch.key ?? `a starting ${kind}`
-    // Wired but not settled yet: the PTY above already names it.
-    if (out.some((p) => p.id === name)) continue
-    out.push({ kind, id: name, folders: [launch.folder] })
+    const name = launch.terminalId ?? launch.key
+    // Wired but not settled yet: the PTY above already names it. A launch with no name of its own
+    // is never taken for another one: each holds its own folder.
+    if (name !== undefined && out.some((p) => p.id === name)) continue
+    out.push({ kind, id: name ?? `a starting ${kind}`, folders: [launch.folder] })
   }
   return out
 }
