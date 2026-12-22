@@ -30,12 +30,15 @@ function tmp(): string {
 /** A fake agy that serves the fixtures and logs where it ran from and its HOME. */
 function fakeAgy(
   dir: string,
-  opts: { pluginHelp?: string; helpToStderr?: boolean } = {}
+  opts: { pluginHelp?: string; helpToStderr?: boolean; changelog?: string } = {}
 ): { bin: string; log: string } {
   const log = join(dir, 'calls.log')
   // Go's flag package prints usage on stderr: run 49031353824 read an empty `--help` from stdout.
   const err = opts.helpToStderr ? ' >&2' : ''
   const plugin = opts.pluginHelp ?? `cat '${FIXTURES}/help-plugin.txt'${err}`
+  const changelog = opts.changelog
+    ? `cat '${opts.changelog}'`
+    : "echo '## 1.5.30'; echo 'A PreToolUse hook that exits 0 with {} now defaults to allow.'"
   const bin = join(dir, 'agy')
   writeFileSync(
     bin,
@@ -47,7 +50,7 @@ case "$1" in
   plugin) ${plugin} ;;
   mcp) cat '${FIXTURES}/help-mcp.txt'${err} ;;
   conversations) cat '${FIXTURES}/help-conversations.txt'${err} ;;
-  changelog) echo '## 1.5.30'; echo 'A PreToolUse hook that exits 0 with {} now defaults to allow.' ;;
+  changelog) ${changelog} ;;
   *) exit 2 ;;
 esac
 `
@@ -117,6 +120,31 @@ posixOnly('the Antigravity drift script', () => {
     const { diff, issues } = runCheck({ bin, outDir: join(dir, 'out') })
     expect(diff.removedDeclared).toEqual([])
     expect(issues).toEqual([])
+  })
+
+  it('quotes the release notes since the snapshot that may change the contract (T545 E6)', () => {
+    const dir = tmp()
+    const { bin } = fakeAgy(dir, {
+      changelog: join(__dirname, 'fixtures/antigravity/changelog-1.6.1-excerpt.txt')
+    })
+    const out = join(dir, 'out')
+    runCheck({ bin, outDir: out })
+    const summary = readFileSync(join(out, 'summary.md'), 'utf8')
+    expect(summary).toContain("## Release notes since 1.5.30 that may change Harnu's contract")
+    expect(summary).toContain('### 1.6.1')
+    expect(summary).toContain('- Added support for loading Agent Plugins 1.1.0 plugins')
+    expect(summary).not.toContain('### 1.5.30')
+    const bullets = summary.slice(summary.indexOf('## Release notes since')).split('\n')
+    const long = bullets.filter((l) => l.startsWith('- ') && l.length > 402)
+    expect(long).toEqual([])
+    expect(bullets.some((l) => l.endsWith('…'))).toBe(true)
+  })
+
+  it('appends nothing when no release note is newer than the snapshot', () => {
+    const dir = tmp()
+    const { bin } = fakeAgy(dir)
+    runCheck({ bin, outDir: join(dir, 'out') })
+    expect(readFileSync(join(dir, 'out', 'summary.md'), 'utf8')).not.toContain('Release notes')
   })
 
   it('fails loudly when a subcommand page parses to nothing', () => {

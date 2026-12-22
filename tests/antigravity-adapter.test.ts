@@ -643,3 +643,51 @@ describe('one notice per version (E6)', () => {
     expect(logs.join('\n')).not.toContain('/w')
   })
 })
+
+/** T545 E6, D-8: a version Harnu has not tested keeps Harnu's hooks; only config writes stop. */
+describe('an untested version keeps the hook group (E6)', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('start() still writes the group and launch() still hands over the endpoint', async () => {
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-range-'))
+    const hooksFile = join(dir, 'home', '.gemini', 'config', 'hooks.json')
+    const scriptDir = join(dir, 'userData', 'antigravity')
+    let text: string | null = null
+    const adapter = createAntigravityAdapter({
+      prober: {
+        resolveCommand: async () => BIN,
+        stamp: async (b) => `${b}|100|1`,
+        readVersion: async () => '1.6.1',
+        runHelp: async () => TOP,
+        store: {
+          read: async () => text,
+          write: async (t) => {
+            text = t
+          }
+        }
+      },
+      resolveCommand: async () => BIN,
+      hooks: {
+        hooksFile,
+        scriptDir,
+        markerFile: join(scriptDir, 'hook-group.json'),
+        endpoint: () => '/ud/hook-endpoint'
+      },
+      log: () => {}
+    })
+    await adapter.start({
+      emit: () => {},
+      log: { info: () => {}, warn: () => {}, error: () => {} }
+    } as unknown as AdapterContext)
+    const launched = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    const manifest = await adapter.probe()
+    await adapter.dispose()
+    expect(manifest.withinTestedRange).toBe(false)
+    expect(manifest.answersApprovals).toBe(true)
+    if (process.platform !== 'win32') {
+      expect(Object.keys(JSON.parse(readFileSync(hooksFile, 'utf8')))).toContain('harnu')
+      expect(launched.spec.env).toMatchObject({ HARNU_ANTIGRAVITY_ENDPOINT: '/ud/hook-endpoint' })
+    }
+  })
+})
