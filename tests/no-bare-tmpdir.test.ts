@@ -18,6 +18,9 @@ const REPO_ROOT = resolve(__dirname, '..')
 /** Files that may name the bare tmpdir, each with why. Paths are repo-relative. */
 const ALLOWED: Record<string, string> = {
   'tests/helpers/tmp.ts': 'the helper itself',
+  'tests/setup/tmp-root.ts': 'makes the root the helper then resolves to',
+  'tests/tmp-run-root.test.ts': 'asserts os.tmpdir() itself is the run root',
+  'tests/pty-prompt-spill.test.ts': 'asserts a path is not under os.tmpdir()',
   'tests/no-bare-tmpdir.test.ts': 'this gate, which spells the pattern out',
   'tests/gc-opinion-wiring.test.ts': "asserts production source contains 'tmpdir()' (a string)",
   'tests/messaging-socket.test.ts': 'names os.tmpdir() in a test title (a string)'

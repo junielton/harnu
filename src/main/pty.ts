@@ -1,8 +1,8 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { randomUUID } from 'crypto'
-import { ipcMain, BrowserWindow } from 'electron'
+import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
-import { existsSync, rmSync } from 'fs'
+import { existsSync, readdirSync, rmSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { resolveClaudePath } from './claude-cli'
@@ -734,8 +734,17 @@ let harnuPreambleProvider: () => string = () => ''
  */
 const spilledPromptFiles = new Map<string, string[]>()
 
+/**
+ * `<userData>/session-prompts`. Never the OS temp directory: with a `--*-system-prompt-file` flag
+ * Claude Code lists the directory above the file's own before its first paint, which took 6 s and
+ * more in a `$TMPDIR` of 1.7 million entries (measured 2026-12-22, CLI 2.1.355).
+ */
+function spilledPromptDir(): string {
+  return join(app.getPath('userData'), 'session-prompts')
+}
+
 async function spillPromptFile(ptyId: string, flag: string, text: string): Promise<string> {
-  const dir = join(os.tmpdir(), 'harnu-prompts')
+  const dir = spilledPromptDir()
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const file = join(dir, `${ptyId}${flag.replace(/^-+/, '-')}.md`)
   await writeFile(file, text, { encoding: 'utf8', mode: 0o600 })
@@ -746,6 +755,25 @@ async function spillPromptFile(ptyId: string, flag: string, text: string): Promi
 function removeSpilledPromptFiles(ptyId: string): void {
   for (const file of spilledPromptFiles.get(ptyId) ?? []) rmSync(file, { force: true })
   spilledPromptFiles.delete(ptyId)
+}
+
+/**
+ * Remove the prompt files a crash or a force quit left behind; the OS never clears userData.
+ * Called at boot, before the first spawn: the single-instance lock makes this process the only one
+ * on this userData, and no `claude` outlives the PTY host of the process that started it. A file
+ * this process has handed to a live PTY is kept all the same.
+ */
+export function sweepSpilledPromptFiles(): void {
+  const live = new Set([...spilledPromptFiles.values()].flat())
+  try {
+    const dir = spilledPromptDir()
+    for (const name of readdirSync(dir)) {
+      const file = join(dir, name)
+      if (!live.has(file)) rmSync(file, { force: true })
+    }
+  } catch {
+    // No directory yet, or one that cannot be read: nothing to sweep, and boot goes on.
+  }
 }
 
 /** Wire the Harnu self-awareness preamble provider (called once by the integrator). */

@@ -10,6 +10,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/perf/**/*.perf.ts'],
     globals: false,
+    globalSetup: ['tests/setup/tmp-root.ts'],
     reporters: ['default'],
     pool: 'forks',
     // Vitest 4 removed `poolOptions`; one fork reused for every file is now

@@ -59,6 +59,7 @@ if (IS_DEV) {
 import icon from '../../resources/icon.png?asset'
 import {
   registerPtyHandlers,
+  sweepSpilledPromptFiles,
   quitPtys,
   stopHibernationSweep,
   foregroundProcessForSession,
@@ -709,6 +710,8 @@ app.whenReady().then(async () => {
     }
   )
 
+  // Before the first spawn, so no session of this run has a prompt file yet.
+  sweepSpilledPromptFiles()
   registerPtyHandlers(() => mainWindow)
   ptyLink = registerPtyLink({
     ipcMain,
