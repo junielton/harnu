@@ -23,9 +23,11 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { memoryLanguageLine } from '../src/main/memory-language'
 import { harnuHookGroup } from '../src/main/providers/antigravity/hook-file'
 import { realTmpdir } from './helpers/tmp'
 
@@ -295,6 +297,38 @@ describe.skipIf(process.platform === 'win32').each(SHELLS)(
       const r = restore()
       refused(r)
       expect(r.out).toContain('NOT RESTORED')
+    })
+
+    // E8's bridge writes a secret key in userData, which the app removes when it quits.
+    const KEY = 'c0ffee'.repeat(11).slice(0, 64)
+    const bridgeFiles = [
+      'hook-proof-key',
+      'hook-proof-key.41.tmp',
+      'hook-endpoint',
+      'hook-endpoint.41.tmp'
+    ]
+    const leftByACrash = (): void =>
+      bridgeFiles.forEach((f) => write(join(S, 'userData', f), `${KEY}\n`, 0o600))
+    const stillThere = (): string[] => bridgeFiles.filter((f) => existsSync(join(S, 'userData', f)))
+    const holdingTheKey = (root: string): string[] =>
+      readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => {
+        const file = join(root, f)
+        return statSync(file).isFile() && readFileSync(file, 'utf8').includes(KEY)
+      })
+
+    it.each([
+      ['a restore', ''],
+      ['a refused restore', `{"env":"${SECRET}"}`]
+    ])('removes the key a crashed app left, at %s, and copies it nowhere', (_name, edit) => {
+      baseline()
+      change()
+      leftByACrash()
+      if (edit) write(files.settings, edit)
+      const r = restore()
+      expect(r.status === 0, r.out).toBe(!edit)
+      expect(stillThere()).toEqual([])
+      expect(holdingTheKey(KEEP)).toEqual([])
+      expect(r.out).not.toContain(KEY)
     })
 
     it('changes nothing when a backup was altered', () => {
@@ -1239,3 +1273,97 @@ describe.skipIf(!SHELLS.includes('zsh'))('the E6 live-check runbook pasted into 
     expect(real()).toEqual(ORIGINAL)
   })
 })
+
+const E8 = readFileSync('docs/dev/live-check-T545-E8-antigravity.md', 'utf8')
+const e8 = (heading: string): string =>
+  bashBlocks(E8.split(/^(?=## )/m).find((s) => s.startsWith(`## ${heading}`)) ?? '').join('\n')
+
+describe.skipIf(process.platform === 'win32').each(SHELLS)(
+  'the E8 checks, run in the same sitting, in %s',
+  (shell) => {
+    beforeEach(setup)
+    afterEach(() => {
+      stopSleepers()
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    /** Step 0, the app's log and PID, then E8's own first block, from this worktree. */
+    const prepare = (): { status: number | null; out: string } => {
+      expect(run(shell, step(0)).status).toBe(0)
+      write(join(S, 'harnu.log'), '')
+      write(join(S, 'harnu.pid'), '999999\n')
+      return run(shell, e8('Before the checks'), {
+        env: { S, REPO: process.cwd(), CDP_PORT: '1' }
+      })
+    }
+    const later = (heading: string): { status: number | null; out: string } =>
+      run(shell, e8(heading), { env: { S, REPO: repo } })
+
+    it('stops every block, saying so, in a shell without the variables', () => {
+      const blocks = bashBlocks(E8)
+      expect(blocks.length).toBeGreaterThan(5)
+      for (const block of blocks) {
+        const r = run(shell, block)
+        expect(r.status, `${block}\n${r.out}`).not.toBe(0)
+        expect(r.out).toContain('STOP')
+      }
+    })
+
+    it('writes down how the whole doc ends, as a session receives it', () => {
+      const r = prepare()
+      expect(r.status, r.out).toBe(0)
+      const whole = `${readFileSync('docs/harnu-features.md', 'utf8').trim()}\n\n${memoryLanguageLine('en')}`
+      expect(read(join(S, 'e8-expected-end.txt'))).toBe(
+        `${whole.split('\n\n').slice(-2).join('\n\n')}\n`
+      )
+      expect(read(join(S, 'e8-expected-length.txt'))).toContain(`en: ${whole.length}`)
+    })
+
+    it('gives ws-stderr a hook that writes to stderr and decides nothing', () => {
+      prepare()
+      const ws = join(S, 'ws-stderr')
+      const groups = JSON.parse(readFileSync(join(ws, '.agents/hooks.json'), 'utf8')) as {
+        probe: Record<string, { command?: string; hooks?: { command: string }[] }[]>
+      }
+      const id = '01234567-0123-0123-0123-0123456789ab'
+      for (const [event, [entry]] of Object.entries(groups.probe)) {
+        const command = entry.command ?? entry.hooks?.[0].command ?? ''
+        const r = spawnSync('sh', ['-c', command], {
+          cwd: join(ws, '.agents'),
+          input: `{"conversationId":"${id}"}\n`,
+          encoding: 'utf8'
+        })
+        expect([r.status, r.stdout, r.stderr]).toEqual([0, '{}\n', `HARNU-STDERR-${event}\n`])
+      }
+      // Step 5 collects the conversation from this log.
+      expect(read(join(ws, 'hooks.log'))).toContain(`"conversationId":"${id}"`)
+    })
+
+    it('lists which of the files agy wrote hold the stderr text, by name only', () => {
+      prepare()
+      write(join(S, 'ws-stderr/hooks.log'), 'PreInvocation {}\n')
+      write(join(home, '.gemini/antigravity-cli/log/a.log'), `x ${SECRET} HARNU-STDERR-Stop\n`)
+      write(join(home, '.gemini/antigravity-cli/log/b.log'), 'nothing\n')
+      utimesSync(join(S, 'start-marker'), new Date(0), new Date(0))
+      const r = later('6.')
+      expect(r.status, r.out).toBe(0)
+      expect(r.out).toContain('log/a.log')
+      expect(r.out).not.toContain('log/b.log')
+      expect(r.out).not.toContain(SECRET)
+      expect(r.out).toContain('PreInvocation')
+    })
+
+    it.each([
+      ['is not in the logs', 'quiet', 0],
+      ['reached the app log', 'deadbeef', 1]
+    ])('says whether the proof key %s', (_name, logged, status) => {
+      prepare()
+      write(join(S, 'userData/own-sessions.json'), '{"providers":{}}\n')
+      write(join(S, 'userData/hook-proof-key'), 'deadbeef\n')
+      write(join(S, 'harnu.log'), `${logged}\n`)
+      const r = later('Record the conversation ids')
+      expect(r.status, r.out).toBe(status)
+      expect(r.out).not.toContain('deadbeef')
+    })
+  }
+)

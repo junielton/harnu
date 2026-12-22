@@ -456,11 +456,20 @@ require_app_gone() {
   fi
 }
 
+# Once the app is gone: its way into the real .gemini, and what a crashed app left of its hook bridge.
+# A clean quit removes these itself; among them is the proof key of the hook's replies.
+drop_app_leftovers() {
+  [ ! -L "$S/apphome/.gemini" ] || rm -f "$S/apphome/.gemini"
+  for left in "$S/userData/hook-proof-key" "$S/userData/hook-proof-key".*.tmp \
+    "$S/userData/hook-endpoint" "$S/userData/hook-endpoint".*.tmp; do
+    [ ! -e "$left" ] || rm -f "$left" || die "could not remove $left."
+  done
+}
+
 restore() {
   require_baseline "NOT RESTORED, nothing was changed"
   require_app_gone
-  # The app is gone, so its way into the real .gemini goes too.
-  [ ! -L "$S/apphome/.gemini" ] || rm -f "$S/apphome/.gemini"
+  drop_app_leftovers
 
   keep="$(cat "$S/durable-copy.txt")" && [ -n "$keep" ] ||
     die "NOT RESTORED, nothing was changed: $S/durable-copy.txt does not name the second copy."
@@ -567,7 +576,7 @@ that, so it stays as you have it."
 keep_edits() {
   require_baseline "nothing was changed"
   require_app_gone
-  [ ! -L "$S/apphome/.gemini" ] || rm -f "$S/apphome/.gemini"
+  drop_app_leftovers
   keep="$(cat "$S/durable-copy.txt")" && [ -n "$keep" ] ||
     die "nothing was changed: $S/durable-copy.txt does not name the second copy."
   for name in $NAMES; do
