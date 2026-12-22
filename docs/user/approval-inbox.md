@@ -86,6 +86,11 @@ and holds each tool call for you in Needs you (see
 call even where your own Antigravity rules would ask; Deny blocks it. When you do not answer in time,
 Antigravity's own rules apply, as if Harnu were not there.
 
+Antigravity updates itself, and a new version may send a tool call in a shape Harnu cannot read. Harnu
+never allows such a call: Antigravity asks you about it in its own prompt, and it never appears in Needs
+you. The first time a version does this, Harnu posts one notice in Activity, and the client's approvals
+read "approvals in the client" until a call it can read arrives again.
+
 Antigravity has no way to give hooks to one session only, so Harnu adds **one group, named `harnu`, to
 Antigravity's global hooks file**, `~/.gemini/config/hooks.json`. Harnu edits only that group: other
 groups, comments and spacing stay as they were, and Harnu never touches a file it cannot read as JSON.
