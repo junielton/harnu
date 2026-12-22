@@ -22,6 +22,7 @@ import {
   type ProviderSurface,
   type SurfaceDiff
 } from '../../contract/surface-core'
+import { compareAntigravityVersions } from '../version'
 
 export type AntigravitySurface = ProviderSurface
 
@@ -89,10 +90,19 @@ export function missingAntigravityDeclared(
   return missingDeclaredIn(surface, DECLARED)
 }
 
-/** Compare a release's surface with the snapshot, against the declared usage. */
+/**
+ * Compare a release's surface with the snapshot, against the declared usage. A flag newer than the
+ * release compared ({@link ANTIGRAVITY_DECLARED_FLAGS}' `since`) is not one it dropped.
+ */
 export function diffAntigravitySurface(
   snapshot: AntigravitySurface,
   latest: AntigravitySurface
 ): SurfaceDiff<AntigravityGate> {
-  return diffSurfaceAgainst(snapshot, latest, DECLARED)
+  const diff = diffSurfaceAgainst(snapshot, latest, DECLARED)
+  const notYet = new Set(
+    ANTIGRAVITY_DECLARED_FLAGS.filter(
+      (f) => f.since && compareAntigravityVersions(latest.version, f.since) < 0
+    ).map((f) => f.flag)
+  )
+  return { ...diff, removedDeclared: diff.removedDeclared.filter((m) => !notYet.has(m.name)) }
 }

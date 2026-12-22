@@ -57,7 +57,9 @@ export function assertAntigravityConversationId(id: string): void {
 
 export function antigravityLaunchArgs(
   start: AntigravitySessionStart,
-  req: LaunchRequest
+  req: LaunchRequest,
+  /** `standalone`: pass `--no-server`, only when the installed help lists it (plan E6-2). */
+  opts: { standalone: boolean } = { standalone: false }
 ): string[] {
   if (req.instructions !== undefined) {
     throw new Error('Antigravity CLI sessions cannot take Harnu instructions yet')
@@ -94,6 +96,7 @@ export function antigravityLaunchArgs(
   }
 
   const args: string[] = []
+  if (opts.standalone) args.push('--no-server')
   if (start.kind === 'resume') args.push(`--conversation=${start.nativeId}`)
   if (req.model) args.push(`--model=${req.model}`)
   if (req.effort) args.push(`--effort=${req.effort}`)

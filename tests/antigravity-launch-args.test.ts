@@ -135,3 +135,22 @@ describe('what E3 does not wire', () => {
     )
   })
 })
+
+describe('standalone (T545 E6, plan E6-2)', () => {
+  it('puts --no-server first on a new session', () => {
+    expect(
+      antigravityLaunchArgs({ kind: 'new' }, { ...REQ, model: 'm' }, { standalone: true })
+    ).toEqual(['--no-server', '--model=m'])
+  })
+
+  it('puts --no-server before --conversation on a resume', () => {
+    expect(
+      antigravityLaunchArgs({ kind: 'resume', nativeId: ID }, REQ, { standalone: true })
+    ).toEqual(['--no-server', `--conversation=${ID}`])
+  })
+
+  it('passes no --no-server unless asked', () => {
+    expect(antigravityLaunchArgs({ kind: 'new' }, REQ)).toEqual([])
+    expect(antigravityLaunchArgs({ kind: 'new' }, REQ, { standalone: false })).toEqual([])
+  })
+})
