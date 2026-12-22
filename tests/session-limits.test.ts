@@ -20,10 +20,10 @@ type Info = Pick<ClientInfo, 'displayName' | 'cliVersion' | 'manifest' | 'experi
 const info = (over: Partial<Info> = {}, within = false): Info => ({
   displayName: 'Antigravity CLI',
   experimental: true,
-  cliVersion: '1.6.1',
+  cliVersion: '1.7.0',
   manifest: {
     ...structuredClone(ANTIGRAVITY_MANIFEST_DEFAULTS),
-    cliVersion: '1.6.1',
+    cliVersion: '1.7.0',
     withinTestedRange: within
   },
   ...over
@@ -31,7 +31,7 @@ const info = (over: Partial<Info> = {}, within = false): Info => ({
 
 describe('untestedVersionLine', () => {
   it('names the installed version and the tested one', () => {
-    expect(untestedVersionLine(info(), t)).toBe('Antigravity CLI 1.6.1, tested up to 1.5.30')
+    expect(untestedVersionLine(info(), t)).toBe('Antigravity CLI 1.7.0, tested up to 1.6.2')
   })
 
   it.each([

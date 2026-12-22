@@ -1,6 +1,6 @@
 /**
  * T545 E2 (plan D-9): the Antigravity drift script, run against a fake `agy` (a shell script that
- * serves the committed 1.5.30 help pages). It runs a copy of the binary under a scratch HOME, writes
+ * serves the committed 1.6.2 help pages). It runs a copy of the binary under a scratch HOME, writes
  * the report with the installer's and the binary's SHA256, saves the changelog, finds no drift
  * against its own snapshot, and refuses to report when a help page parses to nothing.
  * POSIX only: the fake is a shell script.
@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 import { runCheck } from '../scripts/provider-drift/antigravity-drift'
 
-const FIXTURES = join(__dirname, 'fixtures/antigravity/1.5.30')
+const FIXTURES = join(__dirname, 'fixtures/antigravity/1.6.2')
 const posixOnly = process.platform === 'win32' ? describe.skip : describe
 
 let dirs: string[] = []
@@ -78,7 +78,7 @@ posixOnly('the Antigravity drift script', () => {
     const install = JSON.parse(readFileSync(join(out, 'install.json'), 'utf8'))
     const hash = (p: string): string => createHash('sha256').update(readFileSync(p)).digest('hex')
     expect(install).toEqual({
-      version: '1.5.30',
+      version: '1.6.2',
       binarySha256: hash(bin),
       installerUrl: 'https://antigravity.google/cli/install.sh',
       installerSha256: hash(installer)
@@ -128,7 +128,14 @@ posixOnly('the Antigravity drift script', () => {
       changelog: join(__dirname, 'fixtures/antigravity/changelog-1.6.1-excerpt.txt')
     })
     const out = join(dir, 'out')
-    runCheck({ bin, outDir: out })
+    // The excerpt ends at 1.6.1, so the notes are quoted against a snapshot taken on 1.5.30.
+    const older = join(dir, 'surface-1.5.30.json')
+    const committed = join(__dirname, '../src/main/providers/antigravity/contract/surface.json')
+    writeFileSync(
+      older,
+      JSON.stringify({ ...JSON.parse(readFileSync(committed, 'utf8')), version: '1.5.30' })
+    )
+    runCheck({ bin, outDir: out, snapshotPath: older })
     const summary = readFileSync(join(out, 'summary.md'), 'utf8')
     expect(summary).toContain("## Release notes since 1.5.30 that may change Harnu's contract")
     expect(summary).toContain('### 1.6.1')

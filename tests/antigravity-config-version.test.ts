@@ -107,23 +107,23 @@ describe('the Antigravity config tab and the tested range', () => {
     expect(readFileSync(FILE, 'utf8')).toBe(BEFORE.replace('"low"', '"high"'))
   })
 
-  it('refuses the edit when an untested 1.6.1 is installed at startup', async () => {
-    await startWith('1.6.1')
+  it('refuses the edit when an untested 1.7.0 is installed at startup', async () => {
+    await startWith('1.7.0')
     expect((await readClientSettings('antigravity')).readOnly).toBe(true)
     expect((await edit()).ok).toBe(false)
     expect(readFileSync(FILE, 'utf8')).toBe(BEFORE)
   })
 
-  it('refuses the edit when agy updates itself to 1.6.1 while Harnu runs', async () => {
+  it('refuses the edit when agy updates itself to 1.7.0 while Harnu runs', async () => {
     await startWith('1.5.30')
-    installed = '1.6.1'
+    installed = '1.7.0'
     expect((await edit()).ok).toBe(false)
     expect(readFileSync(FILE, 'utf8')).toBe(BEFORE)
   })
 
   it('reads as read-only after that self-update, so the tab shows it', async () => {
     await startWith('1.5.30')
-    installed = '1.6.1'
+    installed = '1.7.0'
     expect((await readClientSettings('antigravity')).readOnly).toBe(true)
   })
 })
@@ -140,8 +140,8 @@ describe('the Antigravity config tab and an unknown version', () => {
     expect(readFileSync(FILE, 'utf8')).toBe(BEFORE)
   }
 
-  it('refuses the edit when 1.6.1 was seen and agy is then gone', async () => {
-    await startWith('1.6.1')
+  it('refuses the edit when 1.7.0 was seen and agy is then gone', async () => {
+    await startWith('1.7.0')
     cli.found = false
     await expectRefused('not-installed')
   })
