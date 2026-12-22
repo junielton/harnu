@@ -154,4 +154,45 @@ posixOnly('the Antigravity drift script', () => {
       /agy plugin --help` listed no subcommands/
     )
   })
+
+  describe('the settings schema (T545 E7)', () => {
+    const SCHEMA = join(__dirname, 'fixtures/antigravity/settings-schema-v1.json')
+
+    function run(settingsSchema?: string): { summary: string; keys: unknown; issues: unknown[] } {
+      const dir = tmp()
+      const { bin } = fakeAgy(dir)
+      const out = join(dir, 'out')
+      const { issues } = runCheck({ bin, outDir: out, settingsSchema })
+      return {
+        summary: readFileSync(join(out, 'summary.md'), 'utf8'),
+        keys: JSON.parse(readFileSync(join(out, 'surface.json'), 'utf8')).configKeys,
+        issues
+      }
+    }
+
+    it('records its keys and finds no drift', () => {
+      const { summary, keys, issues } = run(SCHEMA)
+      expect(keys).toHaveLength(42)
+      expect(issues).toEqual([])
+      expect(summary).not.toContain('could not be read')
+    })
+
+    it.each([
+      ['<html>', 'not JSON'],
+      ['{}', 'no properties']
+    ])('says why %j was not compared, without failing', (body, reason) => {
+      const file = join(tmp(), 'schema.json')
+      writeFileSync(file, body)
+      const { summary, keys, issues } = run(file)
+      expect(keys).toBeNull()
+      expect(issues).toEqual([])
+      expect(summary).toContain(
+        `The settings schema could not be read (${reason}), so config keys were not compared.`
+      )
+    })
+
+    it.each([undefined, '/nowhere/schema.json'])('says %s was not downloaded', (path) => {
+      expect(run(path).summary).toContain('could not be read (not downloaded)')
+    })
+  })
 })
