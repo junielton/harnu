@@ -5,7 +5,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -32,6 +31,7 @@ import {
   writeMemoryTree,
   type FixtureShape
 } from './fixtures/memory-read/fixture'
+import { realTmpdir } from './helpers/tmp'
 
 /** D-1: the byte cap of a `memory_read` answer, pinned here as the literal the spec fixes. */
 const MEMORY_READ_MAX_BYTES = 16_384
@@ -48,7 +48,7 @@ async function makeFolder(name: string, shape: FixtureShape, hot?: string): Prom
 }
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-read-tiers-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-read-tiers-'))
   h.userData = path.join(root, 'userData')
   await fs.mkdir(h.userData, { recursive: true })
   folders.small = await makeFolder('small', SMALL)
