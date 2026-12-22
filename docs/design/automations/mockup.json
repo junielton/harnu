@@ -76,6 +76,7 @@
       "approvedAt": null,
       "states": [
         "default",
+        "proposal-open",
         "first-day",
         "connectors",
         "connectors-tools",

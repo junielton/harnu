@@ -239,7 +239,7 @@ A bot is a folder plus routines. It lives in one of two places (D-8): a **genera
   bot.md          who it is, how it speaks, what it may do. You edit it, the bot does not.
   memory/*.md     what it learned. One fact per file. The bot writes, you can edit or delete.
   journal/YYYY-MM-DD.md   what it did each day.
-  proposals/*.md  changes it suggests. Nothing here is in force.
+  proposals/*.json  changes it suggests. Nothing here is in force.
 ```
 
 - **Routines** are automations with `ownerBot`. A run starts fresh, but `bot.md`, the memory index and today's journal are read in. Turning off the bot's last routine does not delete the bot.
@@ -578,10 +578,10 @@ Ready answers come from the worker's own question when it uses a structured ques
 
 **Bot**, states `default` and `first-day`. Accent action: **Talk**.
 
-- **Today**: rows 48, time · icon · routine over its one-line result · **Read** (opens the text in the viewer).
-- **Suggested changes**: only when there are some. Amber border. Rows 56: the change over its reason · No · **Accept**.
+- **Today**: rows 48, time · icon · routine over its one-line result · **Read** (opens the stored result under the row).
+- **Suggested changes**: only when there are some. Amber border. Rows 56: the change over its reason · No · **Accept**. A row opens to the old and the new value, written by Harnu; Accept applies only from an open row.
 - **Routines**: rows 44 with a switch. **Memory**: `bot.md`, number of notes, journal, and **Open folder**.
-- **Connectors** (card, last on the right): the ticked ones under "Read only", or "None", and **Choose**, which opens the form. States `connectors`, `connectors-tools`, `connectors-code`, `connectors-none`, `connector-expired`.
+- **Connectors** (card, last on the right): the ticked ones under "Read only", or "None", and **Choose**, which opens the form. State `proposal-open` draws an open suggestion. States `connectors`, `connectors-tools`, `connectors-code`, `connectors-none`, `connector-expired`.
 - **Connectors in the form** (New and Edit): tick rows 34, name · "reads with {n} of {total} tools". The chevron opens the tools the bot can use, as chips, over the ones it never gets. A connector whose sign-in expired shows **Sign in**; one that does not say which tools only read cannot be ticked. With a connector ticked and a routine set to make changes, a red note says why and **Save** is off (D-19).
 - **Sign-in expired**: amber strip under the title, **Sign in**. The bot keeps running without that connector.
 
@@ -657,7 +657,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.needs.removeHere`          | Remove it here                                                                                                                                        | no    | 4     |
 | `automations.needs.review`              | Review                                                                                                                                                | no    | 4     |
 | `automations.needs.answer`              | Answer                                                                                                                                                | yes   | 6     |
-| `automations.needs.proposals`           | {bot} suggests {n} changes to your routine                                                                                                            | yes   | 8     |
+| `automations.needs.proposals`           | {bot} suggests {n} changes                                                                                                                            | yes   | 8     |
 | `automations.needs.confirmEnd`          | Is it done?                                                                                                                                           | no    | 6     |
 | `automations.needs.confirmYes`          | Yes, end it                                                                                                                                           | no    | 6     |
 | `automations.needs.confirmNo`           | Not yet                                                                                                                                               | no    | 6     |
@@ -843,6 +843,46 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.bot.nothingChanges`        | Nothing changes until you accept.                                                                                                                     | yes   | 8     |
 | `automations.bot.accept`                | Accept                                                                                                                                                | yes   | 8     |
 | `automations.bot.caption`               | A bot never edits its own rules. It suggests, and you accept.                                                                                         | yes   | 8     |
+| `automations.bot.changeRules`           | Change bot.md                                                                                                                                         | no    | 8     |
+| `automations.bot.changeRoutine`         | Change {routine}                                                                                                                                      | no    | 8     |
+| `automations.bot.before`                | Now                                                                                                                                                   | no    | 8     |
+| `automations.bot.after`                 | Suggested                                                                                                                                             | no    | 8     |
+| `automations.bot.moved`                 | This changed since {bot} suggested it. Here it is against what is there now.                                                                          | no    | 8     |
+| `automations.bot.unfit`                 | This no longer fits what is there now.                                                                                                                | no    | 8     |
+| `automations.bot.ignoredOne`            | 1 suggestion could not be read.                                                                                                                       | no    | 8     |
+| `automations.bot.ignoredMany`           | {n} suggestions could not be read.                                                                                                                    | no    | 8     |
+| `automations.bot.noSandbox`             | {routine} is paused: this computer cannot protect the rules of {bot} while it runs commands                                                           | no    | 8     |
+| `automations.bot.noSandboxLinux`        | Install what is missing: {command}                                                                                                                    | no    | 8     |
+| `automations.bot.talkReadOnly`          | {bot} is read only here, because this computer cannot protect its rules while it runs commands.                                                       | no    | 8     |
+| `automations.bot.noResume`              | This session of {bot} cannot be resumed, because its record cannot be read. Start a new Talk.                                                         | no    | 8     |
+| `automations.bot.gone`                  | Its bot was removed, so it does not run.                                                                                                              | no    | 8     |
+| `automations.bot.remove`                | Remove bot                                                                                                                                            | no    | 8     |
+| `automations.bot.removeTitle`           | Remove {bot}?                                                                                                                                         | no    | 8     |
+| `automations.bot.removeBody`            | Its routines turn off and it leaves this list. Its folder and notes stay on disk.                                                                     | no    | 8     |
+| `automations.bot.new`                   | New bot                                                                                                                                               | yes   | 8     |
+| `automations.bot.edit`                  | Edit bot                                                                                                                                              | no    | 8     |
+| `automations.bot.create`                | Create bot                                                                                                                                            | yes   | 8     |
+| `automations.bot.save`                  | Save                                                                                                                                                  | no    | 8     |
+| `automations.bot.cancel`                | Cancel                                                                                                                                                | yes   | 8     |
+| `automations.bot.name`                  | Name                                                                                                                                                  | yes   | 8     |
+| `automations.bot.livesIn`               | Lives in                                                                                                                                              | yes   | 8     |
+| `automations.bot.livesInHint`           | The bot reads and writes its notes here. You can open and edit them like any file.                                                                    | yes   | 8     |
+| `automations.bot.general`               | General, in {path}                                                                                                                                    | no    | 8     |
+| `automations.bot.who`                   | Who it is                                                                                                                                             | yes   | 8     |
+| `automations.bot.whoHint`               | Plans my day from my notes. Short sentences. Warns me about what is late, once.                                                                       | no    | 8     |
+| `automations.bot.routines`              | Routines                                                                                                                                              | yes   | 8     |
+| `automations.bot.routinesHint`          | Each routine is an automation that belongs to this bot.                                                                                               | yes   | 8     |
+| `automations.bot.addRoutine`            | Add                                                                                                                                                   | no    | 8     |
+| `automations.bot.needName`              | Give it a name.                                                                                                                                       | no    | 8     |
+| `automations.bot.needWho`               | Say who it is.                                                                                                                                        | no    | 8     |
+| `automations.bot.nameTaken`             | There is already a bot with this name here.                                                                                                           | no    | 8     |
+| `automations.bot.homeTaken`             | There is already a folder with this name, and it is not empty.                                                                                        | no    | 8     |
+| `automations.bot.cannotStart`           | bubblewrap is installed, but this system does not let it start.                                                                                       | no    | 8     |
+| `automations.bot.badHome`               | {path} is a link to another place, so {bot} does not run.                                                                                             | no    | 8     |
+| `automations.bot.storeUnread`           | Harnu could not read its automations, so bots do not start.                                                                                           | no    | 8     |
+| `automations.bot.gateLost`              | {bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.                          | no    | 8     |
+| `automations.bot.missed`                | Did not run                                                                                                                                           | no    | 8     |
+| `automations.bot.nothingToday`          | Nothing planned today.                                                                                                                                | no    | 8     |
 | `automations.bot.connectors.field`      | Connectors                                                                                                                                            | yes   | 8     |
 | `automations.bot.connectors.none`       | None                                                                                                                                                  | yes   | 8     |
 | `automations.bot.connectors.choose`     | Choose                                                                                                                                                | yes   | 8     |
@@ -1046,6 +1086,7 @@ interface Bot {
   folder: string
   slug: string
   hue?: string
+  connectors: string[]
 }
 // general: folder = ~/Harnu/bots/<slug>; repo: the project folder
 
@@ -1557,3 +1598,4 @@ Read by `scripts/design/verify-automations.mjs`, which opens each screen in Elec
 | M-213 | 8     | `bot:connectors-none@1232`          | `[data-dsqa-part=connectors-field] .ck`            | count                  | `0`                    |
 | M-214 | 8     | `bot:connector-expired@1232`        | `[data-dsqa-part=connector-strip]`                 | height                 | `44px`                 |
 | M-215 | 8     | `overview:new-bot@1232`             | `[data-dsqa-part=connectors-field] .ck`            | count                  | `4`                    |
+| M-216 | 8     | `bot:proposal-open@1232`            | `[data-dsqa-part=proposal-change] dd`              | count                  | `2`                    |

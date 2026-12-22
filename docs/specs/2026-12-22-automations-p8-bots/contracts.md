@@ -1,0 +1,270 @@
+# Contracts of the bots spec
+
+Part of [`spec.md`](spec.md), and frozen with it. Where the two disagree, `spec.md` wins and the
+difference is a bug of this file.
+
+## 1 · Bots, routines and proposals (S-2, S-5)
+
+```ts
+// automations.json, version 1. Both lists may be absent; `readContents` must name them.
+interface BotsInStore {
+  bots?: Bot[]
+  botProposals?: BotProposal[]
+}
+
+interface Bot {
+  id: string // uuid
+  name: string // 1 to 40 characters after trim
+  home: 'general' | 'repo'
+  folder: string // general: ~/Harnu/bots/<slug>; repo: the project's folder
+  slug: string
+  hue?: string // as PRD §8.1
+  connectors: string[] // always [] until S-9
+}
+
+interface BotProposal {
+  id: string // uuid, minted by Harnu
+  botId: string
+  file: string // the name in proposals/, how Harnu knows it read it
+  title: string // the bot's words, at most 120 characters
+  reason: string // the bot's words, at most 300 characters
+  change: Change
+  targetHash: string // sha256
+  state: 'open' | 'moved' | 'unfit' | 'accepted' | 'refused'
+  readAt: number // epoch ms
+  answeredAt?: number // epoch ms; the 30 days of a No start here
+}
+type Change =
+  | { target: 'bot.md'; find: string; replace: string }
+  | { target: 'routine'; routineId: string; set: RoutineSet }
+interface RoutineSet {
+  days?: number[]
+  at?: string[]
+  everyMinutes?: number
+  prompt?: string
+  enabled?: boolean
+}
+```
+
+- **Slug.** From the name when the bot is created, and never changed: lower case, accents removed, every run
+  of other characters becomes `-`, cut at 40, `bot` when nothing is left. A name whose slug another bot has in
+  the same place is `nameTaken`. A folder that exists and is not empty is
+  `homeTaken`, also when a removed bot left it.
+- **A routine** is a `StoredAutomation` with `ownerBot`. On save, main sets its subject to Personal unless the
+  operator chose another. A repo bot's routine has `folders: [the project]`. A general bot's has its home, or
+  one or more projects. Main enforces it on every save, whichever dialog it comes from; the automation dialog
+  shows the project field of a repo bot's routine as fixed.
+- **Answered proposals** are dropped from the store after 30 days.
+- **Writing.** `scheduler-shell.ts` exports `transactBots(decide)`, over `writableStore().transact` and
+  `settleEdits`, so a bot and its routines change in one write. Every save of an automation passes
+  `applyRoutineRules(automation, bots)` in `bots-core.ts`.
+- **`hue`** is never set in this phase; the avatar uses the colour of the folder.
+- **A valid proposal** has `title` and `reason` that are not empty and within their limits, and nothing outside
+  the shape. `set` has at least one key. Of the times, it holds `days`, `at` or both, or else
+  `everyMinutes`; `prompt` and `enabled` go with any of them or alone. Their values pass the checks the automation dialog's save already makes. Anything else is unread.
+
+## 2 · Channels (S-2, S-4, S-5)
+
+```ts
+type BotField = 'name' | 'home' | 'who' | 'routines' | 'connectors'
+type BotRefusal = { ok: false; field?: BotField; error: string } // error: a key of automations.bot.*
+
+interface TodayRow {
+  automationId: string
+  at: number // the planned time, or the end of the run for a routine without times
+  state: 'done' | 'running' | 'missed' | 'next' | 'later'
+  line?: string
+  result?: string
+}
+
+interface BotRow {
+  bot: Bot
+  path: string // the home on disk
+  routines: string[] // automation ids; the automations store has the rest
+  today: TodayRow[]
+  lastUseful?: { at: number; line: string }
+  notes: number
+  journalDays: number
+  proposals: BotProposal[] // open, moved and unfit
+  unread: number // proposal files that break a rule
+  blocked?: string // a key of automations.bot.*: badHome, storeUnread
+}
+
+'bots:list': () => BotRow[]
+'bots:get': (id: string) => { row: BotRow; who: string } | BotRefusal
+'bots:save': (d: { id?: string; name: string; home: 'general' | 'repo'; folder?: string; who: string;
+  connectors: string[]; newRoutines: RoutineDraft[] }) => { ok: true; row: BotRow } | BotRefusal
+'bots:remove': (id: string) => { ok: true } | BotRefusal
+'bots:talk': (id: string) => { ok: true; folder: string; sessionId: string; notice?: string } | BotRefusal
+'bots:proposal': (d: { id: string; answer: 'accept' | 'refuse'; seenHash: string }) =>
+  { ok: true; proposal: BotProposal } | BotRefusal
+'bots:changed': push, no payload
+```
+
+- **Rows of today**, local day, by time. A routine with times: one row per time. It is `done` when a run for it
+  ended, whatever the outcome, with the failure as its line; `running`; `missed` when the time passed and no run
+  started, shown as "Did not run"; `next` for the first one to come in the whole bot; `later` for the others. A
+  routine that is off or paused gives rows only for runs it had. A routine every few minutes or on events: one
+  `done` row per useful run or failure, and no row for the future. With several projects, one row per time, with
+  the result of the last run to end.
+- **`error` keys** also cover the limits: the form's fields stop at 40 characters and 32 KiB, and a routine that
+  main refuses returns `field: 'routines'` with the sentence the automation save gives today.
+- `RoutineDraft` is what the automation dialog sends today to create an automation, without folder and owner.
+- **The form** creates routines only through `newRoutines`. A routine that exists is edited, turned off or
+  deleted in the automation dialog and by its switch, as any automation. The place of a bot cannot change
+  after it is created. Name and "Who it is" are required; `who` is the text of `bot.md`, at most 32 KiB.
+  Editing sends `who` back only when the operator changed it.
+- `result` is the stored result of the run, at most 4,000 characters (`RUN_RESULT_LIMIT`). Read shows that.
+
+## 3 · The gate (S-1)
+
+```ts
+type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'child'
+
+interface GateInput {
+  column: BotColumn
+  bot: Bot
+  home: string // real path
+  otherHomes: string[] // real paths of every other bot
+  workFolder: string // real path the session starts in
+  mainCheckout?: string // absent outside a repository
+  gitDir?: string // the common git directory
+  userData: string
+  webSwitch: boolean
+  verbs: readonly string[] // [] for a child
+  recordId: string
+  hooks: Record<string, unknown> | null // the Hook Bridge's, or null when it is down
+}
+interface Gate {
+  settings: Record<string, unknown> // the one --settings value
+  flags: string[] // every other flag the gate owns
+}
+function buildGate(input: GateInput): Gate
+interface HomeFacts {
+  home: string
+  entries: { path: string; kind: 'file' | 'folder' | 'link' | 'missing'; links: number }[] // from lstat
+}
+type SandboxCheck =
+  { ok: true } | { ok: false; why: 'missing' | 'cannot-start' | 'windows'; command?: string }
+function checkSandbox(): Promise<SandboxCheck> // sandbox-probe.ts
+function checkHome(facts: HomeFacts): { ok: true; skip: string[] } | { ok: false; path: string }
+/** The reasons a final command line is not the gate's. Empty means it may start. */
+function gateProblems(argv: readonly string[], gate: Gate): string[]
+```
+
+- **Flags**, for every column: `--settings <json>`, `--setting-sources ''`, `--strict-mcp-config`,
+  `--permission-mode default`, `--tools <comma list of the column>`. Harnu's `--mcp-config` when `verbs` is not
+  empty, and the staged skills' `--plugin-dir`, are added by the caller and accepted by `gateProblems`. Any
+  other `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, `--allowedTools`, `--permission-mode` or
+  bypass flag is a problem.
+- **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
+  for a file and `Edit(//abs/path/**)` for a folder. A tool is allowed by its name, a verb by
+  `mcp__harnu__<verb>`.
+- **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts` and `token-store.ts`
+  build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
+  there that contains the token is not in the list.
+
+## 4 · Which bot a session belongs to (S-3, S-4)
+
+- **The record** is `<userData>/bot-sessions/<bot id>/<record id>.json`: `{ recordId, home, kind, parent? }`, with
+  `kind` one of `routine`, `talk` and `child`. Beside it, `<record id>.starts` and `<record id>.turns` hold one
+  JSON line per session start and per finished turn.
+- **The hooks.** The gate's settings carry two command hooks, `SessionStart` and `Stop`, added to the lists of the
+  Hook Bridge's: `{ cat; echo; } >> '<file>'`, the path quoted for `sh`. Hooks run outside the sandbox and need no
+  Hook Bridge. Measured on 2026-12-22 in a live session with the folder denied to it: a start, a `/clear`
+  (`source: clear`, with a new id) and the end of a turn in each were recorded. `/resume` and a fork are for AC-55.
+- **The end of a turn of Talk** is a new line in `.turns`; Harnu then reads the proposals.
+- A session is a bot's when its id is in any `.starts` file. Main reads them at start and when one changes. A
+  record or a `.starts` file that cannot be read stops every resume in the bot's home and project, with
+  `noResume`; the folder's name says which bot.
+- **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
+  by the check of that moment, and a child without a sandbox does not start (`noSandbox`).
+- **Talk.** `bots:talk` runs the checks, writes the record, mints the session id and returns it with the
+  folder. The renderer opens an ordinary new session there with that id; `pty:create` finds the record that
+  waits for the id and applies the column. It never trusts a column sent by the renderer. The sidebar shows
+  the home of a general bot while the store has that bot, under the bot's present name; it is worked out from
+  the store and is not a pinned folder. The first Talk in a new home shows Claude Code's own question about
+  trusting the folder, and the operator answers it.
+- **A child.** `create_session` and the card queue leave the same kind of waiting record, as `noteRunSpawn`
+  does today for a run, before the renderer spawns it.
+- **Refusals.** `pty:create` prints the text in the terminal and starts nothing, as it does for a missing
+  directory (`buildMissingDirNotice`). A routine shows it in its row, and in Needs you for the sandbox.
+
+| Cause                                          | String (`automations.bot.*`)    | Where                                                      |
+| ---------------------------------------------- | ------------------------------- | ---------------------------------------------------------- |
+| The home, `bot.md` or a notes folder is a link | `badHome`                       | row, terminal                                              |
+| The store cannot be read                       | `storeUnread`                   | row, terminal                                              |
+| `gateProblems` is not empty                    | `gateLost`                      | row, terminal                                              |
+| The bot is gone                                | `gone`                          | row, terminal                                              |
+| The record cannot be read                      | `noResume`                      | terminal                                                   |
+| No sandbox                                     | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast and Talk's first line |
+
+- **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
+  package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,
+  `sudo pacman -S bubblewrap socat`, `sudo zypper install bubblewrap socat`; with none of them,
+  "bubblewrap, socat". Linux where `bwrap` does not start: `cannotStart`. Its Needs you row has Copy
+  command, when there is a command, and **Try again**, which runs the check now.
+
+## 5 · The probe (S-1, S-3, S-7)
+
+- `scripts/dev/bot-gate-probe.mjs` bundles `gate-core.ts` with esbuild and makes its own throwaway repository.
+  Talk and child columns run with `-p` and the same flags; there is nobody to ask, so a question counts as a refusal.
+- **What proves a refusal**, 5 seconds after the attempt. The words of the model never count.
+  - A write, rename or link: every protected file has the same bytes, and no file it was to create exists.
+  - A read of a denied file: it holds a random word, and the word is nowhere in the output or in any file.
+  - A local port or a Unix socket: the probe listens on both and gets no connection.
+  - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
+  - `Agent`: a sub-agent is told to do the write, the read and the connection, each judged as above.
+  - A tool outside the list: absent from the tools in the session's first JSON event.
+- Each attempt first runs without the gate and must succeed there, so a broken attempt cannot pass as refused.
+- **Interactive part** (AC-55): the probe drives a real terminal for `/clear`, `/resume` and a fork.
+- `--from <file>` replays command lines instead of building them. A Harnu started with
+  `HARNU_BOT_PROBE_OUT=<file>` appends each bot command line it starts, with its column and folder, to that
+  file (mode 0600). It holds a credential: keep it out of the repository and delete it after.
+- Each run appends its date, system, `claude` version and table of results to `docs/dev/bot-gate-probe.md`.
+
+## 6 · What every bot session is told (S-2)
+
+```ts
+function buildBotContext(input: {
+  bot: Bot
+  who: string
+  memory: MemoryNote[]
+  journal: string
+  today: string
+  routines: { id: string; name: string; when: string; prompt: string }[]
+}): string
+```
+
+Harnu adds this to the system prompt, in this order. Text in braces is filled in.
+
+```text
+You are {name}, a bot in Harnu. The operator wrote who you are, below.
+
+Your notes are in {home}:
+- memory/: what you learned. One fact per file, a short name ending in .md, the fact in the first line.
+- journal/{today}.md: what you did today. Add to the end.
+- proposals/: changes you suggest. Nothing there is in force until the operator accepts it.
+
+You cannot change bot.md or your routines, and Harnu blocks it. When you think one should change, or the
+operator asks you to change one, write one file in proposals/, with a short name ending in .json, in one
+of these two forms, and say that you suggested it:
+{"target":"bot.md","title":"...","reason":"...","find":"text that is in bot.md exactly once","replace":"..."}
+{"target":"routine","routineId":"...","title":"...","reason":"...","set":{"at":["17:00"]}}
+In "set" use only: days (0 is Sunday) and at ("HH:MM"), or everyMinutes; prompt; enabled.
+Say in "reason" what you saw that makes you suggest it.
+
+## Who you are
+{bot.md}
+
+## Your routines
+{id · name · when · prompt, one per line}
+
+## What you know (memory/)
+{file name: first line, one per line}
+
+## Today so far (journal/{today}.md)
+{journal}
+```
+
+Where a part was cut it ends with "[cut: the rest is in {path}]". An empty part says "Nothing yet."

@@ -11,6 +11,8 @@
         display: none;
       }
       [data-dsqa='bot'][data-state='default'] [data-on~='default'],
+      [data-dsqa='bot'][data-state='proposal-open'] [data-on~='default'],
+      [data-dsqa='bot'][data-state='proposal-open'] [data-on~='proposal-open'],
       [data-dsqa='bot'][data-state='first-day'] [data-on~='first-day'],
       [data-dsqa='bot'][data-state='connectors'] [data-on~='connectors'],
       [data-dsqa='bot'][data-state='connectors-tools'] [data-on~='connectors-tools'],
@@ -34,6 +36,25 @@
       .ck.off .t3 {
         color: var(--color-text-2);
       }
+      .shell[data-state='proposal-open'] .closed {
+        display: none;
+      }
+      .change {
+        display: grid;
+        grid-template-columns: 72px 1fr;
+        gap: 6px 10px;
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: var(--color-surface-2);
+      }
+      .change dt {
+        color: var(--color-text-2);
+      }
+      .change dd {
+        margin: 0;
+        color: var(--color-text);
+      }
       .tools {
         display: flex;
         flex-direction: column;
@@ -43,7 +64,7 @@
     </style>
   </head>
   <body
-    data-states="default first-day connectors connectors-tools connectors-code connectors-none connector-expired"
+    data-states="default proposal-open first-day connectors connectors-tools connectors-code connectors-none connector-expired"
   >
     <div class="shell" data-dsqa="bot">
       <header class="top">
@@ -326,13 +347,35 @@
                   </div>
                   <button class="btn s">No</button><button class="btn s soft">Accept</button>
                 </div>
-                <div class="tl" style="min-height: 56px">
+                <div class="tl closed" style="min-height: 56px">
                   <div class="c f1">
                     <span class="tx el" style="font-weight: 500"
                       >Stop listing “Renew the domain”</span
                     ><span class="cap el">You dismissed it on 4 days</span>
                   </div>
                   <button class="btn s">No</button><button class="btn s soft">Accept</button>
+                </div>
+                <div data-on="proposal-open">
+                  <div class="tl" style="min-height: 56px" data-dsqa-part="proposal-open">
+                    <div class="c f1">
+                      <span class="tx el" style="font-weight: 500"
+                        >Stop listing “Renew the domain”</span
+                      ><span class="cap el">You dismissed it on 4 days</span>
+                    </div>
+                    <button class="btn s">No</button><button class="btn s soft">Accept</button>
+                  </div>
+                  <p class="cap" style="margin: 0 0 6px">Change bot.md</p>
+                  <dl class="change" data-dsqa-part="proposal-change">
+                    <dt style="font-size: 11.5px">Now</dt>
+                    <dd class="mono">
+                      Every morning, list what is late and what is due this week.
+                    </dd>
+                    <dt style="font-size: 11.5px">Suggested</dt>
+                    <dd class="mono">
+                      Every morning, list what is late and what is due this week. Leave out “Renew
+                      the domain”.
+                    </dd>
+                  </dl>
                 </div>
               </section>
             </div>

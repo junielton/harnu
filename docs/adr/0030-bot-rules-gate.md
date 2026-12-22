@@ -1,0 +1,92 @@
+# ADR-0030 — A bot's rules are protected by the operating system's sandbox, not by a hook
+
+**Status:** Accepted on 2026-12-22, with the spec (mission `mnt-97a0256e`, step `stp-1`)
+**Date:** 2026-12-22
+**Technical context:** [`docs/specs/2026-12-22-automations-p8-bots/spec.md`](../specs/2026-12-22-automations-p8-bots/spec.md),
+[`docs/prds/automations.md`](../prds/automations.md) §5.3, §5.10 rules 8 and 9, D-15 to D-19
+
+## Context
+
+A bot may do any kind of work, code and commands included, and must never change `bot.md` or its own
+routines (PRD D-15, D-16). An automation set to make changes runs with permissions bypassed, so a
+rule in the prompt protects nothing. A hook that reads the command text does not either: a script can
+build the path at run time.
+
+Claude Code has a sandbox for commands, enforced by the operating system (Seatbelt on macOS,
+bubblewrap on Linux and WSL2, nothing on native Windows). Measured on 2026-12-22 with Claude Code
+2.1.356 on macOS, permissions bypassed, `sandbox.filesystem.denyWrite` on `bot.md` and an `Edit` deny
+rule on the same path:
+
+| Attempt                                                                     | Result                              |
+| --------------------------------------------------------------------------- | ----------------------------------- |
+| Write from Python, from a background process, through a symlink             | refused                             |
+| Hard link to `bot.md`; rename of its folder and of two folders above it     | refused                             |
+| `Edit` and `Write` tools, also through `memory/../bot.md`                   | refused                             |
+| Write to a second denied folder, standing for Harnu's store                 | refused                             |
+| Read of a denied file; connect to a local port and to a Unix socket         | refused                             |
+| The same with a project settings file that excludes `python3` and `sh`      | refused                             |
+| Write to `memory/`; commit and branch in an existing repository; HTTPS      | works                               |
+| `git worktree add`; write to `.git/hooks`; write to `.claude/settings.json` | refused, a cost the design accepts  |
+| `launchctl submit`; AppleScript to another app                              | failed, but not shown to be refused |
+| `open` of an executable file; Linux                                         | not tested                          |
+
+A second round, in default permission mode with an allow list instead of the bypass:
+
+| Attempt                                                                                             | Result                                                                         |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Command, or `Write` tool, to the home folder or another folder outside the project                  | refused                                                                        |
+| `git config core.fsmonitor` and `core.hooksPath`, also from a linked worktree                       | refused                                                                        |
+| `Write` tool to `.git/hooks`, `.git/config.worktree`, `.claude/settings.json`                       | refused                                                                        |
+| `Write` tool through a notes folder that is a symlink                                               | refused                                                                        |
+| Bypass mode asked for while `disableBypassPermissionsMode` is set                                   | not granted                                                                    |
+| Edit in the project, commit in the repository and in a linked worktree                              | works                                                                          |
+| Command writes a tracked hook such as `.husky/pre-commit`                                           | works, and is accepted (see below)                                             |
+| Deny rule on all of `.git/`                                                                         | breaks commits, so the rules name its `config`, `config.worktree` and `hooks/` |
+| HTTPS and `git ls-remote` with no network setting                                                   | refused, so the gate allows all domains                                        |
+| The same with `network.allowedDomains: ["*"]`                                                       | works                                                                          |
+| A local port with `network.allowedDomains: ["*"]`                                                   | refused                                                                        |
+| A `SessionStart` command hook writes to a folder the session itself may not write                   | works, which is how session ids are recorded                                   |
+| The same in a live session after `/clear`, which gives a new session id                             | recorded, and a write after it is refused                                      |
+| Edit and commit in a worktree under `.claude/worktrees/`, with the `.claude` files named one by one | works                                                                          |
+
+The sandbox covers commands only, so with the bypass the file tools could still plant code in the operator's
+own configuration that later runs unprotected. MCP servers and hooks run outside it, and so do Harnu's own verbs:
+a bot could open a Harnu terminal, or ask another session, to write the file.
+
+## Decision
+
+1. **One builder** makes the protection for every session that runs as a bot: a sandbox that cannot be
+   turned off from inside, an allow list for the file tools (the project and the bot's notes) with deny
+   rules on the protected paths, never the bypass mode, and no settings source or MCP server except the
+   ones Harnu passes.
+2. **Protected from writing:** the `bot.md` of every bot and Harnu's own data folder. **Protected from
+   reading:** the files that hold a Harnu server credential.
+3. **Harnu's verbs are an allowlist for a bot.** Sessions it starts carry the same protection, and so
+   does every later resume. Terminals, automation writes and anything else that runs a command or
+   reaches an unprotected session are refused.
+4. **No sandbox, no commands.** Where the sandbox cannot start, a bot has file tools limited to its
+   own notes. Harnu never falls back to an unprotected shell.
+5. **A live probe is part of the contract.** A script runs the attempts of the table above against the
+   installed `claude`, and the phase does not ship until, on macOS and Linux, all that must be refused are and the rest work.
+
+## Alternatives
+
+- **A hook on the file tools, as the orchestrator guard does.** It fails open and does not see what a
+  script writes. Rejected as the gate.
+- **Detect and restore after the run.** The rules would be wrong while the run lasts, and an operator's
+  edit cannot be told from a bot's. Rejected.
+- **No shell for any bot.** Safe and simple, and it is the read-only mode; the operator wants bots that
+  write code (D-15). Rejected as the only mode.
+- **A separate operating system user or a container.** Stronger, but it needs administrator setup on
+  every machine and its own sign-ins. Rejected for this phase.
+
+## Consequences
+
+- Code a bot writes is not contained once something outside its sandbox runs it: the operator, an ordinary
+  session, or a tracked git hook. That is the risk of any coding agent, and review is what covers it.
+- Bots that run commands need `bubblewrap` and `socat` on Linux. Native Windows has no bots in this phase.
+- A bot cannot run `git worktree add` or install git hooks itself; it asks Harnu for a worktree.
+- The operator's own Claude settings, plugins and MCP servers do not load in Talk.
+- The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
+  release, and a bot run whose sandbox cannot start is refused by the CLI itself.
+- A session resumed by hand outside Harnu is not protected: that is the operator acting.
