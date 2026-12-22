@@ -24,6 +24,8 @@ import type {
 } from '../../../preload'
 import {
   classifyFolder,
+  isRunningFolder,
+  isRunningSession,
   groupByRepo,
   groupByParentDir,
   isFolderGroup,
@@ -2563,8 +2565,15 @@ export const useSessionsStore = defineStore('sessions', () => {
       nowMs: Date.now(),
       activeWindowMs: activeWindowMs.value,
       hiddenPaths: manuallyHiddenPaths.value,
-      livePtySessionIds: livePtySessionIds.value
+      livePtySessionIds: livePtySessionIds.value,
+      terminalFolders: terminalFolders.value
     }
+  }
+
+  /** BUG-13: folders with a running pane terminal. The helpers store, which owns the panes, reports them. */
+  const terminalFolders = shallowRef<Set<string>>(new Set())
+  function setTerminalFolders(paths: string[]): void {
+    terminalFolders.value = new Set(paths)
   }
 
   /**
@@ -6489,6 +6498,22 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
 
+    // BUG-13: a folder the new model no longer lists stays while something runs in it, with the rows
+    // that hold it. It goes on the first reload after they end.
+    const listed = new Set(merged.map((m) => m.path))
+    const shown = new Set(merged.flatMap((m) => m.sessions.map((s) => s.sessionId)))
+    const ctx = buildClassifyCtx()
+    for (const f of folders.value) {
+      if (listed.has(f.path) || !isRunningFolder(f, ctx)) continue
+      const sessions = f.sessions.filter(
+        (s) =>
+          !shown.has(s.sessionId) &&
+          !absorbedSynthIds.has(s.sessionId) &&
+          isRunningSession(s, ctx.livePtySessionIds)
+      )
+      merged.push({ ...f, pinned: false, gitListed: false, sessions })
+    }
+
     // After a streamed boot the rows on screen keep their places; the complete list only adds and drops.
     const keepOrder = foldersStreamed
     foldersStreamed = false
@@ -7038,7 +7063,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   function onFolderRemoved(payload: FolderRemovedPayload): void {
     adoptedGitByPath.delete(payload.path)
     const idx = folders.value.findIndex((f) => f.path === payload.path)
-    if (idx !== -1) folders.value.splice(idx, 1)
+    // BUG-13: main refuses while a process it knows runs; a queued start is a row it has not seen.
+    const holds = folders.value[idx]?.sessions.some((s) =>
+      isRunningSession(s, livePtySessionIds.value)
+    )
+    if (idx !== -1 && !holds) folders.value.splice(idx, 1)
     if (selectedId.value) {
       const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
       if (!stillExists) selectedId.value = null
@@ -7156,7 +7185,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       window.api.onProjectRemoved(({ slug }) =>
         whenLoaded(() => {
           const folder = findFolderBySlugOrPath(slug)
-          if (folder) {
+          // BUG-13: transcripts deleted under a running session or terminal take no row away.
+          if (folder && isRunningFolder(folder, buildClassifyCtx())) void reloadModelDebounced()
+          else if (folder) {
             const idx = folders.value.indexOf(folder)
             if (idx !== -1) folders.value.splice(idx, 1)
           }
@@ -7637,6 +7668,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     applyQueryAsFilter,
     onFolderAdopted,
     onFolderRemoved,
+    setTerminalFolders,
     applyTaskState,
     applyScreenState,
     unmanagedClientOf,

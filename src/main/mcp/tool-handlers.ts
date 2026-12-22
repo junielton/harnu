@@ -1926,7 +1926,19 @@ const removeFolderHandler: Handler = async (_args, ctx) => {
     }
   }
   const result = await removeGhostFolderFromSidebar(ctx.folder)
-  if (!result.ok) return errorResult(result.error)
+  if (!result.ok) {
+    if (result.error !== 'SESSIONS_RUNNING') return errorResult(result.error)
+    // BUG-13: name what holds the folder, so the caller knows what to wait for.
+    const named = (kind: 'session' | 'terminal'): string =>
+      result.running
+        .filter((p) => p.kind === kind)
+        .map((p) => `${kind} ${p.id}`)
+        .join(', ')
+    const holders = [named('session'), named('terminal')].filter(Boolean).join(', ')
+    return errorResult(
+      `SESSIONS_RUNNING: Harnu still runs or is starting something in or under this folder (${holders}). Nothing was removed. Retry after it ends; Harnu does not stop it for you.`
+    )
+  }
   // Automations P4 S-3: a missing folder a Needs you row names leaves the automations too, as the
   // row's Remove it here does (an automation whose only project it is keeps it).
   await removeGoneFolder([ctx.folder, await normalizeStoredPath(ctx.folder)]).catch((e) =>

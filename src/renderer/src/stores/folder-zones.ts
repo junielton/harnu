@@ -23,6 +23,8 @@ interface ZoneSession {
   status: 'active' | 'idle' | 'archived'
   taskState?: TaskState
   modified: string
+  /** A row Harnu made before its session had a transcript. */
+  synthetic?: boolean
 }
 
 /** One folder/worktree as far as zoning cares. */
@@ -139,6 +141,8 @@ export interface ClassifyCtx {
   activeWindowMs: number
   hiddenPaths: Set<string>
   livePtySessionIds: Set<string>
+  /** BUG-13: the folders with a running pane terminal, which has no session row. */
+  terminalFolders?: Set<string>
 }
 
 /** Last `'/'`-delimited segment, trailing slashes stripped. */
@@ -172,17 +176,42 @@ export function isLiveFolder(folder: ZoneFolder, livePtySessionIds: Set<string>)
 }
 
 /**
+ * BUG-13: a row Harnu runs or is starting. A synthetic row without a live PTY is still starting
+ * (queued or preparing) until its task state says it ended.
+ */
+export function isRunningSession(s: ZoneSession, livePtySessionIds: Set<string>): boolean {
+  if (livePtySessionIds.has(s.sessionId)) return true
+  return s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
+}
+
+/** BUG-13: something runs in the folder or under it, so it stays listed. */
+export function isRunningFolder(
+  folder: ZoneFolder,
+  ctx: Pick<ClassifyCtx, 'livePtySessionIds' | 'terminalFolders'>
+): boolean {
+  if (folder.sessions.some((s) => isRunningSession(s, ctx.livePtySessionIds))) return true
+  const under = folder.path.replace(/[\\/]+$/, '')
+  return [...(ctx.terminalFolders ?? [])].some(
+    (p) => p === folder.path || p.startsWith(`${under}/`) || p.startsWith(`${under}\\`)
+  )
+}
+
+/**
  * Assign a folder to its zone — FIRST match wins, in this order:
- *   1. empty + not pinned + not git-listed -> stale  (nothing to keep around)
+ *   1. empty + not pinned + not git-listed + nothing running -> stale  (nothing to keep around)
  *   2. path is hidden        -> hidden
  *   3. pinned                -> pinned
  *   4. git-listed (T388)     -> active (a worktree of a repo the list shows)
- *   5. confirmed gone from disk (not pinned) -> stale (BUG-56 D5)
- *   6. live OR a recently-modified session within the active window -> active
- *   7. otherwise             -> stale
+ *   5. something runs in it or under it (BUG-13) -> active, gone from disk or not
+ *   6. confirmed gone from disk (not pinned) -> stale (BUG-56 D5)
+ *   7. live OR a recently-modified session within the active window -> active
+ *   8. otherwise             -> stale
  */
 export function classifyFolder(folder: ZoneFolder, ctx: ClassifyCtx): Zone {
-  if (folder.sessions.length === 0 && !folder.pinned && !folder.gitListed) return 'stale'
+  const running = isRunningFolder(folder, ctx)
+  if (folder.sessions.length === 0 && !folder.pinned && !folder.gitListed && !running) {
+    return 'stale'
+  }
   if (ctx.hiddenPaths.has(folder.path)) return 'hidden'
   if (folder.pinned) return 'pinned'
   // T388: git just listed this worktree for a repo the sidebar shows — fresher
@@ -190,6 +219,8 @@ export function classifyFolder(folder: ZoneFolder, ctx: ClassifyCtx): Zone {
   // decides which repos get listed ignores this flag (D3), so it never keeps a
   // repo alive on its own.
   if (folder.gitListed) return 'active'
+  // BUG-13: ahead of the gone-from-disk rule, so a running process never loses its row.
+  if (running) return 'active'
 
   // BUG-56 D5: a folder whose directory is CONFIRMED gone can never classify
   // as 'active' — belt-and-suspenders alongside the explicit `removeGhostFolder`

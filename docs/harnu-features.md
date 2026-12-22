@@ -1,4 +1,4 @@
-<!-- harnu-features v201 (2026-12-22) -->
+<!-- harnu-features v202 (2026-12-22) -->
 
 # You are running inside Harnu
 
@@ -1403,14 +1403,17 @@ session or terminal waits until it ends); don't call the verb for that. Two exce
 pinned when the worktree was removed while Harnu was closed, because nothing tells them from a
 plain subfolder a branch switch deleted: a worktree inside the main checkout but outside
 `.claude/worktrees/` (a `WORKTREE.md` `dir`), and any worktree of a submodule; call
-`remove_folder` for those. `get_fleet` keeps listing its sessions. If any other folder's directory was already deleted — by Reaper's sweep, by a manual git
+`remove_folder` for those. **A folder stays listed while Harnu runs or is starting a session or
+terminal in it or under it**, whoever tries to remove it, and nothing is stopped for you:
+`remove_folder` then refuses `SESSIONS_RUNNING`, naming them, and changes nothing; retry after
+they end. `get_fleet` keeps listing its sessions. If any other folder's directory was already deleted — by Reaper's sweep, by a manual git
 worktree removal, by an `rm -rf` outside Harnu entirely — but its entry lingers in
 the sidebar with a broken session, call `remove_folder({ folder })` to reconcile:
 it unpins/unhides the path and drops it (and its sessions) from the live model, no
 app restart needed. It ONLY ever touches Harnu's own bookkeeping — it refuses with
 `DIRECTORY_STILL_EXISTS` if the directory is still there (never a way to hide live
 data), and with `FOLDER_UNKNOWN` if the path isn't pinned, hidden, or known via
-session history at all, and with `OPEN_CARDS` (nothing removed) if the operator's Your move
+session history at all, with `SESSIONS_RUNNING` as above, and with `OPEN_CARDS` (nothing removed) if the operator's Your move
 queue holds an open card for exactly that folder, because removing a folder would close it. An
 `automations` card (a Needs you problem of the automations: a sign-in expired, three failures, a
 project folder not found) does not count: its folder is only a label, and only its cause going
