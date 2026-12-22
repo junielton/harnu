@@ -4,7 +4,7 @@
  * last typed before it is not looked at, and the cards opened before it close.
  */
 import { appendFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
+import { realTmpdir } from '../helpers/tmp'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,7 +36,7 @@ import { createSystemCards } from '../../src/main/your-move/triggers'
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-active-since-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-active-since-'))
   reads.length = 0
 })
 afterEach(async () => {
