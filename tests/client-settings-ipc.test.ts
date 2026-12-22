@@ -34,6 +34,7 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/main/adapter-registry')>()
   return {
     ...real,
+    probeManifest: async () => {},
     clientInfos: () => [
       {
         provider: 'copilot',
