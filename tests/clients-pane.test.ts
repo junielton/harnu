@@ -14,6 +14,7 @@ import { setUnmanagedClientsEnabled } from '../src/renderer/src/lib/unmanaged-cl
 import type { ClientInfo } from '../src/shared/agent-adapter'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
 
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
 
@@ -253,5 +254,48 @@ describe('ClientMenu → Turn on', () => {
     await w.get('[data-test="client-turn-on"]').trigger('click')
     expect(opened).toHaveBeenCalledWith('clients')
     expect(w.emitted('close')).toHaveLength(1)
+  })
+})
+
+/** T545 E6: an installed experimental client outside its tested range says which one it was. */
+describe('a version Harnu has not tested', () => {
+  const AGY = (version: string, within: boolean): ClientInfo => ({
+    provider: 'antigravity',
+    displayName: 'Antigravity CLI',
+    installCommand: null,
+    resumeCommand: null,
+    experimental: true,
+    enabled: true,
+    enabledAfterRestart: true,
+    installed: true,
+    cliVersion: version,
+    manifest: {
+      ...structuredClone(ANTIGRAVITY_MANIFEST_DEFAULTS),
+      cliVersion: version,
+      withinTestedRange: within
+    }
+  })
+
+  it('names both versions, in the warning colour', async () => {
+    list = [CLAUDE, AGY('1.6.1', false)]
+    const w = await open()
+    const line = row(w, 'antigravity').get('[data-test="version-untested"]')
+    expect(line.text()).toBe('Installed · 1.6.1, tested up to 1.5.30')
+    expect(line.classes()).toContain('text-warning')
+  })
+
+  it('is the plain line in range, and for Claude Code whatever its version', async () => {
+    list = [
+      {
+        ...CLAUDE,
+        manifest: { ...CLAUDE.manifest!, withinTestedRange: false }
+      },
+      AGY('1.5.30', true)
+    ]
+    const w = await open()
+    expect(w.find('[data-test="version-untested"]').exists()).toBe(false)
+    expect(row(w, 'antigravity').text()).toContain('Installed · 1.5.30')
+    expect(row(w, 'claude').text()).toContain('Installed · 2.1.300')
+    expect(row(w, 'antigravity').find('.text-warning').exists()).toBe(false)
   })
 })

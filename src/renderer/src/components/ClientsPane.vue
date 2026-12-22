@@ -9,6 +9,7 @@ import {
   clientDisplayName,
   unmanagedClientsEnabled
 } from '../lib/unmanaged-clients'
+import { untestedMax } from '../lib/session-limits'
 import ClientMatrix from './ClientMatrix.vue'
 import UnmanagedBadge from './UnmanagedBadge.vue'
 import SettingHint from './ui/SettingHint.vue'
@@ -41,10 +42,17 @@ const unmanaged = computed(() =>
     : []
 )
 
-function detail(c: ClientInfo): string {
-  if (c.installed === false) return t('clients.notInstalled')
-  return c.cliVersion ? t('clients.pane.version', { version: c.cliVersion }) : ''
+/** The row's detail line; `untested` when it names the version Harnu was tested up to (T545 E6). */
+function detail(c: ClientInfo): { text: string; untested: boolean } {
+  if (c.installed === false) return { text: t('clients.notInstalled'), untested: false }
+  if (!c.cliVersion) return { text: '', untested: false }
+  const max = untestedMax(c)
+  return max === null
+    ? { text: t('clients.pane.version', { version: c.cliVersion }), untested: false }
+    : { text: t('clients.pane.versionUntested', { version: c.cliVersion, max }), untested: true }
 }
+
+const rows = computed(() => clients.infos.map((c) => ({ c, detail: detail(c) })))
 
 async function copyInstall(command: string): Promise<void> {
   try {
@@ -65,7 +73,7 @@ const eyebrowStyle =
       <SettingHint style="margin-bottom: 10px">{{ t('clients.pane.hint') }}</SettingHint>
       <div class="flex flex-col" style="gap: 4px">
         <div
-          v-for="c in clients.infos"
+          v-for="{ c, detail: line } in rows"
           :key="c.provider"
           :data-client-row="c.provider"
           class="flex items-start justify-between border border-border bg-surface"
@@ -82,7 +90,12 @@ const eyebrowStyle =
                 >{{ t('clients.experimental') }}</span
               >
             </div>
-            <SettingHint v-if="detail(c)">{{ detail(c) }}</SettingHint>
+            <SettingHint
+              v-if="line.text"
+              :class="{ 'text-warning': line.untested }"
+              :data-test="line.untested ? 'version-untested' : undefined"
+              >{{ line.text }}</SettingHint
+            >
             <div
               v-if="c.installed === false && c.installCommand"
               class="flex min-w-0 items-center"

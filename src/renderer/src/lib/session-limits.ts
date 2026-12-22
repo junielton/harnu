@@ -56,6 +56,29 @@ export function sessionLimits(
 }
 
 /**
+ * The tested maximum to name when an experimental client's installed version is outside the range
+ * Harnu was tested against (T545 E6); null otherwise. Never the default client: its row and hover
+ * stay as they were before the experimental clients.
+ */
+export function untestedMax(
+  info: Pick<ClientInfo, 'experimental' | 'cliVersion' | 'manifest'> | undefined
+): string | null {
+  if (!info?.experimental || !info.cliVersion || !info.manifest) return null
+  return info.manifest.withinTestedRange ? null : info.manifest.testedRange.max || null
+}
+
+/** The preview's line for such a session, or null. */
+export function untestedVersionLine(
+  info: Pick<ClientInfo, 'displayName' | 'experimental' | 'cliVersion' | 'manifest'> | undefined,
+  t: (key: string, p?: Record<string, unknown>) => string
+): string | null {
+  const max = untestedMax(info)
+  return max === null
+    ? null
+    : t('sessionLimits.untested', { client: info!.displayName, version: info!.cliVersion, max })
+}
+
+/**
  * Whether a session-menu toggle applies to a row. Promote to orchestrator needs a client that gates
  * every tool call; Remote control is a Claude launch flag, so a row that launches through another
  * client's adapter has none.
