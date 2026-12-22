@@ -8,7 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import {
   chmodSync,
@@ -29,6 +29,7 @@ import {
   HOOK_GROUP_TIMEOUT_S,
   HOOK_OBSERVE_MAX_TIME_S,
   HOOK_SESSION_START_MAX_TIME_S,
+  ANTIGRAVITY_HOOK_SCRIPT,
   writeAntigravityHookScript
 } from '../src/main/providers/antigravity/hook-script'
 import { ANTIGRAVITY_ROW_ENV } from '../src/main/providers/antigravity/adapter'
@@ -593,21 +594,35 @@ describe.skipIf(!POSIX)('the hook script', () => {
   const HASH_TOOLS = ['openssl', 'sha256sum', 'shasum']
   const present = HASH_TOOLS.filter((t) => which(t) !== null)
 
-  /** A PATH with the script's tools and only the named hash tools, each logging its arguments. */
-  function toolPath(hashTools: string[]): { path: string; argv: () => string } {
+  /**
+   * A PATH with the script's tools and only the named hash tools. Every child logs its arguments and
+   * its environment. `fake` replaces a tool's program with a shell line.
+   */
+  function toolPath(
+    hashTools: string[],
+    fake: Record<string, string> = {}
+  ): { path: string; argv: () => string; envs: () => string } {
     const bin = mkdtempSync(join(dir, 'bin-'))
-    const log = join(bin, 'argv.log')
-    for (const tool of ['bash', 'cat', 'od', 'tr', 'sed'])
-      symlinkSync(which(tool)!, join(bin, tool))
-    for (const tool of ['curl', ...hashTools]) {
+    const quoted = (p: string): string => `'${p.replace(/'/g, `'\\''`)}'`
+    const argvLog = join(bin, 'argv.log')
+    const envLog = join(bin, 'env.log')
+    symlinkSync(which('bash')!, join(bin, 'bash'))
+    for (const tool of ['cat', 'od', 'tr', 'sed', 'curl', ...hashTools]) {
       const shim = join(bin, tool)
       writeFileSync(
         shim,
-        `#!/bin/sh\nprintf '%s\\n' "${tool} $*" >> '${log.replace(/'/g, `'\\''`)}'\nexec '${which(tool)}' "$@"\n`
+        [
+          '#!/bin/sh',
+          `printf '%s\\n' "${tool} $*" >> ${quoted(argvLog)}`,
+          `{ echo "== ${tool}"; /usr/bin/env; } >> ${quoted(envLog)}`,
+          fake[tool] ?? `exec '${which(tool)}' "$@"`,
+          ''
+        ].join('\n')
       )
       chmodSync(shim, 0o755)
     }
-    return { path: bin, argv: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') }
+    const read = (p: string): string => (existsSync(p) ? readFileSync(p, 'utf8') : '')
+    return { path: bin, argv: () => read(argvLog), envs: () => read(envLog) }
   }
 
   describe.each(SHELLS)('under %s', (shell) => {
@@ -680,5 +695,116 @@ describe.skipIf(!POSIX)('the hook script', () => {
     // Neither as hex nor as the escapes the script builds from it.
     for (const leak of [KEY, KEY.slice(0, 16), '\\x36\\x36', '\\x6a\\x6a'])
       expect(everywhere).not.toContain(leak)
+  })
+
+  // Delta 2: nothing the script works out from the key may reach a child's environment, whatever the
+  // caller exported.
+  const DERIVED = [
+    'key',
+    'ipad',
+    'opad',
+    'esc',
+    'byte',
+    'inner',
+    'bytes',
+    'expected',
+    'digest',
+    'resp',
+    'hdrs'
+  ]
+  const escaped = (hex: string): string => hex.replace(/../g, '\\x$&')
+
+  /** A gate and a session start with `extra` exported; returns what every child was handed. */
+  async function childEnvs(
+    shell: string,
+    hashTools: string[],
+    extra: Record<string, string>
+  ): Promise<string> {
+    const tools = toolPath(hashTools)
+    const env = { ...harnu(endpoint(`${port} ${TOKEN}`)), PATH: tools.path, ...extra }
+    reply = { status: 200, body: ALLOW }
+    expect(await run('PreToolUse', env, FIXTURE, shell)).toMatchObject({ code: 0, stdout: ALLOW })
+    const doc = antigravityInjectReply('the "doc"\n')
+    reply = { status: 200, body: doc }
+    expect(await run('SessionStart', env, FIXTURE, shell)).toMatchObject({ code: 0, stdout: doc })
+    const envs = tools.envs()
+    for (const child of ['od', 'tr', 'cat', 'sed', 'curl', hashTools[0]])
+      expect(envs).toContain(`== ${child}\n`)
+    return envs
+  }
+
+  function expectNoSecret(envs: string): void {
+    const ipadKey = Buffer.alloc(64, 0x36)
+    Buffer.from(KEY, 'hex').forEach((b, i) => (ipadKey[i] ^= b))
+    expect(seen.length).toBe(2)
+    const secrets = [KEY.slice(0, 16), '\\x36\\x36', '\\x6a\\x6a']
+    for (const { nonce } of seen) {
+      const inner = createHash('sha256').update(ipadKey).update(nonce!).digest('hex')
+      secrets.push(inner, escaped(inner.slice(0, 8)), mac(KEY, nonce!))
+    }
+    for (const secret of secrets) expect(envs).not.toContain(secret)
+    for (const name of DERIVED) expect(envs).not.toMatch(new RegExp(`^${name}=`, 'm'))
+  }
+
+  describe.each(SHELLS)('the environment of every child, under %s', (shell) => {
+    it.each(DERIVED)('holds nothing of the key when the caller exports %s', async (name) => {
+      expectNoSecret(await childEnvs(shell, present.slice(0, 1), { [name]: 'caller' }))
+    })
+
+    it.each(present)('holds nothing of the key with allexport inherited, with %s', async (tool) => {
+      expectNoSecret(await childEnvs(shell, [tool], { SHELLOPTS: 'allexport' }))
+    })
+
+    // A variable added later must be covered too: export every name the script assigns.
+    it('holds nothing of the key when every name the script assigns is exported', async () => {
+      const names = new Set(
+        [
+          ...ANTIGRAVITY_HOOK_SCRIPT.matchAll(
+            /(?:^|[;{(]|\bthen |\bdo |\)) *([a-z_]+)=|printf -v ([a-z_]+)|read -r ([a-z_]+)/gm
+          )
+        ].map((m) => m[1] ?? m[2] ?? m[3])
+      )
+      expect([...names]).toEqual(expect.arrayContaining(DERIVED))
+      const extra = Object.fromEntries([...names].map((n) => [n, 'caller']))
+      const tools = toolPath(present.slice(0, 1))
+      const env = { ...extra, ...harnu(endpoint(`${port} ${TOKEN}`)), PATH: tools.path }
+      reply = { status: 200, body: ALLOW }
+      expect(await run('PreToolUse', env, FIXTURE, shell)).toMatchObject({ code: 0, stdout: ALLOW })
+      const envs = tools.envs()
+      for (const secret of [KEY.slice(0, 16), '\\x36\\x36', '\\x6a\\x6a', mac(KEY, seen[0].nonce!)])
+        expect(envs).not.toContain(secret)
+    })
+  })
+
+  describe.each(SHELLS)('stderr under %s', (shell) => {
+    it.each(present)('is empty on a gate and a session start, with %s', async (tool) => {
+      const env = { ...harnu(endpoint(`${port} ${TOKEN}`)), PATH: toolPath([tool]).path }
+      reply = { status: 200, body: ALLOW }
+      expect(await run('PreToolUse', env, FIXTURE, shell)).toMatchObject({
+        stdout: ALLOW,
+        stderr: ''
+      })
+      const doc = antigravityInjectReply('doc')
+      reply = { status: 200, body: doc }
+      expect(await run('SessionStart', env, FIXTURE, shell)).toMatchObject({
+        stdout: doc,
+        stderr: ''
+      })
+    })
+  })
+
+  // What a hash tool prints is checked before it is used.
+  it.each([
+    ['nothing', 'exit 0'],
+    ['text', "echo 'no digest here'"],
+    ['64 characters that are not hex', `echo ${'z'.repeat(64)}`],
+    ['a short hex', 'echo abab']
+  ])('a hash tool that prints %s: a gate denies, with no request', async (_n, line) => {
+    reply = { status: 200, body: ALLOW }
+    const tool = present[0]
+    const tools = toolPath([tool], { [tool]: `cat >/dev/null; ${line}` })
+    const env = { ...harnu(endpoint(`${port} ${TOKEN}`)), PATH: tools.path }
+    expectDeny(await run('PreToolUse', env))
+    expect(seen).toEqual([])
   })
 })

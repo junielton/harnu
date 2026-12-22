@@ -88,6 +88,11 @@ export const ANTIGRAVITY_HOOK_SCRIPT = `#!/usr/bin/env bash
 # other event prints {}. In an agy session Harnu did not start, it prints {} and does nothing.
 # First, so an inherited xtrace never writes the proof key to stderr.
 set +x
+# Nor may the key, or anything made from it, reach a child's environment. bash keeps the export mark
+# of a variable the caller exported, and an inherited allexport marks every new one: turn that off,
+# and drop the names that will hold such a value.
+set +a
+unset -v key ipad opad esc byte inner bytes expected digest resp hdrs
 set -u
 # Read all of stdin first: agy writes the event JSON there and must never write into a closed pipe.
 body="$(cat 2>/dev/null)" || body=""
@@ -165,9 +170,10 @@ i=0
 while [ "$i" -lt 64 ]; do
   byte=0
   [ "$i" -ge 32 ] || byte=$((16#\${key:$((i * 2)):2}))
-  printf -v esc '\\x%02x' $((byte ^ 0x36))
+  # A backslash, x and two hex digits: an escape for the printf that hashes.
+  printf -v esc '\\\\x%02x' $((byte ^ 0x36))
   ipad="$ipad$esc"
-  printf -v esc '\\x%02x' $((byte ^ 0x5c))
+  printf -v esc '\\\\x%02x' $((byte ^ 0x5c))
   opad="$opad$esc"
   i=$((i + 1))
 done
