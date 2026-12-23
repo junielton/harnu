@@ -788,7 +788,7 @@
       "error": "A sessão {session} não foi consolidada: a chamada falhou",
       "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
       "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
-      "otherModel": "{n} sessão ficou de fora: um modelo que não é da Anthropic respondeu nela | {n} sessões ficaram de fora: um modelo que não é da Anthropic respondeu nelas",
+      "otherModel": "{n} sessão ficou de fora: a Anthropic não a respondeu diretamente, ou não foi possível ler o transcript | {n} sessões ficaram de fora: a Anthropic não as respondeu diretamente, ou não foi possível ler os transcripts",
       "settingsUnreadableIn": "Não rodou: não foi possível ler um arquivo de configurações do Claude na pasta “{folder}”. Corrija o arquivo para a consolidação voltar a rodar.",
       "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
       "skipped": {

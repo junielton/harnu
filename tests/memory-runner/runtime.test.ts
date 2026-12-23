@@ -1512,7 +1512,7 @@ describe('which session and which repository a tick is about', () => {
   })
 })
 
-describe('a session another model answered', () => {
+describe('a session Anthropic did not answer directly', () => {
   const transcriptOfSession = (n: number): string =>
     path.join(root, 'transcripts', `${sessionId(n)}.jsonl`)
   const answered = (n: number, model: string, text: string, id = 'msg_01AbCdEf'): void =>

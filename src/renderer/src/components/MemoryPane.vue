@@ -88,7 +88,7 @@ const runText = computed<string>(() => {
   })
 })
 
-/** The sweep line: the last run, then the sessions another model answered, when there are any. */
+/** The sweep line: the last run, then the sessions left out of it for good, when there are any. */
 const sweepText = computed<string>(() => {
   const left = consolidation.value?.lastReport?.otherModel
   return left ? `${runText.value} · ${t('memoryPane.sweep.otherModel', left)}` : runText.value
