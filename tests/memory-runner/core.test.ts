@@ -112,6 +112,19 @@ const BY_HAND = { origin: { kind: 'human' } }
 const pasted = (body: string, id = 'p1'): string =>
   `\n\n<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">`
 
+/** A message typed or delivered while the session was working: an attachment, not a turn. */
+const queued = (prompt: unknown, over: Record<string, unknown> = {}): TranscriptEntry => ({
+  type: 'attachment',
+  uuid: uuid(),
+  attachment: {
+    type: 'queued_command',
+    commandMode: 'prompt',
+    origin: { kind: 'human' },
+    prompt,
+    ...over
+  }
+})
+
 /** The transcript spans, as `[source, text]` pairs in order. */
 const said = (transcript: TranscriptEntry[]): [string, string][] =>
   Object.values(stage({ digestText: 'one', transcript }).spans)
@@ -332,6 +345,48 @@ describe('tick input is fenced, numbered and capped', () => {
       staged
     )
     expect(checked).toMatchObject({ ok: true, proposal: { taint: 'tool-output' } })
+  })
+
+  it('stages a message typed while the session was working, under the same filters', () => {
+    const walk = '[harnu-walk] Search box — check 2 of 3 · done'
+    expect(
+      said([
+        assistant(text('Working on it.')),
+        queued('Also keep the retries.'),
+        queued([{ type: 'image' }, text('Like this screenshot.')]),
+        queued(`See this:${pasted('a log line')}`),
+        queued(pasted(walk)),
+        queued('[harnu-comment] pane — 1 comment(s)')
+      ])
+    ).toEqual([
+      ['assistant', 'Working on it.'],
+      ['operator', 'Also keep the retries.'],
+      ['operator', 'Like this screenshot.'],
+      ['operator', 'See this:'],
+      ['tool', 'a log line'],
+      ['tool', walk],
+      ['tool', '[harnu-comment] pane — 1 comment(s)']
+    ])
+  })
+
+  it('never reads a queued notice as the operator, and takes no other attachment', () => {
+    const job = '<task-notification>a job ended</task-notification>'
+    const notices = [
+      queued(job, { commandMode: 'task-notification', origin: { kind: 'task-notification' } }),
+      queued(job, { commandMode: 'task-notification', origin: undefined }),
+      queued('a peer asks', { origin: { kind: 'peer' }, isMeta: true }),
+      queued('carry on', { origin: { kind: 'auto-continuation' } }),
+      queued('no origin recorded', { origin: undefined }),
+      queued('the CLI wrote it', { isMeta: true })
+    ]
+    expect(said(notices).map(([source]) => source)).toEqual(Array(6).fill('tool'))
+    expect(
+      said([
+        queued('a file', { type: 'file' }),
+        { ...queued('a subagent was told'), isSidechain: true },
+        { ...queued('no uuid'), uuid: undefined }
+      ])
+    ).toEqual([])
   })
 
   it('puts the repo, session, digest, signals and dropped count in the header', () => {
