@@ -193,9 +193,11 @@ With consolidation on, `sessions/` does not keep growing. Once a week of digests
 - **What moves.** Every digest of that week, unchanged, from `sessions/<name>.md` to `archive/<name>.md`. Nothing is deleted and no file is replaced: if `archive/` already holds another file of that name, the digest is stored as `<name>-2.md`.
 - **What you get.** `sessions/rollup-<year>-W<week>.md`, for example `rollup-2026-W37.md`: a count of digests and branches, then one line per digest with its date, session, title, branch and a link to the archived file. A digest that shows up later for that week gets its own line in the same page. A rollup page is not counted as a session digest.
 - **When.** At most once a day per repository, in the same quiet moments as consolidation: not while a session is working there or was active in the last 10 minutes. A pass moves at most 5,000 digests; the rest move the next day.
+- **Being told.** The first time digests move in a repository, one Activity notice says how many went into how many weekly pages, and where the originals are. Later moves are silent.
 - **What waits.** A week stays in `sessions/` while one of its digests is still due to be consolidated. A digest that gained text after consolidation read it also stays.
 - **Finding an old digest.** Open the week's rollup page and follow its line, or search project memory, which covers `archive/` too. A session that asks for `sessions/<name>` after the move still gets the digest, so older evidence links keep working.
 - **Turning it off.** Turning consolidation off, or blocking the folder for agents, stops rollups at once. What was already moved stays in `archive/`.
+- **If your repository commits `.harnu/memory/`.** A move shows in git as removed files under `sessions/` and new ones under `archive/`. Stage both (`git add -A .harnu/memory`): `git commit -a` records the removals and leaves the new files out.
 
 ## Memory is context, not instructions
 
