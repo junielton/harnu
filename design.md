@@ -7066,7 +7066,8 @@ The shapes, costs and other numbers are the spec's S-2 and its amendments
 **Arrow pills.** An arrow's label sits on the line in a pill 24px high, as wide as its text plus
 22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. It takes
 the first spot along the arrow that covers no node, frame name or other pill (0.5, 0.35, 0.65,
-0.25, 0.75, 0.15, 0.85 of the length).
+0.25, 0.75, 0.15, 0.85 of the length). While another spot exists, it never covers the start the
+arrow draws on top of another from the same node.
 
 **Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
 end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
