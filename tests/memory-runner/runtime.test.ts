@@ -149,6 +149,8 @@ interface Script {
   hang?: boolean
   /** Prints without end. */
   flood?: boolean
+  /** Prints its reply and does not exit. */
+  linger?: boolean
   /** A file the CLI's run changes before it answers. */
   write?: { file: string; content: string }
 }
@@ -186,6 +188,12 @@ process.stdin.on('end', () => {
   fs.writeFileSync(path.join(dir, 'call.tmp'), JSON.stringify(call))
   fs.renameSync(path.join(dir, 'call.tmp'), path.join(dir, 'call-' + n + '.json'))
   if (script.hang) return setInterval(() => {}, 1000)
+  if (script.linger) {
+    return process.stdout.write(script.stdout, () => {
+      fs.writeFileSync(path.join(dir, 'printed'), '')
+      setInterval(() => {}, 1000)
+    })
+  }
   if (script.flood) {
     const chunk = 'x'.repeat(65536)
     const more = () => {
@@ -1021,6 +1029,73 @@ describe('one entry of the saved state that holds no state', () => {
     await until(async () => !!(await report(bad)) && calls().length === 1, 'both looks')
     expect(await report(bad)).toMatchObject({ skipped: 'state-unreadable' })
     expect(calls()[0].stdin).toContain('repo: example-web')
+  })
+})
+
+describe('the window of the first backfill', () => {
+  it('takes a digest 30 days old at turn-on and leaves one of 31', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    // Both say the session ended badly (no commits), so only their age tells them apart.
+    const old = (date: string, n: number): string => {
+      const name = digest(r, date, n)
+      const file = path.join(r.memoryDir, 'sessions', name)
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Commits (1)', 'Commits (0)'))
+      return name
+    }
+    old('2026-10-10', 1)
+    const inside = old('2026-10-11', 2)
+    await turn(r, true)
+
+    expect((await view(r)).pending).toBe(1)
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: inside })
+    expect((await view(r)).pending).toBe(0)
+  })
+})
+
+describe('what stops a running call', () => {
+  it('stops it on a transcript that moves, with no hook event at all', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    digest(r, TODAY, 1)
+    answer({ hang: true })
+    await turn(r, true)
+    await advance(5_000)
+    await until(() => calls().length === 1, 'the call')
+    const [{ pid }] = calls()
+
+    const [folder] = fleet.folders as { sessions: { fileMtime: number }[] }[]
+    folder.sessions[0].fileMtime = Date.now()
+    const since = Date.now() + 1
+    await advance(5_000)
+
+    expect(await reported(r, since)).toMatchObject({ status: 'stopped' })
+    await until(() => !alive(pid), 'the call to die')
+  })
+
+  it('does not read a reply that was printed before the stop', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    digest(r, TODAY, 1)
+    answer({ ...reply([proposal('One file per note')], 2_000_000), linger: true })
+    await turn(r, true)
+    await advance(5_000)
+    await until(() => fs.existsSync(path.join(records, 'printed')), 'the reply to be printed')
+    await settle()
+
+    const since = Date.now() + 1
+    hook(1, 'UserPromptSubmit')
+    await advance(5_000)
+
+    expect(await reported(r, since)).toMatchObject({
+      status: 'stopped',
+      proposed: 0,
+      tokens: 500_000,
+      costUsd: 0
+    })
+    expect(pages(r)).toEqual([])
   })
 })
 
