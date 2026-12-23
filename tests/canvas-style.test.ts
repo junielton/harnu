@@ -39,12 +39,16 @@ const P: CanvasPalette = {
   warningSoft: '#warningSoft',
   red: '#red',
   redSoft: '#redSoft',
+  blue: '#blue',
+  blueSoft: '#blueSoft',
+  purple: '#purple',
+  purpleSoft: '#purpleSoft',
   fontSans: 'TestSans'
 }
 
 describe('readCanvasStyle', () => {
   it('keeps only known keys with known values', () => {
-    expect(readCanvasStyle({ style: { tone: 'purple', fontSize: 'm', glow: 1 } }, 'box')).toEqual({
+    expect(readCanvasStyle({ style: { tone: 'pink', fontSize: 'm', glow: 1 } }, 'box')).toEqual({
       fontSize: 'm'
     })
   })
@@ -204,7 +208,7 @@ describe('toneColors', () => {
 
   it('defaults to the default tone, also for a value it does not know', () => {
     expect(toneColors(undefined, 'box', P)).toEqual(toneColors('default', 'box', P))
-    expect(toneColors('purple', 'box', P)).toEqual(toneColors('default', 'box', P))
+    expect(toneColors('pink', 'box', P)).toEqual(toneColors('default', 'box', P))
     expect(toneColors(40, 'box', P)).toEqual(toneColors('default', 'box', P))
   })
 
@@ -220,12 +224,17 @@ describe('toneColors', () => {
 })
 
 describe('arrow styles — the pseudo-kind (T536 U5)', () => {
-  const TONES = ['default', 'green', 'amber', 'red', 'muted']
+  const TONES = ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted']
   const STROKES = ['solid', 'dashed', 'dotted']
+  const MOTIONS = ['none', 'flow']
 
   it('styleOptionsFor an arrow is its own table, with no accent tone', () => {
-    expect(styleOptionsFor(EDGE_STYLE_KIND)).toEqual({ tone: TONES, stroke: STROKES })
-    expect(styleKeysFor(EDGE_STYLE_KIND)).toEqual(['tone', 'stroke'])
+    expect(styleOptionsFor(EDGE_STYLE_KIND)).toEqual({
+      tone: TONES,
+      stroke: STROKES,
+      motion: MOTIONS
+    })
+    expect(styleKeysFor(EDGE_STYLE_KIND)).toEqual(['tone', 'stroke', 'motion'])
   })
 
   it('styleOptionsFor a shape is its keys with the full value lists, and {} for the rest', () => {
@@ -239,7 +248,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
 
   it('sharedStyleOptions intersects the values, not only the keys (Review Focus 3)', () => {
     expect(sharedStyleOptions(['box', EDGE_STYLE_KIND])).toEqual({
-      tone: ['default', 'green', 'amber', 'red', 'muted'],
+      tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
       stroke: ['solid', 'dashed', 'dotted']
     })
     expect(sharedStyleOptions(['text', EDGE_STYLE_KIND])).toEqual({ tone: TONES })
@@ -249,7 +258,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
 
   it('sharedStyleOptions over shapes alone keeps every value, in table order', () => {
     expect(sharedStyleOptions(['box', 'text'])).toEqual({
-      tone: ['default', 'accent', 'green', 'amber', 'red', 'muted'],
+      tone: ['default', 'accent', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
       fontSize: ['s', 'm', 'l', 'xl'],
       align: ['left', 'center', 'right'],
       opacity: [25, 50, 75, 100]
@@ -261,7 +270,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
 
   it('sharedStyleKeys is the keys of sharedStyleOptions', () => {
     expect(sharedStyleKeys(['box', EDGE_STYLE_KIND])).toEqual(['tone', 'stroke'])
-    expect(sharedStyleKeys([EDGE_STYLE_KIND])).toEqual(['tone', 'stroke'])
+    expect(sharedStyleKeys([EDGE_STYLE_KIND])).toEqual(['tone', 'stroke', 'motion'])
   })
 
   it('readCanvasStyle on an arrow ignores a value the arrow table lacks', () => {
@@ -283,7 +292,11 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
       ]).tone
     ).toBe('red')
     expect(panelValues([{ kind: EDGE_STYLE_KIND }]).tone).toBe('default')
-    expect(Object.keys(panelValues([{ kind: EDGE_STYLE_KIND }]))).toEqual(['tone', 'stroke'])
+    expect(Object.keys(panelValues([{ kind: EDGE_STYLE_KIND }]))).toEqual([
+      'tone',
+      'stroke',
+      'motion'
+    ])
     expect(
       panelValues([{ kind: EDGE_STYLE_KIND, props: { style: { tone: 'green' } } }, { kind: 'box' }])
         .tone
@@ -297,7 +310,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
     expect(edgeToneStroke('amber', P)).toBe(P.warning)
     expect(edgeToneStroke('red', P)).toBe(P.red)
     expect(edgeToneStroke('muted', P)).toBe(P.text3)
-    expect(edgeToneStroke('purple', P)).toBe(P.accent)
+    expect(edgeToneStroke('pink', P)).toBe(P.accent)
     expect(edgeToneStroke('accent', P)).toBe(P.accent)
     expect(edgeToneStroke(40, P)).toBe(P.accent)
     expect(edgeToneStroke('constructor', P)).toBe(P.accent)
