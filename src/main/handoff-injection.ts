@@ -34,6 +34,15 @@ const SESSIONS_WAIT_MS = 150
 const OWN_TAIL_MS = 60_000
 /** What is read at each end of a transcript. */
 const TRANSCRIPT_CHUNK = 64 * 1024
+/**
+ * An end with no typed prompt is read further, in growing reads up to this size. A compaction alone
+ * appends more than {@link TRANSCRIPT_CHUNK}, so the latest prompt is usually megabytes back.
+ */
+const SEARCH_CHUNK_MAX = 4 * 1024 * 1024
+/** Reading further stops this long after the start asked, well inside the bridge's own budget, */
+const SEARCH_UNTIL_MS = 800
+/** and never sooner than this after the reading began. */
+const SEARCH_MIN_MS = 100
 /** Rows of the record kept per memory. */
 export const INJECTIONS_KEPT = 20
 
@@ -143,11 +152,16 @@ async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> 
   }
 }
 
-/** `length` bytes of a file from `from`, as text. */
-async function readChunk(file: fs.FileHandle, from: number, length: number): Promise<string> {
+/** `length` bytes of a file from `from`. */
+async function readBytes(file: fs.FileHandle, from: number, length: number): Promise<Buffer> {
   const buffer = Buffer.alloc(length)
   const { bytesRead } = await file.read(buffer, 0, length, from)
-  return buffer.subarray(0, bytesRead).toString('utf8')
+  return buffer.subarray(0, bytesRead)
+}
+
+/** `length` bytes of a file from `from`, as text. */
+async function readChunk(file: fs.FileHandle, from: number, length: number): Promise<string> {
+  return (await readBytes(file, from, length)).toString('utf8')
 }
 
 /** The transcript's first and last {@link TRANSCRIPT_CHUNK} bytes; one string when it is short. */
@@ -192,10 +206,68 @@ async function lastLineTime(transcript: string): Promise<string | null> {
   return null
 }
 
-async function promptsOf(transcript: string): Promise<SessionPrompts | undefined> {
+/**
+ * The typed prompts of the first stretch of whole lines that holds any, reading from `from` towards
+ * `to` (forwards or backwards), and the offset the last whole line read stops at. `exhausted` means
+ * the whole range was read and holds none.
+ */
+async function searchPrompts(
+  file: fs.FileHandle,
+  from: number,
+  to: number,
+  deadline: number
+): Promise<{ prompts: string[]; stop: number; exhausted: boolean }> {
+  const forwards = from < to
+  let at = from
+  let size = TRANSCRIPT_CHUNK
+  // The pieces, in file order, of a line no read has held whole yet.
+  let cut: Buffer[] = []
+  for (;;) {
+    const length = Math.min(size, Math.abs(to - at))
+    const read = await readBytes(file, forwards ? at : at - length, length)
+    at += forwards ? length : -length
+    const last = at === to
+    const edge = last ? -1 : forwards ? read.lastIndexOf(10) : read.indexOf(10)
+    if (!last && edge === -1) cut = forwards ? [...cut, read] : [read, ...cut]
+    else {
+      const whole = last ? read : forwards ? read.subarray(0, edge + 1) : read.subarray(edge + 1)
+      const rest = last
+        ? read.subarray(0, 0)
+        : forwards
+          ? read.subarray(edge + 1)
+          : read.subarray(0, edge + 1)
+      const lines = Buffer.concat(forwards ? [...cut, whole] : [whole, ...cut])
+      cut = [rest]
+      const prompts = lines.includes('"human"') ? typedPrompts(lines.toString('utf8')) : []
+      const stop = forwards ? at - rest.length : at + rest.length
+      if (prompts.length > 0 || last) return { prompts, stop, exhausted: prompts.length === 0 }
+    }
+    if (Date.now() >= deadline) return { prompts: [], stop: at, exhausted: false }
+    size = Math.min(size * 2, SEARCH_CHUNK_MAX)
+  }
+}
+
+/** The first and the latest prompts of a transcript; undefined when it cannot be read. */
+async function promptsOf(
+  transcript: string,
+  deadline: number
+): Promise<SessionPrompts | undefined> {
   try {
-    const ends = await transcriptEnds(transcript)
-    return { head: typedPrompts(ends.head), tail: typedPrompts(ends.tail), whole: ends.whole }
+    const file = await fs.open(transcript, 'r')
+    try {
+      const { size } = await file.stat()
+      if (size <= 2 * TRANSCRIPT_CHUNK) {
+        const all = typedPrompts(await readChunk(file, 0, size))
+        return { head: all, tail: all, whole: true }
+      }
+      const first = await searchPrompts(file, 0, size, deadline)
+      const latest = await searchPrompts(file, size, first.stop, deadline)
+      // Nothing typed after the first stretch: it holds the latest prompts too.
+      if (latest.exhausted) return { head: first.prompts, tail: first.prompts, whole: true }
+      return { head: first.prompts, tail: latest.prompts, whole: false }
+    } finally {
+      await file.close()
+    }
   } catch {
     return undefined
   }
@@ -275,6 +347,7 @@ export function createSessionStartInjection(
     const text = (value: unknown): string => (typeof value === 'string' ? value : '')
     const source = text(body.source)
     const cwd = text(body.cwd)
+    const asked = Date.now()
     const sessionId = text(body.session_id)
     const transcript = text(body.transcript_path)
     if (!SOURCES.has(source) || !cwd || !(await deps.enabled(cwd))) return null
@@ -328,7 +401,14 @@ export function createSessionStartInjection(
       modified,
       newer: picked.newer,
       session: newerThan(others, generated, picked.page, sessionId),
-      ...(source === 'compact' && transcript ? { prompts: await promptsOf(transcript) } : {})
+      ...(source === 'compact' && transcript
+        ? {
+            prompts: await promptsOf(
+              transcript,
+              Math.max(Date.now() + SEARCH_MIN_MS, asked + SEARCH_UNTIL_MS)
+            )
+          }
+        : {})
     })
     if (!context) return null
 
