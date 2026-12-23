@@ -33,6 +33,7 @@ import {
   isTypedHandoff,
   lastConclusionFromDigest,
   isImportedDigest,
+  isRecoveredDigest,
   lastSessionFromDigest,
   type HandoffLabels,
   type LastSession,
@@ -608,8 +609,9 @@ async function derive(
     })
   const listed = new Set(inFlight.map((r) => r.branch))
   for (const name of captured) {
-    const stamp = parseProvenanceLine((await read(path.join(sessions, name))) ?? '').branch
-    if (!stamp) continue
+    const content = (await read(path.join(sessions, name))) ?? ''
+    const stamp = parseProvenanceLine(content).branch
+    if (!stamp || isRecoveredDigest(content)) continue
     const branch = clean(stamp)
     // Two branches can be masked to one label, so a masked label never merges two rows.
     const masked = branch.includes('[redacted:')
