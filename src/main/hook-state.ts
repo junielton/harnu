@@ -77,7 +77,8 @@ export function reduceTaskState(current: TaskState, ev: HookEvent): TaskState {
     case 'StopFailure':
       return 'failed'
     case 'SessionStart':
-      return 'idle'
+      // A compaction starts the session again in the middle of its turn: it stays what it was.
+      return ev.matcher === 'compact' ? current : 'idle'
     case 'SessionEnd':
       return ev.matcher === 'clear' ? 'idle' : 'completed'
     default:
