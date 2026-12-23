@@ -1110,6 +1110,9 @@ export function extractHotPreview(hot: string, maxLines: number = HOT_PREVIEW_MA
 /** Filename shape of an auto-digest: `YYYY-MM-DD-<sessionId8>.md` (§3.2). */
 const DIGEST_NAME = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]+)\.md$/
 
+/** Whether a file of `sessions/` or `archive/` is a session digest: a rollup page is not one. */
+export const isDigestName = (name: string): boolean => DIGEST_NAME.test(name)
+
 /**
  * One parsed session digest for the memory-pane timeline (§4.2). The `date` +
  * `sessionShort` come from the filename; `title` from the first `# ` heading;
