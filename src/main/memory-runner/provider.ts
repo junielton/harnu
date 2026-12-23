@@ -67,30 +67,35 @@ export const PROVIDER_SETTINGS_KEYS: readonly string[] = [
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** Whether these settings name one of them. What is not settings at all counts: it says nothing. */
-function namesOne(text: string): boolean {
+/** Why settings hold a repository: they name one of them, or nobody can say what they name. */
+type Found = 'provider' | 'unreadable'
+
+/** What these settings hold the repository for, if anything. Blank text is no settings. */
+function namesOne(text: string): Found | null {
+  const written = text.replace(/^\uFEFF/, '')
+  if (written.trim() === '') return null
   let settings: unknown
   try {
-    settings = JSON.parse(text.replace(/^\uFEFF/, ''))
+    settings = JSON.parse(written)
   } catch {
-    return true
+    return 'unreadable'
   }
-  if (!isObject(settings)) return true
+  if (!isObject(settings)) return 'unreadable'
   const env = settings.env ?? {}
-  if (!isObject(env)) return true
-  return (
+  if (!isObject(env)) return 'unreadable'
+  const named =
     PROVIDER_ENV_NAMES.some((name) => Object.hasOwn(env, name)) ||
     PROVIDER_SETTINGS_KEYS.some((key) => Object.hasOwn(settings, key))
-  )
+  return named ? 'provider' : null
 }
 
 /** A file that is not there says nothing; one that is there and cannot be read counts. */
-async function fileNamesOne(file: string): Promise<boolean> {
+async function fileNamesOne(file: string): Promise<Found | null> {
   try {
     return namesOne(await fs.readFile(file, 'utf8'))
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
-    return code !== 'ENOENT' && code !== 'ENOTDIR'
+    return code === 'ENOENT' || code === 'ENOTDIR' ? null : 'unreadable'
   }
 }
 
@@ -102,25 +107,27 @@ function settingsArgs(args: readonly string[]): string[] {
   })
 }
 
-type ReadSettings = (file: string) => Promise<boolean>
+type ReadSettings = (file: string) => Promise<Found | null>
 type Startup = Awaited<ReturnType<typeof claudeBootResolver>>
 
-/** Whether a session started in `folder` would get one, from its Startup options or its files. */
+/** What holds a session started in `folder`: its Startup options, or its settings files. */
 async function folderNamesOne(
   folder: string,
   startup: Startup,
   read: ReadSettings
-): Promise<boolean> {
+): Promise<Found | null> {
   const { args, env } = startup(folder)
-  if (Object.keys(env).length > 0) return true
+  if (Object.keys(env).length > 0) return 'provider'
   for (const value of settingsArgs(args)) {
     const inline = value.trimStart().startsWith('{')
-    if (inline ? namesOne(value) : await read(path.resolve(folder, value))) return true
+    const found = inline ? namesOne(value) : await read(path.resolve(folder, value))
+    if (found) return found
   }
   for (const name of ['settings.json', 'settings.local.json']) {
-    if (await read(path.join(folder, '.claude', name))) return true
+    const found = await read(path.join(folder, '.claude', name))
+    if (found) return found
   }
-  return false
+  return null
 }
 
 /** The name the sidebar row of `at` shows: the operator's own for it counts. */
@@ -134,7 +141,14 @@ async function nameOf(at: string, listed: readonly FolderEntry[]): Promise<strin
 /** Where one was found: `folder` names it, when it is not the folder the switch is on. */
 export interface OtherProvider {
   folder?: string
+  /** Its settings could not be read: whether it names one is not known. */
+  unreadable?: true
 }
+
+const heldBy = (found: Found, folder?: string): OtherProvider => ({
+  ...(folder ? { folder } : {}),
+  ...(found === 'unreadable' ? { unreadable: true as const } : {})
+})
 
 /**
  * Whether a session of the repository would use an endpoint, provider or credential the closed call
@@ -146,19 +160,21 @@ export async function usesAnotherProvider(
   checkout: string
 ): Promise<OtherProvider | null> {
   const startup = await claudeBootResolver()
-  const files = new Map<string, Promise<boolean>>()
+  const files = new Map<string, Promise<Found | null>>()
   const read: ReadSettings = (file) => {
     const known = files.get(file) ?? fileNamesOne(file)
     files.set(file, known)
     return known
   }
   const user = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
-  if (await read(path.join(user, 'settings.json'))) return {}
-  if (await folderNamesOne(folder, startup, read)) return {}
+  const own =
+    (await read(path.join(user, 'settings.json'))) ?? (await folderNamesOne(folder, startup, read))
+  if (own) return heldBy(own)
   const listed = await repoFolders(checkout)
   for (const at of new Set([checkout, ...listed.map((f) => f.path)])) {
     if (at === folder) continue
-    if (await folderNamesOne(at, startup, read)) return { folder: await nameOf(at, listed) }
+    const found = await folderNamesOne(at, startup, read)
+    if (found) return heldBy(found, await nameOf(at, listed))
   }
   return null
 }
