@@ -15,7 +15,7 @@ import {
   slugForTitle,
   type TypedPageFields
 } from '../src/main/mcp/memory-pages-core'
-import { appendMemoryEntry, readMemoryPage } from '../src/main/mcp/memory-store'
+import { appendMemoryEntry, readMemoryList, readMemoryPage } from '../src/main/mcp/memory-store'
 import { realTmpdir } from './helpers/tmp'
 
 let dir: string
@@ -316,5 +316,36 @@ describe('a byte order mark at the start of a typed page', () => {
     expect(marked).not.toBeNull()
     expect(marked!.startsWith('\ufeff---')).toBe(true)
     expect(marked!.replace(`superseded_by: e-99999999${eol}`, '')).toBe(page(eol))
+  })
+})
+
+describe('the pages list and a typed page that does not parse', () => {
+  it('says the row is unreadable, and says nothing on a page that parses', async () => {
+    const pages = path.join(dir, 'pages')
+    await fs.mkdir(pages, { recursive: true })
+    const good = renderTypedPage(
+      {
+        id: 'e-1a2b3c4d',
+        kind: 'rule',
+        title: 'A rule that reads',
+        valid_from: '2026-11-04',
+        author: 'agent',
+        evidence: ['[[decisions]]']
+      },
+      'Body.\n'
+    )
+    await fs.writeFile(path.join(pages, 'rule-good.md'), good)
+    // Two hand edits that leave a page unparsable.
+    await fs.writeFile(path.join(pages, 'rule-blank-first.md'), `\n${good}`)
+    await fs.writeFile(path.join(pages, 'rule-no-author.md'), good.replace('author: agent\n', ''))
+
+    const res = await readMemoryList(dir, { view: 'pages' })
+
+    const unreadable = 'frontmatter does not parse'
+    expect(res.ok && res.items).toEqual([
+      { page: 'pages/rule-blank-first', title: 'rule-blank-first', unreadable },
+      { page: 'pages/rule-good', title: 'A rule that reads' },
+      { page: 'pages/rule-no-author', title: 'rule-no-author', unreadable }
+    ])
   })
 })
