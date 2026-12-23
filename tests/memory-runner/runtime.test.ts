@@ -202,7 +202,8 @@ const proposal = (title: string, extra: Record<string, unknown> = {}): unknown =
   kind: 'decision',
   title,
   body: `${title}. It was decided while the notes store was written.`,
-  evidence: ['d1'],
+  // The Evidence section: the title section is tool output.
+  evidence: ['d2'],
   ...extra
 })
 

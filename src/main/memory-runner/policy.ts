@@ -79,13 +79,23 @@ const NOT_THE_APPS =
   /^(HARNU_|CAPY_|CLAUDECODE$|CLAUDE_EFFORT$|CLAUDE_PID$|CLAUDE_CODE_(SESSION|CHILD|MESSAGING|ENTRYPOINT|BRIDGE|SUBAGENT|EXECPATH))/
 
 /**
+ * Variables that would add a tool, a plugin, a prompt or a header to the request, from the CLI's
+ * documented list. `CLAUDE_CODE_EXTRA_BODY` merges into the request body, so it can add a server
+ * tool past `--tools ''`. `ANTHROPIC_CUSTOM_HEADERS` stays: gateways authenticate with it.
+ */
+const ADDS_TO_THE_REQUEST =
+  /^(ANTHROPIC_BETAS|CLAUDE_CODE_(EXTRA_BODY|SIMPLE|PLUGIN_DIRS|PLUGIN_SEED_DIR|SYNC_SKILLS|SYNC_PLUGIN_INSTALL|ENABLE_CFC|ENABLE_DEPRECATED_ADVISOR|EXPERIMENTAL_CODE_MODE|EXPERIMENTAL_MCP_EVENTS|EXPERIMENTAL_AGENT_TEAMS|GATEWAY_HINT_HEADERS|PROPAGATE_TRACEPARENT|WARN_DISK_FREE_GIB|WARN_MEMORY_FREE_GIB))$/
+
+/**
  * The environment of one tick: the app's own, without what an AppImage, Harnu or a Claude Code
  * session put in it, and with CLAUDE.md files, auto memory and attachments off. Attachments off is
  * what keeps an `@path` in a transcript from being read into the prompt.
  */
 export function closedCallEnv(base: Record<string, string | undefined>): Record<string, string> {
   const env = sanitizeSpawnEnv(base)
-  for (const key of Object.keys(env)) if (NOT_THE_APPS.test(key)) delete env[key]
+  for (const key of Object.keys(env)) {
+    if (NOT_THE_APPS.test(key) || ADDS_TO_THE_REQUEST.test(key)) delete env[key]
+  }
   return {
     ...env,
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
