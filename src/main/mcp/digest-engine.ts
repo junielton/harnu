@@ -180,11 +180,14 @@ export interface OrphanDigestArgs {
 
 /**
  * Per-session state: the idle timer, where the last read stopped, what the last digest saw and
- * when it was written. Everything but the timer is persisted (S-4).
+ * when it was written. What is persisted (S-4) is `kept`, `last` and `lastDigestAt`.
  */
 interface SessionState {
   timer?: unknown
+  /** Where this run's last read stopped. Memory only: it may hold words no digest was written from. */
   scan?: { offset: number; facts: TranscriptFacts }
+  /** The read a written digest came from: the only one the state file may hold. */
+  kept?: { offset: number; facts: TranscriptFacts }
   last?: { head: string | null; userTurns: number }
   lastDigestAt?: number
 }
@@ -201,7 +204,7 @@ export function createDigestEngine(
 ): DigestEngine {
   const states = new Map<string, SessionState>()
   for (const [id, e] of Object.entries(opts.state?.sessions ?? {})) {
-    states.set(id, { scan: e.scan, last: e.last, lastDigestAt: e.lastDigestAt })
+    states.set(id, { scan: e.scan, kept: e.scan, last: e.last, lastDigestAt: e.lastDigestAt })
   }
   /** The digests running now, by session. */
   const inFlight = new Map<string, Promise<void>>()
@@ -217,8 +220,8 @@ export function createDigestEngine(
   const snapshot = (): DigestState => {
     const out = emptyDigestState()
     for (const [id, s] of states) {
-      if (s.last && s.scan && s.lastDigestAt !== undefined) {
-        out.sessions[id] = { lastDigestAt: s.lastDigestAt, last: s.last, scan: s.scan }
+      if (s.last && s.kept && s.lastDigestAt !== undefined) {
+        out.sessions[id] = { lastDigestAt: s.lastDigestAt, last: s.last, scan: s.kept }
       }
     }
     return pruneDigestState(out, deps.now())
@@ -373,6 +376,7 @@ export function createDigestEngine(
     if (!(await writeDigestNoticing(session.folder, digestPage, entry, id, source))) return
 
     const head = git.kind === 'repo' ? git.head : null
+    st.kept = scan
     st.last = { head, userTurns: facts.userTurns }
     st.lastDigestAt = deps.now()
     deps.saveState?.(snapshot())
