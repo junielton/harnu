@@ -243,8 +243,8 @@ describe('every folder of the repository', () => {
   })
 
   it('reads the user settings and each config file once, however many worktrees', async () => {
-    for (let i = 0; i < 60; i++) worktree(`example-web-${i}`, `feat/${i}`)
-    inWorktree(path.join(root, 'example-web-59'))
+    for (let i = 0; i < 60; i++) worktree(`example-web-copy${i}`, `feat/${i}`)
+    inWorktree(path.join(root, 'example-web-copy59'))
     user({})
     boot({ settings: path.join(root, 'team.json') })
     write(path.join(root, 'team.json'), {})
