@@ -502,4 +502,19 @@ describe('canvas-graph — a graph that draws at once routes each arrow once', (
     drawn({ ...DOC, edges: [{ ...DOC.edges[0], router: 'manhattan' }] })
     expect(searches).toBeGreaterThan(0)
   })
+
+  it('leaves the library router on an arrow Harnu does not route', () => {
+    const frame = { id: 'f', shape: 'frame', x: 0, y: 0, width: 300, height: 200, label: 'Zone' }
+    const g = drawn({
+      ...DOC,
+      nodes: [...DOC.nodes, { ...frame, origin: 'agent', props: { around: ['n-a'] } }],
+      edges: [
+        { id: 'loop', source: 'n-a', target: 'n-a', origin: 'agent' },
+        { id: 'to-frame', source: 'n-b', target: 'f', origin: 'operator' }
+      ]
+    })
+    for (const edge of g.getEdges()) {
+      expect(edge.getRouter(), edge.id).toMatchObject({ name: 'manhattan' })
+    }
+  })
 })
