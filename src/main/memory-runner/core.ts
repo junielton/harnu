@@ -586,7 +586,7 @@ export function bodyHash(body: string): string {
   return createHash('sha256').update(own.replace(/\s+/g, ' ').trim()).digest('hex')
 }
 
-const normalizedTitle = (title: string): string =>
+export const normalizedTitle = (title: string): string =>
   title
     .normalize('NFC')
     .toLowerCase()
