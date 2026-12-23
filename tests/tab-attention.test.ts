@@ -405,6 +405,25 @@ describe('the fill', () => {
     expect(hasFill(file)).toBe(false)
     expect(shine(file)).toBeNull()
   })
+
+  it('drops a shine in progress for good when its tab becomes active in a focused window', async () => {
+    await strip({ after: 3 })
+    const file = await agentOpensFile()
+    expect(shine(file)).not.toBeNull()
+
+    // Active but not yet reported as seen: only the strip's own rule can remove the shine.
+    tabs().update(A, (l) => focusTab(l, file))
+    await settle()
+    expect(paneSync.unseenAgentTabs.value.has(file)).toBe(true)
+    expect(tab(file).getAttribute('aria-selected')).toBe('true')
+    expect(shine(file)).toBeNull()
+
+    // Behind another tab again, still unseen: the shine was removed, not only hidden.
+    tabs().update(A, (l) => focusTab(l, shownTab))
+    await settle()
+    expect(hasFill(file)).toBe(true)
+    expect(shine(file)).toBeNull()
+  })
 })
 
 describe('the dot', () => {
