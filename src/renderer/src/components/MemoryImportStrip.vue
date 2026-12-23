@@ -36,7 +36,7 @@ watch(
 /** The sessions left out, each reason with its count. */
 function leftOut(skipped: Extract<MemoryImportState, { phase: 'nothing' }>['skipped']): string {
   const list = Object.entries(skipped)
-    .map(([why, count]) => t(`memoryPane.import.skip.${why}`, { count }))
+    .map(([why, count]) => t(`memoryPane.import.skip.${why}`, { count }, count))
     .join(', ')
   return list ? t('memoryPane.import.leftOut', { list }) : ''
 }
@@ -51,7 +51,8 @@ const lines = computed<string[]>(() => {
   const out: string[] = []
   switch (s.phase) {
     case 'idle':
-      out.push(t('memoryPane.import.idle'))
+      // Not said once a run or a count left nothing waiting: it would not be true.
+      out.push(s.complete ? '' : t('memoryPane.import.idle'))
       break
     case 'scanning':
       out.push(
@@ -71,7 +72,7 @@ const lines = computed<string[]>(() => {
         t('memoryPane.import.ready', { count: s.count, from: s.from, to: s.to }, s.count),
         t('memoryPane.import.local'),
         s.gone ? t('memoryPane.import.gone', { count: s.gone }, s.gone) : '',
-        s.beforeOn ? t('memoryPane.import.beforeOn', { count: s.beforeOn }) : '',
+        s.beforeOn ? t('memoryPane.import.beforeOn', { count: s.beforeOn }, s.beforeOn) : '',
         leftOut(s.skipped)
       )
       break
@@ -86,7 +87,9 @@ const lines = computed<string[]>(() => {
             ? unreadable(s.file)
             : t(`memoryPane.import.stopped.${s.stopped}`),
         t('memoryPane.import.written', { count: s.counts.written }, s.counts.written),
-        s.counts.failed ? t('memoryPane.import.failed', { count: s.counts.failed }) : '',
+        s.counts.failed
+          ? t('memoryPane.import.failed', { count: s.counts.failed }, s.counts.failed)
+          : '',
         leftOut(s.counts.skipped)
       )
       break
@@ -115,7 +118,9 @@ const announcement = computed<string>(() => {
   const s = state.value
   if (s.phase === 'idle') return ''
   if (s.phase === 'scanning') return t('memoryPane.import.counting')
-  if (s.phase === 'running') return t('memoryPane.import.writingStarted', { total: s.total })
+  if (s.phase === 'running') {
+    return t('memoryPane.import.writingStarted', { total: s.total }, s.total)
+  }
   return lines.value.join(' ')
 })
 
@@ -135,6 +140,12 @@ watch(
 
 const send = (action: 'scan' | 'start' | 'stop' | 'dismiss'): void =>
   void imports.send(props.folder, action)
+
+// Import appears where "Import older sessions" was: the second click of a double-click on that
+// one must not start a run whose count was never read.
+function start(event: MouseEvent): void {
+  if (event.detail <= 1) send('start')
+}
 
 async function turnOn(): Promise<void> {
   await memory.setSessionDigestsEnabled(props.folder, true)
@@ -174,7 +185,7 @@ async function turnOn(): Promise<void> {
         {{ $t('memoryPane.import.open') }}
       </Button>
       <template v-else-if="state.phase === 'ready'">
-        <Button size="xs" variant="primary" @click="send('start')">
+        <Button size="xs" variant="primary" @click="start">
           {{ $t('memoryPane.import.run') }}
         </Button>
         <Button size="xs" variant="ghost" @click="send('dismiss')">
