@@ -6499,8 +6499,9 @@ translated in pt-BR).
 
 **Injection line (hot tab only, memory U2).** One line at the top of the hot tab body, above the note and also
 when there is no note: 11px `--text-3`, one line with `truncate` (the full text in the `title`), `10px` below it,
-`data-testid="memory-injection-line"`. It says, in this order of precedence: **"Injection is off for this folder.
-Turn it on in Folder settings."** (the folder's switch); **"Nothing is injected: per-session hooks are switched
+`data-testid="memory-injection-line"`. It says, in this order of precedence: **"Injection is off for this folder:
+choose “Give new sessions the last handoff” in Folder settings."** (the folder's switch; the item and the submenu
+are named with the folder menu's own keys); **"Nothing is injected: per-session hooks are switched
 off."**; **"Not injected yet"**; or **"Last injected {time} · {source} · {chars} chars · session {8 chars}"**,
 followed by ` · branch {branch}` when the branch's own snapshot was given instead of `hot.md`, and ` + prompts` when
 the block also gave a compacted session its own prompts back. `{time}` is `HH:MM`, with the date in front when not

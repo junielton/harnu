@@ -106,7 +106,12 @@ function injectedAt(iso: string): string {
 const injectionLine = computed<string>(() => {
   const state = memory.peekInjection(paneFolder.value)
   if (!state) return ''
-  if (!state.enabled) return t('memoryPane.injection.off')
+  // The item's and the submenu's own labels, so the line and the folder menu cannot drift.
+  if (!state.enabled)
+    return t('memoryPane.injection.off', {
+      item: t('folderMenu.handoffInjectionOn'),
+      menu: t('folderMenu.folderSettings')
+    })
   if (state.hooksOff) return t('memoryPane.injection.hooksOff')
   const last = state.last
   if (!last) return t('memoryPane.injection.none')

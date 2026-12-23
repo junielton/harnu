@@ -772,7 +772,7 @@
       "branch": " · branch {branch}",
       "prompts": " + prompts",
       "none": "Nada foi injetado ainda",
-      "off": "A injeção está desligada nesta pasta. Ligue nas configurações da pasta.",
+      "off": "A injeção está desligada nesta pasta: escolha “{item}” em {menu}.",
       "hooksOff": "Nada é injetado: os hooks por sessão estão desligados."
     },
     "hotEmpty": "Ainda sem nota hot — é aqui que fica o “onde paramos”.",

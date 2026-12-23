@@ -772,7 +772,7 @@
       "branch": " · branch {branch}",
       "prompts": " + prompts",
       "none": "Not injected yet",
-      "off": "Injection is off for this folder. Turn it on in Folder settings.",
+      "off": "Injection is off for this folder: choose “{item}” in {menu}.",
       "hooksOff": "Nothing is injected: per-session hooks are switched off."
     },
     "hotEmpty": "No hot note yet — this is where “where we left off” lives.",
