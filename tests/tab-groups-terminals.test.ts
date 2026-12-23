@@ -1125,6 +1125,22 @@ describe('clicking a session in another folder', () => {
       expect(hasKeyboard('b1')).toBe(true)
       env.wrapper.unmount()
     })
+
+    it(`renaming it from the sidebar menu leaves the keyboard in its tab title, with ${shape}`, async () => {
+      const env = await setUp(split)
+      env.sessions.select('b2')
+      await settle(60)
+      const { useUiStore } = await import('../src/renderer/src/stores/ui')
+      const { nextTick } = await import('vue')
+      // What `SessionMenu.onRename` does for a row that is not the selected one.
+      env.sessions.select('b1')
+      void nextTick(() => useUiStore().triggerRenameFocus())
+      await settle(80)
+      const title = document.querySelector('[data-tab-title][contenteditable="true"]')
+      expect(title).not.toBeNull()
+      expect(document.activeElement).toBe(title)
+      env.wrapper.unmount()
+    })
   }
 
   it('gives the keyboard to a session shown in the other group of the folder on screen', async () => {

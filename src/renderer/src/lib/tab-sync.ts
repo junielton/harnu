@@ -100,10 +100,12 @@ export async function showSessionTab(id: string, byOperator = false): Promise<vo
 
 /**
  * Give the keyboard to session `id`'s terminal, already up in group `groupId`: it is not shown again, so nothing else
- * does (BUG-21). One that is not up yet takes it when `showInHost` puts it there.
+ * does (BUG-21). One that is not up yet takes it when `showInHost` puts it there. A tab strip that has the keyboard
+ * (a title being renamed) keeps it.
  */
 async function focusSessionIn(folder: string, groupId: string, id: string): Promise<void> {
   await nextTick()
+  if (document.activeElement?.closest('[role="tablist"]')) return
   const hostId = hostIdFor(folder, groupId)
   if (useSessionsStore().selectedId === id && sessionInHost(hostId) === id) focusHost(hostId)
 }
