@@ -35,6 +35,7 @@ import {
   matchSupersede,
   mergeRollup,
   planRollup,
+  rollupLinks,
   validateProposal,
   type RawProposal,
   type StagedInput,
@@ -117,6 +118,7 @@ const MAX_REPLY_CHARS = 5_000_000
 const BUDGET_NOTICE = 'Memory consolidation paused for today: daily budget reached'
 const STATE_NOTICE = 'Memory consolidation paused for today: its saved state could not be read'
 const LOG_NOTICE = 'Memory consolidation paused: its proposal log cannot be read or written'
+const ROLLUP_NOTICE = 'Old session digests moved into weekly pages'
 
 export type SkipReason =
   | 'nothing-new'
@@ -210,7 +212,7 @@ interface RepoState {
   heldDate?: string
   /** The sessions left out: not answered by Anthropic directly, or their transcript unreadable. */
   otherModel?: string[]
-  /** The day of the last rollup pass that finished: there is at most one a day. */
+  /** The day of the last rollup pass that finished and moved something: at most one a day. */
   rolledUp?: string
   /** Set from a pass's first write until the index is rebuilt. */
   unindexed?: boolean
@@ -1115,6 +1117,33 @@ async function rollupWeeks(
 }
 
 /**
+ * The one word about the move, after a repository's first: how many digests are in how many weekly
+ * pages, read off the pages so that a pass that was stopped is counted too.
+ */
+async function tellRollup(folder: string, at: Location): Promise<void> {
+  const dir = path.join(at.memoryDir, 'sessions')
+  let digests = 0
+  let pages = 0
+  for (const name of await markdownIn(dir)) {
+    if (!name.startsWith('rollup-')) continue
+    const listed = rollupLinks((await readOrNull(path.join(dir, name))) ?? '').length
+    digests += listed
+    if (listed > 0) pages++
+  }
+  const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+  const archive = path.join(at.memoryDir, 'archive')
+  const inside = path.relative(at.checkout, archive)
+  await notices
+    ?.dispatch('notify.push', {
+      folderPath: folder,
+      title: ROLLUP_NOTICE,
+      description: `${count(digests, 'session digest')} went into ${count(pages, 'weekly page')}. Nothing was deleted; the originals are in ${inside.startsWith('..') ? archive : inside}.`,
+      kind: 'info'
+    })
+    .catch(() => undefined)
+}
+
+/**
  * Folds old digests into their week's page and moves them to `archive/`, with no call. The page
  * is written before its first move, so a pass that stops anywhere is finished by the next one.
  * It answers why it stopped early, and null otherwise.
@@ -1169,13 +1198,15 @@ async function rollUp(folder: string, at: Location): Promise<SkipReason | 'quit'
       }
     }
 
-    if ((await readState()).repos[at.memoryDir].unindexed) {
-      await regenerateIndex(at.memoryDir, Date.now())
-    }
+    const wrote = (await readState()).repos[at.memoryDir].unindexed === true
+    if (wrote) await regenerateIndex(at.memoryDir, Date.now())
+    // A pass that moved nothing leaves no day behind: `rolledUp` is unset until a first move.
+    const done = wrote && !stopped
+    if (done && before.rolledUp === undefined) await tellRollup(folder, at)
     await updateState(at.memoryDir, (repo) => {
       delete repo.unindexed
       for (const name of gone) delete repo.consolidated?.[name]
-      if (!stopped) repo.rolledUp = today
+      if (done) repo.rolledUp = today
     })
   } catch (err) {
     // A pass that fails is tried again at the next look; it must not keep the ticks from running.
