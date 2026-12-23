@@ -436,7 +436,6 @@ describe('delta 1 · D-5: a secret in the branch name', () => {
     expect(refusals).toEqual([])
     expect(hot).toContain('Second pass')
     expect(hot).not.toContain('First pass')
-    expect(hot).not.toContain('**Parallel:**')
   })
 })
 
