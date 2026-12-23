@@ -308,16 +308,18 @@ function enters([a, b]: Segment, box: RouteBox, by = 0): boolean {
   const lowY = box.y + by
   const highY = bottom(box) - by
   if (lowX >= highX || lowY >= highY) return false
+  // Most segments are wholly to one side: no need to clip those.
+  if ((a.x <= lowX && b.x <= lowX) || (a.x >= highX && b.x >= highX)) return false
+  if ((a.y <= lowY && b.y <= lowY) || (a.y >= highY && b.y >= highY)) return false
   const dx = b.x - a.x
   const dy = b.y - a.y
   let from = 0
   let to = 1
-  for (const [p, q] of [
-    [-dx, a.x - lowX],
-    [dx, highX - a.x],
-    [-dy, a.y - lowY],
-    [dy, highY - a.y]
-  ]) {
+  // One edge of the box at a time, without building a list: this runs for every candidate line.
+  for (let edge = 0; edge < 4; edge++) {
+    const p = edge === 0 ? -dx : edge === 1 ? dx : edge === 2 ? -dy : dy
+    const q =
+      edge === 0 ? a.x - lowX : edge === 1 ? highX - a.x : edge === 2 ? a.y - lowY : highY - a.y
     if (p === 0) {
       if (q <= 0) return false
     } else if (p < 0) from = Math.max(from, q / p)
@@ -397,7 +399,7 @@ interface Placed {
   bounds: RouteBox
   /** Nodes and frame names the line passes inside. */
   crossed: number
-  /** Nodes a straight run is nearly touching. */
+  /** Nodes a straight run is nearly touching; counted only in the last step. */
   hugs: number
   /** Arrows it runs along for long enough to hide one of the two. */
   hidden: number
@@ -544,6 +546,7 @@ function weigh(
     if (contains(node, source) && contains(node, target)) continue
     if (passes(node)) crossed++
     else if (
+      hugging &&
       kind === 'path' &&
       !clear(bounds, node, HUG_GAP) &&
       segments.some((s) => enters(s, node, -HUG_GAP))
@@ -556,7 +559,7 @@ function weigh(
     const own = frame.around.includes(source.id) || frame.around.includes(target.id)
     if (!own && passes(frame)) cost += kind === 'curve' ? 40 : 4
   }
-  cost += crossed * CROSSING_COST + (hugging ? hugs * HUG_COST : 0)
+  cost += crossed * CROSSING_COST + hugs * HUG_COST
 
   // An arrival and a departure on one side of a node are split before they are drawn.
   const stubsIn = (p: Placed): [Segment, Segment][] => {
@@ -784,13 +787,14 @@ function routeRows(input: RouteInput): Route[] {
 
   // Last, with every line drawn: a run beside a node takes another lane when that hides no more.
   for (const [i, drawn] of final.entries()) {
-    if (drawn.hugs === 0 || drawn.kind !== 'path') continue
+    if (drawn.kind !== 'path') continue
     const { arrow, drawnWith } = drawn
     const others = final.filter((_, j) => j !== i)
     const forks = forking.has(arrow.id)
     const on = against(board, arrow, others, false, { forks, hugging: true })
     const shape = shapes.get(arrow.id)!
     const now = weigh(on, shape, drawnWith.laneOf, drawnWith.startAt, drawnWith.endAt)
+    if (now.hugs === 0) continue
     const next = inLanes(on, shape, drawnWith.startAt, drawnWith.endAt)
     if (next.crossed === 0 && next.hidden <= now.hidden && next.hugs < now.hugs) final[i] = next
   }
