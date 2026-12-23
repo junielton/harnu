@@ -21,6 +21,7 @@ import {
   annotateSuperseded,
   markSuperseded,
   mintEntryId,
+  normalizeWatch,
   parseEntries,
   recallEntries,
   type AnnotatedMatch,
@@ -57,6 +58,7 @@ import {
   resolveMemoryDir,
   resolvePageFile,
   validateEntry,
+  validateTypedPage,
   WHERE_FILE,
   type DigestFile,
   type DigestMeta,
@@ -67,6 +69,14 @@ import {
   type MemoryStorageMode,
   type Provenance
 } from './memory-core'
+import {
+  parseTypedPage,
+  pickPageName,
+  renderTypedPage,
+  typedPageKind,
+  type TypedPageFields,
+  type TypedPageKind
+} from './memory-pages-core'
 import { dataDirReady, mkdirDataDir } from '../data-dir'
 import { atomicWriteFile } from './atomic-write'
 
@@ -138,6 +148,24 @@ async function writeIfAbsent(file: string, content: string): Promise<void> {
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return
     throw err
   }
+}
+
+// ---- Typed pages (memory U3) ------------------------------------------------
+
+/** File names under `pages/` that are typed pages, sorted; `[]` without the directory. */
+async function listTypedPages(memoryDir: string): Promise<string[]> {
+  const names = await listMd(path.join(memoryDir, 'pages'))
+  return names.filter((n) => typedPageKind(n.slice(0, -3)) !== null)
+}
+
+/** The typed pages as {@link MemoryFile}s (`pages/<kind>-<slug>`). */
+async function readTypedPages(memoryDir: string): Promise<MemoryFile[]> {
+  const out: MemoryFile[] = []
+  for (const name of await listTypedPages(memoryDir)) {
+    const content = await readMaybe(path.join(memoryDir, 'pages', name))
+    if (content !== null) out.push({ page: `pages/${name.slice(0, -3)}`, content })
+  }
+  return out
 }
 
 // ---- Scaffold (lazy, on first write) ---------------------------------------
@@ -452,13 +480,31 @@ export async function appendMemoryEntry(input: {
   watches?: string[]
   /** Campaign ch.6: the id of the entry this one replaces (same page). */
   supersedes?: string
+  /** Memory U3, typed pages: the title the file is named after. */
+  title?: string
+  /** Memory U3, typed pages: 1..5 `[[<page id>]]` links. */
+  evidence?: string[]
+  /** Memory U3, typed pages: the date the page holds from, when it is not today. */
+  validFrom?: string
+  /** Memory U3, typed pages: the proposal that wrote it. */
+  proposal?: string
+  /** Memory U3, typed pages: set when Harnu computed taint. */
+  taint?: 'tool-output'
 }): Promise<AppendResult> {
   const parsed = parseMemoryPage(input.page)
   if (!parsed.ok) return { ok: false, error: 'BAD_PAGE', detail: parsed.detail }
   const check = validateEntry(parsed.value, input.entry)
   if (!check.ok) return { ok: false, error: 'BAD_ENTRY', detail: check.detail }
+  const kind = parsed.value.page.startsWith('pages/')
+    ? typedPageKind(parsed.value.page.slice('pages/'.length))
+    : null
+  if (kind) {
+    const typed = validateTypedPage(input)
+    if (!typed.ok) return { ok: false, error: 'BAD_ENTRY', detail: typed.detail }
+  }
 
   await ensureScaffold(input.memoryDir, input.now, input.backlink)
+  if (kind) return writeTypedPage(input, kind)
 
   const file = resolvePageFile(input.memoryDir, parsed.value)
   if (!file) return { ok: false, error: 'PATH_ESCAPE', detail: 'page escapes the memory directory' }
@@ -489,6 +535,10 @@ export async function appendMemoryEntry(input: {
     let previous = existing ?? ''
     if (parsed.value.page === 'decisions') {
       const taken = new Set(parseEntries(previous).map((e) => e.meta.id))
+      for (const p of await readTypedPages(input.memoryDir)) {
+        const id = parseTypedPage(p.content)?.fields.id
+        if (id) taken.add(id)
+      }
       meta = {
         id: mintEntryId(input.entry, provenance.at, taken),
         validFrom: provenance.at,
@@ -533,6 +583,77 @@ export async function appendMemoryEntry(input: {
       file: parsed.value.file,
       bytes: Buffer.byteLength(content),
       ...(meta ? { entryId: meta.id } : {})
+    }
+  })
+}
+
+/**
+ * Write a NEW typed page (memory U3). The page id the caller gave names the kind; the file is
+ * named after the title, with `-2`, `-3` when taken, so no typed page is ever overwritten.
+ * Typed writes are serialized per memory, which keeps both the names and the ids unique.
+ */
+async function writeTypedPage(
+  input: Parameters<typeof appendMemoryEntry>[0],
+  kind: TypedPageKind
+): Promise<AppendResult> {
+  const dir = path.join(input.memoryDir, 'pages')
+  return withPageFileLock(dir, async (): Promise<AppendResult> => {
+    const title = (input.title ?? '').trim()
+    const at = formatMemoryDate(input.now)
+    const validFrom = input.validFrom ?? at
+
+    const pages = await readTypedPages(input.memoryDir)
+    const decisions = await readMaybe(path.join(input.memoryDir, 'decisions.md'))
+    const ids = new Set(parseEntries(decisions ?? '').map((e) => e.meta.id))
+    for (const p of pages) {
+      const id = parseTypedPage(p.content)?.fields.id
+      if (id) ids.add(id)
+    }
+    const id = mintEntryId(`${title}\n${input.entry.trim()}`, validFrom, ids)
+
+    const watches = (input.watches ?? []).map(normalizeWatch).filter(Boolean)
+    const fields: TypedPageFields = {
+      id,
+      kind,
+      title,
+      valid_from: validFrom,
+      author: input.author,
+      evidence: input.evidence ?? [],
+      ...(watches.length > 0 ? { watches } : {}),
+      ...(input.supersedes ? { supersedes: input.supersedes } : {}),
+      ...(input.proposal ? { proposal: input.proposal } : {}),
+      ...(input.taint ? { taint: input.taint } : {})
+    }
+    const provenance: Provenance = { author: input.author, at }
+    if (input.branch) provenance.branch = input.branch
+    if (input.sessionId) provenance.sessionId = input.sessionId
+    if (input.mission) provenance.mission = input.mission
+    const content = renderTypedPage(
+      fields,
+      buildMemoryWrite({ existing: '', entry: input.entry, provenance, mode: 'append' })
+    )
+
+    await mkdirDataDir(dir)
+    const taken = new Set((await listMd(dir)).map((n) => n.slice(0, -3)))
+    let name = pickPageName(kind, title, taken)
+    for (;;) {
+      try {
+        await fs.writeFile(path.join(dir, `${name}.md`), content, { flag: 'wx' })
+        break
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+        taken.add(name)
+        name = pickPageName(kind, title, taken)
+      }
+    }
+    await regenerateIndex(input.memoryDir, input.now)
+
+    return {
+      ok: true,
+      page: `pages/${name}`,
+      file: `pages/${name}.md`,
+      bytes: Buffer.byteLength(content),
+      entryId: id
     }
   })
 }
