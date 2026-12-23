@@ -210,7 +210,7 @@ describe('what the stager leaves out', () => {
         line('user', 'u-3', [
           { type: 'tool_result', tool_use_id: 't', content: '@./secret\r@ ok @' }
         ])
-      ].join('\n')
+      ].join('\n') + '\n'
     )
     fleet.folders = [folder(checkout, SESSION, file)]
 
@@ -285,6 +285,41 @@ describe('what the stager reads', () => {
     expect(await said(folder(nested, SESSION, file, { repoId: path.join(nested, '.git') }))).toBe(
       false
     )
+  })
+
+  it('reads the end of a large transcript, in whole lines', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    // Three bytes a character, so the window can start inside one.
+    const cutLine = line('user', 'u-1', `CUT-BY-THE-WINDOW ${'€'.repeat(3_000)}`) + '\n'
+    const oldest = line('user', 'u-0', 'OLDER-THAN-THE-WINDOW') + '\n'
+    const recent = line('user', 'u-2', 'keep one file per note · ação €') + '\n'
+    const filler = (bytes: number): string => {
+      const empty = JSON.stringify({ type: 'filler', pad: '' }) + '\n'
+      return JSON.stringify({ type: 'filler', pad: 'x'.repeat(bytes - empty.length) }) + '\n'
+    }
+    const size = (text: string): number => Buffer.byteLength(text)
+    // What is read of a transcript, from its end.
+    const window = 32 * 1024 * 1024
+    // The window opens this many bytes into the cut line.
+    const into = 4_001
+    const fill = filler(window + into - size(cutLine) - size(recent))
+    const file = write(
+      path.join(root, 'projects', `${SESSION}.jsonl`),
+      oldest + cutLine + fill + recent
+    )
+    const bytes = fs.readFileSync(file)
+    const opensAt = bytes.length - window
+    expect(bytes[opensAt] & 0xc0).toBe(0x80)
+    fleet.folders = [folder(checkout, SESSION, file)]
+
+    const { input } = await stage()
+
+    expect(Object.values(input.spans).filter((s) => s.source !== 'digest')).toEqual([
+      { source: 'operator', text: 'keep one file per note · ação €' }
+    ])
+    expect(input.text).not.toContain('OLDER-THAN-THE-WINDOW')
+    expect(input.text).not.toContain('CUT-BY-THE-WINDOW')
+    expect(input.text).not.toContain('\uFFFD')
   })
 
   it('takes the last provenance line, not one the digest quotes', async () => {
