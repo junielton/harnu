@@ -598,3 +598,16 @@ export function shouldNotifyDigestFailure(
 ): boolean {
   return lastNoticeAt === undefined || nowMs - lastNoticeAt >= DIGEST_FAILURE_NOTICE_MS
 }
+
+/** Why no digest is written: the folder's digests are off, or the session ran before they went back on. */
+export type DigestRefusal = 'off' | 'before-on'
+
+/** A session a digest would be written for. */
+export interface DigestSource {
+  /** The folder the session ran in. */
+  folder: string
+  /** The repository that takes over for a folder that is gone and has no value of its own. */
+  ownerRepo?: string
+  /** The session's last activity; null when the transcript does not say. */
+  lastAt: string | null
+}

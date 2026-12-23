@@ -13,6 +13,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { cwdFromTranscriptHead, slugOfPath } from './gc-transcripts'
 import type { GcExpected } from './gc-wire'
+import type { DigestRefusal } from '../mcp/digest-core'
 
 /** One project folder with orphaned transcripts, as the Cleanup screen lists it. */
 export interface OrphanTranscriptItem {
@@ -43,9 +44,15 @@ export interface OrphanTranscriptItem {
    * What the memory digest of these sessions looks like (memory U1 S-5): `total` counts the
    * sessions with at least `minUserTurns` user turns, `done` those with a digest in the owning
    * repo's memory, `home` that repo (`null`: none). Set by `digestOrphans`; absent when the
-   * item was listed without that step.
+   * item was listed without that step. `refused`: that many of the missing ones get no digest
+   * because session digests are off for the folder, or were when they ran.
    */
-  digest?: { done: number; total: number; home: string | null }
+  digest?: {
+    done: number
+    total: number
+    home: string | null
+    refused?: { why: DigestRefusal; sessions: number }
+  }
 }
 
 export const ORPHAN_TRANSCRIPT_PREFIX = 'transcripts:'
