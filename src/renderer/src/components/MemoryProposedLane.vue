@@ -38,7 +38,12 @@ const opened = ref<Set<string>>(new Set())
 const editing = ref<{ id: string; title: string; body: string } | null>(null)
 const notice = ref('')
 const busy = ref(false)
-const view = ref<{ id: string; title: string; content: string } | null>(null)
+const view = ref<{
+  id: string
+  opener: 'open' | 'evidence'
+  title: string
+  content: string
+} | null>(null)
 
 function load(): Promise<void[]> {
   return Promise.all([memory.loadLane(props.folder), memory.loadConsolidation(props.folder)])
@@ -79,7 +84,7 @@ function focusRow(id: string | undefined): void {
 /** Runs one action on a row, then puts the focus where the operator goes on from. */
 async function answer(
   row: LaneRow,
-  run: () => Promise<{ ok: boolean; code?: string }>
+  run: () => Promise<{ ok: boolean; code?: string; file?: string }>
 ): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -87,7 +92,7 @@ async function answer(
   const at = order.indexOf(row.id)
   // The rows after it first, then the ones before it, nearest first.
   const near = [...order.slice(at + 1), ...order.slice(0, at).reverse()]
-  const res = await run().catch(() => ({ ok: false, code: 'FAILED' }))
+  const res = await run().catch(() => ({ ok: false, code: 'FAILED', file: undefined }))
   await load()
   busy.value = false
   if (res.ok) {
@@ -98,7 +103,9 @@ async function answer(
     return
   }
   const key = `memoryPane.proposed.refused.${res.code}`
-  notice.value = t(te(key) ? key : 'memoryPane.proposed.refused.FAILED')
+  notice.value = res.file
+    ? t('memoryPane.proposed.refused.FILE', { file: res.file })
+    : t(te(key) ? key : 'memoryPane.proposed.refused.FAILED')
   focusRow(ids().includes(row.id) ? row.id : near.find((id) => ids().includes(id)))
 }
 
@@ -109,6 +116,7 @@ function accept(row: LaneRow, keepBoth = false): Promise<void> {
       folder: props.folder,
       id: row.id,
       replaces: row.replaces?.id ?? null,
+      ...(row.replaces?.seen !== undefined ? { seen: row.replaces.seen } : {}),
       ...(edit ? { edit: { title: edit.title, body: edit.body } } : {}),
       ...(keepBoth ? { keepBoth: true } : {})
     })
@@ -119,14 +127,32 @@ const reject = (row: LaneRow): Promise<void> =>
 const revert = (row: LaneRow): Promise<void> =>
   answer(row, () => window.api.memoryProposalRevert(props.folder, row.id))
 
+/** A button that changes what its row shows is gone with it: the focus has to be put somewhere. */
+function focusIn(id: string, selector: string): void {
+  void nextTick(() =>
+    root.value?.querySelector<HTMLElement>(`[data-proposal="${id}"] ${selector}`)?.focus()
+  )
+}
+
 function edit(row: LaneRow): void {
   editing.value = { id: row.id, title: row.title, body: row.body }
   opened.value = new Set([...opened.value, row.id])
+  focusIn(row.id, 'input')
+}
+
+function cancel(row: LaneRow): void {
+  editing.value = null
+  focusIn(row.id, '[data-act="edit"]')
 }
 
 const nameOf = (digest: string): string => digest.slice(digest.indexOf('/') + 1)
 
-async function openPage(row: LaneRow, page: string, title: string): Promise<void> {
+async function openPage(
+  row: LaneRow,
+  opener: 'open' | 'evidence',
+  page: string,
+  title: string
+): Promise<void> {
   const res = await window.api.memoryPageRead(props.folder, page).catch(() => null)
   if (!res?.ok) {
     notice.value = t('memoryPane.proposed.pageGone')
@@ -135,15 +161,17 @@ async function openPage(row: LaneRow, page: string, title: string): Promise<void
   notice.value = ''
   view.value = {
     id: row.id,
+    opener,
     title,
     content: res.content.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
   }
+  void nextTick(() => root.value?.querySelector<HTMLElement>('[data-act="back"]')?.focus())
 }
 
 function back(): void {
-  const id = view.value?.id
+  const was = view.value
   view.value = null
-  focusRow(id)
+  if (was) focusIn(was.id, `[data-act="${was.opener}"]`)
 }
 
 const replacesKey = (section: Section, row: LaneRow): string =>
@@ -151,9 +179,16 @@ const replacesKey = (section: Section, row: LaneRow): string =>
 
 /** What the buttons of a parked row will do. */
 function effectOf(row: LaneRow): string {
-  if (row.duplicate) return ''
-  if (row.weak) return t('memoryPane.proposed.effect.weak')
-  return t(`memoryPane.proposed.effect.${row.replaces ? 'acceptReplacing' : 'accept'}`)
+  // Only an edit can accept a duplicate, and one that keeps the title makes a second page of it.
+  if (row.duplicate) {
+    const title = editing.value?.id === row.id ? editing.value.title : null
+    const same = title?.trim().toLowerCase() === row.title.trim().toLowerCase()
+    return same ? t('memoryPane.proposed.effect.beside') : ''
+  }
+  // A line of `decisions.md` is marked, not retired: it stays in its file.
+  const entry = row.replaces?.entry ? 'Entry' : ''
+  if (row.weak) return t(`memoryPane.proposed.effect.weak${entry}`)
+  return t(`memoryPane.proposed.effect.${row.replaces ? `acceptReplacing${entry}` : 'accept'}`)
 }
 const reasonText = (reason: string): string => t(`memoryPane.proposed.reason.${reason}`)
 
@@ -252,7 +287,7 @@ const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id
                   class="flex size-4 items-center justify-center rounded-xs text-text-3 transition-colors hover:text-text"
                   :title="$t('memoryPane.proposed.openPage')"
                   :aria-label="$t('memoryPane.proposed.openPage')"
-                  @click="openPage(row, row.page!, row.title)"
+                  @click="openPage(row, 'open', row.page!, row.title)"
                 >
                   <FileText :size="12" :stroke-width="1.6" />
                 </button>
@@ -332,7 +367,7 @@ const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id
                   data-act="evidence"
                   class="rounded-xs text-left text-text-3 underline-offset-2 transition-colors hover:text-text hover:underline"
                   style="font-size: 11px; margin-top: 4px"
-                  @click="openPage(row, row.digest, nameOf(row.digest))"
+                  @click="openPage(row, 'evidence', row.digest, nameOf(row.digest))"
                 >
                   {{ $t('memoryPane.proposed.source', { name: nameOf(row.digest) }) }}
                 </button>
@@ -398,7 +433,7 @@ const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id
                   data-act="cancel"
                   class="rounded-sm border border-border text-text-2 transition hover:bg-surface-2 hover:text-text"
                   style="font-size: 11.5px; padding: 2px 8px"
-                  @click="editing = null"
+                  @click="cancel(row)"
                 >
                   {{ $t('memoryPane.proposed.cancel') }}
                 </button>
