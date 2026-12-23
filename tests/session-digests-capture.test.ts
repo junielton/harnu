@@ -3,7 +3,7 @@
  * the real engine and the real switch, with a folder that is on as the control.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -20,6 +20,8 @@ import {
   type DigestEngineDeps
 } from '../src/main/mcp/digest-engine'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
+import { readTranscriptFacts } from '../src/main/mcp/digest-io'
+import { serializeDigestState, type DigestState } from '../src/main/mcp/digest-state'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
 import type { HookTaskEvent } from '../src/main/detect/task-state-hub'
 
@@ -169,5 +171,99 @@ describe('session digests off for a folder', () => {
     const { e, written } = engine()
     await e.digestNow('off-1', 'ended')
     expect(written).toEqual(['off-1'])
+  })
+})
+
+// The state file keeps what each digest saw, so it may hold only what a written digest held (V1).
+describe('the engine state of a folder that goes off', () => {
+  const ON_WORDS = 'SAID-WHILE-ON'
+  const OFF_WORDS = 'SAID-WHILE-OFF'
+
+  /** Appends one exchange: a user turn and what the assistant answered. */
+  function say(id: string, words: string, at: string): void {
+    const turn = (type: 'user' | 'assistant', content: unknown): string =>
+      `${JSON.stringify({ type, timestamp: at, message: { role: type, id: `m-${words}`, content } })}\n`
+    appendFileSync(
+      join(tmp, `${id}.jsonl`),
+      turn('user', `${words}: please`) +
+        turn('assistant', [{ type: 'text', text: `${words}: done` }])
+    )
+  }
+
+  /** The real reader over real files, so what is saved is what was really read. */
+  async function digestedWhileOn(state?: DigestState) {
+    for (const id of ['on-said', 'on-other'])
+      for (let i = 0; i < 3; i++) say(id, ON_WORDS, `2026-12-23T10:0${i}:00.000Z`)
+    const saved: DigestState[] = []
+    const reads: Array<number | undefined> = []
+    const { e, written } = engine({
+      resolveSession: async (id) => ({
+        transcriptPath: join(tmp, `${id}.jsonl`),
+        folder: offFolder
+      }),
+      readFacts: (path, from) => {
+        reads.push(from?.offset)
+        return readTranscriptFacts(path, from)
+      },
+      saveState: (s) => void saved.push(s)
+    })
+    await setSessionDigests(offFolder, true, Date.parse('2026-12-23T09:00:00.000Z'))
+    await e.digestNow('on-said', 'compact')
+    expect(written).toEqual(['on-said'])
+    const stored = (): string => serializeDigestState(saved[saved.length - 1])
+    return { e, written, saved, reads, stored }
+  }
+
+  /** Another folder's digest, which writes the whole state again. */
+  async function anotherDigests(e: ReturnType<typeof engine>['e']): Promise<void> {
+    await setSessionDigests(offFolder, true, Date.parse('2026-12-23T09:00:00.000Z'))
+    await e.digestNow('on-other', 'compact')
+  }
+
+  it('saves none of what was said after the switch went off', async () => {
+    const { e, written, stored } = await digestedWhileOn()
+    await setSessionDigests(offFolder, false)
+    say('on-said', OFF_WORDS, '2026-12-23T10:30:00.000Z')
+    await e.digestNow('on-said', 'compact')
+    await anotherDigests(e)
+    expect(written).toEqual(['on-said', 'on-other'])
+    expect(stored()).not.toContain(OFF_WORDS)
+    // What the written digest held is still there, so a restart does not digest it twice.
+    expect(Object.keys(JSON.parse(stored()).sessions).sort()).toEqual(['on-other', 'on-said'])
+    expect(stored()).toContain(ON_WORDS)
+  })
+
+  it('saves none of what a session said before digests came back on', async () => {
+    const { e, written, stored } = await digestedWhileOn()
+    await setSessionDigests(offFolder, false)
+    say('on-said', OFF_WORDS, '2026-12-23T10:30:00.000Z')
+    await setSessionDigests(offFolder, true, Date.parse('2026-12-23T10:45:00.000Z'))
+    await e.digestNow('on-said', 'compact')
+    expect(written).toEqual(['on-said'])
+    // The other session is older than the switch-on too, so it says something new first.
+    say('on-other', ON_WORDS, '2026-12-23T11:00:00.000Z')
+    await e.digestNow('on-other', 'compact')
+    expect(written).toEqual(['on-said', 'on-other'])
+    expect(stored()).not.toContain(OFF_WORDS)
+  })
+
+  // The read cursor stays in memory, so a session that is off is not read from the start each time.
+  it('reads a session that is off whole only once, however often it goes idle', async () => {
+    for (let i = 0; i < 3; i++) say('on-quiet', OFF_WORDS, `2026-12-23T10:0${i}:00.000Z`)
+    const reads: Array<number | undefined> = []
+    const { e, written } = engine({
+      resolveSession: async (id) => ({
+        transcriptPath: join(tmp, `${id}.jsonl`),
+        folder: offFolder
+      }),
+      readFacts: (path, from) => {
+        reads.push(from?.offset)
+        return readTranscriptFacts(path, from)
+      }
+    })
+    for (let i = 0; i < 10; i++) await e.digestNow('on-quiet', 'idle')
+    expect(written).toEqual([])
+    expect(reads).toHaveLength(10)
+    expect(reads.filter((offset) => offset === undefined)).toHaveLength(1)
   })
 })
