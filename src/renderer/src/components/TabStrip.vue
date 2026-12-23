@@ -211,7 +211,7 @@ function withDot(view: TabView): TabView {
 }
 
 /** Whether an agent's tab of this strip is still unseen. */
-const isUnseen = (id: string): boolean => unseenAgentTabs.value.has(markKey(props.folder, id))
+const isUnseen = (id: string): boolean => unseenAgentTabs.value.has(markKey(props.folder ?? '', id))
 
 const views = computed<TabView[]>(() =>
   props.group.tabOrder.map((id) => {
@@ -376,7 +376,7 @@ function attend(): void {
   )
   if (onScreen) {
     for (const id of seen.inView) {
-      if (takeShine(markKey(props.folder, id)) && !reducedMotion()) next.add(id)
+      if (takeShine(markKey(props.folder ?? '', id)) && !reducedMotion()) next.add(id)
     }
   }
   if (next.size !== shining.value.size || [...next].some((id) => !shining.value.has(id))) {

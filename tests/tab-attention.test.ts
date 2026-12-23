@@ -229,6 +229,8 @@ async function show(id: string): Promise<void> {
 async function agentOpensFile(name = 'report.md'): Promise<string> {
   const id = buildDispatchActions().addMarkdownHelper(A, `${A}/${name}`, A)
   await settle()
+  // Under a loaded machine the strip can draw later than a few ticks: wait for the tab itself.
+  if (wrapper) await vi.waitFor(() => expect(tab(id)).not.toBeNull())
   return id
 }
 
@@ -328,6 +330,10 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  // The folder on screen again, so the sidebar's delayed "agent opened a pane" alert drops instead of firing after
+  // the test environment is gone.
+  useSessionsStore().selectFolder(A)
+  await settle()
   wrapper?.unmount()
   wrapper = null
   if (group) paneSync.reportShownTab(A, group, null)
