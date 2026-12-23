@@ -43,7 +43,7 @@ import {
   closedCallEnv,
   closedCallRouting
 } from './policy'
-import { usesAnotherProvider } from './provider'
+import { usesAnotherProvider, type OtherProvider } from './provider'
 import { parseReply } from './reply'
 import {
   addTaskEventObserver,
@@ -113,7 +113,13 @@ export type TickReport =
       /** The last digest consolidation is done with, after this tick. */
       watermark: string | null
     }
-  | { kind: 'memory-sweep'; at: string; skipped: SkipReason }
+  | {
+      kind: 'memory-sweep'
+      at: string
+      skipped: SkipReason
+      /** With `other-provider`: the worktree that has it, named as the sidebar does. */
+      folder?: string
+    }
 
 /** What the Memory pane shows of a repository's consolidation. */
 export interface ConsolidationView {
@@ -475,9 +481,10 @@ async function completeSupersedes(memoryDir: string): Promise<void> {
 
 // ---- reports -----------------------------------------------------------------
 
-async function skip(at: Location, reason: SkipReason): Promise<void> {
+async function skip(at: Location, reason: SkipReason, where?: OtherProvider): Promise<void> {
   await updateState(at.memoryDir, (repo) => {
-    repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: reason }
+    const now = new Date().toISOString()
+    repo.lastReport = { kind: 'memory-sweep', at: now, skipped: reason, ...where }
   })
 }
 
@@ -523,6 +530,7 @@ async function refusal(folder: string): Promise<Refusal | null> {
 interface Ending {
   how: 'exit' | 'timeout' | 'stopped' | 'overflow' | 'no-start' | 'not-sent'
   why?: NotSent
+  where?: OtherProvider
   code: number
   stdout: string
 }
@@ -546,11 +554,13 @@ async function closedCall(
     asked = why
   }
   onStop((why) => stop(why))
-  const no =
-    (await refusal(job.repo)) ??
-    ((await usesAnotherProvider(job.repo, checkout)) ? ('other-provider' as const) : null)
-  const why = asked ?? no
-  if (why) return { how: 'not-sent', why, code: 1, stdout: '' }
+  const no = await refusal(job.repo)
+  const other = no ? null : await usesAnotherProvider(job.repo, checkout)
+  const why = asked ?? no ?? (other ? 'other-provider' : null)
+  if (why) {
+    const where = why === 'other-provider' ? (other ?? undefined) : undefined
+    return { how: 'not-sent', why, where, code: 1, stdout: '' }
+  }
 
   return new Promise((resolve) => {
     let stdout = ''
@@ -686,7 +696,8 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
       all.spentAll = charged(all.spentAll, started, -RESERVE_TOKENS)
       const why = ended.why as NotSent
       if (why === 'quit') return
-      repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: why }
+      const now = new Date().toISOString()
+      repo.lastReport = { kind: 'memory-sweep', at: now, skipped: why, ...ended.where }
     })
     return BEAT_MS
   }
@@ -764,8 +775,9 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, no)
     return null
   }
-  if (await usesAnotherProvider(folder, at.checkout)) {
-    await skip(at, 'other-provider')
+  const other = await usesAnotherProvider(folder, at.checkout)
+  if (other) {
+    await skip(at, 'other-provider', other)
     return null
   }
   const saved = await readState()
