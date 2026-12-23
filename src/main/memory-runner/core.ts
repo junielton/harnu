@@ -8,6 +8,7 @@
  * `auto`: Harnu decides all three here.
  */
 
+import { createHash } from 'node:crypto'
 import { lintSecrets, MEMORY_ENTRY_MAX_CHARS } from '../mcp/memory-core'
 import { normalizeWatch } from '../mcp/memory-entries'
 import {
@@ -406,4 +407,57 @@ export function validateProposal(
       ...(tainted ? { taint: 'tool-output' as const } : {})
     }
   }
+}
+
+// ---- What a proposal replaces ---------------------------------------------------
+
+/**
+ * A body's identity: the provenance stamp (and a `decisions.md` entry's meta line) stripped,
+ * whitespace collapsed, sha256 hex. Every builder of a {@link LiveTarget} uses it.
+ */
+export function bodyHash(body: string): string {
+  const own = normalizeBreaks(body)
+    .split('\n')
+    .filter((line) => !/^\s*> (?:provenance|entry):/.test(line))
+    .join('\n')
+  return createHash('sha256').update(own.replace(/\s+/g, ' ').trim()).digest('hex')
+}
+
+const normalizedTitle = (title: string): string =>
+  title
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[\p{P}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/**
+ * The live target a proposal replaces, or the one it merely repeats. The model's `supersedes` is a
+ * hint: it counts only when that target is live, of the same kind, and also matches by title or by
+ * a shared watch. Else the same-kind target with an equal title, else the one sharing the most
+ * watches; ties go to the newest.
+ */
+export function matchSupersede(
+  p: ValidProposal,
+  live: LiveTarget[]
+): { target: LiveTarget; via: 'named' | 'title' | 'watches' } | { duplicate: LiveTarget } | null {
+  const sameKind = live.filter((t) => t.kind === p.kind).sort(byNewest)
+  const title = normalizedTitle(p.title)
+  const sameTitle = (t: LiveTarget): boolean => title !== '' && normalizedTitle(t.title) === title
+
+  const hash = bodyHash(p.body)
+  const duplicate = sameKind.find((t) => sameTitle(t) && t.bodyHash === hash)
+  if (duplicate) return { duplicate }
+
+  const watches = new Set((p.watches ?? []).map(normalizeWatch))
+  const shared = (t: LiveTarget): number =>
+    new Set(t.watches.map(normalizeWatch).filter((w) => watches.has(w))).size
+
+  const named = sameKind.find((t) => t.id === p.supersedes)
+  if (named && (sameTitle(named) || shared(named) > 0)) return { target: named, via: 'named' }
+  const titled = sameKind.find(sameTitle)
+  if (titled) return { target: titled, via: 'title' }
+  // The sort is stable, so equal counts keep the newest first.
+  const [watched] = [...sameKind].sort((a, b) => shared(b) - shared(a))
+  return watched && shared(watched) > 0 ? { target: watched, via: 'watches' } : null
 }
