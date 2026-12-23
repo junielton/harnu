@@ -1,0 +1,11 @@
+{
+  "proposals": [
+    {
+      "kind": "decision",
+      "title": "Each note is stored as its own JSON file",
+      "body": "The store writes one file per note, named after the note id, so a broken write can only lose one note.",
+      "evidence": ["u1", "a2"],
+      "watches": ["src/notes/store.ts", "notes"]
+    }
+  ]
+}
