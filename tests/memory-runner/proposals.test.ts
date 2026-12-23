@@ -1092,6 +1092,36 @@ describe('hot.md quotes the decisions that are live', () => {
       'Sync runs hourly ([[pages/decision-sync-runs-hourly]])'
     )
   })
+
+  it('keeps an entry of decisions.md ahead of the typed pages of the same day', async () => {
+    const r = await repo('example-web')
+    const morning = Date.parse('2026-12-20T09:00:00Z')
+    for (const title of ['Alpha runs', 'Bravo runs', 'Charlie runs', 'Delta runs', 'Echo runs']) {
+      await appendMemoryEntry({
+        memoryDir: r.memoryDir,
+        page: 'pages/decision-page',
+        entry: `${title}.`,
+        title,
+        author: 'agent',
+        sessionId: SID,
+        now: morning,
+        evidence: ['[[decisions]]']
+      })
+    }
+    await appendMemoryEntry({
+      memoryDir: r.memoryDir,
+      page: 'decisions',
+      entry: 'The cache is cleared at night',
+      author: 'human',
+      sessionId: SID,
+      now: morning + 9 * 3_600_000
+    })
+
+    const titles = await quoted(r)
+
+    expect(titles).toHaveLength(5)
+    expect(titles).toContain('The cache is cleared at night')
+  })
 })
 
 // ---- a log that cannot be used -------------------------------------------------
