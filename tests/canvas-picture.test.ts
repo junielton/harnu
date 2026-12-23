@@ -39,6 +39,7 @@ import { registerCommandBridge } from '../src/main/command-bridge-ipc'
 import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { parseViewCanvas } from '../src/main/mcp/validate'
+import { planToolCall } from '../src/main/mcp/plan-tool-call'
 import { CANVAS_PICTURE_COMMAND } from '../src/main/mcp/canvas-picture'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { COMMAND_OPS } from '../src/renderer/src/stores/command-router'
@@ -441,5 +442,18 @@ describe('what the two sides share', () => {
     ] satisfies ProblemKind[]) {
       expect(text).toContain(kind)
     }
+  })
+})
+
+describe('view_canvas and a blocked folder', () => {
+  it('is refused there, like every call', () => {
+    const plan = planToolCall({
+      tool: 'view_canvas',
+      input: { folder: '/work/app' },
+      policy: { serverEnabled: true, denyFolders: ['/work/app'], knownRoots: [], ask: false },
+      now: 0
+    })
+    expect(plan.verdict).toBe('deny')
+    expect(plan.auditRecord.result).toBe('FOLDER_NOT_ALLOWED')
   })
 })
