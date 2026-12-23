@@ -1,6 +1,6 @@
 /** The per-folder switch of the boot handoff (memory U2, spec F-6). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -46,5 +46,25 @@ describe('handoff injection switch', () => {
     await setUserProjectHandoffInjection(worktree, true)
     await expect(getUserProjectHandoffInjection(worktree)).resolves.toBe(true)
     await expect(getUserProjectHandoffInjection(repo)).resolves.toBe(false)
+  })
+
+  // A hook reports the session's current folder, which a `cd` moves below the one it started in.
+  it('holds in a subfolder of the checkout', async () => {
+    const deep = join(repo, 'src', 'lib')
+    const inWorktree = join(worktree, 'src')
+    mkdirSync(join(repo, '.git'))
+    writeFileSync(join(worktree, '.git'), 'gitdir: elsewhere\n')
+    mkdirSync(deep, { recursive: true })
+    mkdirSync(inWorktree)
+
+    await setUserProjectHandoffInjection(repo, false)
+    await expect(getUserProjectHandoffInjection(deep)).resolves.toBe(false)
+    await expect(getUserProjectHandoffInjection(inWorktree)).resolves.toBe(false)
+
+    // The worktree's own value is nearer than its repo's, and a subfolder's own nearer still.
+    await setUserProjectHandoffInjection(worktree, true)
+    await expect(getUserProjectHandoffInjection(inWorktree)).resolves.toBe(true)
+    await setUserProjectHandoffInjection(deep, true)
+    await expect(getUserProjectHandoffInjection(deep)).resolves.toBe(true)
   })
 })
