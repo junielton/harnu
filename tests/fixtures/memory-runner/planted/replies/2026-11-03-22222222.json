@@ -1,0 +1,11 @@
+{
+  "proposals": [
+    {
+      "kind": "decision",
+      "title": "Search runs in the browser with no server index",
+      "body": "The list is small, so filtering happens on the client and the server only hands over the notes.",
+      "evidence": ["u1", "a2"],
+      "watches": ["src/search/"]
+    }
+  ]
+}
