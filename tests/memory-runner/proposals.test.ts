@@ -1152,7 +1152,10 @@ describe('with another provider, only the call stops', () => {
     expect(calls()).toBe(sent)
   })
 
-  it('still finishes what was left half done, which takes no call', async () => {
+  it.each([
+    ['another provider', JSON.stringify({ apiKeyHelper: '/bin/true' }), 'other-provider'],
+    ['settings that do not parse', '{ not json', 'settings-unreadable']
+  ])('still finishes what was left half done, with %s', async (_, settings, reason) => {
     const r = await consolidating()
     await consolidate(r, [proposal('One file per note')])
     // A quit between the reply and the page: the line is there, nothing else.
@@ -1160,10 +1163,10 @@ describe('with another provider, only the call stops', () => {
     fs.writeFileSync(monthFile(r), `${first}\n`)
     fs.rmSync(path.join(r.memoryDir, 'pages', pages(r)[0]))
     const sent = calls()
-    provider()
+    write(path.join(root, 'claude-config', 'settings.json'), settings)
 
     digest(r)
-    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'other-provider' })
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: reason })
 
     expect(log(r).map((l) => l.state)).toEqual(['proposed', 'applied'])
     expect(pages(r)).toHaveLength(1)
