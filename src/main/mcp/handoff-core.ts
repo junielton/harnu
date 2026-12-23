@@ -504,9 +504,16 @@ function headerTime(at: string | null | undefined): string | undefined {
 export const pageBranch = (page: string): string | undefined =>
   headerBranch(/^branch: (.+)$/m.exec(split(page).frontmatter)?.[1])
 
+/** Characters a reader does not see, which some text keeps on purpose (joiners, direction marks). */
+const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu
+const FENCE_TAG = /^<\s*\/?\s*harnu-(?:handoff|session-prompts)/i
+
 /** Text that goes inside a fence: no control characters, and no way to open or close one. */
 function fenced(text: string): string {
-  return stripControlChars(text).replace(/<(?=\s*\/?\s*harnu-(?:handoff|session-prompts))/gi, '‹')
+  // A tag is judged by what is seen of it, so nothing unseen inside it lets it through.
+  return stripControlChars(text).replace(/<[^<>]*/g, (at) =>
+    FENCE_TAG.test(at.replace(UNSEEN, '')) ? `‹${at.slice(1)}` : at
+  )
 }
 
 /**
