@@ -47,6 +47,7 @@ import {
   type ImportState
 } from '../src/main/mcp/digest-import'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
+import { clearGitProbeCache } from '../src/main/git-probe'
 import { createHandoffWriter } from '../src/main/memory-handoff'
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z')
@@ -87,6 +88,9 @@ const git = (dir: string, args: string[], at?: string): string =>
 const commit = (dir: string, subject: string, at: string): void =>
   void git(dir, ['commit', '-q', '--allow-empty', '-m', subject], at)
 
+/** Run as the engine is about to read a session's git evidence. */
+let beforeGit: () => void
+
 /** What the engine handed to the state file, one entry per write. */
 let saved: DigestState[]
 
@@ -102,6 +106,7 @@ beforeEach(() => {
   commit(repo, 'chore: start', '2026-01-01T00:00:00.000Z')
   live = new Set()
   between = () => undefined
+  beforeGit = () => undefined
   transcripts = new Map()
   engine = createDigestEngine({
     resolveSession: async (id) => {
@@ -110,7 +115,10 @@ beforeEach(() => {
     },
     readFacts: readTranscriptFacts,
     readTruth: readTranscriptTruth,
-    gatherGit: gatherGitEvidence,
+    gatherGit: (...args) => {
+      beforeGit()
+      return gatherGitEvidence(...args)
+    },
     writeDigest,
     captureRefusal: digestRefusal,
     writeHandoff: async () => undefined,
@@ -358,7 +366,7 @@ describe('I1: putting the answer away', () => {
     const subject = importer()
     await run(subject)
     await subject.dismiss(repo)
-    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+    expect(await subject.state(repo)).toEqual({ phase: 'idle', complete: true })
   })
 })
 
@@ -909,5 +917,366 @@ describe('I8: the switch', () => {
     await setSessionDigests(repo, true, NOW)
     await engine.digestNow(sid(1), 'ended')
     expect(pages()).toEqual([])
+  })
+})
+
+/** A commit made inside the three minutes of a session dated {@link MARCH}. */
+const IN_MARCH = '2026-03-04T10:00:30.000Z'
+
+/** A linked worktree of the repository with one session that committed in it. */
+function worktreeSession(path: string, branch: string, n: number): void {
+  git(repo, ['worktree', 'add', '-q', '-b', branch, path])
+  commit(path, `feat: from ${branch}`, IN_MARCH)
+  transcript(sid(n), { folder: path, branch, committed: IN_MARCH })
+}
+
+const removeWorktree = (path: string): void =>
+  void git(repo, ['worktree', 'remove', '--force', path])
+
+describe('a worktree removed once its sessions are counted', () => {
+  const beside = (): string => join(tmp, 'proj-late')
+
+  /** No folder again, its pages in the repository, and words that are true of a removed folder. */
+  function removedAndSaidSo(folders: string[]): void {
+    for (const folder of folders) expect(existsSync(folder)).toBe(false)
+    const names = pages()
+    expect(names).toHaveLength(folders.length)
+    for (const name of names) {
+      expect(page(name)).not.toContain('Not a git repository')
+      expect(page(name)).toContain('evidence: orphan')
+      expect(page(name)).toContain('feat: from')
+    }
+  }
+
+  for (const [when, forget] of [
+    ['after the git probe has forgotten it', true],
+    ['inside the 60 s the git probe remembers it', false]
+  ] as const) {
+    it(`is not created again, ${when}`, async () => {
+      worktreeSession(beside(), 'feat/late', 1)
+      const subject = importer()
+      await subject.scan(repo)
+      removeWorktree(beside())
+      if (forget) clearGitProbeCache()
+      await subject.start(repo)
+      expect(await subject.state(repo)).toMatchObject({ counts: { written: 1, failed: 0 } })
+      removedAndSaidSo([beside()])
+    })
+  }
+
+  it('is not created again when removed between two sessions of a run', async () => {
+    const second = join(tmp, 'proj-second')
+    worktreeSession(beside(), 'feat/late', 1)
+    worktreeSession(second, 'feat/second', 2)
+    let removed = false
+    const result = await run(importer(), repo, () => {
+      if (removed) return
+      removed = true
+      removeWorktree(beside())
+      removeWorktree(second)
+    })
+    expect(result).toMatchObject({ counts: { written: 2, failed: 0 } })
+    expect(existsSync(beside())).toBe(false)
+    expect(existsSync(second)).toBe(false)
+    expect(pages()).toHaveLength(2)
+    for (const name of pages()) expect(page(name)).not.toContain('Not a git repository')
+  })
+
+  it('says it was removed when it went while git was reading it', async () => {
+    worktreeSession(beside(), 'feat/late', 1)
+    const subject = importer()
+    await subject.scan(repo)
+    beforeGit = () => {
+      beforeGit = () => undefined
+      removeWorktree(beside())
+    }
+    await subject.start(repo)
+    removedAndSaidSo([beside()])
+  })
+
+  it('says it was removed when it was under .claude/worktrees', async () => {
+    const tree = join(repo, '.claude', 'worktrees', 'late')
+    worktreeSession(tree, 'feat/late', 1)
+    const subject = importer()
+    await subject.scan(repo)
+    removeWorktree(tree)
+    await subject.start(repo)
+    removedAndSaidSo([tree])
+  })
+
+  it('still obeys its own switch, turned off after the count', async () => {
+    worktreeSession(beside(), 'feat/late', 1)
+    const subject = importer()
+    await subject.scan(repo)
+    await setSessionDigests(beside(), false)
+    removeWorktree(beside())
+    clearGitProbeCache()
+    await subject.start(repo)
+    expect(await subject.state(repo)).toMatchObject({ counts: { written: 0, skipped: { off: 1 } } })
+    expect(existsSync(beside())).toBe(false)
+    expect(pages()).toEqual([])
+  })
+
+  it('writes nothing where the memory’s own folder is gone', async () => {
+    const notes = join(tmp, 'notes')
+    mkdirSync(notes)
+    transcript(sid(1), { folder: notes })
+    const subject = importer()
+    await subject.scan(notes)
+    rmSync(notes, { recursive: true })
+    clearGitProbeCache()
+    await subject.start(notes)
+    expect(await subject.state(notes)).toMatchObject({ counts: { written: 0, failed: 1 } })
+    expect(existsSync(notes)).toBe(false)
+  })
+})
+
+describe('a removed folder goes only to the repository that can be shown to have had it', () => {
+  const WORDS = 'WORDS OF THE OTHER PROJECT'
+
+  /** A repository below `parent`, with a session in a worktree kept beside it, then removed. */
+  function otherRepoBelow(parent: string): { other: string; tree: string } {
+    const other = join(parent, 'other')
+    mkdirSync(other, { recursive: true })
+    git(other, ['init', '-q', '-b', 'main'])
+    commit(other, 'chore: start', '2026-01-01T00:00:00.000Z')
+    const tree = join(parent, 'other-feature')
+    git(other, ['worktree', 'add', '-q', '-b', 'feat/x', tree])
+    transcript(sid(2), { folder: tree, branch: 'feat/x', at: APRIL, last: WORDS })
+    return { other, tree }
+  }
+
+  /** The import of `folder` took only its own session. */
+  async function onlyItsOwn(folder: string): Promise<void> {
+    const subject = importer()
+    await subject.scan(folder)
+    expect(await subject.state(folder)).toMatchObject({ phase: 'ready', count: 1, gone: 0 })
+    await subject.start(folder)
+    expect(pages(folder)).toEqual(['2026-03-04-aaaaaaa1.md'])
+  }
+
+  it('a plain folder takes no removed folder below it', async () => {
+    const org = join(tmp, 'org')
+    const old = join(org, 'old-project')
+    mkdirSync(old, { recursive: true })
+    transcript(sid(1), { folder: org })
+    transcript(sid(2), { folder: old, at: APRIL, last: WORDS })
+    rmSync(old, { recursive: true })
+    await onlyItsOwn(org)
+  })
+
+  it('a plain folder takes nothing of a repository below it that is off', async () => {
+    const org = join(tmp, 'org')
+    mkdirSync(org)
+    transcript(sid(1), { folder: org })
+    const { other, tree } = otherRepoBelow(org)
+    await setSessionDigests(other, false)
+    git(other, ['worktree', 'remove', '--force', tree])
+    clearGitProbeCache()
+    await onlyItsOwn(org)
+  })
+
+  it('a checkout takes no removed worktree of a repository below it', async () => {
+    transcript(sid(1))
+    const { other, tree } = otherRepoBelow(repo)
+    await setSessionDigests(other, false)
+    git(other, ['worktree', 'remove', '--force', tree])
+    clearGitProbeCache()
+    await onlyItsOwn(repo)
+  })
+
+  it('nor one under that repository’s own .claude/worktrees', async () => {
+    transcript(sid(1))
+    const other = join(repo, 'other')
+    mkdirSync(other)
+    git(other, ['init', '-q', '-b', 'main'])
+    transcript(sid(2), {
+      folder: join(other, '.claude', 'worktrees', 'x'),
+      at: APRIL,
+      last: WORDS
+    })
+    await onlyItsOwn(repo)
+  })
+
+  it('nor one where another repository stands now, though its history had the path', async () => {
+    transcript(sid(1))
+    const lib = join(repo, 'lib')
+    mkdirSync(join(lib, 'src'), { recursive: true })
+    writeFileSync(join(lib, 'src', 'a.ts'), 'export {}\n')
+    git(repo, ['add', '-A'])
+    git(repo, ['commit', '-q', '-m', 'feat: lib'])
+    git(repo, ['rm', '-q', '-r', 'lib'])
+    git(repo, ['commit', '-q', '-m', 'chore: drop lib'])
+    mkdirSync(lib)
+    git(lib, ['init', '-q', '-b', 'main'])
+    transcript(sid(2), { folder: join(lib, 'src'), at: APRIL, last: WORDS })
+    await onlyItsOwn(repo)
+  })
+
+  it('takes a removed worktree kept in its -worktrees folder', async () => {
+    const tree = join(tmp, 'proj-worktrees', 'late')
+    worktreeSession(tree, 'feat/late', 1)
+    removeWorktree(tree)
+    clearGitProbeCache()
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('nor a repository it held as a submodule', async () => {
+    transcript(sid(1))
+    const head = git(repo, ['rev-parse', 'HEAD']).trim()
+    git(repo, ['update-index', '--add', '--cacheinfo', `160000,${head},vendor`])
+    git(repo, ['commit', '-q', '-m', 'chore: add the submodule'])
+    transcript(sid(2), { folder: join(repo, 'vendor'), at: APRIL, last: WORDS })
+    await onlyItsOwn(repo)
+  })
+
+  it('takes a removed subfolder its history knows', async () => {
+    const api = join(repo, 'packages', 'api')
+    mkdirSync(api, { recursive: true })
+    writeFileSync(join(api, 'index.ts'), 'export {}\n')
+    git(repo, ['add', '-A'])
+    git(repo, ['commit', '-q', '-m', 'feat: api'])
+    transcript(sid(1), { folder: api })
+    git(repo, ['rm', '-q', '-r', 'packages'])
+    git(repo, ['commit', '-q', '-m', 'chore: drop the api'])
+    expect(existsSync(api)).toBe(false)
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('takes a worktree kept inside it that git still lists', async () => {
+    const tree = join(repo, 'tree-inside')
+    worktreeSession(tree, 'feat/inside', 1)
+    rmSync(tree, { recursive: true })
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+})
+
+describe('a short session that committed is imported, as it is digested live', () => {
+  it('counts and writes it, with its commit', async () => {
+    commit(repo, 'feat: done by one prompt', IN_MARCH)
+    transcript(sid(1), { turns: 1, committed: IN_MARCH })
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1 })
+    await subject.start(repo)
+    expect(page(pages()[0]!)).toContain('feat: done by one prompt')
+  })
+
+  it('counts and writes one whose subagent committed', async () => {
+    commit(repo, 'feat: done by a subagent', IN_MARCH)
+    const path = transcript(sid(1), { turns: 1 })
+    const dir = join(dirname(path), sid(1), 'subagents')
+    mkdirSync(dir, { recursive: true })
+    const at = { timestamp: IN_MARCH, cwd: repo, sessionId: sid(1), isSidechain: true }
+    writeFileSync(
+      join(dir, 'agent-1.jsonl'),
+      [
+        {
+          ...at,
+          type: 'assistant',
+          message: {
+            id: 'a1',
+            content: [
+              { type: 'tool_use', id: 's1', name: 'Bash', input: { command: 'git commit -m x' } }
+            ]
+          }
+        },
+        {
+          ...at,
+          type: 'user',
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 's1' }] }
+        }
+      ]
+        .map((l) => JSON.stringify(l))
+        .join('\n') + '\n'
+    )
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('reports one whose commit cannot be found as too short, not as failed', async () => {
+    transcript(sid(1), { turns: 1, committed: IN_MARCH })
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1 })
+    await subject.start(repo)
+    expect(await subject.state(repo)).toMatchObject({
+      counts: { written: 0, failed: 0, skipped: { 'too-short': 1 } }
+    })
+    expect(pages()).toEqual([])
+  })
+})
+
+describe('an imported digest that finds only other commits', () => {
+  it('says none are claimed, not that the session made none', async () => {
+    commit(repo, 'feat: by a script', IN_MARCH)
+    transcript(sid(1))
+    await run()
+    const text = page(pages()[0]!)
+    expect(text).toContain('none are claimed')
+    expect(text).not.toContain('none in this session')
+    expect(text).toContain('1 other commit landed')
+  })
+})
+
+describe('the date of an imported digest', () => {
+  it('is the last message’s, not that of a line written later', async () => {
+    const path = transcript(sid(1))
+    const later = { type: 'system', timestamp: '2026-09-01T10:00:00.000Z', sessionId: sid(1) }
+    appendFileSync(path, `${JSON.stringify(later)}\n`)
+    utimesSync(path, Date.parse(MARCH) / 1000, Date.parse(MARCH) / 1000)
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ from: '2026-03-04', to: '2026-03-04' })
+    await subject.start(repo)
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md'])
+    expect(page(pages()[0]!)).toContain('last active 2026-03-04')
+  })
+})
+
+describe('what a run refuses to do twice', () => {
+  it('writes no second page when a live digest lands after the count', async () => {
+    transcript(sid(1))
+    const subject = importer()
+    await subject.scan(repo)
+    await engine.digestNow(sid(1), 'ended')
+    await subject.start(repo)
+    expect(await subject.state(repo)).toMatchObject({
+      counts: { written: 0, skipped: { 'has-digest': 1 } }
+    })
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('leaves a finished answer alone when asked to start again', async () => {
+    transcript(sid(1))
+    const subject = importer()
+    await subject.scan(repo)
+    await subject.start(repo)
+    await subject.start(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'done', counts: { written: 1 } })
+  })
+})
+
+describe('once everything has its digest', () => {
+  const idleAfter = async (subject: DigestImporter): Promise<ImportState> => {
+    await subject.dismiss(repo)
+    return subject.state(repo)
+  }
+
+  it('says so after a full run and after an answer of nothing', async () => {
+    transcript(sid(1))
+    const subject = importer()
+    await run(subject)
+    expect(await idleAfter(subject)).toEqual({ phase: 'idle', complete: true })
+    await subject.scan(repo)
+    expect(await idleAfter(subject)).toEqual({ phase: 'idle', complete: true })
+  })
+
+  it('does not say so while a session is still left to import', async () => {
+    transcript(sid(1))
+    transcript(sid(2))
+    live.add(sid(2))
+    const subject = importer()
+    await run(subject)
+    expect(await idleAfter(subject)).toEqual({ phase: 'idle' })
   })
 })

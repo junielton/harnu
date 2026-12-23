@@ -68,6 +68,62 @@ describe('the import store', () => {
   })
 })
 
+describe('the import strip against a double-click', () => {
+  // The first click counts; where it landed, the second one would press the Import just shown.
+  it('does not start on the second click of a double-click, and does on one click', async () => {
+    const sent: string[] = []
+    ;(window as unknown as { api: { memoryImport: unknown } }).api.memoryImport = async (
+      action: unknown,
+      folder: unknown
+    ) => {
+      sent.push(JSON.stringify([action, folder]))
+      return { ok: true, checkout: FOLDER, state: READY }
+    }
+    await push(READY)
+    const run = wrapper.findAll('button')[0]!
+    await run.trigger('click', { detail: 2 })
+    expect(sent.filter((c) => c.includes('start'))).toEqual([])
+    await run.trigger('click', { detail: 1 })
+    expect(sent.filter((c) => c.includes('start'))).toHaveLength(1)
+  })
+})
+
+describe('the import strip’s words', () => {
+  const one: MemoryImportState = {
+    phase: 'done',
+    total: 4,
+    counts: { written: 1, failed: 1, skipped: { 'too-short': 1, busy: 1, running: 1 } }
+  }
+
+  it('counts one in the singular, in both languages', async () => {
+    await push(one)
+    expect(wrapper.text()).toContain('1 running or active in the last 5 minutes')
+    await push({ phase: 'running', done: 0, total: 1 })
+    expect(announced()).toBe('Writing digests for 1 session…')
+    await push({ ...READY, beforeOn: 1 })
+    expect(wrapper.text()).toContain('1 ran before digests were turned back on')
+
+    i18n.global.locale.value = 'pt-BR'
+    await push(one)
+    const pt = wrapper.text()
+    expect(pt).toContain('1 falhou.')
+    expect(pt).toContain('1 curta demais')
+    expect(pt).toContain('1 sendo registrada,')
+    expect(pt).toContain('1 rodando ou ativa nos últimos 5 minutos')
+    await push({ phase: 'running', done: 0, total: 1 })
+    expect(announced()).toBe('Gravando o digest de 1 sessão…')
+    await push({ ...READY, beforeOn: 1 })
+    expect(wrapper.text()).toContain('1 rodou antes de os digests serem religados')
+  })
+
+  it('stops saying sessions lack a digest once all have one, and keeps the button', async () => {
+    await push({ phase: 'idle' })
+    expect(wrapper.text()).toContain('Older sessions may have no digest.')
+    await push({ phase: 'idle', complete: true })
+    expect(wrapper.text()).toBe('Import older sessions')
+  })
+})
+
 describe('the import strip under the pointer', () => {
   // The buttons hold their height on screen: the row is bottom-aligned and nothing is below it.
   it('keeps the progress bar above the row of the buttons', async () => {
