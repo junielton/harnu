@@ -111,7 +111,8 @@ export async function resolveMemoryLocation(folder: string): Promise<MemoryLocat
 /** Read a UTF-8 file, or `null` when it does not exist (other errors rethrow). */
 async function readMaybe(file: string): Promise<string | null> {
   try {
-    return await fs.readFile(file, 'utf8')
+    // An editor may save a page behind a byte order mark, which would hide its front matter.
+    return (await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, '')
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
@@ -547,7 +548,8 @@ export async function writeHandoffPage(input: {
   // Read before the scaffold, so a fresh memory is derived over no page rather than its seed.
   await mkdirDataDir(path.join(input.memoryDir, 'sessions'))
   return withPageFileLock(file, async () => {
-    // A page rewritten with CRLF endings (an editor, a synced root) is still the same page.
+    // A page rewritten with CRLF endings (an editor, a synced root) is still the same page, and
+    // `readMaybe` has already dropped a byte order mark.
     const existing = await readMaybe(file)
     const content = input.build(existing === null ? null : existing.replace(/\r\n/g, '\n'))
     if (content === null) return null
