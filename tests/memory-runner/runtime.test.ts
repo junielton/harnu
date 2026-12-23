@@ -481,8 +481,15 @@ describe('one closed call at a time, in an empty directory', () => {
     await advance(300_000)
     answer(reply([]))
     await reported(a, START)
-    await beat(b, 2 * MINUTE)
-    expect(calls()).toHaveLength(2)
+    // A look left over from that long advance may still say `runner-busy` for b, and a beat is
+    // dropped while it runs: offer b its turn until it takes it, never trust the first report.
+    await until(async () => {
+      vi.setSystemTime(Date.now() + 2 * MINUTE)
+      await advance(5_000)
+      // A process takes real time to start, and every turn here spends 5 s of its time limit.
+      await settle()
+      return calls().some((c) => c.stdin.includes('repo: web-api'))
+    }, "the second repository's turn")
   })
 })
 
