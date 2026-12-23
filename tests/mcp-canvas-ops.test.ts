@@ -1959,8 +1959,13 @@ describe('connects by key in one call', () => {
     { op: 'add_node', shape: 'box', label: 'Plan', key: 'plan' },
     { op: 'add_node', shape: 'box', label: 'Build', key: 'build' },
     { op: 'add_edge', source: 'plan', target: 'build' },
-    { op: 'add_node', shape: 'frame', label: 'Phase', key: 'phase', props: { around: ['build'] } },
-    { op: 'update_node', id: 'phase', label: 'Delivery' }
+    {
+      op: 'add_node',
+      shape: 'frame',
+      label: 'Delivery',
+      key: 'phase',
+      props: { around: ['build'] }
+    }
   ]
 
   it('one call creates the nodes, the arrow and the frame, and answers with the ids', () => {
@@ -2051,6 +2056,15 @@ describe('positions are optional', () => {
     const res = answered([{ op: 'clear' }, box], doc)
     expect(res.doc.nodes.map((n) => [n.x, n.y])).toEqual([[0, 0]])
     expect(res.doc.meta.layout).toBe('rows')
+  })
+
+  it('a frame left empty by the same call that made it is still written', () => {
+    const res = answered([
+      { op: 'add_node', shape: 'box', key: 'a' },
+      { op: 'add_node', shape: 'frame', props: { around: ['a'] } },
+      { op: 'remove_node', id: 'n-0' }
+    ])
+    expect(res.doc.nodes.map((n) => [n.shape, n.props?.around])).toEqual([['frame', []]])
   })
 
   it('making room keeps the board’s direction', () => {
