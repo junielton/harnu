@@ -171,6 +171,20 @@ async function readTypedPages(memoryDir: string): Promise<MemoryFile[]> {
   return out
 }
 
+/** The `decisions` entry or typed page an id names, for the operator who approves replacing it. */
+export async function findMemoryEntry(
+  memoryDir: string,
+  id: string
+): Promise<{ page: string; title: string } | null> {
+  const decisions = (await readMaybe(path.join(memoryDir, 'decisions.md'))) ?? ''
+  const files = [{ page: 'decisions', content: decisions }, ...(await readTypedPages(memoryDir))]
+  for (const file of files) {
+    const entry = entriesOf(file).find((e) => e.meta.id === id)
+    if (entry) return { page: file.page, title: entry.title }
+  }
+  return null
+}
+
 // ---- Scaffold (lazy, on first write) ---------------------------------------
 
 const HOT_SEED =
