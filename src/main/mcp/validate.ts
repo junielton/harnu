@@ -490,16 +490,18 @@ export interface DrawCanvasArgs {
    * shape-name, geometry, props and referential rules are the PURE applier's
    * (`canvas-ops.ts`), which needs the document to decide them and returns a
    * per-op, machine-readable refusal — a zod union here would answer the same
-   * questions worse and in a second place.
+   * questions worse and in a second place. Empty only when `layout` is given.
    */
   ops: unknown[]
+  /** Place every node of the board again, in this direction or the one Harnu picks (map S-3). */
+  layout?: 'auto' | 'rows' | 'down'
   /** 0..{@link MAX_CANVAS_IMAGES_PER_CALL} absolute image sources to externalise (§4.6). */
   images?: string[]
   /** Open/reveal the pane so the operator sees the drawing; defaults to true. */
   open: boolean
 }
 
-const DrawCanvasSchema = z.object({
+const DrawCanvasShape = z.object({
   folder: absolutePathSchema,
   // NOT `absolutePathSchema`: §8.1 documents `path` as the canvas file, which a
   // caller may legitimately give relative to `folder`. Containment (rule 2 —
@@ -508,14 +510,20 @@ const DrawCanvasSchema = z.object({
   // refused there with `PATH_NOT_ALLOWED` rather than a structural BAD_ARGS
   // that could not explain which of the two directories it needed.
   path: z.string().min(1).optional(),
-  ops: z.array(z.unknown()).min(1).max(MAX_CANVAS_OPS_PER_CALL),
+  ops: z.array(z.unknown()).max(MAX_CANVAS_OPS_PER_CALL).optional(),
+  layout: z.enum(['auto', 'rows', 'down']).optional(),
   images: z.array(absolutePathSchema).max(MAX_CANVAS_IMAGES_PER_CALL).optional(),
   open: z.boolean().optional()
 })
 
+const DrawCanvasSchema = DrawCanvasShape.refine((v) => v.layout !== undefined || v.ops?.length, {
+  message: 'at least one op is needed without "layout"',
+  path: ['ops']
+})
+
 /**
  * Validate `draw_canvas` args (T218 U5). Requires an absolute, traversal-free
- * `folder` (the gate anchor) and a non-empty, capped `ops` array; `open`
+ * `folder` (the gate anchor) and a capped `ops` array, non-empty unless `layout` is given; `open`
  * defaults to TRUE (§8.1 — the drawing should be visible without a second
  * call). Every image source must be absolute and traversal-free here; the
  * source jail itself (`~/.claude/image-cache/` or inside the folder) is
@@ -524,8 +532,9 @@ const DrawCanvasSchema = z.object({
 export function parseDrawCanvas(input: unknown): ParseResult<DrawCanvasArgs> {
   const parsed = DrawCanvasSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  const { folder, path: canvasPath, ops, images, open } = parsed.data
-  const value: DrawCanvasArgs = { folder, ops: [...ops], open: open ?? true }
+  const { folder, path: canvasPath, ops, layout, images, open } = parsed.data
+  const value: DrawCanvasArgs = { folder, ops: [...(ops ?? [])], open: open ?? true }
+  if (layout !== undefined) value.layout = layout
   if (canvasPath !== undefined) value.path = canvasPath
   if (images !== undefined) value.images = [...images]
   return { ok: true, value }
