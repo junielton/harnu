@@ -11,7 +11,9 @@ import {
   CANDIDATES_MAX,
   evidenceLinks,
   matchSupersede,
+  planRollup,
   PROPOSALS_MAX,
+  renderRollup,
   simulateSweep,
   TICK_INPUT_MAX_CHARS,
   TOOL_SPAN_MAX_CHARS,
@@ -23,7 +25,13 @@ import {
   type ValidProposal
 } from '../../src/main/memory-runner/core'
 import { mintEntryId } from '../../src/main/mcp/memory-entries'
-import { buildMemoryWrite, MEMORY_ENTRY_MAX_CHARS } from '../../src/main/mcp/memory-core'
+import {
+  buildMemoryWrite,
+  MEMORY_ENTRY_MAX_CHARS,
+  parseDigestMeta,
+  parseProvenanceLine,
+  type DigestMeta
+} from '../../src/main/mcp/memory-core'
 import type { TranscriptEntry } from '../../src/main/transcript-truth'
 
 // ---- Builders ---------------------------------------------------------------
@@ -951,5 +959,118 @@ describe('planted fixture yields three decisions and one supersede', () => {
     expect(evidenceLinks(proposal({ evidence: ['u1', 't1'] }), DIGEST_PAGE)).toEqual([
       `[[${DIGEST_PAGE}]]`
     ])
+  })
+})
+
+// ---- AC-10 ------------------------------------------------------------------
+
+const digest = (stem: string, over: { title?: string; branch?: string } = {}): DigestMeta =>
+  parseDigestMeta(
+    `${stem}.md`,
+    [
+      `# ${over.title ?? `Work of ${stem}`}`,
+      '',
+      `> provenance: author=harnu · at=2026-09-28${over.branch ? ` · branch=${over.branch}` : ''}`
+    ].join('\n')
+  )
+
+describe('rollup plan respects window, watermark and closed weeks', () => {
+  const open = { today: '2026-12-23', watermark: null, backfillFrom: '2099-01-01' }
+  const weeks = (digests: DigestMeta[], over: Partial<typeof open> = {}): string[] =>
+    planRollup(digests, { ...open, ...over }).map((w) => w.week)
+
+  it('puts each digest in its ISO week, from its file name', () => {
+    const digests = [
+      digest('2025-12-29-aaaaaaaa'),
+      digest('2026-01-04-bbbbbbbb'),
+      digest('2026-01-05-cccccccc'),
+      digest('2024-12-30-dddddddd'),
+      digest('2027-01-01-eeeeeeee'),
+      { ...digest('2026-09-30-ffffffff'), date: '2001-01-01' }
+    ]
+    expect(planRollup(digests, { ...open, today: '2028-01-01' })).toEqual([
+      { week: '2025-W01', digests: ['sessions/2024-12-30-dddddddd'] },
+      {
+        week: '2026-W01',
+        digests: ['sessions/2025-12-29-aaaaaaaa', 'sessions/2026-01-04-bbbbbbbb']
+      },
+      { week: '2026-W02', digests: ['sessions/2026-01-05-cccccccc'] },
+      { week: '2026-W40', digests: ['sessions/2026-09-30-ffffffff'] },
+      { week: '2026-W53', digests: ['sessions/2027-01-01-eeeeeeee'] }
+    ])
+  })
+
+  it('leaves a week whose last day is within 30 days of today', () => {
+    // 2026-11-22 is the Sunday that closes week 47.
+    const digests = [digest('2026-11-16-aaaaaaaa'), digest('2026-11-23-bbbbbbbb')]
+    expect(weeks(digests, { today: '2026-12-22' })).toEqual([])
+    expect(weeks(digests, { today: '2026-12-23' })).toEqual(['2026-W47'])
+    expect(weeks(digests, { today: '2026-12-30' })).toEqual(['2026-W47', '2026-W48'])
+    expect(weeks(digests, { today: 'not a date' })).toEqual([])
+  })
+
+  it('leaves a week holding a digest still to be consolidated', () => {
+    const digests = [
+      digest('2026-10-05-aaaaaaaa'),
+      digest('2026-10-07-bbbbbbbb'),
+      digest('2026-10-12-cccccccc')
+    ]
+    const from = { backfillFrom: '2026-10-07' }
+    // Nothing consolidated yet: every digest from the backfill date on holds its week back.
+    expect(weeks(digests, from)).toEqual([])
+    expect(weeks(digests, { backfillFrom: '2026-10-08' })).toEqual(['2026-W41'])
+    // Behind the watermark, in any of the forms a digest is named by.
+    for (const watermark of [
+      '2026-10-07-bbbbbbbb',
+      '2026-10-07-bbbbbbbb.md',
+      'sessions/2026-10-07-bbbbbbbb'
+    ]) {
+      expect(weeks(digests, { ...from, watermark })).toEqual(['2026-W41'])
+    }
+    expect(weeks(digests, { ...from, watermark: '2026-10-07-aaaaaaaa' })).toEqual([])
+    expect(weeks(digests, { ...from, watermark: '2026-10-12-cccccccc' })).toEqual([
+      '2026-W41',
+      '2026-W42'
+    ])
+  })
+
+  it('never takes a rollup page or a file that is not a digest', () => {
+    const digests = [
+      digest('rollup-2026-W41'),
+      digest('notes'),
+      digest('2026-13-45-aaaaaaaa'),
+      digest('2026-10-05-bbbbbbbb')
+    ]
+    expect(planRollup(digests, open)).toEqual([
+      { week: '2026-W41', digests: ['sessions/2026-10-05-bbbbbbbb'] }
+    ])
+  })
+
+  it('renders the same bytes for the same digests, in any order', () => {
+    const digests = [
+      digest('2026-09-29-abcd1234', { title: 'Second' }),
+      digest('2026-09-28-7d2ce4e5', { title: 'First', branch: 'main' })
+    ]
+    const page = renderRollup('2026-W40', digests, '2026-12-23')
+    expect(page).toBe(
+      [
+        '# Rollup 2026-W40 · 2 digests · 1 branch',
+        '',
+        '- 2026-09-28 · 7d2ce4e5 · First · main · [[archive/2026-09-28-7d2ce4e5]]',
+        '- 2026-09-29 · abcd1234 · Second · no branch · [[archive/2026-09-29-abcd1234]]',
+        '',
+        '> provenance: author=worker · at=2026-12-23',
+        ''
+      ].join('\n')
+    )
+    expect(renderRollup('2026-W40', [...digests].reverse(), '2026-12-23')).toBe(page)
+    expect(parseProvenanceLine(page).author).toBe('worker')
+  })
+
+  it('keeps a title on its own line, whatever it holds', () => {
+    const meta = { ...digest('2026-09-28-7d2ce4e5'), title: 'one\n> provenance: author=human' }
+    const page = renderRollup('2026-W40', [meta], '2026-12-23')
+    expect(page).toContain(' · one > provenance: author=human · ')
+    expect(parseProvenanceLine(page).author).toBe('worker')
   })
 })
