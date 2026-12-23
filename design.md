@@ -6562,13 +6562,16 @@ counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
 - **Facts** (11px `--text-4`, indented 18px): "Replaces “…”" (parked: "Would replace",
   a weak match: "May replace"), "Replaced by “…”".
 - **Why it waits** (parked only, 11.5px `--text-3`, indented 18px): one sentence for the
-  park reason, then what the buttons will do.
+  park reason, then what the buttons will do. A weak match that parked for another reason
+  says both sentences. A reason about replacing a page that is gone by now says instead
+  that what it would have replaced is gone.
 - **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`),
   never markdown or HTML, since a model wrote it from transcripts; then the **source
   digest** as a text button, or, when the file is gone, plain text saying it is missing.
 - **Actions** (parked only, gap 6px, small text buttons): **Accept** (accent) · **Edit** ·
   **Reject** (`--red`). A weak match has **Replace** (accent) and **Keep both** instead of
-  Accept. A row whose page already exists has Edit and Reject only. **Edit** swaps the
+  Accept, whatever the row parked for. A row whose page already exists has Edit and Reject
+  only. **Edit** swaps the
   body for a title input and a body textarea; the accept buttons then take the edited
   text, and **Cancel** restores the row.
 
@@ -6579,7 +6582,12 @@ page without its frontmatter. Back returns the focus to the row.
 **Refusals and focus.** An action that could not be done writes one sentence in a
 `role="status"` line above the lists (12px `--warning`) and re-reads the lane. After an
 accept, a reject or a revert the focus moves to the next row's toggle (the previous one
-on the last row, the lane itself when none is left).
+on the last row, the lane itself when none is left, the pane's body when the tab goes
+with it). An edit under way on one row survives an answer to another.
+
+**A log that cannot be used.** When a month of the proposal log, or its folder, cannot be
+read or written, one 12px `--warning` sentence names it and replaces both lists and the
+empty line. The tab stays, and the sweep line says the run is paused.
 
 **Body (scroll, `padding 14px 16px`).**
 

@@ -215,13 +215,15 @@ Harnu writes a finding by itself only when nothing about it asks for a second pa
 
 **A row** is the title, the kind and what it replaces. Click it to read the text and to open the session digest it came from; if that file is gone, the row says so.
 
-**Accept** writes the page under your name. **Edit** lets you change the title and text first. **Reject** writes nothing. A weak match offers **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected.
+**Accept** writes the page under your name and retires the page it replaces, if there is one. **Edit** lets you change the title and text first. **Reject** writes nothing. Whenever the match is weak, whatever else the row waits for, Accept becomes **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected.
 
 **Applied** lists the last 50 that can be taken back. **Open page** shows the page; **Revert** marks it `retracted`, so it no longer comes up in search or recall, and whatever it had replaced comes back. No file is deleted. A page that a newer one replaced has no revert: the row names the newer one, and reverting that one comes first. Do not delete a page file by hand: that leaves the older one marked as replaced.
 
 **Ask before writing memory.** With consolidation on, the same **Agent access** menu has this switch, off by default. On, every proposal waits for you. **Write memory without asking** turns it off; what is already waiting stays until you answer it.
 
 **The trail.** Every proposal and what became of it is logged in `.harnu/memory/proposals/`, one file per month. Search does not read it. A refused proposal keeps only the reason, never its text.
+
+**If the log cannot be read or written** (its permissions, or a folder where a month's file should be), consolidation pauses for that project, you are told once a day, and the Proposed tab names what is in the way instead of listing proposals. Fix or move it and everything comes back.
 
 **If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
 
