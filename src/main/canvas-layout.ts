@@ -685,26 +685,6 @@ function rowsOf(nodes: readonly LayoutNode[]): LayoutNode[][] {
 const sameColumn = (a: LayoutNode, b: LayoutNode): boolean => Math.abs(centreX(a) - centreX(b)) < 1
 
 /**
- * The rows that making room works with: the lines of a folded frame that the new node has to stand
- * outside of count as one row.
- */
-function roomRows(
-  nodes: readonly LayoutNode[],
-  frameOf: ReadonlyMap<string, LayoutFrame>,
-  whole: ReadonlySet<LayoutFrame>
-): LayoutNode[][] {
-  const out: LayoutNode[][] = []
-  for (const row of rowsOf(nodes)) {
-    const frames = new Set(row.flatMap((n) => frameOf.get(n.id) ?? []).filter((f) => whole.has(f)))
-    // The first row above that shares a frame takes this one, and all between them.
-    const at = out.findIndex((above) => above.some((n) => frames.has(frameOf.get(n.id)!)))
-    if (at < 0) out.push(row)
-    else out.splice(at, out.length - at, [...out.slice(at).flat(), ...row])
-  }
-  return out
-}
-
-/**
  * A new node can be wider than the column it joins. Where it comes closer than the column gap to a
  * node of another column that it meets, room is made: what is on its right moves right; for one on
  * its left, its own column and everything after it does. Column mates stay together.
@@ -744,7 +724,7 @@ function insert(
   const outsideFrameOf = (m: LayoutNode): boolean => frameOf.has(m.id) && !sameFrame(m)
   const tied = placed.filter((m) => points(m.id, n.id) || points(n.id, m.id))
   const whole = new Set(tied.filter(outsideFrameOf).map((m) => frameOf.get(m.id)!))
-  const rows = roomRows(placed, frameOf, whole)
+  const rows = rowsOf(placed)
   const gaps = rows.map((row, i) =>
     i === 0 ? 0 : Math.min(...row.map((m) => m.y)) - Math.max(...rows[i - 1].map(bottom))
   )
@@ -753,15 +733,14 @@ function insert(
   const meets = (m: LayoutNode): boolean => {
     if (n.y < bottom(m) + STACK_GAP && m.y < bottom(n) + STACK_GAP) return true
     if (!outsideFrameOf(m)) return false
-    const own = placed.filter((o) => frameOf.get(o.id) === frameOf.get(m.id))
+    const own = frameNodes(m)
     const top = Math.min(...own.map((o) => o.y)) - (down ? FRAME_MARGIN : FRAME_MARGIN_TOP)
     return n.y <= Math.max(...own.map(bottom)) + FRAME_MARGIN && bottom(n) >= top
   }
-  /** The nodes of the frame whose edges stand in for `m`'s own, when `n` is outside that frame. */
-  const standIns = (m: LayoutNode): LayoutNode[] => {
-    if (!outsideFrameOf(m)) return [m]
-    return rowOf(m).filter((other) => frameOf.get(other.id) === frameOf.get(m.id))
-  }
+  const frameNodes = (m: LayoutNode): LayoutNode[] =>
+    placed.filter((o) => frameOf.get(o.id) === frameOf.get(m.id))
+  /** Whose edges stand in for `m`'s own: outside its frame, the frame's, on every line of it. */
+  const standIns = (m: LayoutNode): LayoutNode[] => (outsideFrameOf(m) ? frameNodes(m) : [m])
   const leftOf = (m: LayoutNode): number => Math.min(...standIns(m).map((o) => o.x))
   const rightOf = (m: LayoutNode): number => Math.max(...standIns(m).map(right))
   const bottomOf = (m: LayoutNode): number => Math.max(...standIns(m).map(bottom))
@@ -774,6 +753,11 @@ function insert(
     return Math.max(COLUMN_GAP, widestPill(between) + PILL_CLEARANCE)
   }
 
+  /** A line of the board, with the other lines of the frames `n` stands outside of. */
+  const reaching = (line: LayoutNode[]): LayoutNode[] =>
+    placed.filter((m) => rowOf(m) === line || whole.has(frameOf.get(m.id)!))
+
+  // the line the new node joins
   let row: LayoutNode[]
   let beside: LayoutNode | undefined
   let after: LayoutNode | undefined
@@ -781,7 +765,9 @@ function insert(
   if (pointing.length > 0) {
     const p = pointing.reduce((a, b) => (rightOf(b) > rightOf(a) ? b : a))
     row = rowOf(p)
-    const taken = row.filter((q) => q.x >= right(p) && points(p.id, q.id) && !points(n.id, q.id))
+    const taken = reaching(row).filter(
+      (q) => q.x >= right(p) && points(p.id, q.id) && !points(n.id, q.id)
+    )
     if (taken.length > 0) {
       beside = taken.reduce((a, b) => (bottom(b) > bottom(a) ? b : a))
       n.x = Math.floor(centreX(beside) - n.width / 2)
@@ -803,6 +789,8 @@ function insert(
   if (beside) {
     // Down: what sits under it in the same column moves, a framed node with its whole frame.
     const anchorBottom = bottomOf(beside)
+    // under a whole frame, the line joined is its last one
+    row = rowOf(standIns(beside).reduce((a, b) => (bottom(b) > bottom(a) ? b : a)))
     const under = row.filter((m) => m.y >= anchorBottom - 1 && sameColumn(m, beside))
     const missing = Math.max(
       0,
@@ -813,7 +801,12 @@ function insert(
   } else {
     // Sideways: nothing moves unless `n` meets something closer than its gap. Then what starts at
     // or after it, or under it, moves right, column mates together.
-    const others = row.filter((m) => m !== after)
+    // A frame that is pushed goes as one, so what stands on any of its lines is in reach.
+    const lines = new Set([
+      row,
+      ...rows.filter((line) => line.some((m) => whole.has(frameOf.get(m.id)!)))
+    ])
+    const others = placed.filter((m) => lines.has(rowOf(m)) && m !== after)
     const inWay = others.filter(
       (m) => m.x >= n.x || (right(m) > n.x && m.x < right(n) && bottom(m) > n.y && m.y < bottom(n))
     )
@@ -827,7 +820,7 @@ function insert(
     }
   }
 
-  makeColumnRoom(n, row, meets, (m) => gapTo([m]))
+  makeColumnRoom(n, reaching(row), meets, (m) => gapTo([m]))
 
   // Rows: the row that grew, and those below, move down until each gap is what it was.
   row.push(n)
