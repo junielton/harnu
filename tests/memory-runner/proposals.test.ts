@@ -11,6 +11,7 @@ import {
   type LiveTarget,
   type ValidProposal
 } from '../../src/main/memory-runner/core'
+import { liveIndex } from '../../src/main/memory-runner/proposals'
 import {
   closeMemoryRunner,
   setMemoryRunnerNoticeBridge,
@@ -806,6 +807,49 @@ describe('a month of the log that cannot be read or written', () => {
 })
 
 // ---- a log that grew for years -------------------------------------------------
+
+describe('the lane’s index of live pages', () => {
+  const titles = ['Exports are CSV', 'exports are csv!', 'Night export', '']
+  const watches = [[], ['export'], ['Export'], ['src/a.ts'], ['export', 'src/a.ts']]
+  const live: LiveTarget[] = titles.flatMap((title, i) =>
+    watches.map((w, j) => ({
+      id: `e-${i}${j}`,
+      page: 'pages/x',
+      kind: j % 2 ? 'rule' : 'decision',
+      title,
+      watches: w,
+      author: 'worker',
+      validFrom: `2026-0${(j % 3) + 1}-01`,
+      bodyHash: `h${i % 2}`
+    }))
+  )
+
+  it('matches as the whole list does', () => {
+    const index = liveIndex(live)
+    for (const kind of ['decision', 'rule'] as const) {
+      for (const title of [...titles, 'Something else']) {
+        for (const w of [...watches, ['other']]) {
+          for (const supersedes of [undefined, 'e-00', 'e-23', 'e-missing']) {
+            const p: ValidProposal = {
+              kind,
+              title,
+              body: 'b',
+              evidence: [],
+              watches: w,
+              supersedes
+            }
+            const narrow = matchSupersede(p, index(p))
+            const whole = matchSupersede(p, live)
+            expect(narrow).toEqual(whole)
+            expect(narrow && 'weak' in narrow && narrow.weak).toBe(
+              whole && 'weak' in whole && whole.weak
+            )
+          }
+        }
+      }
+    }
+  })
+})
 
 describe('the log is parsed once', () => {
   it('reads a month again only when its file changes, and sees the change', async () => {
