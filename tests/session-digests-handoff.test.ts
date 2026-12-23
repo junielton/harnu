@@ -123,6 +123,16 @@ describe('the handoff of a folder with session digests off', () => {
     expect(await handoff()).not.toContain('From a gone transcript.')
   })
 
+  it('quotes nothing while the switch file cannot be read', async () => {
+    digest(SID, 'The importer is done.', 'Ship it now?')
+    mkdirSync(userData.dir, { recursive: true })
+    writeFileSync(join(userData.dir, 'session-digests.json'), '{ not json')
+    const page = await handoff()
+    expect(page).toContain('## Branch')
+    expect(page).not.toContain('The importer is done.')
+    expect(page).not.toContain('Ship it now?')
+  })
+
   it('quotes again once the folder is on again', async () => {
     digest(SID, 'The importer is done.', 'Ship it now?')
     await setSessionDigests(repo, false)
