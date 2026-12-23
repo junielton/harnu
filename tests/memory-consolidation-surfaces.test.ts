@@ -123,7 +123,7 @@ describe('what else the sweep line says', () => {
   it.each([
     [1, '1 session left out'],
     [3, '3 sessions left out']
-  ])('counts the sessions another model answered: %i', async (otherModel, words) => {
+  ])('counts the sessions left out: %i', async (otherModel, words) => {
     const skipped = { kind: 'memory-sweep', at, skipped: 'nothing-new' }
     const text = await line({ ...skipped, otherModel })
     expect(text).toContain(en.memoryPane.sweep.skipped['nothing-new'])
