@@ -106,18 +106,28 @@ function injectedAt(iso: string): string {
   })
 }
 
+/** Why no folder gets a digest, while the switch file cannot be read. */
+const stoppedReason = computed<string>(() =>
+  memory.digestsUnreadable
+    ? t('memoryPane.injection.digestsUnreadable', { file: memory.digestsUnreadable })
+    : ''
+)
+
 /**
- * The one line above the hot note: that this folder's session digests are off, when they are, then
+ * The one line above the hot note: that session digests are stopped or off, when they are, then
  * what a starting session was last given, or why none is.
  */
 const injectionLine = computed<string>(() => {
   const given = handoffLine.value
-  if (memory.peekSessionDigests(paneFolder.value) !== false) return given
-  const off = t('memoryPane.injection.digestsOff', {
-    item: t('folderMenu.sessionDigestsOn'),
-    menu: t('folderMenu.folderSettings')
-  })
-  return given ? `${off} ${given}` : off
+  const off =
+    stoppedReason.value ||
+    (memory.peekSessionDigests(paneFolder.value) === false
+      ? t('memoryPane.injection.digestsOff', {
+          item: t('folderMenu.sessionDigestsOn'),
+          menu: t('folderMenu.folderSettings')
+        })
+      : '')
+  return [off, given].filter(Boolean).join(' ')
 })
 
 const handoffLine = computed<string>(() => {
@@ -300,13 +310,20 @@ useFocusRegion(props.pane.id, rootEl, {
         <div class="text-text-3" style="font-size: 11.5px; max-width: 280px; line-height: 1.5">
           {{ $t('memoryPane.empty.body') }}
         </div>
+        <div
+          v-if="stoppedReason"
+          class="break-words text-warning"
+          style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
+        >
+          {{ stoppedReason }}
+        </div>
       </div>
 
       <!-- hot / decisions: rendered markdown, or a per-tab empty note -->
       <template v-else-if="tab === 'hot' || tab === 'decisions'">
         <div
           v-if="tab === 'hot' && injectionLine"
-          class="truncate text-text-3"
+          :class="stoppedReason ? 'break-words text-warning' : 'truncate text-text-3'"
           style="font-size: 11px; margin-bottom: 10px"
           :title="injectionLine"
           data-testid="memory-injection-line"
