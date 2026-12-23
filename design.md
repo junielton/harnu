@@ -150,6 +150,31 @@ Three consequences of the owner-approved Brand v0 values (2026-10-03):
 - **On `--surface-2` hover rows prefer `--text-3`.** `--text-4` is 4.33:1 there, under AA;
   `--text-3` is 4.62:1.
 
+### Canvas tones
+
+The canvas has two tones more than the semantic ramp, so a board can tell apart more than four
+kinds of step: `--blue` and `--purple`, each with a `-soft` fill, the same colour at **18%**
+(**12%** in the four light themes). They are used by the Diagram pane only (§6) and are not a
+status: never reach for them to say "working", "needs input" or "failed".
+
+| `data-theme`       | `--blue`  | `--purple` |
+| ------------------ | --------- | ---------- |
+| default            | `#6f9fd0` | `#a98bc9`  |
+| `light`            | `#2563eb` | `#9333ea`  |
+| `tokyo-night`      | `#7dcfff` | `#bb9af7`  |
+| `dracula`          | `#8be9fd` | `#bd93f9`  |
+| `catppuccin-mocha` | `#89b4fa` | `#cba6f7`  |
+| `catppuccin-latte` | `#1a5de0` | `#8839ef`  |
+| `one-dark`         | `#61afef` | `#c678dd`  |
+| `github-dark`      | `#79c0ff` | `#bc8cff`  |
+| `github-light`     | `#0a53a8` | `#8250df`  |
+| `gruvbox-dark`     | `#83a598` | `#d3869b`  |
+| `gruvbox-light`    | `#076678` | `#8f3f71`  |
+| `nord`             | `#81a1c1` | `#bd9ab7`  |
+| `monospace`        | `#8f9fb8` | `#a99ab8`  |
+
+An extension theme gets the default values.
+
 ### Sidebar tag palette
 
 Tags use the six `--tag-*` palette tokens. Custom tags keep the stored hex and use
@@ -6757,6 +6782,7 @@ Node and edge treatment, tokens only — **no raw hex anywhere in the component*
 | -------------------- | ----------------------------------------------------------------------------- |
 | `box` body           | `--color-surface` fill, `--color-border-2` 1.5px stroke, `--radius` rx/ry     |
 | `ellipse` body       | as `box`: `--color-surface` fill, `--color-border-2` 1.5px stroke (T536 U2)   |
+| `frame` body         | dashed outline and name around other nodes, see "Frames" below                |
 | `diamond` body       | as `box`, on a four-vertex polygon; ports sit at the vertices (T536 U2)       |
 | `box` / `text` label | `--color-text`, 12px, `--font-sans`                                           |
 | `text` node          | no body — label only, `--color-text-2`                                        |
@@ -6766,9 +6792,9 @@ Node and edge treatment, tokens only — **no raw hex anywhere in the component*
 | node `opacity`       | 0.25 / 0.5 / 0.75 / 1 on body, label and image; ports are not dimmed          |
 | node stacking (U4)   | `zIndex` 1..n, higher on top; a node without one stacks at 1 in file order    |
 | edge stacking        | always under every node, never restacked                                      |
-| edge line            | `--color-accent` 1.5px, `block` target marker, manhattan router               |
+| edge line            | `--color-accent` 1.5px, `block` target marker, routed as "Arrow routing"      |
 | styled arrow (U5)    | the keys of "Arrow styles" below; an arrow with none renders as the row above |
-| edge label           | `--color-text-3` 11px on a `--color-bg` plate                                 |
+| edge label           | 11px in a pill, see "Arrow pills" below                                       |
 | grid dot             | `--color-border-2`, 2px dot, 16px pitch                                       |
 
 **Theme (spec §6.4).** The palette is **resolved from CSS variables at mount and
@@ -6877,15 +6903,15 @@ file as the spelling in the first column. A key that is absent renders as its de
 a canvas drawn before U3 looks exactly as it did. No new colour: every tone is an
 existing token pair.
 
-| Key           | Values (file spelling)                           | Default   | Renders as                                                         |
-| ------------- | ------------------------------------------------ | --------- | ------------------------------------------------------------------ |
-| `tone`        | `default` `accent` `green` `amber` `red` `muted` | `default` | tone table below                                                   |
-| `stroke`      | `solid` `dashed` `dotted`                        | `solid`   | `strokeDasharray`: none / `6 4` / `2 3`                            |
-| `strokeWidth` | `thin` `regular` `bold`                          | `regular` | 1 / 1.5 / 2.5 px                                                   |
-| `corners`     | `sharp` `round` (box only)                       | `round`   | `rx`/`ry` 0 / 7 (`--radius`)                                       |
-| `fontSize`    | `s` `m` `l` `xl`                                 | `m`       | 11 / 12 / 15 / 20 px (Caption, today's canvas 12, Subtitle, Title) |
-| `align`       | `left` `center` `right`                          | `center`  | `textAnchor` start / middle / end, on the edge of the text area    |
-| `opacity`     | `25` `50` `75` `100` (JSON numbers)              | `100`     | `opacity` 0.25 … 1 on body, label and image; ports unchanged       |
+| Key           | Values (file spelling)                                           | Default   | Renders as                                                         |
+| ------------- | ---------------------------------------------------------------- | --------- | ------------------------------------------------------------------ |
+| `tone`        | `default` `accent` `green` `amber` `red` `blue` `purple` `muted` | `default` | tone table below                                                   |
+| `stroke`      | `solid` `dashed` `dotted`                                        | `solid`   | `strokeDasharray`: none / `6 4` / `2 3`                            |
+| `strokeWidth` | `thin` `regular` `bold`                                          | `regular` | 1 / 1.5 / 2.5 px                                                   |
+| `corners`     | `sharp` `round` (box only)                                       | `round`   | `rx`/`ry` 0 / 7 (`--radius`)                                       |
+| `fontSize`    | `s` `m` `l` `xl`                                                 | `m`       | 11 / 12 / 15 / 20 px (Caption, today's canvas 12, Subtitle, Title) |
+| `align`       | `left` `center` `right`                                          | `center`  | `textAnchor` start / middle / end, on the edge of the text area    |
+| `opacity`     | `25` `50` `75` `100` (JSON numbers)                              | `100`     | `opacity` 0.25 … 1 on body, label and image; ports unchanged       |
 
 | Tone      | Stroke       | Fill             | Label      |
 | --------- | ------------ | ---------------- | ---------- |
@@ -6894,11 +6920,13 @@ existing token pair.
 | `green`   | `--green`    | `--green-soft`   | `--text`   |
 | `amber`   | `--warning`  | `--warning-soft` | `--text`   |
 | `red`     | `--red`      | `--red-soft`     | `--text`   |
+| `blue`    | `--blue`     | `--blue-soft`    | `--text`   |
+| `purple`  | `--purple`   | `--purple-soft`  | `--text`   |
 | `muted`   | `--border`   | `--bg`           | `--text-3` |
 
 A `text` node has no frame, so its tone colours the **label** with the stroke column:
-`default` keeps `--text-2`, `muted` is `--text-3`, and the other four use `--accent`,
-`--green`, `--warning` and `--red`.
+`default` keeps `--text-2`, `muted` is `--text-3`, and the other six use `--accent`,
+`--green`, `--warning`, `--red`, `--blue` and `--purple`.
 
 `left`/`right` follow the edges of the shape's **text area** ("Label wrapping" below), not
 of its bounding box: an ellipse and a diamond are narrower than that box away from their
@@ -6937,10 +6965,11 @@ file as the spelling in the first column, in the edge's `props.style` (never a n
 top-level edge key). A key that is absent renders as its default, so a board drawn before U5
 looks exactly as it did. No new colour: every tone is an existing token. Width stays 1.5px.
 
-| Key      | Values (file spelling)                  | Default   | Renders as                                         |
-| -------- | --------------------------------------- | --------- | -------------------------------------------------- |
-| `tone`   | `default` `green` `amber` `red` `muted` | `default` | line and arrowhead colour, table below             |
-| `stroke` | `solid` `dashed` `dotted`               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
+| Key      | Values (file spelling)                                  | Default   | Renders as                                         |
+| -------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
+| `tone`   | `default` `green` `amber` `red` `blue` `purple` `muted` | `default` | line and arrowhead colour, table below             |
+| `stroke` | `solid` `dashed` `dotted`                               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
+| `motion` | `none` `flow`                                           | `none`    | `flow`: moving dashes, see "Motion" below          |
 
 | Arrow tone | Line and arrowhead |
 | ---------- | ------------------ |
@@ -6948,14 +6977,80 @@ looks exactly as it did. No new colour: every tone is an existing token. Width s
 | `green`    | `--green`          |
 | `amber`    | `--warning`        |
 | `red`      | `--red`            |
+| `blue`     | `--blue`           |
+| `purple`   | `--purple`         |
 | `muted`    | `--text-3`         |
 
 `default` is today's arrow, so no existing board changes. There is no `accent` value: it
 would draw exactly like `default`. `muted` uses `--text-3`, not the node `muted` stroke
 (`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. The
-arrowhead takes the line's colour and is never dashed. The label stays `--text-3` on its
-`--bg` plate whatever the tone. A **selected arrow** shows X6's edge selection box, the
+arrowhead takes the line's colour and is never dashed. The label's pill takes the arrow's
+colour ("Arrow pills"). A **selected arrow** shows X6's edge selection box, the
 same treatment as a selected node.
+
+**Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
+icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a
+moving line on the path in progress. All of it is drawing only, from what the file says; a board
+with none of the new keys keeps its nodes exactly as they were. Components: `canvas-look.ts`
+(box, frame, arrow cells), `canvas-icons.ts`, `canvas-route.ts` (pure arrow routing) and
+`canvas-routing.ts` (which puts the routes on the graph).
+
+**Box icon and subtitle.** A `box` takes two more `props`, `icon` (one of 30 Lucide names,
+`canvas-icons.ts`) and `subtitle` (one line). A session sets them; renaming a box by hand keeps
+both.
+
+| Part      | Treatment                                                                                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| icon      | 24px, 2px stroke in the box's outline colour. Box under 120px high: 12px from the left edge, centred vertically. From 120px up: 14px from the top, centred |
+| text area | beside a left icon it starts 12px after it (48px from the edge); under a top icon it starts 46px from the top; 12px from the other sides                   |
+| name      | weight 600 when the box has an icon or a subtitle. Left-aligned beside a left icon unless `align` is `right`; centred otherwise                            |
+| subtitle  | 11px, `--text-3`, line height 1.4, directly under the name, same alignment. Never wraps: `…`                                                               |
+
+The name and the subtitle are centred together in the text area. When space is short the name
+loses lines first; when only one line fits, the name keeps it and the subtitle is not drawn. A
+cut name, a cut subtitle or a missing one puts both in the tooltip.
+
+**Frames.** A node of shape `frame` draws around the nodes it names (`props.around`). Harnu sizes
+it (their bounds plus 18px at the sides and bottom and 34px at the top); the pane draws the box
+the file holds, so dragging a node by hand does not move its frame.
+
+| Part     | Treatment                                                                                                                                          |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| outline  | 1.5px, dashed `6 5`, radius 14                                                                                                                     |
+| fill     | the tone's soft fill at 40% opacity                                                                                                                |
+| name     | 11px weight 600 in the outline colour, 14px from the left edge, centred 10px under the top edge. Wider than the frame less 28px: `…` and a tooltip |
+| stacking | under every arrow and node (z -1; arrows 0, nodes from 1)                                                                                          |
+
+A frame takes `tone` only. With none (or `default`) the outline is `--border-2`, the fill
+`--surface`, the name `--text-2`; `muted` is `--border`, `--bg` and `--text-3`; every other tone
+uses its outline colour and soft fill.
+
+By hand a frame is **selected by its outline or name** (a press within 6px of the outline, or on
+the name), renamed (double-click, the input sits over the name), toned and deleted (the nodes
+stay). It cannot be moved, resized, duplicated or connected, it has no ports and no Layers, a
+selection band never picks it, and the eraser takes it only on its outline or name. A press
+inside it goes to whatever is under the pointer.
+
+**Arrow routing.** An arrow with no `router` of its own is routed by Harnu, again whenever a node
+moves. It draws one of two ways: a soft curve between facing sides, or straight runs between
+turns rounded at 12px that go around the rows. A **row** is a group of nodes with no clear
+horizontal band of 84px or more running through it; `meta.layout: "down"` swaps x and y in every
+rule. No arrow passes inside a node that is not one of its ends, or over a frame's name; a node
+that holds both ends is a backdrop and is not in the way. Two arrows share a stretch only when
+they leave from or arrive at the same node and look the same (label, tone, stroke). Where one
+side both receives and sends, arrivals sit a third along it and departures two thirds. When no
+shape is clear, the arrow is drawn by X6's search router with 8px turns. The rules, costs and
+numbers are the spec's S-2 (`docs/specs/2026-12-22-canvas-map/spec.md`).
+
+**Arrow pills.** An arrow's label sits on the line in a pill 24px high, as wide as its text plus
+22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. It takes
+the first spot along the arrow that covers no node, frame name or other pill (0.5, 0.35, 0.65,
+0.25, 0.75, 0.15, 0.85 of the length).
+
+**Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
+end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
+Only the first **8** `flow` arrows of the file move; the rest keep the same dashes, still. The
+animation is the `.canvas-flow` class in `main.css`.
 
 **Properties panel (T536 U3).** A floating panel that edits the style of the selected
 nodes and arrows. Component: `CanvasPropertiesPanel.vue`, over the pure `canvas/canvas-style.ts`
@@ -6969,17 +7064,19 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   Options are 24px buttons: active `bg-accent-soft text-accent` + `aria-checked="true"`,
   idle `text-text-3`, hover `bg-surface-2 text-text`.
 - **Option glyphs.** Tone swatches are 16px squares in the tone's own fill and stroke
-  utilities (`bg-green-soft border-green`, …; `bg-bg border-border` for muted). Stroke
+  utilities (`bg-green-soft border-green`, …; `bg-blue-soft border-blue`, `bg-purple-soft border-purple`,
+  `bg-bg border-border` for muted). Motion shows `minus` (none) and `chevrons-right` (flow).
+  Stroke
   style and width show a 16px inline line glyph in `currentColor` with the canvas
   dasharray and width. Corners use `square` / `square-round-corner`; align uses
   `align-left` / `align-center` / `align-right`; size shows S / M / L / XL; opacity shows
   the percentage. With **only arrows** selected, the Color options are 16px line glyphs in
   the tone's text utility (`text-accent`, `text-green`, `text-warning`, `text-red`,
-  `text-text-3`) instead of fill swatches.
+  `text-blue`, `text-purple`, `text-text-3`) instead of fill swatches.
 - **Visibility.** Only while the tool is Select (the chosen tool, so holding `Space` does
   not hide it) and the selection holds **at least one node or arrow**. The style groups
   show only the keys **and values** every selected element accepts: an arrow alone shows
-  Color (five tones) and Stroke; a box plus an arrow shows Color without `accent`, and
+  Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
   Stroke; a box plus an arrow plus a mockup card shows no style group. The Layers group
   shows for any selection holding a node, every kind included, so a box plus a mockup
   card, or `Ctrl+A`, shows the Layers group alone; it acts on the selected nodes only, and
@@ -15659,6 +15756,11 @@ codebase is a bug to fix.
   --red: #d1717c;
   --red-soft: rgba(209, 113, 124, 0.1);
   --warning: #c08a3e;
+  /* canvas tones (§2 "Canvas tones") */
+  --blue: #6f9fd0;
+  --blue-soft: rgba(111, 159, 208, 0.18);
+  --purple: #a98bc9;
+  --purple-soft: rgba(169, 139, 201, 0.18);
 
   /* Sidebar tags. The four light themes use the second palette below. */
   --tag-red: #f27979;
@@ -15962,7 +16064,7 @@ those six slots distinguishable from each other, which every terminal palette al
 
 Two extra tokens per theme, defined next to the ANSI palette in
 `themes.css` — **every theme block must carry both** (the file's contract is
-20 UI colours + 16 ANSI + 2 diff-word, no gaps):
+24 UI colours + 16 ANSI + 2 diff-word, no gaps):
 
 | Token             | Meaning                               | Default value               |
 | ----------------- | ------------------------------------- | --------------------------- |
