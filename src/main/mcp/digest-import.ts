@@ -79,8 +79,9 @@ export type ImportState =
       skipped: ImportCounts['skipped']
     }
   | { phase: 'running'; done: number; total: number }
-  | { phase: 'done'; total: number; counts: ImportCounts; stopped?: ImportStop }
-  | { phase: 'error'; reason: 'switch-unreadable' | 'unsafe-root' | 'failed' }
+  | { phase: 'done'; total: number; counts: ImportCounts; stopped?: ImportStop; file?: string }
+  /** `file` is the switch file that cannot be read, to name it as the rest of the pane does. */
+  | { phase: 'error'; reason: 'switch-unreadable' | 'unsafe-root' | 'failed'; file?: string }
 
 export interface ImporterDeps {
   sessions(): Promise<ImportSession[]>
@@ -151,13 +152,18 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
   }
 
   /** The folder's switch, or why nothing may be imported. */
-  const gate = async (folder: string): Promise<'on' | 'off' | 'switch-unreadable'> => {
+  const gate = async (folder: string): Promise<'on' | 'off' | { file: string | undefined }> => {
     try {
       return (await deps.setting(folder)).enabled ? 'on' : 'off'
-    } catch {
-      return 'switch-unreadable'
+    } catch (err) {
+      return { file: (err as { file?: string }).file }
     }
   }
+  const unreadable = (file: string | undefined): ImportState => ({
+    phase: 'error',
+    reason: 'switch-unreadable',
+    file
+  })
 
   const isRunning = (
     s: { sessionId: string; mtimeMs: number },
@@ -273,14 +279,18 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     }
     const switched = await gate(folder)
     if (switched === 'off') return set(checkout, { phase: 'off' })
-    if (switched !== 'on') return set(checkout, { phase: 'error', reason: switched })
+    if (switched !== 'on') return set(checkout, unreadable(switched.file))
     jobOf(checkout).stop = false
     set(checkout, { phase: 'scanning', done: 0, total: 0 })
     try {
       await count(checkout)
     } catch (err) {
       console.error('[memory-digest] import count failed', err)
-      set(checkout, { phase: 'error', reason: 'failed' })
+      const now = await gate(folder)
+      set(
+        checkout,
+        typeof now === 'object' ? unreadable(now.file) : { phase: 'error', reason: 'failed' }
+      )
     }
   }
 
@@ -292,13 +302,17 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     const total = plan.length
     const counts: ImportCounts = { written: 0, failed: 0, skipped: { ...job.skipped } }
     let stopped: ImportStop | undefined
+    let file: string | undefined
     job.stop = false
     set(checkout, { phase: 'running', done: 0, total })
 
     for (let i = 0; i < total; i++) {
       if (i > 0) await deps.turn()
       const switched = await gate(folder)
-      if (switched !== 'on') stopped = switched
+      if (typeof switched === 'object') {
+        stopped = 'switch-unreadable'
+        file = switched.file
+      } else if (switched === 'off') stopped = 'off'
       else if (job.stop) stopped = 'operator'
       if (stopped) break
 
@@ -317,7 +331,13 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     }
 
     job.plan = []
-    set(checkout, { phase: 'done', total, counts, ...(stopped ? { stopped } : {}) })
+    set(checkout, {
+      phase: 'done',
+      total,
+      counts,
+      ...(stopped ? { stopped } : {}),
+      ...(file ? { file } : {})
+    })
   }
 
   return {

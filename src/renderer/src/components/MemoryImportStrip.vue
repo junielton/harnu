@@ -41,6 +41,10 @@ function leftOut(skipped: Extract<MemoryImportState, { phase: 'nothing' }>['skip
   return list ? t('memoryPane.import.leftOut', { list }) : ''
 }
 
+/** The same words the pane uses above the hot note, naming the file. */
+const unreadable = (file = 'session-digests.json'): string =>
+  t('memoryPane.injection.digestsUnreadable', { file })
+
 /** The sentences of the current state, one per line. */
 const lines = computed<string[]>(() => {
   const s = state.value
@@ -76,14 +80,22 @@ const lines = computed<string[]>(() => {
       break
     case 'done':
       out.push(
-        s.stopped ? t(`memoryPane.import.stopped.${s.stopped}`) : '',
+        !s.stopped
+          ? ''
+          : s.stopped === 'switch-unreadable'
+            ? unreadable(s.file)
+            : t(`memoryPane.import.stopped.${s.stopped}`),
         t('memoryPane.import.written', { count: s.counts.written }, s.counts.written),
         s.counts.failed ? t('memoryPane.import.failed', { count: s.counts.failed }) : '',
         leftOut(s.counts.skipped)
       )
       break
     case 'error':
-      out.push(t(`memoryPane.import.error.${s.reason}`))
+      out.push(
+        s.reason === 'switch-unreadable'
+          ? unreadable(s.file)
+          : t(`memoryPane.import.error.${s.reason}`)
+      )
       break
   }
   return out.filter(Boolean)
