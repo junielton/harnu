@@ -177,14 +177,36 @@ function back(): void {
 const replacesKey = (section: Section, row: LaneRow): string =>
   section === 'applied' ? 'replaces' : row.weak ? 'mayReplace' : 'wouldReplace'
 
+/** A title and a text as the main process compares them when it looks for a duplicate. */
+const plainTitle = (title: string): string =>
+  title
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[\p{P}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+const plainBody = (body: string): string =>
+  body
+    .split(/\r\n?|\n/)
+    .filter((line) => !/^\s*> (?:provenance|entry):/.test(line))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** An edit of a duplicate that is no longer the same page, so that accept writes it. */
+function differs(row: LaneRow): boolean {
+  const edited = editing.value?.id === row.id ? editing.value : null
+  return (
+    !!edited &&
+    (plainTitle(edited.title) !== plainTitle(row.title) ||
+      plainBody(edited.body) !== plainBody(row.body))
+  )
+}
+
 /** What the buttons of a parked row will do. */
 function effectOf(row: LaneRow): string {
-  // Only an edit can accept a duplicate, and one that keeps the title makes a second page of it.
-  if (row.duplicate) {
-    const title = editing.value?.id === row.id ? editing.value.title : null
-    const same = title?.trim().toLowerCase() === row.title.trim().toLowerCase()
-    return same ? t('memoryPane.proposed.effect.beside') : ''
-  }
+  // A duplicate says one thing at a time, and this one takes the place of "edit it first".
+  if (row.duplicate) return differs(row) ? t('memoryPane.proposed.effect.beside') : ''
   // A line of `decisions.md` is marked, not retired: it stays in its file.
   const entry = row.replaces?.entry ? 'Entry' : ''
   if (row.weak) return t(`memoryPane.proposed.effect.weak${entry}`)
@@ -194,7 +216,7 @@ const reasonText = (reason: string): string => t(`memoryPane.proposed.reason.${r
 
 /** Why a parked row waits and, for a weak match under another reason, why it is weak too. */
 function whyOf(row: LaneRow): string {
-  if (row.duplicate) return t('memoryPane.proposed.duplicate')
+  if (row.duplicate) return differs(row) ? '' : t('memoryPane.proposed.duplicate')
   const reason = row.reason ?? 'approval-on'
   // Judged days later, the page a reason speaks about may no longer be there.
   const gone = !row.replaces && (reason === 'weak-match' || reason === 'supersedes-human-or-agent')
