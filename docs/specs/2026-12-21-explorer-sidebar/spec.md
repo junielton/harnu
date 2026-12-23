@@ -142,9 +142,10 @@ An unanswered row keeps its default, and locks only the slices whose `gated-by:`
 
 ## Amendments · Deviations
 
-| date       | kind    | what changed                                                                                                   | by       |
-| ---------- | ------- | -------------------------------------------------------------------------------------------------------------- | -------- |
-| 2026-12-21 | decided | Right sidebar, Explorer leaves the tab system, `eye` removed, `+` kept on hover, nine row actions (R-1 to R-6) | operator |
-| 2026-12-21 | card    | S-1 → T4-build-the-right-sidebar-shell-explorer-sidebar-s-1                                                    | agent    |
-| 2026-12-21 | card    | S-2 → T5-move-the-explorer-into-the-sidebar-explorer-sidebar-s-2                                               | agent    |
-| 2026-12-21 | card    | S-3 → T6-add-the-explorer-row-menu-explorer-sidebar-s-3                                                        | agent    |
+| date       | kind      | what changed                                                                                                                | by       |
+| ---------- | --------- | --------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 2026-12-21 | decided   | Right sidebar, Explorer leaves the tab system, `eye` removed, `+` kept on hover, nine row actions (R-1 to R-6)              | operator |
+| 2026-12-21 | card      | S-1 → T4-build-the-right-sidebar-shell-explorer-sidebar-s-1                                                                 | agent    |
+| 2026-12-21 | card      | S-2 → T5-move-the-explorer-into-the-sidebar-explorer-sidebar-s-2                                                            | agent    |
+| 2026-12-21 | card      | S-3 → T6-add-the-explorer-row-menu-explorer-sidebar-s-3                                                                     | agent    |
+| 2026-12-23 | deviation | S-1: the operator decided `Cmd+Alt+B` also works while a terminal has the focus (shielded, T486 §7.4); `Cmd+B` is unchanged | operator |

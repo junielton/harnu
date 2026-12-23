@@ -529,7 +529,8 @@ describe('shield hint (AC-9)', () => {
       'tab.close',
       'tab.next',
       'tab.prev',
-      'tab.reopen'
+      'tab.reopen',
+      'view.toggleRightSidebar'
     ])
   })
 
