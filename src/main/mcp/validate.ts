@@ -540,6 +540,28 @@ export function parseDrawCanvas(input: unknown): ParseResult<DrawCanvasArgs> {
   return { ok: true, value }
 }
 
+/** Validated args for the `view_canvas` read (canvas map S-4). */
+export interface ViewCanvasArgs {
+  /** Absolute path of the known folder the canvas belongs to (gate anchor). */
+  folder: string
+  /** As `draw_canvas` takes it; containment is decided by `resolveCanvasWritePath`. */
+  path?: string
+  /** Zoom on these nodes; an arrow's id stands for its two ends. */
+  ids?: string[]
+}
+
+const ViewCanvasSchema = z.object({
+  folder: absolutePathSchema,
+  path: z.string().min(1).optional(),
+  ids: z.array(z.string().min(1)).min(1).optional()
+})
+
+export function parseViewCanvas(input: unknown): ParseResult<ViewCanvasArgs> {
+  const parsed = ViewCanvasSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: dropUndefined(parsed.data) as ViewCanvasArgs }
+}
+
 /** Validated args for the `notify` mutation tool (T116). */
 export interface NotifyArgs {
   /** Absolute path of the known folder this notice is about (gate anchor). */
@@ -2325,6 +2347,7 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   memory_query: parseMemoryQuery,
   open_file: parseOpenFile,
   draw_canvas: parseDrawCanvas,
+  view_canvas: parseViewCanvas,
   notify: parseNotify,
   create_card: parseCreateCard,
   update_card: parseUpdateCard,
