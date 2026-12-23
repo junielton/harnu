@@ -1,0 +1,57 @@
+---
+kind: handoff
+schema: 1
+generated: 2026-12-23T15:02:11Z
+session: 7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c
+branch: card/PROJ-231-read-handoff
+locale: en
+---
+
+# Where we left off — card/PROJ-231-read-handoff · 2026-12-23
+
+## Branch
+
+`card/PROJ-231-read-handoff` · base `card/PROJ-230-wave-1` · 3 commits ahead · last `3a4d73a` docs(adr): add the decision record (2 h ago) · 2 uncommitted files
+
+## Pull request
+
+#187 Memory read handoff spec — open · CI green (last known 14:58)
+
+## Files touched
+
+- docs/specs/handoff/spec.md (+412 −0)
+- src/main/memory-handoff.ts (+10 −4)
+
+## Next action
+
+- Mission mnt-0a1b2c3d step stp-4: Write the handoff spec · you: review the builder check
+
+## Last session
+
+> The derivation is in place and the bench passes. ([[sessions/2026-12-23-7d2ce4e5]])
+
+## Open questions
+
+- D-2 Inject for agent-dispatched sessions? (spec 2026-11-04-handoff, open)
+- Should the notes cap grow? (session)
+
+## Failed approaches
+
+- Reverted `1a2b3c4` feat(memory): inject through argv
+
+## Recent decisions
+
+- e-1a2b3c4d · Handoff is derived boot state ([[decisions]])
+
+## Branches in flight
+
+- card/PROJ-232-benchmark — PROJ-232 Memory benchmark · PR #186
+- spike/parser
+
+## Notes
+
+<!-- harnu:notes:begin -->
+Watch the slow bench on CI.
+
+Ask before renaming.
+<!-- harnu:notes:end -->
