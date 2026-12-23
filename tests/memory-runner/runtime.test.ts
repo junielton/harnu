@@ -922,6 +922,26 @@ describe('another provider: the closed call would not go there, so it does not r
     untouched(r)
   })
 
+  it('holds the repository for a worktree with another provider, and says which', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    const at = path.join(root, 'example-web-search')
+    const repoId = path.join(r.path, '.git')
+    fleet.folders.push({
+      path: at,
+      alias: 'example-web-search',
+      gitBranch: 'feat/search',
+      repoId,
+      sessions: []
+    } as (typeof fleet.folders)[number])
+    settings(path.join(at, '.claude', 'settings.json'), { apiKeyHelper: '/bin/true' })
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'other-provider', folder: 'feat/search' })
+    untouched(r)
+  })
+
   it('calls when only the environment of Harnu itself names an endpoint: the call uses it', async () => {
     const had = process.env.ANTHROPIC_BASE_URL
     process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:1'
