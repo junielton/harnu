@@ -33,22 +33,22 @@ file and no session, sends its input on stdin from an empty directory, and reads
    Memory pane, never on the Automations screen.
 2. **A tick is one closed headless call.** No tools, no MCP, no hooks, no settings source, no
    credential, no saved session. Harnu stages the input (the new digest, its transcript spans, and the
-   existing pages that are candidates for the same topic), the model answers with proposals as JSON,
+   titles and ids of candidate pages on the same topic), the model answers with proposals as JSON,
    and Harnu validates them and applies them through the spec's apply table. The proposal verb, the
    per-tick bearer and the worker MCP config of the first design are not built. Their validation rules
    move to a pure parser and validator. The CLI expands `@path` in a prompt into the file's content even
-   with no tools loaded (measured 2026-12-23 on 2.1.357), so the call also turns attachments off and no
-   staged span keeps an `@` mention.
+   with no tools loaded (measured 2026-12-23 on 2.1.357), so the call also turns attachments off and
+   every `@` in the staged input, header included, is neutralised.
 3. **The runner has its own limit: one consolidation process across all repos,** at low priority. It
    neither counts toward the engine's pool nor reads it.
-4. **One adapter.** `src/main/memory-runner/seam.ts` is the only file of the runner that imports
-   anything from outside the runner and the memory modules (`src/main/memory-*.ts`,
-   `src/main/mcp/memory-*.ts`). The runner imports nothing from `src/main/automations/`, the
-   `scheduler-*` modules, `mcp/scope` or `mcp/server`.
+4. **One adapter.** `src/main/memory-runner/seam.ts` is the only file of the runner that imports a value
+   from outside the runner and the memory modules (`src/main/memory-*.ts`, `src/main/mcp/memory-*.ts`); a
+   type-only import (`import type`) is allowed directly. The runner imports nothing from
+   `src/main/automations/`, the `scheduler-*` modules, `mcp/scope` or `mcp/server`.
 
-This replaces the word "Scheduler" in ADR-0024 decision (c). The rest of (c) stands: consolidation
-proposes, supersedes and never deletes, keeps an audit trail, runs on a cadence while the operator is
-away from the repo, is never a step on the hook's path, and ships off until turned on per repo.
+This replaces "Scheduler worker" and "shadow log" in ADR-0024 decision (c): the proposal log is the trail.
+The rest of (c) stands: consolidation proposes, supersedes and never deletes, runs on a cadence while the
+operator is away from the repo, is never a step on the hook's path, and ships off until turned on per repo.
 
 ## Options considered
 
@@ -79,13 +79,15 @@ away from the repo, is never a step on the hook's path, and ships off until turn
 
 **Guards.** Each is an acceptance criterion of the slice that builds the thing, with a test:
 
-- the adapter gives every imported function an explicit type, so a signature change fails typecheck
-  in the pull request that makes it;
+- the adapter asserts, for every symbol it imports, that its type is exactly equal to the written one,
+  so a signature change fails typecheck in the pull request that makes it. A change of behaviour behind
+  the same type is not caught, nor one inside a project type the written type names;
 - an import ratchet over `src/main/memory-runner/`, with a planted-fault case;
 - the exact argv: tools empty, no MCP config, no settings, no plugin directory, no added directory,
   no permission mode; with attachments off in its environment, and a real-CLI test that the call cannot
-  read a file;
-- the idle gate: a working persisted session of the repo skips the tick, a headless run does not;
+  read a file, with a control run that shows it would otherwise;
+- the idle gate: a working persisted session of the repo skips the tick, a run without session
+  persistence does not;
 - the separate stores: sentinels planted under a bot home never reach the staged input.
 
 **A side effect to know.** An automation the operator made to watch files under `.harnu/memory/` will
@@ -94,8 +96,8 @@ fire when the runner writes. The self-trigger guard covers automation runs only.
 ## Fallback
 
 The first task of the runner slice is a proof: on the spec's fixture input at the size cap, the closed
-call returns proposals that parse, in every one of 10 runs. If it does not, the slice stops with a
-blocker.
+call returns, in every one of 10 runs, a reply that parses and holds at least one proposal the validator
+accepts. If it does not, the slice stops with a blocker.
 
 The fallback is a scoped role with a closed verb list (`memory_read`, `memory_query` and one proposal
 verb), added to `mcp/scope.ts` after the engine's next phases land their changes there. It is justified
