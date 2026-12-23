@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -739,10 +740,25 @@ describe('a weak replacement waits for the operator', () => {
 describe('Needs you has one row per repository', () => {
   it('counts a repository once when its worktree is pinned too', async () => {
     const r = await consolidating()
-    const worktree = path.join(r.path, '.claude', 'worktrees', 'wt')
-    fs.mkdirSync(worktree, { recursive: true })
     await approval(r.path, true)
     await consolidate(r, [proposal('One file per note')])
+    // A real linked worktree: it shares the memory of its repository.
+    const worktree = path.join(root, 'example-web-wt')
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', r.path, '-c', 'commit.gpgsign=false', ...args], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'Dev',
+          GIT_AUTHOR_EMAIL: 'dev@example.test',
+          GIT_COMMITTER_NAME: 'Dev',
+          GIT_COMMITTER_EMAIL: 'dev@example.test'
+        }
+      })
+    }
+    git('init', '-q', '-b', 'main')
+    git('commit', '-q', '--allow-empty', '-m', 'start')
+    git('worktree', 'add', '-q', worktree)
+    expect((await resolveMemoryLocation(worktree)).memoryDir).toBe(r.memoryDir)
     const file = path.join(env.userData, 'projects.json')
     const saved = JSON.parse(read(file)) as { projects: unknown[] }
     saved.projects.push({ path: worktree, alias: 'wt' })
