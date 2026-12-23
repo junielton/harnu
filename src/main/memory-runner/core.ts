@@ -152,8 +152,12 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const WRITTEN_BY_SOMETHING_ELSE =
   /^\s*(?:<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|task-notification|teammate-message)\b|\[harnu-(?:page-event|comment)\])/
 
-/** Whether the CLI records the entry as typed by the operator (older lines record nothing). */
+/**
+ * Whether the CLI records the entry as typed by the operator (older lines record nothing). A
+ * scheduled turn carries no `origin`, and its prompt was stored earlier, often by the model itself.
+ */
 function fromOperator(entry: Obj): boolean {
+  if (entry.turnOrigin === 'scheduled') return false
   const origin = entry.origin
   if (origin === undefined || origin === null) return true
   return isObj(origin) && origin.kind === 'human'
