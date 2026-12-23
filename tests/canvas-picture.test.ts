@@ -7,23 +7,20 @@ const ipc = vi.hoisted(() => ({
   handle: new Map<string, (...args: unknown[]) => unknown>()
 }))
 
-vi.mock('electron', async () => {
-  const os = await import('node:os')
-  return {
-    app: {
-      getPath: (): string => realTmpdir(),
-      isPackaged: false,
-      getAppPath: () => process.cwd()
-    },
-    dialog: {},
-    shell: {},
-    BrowserWindow: class {},
-    ipcMain: {
-      on: (channel: string, fn: (...args: unknown[]) => void) => ipc.on.set(channel, fn),
-      handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handle.set(channel, fn)
-    }
+vi.mock('electron', () => ({
+  app: {
+    getPath: (): string => realTmpdir(),
+    isPackaged: false,
+    getAppPath: () => process.cwd()
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    on: (channel: string, fn: (...args: unknown[]) => void) => ipc.on.set(channel, fn),
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handle.set(channel, fn)
   }
-})
+}))
 
 vi.mock('../src/main/markdown-read', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/main/markdown-read')>()
