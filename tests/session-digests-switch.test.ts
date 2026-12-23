@@ -116,6 +116,36 @@ describe('the session digest switch', () => {
     await expect(enabled(gone, repo)).resolves.toBe(false)
   })
 
+  // A session started below the root of a worktree that is gone: the worktree's own value holds.
+  it('keeps the value of a removed worktree for a session started below it', async () => {
+    const gone = join(tmp, 'example-web-worktrees', 'three')
+    mkdirSync(join(gone, 'src', 'lib'), { recursive: true })
+    await setSessionDigests(gone, false)
+    rmSync(gone, { recursive: true })
+    await expect(enabled(join(gone, 'src', 'lib'), repo)).resolves.toBe(false)
+    // Without the owning repository too: the handoff asks that way.
+    await expect(enabled(join(gone, 'src', 'lib'))).resolves.toBe(false)
+  })
+
+  it('takes nothing from above a removed worktree but the owning repository', async () => {
+    const gone = join(tmp, 'example-web-worktrees', 'four')
+    mkdirSync(join(tmp, 'example-web-worktrees'), { recursive: true })
+    await setSessionDigests(tmp, false) // the folder the repository sits in
+    await setSessionDigests(repo, true)
+    await expect(enabled(gone, repo)).resolves.toBe(true)
+    await expect(enabled(join(gone, 'src'), repo)).resolves.toBe(true)
+    // Also when that folder is itself a checkout around the repository.
+    mkdirSync(join(tmp, '.git'))
+    await expect(enabled(gone, repo)).resolves.toBe(true)
+  })
+
+  it('keeps the value above a removed folder that is inside the owning repository', async () => {
+    mkdirSync(join(repo, '.git'))
+    mkdirSync(join(repo, 'src'))
+    await setSessionDigests(join(repo, 'src'), false)
+    await expect(enabled(join(repo, 'src', 'gone'), repo)).resolves.toBe(false)
+  })
+
   it('refuses a session by the folder switch, then by when it was turned back on', async () => {
     const source = { folder: repo, lastAt: before }
     await expect(digestRefusal(source)).resolves.toBeNull()
