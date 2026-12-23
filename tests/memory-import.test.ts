@@ -253,6 +253,31 @@ describe('I1: the action says what it would do, then says what it did', () => {
     expect(await subject.state(repo)).toMatchObject({ phase: 'nothing' })
   })
 
+  it('shows how far the count is, over the sessions it has to read', async () => {
+    transcript(sid(1))
+    transcript(sid(2))
+    mkdirSync(sessionsDir(), { recursive: true })
+    transcript(sid(3))
+    writeFileSync(join(sessionsDir(), '2025-01-01-aaaaaaa3.md'), '# T\n')
+    const subject = importer()
+    const seen: string[] = []
+    subject.onChange((_checkout, s) => {
+      if (s.phase === 'scanning') seen.push(`${s.done}/${s.total}`)
+    })
+    await subject.scan(repo)
+    expect(seen).toEqual(['0/0', '0/2', '1/2', '2/2'])
+  })
+
+  it('ends a count that is cancelled, with nothing written', async () => {
+    transcript(sid(1))
+    transcript(sid(2))
+    const subject = importer()
+    between = () => void subject.stop(repo)
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+    expect(pages()).toEqual([])
+  })
+
   it('reports each step of the run', async () => {
     transcript(sid(1))
     transcript(sid(2))
@@ -358,8 +383,8 @@ describe('I3: never twice', () => {
   it('writes no second page when stopped and run again', async () => {
     for (let i = 1; i <= 3; i++) transcript(sid(i))
     const subject = importer()
-    between = () => void subject.stop(repo)
-    expect(await run(subject)).toMatchObject({
+    const stop = (): void => void subject.stop(repo)
+    expect(await run(subject, repo, stop)).toMatchObject({
       phase: 'done',
       stopped: 'operator',
       counts: { written: 1 }
@@ -406,9 +431,24 @@ describe('I4: which sessions', () => {
     const done = await run()
     expect(done).toMatchObject({ total: 2 })
     // Exactly: an automation run or a sidechain is not even counted as left out.
-    expect(done).toHaveProperty('counts', { written: 2, failed: 0, skipped: { running: 2 } })
+    // The sidechain has no turn of the operator, so it never qualifies.
+    expect(done).toHaveProperty('counts', {
+      written: 2,
+      failed: 0,
+      skipped: { running: 2, 'too-short': 1 }
+    })
     expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md', '2026-03-04-aaaaaaa2.md'])
     expect(pages(other)).toEqual([])
+  })
+
+  it('does not count a row the fleet model already knows is a sidechain', async () => {
+    const path = transcript(sid(1))
+    const row = { sessionId: sid(1), transcriptPath: path, folder: repo, branch: 'main' }
+    const subject = importer({
+      sessions: async () => [{ ...row, title: '', mtimeMs: Date.parse(MARCH), sidechain: true }]
+    })
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'nothing', skipped: {} })
   })
 
   it('gives a removed worktree’s session the orphan digest in its repository', async () => {
