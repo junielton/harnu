@@ -183,25 +183,29 @@ describe('cost', () => {
 describe('ends and pills', () => {
   it('gives arrivals a third and departures two thirds of a side that has both', () => {
     const r = route({
-      nodes: [node('p', 0, 0), node('q', 200, 0), node('s', 400, 0)],
-      arrows: [arrow('s', 'q'), arrow('q', 'p')]
+      nodes: [node('a', 0, 0), node('b', 0, 100)],
+      arrows: [arrow('a', 'b'), arrow('b', 'a')]
     })
-    expect(r['s-q'].end.x).toBeCloseTo(200 + 100 / 3, 1)
-    expect(r['q-p'].start.x).toBeCloseTo(200 + 200 / 3, 1)
-    expect(r['s-q'].start.x).toBe(450)
+    for (const id of ['a-b', 'b-a']) {
+      expect(r[id].start.x).toBeCloseTo(200 / 3, 1)
+      expect(r[id].end.x).toBeCloseTo(100 / 3, 1)
+    }
   })
 
   it('puts a pill in the middle, and moves it when the middle is taken', () => {
     const pill = { width: 60, height: 24 }
-    const r = route({
-      nodes: [node('a', 0, 0), node('b', 300, 200), node('c', 0, 200), node('d', 300, 0)],
+    const nodes = [node('a', 0, 0), node('b', 300, 200), node('c', 0, 200), node('d', 300, 0)]
+    const alone = route({ nodes, arrows: [{ ...arrow('a', 'b'), pill }] })
+    expect(alone['a-b'].labelAt).toBe(0.5)
+    // Two arrows that cross in their middles: neither pill may cover the other line.
+    const crossed = route({
+      nodes,
       arrows: [
         { ...arrow('a', 'b'), pill },
         { ...arrow('c', 'd'), pill }
       ]
     })
-    expect(r['a-b'].labelAt).toBe(0.5)
-    expect(r['c-d'].labelAt).toBe(0.35)
+    expect([crossed['a-b'].labelAt, crossed['c-d'].labelAt]).toEqual([0.35, 0.35])
   })
 })
 
