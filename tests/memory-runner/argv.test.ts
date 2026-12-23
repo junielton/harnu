@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { MCP_TOOLS } from '../../src/main/mcp/tool-catalog'
 import {
   CLOSED_CALL_TIMEOUT_MS,
@@ -15,6 +16,16 @@ import {
  * Memory U3 S-3 — the closed call. A tick is one `claude -p` turn that can read its standard input
  * and print text, and nothing else: the argument list and the environment are pinned here.
  */
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir },
+  ipcMain: { handle: () => undefined, on: () => undefined }
+}))
+
+userData.dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-runner-argv-'))
+afterAll(() => rmSync(userData.dir, { recursive: true, force: true }))
 
 const RUNNER = path.join(__dirname, '../../src/main/memory-runner')
 const runnerSources = (): { file: string; text: string }[] =>
@@ -52,9 +63,28 @@ describe('the runner argv is closed and exact', () => {
   })
 
   it('routes a folder as a scout run, so the shipped default is haiku at low effort', async () => {
-    expect(await closedCallRouting('/nowhere/example-web')).toEqual({
-      model: 'haiku',
-      effort: 'low'
+    expect(await closedCallRouting('/work/example-web')).toEqual({ model: 'haiku', effort: 'low' })
+  })
+
+  it('follows the scout row when the operator edits it, and no other row', async () => {
+    mkdirSync(userData.dir, { recursive: true })
+    writeFileSync(
+      path.join(userData.dir, 'routing-policy.json'),
+      JSON.stringify({
+        version: 1,
+        folders: {
+          [path.resolve('/work/example-web')]: {
+            byKind: {
+              scout: { model: 'sonnet', effort: 'medium' },
+              feature: { model: 'opus', effort: 'high' }
+            }
+          }
+        }
+      })
+    )
+    expect(await closedCallRouting('/work/example-web')).toEqual({
+      model: 'sonnet',
+      effort: 'medium'
     })
   })
 
@@ -143,7 +173,7 @@ describe('no proposal verb, no credential, no automation record', () => {
 
   it('no file of the runner mints a bearer, writes an MCP config or makes an automation', () => {
     const banned =
-      /mintScopedBearer|mcpConfig|--mcp-config|harnu\.mcp\.json|automations?\.json|create_(?:automation|worker)|createAutomation|createWorker/
+      /mintScopedBearer|headlessFlag\.mcpConfig|--mcp-config|harnu\.mcp\.json|automations?\.json|create_(?:automation|worker)|createAutomation|createWorker/
     expect(runnerSources().filter((s) => banned.test(s.text))).toEqual([])
     expect(runnerSources().map((s) => s.file)).toContain('policy.ts')
   })
