@@ -90,6 +90,7 @@ describe('shape manifest (§5.2)', () => {
       'diamond',
       'text',
       'image',
+      'frame',
       'harnu/mockup-card'
     ])
   })
@@ -102,7 +103,13 @@ describe('shape manifest (§5.2)', () => {
     const ack = canvasShapeCatalogAck()
     expect(ack).toHaveLength(CANVAS_SHAPE_CATALOG.length)
     for (const entry of ack) {
-      expect(Object.keys(entry).sort()).toEqual(['defaultSize', 'description', 'name', 'style'])
+      expect(Object.keys(entry).sort()).toEqual([
+        'defaultSize',
+        'description',
+        ...(entry.name === 'box' ? ['icons'] : []),
+        'name',
+        'style'
+      ])
       expect(entry.description.length).toBeGreaterThan(0)
       expect(entry.defaultSize.width).toBeGreaterThan(0)
       expect(entry.defaultSize.height).toBeGreaterThan(0)
@@ -678,9 +685,14 @@ describe('U5-5 — the ACK carries the catalog; an unknown shape is refused list
 
   it('accepts every name the catalog advertises', () => {
     for (const name of canvasShapeNames()) {
+      // A frame takes no position, only the nodes it goes around.
       const res = applyCanvasOps({
-        doc: docWith(),
-        ops: [{ op: 'add_node', shape: name, x: 0, y: 0 }],
+        doc: docWith([{ id: 'a', shape: 'box', x: 0, y: 0, origin: 'agent' }]),
+        ops: [
+          name === 'frame'
+            ? { op: 'add_node', shape: name, props: { around: ['a'] } }
+            : { op: 'add_node', shape: name, x: 0, y: 0 }
+        ],
         mintId: counterMinter()
       })
       expect(res.ok, `shape ${name}`).toBe(true)
@@ -1173,8 +1185,10 @@ describe('T536 U3 — node style', () => {
   })
 
   it('the catalog: which shape takes which keys (design.md §6 Node styles)', () => {
-    expect(styleKeysOf('box')).toEqual([...CANVAS_STYLE_KEYS])
-    const all = [...CANVAS_STYLE_KEYS]
+    // `motion` is the arrow's own key: no shape takes it.
+    const all = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
+    expect(styleKeysOf('box')).toEqual(all)
+    expect(styleKeysOf('frame')).toEqual(['tone'])
     expect(styleKeysOf('ellipse')).toEqual(all.filter((k) => k !== 'corners'))
     expect(styleKeysOf('diamond')).toEqual(all.filter((k) => k !== 'corners'))
     expect(styleKeysOf('text')).toEqual(['tone', 'fontSize', 'align', 'opacity'])
@@ -1199,10 +1213,10 @@ describe('T536 U3 — node style', () => {
   })
 
   it('add_node refuses a value outside the key list, listing the six tones, and returns no doc', () => {
-    const res = run([{ op: 'add_node', shape: 'box', x: 0, y: 0, style: { tone: 'purple' } }])
+    const res = run([{ op: 'add_node', shape: 'box', x: 0, y: 0, style: { tone: 'pink' } }])
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     if (res.ok) return
-    for (const t of ['default', 'accent', 'green', 'amber', 'red', 'muted']) {
+    for (const t of ['default', 'accent', 'green', 'amber', 'red', 'blue', 'purple', 'muted']) {
       expect(res.error).toContain(t)
     }
     expect('doc' in res).toBe(false)
@@ -1321,7 +1335,7 @@ describe('T536 U3 — node style', () => {
 
   it('update_node refusals return no doc (no partial apply)', () => {
     const doc = docWith([styledNode({ style: { tone: 'green' } })])
-    const res = run([{ op: 'update_node', id: 's', style: { tone: 'purple' } }], doc)
+    const res = run([{ op: 'update_node', id: 's', style: { tone: 'pink' } }], doc)
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     expect('doc' in res).toBe(false)
   })
@@ -1366,7 +1380,16 @@ describe('T536 U3 — node style', () => {
   it("the ACK catalog carries each shape's style table", () => {
     const ack = canvasShapeCatalogAck()
     const box = ack.find((s) => s.name === 'box')!
-    expect(box.style.tone).toEqual(['default', 'accent', 'green', 'amber', 'red', 'muted'])
+    expect(box.style.tone).toEqual([
+      'default',
+      'accent',
+      'green',
+      'amber',
+      'red',
+      'blue',
+      'purple',
+      'muted'
+    ])
     expect(box.style.opacity).toEqual([25, 50, 75, 100])
     expect(ack.find((s) => s.name === 'harnu/mockup-card')!.style).toEqual({})
   })
@@ -1430,7 +1453,7 @@ describe('T536 U5 — edge style', () => {
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     if (res.ok) return
     expect(res.error).toContain(
-      'style "tone" must be one of "default", "green", "amber", "red", "muted"'
+      'style "tone" must be one of "default", "green", "amber", "red", "blue", "purple", "muted"'
     )
     expect('doc' in res).toBe(false)
   })
@@ -1538,7 +1561,7 @@ describe('T536 U5 — edge style', () => {
     expect('doc' in accent).toBe(false)
     if (!accent.ok) {
       expect(accent.error).toContain(
-        'style "tone" must be one of "default", "green", "amber", "red", "muted"'
+        'style "tone" must be one of "default", "green", "amber", "red", "blue", "purple", "muted"'
       )
     }
   })
@@ -1574,7 +1597,15 @@ describe('T536 U5 — edge style', () => {
 
   it('canvasEdgeStyleAck mirrors CANVAS_EDGE_STYLE, and every value is one the node table knows', () => {
     expect(canvasEdgeStyleAck()).toEqual(CANVAS_EDGE_STYLE)
-    expect(canvasEdgeStyleAck().tone).toEqual(['default', 'green', 'amber', 'red', 'muted'])
+    expect(canvasEdgeStyleAck().tone).toEqual([
+      'default',
+      'green',
+      'amber',
+      'red',
+      'blue',
+      'purple',
+      'muted'
+    ])
     expect(canvasEdgeStyleAck().stroke).toEqual(['solid', 'dashed', 'dotted'])
     for (const [key, values] of Object.entries(CANVAS_EDGE_STYLE)) {
       const allowed = CANVAS_STYLE_VALUES[key as keyof typeof CANVAS_STYLE_VALUES]

@@ -38,9 +38,10 @@
  */
 
 /**
- * The seven keys of a node's `props.style` (T536 U3, `design.md` §6 "Node
- * styles"), in the order the catalog lists them. A key that is absent renders
- * as its default, so a board drawn before U3 looks exactly as it did.
+ * The style keys of `props.style` (T536 U3, `design.md` §6 "Node styles"), in the
+ * order the catalog lists them: seven for a node, plus `motion`, which only an
+ * arrow takes. A key that is absent renders as its default, so a board drawn
+ * before U3 looks exactly as it did.
  */
 export const CANVAS_STYLE_KEYS = [
   'tone',
@@ -49,7 +50,8 @@ export const CANVAS_STYLE_KEYS = [
   'corners',
   'fontSize',
   'align',
-  'opacity'
+  'opacity',
+  'motion'
 ] as const
 export type CanvasStyleKey = (typeof CANVAS_STYLE_KEYS)[number]
 /** A style value as the file spells it — `opacity` is a JSON number, the rest are strings. */
@@ -57,13 +59,14 @@ export type CanvasStyleValue = string | number
 
 /** The allowed values per key, in file spelling. Mirrors the `design.md` table. */
 export const CANVAS_STYLE_VALUES: Readonly<Record<CanvasStyleKey, readonly CanvasStyleValue[]>> = {
-  tone: ['default', 'accent', 'green', 'amber', 'red', 'muted'],
+  tone: ['default', 'accent', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
   stroke: ['solid', 'dashed', 'dotted'],
   strokeWidth: ['thin', 'regular', 'bold'],
   corners: ['sharp', 'round'],
   fontSize: ['s', 'm', 'l', 'xl'],
   align: ['left', 'center', 'right'],
-  opacity: [25, 50, 75, 100]
+  opacity: [25, 50, 75, 100],
+  motion: ['none', 'flow']
 }
 
 /**
@@ -77,21 +80,60 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
   corners: 'round',
   fontSize: 'm',
   align: 'center',
-  opacity: 100
+  opacity: 100,
+  motion: 'none'
 }
+
+/** The keys a node can take: every style key but the arrow's own `motion`. */
+const NODE_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
 
 /**
  * T536 U5 — the style keys an ARROW takes: the node model applied to edges
- * (`design.md` §6 "Arrow styles"). Only `tone` and `stroke`, and the tone list
- * has no `accent` because an arrow's default already is the accent colour.
+ * (`design.md` §6 "Arrow styles"). `tone`, `stroke` and `motion` (canvas map
+ * S-2, the moving path in progress), and the tone list has no `accent` because an arrow's default already is the accent colour.
  * Stored in `edge.props.style` like a node's, merged per key, default removes.
  */
 export const CANVAS_EDGE_STYLE: Readonly<
   Partial<Record<CanvasStyleKey, readonly CanvasStyleValue[]>>
 > = {
-  tone: ['default', 'green', 'amber', 'red', 'muted'],
-  stroke: CANVAS_STYLE_VALUES.stroke
+  tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
+  stroke: CANVAS_STYLE_VALUES.stroke,
+  motion: CANVAS_STYLE_VALUES.motion
 }
+
+/** The icons a `box` can carry (canvas map S-2). The pane holds their path data. */
+export const CANVAS_ICONS: readonly string[] = [
+  'target',
+  'flag',
+  'play',
+  'split',
+  'merge',
+  'repeat',
+  'code',
+  'terminal',
+  'test-tube',
+  'bug',
+  'wrench',
+  'package',
+  'git-branch',
+  'rocket',
+  'file-text',
+  'folder',
+  'database',
+  'server',
+  'cloud',
+  'globe',
+  'search',
+  'shield-check',
+  'clock',
+  'lightbulb',
+  'triangle-alert',
+  'circle-question-mark',
+  'message-square',
+  'user',
+  'users',
+  'bot'
+]
 
 /** Build a shape's `style` table from the keys it takes, in {@link CANVAS_STYLE_KEYS} order. */
 function styleOf(...keys: CanvasStyleKey[]): CanvasShapeSpec['style'] {
@@ -126,6 +168,8 @@ export interface CanvasShapeSpec {
    * style at all.
    */
   style: Readonly<Partial<Record<CanvasStyleKey, readonly CanvasStyleValue[]>>>
+  /** The names `props.icon` accepts, for a shape that reads it. */
+  icons?: readonly string[]
 }
 
 /**
@@ -143,17 +187,19 @@ const DEFAULT_FRAMED_SIZE = { width: 132, height: 52 } as const
 const DEFAULT_TEXT_SIZE = { width: 160, height: 24 } as const
 
 /**
- * The built-in kinds of §5.1 (plus `ellipse` and `diamond`, T536 U2).
- * `frame`/container is deliberately absent — deferred to v2 because X6's
- * `embedding` was never exercised in the spike.
+ * The built-in kinds of §5.1, plus `ellipse` and `diamond` (T536 U2) and
+ * `frame` (canvas map S-2). A frame does not use X6's `embedding`: it names its
+ * nodes in `props.around` and the verb sizes it from them.
  */
 export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
   {
     name: 'box',
-    description: 'Rounded rectangle with a centred label. The default.',
+    description:
+      'Rounded rectangle with a label. The default. props.subtitle is a second, smaller line; props.icon is one of `icons` (beside the text under 120px high, above it from 120px).',
     defaultSize: DEFAULT_FRAMED_SIZE,
-    props: [],
-    style: styleOf(...CANVAS_STYLE_KEYS)
+    props: ['subtitle', 'icon'],
+    style: styleOf(...NODE_STYLE_KEYS),
+    icons: CANVAS_ICONS
   },
   {
     name: 'ellipse',
@@ -183,6 +229,14 @@ export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
     defaultSize: { width: 240, height: 160 },
     props: ['src'],
     style: styleOf('opacity')
+  },
+  {
+    name: 'frame',
+    description:
+      'A dashed frame with its name on top, around the nodes named in props.around (node ids; each in one frame at most). Harnu sizes it: send no x, y, width, height or zIndex, and draw no arrow to it.',
+    defaultSize: { width: 200, height: 120 },
+    props: ['around'],
+    style: styleOf('tone')
   }
 ] as const
 
