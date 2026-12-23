@@ -179,13 +179,13 @@ Harnu never flips your switch. _Paused_ is Harnu waiting for something, and it c
 
 **States**
 
-| State     | Pill               | What is running                                                                     | How it leaves                                |
-| --------- | ------------------ | ----------------------------------------------------------------------------------- | -------------------------------------------- |
-| Working   | green, pulsing dot | A Claude session                                                                    | Its turn ends → Asleep, Needs you or Stopped |
-| Asleep    | neutral, moon      | Nothing                                                                             | A wake event, Wake now, or the finish fact   |
-| Needs you | amber              | Nothing, except while a permission prompt waits: stopping the process would lose it | You answer, approve or extend the limit      |
-| Stopped   | red                | Nothing                                                                             | Try again, or End it                         |
-| Finished  | neutral, check     | Nothing                                                                             | Final. Its session stays readable            |
+| State     | Pill               | What is running                                                                                   | How it leaves                                |
+| --------- | ------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Working   | green, pulsing dot | A Claude session                                                                                  | Its turn ends → Asleep, Needs you or Stopped |
+| Asleep    | neutral, moon      | Nothing                                                                                           | A wake event, Wake now, or the finish fact   |
+| Needs you | amber              | Nothing, except while a permission prompt or a question waits: stopping the process would lose it | You answer, approve or extend the limit      |
+| Stopped   | red                | Nothing                                                                                           | Try again, or End it                         |
+| Finished  | neutral, check     | Nothing                                                                                           | Final. Its session stays readable            |
 
 ```
 start ─▶ Working ─▶ Asleep ──event──▶ Working
@@ -1246,7 +1246,7 @@ Each is checked by a session that did not build it.
 
 - [ ] AC-23 "Hand off to a worker…" on a session whose branch has a PR opens the form with goal, PR and brief filled in.
 - [ ] AC-24 An asleep worker has no process and spends no tokens for 24 hours.
-- [ ] AC-25 A red check wakes it within 2 minutes with exactly one line.
+- [ ] AC-25 A red check wakes it with exactly one line, within 2 minutes at the default 60 s poll with a slot and its folder free.
 - [ ] AC-26 Its own push does not wake it.
 - [ ] AC-27 The merge ends it with no model running, also when it happened while Harnu was closed.
 - [ ] AC-28 The 10th wake with the PR still open gives Needs you and no 11th wake. "Give it 5 more wakes" allows it.

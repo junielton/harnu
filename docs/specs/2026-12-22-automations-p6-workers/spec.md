@@ -51,7 +51,8 @@ Request atoms (card T27):
 - NG-2 The automation dialog's _Do → Start a worker_ stays hidden: follow-up card (R-8; D-3).
 - NG-3 No ideas (phase 7) and no bots (phase 8) (R-9).
 - NG-4 No waking with no window: wakes queue (R-2; PRD D-13).
-- NG-5 No merge by a worker, no worker started by a worker (R-4, R-8; PRD §13).
+- NG-5 No merge by a worker, no worker started by a worker or by an automation's run
+  (R-4, R-8; PRD §13).
 - NG-6 No list of extra people or review bots who may wake a worker (R-10).
 - NG-7 No wake for "branch changed by {login}" (PRD §10). The PR read does not say who pushed. The
   worker fetches at every wake, and a red check or conflict the push causes wakes it anyway (R-2).
@@ -68,12 +69,23 @@ overwrite each other's work; two agents message each other in a loop.
 ```ts
 interface WorkerJobExtra {
   /** Wakes not delivered yet, oldest first. Survives a restart. */
-  queue: { key: string; line: string; at: number; also?: string[] }[]
+  queue: {
+    key: string
+    /** `reply` and `no-answer` continue the wake that asked: they are not counted. */
+    kind: 'event' | 'message' | 'reply' | 'no-answer'
+    line: string
+    at: number
+    also?: string[]
+    /** The body of a `message` or `reply`, at most `message_session`'s 4 KiB. */
+    text?: string
+  }[]
   /** Why the queue is not moving; the card's "now" line reads it. */
   waiting?: 'window' | 'slot' | 'folder' | 'usage-limit'
   seenKeys: { key: string; at: number }[]
-  /** `git status` entries with content hashes, as the worker's last turn left them. */
+  /** The uncommitted changes the worker itself made, never another session's (§ Sharing the folder). */
   tree?: { path: string; hash: string }[]
+  /** Changes of others it already asked about: not asked again while path and hash are the same. */
+  asked?: { path: string; hash: string }[]
   /** An unanswered message to another session (§ Sharing the folder). */
   talk?: { sessionId: string; askedAt: number; sent: number }
   contextPercent?: number
@@ -84,8 +96,9 @@ Stored in `<userData>/workers.json` as `{ version: 1, jobs }` through the same q
 `automations.json`; an unknown version opens read-only. A finished job is kept 90 days.
 
 The state machine is pure (`jobs-core.ts`): `(job, input, now) → { job, effects }`. Inputs are events,
-turn ends, facts, operator actions and boot; effects are start, wake, park, notice. Facts are judged
-before wakes, so a merge that arrives with a comment ends the worker and wakes nothing.
+turn ends, a question asked or answered, messages, facts, operator actions, the 30 s beat and boot;
+effects are start, wake, park, notice. Facts are judged before wakes, so a merge that arrives with a
+comment ends the worker and wakes nothing.
 
 ### Ends when
 
@@ -104,13 +117,19 @@ A PR that left both of the reader's lists while Harnu was closed is read once by
 Workers are a second consumer of phase 5's sources. A live job adds its repo to the reader's demand, so
 a worker and ten automations on one repo still cost one read (PRD AC-19).
 
-| Wake               | Detected by                                                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Check turns red    | `prDiffEvents` on the job's PR                                                                                                                                                                                |
-| Conflict with base | `mergeable` moves to `CONFLICTING`; `UNKNOWN` is ignored and keeps the last known value                                                                                                                       |
-| Review or comment  | When the PR's `updatedAt` moves, one conditional read each of `pulls/{n}/reviews`, `pulls/{n}/comments` and `issues/{n}/comments`, through the reader's `rest()`. New ids are filtered by **Who may wake it** |
-| A time of day      | The 30 s beat and `times-core.ts`                                                                                                                                                                             |
-| Step changes       | The mission pass                                                                                                                                                                                              |
+| Wake               | Detected by                                                                                                                                                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Check turns red    | `prDiffEvents` on the job's PR                                                                                                                                                                                                                         |
+| Conflict with base | `mergeable` moves to `CONFLICTING`; `UNKNOWN` is ignored and keeps the last known value                                                                                                                                                                |
+| Review or comment  | When the PR's `updatedAt` moves, conditional reads of `pulls/{n}/reviews`, `pulls/{n}/comments` and `issues/{n}/comments`, through the reader's `rest()` and the page walk of `github-confirm.ts` (below). New ids are filtered by **Who may wake it** |
+| A time of day      | The 30 s beat and `times-core.ts`                                                                                                                                                                                                                      |
+| Step changes       | The mission pass                                                                                                                                                                                                                                       |
+| No answer          | The 30 s beat, 15 minutes after `talk.askedAt` (§ Sharing the folder)                                                                                                                                                                                  |
+
+**Every page is read.** `rest()` reads one page and these lists come oldest first, so S-2 exports the
+page walk of `github-confirm.ts` and uses it for all three: the two comment lists with `since`, every page
+by `next`, and the reviews from the last page back. A failed page fails the read, which is tried again on
+the next poll and marks nothing as seen.
 
 **Who may wake it (D-1, D-2).** The author of a review or comment must be in the repo's
 `collaborators?permission=push` read and must not be the operator's own `gh` login. Everything under
@@ -127,21 +146,30 @@ are judged first; what is left becomes at most one wake. A job that was working 
 
 ### One wake
 
-1. Take the head of the queue when: the job is asleep, fewer than 2 workers are awake (a pool of its
-   own, PRD D-4), a window is open, the usage limit is not reached, and no other session is working in
-   the same folder. Otherwise set `waiting` and keep the queue.
-2. If `wakeCount` has reached the limit, or the days are over, go to Needs you (`limit`) without waking.
-   **Give it 5 more wakes** adds 5 wakes, and 2 days when the days ran out.
-3. If `contextPercent` is over 60, start a new session from a summary (§ Brief and summary). Else
-   deliver the line with `deliverUserTurn`, which resumes a parked session without selecting it.
-   `WakeGesture` gains `worker-event`.
-4. Count the wake and remove it from the queue only when delivery answers `delivered`. A failed delivery
-   stays queued and backs off as phase 1's transient failures do.
+1. Take the head of the queue when: the job is asleep, fewer than 2 workers are awake (a pool of its own,
+   PRD D-4), a window is open, the usage limit is not reached, and no other session is working in the same
+   folder. Otherwise set `waiting` and keep the queue.
+2. If `wakeCount` has reached the limit, go to Needs you (`limit`) without waking. A `reply` or
+   `no-answer` skips this step. The days are not checked here but on the 30 s beat and at boot, after the
+   finish facts, so a quiet PR reaches its limit too; a worker that is working goes to Needs you when its
+   turn ends. **Give it 5 more wakes** adds 5 wakes, and 2 days when the days ran out.
+3. If `contextPercent` is over 60, start a new session from a summary (§ Brief and summary). Else deliver
+   the line with `deliverUserTurn`, which resumes a parked session without selecting it. `WakeGesture`
+   gains `worker-event`.
+4. Count the wake (not a `reply` or `no-answer`) and remove it from the queue only when delivery answers
+   `delivered`. A failed delivery stays queued and backs off as phase 1's transient failures do.
 5. When the turn ends with nothing queued, record `contextPercent` and `tree`, then park the session at
    once. A session the operator has on screen is parked when they leave it.
 
-Three real failures in a row stop the worker. A pending permission prompt is the one Needs you state
-that keeps its process, because parking would discard the prompt; it does not hold one of the 2 slots.
+Three real failures in a row stop the worker. A pending permission prompt or question keeps its
+process, because parking would discard it; it does not hold one of the 2 slots.
+
+**A question** is a pending `AskUserQuestion` or `ExitPlanMode`. On the session's `needs-input` edge, Harnu
+reads it with `pendingHumanGate` (`your-move/source-gate.ts`), and the worker goes to Needs you as
+`worker-question` with the question and its options. The answer returns it to Working. The standing
+instructions say to ask only this way: a question written in prose ends the turn like any other, and the
+worker is parked. If Harnu closes while a question waits, the boot wake makes the worker ask again.
+
 A turn the operator types is not a wake and does not count. Worker sessions join `tick-sessions.ts`, so
 they never fire a session trigger.
 
@@ -152,7 +180,14 @@ A worker runs in a new session in the same folder as the session that handed it 
 
 **Turns.** A wake waits while another session in that exact folder is working, and the card says so.
 
-**Uncommitted changes.** Before a wake, Harnu compares `git status` with the job's `tree`. Changes the
+**Uncommitted changes.** `tree` holds only the worker's own changes. Harnu takes `git status` when a wake
+starts and when its turn ends. A path joins `tree` only if it was not already someone else's when the wake
+started, and either one of the worker's file tools wrote it, or it changed during one of the worker's shell
+calls while no other session worked in the folder. The writes come from phase 5's `run-ledger.ts`, which
+gains worker turns. Everything else is someone else's, and stays so on every wake until it leaves
+`git status`. A path of the worker's whose hash changed since is someone else's too.
+
+Before a wake, Harnu compares `git status` with the job's `tree`. Changes the
 worker did not leave there add `· uncommitted changes · session <id>` to the line. The id is the
 session that handed off, else the one most recently active in that folder. The worker's standing
 instructions then say: message that session, ask whether it will commit, wants them left alone, or is
@@ -161,13 +196,28 @@ done with them, and end the turn.
 - **Sending.** The worker calls `message_session`. Today that verb refuses a session the operator opened
   (`RECIPIENT_OPERATOR_OWNED`), which is the usual hand-off case. A call on a worker's credential may
   reach such a session when it is in the worker's exact folder, and nowhere else. A parked recipient is
-  woken as today. The message names the worker and its goal, and says it is not the operator.
+  woken as today, but the wake keeps its origin. Today `session-host.ts` stamps a session with no recorded
+  origin as `agent` on a background wake, which would open an operator's session to every agent. The wake
+  keeps the origin `pty.ts` already holds, and an unknown one is `operator`. The message names the worker
+  and its goal, and says it is not the operator.
 - **Replying.** The other session answers with `message_session` to the worker's session id, given in the
   message. The reply wakes the worker as a continuation: it takes a slot but not one of the 10 wakes.
-- **Bounds.** At most 2 messages per wake, and one open question at a time. The message is input to the
-  other session, never permission: its own rules decide whether it commits.
-- **No answer.** After 15 minutes, or when no session is left to ask, the worker works
-  around the changes. It asks the operator only when its fix needs those same files (D-7).
+- **Where a reply waits.** `message_session` looks the recipient up in the job store first. For a live
+  worker that is not working it wakes nothing: it stores the text in `queue`, answers
+  `{ ok: true, queued: true }`, and step 1 of § One wake delivers it when a slot and the folder are free. The replying session
+  is usually still working in that folder, so this is the normal path. A reply goes ahead of waiting
+  events, and its text goes to the worker's inbox as `message_session` sends it today, never into the wake
+  line. A message to a worker that is working is sent at once, as today. The transport does not say who
+  sent a message, so while a `talk` is open the first message is the reply and closes it; with none open,
+  a message is a normal wake and counts.
+- **Bounds.** At most 2 messages per wake, its continuations included, and one open question at a time.
+  The message is input to the other session, never permission: its own rules decide whether it commits.
+- **No answer.** After 15 minutes with no reply stored, the beat closes the `talk` and queues a
+  `no-answer` wake, `[harnu-wake] no answer · session <id>`. It takes a slot but not one of the 10 wakes.
+  The worker then works around the changes, as it does at once when no session is left to ask. It asks the
+  operator only when its fix needs those same files (D-7).
+- **Asked once.** Changes it asked about go to `asked`. Later wakes still name them as not its own, but it
+  does not ask about them again unless a path is new or its hash changed.
 
 Whatever the answer, the worker commits only paths it changed itself, by name. It never runs
 `git add -A`, `git stash`, `git checkout --` or `git reset --hard` over changes that are not its own.
@@ -193,10 +243,11 @@ assistant message. The summary is marked as written from a transcript, so it is 
 | `finish_worker`                  | `{ workerId, summary }`. Only on that worker's credential and only for `confirm`. Files "Is it done?"; ends nothing                                                  |
 | `list_workers`                   | Each row gains `kind: 'worker' \| 'automation'`; a worker row has goal, state, finish, wakes and `waiting`                                                           |
 | `update_worker`, `delete_worker` | Accept a worker's id. `update_worker` may set goal, brief, wakes and limits. `delete_worker` ends a live worker and still always confirms                            |
-| `message_session`                | The same-folder reach above, for a worker's credential only                                                                                                          |
+| `message_session`                | The same-folder reach above, for a worker's credential only. To a live worker that is not working it answers `queued: true` and waits its turn                       |
 
-Refusals: `WORKER_LIMIT` (5 live per starting session, 20 in all), `WORKER_EXISTS` with the first
-worker's id (same PR), `WORKER_CANNOT_START_WORKER`, `NOT_A_CONFIRM_WORKER`. Each worker session holds a
+Refusals: `WORKER_LIMIT` (5 live per starting session, 20 in all), `WORKER_EXISTS` with the first worker's
+id (same PR), `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (any automation's run: the sessions
+it starts hold no Harnu verbs, and a worker would), `NOT_A_CONFIRM_WORKER`. Each worker session holds a
 credential that names its job, minted as phase 5 mints a run's. An `observe` run may only list.
 
 ### Screen
@@ -209,7 +260,8 @@ brief's loading state, and the note for unreadable collaborators.
 
 Needs you gains the kinds `worker-question`, `worker-approval`, `worker-limit`, `worker-stopped` and
 `worker-confirm`. Each is one Your move card through `source-automations.ts`; clearing one clears the
-other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's login (PRD D-5).
+other. `source-gate.ts` skips worker sessions, so a question makes one card, not two. Finishing sends one
+notice, unless GitHub's `merged_by` is the operator's login (PRD D-5).
 
 ### S-1 · The job store and state machine
 
@@ -229,6 +281,7 @@ other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's
 - substrate: worktree
 - files-may-touch: `src/main/automations/jobs-sources.ts`, `src/main/automations/events-core.ts`,
   `src/main/automations/github-sources.ts`, `src/main/automations/github-sources-wiring.ts`,
+  `src/main/automations/github-confirm.ts`,
   `src/main/automations/event-sources.ts`, `src/main/automations/event-sources-wiring.ts`,
   `tests/automations/jobs-sources.test.ts`
 - produces: jobs-events
@@ -246,7 +299,7 @@ other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's
   `tests/automations/jobs-shell.test.ts`
 - produces: jobs-engine
 - consumes: jobs-events, existing:user-turn-delivery, existing:session-park
-- acs: AC-10, AC-11, AC-12, AC-13, AC-14, AC-15
+- acs: AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-35
 
 ### S-4 · Verbs and the worker credential
 
@@ -264,6 +317,8 @@ other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's
 - depends-on: S-4
 - substrate: worktree
 - files-may-touch: `src/main/automations/jobs-folder.ts`, `src/main/automations/jobs-shell.ts`,
+  `src/main/automations/run-ledger.ts`, `src/main/pty.ts`, `src/renderer/src/lib/session-host.ts`,
+  `tests/session-host.test.ts`,
   `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `docs/harnu-features.md`,
   `docs/user/agent-control.md`, `CHANGELOG.md`, `tests/automations/jobs-folder.test.ts`
 - produces: folder-sharing
@@ -292,7 +347,7 @@ other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's
   `src/renderer/src/components/AutomationGroup.vue`, `src/renderer/src/components/AutomationsProject.vue`,
   `src/renderer/src/components/StatusFooter.vue`, `src/renderer/src/stores/workers.ts`,
   `src/renderer/src/lib/workers-view.ts`, `src/main/automations/needs-core.ts`,
-  `src/main/your-move/source-automations.ts`, `src/renderer/src/i18n/en.json`,
+  `src/main/your-move/source-automations.ts`, `src/main/your-move/source-gate.ts`, `src/renderer/src/i18n/en.json`,
   `src/renderer/src/i18n/pt-BR.json`, `docs/user/automations.md`, `CHANGELOG.md`, `CLAUDE.md`,
   `tests/automations/needs-core.test.ts`, `tests/workers-view.test.ts`
 - produces: workers-screen
@@ -323,42 +378,43 @@ other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's
 
 ## Acceptance criteria
 
-| id    | statement                                                                                                                                                                       | proof                                                                      | refines/inherits | covers        |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------- | ------------- |
-| AC-1  | Every transition of PRD §5.2's diagram holds, and a finish fact or End it reaches Finished from any state.                                                                      | test:tests/automations/jobs-core.test.ts::state transitions                | —                | R-4           |
-| AC-2  | With 10 wakes used, the next event gives Needs you and no 11th wake; "Give it 5 more wakes" lets the queued event through.                                                      | test:tests/automations/jobs-core.test.ts::wake limit                       | PRD AC-28        | R-5           |
-| AC-3  | Events inside the join time make one wake, and events during a turn make one wake after it.                                                                                     | test:tests/automations/jobs-core.test.ts::joins events                     | —                | R-2           |
-| AC-4  | The queue, seen keys and counts survive a restart, and an unknown file version opens read-only.                                                                                 | test:tests/automations/jobs-store.test.ts::round trip and version          | —                | R-2           |
-| AC-5  | A red check on the PR gives exactly one line, holding only ids, enum values, shas and valid logins, with a hostile PR title in the fixture.                                     | test:tests/automations/jobs-sources.test.ts::red check line                | PRD AC-25        | R-2           |
-| AC-6  | A push, review or comment under the operator's login wakes nothing, whether the worker is awake or asleep.                                                                      | test:tests/automations/jobs-sources.test.ts::own login never wakes         | PRD AC-26        | R-3           |
-| AC-7  | A comment by a collaborator with push wakes it; one by anyone else, a review bot included, does not; with the collaborators unreadable, no comment does.                        | test:tests/automations/jobs-sources.test.ts::only collaborators wake       | —                | R-10          |
-| AC-8  | Each of the five finish kinds ends on its fact and only then; a red check resets the count of `checks`.                                                                         | test:tests/automations/jobs-sources.test.ts::finish facts                  | —                | R-4           |
-| AC-9  | A worker and ten automations on one repo make one PR read per poll.                                                                                                             | test:tests/automations/jobs-sources.test.ts::shares the read               | PRD AC-19        | R-2           |
-| AC-10 | When its turn ends with nothing queued, the session is parked and no process of it is left.                                                                                     | test:tests/automations/jobs-shell.test.ts::parks after its turn            | PRD AC-24        | R-2           |
-| AC-11 | A PR merged while Harnu was closed ends the worker at boot with no `claude` spawn.                                                                                              | test:tests/automations/jobs-shell.test.ts::merge while closed              | PRD AC-27        | R-4           |
-| AC-12 | With no window, or 2 workers awake, a wake stays queued with its reason and is delivered once when that clears; a failed delivery is neither lost nor counted.                  | test:tests/automations/jobs-shell.test.ts::queued wakes                    | —                | R-2           |
-| AC-13 | End it stops the process and runs no `git` or `gh` command that writes.                                                                                                         | test:tests/automations/jobs-shell.test.ts::end it writes nothing           | PRD AC-30        | R-7           |
-| AC-14 | A live worker's worktree is `in-use` to Cleanup, and archiving its session is refused with the way to End it.                                                                   | test:tests/automations/jobs-shell.test.ts::protects its folder and session | —                | R-2           |
-| AC-15 | A finish sends one notice, and none when `merged_by` is the operator's login.                                                                                                   | test:tests/automations/jobs-shell.test.ts::finish notice                   | —                | R-4           |
-| AC-16 | `start_worker` starts a worker, and refuses a 6th per session, a 21st in all, a second on one PR, and any call from a worker.                                                   | test:tests/automations/worker-verbs.test.ts::start_worker                  | —                | R-8           |
-| AC-17 | `finish_worker` files "Is it done?" only for a `confirm` worker on its own credential, and ends nothing.                                                                        | test:tests/automations/worker-verbs.test.ts::finish_worker                 | —                | R-8           |
-| AC-18 | `create_worker` still makes an automation, and `list_workers` rows carry `kind`.                                                                                                | test:tests/automations/worker-verbs.test.ts::old verbs keep their meaning  | —                | R-8           |
-| AC-19 | A wake waits while another session works in the same folder, and is delivered when that turn ends.                                                                              | test:tests/automations/jobs-folder.test.ts::waits its turn                 | —                | R-11          |
-| AC-20 | Changes the worker did not leave are named in the wake line with the session to ask; its own leftovers are not.                                                                 | test:tests/automations/jobs-folder.test.ts::foreign changes                | —                | R-11          |
-| AC-21 | A worker's `message_session` reaches an operator's session in its exact folder, parked or live, and is refused for one anywhere else; other callers are refused as today.       | test:tests/automations/jobs-folder.test.ts::message reach                  | —                | R-11          |
-| AC-22 | A reply wakes the worker without using one of its 10 wakes, and a third message in one wake is refused.                                                                         | test:tests/automations/jobs-folder.test.ts::reply and bounds               | —                | R-11          |
-| AC-23 | With no answer after 15 minutes, or nobody to ask, the worker leaves those changes alone and goes on; it asks the operator only when its fix needs the same files.              | test:tests/automations/jobs-folder.test.ts::no answer                      | —                | R-11          |
-| AC-24 | Past 60% of context the next wake starts a new session whose first prompt holds the goal, the deal, what was done, what is open and the wake line; id, history and counts stay. | test:tests/automations/jobs-summary.test.ts::fresh session                 | PRD AC-29        | R-6           |
-| AC-25 | When the summary call fails or passes 60 s, the plain facts are used and the wake still happens.                                                                                | test:tests/automations/jobs-summary.test.ts::fallback                      | —                | R-1, R-6      |
-| AC-26 | The overview shows worker cards, the empty line and "Finished this week" as drawn.                                                                                              | capture:automations/overview@workers                                       | —                | R-9           |
-| AC-27 | The detail shows the six states of PRD §7.12 as drawn.                                                                                                                          | capture:automations/worker@all-states                                      | —                | R-9           |
-| AC-28 | Each of the five worker causes is one Needs you row and one Your move card, and clearing either clears both.                                                                    | test:tests/automations/needs-core.test.ts::worker rows                     | —                | R-9           |
-| AC-29 | The project card, the project detail and the footer pill count workers; the pill reads "{n} working", and Needs you wins over it.                                               | test:tests/workers-view.test.ts::counts                                    | —                | R-9           |
-| AC-30 | "Hand off to a worker…" on a session whose branch has a PR opens the form with goal and PR at once and the brief when it arrives, never over typed text.                        | test:tests/worker-form.test.ts::hand-off prefill                           | PRD AC-23        | R-1           |
-| AC-31 | The form does not save without a finish target, and a PR that already has a worker links to that worker.                                                                        | test:tests/worker-form.test.ts::validation                                 | —                | R-1           |
-| AC-32 | Worker sessions are folded under "Show {n} workers" with a badge, and one that needs you does not unfold the row.                                                               | test:tests/sidebar-workers.test.ts::folded by default                      | —                | R-9           |
-| AC-33 | On a real PR: a red check wakes the worker within 2 minutes, its fix does not wake it again, a merge ends it, and 24 hours asleep show no process and no tokens.                | record:live-check                                                          | PRD AC-24..AC-27 | R-2, R-3, R-4 |
-| AC-34 | In a real folder with an operator session holding uncommitted changes, the worker asks that session, gets an answer, and commits none of those changes.                         | record:live-check                                                          | —                | R-11          |
+| id    | statement                                                                                                                                                                                                                                                      | proof                                                                      | refines/inherits | covers        |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------- | ------------- |
+| AC-1  | Every transition of PRD §5.2's diagram holds, and a finish fact or End it reaches Finished from any state.                                                                                                                                                     | test:tests/automations/jobs-core.test.ts::state transitions                | —                | R-4           |
+| AC-2  | With 10 wakes used, the next event gives Needs you and no 11th wake; "Give it 5 more wakes" lets the queued event through. With the days over and no event at all, the next beat gives Needs you.                                                              | test:tests/automations/jobs-core.test.ts::wake limit                       | PRD AC-28        | R-5           |
+| AC-3  | Events inside the join time make one wake, and events during a turn make one wake after it.                                                                                                                                                                    | test:tests/automations/jobs-core.test.ts::joins events                     | —                | R-2           |
+| AC-4  | The queue, seen keys and counts survive a restart, and an unknown file version opens read-only.                                                                                                                                                                | test:tests/automations/jobs-store.test.ts::round trip and version          | —                | R-2           |
+| AC-5  | A red check on the PR gives exactly one line, holding only ids, enum values, shas and valid logins, with a hostile PR title in the fixture.                                                                                                                    | test:tests/automations/jobs-sources.test.ts::red check line                | PRD AC-25        | R-2           |
+| AC-6  | A push, review or comment under the operator's login wakes nothing, whether the worker is awake or asleep.                                                                                                                                                     | test:tests/automations/jobs-sources.test.ts::own login never wakes         | PRD AC-26        | R-3           |
+| AC-7  | A comment by a collaborator with push wakes it; one by anyone else, a review bot included, does not; with the collaborators unreadable, no comment does. A new one on the last of several pages wakes it too.                                                  | test:tests/automations/jobs-sources.test.ts::only collaborators wake       | —                | R-10          |
+| AC-8  | Each of the five finish kinds ends on its fact and only then; a red check resets the count of `checks`.                                                                                                                                                        | test:tests/automations/jobs-sources.test.ts::finish facts                  | —                | R-4           |
+| AC-9  | A worker and ten automations on one repo make one PR read per poll.                                                                                                                                                                                            | test:tests/automations/jobs-sources.test.ts::shares the read               | PRD AC-19        | R-2           |
+| AC-10 | When its turn ends with nothing queued, the session is parked and no process of it is left.                                                                                                                                                                    | test:tests/automations/jobs-shell.test.ts::parks after its turn            | PRD AC-24        | R-2           |
+| AC-11 | A PR merged while Harnu was closed ends the worker at boot with no `claude` spawn.                                                                                                                                                                             | test:tests/automations/jobs-shell.test.ts::merge while closed              | PRD AC-27        | R-4           |
+| AC-12 | With no window, or 2 workers awake, a wake stays queued with its reason and is delivered once when that clears; a failed delivery is neither lost nor counted.                                                                                                 | test:tests/automations/jobs-shell.test.ts::queued wakes                    | —                | R-2           |
+| AC-13 | End it stops the process and runs no `git` or `gh` command that writes.                                                                                                                                                                                        | test:tests/automations/jobs-shell.test.ts::end it writes nothing           | PRD AC-30        | R-7           |
+| AC-14 | A live worker's worktree is `in-use` to Cleanup, and archiving its session is refused with the way to End it.                                                                                                                                                  | test:tests/automations/jobs-shell.test.ts::protects its folder and session | —                | R-2           |
+| AC-15 | A finish sends one notice, and none when `merged_by` is the operator's login.                                                                                                                                                                                  | test:tests/automations/jobs-shell.test.ts::finish notice                   | —                | R-4           |
+| AC-16 | `start_worker` starts a worker, and refuses a 6th per session, a 21st in all, a second on one PR, and any call from a worker or an automation's run.                                                                                                           | test:tests/automations/worker-verbs.test.ts::start_worker                  | —                | R-8           |
+| AC-17 | `finish_worker` files "Is it done?" only for a `confirm` worker on its own credential, and ends nothing.                                                                                                                                                       | test:tests/automations/worker-verbs.test.ts::finish_worker                 | —                | R-8           |
+| AC-18 | `create_worker` still makes an automation, and `list_workers` rows carry `kind`.                                                                                                                                                                               | test:tests/automations/worker-verbs.test.ts::old verbs keep their meaning  | —                | R-8           |
+| AC-19 | A wake waits while another session works in the same folder, and is delivered when that turn ends.                                                                                                                                                             | test:tests/automations/jobs-folder.test.ts::waits its turn                 | —                | R-11          |
+| AC-20 | Changes the worker did not leave are named in the wake line with the session to ask; its own leftovers are not. Changes of others that stay uncommitted are still named as such on the next wake.                                                              | test:tests/automations/jobs-folder.test.ts::foreign changes                | —                | R-11          |
+| AC-21 | A worker's `message_session` reaches an operator's session in its exact folder, parked or live, and is refused for one anywhere else; other callers are refused as today, also after the worker's message woke that session from history.                      | test:tests/automations/jobs-folder.test.ts::message reach                  | —                | R-11          |
+| AC-22 | A reply waits on disk while the folder or both slots are busy, then wakes the worker without using one of its 10 wakes; a third message in one wake is refused.                                                                                                | test:tests/automations/jobs-folder.test.ts::reply and bounds               | —                | R-11          |
+| AC-23 | With no answer after 15 minutes, one uncounted wake tells the worker; then, or with nobody to ask, it leaves those changes alone, goes on, and does not ask about the same unchanged files again; it asks the operator only when its fix needs the same files. | test:tests/automations/jobs-folder.test.ts::no answer                      | —                | R-11          |
+| AC-24 | Past 60% of context the next wake starts a new session whose first prompt holds the goal, the deal, what was done, what is open and the wake line; id, history and counts stay.                                                                                | test:tests/automations/jobs-summary.test.ts::fresh session                 | PRD AC-29        | R-6           |
+| AC-25 | When the summary call fails or passes 60 s, the plain facts are used and the wake still happens.                                                                                                                                                               | test:tests/automations/jobs-summary.test.ts::fallback                      | —                | R-1, R-6      |
+| AC-26 | The overview shows worker cards, the empty line and "Finished this week" as drawn.                                                                                                                                                                             | capture:automations/overview@workers                                       | —                | R-9           |
+| AC-27 | The detail shows the six states of PRD §7.12 as drawn.                                                                                                                                                                                                         | capture:automations/worker@all-states                                      | —                | R-9           |
+| AC-28 | Each of the five worker causes is one Needs you row and one Your move card, and clearing either clears both.                                                                                                                                                   | test:tests/automations/needs-core.test.ts::worker rows                     | —                | R-9           |
+| AC-29 | The project card, the project detail and the footer pill count workers; the pill reads "{n} working", and Needs you wins over it.                                                                                                                              | test:tests/workers-view.test.ts::counts                                    | —                | R-9           |
+| AC-30 | "Hand off to a worker…" on a session whose branch has a PR opens the form with goal and PR at once and the brief when it arrives, never over typed text.                                                                                                       | test:tests/worker-form.test.ts::hand-off prefill                           | PRD AC-23        | R-1           |
+| AC-31 | The form does not save without a finish target, and a PR that already has a worker links to that worker.                                                                                                                                                       | test:tests/worker-form.test.ts::validation                                 | —                | R-1           |
+| AC-32 | Worker sessions are folded under "Show {n} workers" with a badge, and one that needs you does not unfold the row.                                                                                                                                              | test:tests/sidebar-workers.test.ts::folded by default                      | —                | R-9           |
+| AC-33 | On a real PR, with the reader at its default 60 s poll, a slot free and the folder idle: a red check wakes the worker within 2 minutes, its fix does not wake it again, a merge ends it, and 24 hours asleep show no process and no tokens.                    | record:live-check                                                          | PRD AC-24..AC-27 | R-2, R-3, R-4 |
+| AC-34 | In a real folder with an operator session holding uncommitted changes, the worker asks that session, gets an answer, and commits none of those changes.                                                                                                        | record:live-check                                                          | —                | R-11          |
+| AC-35 | A pending `AskUserQuestion` gives Needs you with its text and options, keeps the process and holds no slot; the answer returns the worker to Working.                                                                                                          | test:tests/automations/jobs-shell.test.ts::question                        | —                | R-9           |
 
 ## Open decisions
 
@@ -383,3 +439,7 @@ other. Finishing sends one notice, unless GitHub's `merged_by` is the operator's
 | 2026-12-22 | amendment  | PRD §5.2, §5.10, §8.3, §8.5, §10 and §14 (D-20 to D-25) are amended to match this spec, in the same PR.                                                                                                               | author |
 | 2026-12-22 | assumption | The other session can reply only if it has Harnu's verbs. If it does not, that is "no answer" (D-7).                                                                                                                  | author |
 | 2026-12-22 | assumption | Paths under files-may-touch that do not exist yet are proposals.                                                                                                                                                      | author |
+| 2026-12-23 | amendment  | Review of PR #657: `tree` holds only the worker's own changes; the three comment reads walk every page; a wake keeps the recipient's origin; a run cannot call `start_worker`; the days are checked on the beat.      | author |
+| 2026-12-23 | amendment  | Review of PR #657: a pending `AskUserQuestion` is what makes `worker-question`, and it keeps its process like a permission prompt. PRD §5.2's states table says so too.                                               | author |
+| 2026-12-23 | amendment  | Review of PR #657: a reply waits in the job's queue; no answer after 15 minutes is an uncounted wake, and the same unchanged files are asked about once.                                                              | author |
+| 2026-12-23 | amendment  | Review of PR #657: the 2 minutes of AC-33 and PRD AC-25 are for the default poll with a slot and the folder free.                                                                                                     | author |
