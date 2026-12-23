@@ -499,9 +499,11 @@ test.describe('canvas boards: the look (canvas map S-2)', () => {
     })
 
     await test.step('its name selects it and renames it', async () => {
-      const name = (await pane
-        .locator(`g.x6-node[data-cell-id="${frame}"] text`)
-        .boundingBox()) as Box
+      const text = pane.locator(`g.x6-node[data-cell-id="${frame}"] text`)
+      // The canvas redraws a restyled cell a frame later: wait for it before measuring.
+      const { purple } = await tokens(['purple'])
+      await expect(text).toHaveAttribute('fill', purple)
+      const name = (await text.boundingBox()) as Box
       await page.mouse.dblclick(midX(name), midY(name))
       const input = pane.getByTestId('diagram-rename-input')
       await expect(input).toBeFocused()
@@ -524,7 +526,8 @@ test.describe('canvas boards: the look (canvas map S-2)', () => {
         { x: Math.max(host.x + 4, box.x - 30), y: low + 24 },
         { x: right + 24, y: box.y - 16 }
       )
-      await expect.poll(selectedIds).toEqual([ids.a, ids.b, ids.out, ids.e1].sort())
+      // A band picks nodes only, never an arrow (`rubberEdge` is off).
+      await expect.poll(selectedIds).toEqual([ids.a, ids.b, ids.out].sort())
     })
 
     await test.step('dragging a node of a selection that holds it leaves it in place', async () => {
