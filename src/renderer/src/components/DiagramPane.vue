@@ -253,6 +253,8 @@ const bodyEl = ref<HTMLElement | null>(null)
 const graph = shallowRef<Graph | null>(null)
 let palette: CanvasPalette = readCanvasPalette()
 let resizeObserver: ResizeObserver | null = null
+/** A first fit that found the pane with no size (a tab behind another), still to be run. */
+let fitPending = false
 
 function ensureGraph(): Graph | null {
   if (graph.value) return graph.value
@@ -1534,11 +1536,17 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
  * Fit, clear of the toolbar and its hint line: 40px below their lowest edge, read from the screen
  * (`design.md` §6 "Fit to view"). The toolbar is placed first — on a narrow pane it drops to a
  * row of its own, and a fit measured before that would put the top node under it.
+ *
+ * A pane that is not shown has no size to fit into, so the fit waits for the first one it gets
+ * (the body's ResizeObserver) and then runs once.
  */
 async function fitBelowToolbar(g: Graph): Promise<void> {
   await nextTick()
   measureToolbar()
   await nextTick()
+  const box = bodyEl.value
+  fitPending = !!box && (box.clientWidth === 0 || box.clientHeight === 0)
+  if (fitPending) return
   const bar = toolbarEl.value
   fitCanvas(g, bar ? bar.offsetTop + bar.offsetHeight : 0)
 }
@@ -1694,10 +1702,10 @@ onMounted(async () => {
   if (box && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
       const g = graph.value
-      if (g && box.clientWidth > 0 && box.clientHeight > 0) {
-        g.resize(box.clientWidth, box.clientHeight)
-      }
+      const sized = box.clientWidth > 0 && box.clientHeight > 0
+      if (g && sized) g.resize(box.clientWidth, box.clientHeight)
       measureToolbar()
+      if (g && sized && fitPending) void fitBelowToolbar(g).then(syncZoom)
     })
     resizeObserver.observe(box)
   }
