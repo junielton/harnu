@@ -44,6 +44,7 @@ import {
   LIST_LIMIT_DEFAULT,
   LIST_LIMIT_MAX,
   learningListItem,
+  typedListItem,
   type ListItem,
   type ListView,
   parseDigestMeta,
@@ -233,13 +234,14 @@ async function loadCards(memoryDir: string, names?: string[]): Promise<IndexCard
  * purely derived, so deleting/editing by hand never corrupts anything.
  */
 export async function regenerateIndex(memoryDir: string, now: number): Promise<void> {
-  const [hot, decisions, cardFiles, sessions, archive, learning] = await Promise.all([
+  const [hot, decisions, cardFiles, sessions, archive, learning, pages] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
     listMd(path.join(memoryDir, 'roadmap')),
     listMd(path.join(memoryDir, 'sessions')),
     listMd(path.join(memoryDir, 'archive')),
-    listMd(path.join(memoryDir, 'learning'))
+    listMd(path.join(memoryDir, 'learning')),
+    listTypedPages(memoryDir)
   ])
 
   const cards = await loadCards(memoryDir, cardFiles)
@@ -251,6 +253,7 @@ export async function regenerateIndex(memoryDir: string, now: number): Promise<v
     sessions,
     archive,
     learning,
+    pages: pages.length,
     generatedAt: formatMemoryDate(now)
   })
   await fs.writeFile(path.join(memoryDir, 'index.md'), index, 'utf8')
@@ -267,17 +270,23 @@ export async function readMemoryDefault(memoryDir: string): Promise<{
   ok: true
   memory: Record<string, unknown>
 } | null> {
-  const [hot, decisions, root, cardNames, sessions, archive, learning] = await Promise.all([
+  const [hot, decisions, root, cardNames, sessions, archive, learning, pages] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
     listMd(memoryDir),
     listMd(path.join(memoryDir, 'roadmap')),
     listMd(path.join(memoryDir, 'sessions')),
     listMd(path.join(memoryDir, 'archive')),
-    listMd(path.join(memoryDir, 'learning'))
+    listMd(path.join(memoryDir, 'learning')),
+    listTypedPages(memoryDir)
   ])
   const pageCount =
-    root.length + cardNames.length + sessions.length + archive.length + learning.length
+    root.length +
+    cardNames.length +
+    sessions.length +
+    archive.length +
+    learning.length +
+    pages.length
   if (hot === null && pageCount === 0) return null
   return buildMemoryReadAnswer({
     hot,
@@ -285,18 +294,21 @@ export async function readMemoryDefault(memoryDir: string): Promise<{
     sessions: sessions.length,
     decisions: decisions ? parseEntries(decisions).length : 0,
     archive: archive.length,
-    learning: learning.length
+    learning: learning.length,
+    pages: pages.length
   })
 }
 
-/** Outcome of a paginated list view (`page: 'cards'` / `'sessions'` / `'learning'`). */
+/** Outcome of a paginated list view (`page: 'cards'` / `'sessions'` / `'learning'` / `'pages'`). */
 export type ListReadResult =
   ReturnType<typeof buildListAnswer> | { ok: false; error: 'BAD_CURSOR'; detail: string }
 
 /**
  * A paginated list view (U2 F-2). Cards sort by status order then page id and may be filtered by
  * `status`; sessions are the digests newest first, and only the window being returned is read
- * from disk; learning is the `learning/*` page ids in name order (no file is read). A cursor from another view or filter is refused `BAD_CURSOR`.
+ * from disk; learning is the `learning/*` page ids in name order (no file is read); pages is the
+ * typed pages in name order with their titles, only the window read. A cursor from another view or
+ * filter is refused `BAD_CURSOR`.
  */
 export async function readMemoryList(
   memoryDir: string,
@@ -325,6 +337,16 @@ export async function readMemoryList(
     const names = sortLearningNames(await listMd(path.join(memoryDir, 'learning')))
     const items = names.slice(offset, offset + limit).map(learningListItem)
     return buildListAnswer({ view: 'learning', items, total: names.length, offset })
+  }
+
+  if (opts.view === 'pages') {
+    const names = await listTypedPages(memoryDir)
+    const items: ListItem[] = []
+    for (const name of names.slice(offset, offset + limit)) {
+      const content = await readMaybe(path.join(memoryDir, 'pages', name))
+      if (content !== null) items.push(typedListItem(name, content))
+    }
+    return buildListAnswer({ view: 'pages', items, total: names.length, offset })
   }
 
   const names = sortDigestNames(await listMd(path.join(memoryDir, 'sessions')))
