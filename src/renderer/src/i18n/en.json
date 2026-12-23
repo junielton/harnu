@@ -836,7 +836,7 @@
       "error": "Session {session} was not consolidated: the call failed",
       "timeout": "Session {session} was not consolidated: the call took too long",
       "stopped": "Stopped on session {session}: someone started working here",
-      "otherModel": "{n} session left out: a model that is not Anthropic's answered in it | {n} sessions left out: a model that is not Anthropic's answered in them",
+      "otherModel": "{n} session left out: it was not answered by Anthropic directly, or its transcript could not be read | {n} sessions left out: they were not answered by Anthropic directly, or their transcripts could not be read",
       "settingsUnreadableIn": "Not run: a Claude settings file in the folder “{folder}” cannot be read. Fix it, and consolidation runs again.",
       "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
       "skipped": {
