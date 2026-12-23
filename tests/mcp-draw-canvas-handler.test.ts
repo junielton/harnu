@@ -761,3 +761,50 @@ describe('drawCanvasHandler — T536 U5: arrow style', () => {
     })
   })
 })
+
+describe('drawCanvasHandler — canvas map S-3: Harnu places the nodes', () => {
+  it('answers with keys, moved and overlaps, and writes the positions it chose', async () => {
+    const res = await drawCanvasHandler(
+      {
+        folder,
+        ops: [
+          { op: 'add_node', shape: 'box', label: 'Plan', key: 'plan' },
+          { op: 'add_node', shape: 'box', label: 'Build', key: 'build' },
+          { op: 'add_edge', source: 'plan', target: 'build' }
+        ]
+      },
+      ctxFor()
+    )
+    expect(res.isError).toBeFalsy()
+    const ack = payload(res)
+    const keys = ack.keys as Record<string, string>
+    expect(Object.keys(keys)).toEqual(['plan', 'build'])
+    expect(ack.moved).toEqual([])
+    expect(ack.overlaps).toEqual([])
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    const plan = onDisk.nodes.find((n) => n.id === keys.plan)!
+    const build = onDisk.nodes.find((n) => n.id === keys.build)!
+    expect([plan.width, plan.height]).toEqual([132, 52])
+    // beside the operator's node, so nothing covers it
+    expect(Number.isInteger(build.x) && Number.isInteger(build.y)).toBe(true)
+    expect(build.x).toBe(plan.x + 132 + 60)
+  })
+
+  it('takes `layout` with no ops and places the board again', async () => {
+    const res = await drawCanvasHandler({ folder, ops: [], layout: 'down' }, ctxFor())
+    expect(res.isError).toBeFalsy()
+    expect(payload(res).moved).toEqual([])
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    expect(onDisk.meta.layout).toBe('down')
+  })
+
+  it('refuses `layout` together with a position and writes nothing', async () => {
+    const before = readFileSync(canvasPath)
+    const res = await drawCanvasHandler(
+      { folder, ops: [{ op: 'add_node', shape: 'box', x: 0, y: 0 }], layout: 'rows' },
+      ctxFor()
+    )
+    expect(errorText(res)).toContain('BAD_ARGS')
+    expect(readFileSync(canvasPath).equals(before)).toBe(true)
+  })
+})
