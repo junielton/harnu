@@ -736,6 +736,27 @@ describe('a weak replacement waits for the operator', () => {
   })
 })
 
+describe('Needs you has one row per repository', () => {
+  it('counts a repository once when its worktree is pinned too', async () => {
+    const r = await consolidating()
+    const worktree = path.join(r.path, '.claude', 'worktrees', 'wt')
+    fs.mkdirSync(worktree, { recursive: true })
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One file per note')])
+    const file = path.join(env.userData, 'projects.json')
+    const saved = JSON.parse(read(file)) as { projects: unknown[] }
+    saved.projects.push({ path: worktree, alias: 'wt' })
+    fs.writeFileSync(file, JSON.stringify(saved))
+
+    const res = await invoke<{ data: { alias: string; count: number }[] }>(
+      'memory:proposals:waiting',
+      {}
+    )
+
+    expect(res.data).toEqual([expect.objectContaining({ alias: 'example-web', count: 1 })])
+  })
+})
+
 // ---- what the operator takes back, and what they read before accepting ----------
 
 describe('what the operator took back does not return by itself', () => {
@@ -1396,6 +1417,61 @@ describe('a restart after each of the writes', () => {
         whole(r, 'accepted', `after write ${i}`)
       }
     }
+  }, 120_000)
+
+  /** Restarts after every write `run` made, and hands each state of the disk to `check`. */
+  async function everyCut(
+    r: Repo,
+    run: () => Promise<unknown>,
+    check: (after: string) => Promise<void>
+  ): Promise<void> {
+    const count = record(r)
+    await run()
+    const writes = count()
+    vi.restoreAllMocks()
+    expect(writes).toBeGreaterThan(1)
+    for (let i = 0; i < writes; i++) {
+      await restart(r, i)
+      await check(`after write ${i}`)
+    }
+  }
+
+  const states = (r: Repo): string[] => log(r).map((l) => l.state)
+
+  it('of a revert: the page is retracted and the log says so, or neither', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    const [row] = (await lane(r)).applied
+
+    await everyCut(
+      r,
+      () => revert(r, row),
+      async (after) => {
+        const retracted = page(r, pages(r)[0]).includes('retracted:')
+        expect((await lane(r)).applied.length, after).toBe(retracted ? 0 : 1)
+        expect(states(r).filter((s) => s === 'reverted').length, after).toBe(retracted ? 1 : 0)
+      }
+    )
+  }, 120_000)
+
+  it('of an edit: what reached the page is logged as edited, not accepted', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One file per note')])
+    const [row] = (await lane(r)).parked
+
+    await everyCut(
+      r,
+      () => accept(r, row, { title: 'Notes are files', body: 'One file each.' }),
+      async (after) => {
+        const written = pages(r).length
+        expect((await lane(r)).parked.length, after).toBe(written ? 0 : 1)
+        expect(
+          states(r).filter((s) => s === 'edited' || s === 'accepted'),
+          after
+        ).toEqual(written ? ['edited'] : [])
+      }
+    )
   }, 120_000)
 
   it('keeps what was not written yet when consolidation is turned off in the middle', async () => {
