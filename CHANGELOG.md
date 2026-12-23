@@ -23,7 +23,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
-- **The handoff no longer hides open work.** A mission step with one pull request merged and a follow-up still open stays as the next action, with the open one named. A second session's check still pending on a merged step is listed under open questions. A question carried over from an earlier session says how old it is, and a session whose latest digest entry is empty keeps its own earlier conclusion.
+- **The handoff no longer hides open work.** A mission step with one pull request merged and a follow-up still open stays as the next action, with the open one named. A second session's check still pending on a merged step is listed under open questions, in one row however many steps wait for one. A question carried over from an earlier session says how old it is, and a session whose latest digest entry is empty keeps its own earlier conclusion.
 - **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
 
 ## 2026-12-22
