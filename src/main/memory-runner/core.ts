@@ -267,26 +267,49 @@ const unquoted = (section: string): string =>
  * it); and the title falls back to that prompt. The CLI records the last prompt without the wrapper
  * of a paste, so no marker is left to look for in these. Elsewhere a paste wrapper, or a quoted
  * turn nobody typed, marks the section.
+ *
+ * A page holds one digest per write of the day, each with its own title, so each is judged on its
+ * own, and the title of a later one falls in the last section of the one before it.
  */
 function digestSpans(digest: string): Span[] {
   // On `\n` only, the break the writer quotes by: no other one in a prompt opens a section.
-  const sections = digest
-    .split(/(?<=\n)(?=## )/)
-    .map((section) => section.trim())
-    .filter(Boolean)
-  const heads = sections.map((section) => section.split('\n', 1)[0].trim())
-  const isPrompt = (head: string, i: number): boolean =>
-    head === '## Left off' || (head === '## Recap' && !heads.includes('## Left off', i + 1))
-  const quotesPrompt = heads.some(isPrompt)
+  const pieces = digest.split(/(?<=\n)(?=##? )/)
+  const heads = pieces.map((piece) => piece.split('\n', 1)[0].trim())
+  const isTitle = (head: string): boolean => head.startsWith('# ')
 
-  return sections.map((section, i) => {
+  const prompt = pieces.map(() => false)
+  for (let start = 0, end = 0; start < pieces.length; start = end) {
+    end = start + 1
+    while (end < pieces.length && !isTitle(heads[end])) end++
+    const own = heads.slice(start, end)
+    const leftOff = own.indexOf('## Left off')
+    own.forEach((head, i) => {
+      prompt[start + i] = head === '## Left off' || (head === '## Recap' && leftOff < i)
+    })
+    if (prompt.slice(start, end).includes(true)) prompt[start] = true
+  }
+
+  const sections: { text: string; pasted: boolean }[] = []
+  pieces.forEach((piece, i) => {
     const pasted =
-      isPrompt(heads[i], i) ||
-      (i === 0 && quotesPrompt) ||
-      section.includes('<pasted_content') ||
-      NOT_TYPED_LINE.test(unquoted(section))
-    return { id: `d${i + 1}`, source: pasted ? 'tool' : 'digest', text: stagedText(section) }
+      prompt[i] || piece.includes('<pasted_content') || NOT_TYPED_LINE.test(unquoted(piece))
+    const open = sections.at(-1)
+    if (open && !heads[i].startsWith('## ')) {
+      open.text += piece
+      open.pasted ||= pasted
+    } else {
+      sections.push({ text: piece, pasted })
+    }
   })
+
+  return sections
+    .map((section) => ({ ...section, text: section.text.trim() }))
+    .filter((section) => section.text)
+    .map((section, i) => ({
+      id: `d${i + 1}`,
+      source: section.pasted ? 'tool' : 'digest',
+      text: stagedText(section.text)
+    }))
 }
 
 // ---- Candidate targets ----------------------------------------------------------
