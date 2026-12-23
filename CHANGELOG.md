@@ -12,8 +12,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-23
 
+### Changed
+
+- **Labels stay inside their shape on the canvas.** A long label in a box, ellipse or diamond now wraps onto several lines. What still does not fit ends in “…”, and hovering the shape shows all of it. Left and right alignment follow the room inside the shape. Only the drawing changes: the board file keeps the label as typed
+
 ### Fixed
 
+- **Fit to view no longer puts shapes under the canvas toolbar.** It leaves a margin below the toolbar and its hint, both when a board first opens and when you press the button
 - **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 
 ## 2026-12-22
