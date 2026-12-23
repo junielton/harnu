@@ -664,3 +664,177 @@ export function fullLayout(
   }
   return { direction, positions: positionsOf(result.nodes, origin) }
 }
+
+// ── making room ─────────────────────────────────────────────────────────────
+
+/** Groups of nodes with no clear band of {@link ROW_BAND} or more running through them. */
+function rowsOf(nodes: readonly LayoutNode[]): LayoutNode[][] {
+  const out: LayoutNode[][] = []
+  let end = -Infinity
+  for (const n of [...nodes].sort((a, b) => a.y - b.y)) {
+    if (out.length === 0 || n.y - end >= ROW_BAND) out.push([n])
+    else out[out.length - 1].push(n)
+    end = Math.max(end, bottom(n))
+  }
+  return out
+}
+
+const sameColumn = (a: LayoutNode, b: LayoutNode): boolean => Math.abs(centreX(a) - centreX(b)) < 1
+
+/** Put one new node next to the placed node its arrows join it to, and push what is in the way. */
+function insert(
+  n: LayoutNode,
+  placed: LayoutNode[],
+  arrows: readonly LayoutArrow[],
+  points: (source: string, target: string) => boolean,
+  frameOf: ReadonlyMap<string, LayoutFrame>,
+  down: boolean
+): void {
+  const rows = rowsOf(placed)
+  const gaps = rows.map((row, i) =>
+    i === 0 ? 0 : Math.min(...row.map((m) => m.y)) - Math.max(...rows[i - 1].map(bottom))
+  )
+  const rowOf = (m: LayoutNode): LayoutNode[] => rows.find((row) => row.includes(m))!
+  const outsideFrameOf = (m: LayoutNode): boolean => {
+    const frame = frameOf.get(m.id)
+    return frame !== undefined && frameOf.get(n.id) !== frame
+  }
+  /** The nodes of the frame whose edges stand in for `m`'s own, when `n` is outside that frame. */
+  const standIns = (m: LayoutNode): LayoutNode[] => {
+    if (!outsideFrameOf(m)) return [m]
+    return rowOf(m).filter((other) => frameOf.get(other.id) === frameOf.get(m.id))
+  }
+  const leftOf = (m: LayoutNode): number => Math.min(...standIns(m).map((o) => o.x))
+  const rightOf = (m: LayoutNode): number => Math.max(...standIns(m).map(right))
+  const bottomOf = (m: LayoutNode): number => Math.max(...standIns(m).map(bottom))
+  const gapTo = (others: readonly LayoutNode[]): number => {
+    if (down) {
+      const same = others.every((m) => frameOf.get(m.id) === frameOf.get(n.id))
+      return same ? LEVEL_GAP : FRAMED_LEVEL_GAP
+    }
+    const ids = new Set(others.map((m) => m.id))
+    const between = arrows.filter(
+      (a) => (a.source === n.id && ids.has(a.target)) || (a.target === n.id && ids.has(a.source))
+    )
+    return Math.max(COLUMN_GAP, widestPill(between) + PILL_CLEARANCE)
+  }
+
+  let row: LayoutNode[]
+  let beside: LayoutNode | undefined
+  let after: LayoutNode | undefined
+  const pointing = placed.filter((m) => points(m.id, n.id))
+  if (pointing.length > 0) {
+    const p = pointing.reduce((a, b) => (rightOf(b) > rightOf(a) ? b : a))
+    row = rowOf(p)
+    const taken = row.filter((q) => q.x >= right(p) && points(p.id, q.id) && !points(n.id, q.id))
+    if (taken.length > 0) {
+      beside = taken.reduce((a, b) => (bottom(b) > bottom(a) ? b : a))
+      const gap = outsideFrameOf(beside) ? LANE_GAP : STACK_GAP
+      n.x = Math.floor(centreX(beside) - n.width / 2)
+      n.y = Math.ceil(bottomOf(beside) + gap)
+    } else {
+      after = p
+      n.x = Math.ceil(rightOf(p) + gapTo(standIns(p)))
+      n.y = Math.floor(centreY(p) - n.height / 2)
+    }
+  } else {
+    const s = placed
+      .filter((m) => points(n.id, m.id))
+      .reduce((a, b) => (leftOf(b) < leftOf(a) ? b : a))
+    row = rowOf(s)
+    n.x = Math.floor(leftOf(s))
+    n.y = Math.floor(centreY(s) - n.height / 2)
+  }
+
+  if (beside) {
+    // Down: what sits under it in the same column moves, a framed node with its whole frame.
+    const anchorBottom = bottomOf(beside)
+    const under = row.filter((m) => m.y >= anchorBottom - 1 && sameColumn(m, beside))
+    const missing = Math.max(
+      0,
+      ...under.map(
+        (m) =>
+          bottom(n) +
+          (outsideFrameOf(m) ? LANE_GAP : STACK_GAP) -
+          Math.min(...standIns(m).map((o) => o.y))
+      )
+    )
+    const moving = new Set(under.flatMap((m) => standIns(m)))
+    for (const m of moving) m.y += Math.ceil(missing)
+  } else {
+    // Sideways: what starts at or after it, or under it, moves right, column mates together.
+    const others = row.filter((m) => m !== after)
+    const inWay = others.filter(
+      (m) => m.x >= n.x || (right(m) > n.x && m.x < right(n) && bottom(m) > n.y && m.y < bottom(n))
+    )
+    if (inWay.length > 0) {
+      const nearest = Math.min(...inWay.map((m) => m.x))
+      const missing = right(n) + gapTo(inWay.filter((m) => m.x - nearest < 1)) - nearest
+      if (missing > 0) {
+        const moving = others.filter((m) => inWay.some((o) => o === m || sameColumn(o, m)))
+        for (const m of moving) m.x += Math.ceil(missing)
+      }
+    }
+  }
+
+  // Rows: the row that grew, and those below, move down until each gap is what it was.
+  row.push(n)
+  for (let i = Math.max(1, rows.indexOf(row)); i < rows.length; i++) {
+    const missing =
+      Math.max(...rows[i - 1].map(bottom)) + gaps[i] - Math.min(...rows[i].map((m) => m.y))
+    if (missing > 0) for (const m of rows[i]) m.y += Math.ceil(missing)
+  }
+  placed.push(n)
+}
+
+/**
+ * Place the `added` nodes of a board that keeps its arrangement, moving only what must move. At
+ * least one node of the board is not in `added`. Returns the position of every node.
+ */
+export function makeRoom(
+  board: LayoutBoard,
+  added: readonly string[],
+  direction: LayoutDirection
+): Positions {
+  const down = direction === 'down'
+  const nodes = board.nodes.map((n) => ({ ...n }))
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const arrows = board.arrows.filter((a) => byId.has(a.source) && byId.has(a.target))
+  const frameOf = frameIndex(board.frames)
+  const pending = added.map((id) => byId.get(id)!)
+  const placed = nodes.filter((n) => !pending.includes(n))
+
+  const pairs = new Set(arrows.map((a) => `${a.source}\0${a.target}`))
+  const points = (source: string, target: string): boolean => pairs.has(`${source}\0${target}`)
+  const neighbours = new Map<string, string[]>()
+  for (const { source, target } of arrows) {
+    neighbours.set(source, [...(neighbours.get(source) ?? []), target])
+    neighbours.set(target, [...(neighbours.get(target) ?? []), source])
+  }
+  const onBoard = new Set(placed.map((n) => n.id))
+
+  if (down) nodes.forEach(turn)
+  for (;;) {
+    const at = pending.findIndex((n) => neighbours.get(n.id)?.some((id) => onBoard.has(id)))
+    if (at < 0) break
+    const next = pending.splice(at, 1)[0]
+    insert(next, placed, arrows, points, frameOf, down)
+    onBoard.add(next.id)
+  }
+  if (down) nodes.forEach(turn)
+
+  // Joined to nothing on the board: a block of its own, under the board at its left edge.
+  if (pending.length > 0) {
+    const origin = {
+      x: Math.min(...placed.map((n) => n.x)),
+      y: Math.max(...placed.map(bottom)) + ROW_GAP
+    }
+    const block = fullLayout(
+      { nodes: pending, arrows, frames: board.frames },
+      direction,
+      origin
+    ).positions
+    for (const n of pending) Object.assign(n, block.get(n.id))
+  }
+  return new Map(nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
+}
