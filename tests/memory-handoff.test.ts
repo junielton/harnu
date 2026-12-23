@@ -46,6 +46,9 @@ import { appendMemoryEntry, readMemoryDefault } from '../src/main/mcp/memory-sto
 import { buildMemoryWrite, memoryDirFor, parseProvenanceLine } from '../src/main/mcp/memory-core'
 import { createGithubReader, type GithubReader } from '../src/main/automations/github-reader'
 import { probeGitMeta } from '../src/main/git-probe'
+import { renderDigest } from '../src/main/mcp/digest-core'
+import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
+import { lastSessionFromDigest } from '../src/main/mcp/handoff-core'
 import { createMissionRecord } from '../src/main/missions/record-store'
 import { lastPrsOf, usePrReaderForTest } from '../src/main/pr-stack'
 import {
@@ -368,6 +371,132 @@ describe('the mission rung', () => {
   })
 })
 
+describe('open work on a mission', () => {
+  const pr = (number: number, state: 'OPEN' | 'MERGED', conclusion?: string): object => ({
+    number,
+    headRefName: `feat/${number}`,
+    baseRefName: 'main',
+    state,
+    title: `PR ${number}`,
+    ...(conclusion
+      ? { statusCheckRollup: [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion }] }
+      : {})
+  })
+  const ticked = { by: 'operator', at: '2026-12-23T10:00:00Z' }
+  const merged = { id: 'ac-9', text: 'The change is merged', by: 'fact', fact: 'pr-merged' }
+  const checked = { id: 'ac-8', text: 'A second session checked it', by: 'session' }
+  const step = (id: string, title: string, prs: number[], acs: object[]): object => ({
+    id,
+    title,
+    acs,
+    links: prs.map((n) => ({ kind: 'pr', ref: `#${n}` })),
+    blockers: []
+  })
+  const todo = step('stp-9', 'Write the docs', [], [{ id: 'ac-1', text: 'x', by: 'session' }])
+
+  /** The one mission of the repo, led by the ending session, over the PR list `items`. */
+  async function mission(
+    items: object[],
+    steps: object[],
+    session: Record<string, unknown> = {}
+  ): Promise<void> {
+    rmSync(join(repo, '.harnu', 'missions-v4'), { recursive: true, force: true })
+    prItems = items
+    const made = await createMissionRecord(
+      repo,
+      {
+        schemaVersion: 4,
+        id: 'mnt-0a1b2c3d',
+        title: 'Handoff',
+        doneWhen: 'The handoff is read at boot',
+        status: 'open',
+        milestones: [],
+        steps,
+        sessions: [{ id: SID, role: 'leads', from: '2026-12-23T10:00:00Z', to: null, ...session }],
+        links: [],
+        blockers: []
+      } as never,
+      '',
+      'handoff'
+    )
+    expect(made.ok).toBe(true)
+    clock += 2 * 60_000
+    await reader.prs(repo)
+  }
+  const next = (): string => rows(hot(), 'Next action')[0]
+  const step1 = '- Mission mnt-0a1b2c3d step stp-1: Land it'
+  const step9 = '- Mission mnt-0a1b2c3d step stp-9: Write the docs'
+
+  it('keeps a merged step with an open follow-up, and names the open one', async () => {
+    // With a `pr-merged` criterion, which the merged PR alone must not meet.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN')],
+      [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+
+    // With every criterion already settled, so the step reads done.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN')],
+      [step('stp-1', 'Land it', [41, 43], [{ ...checked, settled: ticked }]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+
+    // The follow-up merged too: nothing is left there.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'MERGED')],
+      [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(step9)
+  })
+
+  it('lists a second session check still open on a merged step', async () => {
+    const token = ghToken()
+    await mission(
+      [pr(41, 'MERGED'), pr(42, 'MERGED'), pr(43, 'OPEN')],
+      [
+        step('stp-1', `Rotate ${token}`, [41], [merged, checked, { ...checked, id: 'ac-7' }]),
+        step('stp-2', 'Checked already', [42], [merged, { ...checked, settled: ticked }]),
+        step('stp-3', 'Not merged yet', [43], [merged, checked]),
+        todo
+      ]
+    )
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toEqual([
+      "- Rotate [redacted:github-token]: a second session's check is still open (mission mnt-0a1b2c3d)"
+    ])
+
+    const labels = JSON.parse(
+      readFileSync(join(__dirname, '../src/main/handoff-labels/pt-BR.json'), 'utf8')
+    ) as Record<string, string>
+    await writer({ locale: () => 'pt-BR' })(repo, SID)
+    expect(hot()).toContain(`${labels.checkOpen} (mission mnt-0a1b2c3d)`)
+  })
+
+  it('does not go back to a merged step the session stopped at', async () => {
+    await mission([pr(41, 'MERGED')], [todo, step('stp-1', 'Land it', [41], [merged, checked])], {
+      stoppedAt: { step: 'stp-1' }
+    })
+    await writer()(repo, SID)
+    expect(next()).toBe(step9)
+  })
+
+  it('reads the red checks of a step pull request, so it is not asked for review', async () => {
+    await mission([pr(43, 'OPEN', 'FAILURE')], [step('stp-1', 'Land it', [43], [checked])])
+    await writer()(repo, SID)
+    expect(next()).toBe(step1)
+  })
+
+  it('asks for what the cached pull requests say is waiting', async () => {
+    await mission([pr(43, 'OPEN', 'SUCCESS')], [step('stp-1', 'Land it', [43], [checked])])
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · you: Look over the pull request for "Land it"`)
+  })
+})
+
 describe('the last session', () => {
   const OTHER = '99999999-0000-4000-8000-000000000009'
 
@@ -425,6 +554,98 @@ describe('the last session', () => {
     await writer()(repo, SID)
     expect(hot()).not.toContain('## Last session')
     expect(rows(hot(), 'Next action')).toEqual(['- \u2014'])
+  })
+
+  it('quotes its own earlier conclusion when its newest entry is empty', async () => {
+    git('checkout', '-q', '-b', 'feat/own')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'feat/own', message: 'Another session.' }])
+    mkdirSync(join(memoryDir, 'sessions'), { recursive: true })
+
+    // Two real digests of one day: the second is heavy and asks nothing, so the writer cuts its
+    // last message to fit and the newest entry concludes nothing.
+    const facts: TranscriptFacts = {
+      ...emptyFacts(),
+      userTurns: 3,
+      lastAssistantText: 'The parser is finished.'
+    }
+    const append = async (over: Partial<TranscriptFacts>, commits: number): Promise<string> => {
+      const entry = renderDigest({
+        date: '2026-12-23',
+        title: 'Parser work',
+        branch: 'feat/own',
+        sessionShort: '7d2ce4e5',
+        reason: 'ended',
+        plan: { action: 'write', evidence: 'commits', relevance: 'commits' },
+        git: {
+          kind: 'repo',
+          head: '1'.repeat(40),
+          commits: Array.from({ length: commits }, (_, i) => ({
+            hash: `${i}`.padStart(40, '0'),
+            shortHash: `${i}`.padStart(7, '0'),
+            committedAt: 0,
+            subject: `change ${i} ${'word '.repeat(40)}`
+          })),
+          fileStats: [],
+          dirtyCount: 0
+        },
+        facts: { ...facts, ...over }
+      })
+      const written = await appendMemoryEntry({
+        memoryDir,
+        page: 'sessions/2026-12-23-7d2ce4e5',
+        entry,
+        author: 'agent',
+        branch: 'feat/own',
+        sessionId: SID,
+        now: clock
+      })
+      expect(written.ok).toBe(true)
+      return entry
+    }
+    await append({}, 1)
+    const heavy = await append(
+      {
+        lastAssistantText: 'Now the second half. '.repeat(40),
+        asked: Array.from({ length: 10 }, (_, i) => ({
+          question: `${i}`.padEnd(300, 'q'),
+          answer: `${i}`.padEnd(300, 'a')
+        }))
+      },
+      20
+    )
+    // The shape the digest writer produces.
+    expect(lastSessionFromDigest(heavy, 'p')).toBeUndefined()
+
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual([
+      '> The parser is finished. ([[sessions/2026-12-23-7d2ce4e5]])'
+    ])
+  })
+
+  it('borrows the later day, whenever each page was written', async () => {
+    git('checkout', '-q', '-b', 'feat/day')
+    digest('2026-12-22-aaaaaaaa', [{ branch: 'feat/day', message: 'Yesterday.' }], T0 - 3_600_000)
+    digest('2026-12-23-0bbbbbbb', [{ branch: 'feat/day', message: 'Today.' }], T0 - 5 * 3_600_000)
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual([
+      '> Today. ([[sessions/2026-12-23-0bbbbbbb]]) \u00b7 5 h ago'
+    ])
+  })
+
+  it('borrows nothing on a detached HEAD', async () => {
+    git('checkout', '-q', '--detach')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'main', message: 'On a branch.' }])
+    await writer()(repo, SID)
+    expect(hot()).not.toContain('## Last session')
+  })
+
+  it('borrows nothing under a masked branch label', async () => {
+    git('checkout', '-q', '-b', `fix/${ghToken()}`)
+    digest('2026-12-23-aaaaaaaa', [
+      { branch: 'fix/[redacted:github-token]', message: 'Which branch was this?' }
+    ])
+    await writer()(repo, SID)
+    expect(hot()).not.toContain('## Last session')
   })
 
   it('reads the newest day of the ending session, with no age on its own quote', async () => {
