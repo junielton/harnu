@@ -89,6 +89,20 @@ describe('the Proposed tab of the memory pane', () => {
   })
 })
 
+describe('the order of the Proposed tab', () => {
+  it('has the sweep line above the lane', async () => {
+    consolidation({ lastReport: null })
+    const wrapper = await pane()
+    await proposedTab(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const line = wrapper.find('[data-testid="memory-sweep-line"]').element
+    const empty = wrapper.findAll('p').find((p) => p.text() === en.memoryPane.proposed.empty)!
+    expect(line.compareDocumentPosition(empty.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    wrapper.unmount()
+  })
+})
+
 describe('a sweep held by a folder that is not the one of the switch', () => {
   it('says which folder', async () => {
     consolidation({
