@@ -25,6 +25,8 @@ const env = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, args: unknown) => unknown>()
 }))
 const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
+/** The turn of the event loop each proposal was checked in. */
+const loop = vi.hoisted(() => ({ turn: 0, checked: [] as number[] }))
 
 vi.mock('electron', () => ({
   app: { getPath: () => env.userData },
@@ -36,6 +38,16 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: { getAllWindows: () => [] }
 }))
+vi.mock('../../src/main/memory-runner/core', async (original) => {
+  const real = await original<typeof import('../../src/main/memory-runner/core')>()
+  return {
+    ...real,
+    validateProposal: (...args: Parameters<typeof real.validateProposal>) => {
+      loop.checked.push(loop.turn)
+      return real.validateProposal(...args)
+    }
+  }
+})
 vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
 vi.mock('../../src/main/claude-reader', async (original) => ({
   ...(await original<typeof import('../../src/main/claude-reader')>()),
@@ -759,5 +771,32 @@ describe('a pass reads the board once, not once per digest', () => {
     })
     expect(calls()[0].stdin).toContain('repeatDispatch=true')
     expect(reads.cards()).toBe(5)
+  })
+})
+
+describe('the main process stays responsive', () => {
+  it('lets the event loop turn between two proposals of a reply', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    // Refused ones included: checking one is the work, whether or not anything is written.
+    const refused = [1, 2, 3, 4].map((n) =>
+      proposal(`A span nobody staged ${n}`, { evidence: ['u9'] })
+    )
+    answer(reply(refused))
+    await turn(r, true)
+    let counting = true
+    const count = (): void => {
+      loop.turn++
+      if (counting) setImmediate(count)
+    }
+    setImmediate(count)
+    loop.checked.length = 0
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', refused: 4 })
+    counting = false
+
+    expect(loop.checked).toHaveLength(4)
+    expect(new Set(loop.checked).size).toBe(4)
   })
 })
