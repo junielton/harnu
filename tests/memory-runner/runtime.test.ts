@@ -166,7 +166,11 @@ process.stdin.on('end', () => {
     }
     return more()
   }
-  if (script.write) fs.writeFileSync(script.write.file, script.write.content)
+  // As the app writes it: a reader never sees the file half written.
+  if (script.write) {
+    fs.writeFileSync(script.write.file + '.tmp', script.write.content)
+    fs.renameSync(script.write.file + '.tmp', script.write.file)
+  }
   process.stdout.write(script.stdout || '', () => process.exit(script.code || 0))
 })
 `
@@ -931,7 +935,8 @@ describe('the switch and the block hold while a tick is under way', () => {
   })
   const change = (r: Repo, flags: Record<string, boolean>): void => {
     const { file, content } = projects(r, flags)
-    fs.writeFileSync(file, content)
+    fs.writeFileSync(`${file}.tmp`, content)
+    fs.renameSync(`${file}.tmp`, file)
   }
 
   it.each([
