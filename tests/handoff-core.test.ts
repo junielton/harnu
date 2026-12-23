@@ -14,6 +14,7 @@ import {
   type HandoffLabels,
   type NextSources
 } from '../src/main/mcp/handoff-core'
+import { parseEntries } from '../src/main/mcp/memory-entries'
 import { renderDigest } from '../src/main/mcp/digest-core'
 import { emptyFacts } from '../src/main/mcp/digest-transcript'
 import { buildMemoryWrite } from '../src/main/mcp/memory-core'
@@ -429,7 +430,13 @@ describe('recent decisions', () => {
     ])
     const topics = branchWords('card/PROJ-231-spec-u2-read-handoff')
     expect(topics).toEqual(['proj', 'spec', 'read', 'handoff'])
-    const ranked = rankDecisions(page, { paths: ['src/main/mcp/handoff-core.ts'], topics })
+    const rank = (text: string, paths: string[]): ReturnType<typeof rankDecisions> =>
+      rankDecisions(
+        parseEntries(text).map((e) => ({ ...e, page: 'decisions' })),
+        new Set(),
+        { paths, topics }
+      )
+    const ranked = rank(page, ['src/main/mcp/handoff-core.ts'])
     expect(ranked.map((d) => d.id)).toEqual([
       'e-00000002',
       'e-00000001',
@@ -438,7 +445,7 @@ describe('recent decisions', () => {
       'e-00000007'
     ])
     expect(ranked[0].text).toBe('Word watch')
-    expect(rankDecisions('', { paths: [], topics })).toEqual([])
+    expect(rank('', [])).toEqual([])
   })
 })
 
