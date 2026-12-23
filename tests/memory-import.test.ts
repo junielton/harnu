@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import {
   appendFileSync,
+  promises as fsp,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -481,6 +482,19 @@ describe('a removed worktree’s recovered digest carries the session’s own st
   })
 })
 
+describe('a page whose file time cannot be set', () => {
+  it('counts as written, because it is', async () => {
+    transcript(sid(1))
+    const failing = vi.spyOn(fsp, 'utimes').mockRejectedValue(new Error('EPERM'))
+    try {
+      expect(await run()).toMatchObject({ counts: { written: 1, failed: 0 } })
+      expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md'])
+    } finally {
+      failing.mockRestore()
+    }
+  })
+})
+
 describe('I3: never twice', () => {
   it('skips a session digested under any date, in sessions or in the archive', async () => {
     transcript(sid(1))
@@ -667,6 +681,58 @@ describe('I6: commits of the session’s own time', () => {
     expect(text).not.toContain('**Commits')
     expect(text).not.toContain('on main at that time')
     expect(text).toContain('evidence: no-commits')
+  })
+
+  /** A branch with one commit of the session's time, then rewritten long after, as a rebase does. */
+  const rewritten = (): void => {
+    git(repo, ['checkout', '-q', '-b', 'feat/rebased'])
+    commit(repo, 'feat: rebased since', '2026-03-04T10:00:30.000Z')
+    git(repo, ['commit', '-q', '--amend', '--allow-empty', '--no-edit'], APRIL)
+    git(repo, ['checkout', '-q', 'main'])
+  }
+
+  it('never says there were none when a session that ran git has none on its branch', async () => {
+    rewritten()
+    transcript(sid(1), { branch: 'feat/rebased', committed: '2026-03-04T10:00:30.000Z' })
+    await run()
+    const text = page(pages()[0]!)
+    expect(text).toContain('none are claimed')
+    expect(text).not.toContain('none in this session')
+    expect(text).not.toContain('**Commits')
+  })
+
+  it('says the same when it was a subagent that ran git', async () => {
+    rewritten()
+    const path = transcript(sid(1), { branch: 'feat/rebased' })
+    const dir = join(dirname(path), sid(1), 'subagents')
+    mkdirSync(dir, { recursive: true })
+    const at = '2026-03-04T10:00:30.000Z'
+    const call = [
+      {
+        type: 'assistant',
+        timestamp: at,
+        message: {
+          id: 's1',
+          content: [
+            { type: 'tool_use', id: 't9', name: 'Bash', input: { command: 'git commit -m x' } }
+          ]
+        }
+      },
+      {
+        type: 'user',
+        timestamp: at,
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't9' }] }
+      }
+    ]
+    writeFileSync(join(dir, 'agent-a.jsonl'), call.map((l) => JSON.stringify(l)).join('\n'))
+    await run()
+    expect(page(pages()[0]!)).toContain('none are claimed')
+  })
+
+  it('still says none for a session that ran no git', async () => {
+    transcript(sid(1))
+    await run()
+    expect(page(pages()[0]!)).toContain('**Commits (0)** — none in this session')
   })
 
   it('digests a folder outside git with no git evidence', async () => {
