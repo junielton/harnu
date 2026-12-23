@@ -444,6 +444,21 @@ export interface NewerHandoff {
   generated: string
 }
 
+/** Another session of the repo, active after the page was written. Metadata, never its text. */
+export interface NewerSession {
+  id: string
+  at: string
+  branch?: string
+}
+
+/** What the user typed in this conversation, read from the two ends of its transcript. */
+export interface SessionPrompts {
+  head: string[]
+  tail: string[]
+  /** `head` and `tail` are the same whole file. */
+  whole: boolean
+}
+
 export interface BootBlockInput {
   sessionId: string
   source: string
@@ -456,6 +471,9 @@ export interface BootBlockInput {
   modified?: string
   /** `hot.md`, when it is newer than the snapshot given and from another branch. */
   newer?: NewerHandoff
+  session?: NewerSession
+  /** Given only after a compaction. */
+  prompts?: SessionPrompts
 }
 
 export interface BootPage {
@@ -482,7 +500,8 @@ function headerTime(at: string | null | undefined): string | undefined {
   return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
-const pageBranch = (page: string): string | undefined =>
+/** The branch a page says it was written on, when it is fit for a header line. */
+export const pageBranch = (page: string): string | undefined =>
   headerBranch(/^branch: (.+)$/m.exec(split(page).frontmatter)?.[1])
 
 /** Text that goes inside a fence: no control characters, and no way to open or close one. */
@@ -505,6 +524,102 @@ export function pickBootPage(input: { hot?: string; snapshot?: string }): BootPa
   if (generated && own && branch && branch !== pageBranch(snapshot) && generated > own)
     picked.newer = { branch, generated }
   return picked
+}
+
+/** The prompts block's cap, and the share of it the first prompts get. */
+export const BOOT_PROMPTS_MAX_CHARS = 2_000
+const FIRST_SHARE = 0.45
+const PROMPTS_NOTE =
+  "These are the user's own earlier prompts from this conversation, given back after the compaction."
+
+/** What Harnu, the CLI or a peer put in a prompt's place: not something the user typed. */
+const INJECTED_TURN = /^\[(?:Harnu ·|harnu-|capy-|Request interrupted)/
+
+/**
+ * The prompts the user typed, in order, from transcript lines. A typed turn is a `user` entry the
+ * CLI marks `origin.kind: 'human'` that is not meta, a subagent's, a compaction summary or a tool
+ * result, and does not open with the marker of a turn Harnu injected.
+ */
+export function typedPrompts(jsonl: string): string[] {
+  const out: string[] = []
+  for (const row of jsonl.split('\n')) {
+    if (!row.includes('"human"')) continue
+    let entry: {
+      type?: string
+      origin?: { kind?: string }
+      isMeta?: boolean
+      isSidechain?: boolean
+      isCompactSummary?: boolean
+      message?: { content?: unknown }
+    }
+    try {
+      entry = JSON.parse(row)
+    } catch {
+      continue
+    }
+    if (entry.type !== 'user' || entry.origin?.kind !== 'human') continue
+    if (entry.isMeta || entry.isSidechain || entry.isCompactSummary) continue
+    const content = entry.message?.content
+    const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : []
+    if (blocks.some((b) => b.type === 'tool_result')) continue
+    const raw =
+      typeof content === 'string'
+        ? content
+        : blocks
+            .filter((b) => b.type === 'text')
+            .map((b) => b.text ?? '')
+            .join(' ')
+    const command = /<command-name>([^<]*)<\/command-name>/.exec(raw)?.[1]
+    const text = (
+      command
+        ? `${command} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(raw)?.[1] ?? ''}`
+        : raw.replace(/<(system-reminder|local-command-\w+)>[\s\S]*?<\/\1>/g, ' ')
+    ).trim()
+    if (text && !INJECTED_TURN.test(text)) out.push(text)
+  }
+  return out
+}
+
+/** One prompt as a list row: secrets masked, on one line, unable to touch a fence. */
+const promptRow = (text: string): string => `- ${fenced(line(sanitizeQuoted(text)))}`
+
+/**
+ * As many whole rows as fit in `room` characters, taken in the order given. A first row too long
+ * on its own is clipped, so a section is never lost to one long prompt.
+ */
+function takeRows(prompts: string[], room: number): string[] {
+  const rows: string[] = []
+  let used = 0
+  for (const prompt of prompts) {
+    let row = promptRow(prompt)
+    if (used + row.length + 1 > room) {
+      if (rows.length > 0 || room < 20) break
+      row = clip(row, room - 1)
+    }
+    rows.push(row)
+    used += row.length + 1
+  }
+  return rows
+}
+
+/** The fenced list of the first and the latest prompts, or `''` when there are none. */
+function promptsBlock(prompts: SessionPrompts): string {
+  const open = [PROMPTS_NOTE, '<harnu-session-prompts>']
+  const close = '</harnu-session-prompts>'
+  const frame = [...open, 'First:', 'Latest:', close].join('\n').length + 2
+  const room = BOOT_PROMPTS_MAX_CHARS - frame
+  const first = takeRows(prompts.head, Math.floor(room * FIRST_SHARE))
+  if (first.length === 0) return ''
+  const rest = prompts.whole ? prompts.tail.slice(first.length) : prompts.tail
+  const used = first.reduce((n, row) => n + row.length + 1, 0)
+  const latest = takeRows([...rest].reverse(), room - used).reverse()
+  return [
+    ...open,
+    'First:',
+    ...first,
+    ...(latest.length > 0 ? ['Latest:', ...latest] : []),
+    close
+  ].join('\n')
 }
 
 /** `text` within `max` characters, cut between lines, saying where the rest is. */
@@ -541,9 +656,20 @@ export function renderBootBlock(input: BootBlockInput): string {
     header.push(
       `A newer handoff exists from branch ${newer} (${headerTime(input.newer!.generated)}); it is not included here.`
     )
+  const other = input.session
+  if (other && /^[\w-]{1,64}$/.test(other.id) && headerTime(other.at)) {
+    const branch = headerBranch(other.branch)
+    const where = branch ? `, branch ${branch}` : ''
+    header.push(
+      `Another session in this repo was active after this handoff: ${other.id.slice(0, 8)}${where}, ${headerTime(other.at)}.`
+    )
+  }
 
   const open = [...header, '<harnu-handoff>'].join('\n')
   const close = '</harnu-handoff>'
-  const room = BOOT_BLOCK_MAX_CHARS - open.length - close.length - 2
-  return `${open}\n${cutBody(text, room)}\n${close}`
+  // The prompts are built first; the handoff body gets what is left.
+  const prompts = input.prompts ? promptsBlock(input.prompts) : ''
+  const after = prompts ? `\n${prompts}` : ''
+  const room = BOOT_BLOCK_MAX_CHARS - open.length - close.length - after.length - 2
+  return `${open}\n${cutBody(text, room)}\n${close}${after}`
 }
