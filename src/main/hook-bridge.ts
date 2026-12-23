@@ -32,6 +32,7 @@ import {
   type HookPayload
 } from './detect/task-state-hub'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
+import type { SessionStartAnswerer } from './handoff-injection'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
 export {
@@ -67,11 +68,47 @@ interface StartedServer {
   close: () => Promise<void>
 }
 
+/** The role tag of a `SessionStart` that is given the memory handoff (`hook-settings-blob.ts`). */
+const START_INJECT_TAG = 'inject'
+/** The whole of an injection, reads and waits included; past it the session gets nothing. */
+export const SESSION_START_BUDGET_MS = 1_000
+
+/** Answer a starting session with its context, or `{}`. It never answers anything but 200. */
+async function answerSessionStart(
+  answerer: SessionStartAnswerer,
+  body: Record<string, unknown>,
+  respond: (code: number, body?: string) => void
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const answer = await Promise.race([
+      answerer(body),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), SESSION_START_BUDGET_MS)
+      })
+    ])
+    if (!answer) return respond(200)
+    respond(
+      200,
+      JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: answer.context }
+      })
+    )
+    answer.delivered()
+  } catch (err) {
+    console.warn('[memory:handoff] injection failed (answering empty):', err)
+    respond(200)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Bind an `http` server to an ephemeral loopback port. On every
  * `POST /hook/<token>/<event>/<tag>` it validates the token, derives the
  * semantic matcher (URL tag, else the body's `reason`/`source`), reads
- * `session_id` from the body, fires `onEvent`, and answers `200 {}`.
+ * `session_id` from the body, fires `onEvent`, and answers `200 {}`. A `SessionStart`
+ * tagged `inject` is the one that may answer context: the memory handoff.
  */
 export function startHookServer(
   onEvent: (ev: BridgeEvent) => void,
@@ -87,6 +124,11 @@ export function startHookServer(
      * hook prints after a compaction. Plain text. Absent, or a throw = the route prints nothing.
      */
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
+    /**
+     * Memory U2: what a `SessionStart` tagged `inject` is given as context. Absent, null, a throw or
+     * more than {@link SESSION_START_BUDGET_MS} = the route answers `{}`.
+     */
+    sessionStart?: SessionStartAnswerer
   } = {}
 ): Promise<StartedServer> {
   return new Promise((resolve, reject) => {
@@ -210,7 +252,9 @@ export function startHookServer(
           if (sessionId && runToolHandler) void runToolHandler(event, body).catch(() => {})
           return
         }
-        let matcher: string | undefined = tag && tag !== '_' ? tag : undefined
+        // A `SessionStart` tag is the spawn's role, never the matcher: that is the body's `source`.
+        const isStart = event === 'SessionStart'
+        let matcher: string | undefined = !isStart && tag && tag !== '_' ? tag : undefined
         if (!matcher) {
           if (event === 'SessionEnd' && typeof body.reason === 'string') matcher = body.reason
           else if (event === 'SessionStart' && typeof body.source === 'string')
@@ -257,7 +301,9 @@ export function startHookServer(
             ...(agentId !== undefined ? { agentId } : {}),
             ...(Object.keys(payload).length > 0 ? { payload } : {})
           })
-        respond(200)
+        // The start is recorded above whatever happens to the injection below.
+        if (!isStart || tag !== START_INJECT_TAG || !opts.sessionStart) return respond(200)
+        void answerSessionStart(opts.sessionStart, body, respond)
       })
       req.on('error', () => respond(400))
     })
@@ -430,6 +476,13 @@ export function setMissionSummaryHandler(
   missionSummaryHandler = fn
 }
 
+let sessionStartHandler: SessionStartAnswerer | null = null
+
+/** Memory U2: who answers an operator session's `SessionStart`. Set from `index.ts`. */
+export function setSessionStartHandler(fn: SessionStartAnswerer | null): void {
+  sessionStartHandler = fn
+}
+
 let prCreateHandler: ((body: Record<string, unknown>) => Promise<unknown>) | null = null
 
 let runToolHandler: ((event: string, body: Record<string, unknown>) => Promise<unknown>) | null =
@@ -453,7 +506,8 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
   currentToken = randomUUID()
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
-    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? ''
+    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
+    sessionStart: async (body) => (await sessionStartHandler?.(body)) ?? null
   })
   serverClose = started.close
   currentPort = started.port
