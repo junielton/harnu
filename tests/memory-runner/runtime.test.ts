@@ -401,9 +401,15 @@ describe('one closed call at a time, in an empty directory', () => {
     await pin(r)
     session(r, 1)
     digest(r, TODAY, 1)
+    digest(r, TODAY, 2)
 
     await turn(r, true)
     await beat(r)
+    // Whatever a call leaves behind is gone before the next one starts.
+    write(path.join(calls()[0].cwd, 'left-over.txt'), 'x')
+    await beat(r, 2 * MINUTE)
+    expect(calls()).toHaveLength(2)
+    expect(calls()[1].cwdEntries).toEqual([])
 
     const [call] = calls()
     expect(call.cwd).toBe(path.join(env.userData, 'memory-runner', 'empty'))
