@@ -13,6 +13,7 @@ import {
 } from '../../src/main/memory-runner/core'
 import {
   closeMemoryRunner,
+  setMemoryRunnerNoticeBridge,
   startMemoryRunner,
   type ConsolidationView,
   type TickReport
@@ -225,6 +226,7 @@ interface Row {
   reason?: string
   duplicate?: boolean
   replaces: { id?: string; title: string } | null
+  weak?: boolean
   replacedBy?: { title: string } | null
   page?: string
 }
@@ -680,6 +682,126 @@ describe('a weak replacement waits for the operator', () => {
     expect(page(r, 'decision-the-export-runs-at-night.md')).not.toContain('supersedes:')
     expect(page(r, 'decision-exports-are-written-as-csv.md')).not.toContain('superseded_by:')
     expect(log(r).at(-1)).toMatchObject({ id: row.id, state: 'accepted', replaced: null })
+  })
+
+  /** One page written by itself, then a second proposal that waits because approval is on. */
+  async function parkedByApproval(
+    watches: string[],
+    title: string
+  ): Promise<{ r: Repo; row: Row }> {
+    const r = await consolidating()
+    await consolidate(r, [proposal('Exports are written as CSV', { watches })])
+    await approval(r.path, true)
+    await consolidate(r, [proposal(title, { watches })])
+    const [row] = (await lane(r)).parked
+    expect(row.reason).toBe('approval-on')
+    return { r, row }
+  }
+
+  it('keeps both ways out when a weak match waits for another reason', async () => {
+    const { r, row } = await parkedByApproval(['export'], 'The export runs at night')
+    expect(row).toMatchObject({ weak: true, replaces: { title: 'Exports are written as CSV' } })
+
+    expect(await keepBoth(r, row)).toEqual({ ok: true })
+
+    expect(await recalled(r)).toEqual(['Exports are written as CSV', 'The export runs at night'])
+  })
+
+  it.each([
+    ['two shared watches', ['export', 'csv'], 'The export runs at night'],
+    ['nothing replaced', [], 'The export runs at night']
+  ])('refuses Keep both with %s, and writes nothing', async (_, watches, title) => {
+    const { r, row } = await parkedByApproval(watches, title)
+    expect(row.weak).toBe(false)
+    const before = pages(r)
+
+    expect(await keepBoth(r, row)).toEqual({ ok: false, code: 'CHANGED' })
+
+    expect(pages(r)).toEqual(before)
+    expect((await lane(r)).parked.map((x) => x.id)).toEqual([row.id])
+  })
+})
+
+// ---- a log that cannot be used -------------------------------------------------
+
+describe('a month of the log that cannot be read or written', () => {
+  const OLD = 'proposals/2026-10.jsonl'
+  const block = (r: Repo): void => {
+    fs.mkdirSync(path.join(r.memoryDir, OLD), { recursive: true })
+  }
+  type Told = Lane & { unreadable?: string }
+
+  function bridge(): ReturnType<typeof vi.fn> {
+    const dispatch = vi.fn(async () => undefined)
+    setMemoryRunnerNoticeBridge({ dispatch })
+    return dispatch
+  }
+
+  it('pauses the repository, says so once a day and makes no call', async () => {
+    const notify = bridge()
+    const r = await consolidating()
+    block(r)
+
+    expect(await consolidate(r, [proposal('One file per note')])).toMatchObject({
+      skipped: 'log-unreadable'
+    })
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'log-unreadable' })
+
+    expect(calls()).toBe(0)
+    expect(pages(r)).toEqual([])
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith(
+      'notify.push',
+      expect.objectContaining({ folderPath: r.path, description: OLD, kind: 'warning' })
+    )
+  })
+
+  it('names the file to the lane and the view, and answers nothing', async () => {
+    const r = await consolidating()
+    await consolidate(r, [
+      proposal('One file per note'),
+      proposal('Always restart after a schema edit', { kind: 'rule' })
+    ])
+    const { parked, applied } = await lane(r)
+    const before = pages(r)
+    block(r)
+
+    expect((await lane(r)) as Told).toEqual({ parked: [], applied: [], unreadable: OLD })
+    expect(await view(r)).toMatchObject({ unreadable: OLD })
+    expect(await accept(r, parked[0])).toMatchObject({ ok: false })
+    expect(await revert(r, applied[0])).toMatchObject({ ok: false })
+    expect(pages(r)).toEqual(before)
+    expect(page(r, before[0])).not.toContain('retracted:')
+
+    fs.rmdirSync(path.join(r.memoryDir, OLD))
+    expect((await lane(r)).parked).toHaveLength(1)
+    expect((await view(r)) as { unreadable?: unknown }).toMatchObject({ unreadable: null })
+  })
+
+  it('names the folder when something else is in its place', async () => {
+    const r = await consolidating()
+    write(path.join(r.memoryDir, 'proposals'), 'not a folder')
+
+    expect((await lane(r)) as Told).toEqual({ parked: [], applied: [], unreadable: 'proposals' })
+    expect(await consolidate(r, [proposal('One file per note')])).toMatchObject({
+      skipped: 'log-unreadable'
+    })
+    expect(calls()).toBe(0)
+  })
+
+  it('writes no page it could not log', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('Always restart after a schema edit', { kind: 'rule' })])
+    const [row] = (await lane(r)).parked
+    const month = path.join(r.memoryDir, 'proposals', '2026-11.jsonl')
+    fs.chmodSync(month, 0o444)
+
+    expect(await accept(r, row)).toMatchObject({ ok: false })
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'log-unreadable' })
+
+    expect(pages(r)).toEqual([])
+    expect(calls()).toBe(1)
+    fs.chmodSync(month, 0o644)
   })
 })
 
