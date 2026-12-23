@@ -6,6 +6,7 @@
  * read-back takes an arrow's ends by node id and its router from `data`, which this does not
  * touch).
  */
+import type { CanvasDocument } from '../../../../main/canvas-core'
 import type { Edge, Graph, Node } from '@antv/x6'
 import { CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
@@ -218,16 +219,11 @@ function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): voi
   markMoving(graph, ordered)
 }
 
-interface FileFacts {
-  meta: { layout?: unknown }
-  edges: readonly { id: string }[]
-}
-
 /**
  * Route `graph` now, and remember how for the changes that follow. The pane calls this once
  * the cells of a document are in.
  */
-export function routeRenderedCanvas(graph: Graph, doc: FileFacts, fontFamily: string): void {
+export function routeRenderedCanvas(graph: Graph, doc: CanvasDocument, fontFamily: string): void {
   const next: Settings = {
     layout: doc.meta.layout === 'down' ? 'down' : 'rows',
     fontFamily,
@@ -238,7 +234,7 @@ export function routeRenderedCanvas(graph: Graph, doc: FileFacts, fontFamily: st
 }
 
 /** The file changed under the same cells (a Save): remember its arrow order. */
-export function setCanvasFileOrder(graph: Graph, doc: FileFacts): void {
+export function setCanvasFileOrder(graph: Graph, doc: CanvasDocument): void {
   const now = settings.get(graph)
   if (now) settings.set(graph, { ...now, order: doc.edges.map((e) => e.id) })
 }
