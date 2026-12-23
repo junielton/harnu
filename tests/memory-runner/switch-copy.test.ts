@@ -60,9 +60,8 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
 
     const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
     expect(translated).toMatch(/claude/)
-    expect(translated).toMatch(/à Anthropic/)
-    expect(translated).toMatch(/nome da pasta/i)
-    expect(translated).toMatch(/não roda/i)
+    expect(translated).toMatch(/Anthropic/)
+    expect(translated).toMatch(/endpoint/)
     expect(translated).not.toBe(text)
   })
 

@@ -13,6 +13,7 @@ import {
   type ConsolidationView,
   type TickReport
 } from '../../src/main/memory-runner/runtime'
+import en from '../../src/renderer/src/i18n/en.json'
 import { mkRealTmp } from '../helpers/tmp'
 
 /**
@@ -893,6 +894,20 @@ describe('another provider: the closed call would not go there, so it does not r
     await pin(r)
     digest(r, TODAY, 1)
     configure(r)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'other-provider' })
+    untouched(r)
+  })
+
+  it('does what the disclosure says it does', async () => {
+    expect(en.folderMenu.memoryConsolidationDisclosure).toContain(
+      'another provider, endpoint or key, it does not run'
+    )
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    boot({ provider: 'local' })
     await turn(r, true)
 
     expect(await beat(r)).toMatchObject({ skipped: 'other-provider' })
