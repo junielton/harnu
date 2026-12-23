@@ -35,7 +35,8 @@
 import { handoffPreview, isTypedHandoff, NOTES_MAX_CHARS } from './handoff-core'
 import * as path from 'node:path'
 import { dataDirAt } from '../data-dir'
-import { renderEntryMeta, type EntryMeta } from './memory-entries'
+import { isEntryId, renderEntryMeta, type EntryMeta } from './memory-entries'
+import { EVIDENCE_MAX, parseTypedPage, TYPED_TITLE_MAX, typedPageKind } from './memory-pages-core'
 import { findSecret } from './secret-patterns'
 
 // ---- Constants --------------------------------------------------------------
@@ -248,7 +249,9 @@ const PAGE_SUBDIRS: Record<string, { requireExists: boolean; appendable: boolean
   // the dir, so a learning record is `learning/record-0001-intro`, never
   // `learning/records/0001-intro`). Plain body files, create-on-append OK — same
   // policy as `sessions`.
-  learning: { requireExists: false, appendable: true }
+  learning: { requireExists: false, appendable: true },
+  // Memory U3: typed pages, `pages/<kind>-<slug>` only (the gate checks the name).
+  pages: { requireExists: false, appendable: true }
 }
 
 /** Single-segment root pages, with their write policy. */
@@ -276,7 +279,7 @@ function withMd(slug: string): string {
  * Accepted shapes:
  *  - a root page: `hot` | `decisions` | `index`;
  *  - a sub-page: `roadmap/<slug>` | `sessions/<slug>` | `archive/<slug>` |
- *    `learning/<slug>`, where `<slug>` is a single filesystem-safe segment
+ *    `learning/<slug>` | `pages/<kind>-<slug>`, where `<slug>` is a single filesystem-safe segment
  *    (`.md` optional). Harnu Learn (T123) flattens mission/path/resources/records
  *    into `learning/<slug>` for this reason — the gate never allows a third
  *    segment (see the `learning/records/NNNN` rejection this shape replaces).
@@ -321,13 +324,19 @@ export function parseMemoryPage(page: unknown): PageResult {
     if (!policy) {
       return {
         ok: false,
-        detail: `unknown page directory "${dir}" (expected roadmap | sessions | archive | learning)`
+        detail: `unknown page directory "${dir}" (expected roadmap | sessions | archive | learning | pages)`
       }
     }
     if (!SAFE_SEGMENT.test(slugRaw)) {
       return { ok: false, detail: `invalid page name "${slugRaw}"` }
     }
     const slug = stripMd(slugRaw)
+    if (dir === 'pages' && typedPageKind(slug) === null) {
+      return {
+        ok: false,
+        detail: `invalid typed page "${raw}" (expected pages/<decision|gotcha|rule|concept>-<slug>, slug in lowercase words joined by "-")`
+      }
+    }
     return {
       ok: true,
       value: {
@@ -340,7 +349,13 @@ export function parseMemoryPage(page: unknown): PageResult {
     }
   }
 
-  return { ok: false, detail: 'page has too many path segments' }
+  return {
+    ok: false,
+    detail:
+      segments[0] === 'pages'
+        ? `invalid typed page "${raw}" (expected pages/<decision|gotcha|rule|concept>-<slug>, with no further "/")`
+        : 'page has too many path segments'
+  }
 }
 
 /** Strip a trailing `.md` (for canonicalizing the page id). */
@@ -417,10 +432,64 @@ export function validateEntry(parsed: ParsedMemoryPage, entry: string): EntryChe
   return { ok: true }
 }
 
+/** What a typed page carries beside its body (memory U3). */
+export interface TypedPageInput {
+  title?: string
+  evidence?: readonly string[]
+  watches?: readonly string[]
+  supersedes?: string
+  validFrom?: string
+  proposal?: string
+}
+
+/** True for `[[<page id>]]`, the id as `memory_read` names it. */
+function isPageLink(link: string): boolean {
+  const id = /^\[\[([^[\]|#]+)\]\]$/.exec(link)?.[1]
+  if (!id) return false
+  const parsed = parseMemoryPage(id)
+  return parsed.ok && parsed.value.page === id
+}
+
+/**
+ * Validate what a typed page's frontmatter is built from: a one-line title, 1 to
+ * {@link EVIDENCE_MAX} `[[<page id>]]` links, and no secret in any of them. The body goes through
+ * {@link validateEntry} like every other write. Pure.
+ */
+export function validateTypedPage(input: TypedPageInput): EntryCheck {
+  const no = (detail: string): EntryCheck => ({ ok: false, detail })
+  const title = input.title?.trim() ?? ''
+  if (!title) return no('a typed page needs a title')
+  if (/[\r\n]/.test(title)) return no('a title is one line')
+  if (title.length > TYPED_TITLE_MAX) return no(`a title is at most ${TYPED_TITLE_MAX} characters`)
+  const evidence = input.evidence ?? []
+  if (evidence.length < 1 || evidence.length > EVIDENCE_MAX) {
+    return no(`a typed page cites 1 to ${EVIDENCE_MAX} evidence links`)
+  }
+  if (!evidence.every(isPageLink)) {
+    return no('each evidence link is [[<page id>]], e.g. [[sessions/2026-11-04-7d2ce4e5]]')
+  }
+  if (input.supersedes !== undefined && !isEntryId(input.supersedes)) {
+    return no('supersedes is an entry id like e-1a2b3c4d')
+  }
+  if (input.validFrom !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.validFrom)) {
+    return no('valid_from is a YYYY-MM-DD date')
+  }
+  if (input.proposal !== undefined && !/^[A-Za-z0-9-]+$/.test(input.proposal)) {
+    return no('proposal is a proposal id')
+  }
+  const secret = lintSecrets([title, ...evidence, ...(input.watches ?? [])].join('\n'))
+  if (!secret.ok) {
+    return no(
+      `the page looks like it contains a secret (${secret.kind}); memory is not a secret store`
+    )
+  }
+  return { ok: true }
+}
+
 // ---- Provenance (stamped server-side, never from args) ----------------------
 
 /** Who wrote a memory entry. Derived from the authenticated caller, NEVER from content. */
-export type MemoryAuthor = 'human' | 'agent' | 'harnu'
+export type MemoryAuthor = 'human' | 'agent' | 'harnu' | 'worker'
 
 /** The canonical provenance stamped on every entry (§3.2). Values are EN. */
 export interface Provenance {
@@ -528,6 +597,8 @@ export interface IndexInput {
    * (and existing fixtures) don't need updating; treated as `[]` when absent.
    */
   learning?: string[]
+  /** Typed pages under `pages/` (memory U3); a memory without one says nothing about them. */
+  pages?: number
   /** `YYYY-MM-DD` generation date (injected clock). */
   generatedAt: string
 }
@@ -630,6 +701,11 @@ export function buildMemoryIndex(input: IndexInput): string {
       `- **learning/** — Harnu Learn mission, path, resources, and learning records (T123). ${learningCount} files.`
     )
   }
+  if (input.pages) {
+    head.push(
+      `- **pages/** — typed pages (decision, gotcha, rule, concept), listed by \`memory_read({ folder, page: 'pages' })\`. ${input.pages} files.`
+    )
+  }
 
   const tail = [
     '',
@@ -712,6 +788,8 @@ export interface MemoryReadInput {
   decisions: number
   archive: number
   learning: number
+  /** Typed pages (memory U3); counted only when there is one. */
+  pages?: number
 }
 
 interface CardRow {
@@ -763,8 +841,12 @@ export function buildMemoryReadAnswer(input: MemoryReadInput): {
     sessions: input.sessions,
     decisions: input.decisions,
     archive: input.archive,
-    learning: input.learning
+    learning: input.learning,
+    ...(input.pages ? { pages: input.pages } : {})
   }
+  const more = input.pages
+    ? { ...READ_MORE, pages: "memory_read({ folder, page: 'pages', limit?, cursor? })" }
+    : READ_MORE
 
   const assemble = (bytes: number): { ok: true; memory: Record<string, unknown> } => {
     const omitted = inProgressAll.length - inProgress.length + (readyAll.length - ready.length)
@@ -772,7 +854,7 @@ export function buildMemoryReadAnswer(input: MemoryReadInput): {
       hot: hotCut.text,
       cards: { inProgress, ready },
       counts,
-      more: READ_MORE,
+      more,
       truncated: hotCut.cut || omitted > 0
     }
     if (omitted > 0) memory.cardsOmitted = omitted
@@ -798,7 +880,7 @@ export function buildMemoryReadAnswer(input: MemoryReadInput): {
 }
 
 /** The views `memory_read` can page. */
-export type ListView = 'cards' | 'sessions' | 'learning'
+export type ListView = 'cards' | 'sessions' | 'learning' | 'pages'
 
 /** A cursor encodes the view, the filter and an offset; opaque to the caller (base64url). */
 export function encodeCursor(view: ListView, offset: number, status?: string): string {
@@ -815,14 +897,14 @@ export function decodeCursor(
   const bad = { ok: false as const, detail: 'the cursor does not belong to this view and filter' }
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return bad
   const raw = Buffer.from(cursor, 'base64url').toString('utf8')
-  const m = /^(cards|sessions|learning):(\d+)(?::(.+))?$/.exec(raw)
+  const m = /^(cards|sessions|learning|pages):(\d+)(?::(.+))?$/.exec(raw)
   if (!m || m[1] !== view || (m[3] ?? undefined) !== (status || undefined)) return bad
   return { ok: true, offset: Number(m[2]) }
 }
 
 /**
  * One item of a list view (cards: id/title/status/page; sessions: page/date/title/branch?/sessionId?;
- * learning: page).
+ * learning: page; pages: page/title/retracted?/unreadable?).
  */
 export type ListItem = Record<string, string>
 
@@ -891,6 +973,22 @@ export function digestListItem(d: DigestMeta): ListItem {
 /** The list-view row of a Harnu Learn page (`learning/<name>`): its page id only. */
 export function learningListItem(name: string): ListItem {
   return { page: `learning/${name.replace(/\.md$/, '')}` }
+}
+
+/**
+ * The list-view row of a typed page: its id, title, and the date it was retracted, if it was. A
+ * page whose frontmatter does not parse (a hand edit) keeps its row and says so.
+ */
+export function typedListItem(name: string, content: string): ListItem {
+  const slug = name.replace(/\.md$/, '')
+  const fields = parseTypedPage(content)?.fields
+  const item: ListItem = {
+    page: `pages/${slug}`,
+    title: clipChars(fields?.title ?? slug, READ_TITLE_MAX_CHARS)
+  }
+  if (fields?.retracted) item.retracted = fields.retracted
+  if (!fields) item.unreadable = 'frontmatter does not parse'
+  return item
 }
 
 /** Learning file names in name order, so `record-NNNN-*` pages come oldest first. */
@@ -1085,8 +1183,9 @@ export function parseProvenanceLine(content: string): {
       const key = part.slice(0, eq).trim()
       const value = part.slice(eq + 1).trim()
       if (!value) continue
-      if (key === 'author') out.author = value === 'human' || value === 'harnu' ? value : 'agent'
-      else if (key === 'at') out.at = value
+      if (key === 'author') {
+        out.author = value === 'human' || value === 'harnu' || value === 'worker' ? value : 'agent'
+      } else if (key === 'at') out.at = value
       else if (key === 'branch') out.branch = value
       else if (key === 'session') out.sessionId = value
     }

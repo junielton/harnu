@@ -98,6 +98,7 @@ import { readOrCreateToken, readStoredPort, writeStore } from './token-store'
 import { buildHarnuMcpInstructions } from './instructions'
 import { appLocale } from '../app-locale'
 import { memoryLanguageLine } from '../memory-language'
+import { findMemoryEntry, resolveMemoryLocation } from './memory-store'
 import {
   CONFIRM_WINDOW_MS,
   type ConfirmCore,
@@ -507,6 +508,16 @@ function resolveSessionGateFolder(folders: FolderEntry[], sessionId: string): st
   return inFlightFolderFor(sessionId)
 }
 
+/** The entry a `supersedes` names, as the confirm shows it: id, title and where it is. */
+async function replacedForConfirm(folder: string, id: string): Promise<string> {
+  const found = await resolveMemoryLocation(folder)
+    .then((location) => findMemoryEntry(location.memoryDir, id))
+    .catch(() => null)
+  return found
+    ? `${escapeForConfirm(id)} "${escapeForConfirm(found.title)}" (${found.page})`
+    : `${escapeForConfirm(id)} (not found in this memory)`
+}
+
 /**
  * Build the B2 disclosure the operator sees before approving an agent mutation:
  * the ACTUAL action + the verbatim agent-supplied prompt (the prompt-injection
@@ -694,11 +705,37 @@ async function buildConfirmDisclosure(
       // operator must see; provenance is stamped by Harnu, not the agent).
       const page = strField(args, 'page') ?? '(unnamed)'
       const entry = strField(args, 'entry') ?? ''
-      const mode = page === 'hot' ? "REPLACE the handoff's Notes block" : 'append to the body'
+      // Memory U3: a typed page is a new file, and the operator approves its title and evidence
+      // too. Both are agent text on one line each, so invisible characters are spelled out.
+      const typed = page.trim().startsWith('pages/')
+      const mode =
+        page === 'hot'
+          ? "REPLACE the handoff's Notes block"
+          : typed
+            ? 'create a new page, its file named after the title'
+            : 'append to the body'
+      const evidence = Array.isArray(args.evidence) ? args.evidence.map(String) : []
+      const cited = evidence.length === 0 ? '(none)' : evidence.map(escapeForConfirm).join(', ')
+      const named = typed
+        ? [
+            `Title: "${escapeForConfirm(strField(args, 'title') ?? '')}"`,
+            `Evidence (${evidence.length}): ${cited}`
+          ]
+        : []
+      // What the write replaces and watches, on a typed page and on `decisions` alike.
+      const replaced = strField(args, 'supersedes')
+      if (replaced) named.push(`Replaces: ${await replacedForConfirm(folder, replaced)}`)
+      const watches = Array.isArray(args.watches) ? args.watches.map(String) : []
+      if (watches.length > 0) named.push(`Watches: ${watches.map(escapeForConfirm).join(', ')}`)
+      const fields = named.length > 0 ? `${named.join('\n')}\n\n` : ''
+      // A write that replaces something does touch the older one (it gains `superseded_by`).
+      const stamp =
+        page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'
+      const promise = replaced ? `${stamp}.` : `Frontmatter/status is never touched; ${stamp}.`
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
-        `Action: ${mode}. Frontmatter/status is never touched; ` +
-        `${page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'}.\n\n` +
+        `Action: ${mode}. ${promise}\n\n` +
+        fields +
         `Entry:\n\n${entry}`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }

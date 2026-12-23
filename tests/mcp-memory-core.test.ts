@@ -1,4 +1,23 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
+// The wired memory verbs are driven through the real gate and handler below; Electron is the
+// only stub, and its `userData` is a temp dir so no real setting is read.
+const electron = vi.hoisted(() => ({ userData: '/nonexistent' }))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => electron.userData,
+    getAppPath: (): string => process.cwd()
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+
 import {
   buildMemoryIndex,
   buildMemoryWrite,
@@ -14,6 +33,7 @@ import {
   memoryDirFor,
   parseCardMeta,
   parseMemoryPage,
+  parseProvenanceLine,
   renderProvenance,
   resolveMemoryCheckout,
   resolveMemoryDir,
@@ -24,6 +44,12 @@ import {
   type ParsedMemoryPage,
   type Provenance
 } from '../src/main/mcp/memory-core'
+import { parseTypedPage } from '../src/main/mcp/memory-pages-core'
+import { appendMemoryEntry } from '../src/main/mcp/memory-store'
+import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
+import { buildPlanInput } from '../src/main/mcp/plan-input'
+import { planToolCall } from '../src/main/mcp/plan-tool-call'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T79 S1 — the pure Project Memory core: storage keying, the page traversal
@@ -613,5 +639,165 @@ describe('grepMemory (v1 query)', () => {
 
   it('returns nothing for an empty query', () => {
     expect(grepMemory(files, '   ')).toEqual({ matches: [], truncated: false })
+  })
+})
+
+describe('pages are indexed, grepped and listed', () => {
+  let repo: string
+  let memoryDir: string
+
+  beforeEach(async () => {
+    repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pages-mcp-'))
+    memoryDir = path.join(repo, '.harnu', 'memory')
+    electron.userData = path.join(repo, 'user-data')
+  })
+  afterEach(async () => {
+    await fs.rm(repo, { recursive: true, force: true })
+  })
+
+  /** The fields of the three verbs' answers that the assertions read. */
+  interface Body {
+    content?: string
+    page?: string
+    entryId?: string
+    nextCursor?: string
+    matches?: { supersededBy?: { page: string } }[]
+    memory?: { counts: { pages?: number }; more: { pages?: string } }
+  }
+
+  /** One verb as an MCP session calls it: translator, gate, then the wired handler. */
+  async function call(
+    tool: 'memory_read' | 'memory_append' | 'memory_query',
+    args: Record<string, unknown>
+  ): Promise<{ refused?: string; body: Body }> {
+    const input = buildPlanInput(tool, { folder: repo, ...args }, repo)
+    const plan = planToolCall({
+      tool,
+      input,
+      policy: { serverEnabled: true, allowFolders: [repo], knownRoots: [repo] },
+      now: FIXED_NOW
+    })
+    if (plan.verdict === 'deny') return { refused: plan.auditRecord.result, body: {} }
+    const handler = WIRED_TOOLS.find((t) => t.op === tool)!.handler!
+    const res: CallToolResult = await handler({ folder: repo, ...args }, {
+      folder: repo,
+      folders: [],
+      denyFolders: [],
+      bridge: undefined
+    } as ToolHandlerCtx)
+    const text = (res.content[0] as { text: string }).text
+    return res.isError ? { refused: text, body: {} } : { body: JSON.parse(text) as Body }
+  }
+
+  const LINK = '[[sessions/2026-11-04-7d2ce4e5]]'
+  const typed = (title: string, extra: Record<string, unknown> = {}) => ({
+    page: 'pages/gotcha-x',
+    title,
+    entry: 'The watcher misses the first event after a rename.',
+    evidence: [LINK],
+    ...extra
+  })
+
+  it('memory_append from an MCP session writes a typed page with author: agent', async () => {
+    const res = await call('memory_append', typed('Watcher misses a rename', { author: 'human' }))
+    expect(res.body).toMatchObject({
+      ok: true,
+      op: 'memory_append',
+      page: 'pages/gotcha-watcher-misses-a-rename',
+      file: 'pages/gotcha-watcher-misses-a-rename.md',
+      entryId: expect.stringMatching(/^e-[0-9a-f]{8}$/)
+    })
+    const read = await call('memory_read', { page: res.body.page })
+    expect(parseTypedPage(read.body.content!)?.fields).toMatchObject({
+      author: 'agent',
+      title: 'Watcher misses a rename',
+      evidence: [LINK]
+    })
+  })
+
+  it('memory_append supersedes and watches through the gate on a typed page', async () => {
+    const old = await call('memory_append', typed('Old', { watches: ['src/main/watcher.ts'] }))
+    const next = await call('memory_append', typed('New', { supersedes: old.body.entryId }))
+    expect(next.body.ok).toBe(true)
+    const hits = await call('memory_query', { query: 'title: Old' })
+    expect(hits.body.matches![0].supersededBy).toMatchObject({ page: next.body.page })
+  })
+
+  it('refuses what the page gate and the store refuse', async () => {
+    const none = await call('memory_append', typed('No evidence', { evidence: undefined }))
+    expect(none.refused).toContain('BAD_ENTRY')
+    const token = 'ghp_' + 'a'.repeat(36)
+    const secret = await call('memory_append', typed(`Use ${token}`))
+    expect(secret.refused).toMatch(/^BAD_ARGS/)
+    expect(secret.refused).not.toContain(token)
+    for (const args of [{ title: 'x' }, { evidence: [LINK] }]) {
+      const res = await call('memory_append', { page: 'decisions', entry: 'x', ...args })
+      expect(res.refused).toContain('typed page')
+    }
+    await expect(fs.readdir(memoryDir)).rejects.toThrow()
+  })
+
+  it('memory_query greps a typed page', async () => {
+    await call('memory_append', typed('Watcher misses a rename'))
+    const res = await call('memory_query', { query: 'first event after a rename' })
+    expect(res.body.matches).toEqual([
+      expect.objectContaining({ page: 'pages/gotcha-watcher-misses-a-rename' })
+    ])
+  })
+
+  it('memory_read counts typed pages and lists their ids, a page at a time', async () => {
+    await call('memory_append', typed('Bravo'))
+    await call('memory_append', typed('Alpha', { page: 'pages/concept-x' }))
+    const def = await call('memory_read', {})
+    expect(def.body.memory!.counts.pages).toBe(2)
+    expect(def.body.memory!.more.pages).toContain("page: 'pages'")
+
+    const first = await call('memory_read', { page: 'pages', limit: 1 })
+    expect(first.body).toMatchObject({
+      page: 'pages',
+      total: 2,
+      items: [{ page: 'pages/concept-alpha', title: 'Alpha' }]
+    })
+    const second = await call('memory_read', {
+      page: 'pages',
+      limit: 1,
+      cursor: first.body.nextCursor
+    })
+    expect(second.body).toMatchObject({
+      items: [{ page: 'pages/gotcha-bravo', title: 'Bravo' }],
+      nextCursor: null
+    })
+  })
+
+  it('index.md counts typed pages', async () => {
+    await call('memory_append', typed('Bravo'))
+    await call('memory_append', typed('Alpha'))
+    const index = await fs.readFile(path.join(memoryDir, 'index.md'), 'utf8')
+    expect(index).toMatch(/- \*\*pages\/\*\* — .* 2 files\./)
+  })
+
+  it('a memory with no pages/ directory answers as before', async () => {
+    await call('memory_append', { page: 'decisions', entry: '## Chosen' })
+    const def = await call('memory_read', {})
+    expect(Object.keys(def.body.memory!.counts)).not.toContain('pages')
+    expect(Object.keys(def.body.memory!.more)).not.toContain('pages')
+    expect(await fs.readFile(path.join(memoryDir, 'index.md'), 'utf8')).not.toContain('pages/')
+    await expect(fs.readdir(path.join(memoryDir, 'pages'))).rejects.toThrow()
+  })
+
+  it('accepts the author worker, and reads it back', async () => {
+    const res = await appendMemoryEntry({
+      memoryDir,
+      page: 'pages/rule-x',
+      title: 'Workers cite evidence',
+      entry: 'Always.',
+      evidence: [LINK],
+      author: 'worker',
+      now: FIXED_NOW
+    })
+    if (!res.ok) throw new Error(res.detail)
+    const text = await fs.readFile(path.join(memoryDir, res.file), 'utf8')
+    expect(parseTypedPage(text)?.fields.author).toBe('worker')
+    expect(parseProvenanceLine(text).author).toBe('worker')
   })
 })

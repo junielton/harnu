@@ -1,4 +1,4 @@
-<!-- harnu-features v193 (2026-12-23) -->
+<!-- harnu-features v194 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -150,9 +150,10 @@ write there or cite it). Call `memory_read` FIRST: with no `page` it is a **boun
 answer (at most 16 KB; `truncated: true` says rows were dropped, and `cardsOmitted` how
 many) — `hot` (where we left off), `cards.inProgress` and `cards.ready` (the first 40 of
 each), `counts` and `more` (the calls for the rest) — never the index body or a page list.
-`page: 'cards'`, `page: 'sessions'` and `page: 'learning'` are paginated views of every card,
-every digest (newest first) and every `learning/*` page id (name order, so a Learn session finds
-its past `record-NNNN-*` pages): pass `limit` (default 50, at most 200), `status` (cards only) and the
+`page: 'cards'`, `page: 'sessions'`, `page: 'learning'` and `page: 'pages'` are paginated views of
+every card, every digest (newest first), every `learning/*` page id (name order, so a Learn session
+finds its past `record-NNNN-*` pages) and every typed page with its title (name order; a retracted
+one carries `retracted`, one whose frontmatter does not parse carries `unreadable` and is not recalled; `counts.pages` and `more.pages` appear only once one exists): pass `limit` (default 50, at most 200), `status` (cards only) and the
 `nextCursor` of the last answer as `cursor`, until `nextCursor` is `null`; a cursor from
 another view or filter is refused `BAD_CURSOR`; `status`, `limit` or `cursor` on any other page is
 `BAD_ARGS`. Any other `page` reads that page as before.
@@ -173,10 +174,19 @@ frontmatter/status. **Decisions chain and are recalled.** A `page:decisions`
 append is addressable: its ACK carries `entryId` (`e-1a2b3c4d`), and the entry gets a visible
 `> entry:` line with `valid_from`. Pass `supersedes: <entryId>` to replace an earlier decision (the
 old one gains `superseded_by`; an id that is not live on the page is refused
-`SUPERSEDES_NOT_FOUND`; both belong to the `decisions` page only), `watches: [paths or single-word
-topics]` so a future mission scoped to the same paths or titled with the same words gets it back, and
+`SUPERSEDES_NOT_FOUND`; both belong to `decisions` and typed pages only), `watches: [paths or
+single-word topics]` so a future mission scoped to the same paths or titled with the same words gets it back, and
 `mission: mnt-…` for `provenance.mission`. `memory_query` matches inside a superseded entry carry
 `supersededBy: { id, page, line, text }` — read the successor, not the stale line.
+**Typed pages** hold one fact or rule each: `memory_append` with
+`page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
+characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was learned, e.g.
+`[[sessions/2026-11-04-7d2ce4e5]]`) writes a NEW file, never an append. It is named after the
+TITLE (`-2` when taken), so keep the ACK's real `page` and its `entryId`. `supersedes` there takes
+a `decisions` entry id or another typed page's `id:` (a `decisions` entry can only replace one on
+`decisions`), and `watches` recalls it like a decision. No title, no `evidence` or a link
+that is not one is `BAD_ENTRY`; a longer title, more links or a secret anywhere is `BAD_ARGS`. A retracted page is out of `memory_query` and recall,
+and what it replaced is live again.
 **Write everything you persist to memory** — `hot`, decisions,
 digests, roadmap/kanban cards, session summaries — **in Harnu's configured app language**
 (named in the app-language line at the very end of these instructions); chat stays in the

@@ -19,10 +19,13 @@ import { serializeByKey } from '../roadmap-core'
 import { resolveEffectiveMemoryConfig } from '../memory-location'
 import {
   annotateSuperseded,
+  entriesOf,
   markSuperseded,
   mintEntryId,
+  normalizeWatch,
   parseEntries,
   recallEntries,
+  retractedIds,
   type AnnotatedMatch,
   type EntryMeta,
   type RecallHit,
@@ -41,6 +44,7 @@ import {
   LIST_LIMIT_DEFAULT,
   LIST_LIMIT_MAX,
   learningListItem,
+  typedListItem,
   type ListItem,
   type ListView,
   parseDigestMeta,
@@ -57,6 +61,7 @@ import {
   resolveMemoryDir,
   resolvePageFile,
   validateEntry,
+  validateTypedPage,
   WHERE_FILE,
   type DigestFile,
   type DigestMeta,
@@ -67,6 +72,15 @@ import {
   type MemoryStorageMode,
   type Provenance
 } from './memory-core'
+import {
+  markPageSuperseded,
+  parseTypedPage,
+  pickPageName,
+  renderTypedPage,
+  typedPageKind,
+  type TypedPageFields,
+  type TypedPageKind
+} from './memory-pages-core'
 import { dataDirReady, mkdirDataDir } from '../data-dir'
 import { atomicWriteFile } from './atomic-write'
 
@@ -139,6 +153,38 @@ async function writeIfAbsent(file: string, content: string): Promise<void> {
   }
 }
 
+// ---- Typed pages (memory U3) ------------------------------------------------
+
+/** File names under `pages/` that are typed pages, sorted; `[]` without the directory. */
+async function listTypedPages(memoryDir: string): Promise<string[]> {
+  const names = await listMd(path.join(memoryDir, 'pages'))
+  return names.filter((n) => typedPageKind(n.slice(0, -3)) !== null)
+}
+
+/** The typed pages as {@link MemoryFile}s (`pages/<kind>-<slug>`). */
+async function readTypedPages(memoryDir: string): Promise<MemoryFile[]> {
+  const out: MemoryFile[] = []
+  for (const name of await listTypedPages(memoryDir)) {
+    const content = await readMaybe(path.join(memoryDir, 'pages', name))
+    if (content !== null) out.push({ page: `pages/${name.slice(0, -3)}`, content })
+  }
+  return out
+}
+
+/** The `decisions` entry or typed page an id names, for the operator who approves replacing it. */
+export async function findMemoryEntry(
+  memoryDir: string,
+  id: string
+): Promise<{ page: string; title: string } | null> {
+  const decisions = (await readMaybe(path.join(memoryDir, 'decisions.md'))) ?? ''
+  const files = [{ page: 'decisions', content: decisions }, ...(await readTypedPages(memoryDir))]
+  for (const file of files) {
+    const entry = entriesOf(file).find((e) => e.meta.id === id)
+    if (entry) return { page: file.page, title: entry.title }
+  }
+  return null
+}
+
 // ---- Scaffold (lazy, on first write) ---------------------------------------
 
 const HOT_SEED =
@@ -202,13 +248,14 @@ async function loadCards(memoryDir: string, names?: string[]): Promise<IndexCard
  * purely derived, so deleting/editing by hand never corrupts anything.
  */
 export async function regenerateIndex(memoryDir: string, now: number): Promise<void> {
-  const [hot, decisions, cardFiles, sessions, archive, learning] = await Promise.all([
+  const [hot, decisions, cardFiles, sessions, archive, learning, pages] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
     listMd(path.join(memoryDir, 'roadmap')),
     listMd(path.join(memoryDir, 'sessions')),
     listMd(path.join(memoryDir, 'archive')),
-    listMd(path.join(memoryDir, 'learning'))
+    listMd(path.join(memoryDir, 'learning')),
+    listTypedPages(memoryDir)
   ])
 
   const cards = await loadCards(memoryDir, cardFiles)
@@ -220,6 +267,7 @@ export async function regenerateIndex(memoryDir: string, now: number): Promise<v
     sessions,
     archive,
     learning,
+    pages: pages.length,
     generatedAt: formatMemoryDate(now)
   })
   await fs.writeFile(path.join(memoryDir, 'index.md'), index, 'utf8')
@@ -236,17 +284,23 @@ export async function readMemoryDefault(memoryDir: string): Promise<{
   ok: true
   memory: Record<string, unknown>
 } | null> {
-  const [hot, decisions, root, cardNames, sessions, archive, learning] = await Promise.all([
+  const [hot, decisions, root, cardNames, sessions, archive, learning, pages] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
     listMd(memoryDir),
     listMd(path.join(memoryDir, 'roadmap')),
     listMd(path.join(memoryDir, 'sessions')),
     listMd(path.join(memoryDir, 'archive')),
-    listMd(path.join(memoryDir, 'learning'))
+    listMd(path.join(memoryDir, 'learning')),
+    listTypedPages(memoryDir)
   ])
   const pageCount =
-    root.length + cardNames.length + sessions.length + archive.length + learning.length
+    root.length +
+    cardNames.length +
+    sessions.length +
+    archive.length +
+    learning.length +
+    pages.length
   if (hot === null && pageCount === 0) return null
   return buildMemoryReadAnswer({
     hot,
@@ -254,18 +308,21 @@ export async function readMemoryDefault(memoryDir: string): Promise<{
     sessions: sessions.length,
     decisions: decisions ? parseEntries(decisions).length : 0,
     archive: archive.length,
-    learning: learning.length
+    learning: learning.length,
+    pages: pages.length
   })
 }
 
-/** Outcome of a paginated list view (`page: 'cards'` / `'sessions'` / `'learning'`). */
+/** Outcome of a paginated list view (`page: 'cards'` / `'sessions'` / `'learning'` / `'pages'`). */
 export type ListReadResult =
   ReturnType<typeof buildListAnswer> | { ok: false; error: 'BAD_CURSOR'; detail: string }
 
 /**
  * A paginated list view (U2 F-2). Cards sort by status order then page id and may be filtered by
  * `status`; sessions are the digests newest first, and only the window being returned is read
- * from disk; learning is the `learning/*` page ids in name order (no file is read). A cursor from another view or filter is refused `BAD_CURSOR`.
+ * from disk; learning is the `learning/*` page ids in name order (no file is read); pages is the
+ * typed pages in name order with their titles, only the window read. A cursor from another view or
+ * filter is refused `BAD_CURSOR`.
  */
 export async function readMemoryList(
   memoryDir: string,
@@ -294,6 +351,16 @@ export async function readMemoryList(
     const names = sortLearningNames(await listMd(path.join(memoryDir, 'learning')))
     const items = names.slice(offset, offset + limit).map(learningListItem)
     return buildListAnswer({ view: 'learning', items, total: names.length, offset })
+  }
+
+  if (opts.view === 'pages') {
+    const names = await listTypedPages(memoryDir)
+    const items: ListItem[] = []
+    for (const name of names.slice(offset, offset + limit)) {
+      const content = await readMaybe(path.join(memoryDir, 'pages', name))
+      if (content !== null) items.push(typedListItem(name, content))
+    }
+    return buildListAnswer({ view: 'pages', items, total: names.length, offset })
   }
 
   const names = sortDigestNames(await listMd(path.join(memoryDir, 'sessions')))
@@ -449,13 +516,31 @@ export async function appendMemoryEntry(input: {
   watches?: string[]
   /** Campaign ch.6: the id of the entry this one replaces (same page). */
   supersedes?: string
+  /** Memory U3, typed pages: the title the file is named after. */
+  title?: string
+  /** Memory U3, typed pages: 1..5 `[[<page id>]]` links. */
+  evidence?: string[]
+  /** Memory U3, typed pages: the date the page holds from, when it is not today. */
+  validFrom?: string
+  /** Memory U3, typed pages: the proposal that wrote it. */
+  proposal?: string
+  /** Memory U3, typed pages: set when Harnu computed taint. */
+  taint?: 'tool-output'
 }): Promise<AppendResult> {
   const parsed = parseMemoryPage(input.page)
   if (!parsed.ok) return { ok: false, error: 'BAD_PAGE', detail: parsed.detail }
   const check = validateEntry(parsed.value, input.entry)
   if (!check.ok) return { ok: false, error: 'BAD_ENTRY', detail: check.detail }
+  const kind = parsed.value.page.startsWith('pages/')
+    ? typedPageKind(parsed.value.page.slice('pages/'.length))
+    : null
+  if (kind) {
+    const typed = validateTypedPage(input)
+    if (!typed.ok) return { ok: false, error: 'BAD_ENTRY', detail: typed.detail }
+  }
 
   await ensureScaffold(input.memoryDir, input.now, input.backlink)
+  if (kind) return writeTypedPage(input, kind)
 
   const file = resolvePageFile(input.memoryDir, parsed.value)
   if (!file) return { ok: false, error: 'PATH_ESCAPE', detail: 'page escapes the memory directory' }
@@ -483,6 +568,11 @@ export async function appendMemoryEntry(input: {
     let previous = existing ?? ''
     if (parsed.value.page === 'decisions') {
       const taken = new Set(parseEntries(previous).map((e) => e.meta.id))
+      const pages = await readTypedPages(input.memoryDir)
+      for (const p of pages) {
+        const id = parseTypedPage(p.content)?.fields.id
+        if (id) taken.add(id)
+      }
       meta = {
         id: mintEntryId(input.entry, provenance.at, taken),
         validFrom: provenance.at,
@@ -490,7 +580,7 @@ export async function appendMemoryEntry(input: {
         ...(input.supersedes ? { supersedes: input.supersedes } : {})
       }
       if (input.supersedes) {
-        const marked = markSuperseded(previous, input.supersedes, meta.id)
+        const marked = markSuperseded(previous, input.supersedes, meta.id, retractedIds(pages))
         if (marked === null) {
           return {
             ok: false,
@@ -532,6 +622,136 @@ export async function appendMemoryEntry(input: {
 }
 
 /**
+ * Run `create` and mark `oldId` as replaced by `newId`, under the lock of the page that holds it:
+ * a `> entry:` line on `decisions.md`, or a typed page's frontmatter. Returns what `create` did, or
+ * null, having run nothing, when `oldId` is not live anywhere. A mark that fails runs `undo`, so the
+ * write that was reported as failed leaves nothing for a retry to duplicate.
+ */
+async function createSuperseding<T>(
+  memoryDir: string,
+  oldId: string,
+  newId: string,
+  pages: readonly MemoryFile[],
+  create: () => Promise<T>,
+  undo: (made: T) => Promise<void>
+): Promise<T | null> {
+  const retracted = retractedIds(pages)
+  const targets = [
+    {
+      file: path.join(memoryDir, 'decisions.md'),
+      mark: (content: string) => markSuperseded(content, oldId, newId, retracted)
+    },
+    ...pages
+      .filter((p) => parseTypedPage(p.content)?.fields.id === oldId)
+      .map((p) => ({
+        file: path.join(memoryDir, `${p.page}.md`),
+        mark: (content: string) => markPageSuperseded(content, newId, retracted)
+      }))
+  ]
+  for (const target of targets) {
+    const done = await withPageFileLock(target.file, async () => {
+      const marked = target.mark((await readMaybe(target.file)) ?? '')
+      if (marked === null) return null
+      // The new page first: a crash between the two leaves both live, never pointing nowhere.
+      const out = await create()
+      try {
+        await writeCardPage(target.file, marked)
+      } catch (err) {
+        await undo(out).catch(() => {})
+        throw err
+      }
+      return { out }
+    })
+    if (done) return done.out
+  }
+  return null
+}
+
+/**
+ * Write a NEW typed page (memory U3). The page id the caller gave names the kind; the file is
+ * named after the title, with `-2`, `-3` when taken, so no typed page is ever overwritten.
+ * Typed writes are serialized per memory, which keeps both the names and the ids unique.
+ */
+async function writeTypedPage(
+  input: Parameters<typeof appendMemoryEntry>[0],
+  kind: TypedPageKind
+): Promise<AppendResult> {
+  const dir = path.join(input.memoryDir, 'pages')
+  return withPageFileLock(dir, async (): Promise<AppendResult> => {
+    const title = (input.title ?? '').trim()
+    const at = formatMemoryDate(input.now)
+    const validFrom = input.validFrom ?? at
+
+    const pages = await readTypedPages(input.memoryDir)
+    const decisions = await readMaybe(path.join(input.memoryDir, 'decisions.md'))
+    const ids = new Set(parseEntries(decisions ?? '').map((e) => e.meta.id))
+    for (const p of pages) {
+      const id = parseTypedPage(p.content)?.fields.id
+      if (id) ids.add(id)
+    }
+    const id = mintEntryId(`${title}\n${input.entry}`, validFrom, ids)
+
+    const watches = (input.watches ?? []).map(normalizeWatch).filter(Boolean)
+    const fields: TypedPageFields = {
+      id,
+      kind,
+      title,
+      valid_from: validFrom,
+      author: input.author,
+      evidence: input.evidence ?? [],
+      ...(watches.length > 0 ? { watches } : {}),
+      ...(input.supersedes ? { supersedes: input.supersedes } : {}),
+      ...(input.proposal ? { proposal: input.proposal } : {}),
+      ...(input.taint ? { taint: input.taint } : {})
+    }
+    const provenance: Provenance = { author: input.author, at }
+    if (input.branch) provenance.branch = input.branch
+    if (input.sessionId) provenance.sessionId = input.sessionId
+    if (input.mission) provenance.mission = input.mission
+    const content = renderTypedPage(
+      fields,
+      buildMemoryWrite({ existing: '', entry: input.entry, provenance, mode: 'append' })
+    )
+
+    await mkdirDataDir(dir)
+    const create = async (): Promise<string> => {
+      const taken = new Set((await listMd(dir)).map((n) => n.slice(0, -3)))
+      let name = pickPageName(kind, title, taken)
+      for (;;) {
+        try {
+          await fs.writeFile(path.join(dir, `${name}.md`), content, { flag: 'wx' })
+          return name
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+          taken.add(name)
+          name = pickPageName(kind, title, taken)
+        }
+      }
+    }
+    const undo = (made: string): Promise<void> => fs.rm(path.join(dir, `${made}.md`))
+    const name = input.supersedes
+      ? await createSuperseding(input.memoryDir, input.supersedes, id, pages, create, undo)
+      : await create()
+    if (name === null) {
+      return {
+        ok: false,
+        error: 'SUPERSEDES_NOT_FOUND',
+        detail: `no live entry or typed page "${input.supersedes}" — memory_query shows entry ids (\`> entry: e-…\`) and a typed page's \`id:\`; one that already has a successor, or is retracted, cannot be superseded`
+      }
+    }
+    await regenerateIndex(input.memoryDir, input.now)
+
+    return {
+      ok: true,
+      page: `pages/${name}`,
+      file: `pages/${name}.md`,
+      bytes: Buffer.byteLength(content),
+      entryId: id
+    }
+  })
+}
+
+/**
  * The handoff's own write of `hot.md`: the same page lock and index regeneration as
  * {@link appendMemoryEntry}, without its per-entry caps. `build` sees the page on disk (null
  * when there is none) inside the lock, so a note written meanwhile is not lost, and returns the
@@ -568,6 +788,8 @@ async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
     const content = await readMaybe(path.join(memoryDir, name))
     if (content !== null) out.push({ page: strip(name), content })
   }
+  // Typed pages before the episodic folders, so the match cap never drops them for digests.
+  out.push(...(await readTypedPages(memoryDir)))
   for (const dir of ['roadmap', 'sessions', 'archive', 'learning']) {
     for (const name of await listMd(path.join(memoryDir, dir))) {
       const content = await readMaybe(path.join(memoryDir, dir, name))
@@ -586,7 +808,10 @@ export async function queryMemory(
   query: string
 ): Promise<{ matches: AnnotatedMatch[]; truncated: boolean }> {
   const files = await readAllMemoryFiles(memoryDir)
-  const { matches, truncated } = grepMemory(files, query)
+  // A retracted page is out of search (it can still be read by name); the chain is still resolved
+  // over every file.
+  const searched = files.filter((f) => !entriesOf(f).some((e) => e.retracted))
+  const { matches, truncated } = grepMemory(searched, query)
   // Campaign ch.6: a hit inside a superseded decision names the entry that replaced it.
   return { matches: annotateSuperseded(files, matches), truncated }
 }
