@@ -86,6 +86,8 @@ export interface Proposal {
   page?: string
   /** Where its last state change sits in the log: a later one is higher. */
   order: number
+  /** Another row of the log has this id too: nothing is done with either. */
+  shared?: boolean
 }
 
 // ---- the log ------------------------------------------------------------------
@@ -201,16 +203,33 @@ async function readLines(memoryDir: string): Promise<ProposalLine[]> {
   return out
 }
 
+/**
+ * The ids two rows of the log have. Every line of a row carries its digest, and only its first is
+ * `proposed`, so another digest or a second `proposed` is another row under the same id.
+ */
+function sharedIds(lines: ProposalLine[]): Set<string> {
+  const first = new Map<string, string | undefined>()
+  const shared = new Set<string>()
+  for (const line of lines) {
+    if (!first.has(line.id)) first.set(line.id, line.digest)
+    else if (line.state === 'proposed' || line.digest !== first.get(line.id)) shared.add(line.id)
+  }
+  return shared
+}
+
 /** The log folded: each proposal that got as far as `proposed`, at its last state. */
 function fold(lines: ProposalLine[]): Map<string, Proposal> {
   const out = new Map<string, Proposal>()
+  const shared = sharedIds(lines)
   lines.forEach((line, order) => {
     if (line.state === 'proposed') {
-      out.set(line.id, { id: line.id, state: 'proposed', content: line, order })
+      const mark = shared.has(line.id) ? { shared: true } : {}
+      out.set(line.id, { id: line.id, state: 'proposed', content: line, order, ...mark })
       return
     }
     const known = out.get(line.id)
-    if (!known) return
+    // Another row's line says nothing about this one.
+    if (!known || line.digest !== known.content.digest) return
     known.state = line.state
     known.order = order
     if (line.reason) known.reason = line.reason
@@ -224,7 +243,18 @@ const readProposals = async (memoryDir: string): Promise<Map<string, Proposal>> 
 
 /** What a restart, or a switch flipped in the middle of a tick, left to settle: oldest first. */
 export async function unsettled(memoryDir: string): Promise<Proposal[]> {
-  return [...(await readProposals(memoryDir)).values()].filter((p) => p.state === 'proposed')
+  const all = [...(await readProposals(memoryDir)).values()]
+  return all.filter((p) => p.state === 'proposed' && !p.shared)
+}
+
+/** The highest number an id of `day` has in the log; 0 when none. */
+export async function highestId(memoryDir: string, day: string): Promise<number> {
+  const prefix = `p-${day}-`
+  let high = 0
+  for (const { id } of await readLines(memoryDir)) {
+    if (id.startsWith(prefix)) high = Math.max(high, Number(id.slice(prefix.length)) || 0)
+  }
+  return high
 }
 
 /** The pages already written from these digests: a reply is not judged against its own pages. */
@@ -338,7 +368,7 @@ const textOf = (body: string): string =>
  */
 async function reconcile(memoryDir: string): Promise<Pages | undefined> {
   const known = [...(await readProposals(memoryDir)).values()].filter(
-    (p) => p.state === 'parked' || WRITTEN.includes(p.state)
+    (p) => !p.shared && (p.state === 'parked' || WRITTEN.includes(p.state))
   )
   if (known.length === 0) return
   const read = await typedPages(memoryDir)
@@ -549,6 +579,8 @@ export type ActionCode =
   | 'DUPLICATE'
   /** A newer page replaced it: revert that one first. */
   | 'REPLACED'
+  /** Two rows of the log have this id: which one was meant cannot be told. */
+  | 'SHARED_ID'
   /** The text is empty, too long or holds a secret. */
   | 'BAD_ENTRY'
   | 'FAILED'
@@ -585,6 +617,7 @@ export interface Accept {
 export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResult> {
   return act(memoryDir, async () => {
     const p = (await readProposals(memoryDir)).get(a.id)
+    if (p?.shared) return no('SHARED_ID')
     if (p?.state !== 'parked') return no('GONE')
     const live = await readLiveTargets(memoryDir)
     const proposal = asProposal(p.content)
@@ -629,6 +662,7 @@ export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResu
 export function rejectProposal(memoryDir: string, id: string): Promise<ActionResult> {
   return act(memoryDir, async () => {
     const p = (await readProposals(memoryDir)).get(id)
+    if (p?.shared) return no('SHARED_ID')
     if (p?.state !== 'parked') return no('GONE')
     await appendLines(memoryDir, [
       { id, actor: 'operator', state: 'rejected', digest: p.content.digest, spans: p.content.spans }
@@ -641,6 +675,7 @@ export function rejectProposal(memoryDir: string, id: string): Promise<ActionRes
 export function revertProposal(memoryDir: string, id: string): Promise<ActionResult> {
   return act(memoryDir, async () => {
     const p = (await readProposals(memoryDir)).get(id)
+    if (p?.shared) return no('SHARED_ID')
     if (!p || !WRITTEN.includes(p.state)) return no('GONE')
     const pages = await typedPages(memoryDir)
     const page = pages.of.get(id)
