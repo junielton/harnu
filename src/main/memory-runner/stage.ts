@@ -1,0 +1,190 @@
+/**
+ * Memory U3 S-3 — what the runner reads. To consolidate: the memory's `sessions/` digests and the
+ * transcripts they point to, and nothing else. To match against: `decisions.md` and `pages/`.
+ * Never a bot home, and nothing here writes.
+ *
+ * A digest and a memory page are files any agent can edit, so neither is trusted to choose what is
+ * read: a transcript is read only for a session of this repository, and no link is followed.
+ */
+
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import { parseProvenanceLine, resolveMemoryCheckout, type MemoryAuthor } from '../mcp/memory-core'
+import { parseEntries } from '../mcp/memory-entries'
+import { parseTypedPage, TYPED_TITLE_MAX, typedPageKind } from '../mcp/memory-pages-core'
+import type { TranscriptEntry } from '../transcript-truth'
+import {
+  bodyHash,
+  buildTickInput,
+  type LiveTarget,
+  type StagedInput,
+  type TickSignals
+} from './core'
+import { getFleetFolders } from './seam'
+
+const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+\.md$/
+
+const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT'
+
+/** A regular file's text, or null. A link is not followed: it could lead into a bot home. */
+async function readPlain(file: string): Promise<string | null> {
+  try {
+    if (!(await fs.lstat(file)).isFile()) return null
+    return await fs.readFile(file, 'utf8')
+  } catch (err) {
+    if (isMissing(err)) return null
+    throw err
+  }
+}
+
+/** The names of the regular files directly in `dir`, sorted; `[]` without the directory. */
+async function filesIn(dir: string): Promise<string[]> {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true })
+    return entries
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .sort()
+  } catch (err) {
+    if (isMissing(err)) return []
+    throw err
+  }
+}
+
+/** The session digests, oldest first (date, then id prefix). A rollup page is not one. */
+export async function listDigests(memoryDir: string): Promise<string[]> {
+  const names = await filesIn(path.join(memoryDir, 'sessions'))
+  return names.filter((name) => DIGEST_FILE.test(name))
+}
+
+const authorOf = (author: MemoryAuthor | undefined): LiveTarget['author'] =>
+  author === 'human' || author === 'worker' ? author : 'agent'
+
+/**
+ * What a proposal can repeat or replace: the addressable entries of `decisions.md` and the typed
+ * pages, without the retracted ones and the ones a live successor replaced.
+ */
+export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> {
+  const found: { target: LiveTarget; supersededBy?: string }[] = []
+  const retracted = new Set<string>()
+
+  const decisions = (await readPlain(path.join(memoryDir, 'decisions.md'))) ?? ''
+  const lines = decisions.split(/\r?\n/)
+  for (const entry of parseEntries(decisions)) {
+    // `endLine` is the entry's own provenance stamp.
+    const stamp = parseProvenanceLine(lines[entry.endLine - 1])
+    found.push({
+      supersededBy: entry.meta.supersededBy,
+      target: {
+        id: entry.meta.id,
+        page: 'decisions',
+        kind: 'decision',
+        title: entry.title.slice(0, TYPED_TITLE_MAX),
+        watches: entry.meta.watches ?? [],
+        author: authorOf(stamp.author),
+        validFrom: entry.meta.validFrom,
+        bodyHash: bodyHash(lines.slice(entry.startLine - 1, entry.endLine).join('\n'))
+      }
+    })
+  }
+
+  const pages = path.join(memoryDir, 'pages')
+  for (const name of await filesIn(pages)) {
+    const stem = name.replace(/\.md$/, '')
+    if (stem === name || !typedPageKind(stem)) continue
+    const page = parseTypedPage((await readPlain(path.join(pages, name))) ?? '')
+    if (!page) continue
+    const f = page.fields
+    if (f.retracted) {
+      retracted.add(f.id)
+      continue
+    }
+    found.push({
+      supersededBy: f.superseded_by,
+      target: {
+        id: f.id,
+        page: `pages/${stem}`,
+        kind: f.kind,
+        title: f.title,
+        watches: f.watches ?? [],
+        author: authorOf(f.author),
+        validFrom: f.valid_from,
+        bodyHash: bodyHash(page.body)
+      }
+    })
+  }
+
+  return found.filter((s) => !s.supersededBy || retracted.has(s.supersededBy)).map((s) => s.target)
+}
+
+/**
+ * Whether a fleet folder belongs to the repository at `checkout`. A folder git no longer answers
+ * for (a removed worktree) counts when it sits inside the checkout. A bot home never does.
+ */
+function inRepo(folder: { path: string; repoId?: string }, checkout: string): boolean {
+  const at = folder.path + path.sep
+  if (at.includes(`${path.sep}.harnu${path.sep}bots${path.sep}`)) return false
+  if (folder.repoId) return resolveMemoryCheckout(folder.path, folder.repoId) === checkout
+  return at.startsWith(checkout + path.sep)
+}
+
+function entryOf(line: string): TranscriptEntry[] {
+  try {
+    return [JSON.parse(line) as TranscriptEntry]
+  } catch {
+    return []
+  }
+}
+
+/** The transcript of a session of this repository, or `[]` when there is none to read. */
+async function transcriptOf(sessionId: string, checkout: string): Promise<TranscriptEntry[]> {
+  if (!sessionId) return []
+  for (const folder of await getFleetFolders()) {
+    if (!inRepo(folder, checkout)) continue
+    const session = folder.sessions.find((s) => s.sessionId === sessionId)
+    if (session) return ((await readPlain(session.fullPath)) ?? '').split('\n').flatMap(entryOf)
+  }
+  return []
+}
+
+/**
+ * The session a digest is about: the stamp Harnu appended last. The digest quotes what a session
+ * said above it, and a quoted line can look like a stamp.
+ */
+const sessionOf = (digest: string): string => {
+  const stamps = digest.split(/\r?\n/).filter((line) => line.trim().startsWith('> provenance:'))
+  return parseProvenanceLine(stamps.at(-1) ?? '').sessionId ?? ''
+}
+
+/**
+ * One digest's staged input, with the transcript it points to when that is still there; alone
+ * otherwise. Null when `digest` names no digest of this memory.
+ */
+export async function stageDigest(i: {
+  memoryDir: string
+  /** The repository's main checkout. */
+  checkout: string
+  /** A file name under `sessions/`. */
+  digest: string
+  signals: TickSignals
+}): Promise<{ sessionId: string; input: StagedInput } | null> {
+  const date = DIGEST_FILE.exec(i.digest)?.[1]
+  if (!date) return null
+  const text = await readPlain(path.join(i.memoryDir, 'sessions', i.digest))
+  if (text === null) return null
+  const checkout = resolveMemoryCheckout(i.checkout)
+  const sessionId = sessionOf(text)
+  return {
+    sessionId,
+    input: buildTickInput({
+      repo: path.basename(checkout),
+      sessionId,
+      digestPage: `sessions/${i.digest.slice(0, -3)}`,
+      date,
+      digestText: text,
+      transcript: await transcriptOf(sessionId, checkout),
+      signals: i.signals,
+      candidates: await readLiveTargets(i.memoryDir)
+    })
+  }
+}
