@@ -101,7 +101,7 @@ describe('buildHookSettingsBlob', () => {
     const command = (role?: 'inject' | 'agent'): string =>
       String(buildHookSettingsBlob(PORT, TOKEN, { role }).hooks.SessionStart[0].hooks[0].command)
     const post = (tag: string): string =>
-      `curl -s --max-time 4 -X POST --data-binary @- http://127.0.0.1:${PORT}/hook/${TOKEN}/SessionStart/${tag} || true`
+      `curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- http://127.0.0.1:${PORT}/hook/${TOKEN}/SessionStart/${tag} || true`
     expect(command('inject')).toBe(post('inject'))
     expect(command('agent')).toBe(post('agent'))
     // Only a caller that says so injects.
