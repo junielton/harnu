@@ -98,6 +98,14 @@ function arrowOf(edge: Edge, fontFamily: string): RouteArrow {
   }
 }
 
+interface Settings {
+  layout: Layout
+  fontFamily: string
+  /** The arrow ids of the file, in its order. */
+  order: readonly string[]
+}
+const settings = new WeakMap<Graph, Settings>()
+
 /** An end pinned to the point the router chose, as an offset from its node's corner. */
 function pinned(node: RouteNode, end: RouteEnd): Edge.TerminalCellData {
   return {
@@ -153,10 +161,20 @@ function applyRoute(
   }
 }
 
+/**
+ * The arrows in the order a Save would write them: those of the file where the file has them,
+ * new ones after. The graph's own order differs once an undo brings a deleted arrow back.
+ */
+function inFileOrder(graph: Graph, ids: readonly string[]): Edge[] {
+  const rank = new Map(ids.map((id, i) => [id, i]))
+  const at = (edge: Edge): number => rank.get(edge.id) ?? ids.length
+  return graph.getEdges().sort((a, b) => at(a) - at(b))
+}
+
 /** The first eight `flow` arrows in the file's order move; `main.css` holds the animation. */
-function markMoving(graph: Graph): void {
+function markMoving(graph: Graph, ordered: readonly Edge[]): void {
   let moving = 0
-  for (const edge of graph.getEdges()) {
+  for (const edge of ordered) {
     const flow = readCanvasStyle(dataOf(edge).props, EDGE_STYLE_KIND).motion === 'flow'
     const moves = flow && moving < MOVING_FLOWS
     if (moves) moving++
@@ -168,7 +186,7 @@ function markMoving(graph: Graph): void {
  * Route every arrow that has no router of its own, from where the nodes and frames are now.
  * An arrow still being drawn (no node at one end) is left alone.
  */
-export function routeCanvas(graph: Graph, layout: Layout, fontFamily: string): void {
+function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): void {
   const nodes: RouteNode[] = []
   const frames: RouteFrame[] = []
   for (const node of graph.getNodes()) {
@@ -181,7 +199,8 @@ export function routeCanvas(graph: Graph, layout: Layout, fontFamily: string): v
     }
   }
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const edges = graph.getEdges().filter((edge) => {
+  const ordered = inFileOrder(graph, order)
+  const edges = ordered.filter((edge) => {
     if (dataOf(edge).router !== undefined) return false
     return byId.has(edge.getSourceCellId()) && byId.has(edge.getTargetCellId())
   })
@@ -196,23 +215,32 @@ export function routeCanvas(graph: Graph, layout: Layout, fontFamily: string): v
     const route = found.get(edge.id)
     if (route) applyRoute(edge, route, byId, frames)
   }
-  markMoving(graph)
+  markMoving(graph, ordered)
 }
 
-interface Settings {
-  layout: Layout
-  fontFamily: string
+interface FileFacts {
+  meta: { layout?: unknown }
+  edges: readonly { id: string }[]
 }
-const settings = new WeakMap<Graph, Settings>()
 
 /**
  * Route `graph` now, and remember how for the changes that follow. The pane calls this once
  * the cells of a document are in.
  */
-export function routeRenderedCanvas(graph: Graph, layout: unknown, fontFamily: string): void {
-  const next: Settings = { layout: layout === 'down' ? 'down' : 'rows', fontFamily }
+export function routeRenderedCanvas(graph: Graph, doc: FileFacts, fontFamily: string): void {
+  const next: Settings = {
+    layout: doc.meta.layout === 'down' ? 'down' : 'rows',
+    fontFamily,
+    order: doc.edges.map((e) => e.id)
+  }
   settings.set(graph, next)
-  routeCanvas(graph, next.layout, next.fontFamily)
+  routeCanvas(graph, next)
+}
+
+/** The file changed under the same cells (a Save): remember its arrow order. */
+export function setCanvasFileOrder(graph: Graph, doc: FileFacts): void {
+  const now = settings.get(graph)
+  if (now) settings.set(graph, { ...now, order: doc.edges.map((e) => e.id) })
 }
 
 /** Route again, once per turn of the event loop, after anything an arrow depends on changes. */
@@ -224,7 +252,7 @@ export function installCanvasRouting(graph: Graph): void {
     queueMicrotask(() => {
       queued = false
       const now = settings.get(graph)
-      if (now) routeCanvas(graph, now.layout, now.fontFamily)
+      if (now) routeCanvas(graph, now)
     })
   }
   for (const event of [

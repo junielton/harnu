@@ -593,7 +593,7 @@ export function renderCanvasDocument(
   graph.clearCells()
   graph.fromJSON(toX6Cells(doc, palette, images))
   // Now and not on the next tick: a fit that follows has to see where the arrows go.
-  routeRenderedCanvas(graph, doc.meta.layout, palette.fontSans)
+  routeRenderedCanvas(graph, doc, palette.fontSans)
 }
 
 /**
