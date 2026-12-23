@@ -694,11 +694,26 @@ async function buildConfirmDisclosure(
       // operator must see; provenance is stamped by Harnu, not the agent).
       const page = strField(args, 'page') ?? '(unnamed)'
       const entry = strField(args, 'entry') ?? ''
-      const mode = page === 'hot' ? "REPLACE the handoff's Notes block" : 'append to the body'
+      // Memory U3: a typed page is a new file, and the operator approves its title and evidence
+      // too. Both are agent text on one line each, so invisible characters are spelled out.
+      const typed = page.trim().startsWith('pages/')
+      const mode =
+        page === 'hot'
+          ? "REPLACE the handoff's Notes block"
+          : typed
+            ? 'create a new page, its file named after the title'
+            : 'append to the body'
+      const evidence = Array.isArray(args.evidence) ? args.evidence.map(String) : []
+      const cited = evidence.length === 0 ? '(none)' : evidence.map(escapeForConfirm).join(', ')
+      const fields = typed
+        ? `Title: "${escapeForConfirm(strField(args, 'title') ?? '')}"\n` +
+          `Evidence (${evidence.length}): ${cited}\n\n`
+        : ''
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
         `Action: ${mode}. Frontmatter/status is never touched; ` +
         `${page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'}.\n\n` +
+        fields +
         `Entry:\n\n${entry}`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
