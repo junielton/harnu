@@ -697,7 +697,8 @@ async function buildConfirmDisclosure(
       const mode = page === 'hot' ? "REPLACE the handoff's Notes block" : 'append to the body'
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
-        `Action: ${mode}. Frontmatter/status is never touched; Harnu stamps provenance.\n\n` +
+        `Action: ${mode}. Frontmatter/status is never touched; ` +
+        `${page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'}.\n\n` +
         `Entry:\n\n${entry}`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }

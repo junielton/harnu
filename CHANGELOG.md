@@ -47,13 +47,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **`hot.md` is now a handoff Harnu writes from the repo itself.** It says where the work stands (branch, last-known pull request, files touched, next action), quotes what the last session concluded, and lists open questions, failed approaches, recent decisions and other branches in flight. It is refreshed even when the session made no commit: at once when a session ends or is compacted. A session can now write only the Notes block (at most 1,200 characters), and Harnu keeps one copy of the page per branch on this machine. A secret in any quoted value is replaced by a marker.
+- **`hot.md` is now a handoff Harnu writes from the repo itself.** It says where the work stands (branch, last-known pull request, files touched, next action), quotes what the last session concluded, and lists open questions, failed approaches, recent decisions and other branches in flight. It is refreshed even when the session made no commit: at once when a session ends or is compacted. A session can now write only the Notes block (at most 1,200 characters), and Harnu keeps one copy of the page per branch on this machine. A secret in any quoted value is replaced by a marker. A short session that concluded nothing leaves the last real conclusion of its branch on the page, with its age, and a mission step whose pull request has merged is never the next action.
 - **Arrows find their own way.** They curve between neighbouring steps and go around other shapes and frame names, keep unrelated arrows apart when there is room, and their labels sit in a rounded tag where they cover the least. Boards drawn earlier are re-routed on screen; their files do not change
 
 - **Labels stay inside their shape on the canvas.** A long label in a box, ellipse or diamond now wraps onto several lines. What still does not fit ends in “…”, and hovering the shape shows all of it. Left and right alignment follow the room inside the shape. Only the drawing changes: the board file keeps the label as typed
 
 ### Fixed
 
+- **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
 - **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 - **Settings → Skills no longer says every bundled skill is off by default.** Two of them, `walk` and `canvas`, start switched on
 - **Fit to view no longer puts shapes under the canvas toolbar.** It leaves a margin below the toolbar and its hint, both when a board first opens and when you press the button
