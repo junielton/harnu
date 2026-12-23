@@ -686,3 +686,70 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
     expect(fs.readFileSync(oldFile, 'utf8')).toContain('superseded_by')
   })
 })
+
+// ---- the reads of a pass -----------------------------------------------------
+
+const card = (r: Repo, slug: string, session: string, dispatches = 1): string =>
+  write(
+    path.join(r.memoryDir, 'roadmap', `${slug}.md`),
+    `---
+id: ${slug}
+title: Card ${slug}
+status: done
+session: ${session}
+${'dispatched-with: haiku·low\n'.repeat(dispatches)}---
+`
+  )
+
+/** How often each digest and each card file of `r` was read from here on. */
+function countReads(r: Repo): { digests: () => number; cards: () => number; reset: () => void } {
+  const spy = vi.spyOn(fs.promises, 'readFile')
+  const under = (dir: string): number =>
+    spy.mock.calls.filter(([file]) =>
+      String(file).startsWith(path.join(r.memoryDir, dir) + path.sep)
+    ).length
+  return {
+    digests: () => under('sessions'),
+    cards: () => under('roadmap'),
+    reset: () => spy.mockClear()
+  }
+}
+
+describe('a pass reads the board once, not once per digest', () => {
+  afterEach(() => void vi.restoreAllMocks())
+
+  it('reads each card and each digest of before turn-on once, and nothing on the next ask', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    for (const n of [1, 2, 3, 4, 5, 6]) digest(r, '2026-11-01', n)
+    for (const n of [1, 2, 3, 4]) card(r, `card-${n}`, sessionId(9))
+    card(r, 'card-again', sessionId(3), 2)
+    await turn(r, true)
+    // Written after turn-on: pending whatever it holds, so the view has no reason to open it.
+    digest(r, TODAY, 7)
+    const reads = countReads(r)
+
+    expect(await view(r)).toMatchObject({ pending: 2, oldestPending: '2026-11-01' })
+    expect(reads.cards()).toBe(5)
+    expect(reads.digests()).toBe(6)
+
+    reads.reset()
+    expect(await view(r)).toMatchObject({ pending: 2, oldestPending: '2026-11-01' })
+    expect(reads.cards()).toBe(0)
+    expect(reads.digests()).toBe(0)
+  })
+
+  it('reads each card once in a tick, and still finds the card that was dispatched again', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    for (const n of [1, 2, 3, 4, 5]) digest(r, '2026-11-01', n)
+    for (const n of [1, 2, 3, 4]) card(r, `card-${n}`, sessionId(9))
+    card(r, 'card-again', sessionId(5), 2)
+    await turn(r, true)
+    const reads = countReads(r)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: '2026-11-01-55555555.md' })
+    expect(calls()[0].stdin).toContain('repeatDispatch=true')
+    expect(reads.cards()).toBe(5)
+  })
+})
