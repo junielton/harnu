@@ -535,8 +535,11 @@ type StopReason = Refusal | 'repo-working' | 'repo-recently-active' | 'quit'
 type NotSent = StopReason | 'other-provider' | 'settings-unreadable' | 'check-failed'
 
 /** The skip a held repository reports. */
-const heldAs = ({ folder, unreadable }: OtherProvider) => ({
-  why: unreadable ? ('settings-unreadable' as const) : ('other-provider' as const),
+const heldAs = ({
+  folder,
+  unreadable
+}: OtherProvider): { why: NotSent & SkipReason; where?: { folder: string } } => ({
+  why: unreadable ? 'settings-unreadable' : 'other-provider',
   where: folder ? { folder } : undefined
 })
 
