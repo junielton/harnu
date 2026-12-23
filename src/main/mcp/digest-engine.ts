@@ -561,7 +561,13 @@ export function createDigestEngine(
             // A session the write would refuse does not take one of the pass's places. The
             // file's time is never before the last activity, so this refuses no session early.
             const lastAt = new Date(s.mtimeMs).toISOString()
-            if (await deps.captureRefusal({ folder: s.folder, lastAt })) return true
+            try {
+              if (await deps.captureRefusal({ folder: s.folder, lastAt })) return true
+            } catch (err) {
+              // The switch cannot be read: it stops every session, so say it once and end the pass.
+              notifyFailure(s.folder, err instanceof Error ? err.message : String(err))
+              throw err
+            }
             return deps.hasDigest ? deps.hasDigest(s.folder, s.sessionId) : false
           },
           userTurns: async (s) => (await deps.readFacts(s.transcriptPath)).facts.userTurns

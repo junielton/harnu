@@ -36,20 +36,47 @@ export interface SessionDigestSetting {
 
 const filePath = (): string => join(app.getPath('userData'), SESSION_DIGESTS_FILE)
 
+/**
+ * The switch file cannot be read, so no folder's answer is known and no digest is written anywhere.
+ * The message is what the failure notice shows.
+ */
+export class SessionDigestsUnreadable extends Error {
+  constructor(
+    readonly file: string,
+    cause: unknown
+  ) {
+    super(
+      `${file} cannot be read, so session digests are stopped for every folder. Fix the ` +
+        'file or remove it: removing it turns digests on everywhere.',
+      { cause }
+    )
+  }
+}
+
+const isObject = (v: unknown): v is object =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** Hand-edited or written by another version: anything not fully understood is not guessed at. */
+function isSwitchFile(value: unknown): value is SwitchFile {
+  const file = value as SwitchFile
+  return (
+    isObject(file) &&
+    file.version === 1 &&
+    isObject(file.folders) &&
+    Object.values(file.folders).every((s) => isObject(s) && typeof s.enabled === 'boolean')
+  )
+}
+
 /** A missing file is "nothing switched"; a file that cannot be read throws, never "on". */
 async function readFile(): Promise<SwitchFile> {
-  let raw: string
   try {
-    raw = await fs.readFile(filePath(), 'utf8')
+    const file: unknown = JSON.parse(await fs.readFile(filePath(), 'utf8'))
+    if (!isSwitchFile(file)) throw new Error('unknown shape')
+    return file
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, folders: {} }
-    throw err
+    throw new SessionDigestsUnreadable(filePath(), err)
   }
-  const file = JSON.parse(raw) as SwitchFile
-  if (file?.version !== 1 || typeof file.folders !== 'object' || file.folders === null) {
-    throw new Error(`${SESSION_DIGESTS_FILE} has an unknown shape`)
-  }
-  return file
 }
 
 async function lookUp(

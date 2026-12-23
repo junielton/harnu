@@ -51,6 +51,8 @@ While they are off:
 - `hot.md` is still written, from git, mission and board facts. It does not quote what those sessions said: no **Last session**, and no question or next action taken from their digests.
 - The Memory pane says so above the hot note.
 
+The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file, or remove it: removing it turns digests on everywhere.
+
 Turning digests back on does not go back for the sessions that ran while they were off: a session is digested only if it was active after that moment. A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
 
 ## What a digest records

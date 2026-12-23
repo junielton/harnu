@@ -6512,6 +6512,13 @@ reads it again. No control of its own. Keys: `memoryPane.injection.*`.
 While the folder's session digests are off, the same line starts with **"Session digests are off for this folder:
 choose “Write session digests” in Folder settings."** and then says what it would have said.
 
+While the switch file cannot be read, capture is stopped for every folder, and the line says so instead: **"Session
+digests are stopped for every folder: {file} cannot be read. Fix the file or remove it (removing it turns digests on
+everywhere)."** This line **wraps** (`break-words`, no `truncate`) and is `--warning`, because it holds what to do. A
+folder with no memory yet shows the same sentence under the empty state's body. A click on the folder menu's digest
+item then raises a sticky `warning` toast, **"Session digests are stopped"**, with the same sentence, and the item
+shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `folderMenu.sessionDigestsStopped`.
+
 **Body (scroll, `padding 14px 16px`).**
 
 - **hot / decisions:** the rendered prose of `hot.md` / `decisions.md` via
