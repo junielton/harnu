@@ -30,6 +30,7 @@ import { IDLE_MAX_MS, IDLE_MIN_MS, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from '../ter
 import { SPEAK_MAX_CHARS } from '../speech-text'
 import {
   LIST_LIMIT_MAX,
+  lintSecrets,
   MEMORY_ENTRY_MAX_CHARS,
   parseMemoryPage,
   validateEntry
@@ -361,6 +362,10 @@ export interface MemoryAppendArgs {
   watches?: string[]
   /** Campaign ch.6: the `mnt-<hex>` mission this entry is recorded for (`provenance.mission`). */
   mission?: string
+  /** Memory U3, typed pages: the title the file is named after. */
+  title?: string
+  /** Memory U3, typed pages: 1..5 `[[<page id>]]` links. */
+  evidence?: string[]
 }
 
 /** Validated args for the `memory_query` read tool. */
@@ -380,7 +385,7 @@ const MemoryReadSchema = z.object({
 })
 
 /** U2 F-2: the reserved list ids, handled before the page gate (they never name a file). */
-const MEMORY_LIST_VIEWS: ReadonlySet<string> = new Set(['cards', 'sessions', 'learning'])
+const MEMORY_LIST_VIEWS: ReadonlySet<string> = new Set(['cards', 'sessions', 'learning', 'pages'])
 
 /**
  * Validate `memory_read` args. Requires an absolute `folder`; a `page`, when
@@ -406,7 +411,8 @@ export function parseMemoryRead(input: unknown): ParseResult<MemoryReadArgs> {
     return {
       ok: false,
       error: 'BAD_ARGS',
-      detail: "limit and cursor are only accepted with page 'cards', 'sessions' or 'learning'"
+      detail:
+        "limit and cursor are only accepted with page 'cards', 'sessions', 'learning' or 'pages'"
     }
   }
   const value: MemoryReadArgs = { folder }
@@ -429,7 +435,10 @@ const MemoryAppendSchema = z.object({
   mission: z
     .string()
     .regex(/^mnt-[0-9a-f]{8}$/, 'mission is a mission id like mnt-1a2b3c4d')
-    .optional()
+    .optional(),
+  // Typed pages. The store checks how many links there are and what each one is (`BAD_ENTRY`).
+  title: z.string().max(500).optional(),
+  evidence: z.array(z.string().max(300)).max(20).optional()
 })
 
 /**
@@ -443,17 +452,36 @@ const MemoryAppendSchema = z.object({
 export function parseMemoryAppend(input: unknown): ParseResult<MemoryAppendArgs> {
   const parsed = MemoryAppendSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  const { folder, page, entry, supersedes, watches, mission } = parsed.data
+  const { folder, page, entry, supersedes, watches, mission, title, evidence } = parsed.data
   const pageResult = parseMemoryPage(page)
   if (!pageResult.ok) return { ok: false, error: 'BAD_ARGS', detail: pageResult.detail }
   const entryCheck = validateEntry(pageResult.value, entry)
   if (!entryCheck.ok) return { ok: false, error: 'BAD_ARGS', detail: entryCheck.detail }
-  // Entry ids and watches exist on `decisions` only; hot is a replaced snapshot, cards are bodies.
-  if ((supersedes || watches) && pageResult.value.page !== 'decisions') {
+  // Entry ids and watches exist on `decisions` and typed pages only; hot is a replaced snapshot,
+  // cards are bodies.
+  const typed = pageResult.value.page.startsWith('pages/')
+  if ((supersedes || watches) && !typed && pageResult.value.page !== 'decisions') {
     return {
       ok: false,
       error: 'BAD_ARGS',
-      detail: 'supersedes and watches apply to the decisions page only'
+      detail: 'supersedes and watches apply to the decisions page and to a typed page only'
+    }
+  }
+  if ((title !== undefined || evidence !== undefined) && !typed) {
+    return {
+      ok: false,
+      error: 'BAD_ARGS',
+      detail: 'title and evidence apply to a typed page (pages/<kind>-<slug>) only'
+    }
+  }
+  if (typed) {
+    const secret = lintSecrets([title ?? '', ...(evidence ?? []), ...(watches ?? [])].join('\n'))
+    if (!secret.ok) {
+      return {
+        ok: false,
+        error: 'BAD_ARGS',
+        detail: `the page looks like it contains a secret (${secret.kind}); memory is not a secret store`
+      }
     }
   }
   return {
@@ -464,7 +492,9 @@ export function parseMemoryAppend(input: unknown): ParseResult<MemoryAppendArgs>
       entry,
       ...(supersedes ? { supersedes } : {}),
       ...(watches ? { watches } : {}),
-      ...(mission ? { mission } : {})
+      ...(mission ? { mission } : {}),
+      ...(title !== undefined ? { title } : {}),
+      ...(evidence !== undefined ? { evidence } : {})
     }
   }
 }

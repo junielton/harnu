@@ -172,6 +172,8 @@ const translateMemoryAppend: Translator = (args, gateFolder) => {
   if (args.supersedes !== undefined) input.supersedes = args.supersedes
   if (args.watches !== undefined) input.watches = args.watches
   if (args.mission !== undefined) input.mission = args.mission
+  if (args.title !== undefined) input.title = args.title
+  if (args.evidence !== undefined) input.evidence = args.evidence
   return input
 }
 
