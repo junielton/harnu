@@ -1,6 +1,8 @@
 // Memory U3 S-2 — the runner core (pure): what the model is shown, which proposals are valid, what
 // a proposal replaces, whether it applies by itself, and which weeks roll up.
 
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   applyDecision,
@@ -17,6 +19,7 @@ import {
   type TickSignals,
   type ValidProposal
 } from '../../src/main/memory-runner/core'
+import { mintEntryId } from '../../src/main/mcp/memory-entries'
 import { buildMemoryWrite, MEMORY_ENTRY_MAX_CHARS } from '../../src/main/mcp/memory-core'
 import type { TranscriptEntry } from '../../src/main/transcript-truth'
 
@@ -794,5 +797,159 @@ describe('apply decision table', () => {
       park('risky-body')
     )
     expect(applyDecision(clean, human, off)).toEqual(park('supersedes-human-or-agent'))
+  })
+})
+
+// ---- AC-9 -------------------------------------------------------------------
+
+const PLANTED = path.join(__dirname, '../fixtures/memory-runner/planted')
+const fixture = (file: string): string => readFileSync(path.join(PLANTED, file), 'utf8')
+
+interface Manifest {
+  repo: string
+  steps: { sessionId: string; digest: string; date: string; signals: TickSignals }[]
+  planted: { key: string; step: number; about: string }[]
+  contradiction: { step: number; of: string }
+}
+
+const manifest = JSON.parse(fixture('manifest.json')) as Manifest
+
+/** The five sessions, staged as a tick stages them, each with its recorded reply. */
+const planted = (): { staged: StagedInput; raw: RawProposal[] }[] =>
+  manifest.steps.map((s) => ({
+    staged: buildTickInput({
+      repo: manifest.repo,
+      sessionId: s.sessionId,
+      digestPage: `sessions/${s.digest}`,
+      date: s.date,
+      digestText: fixture(`digests/${s.digest}.md`),
+      transcript: fixture(`transcripts/${s.digest}.jsonl`)
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as TranscriptEntry),
+      signals: s.signals,
+      candidates: []
+    }),
+    raw: (JSON.parse(fixture(`replies/${s.digest}.json`)) as { proposals: RawProposal[] }).proposals
+  }))
+
+describe('planted fixture yields three decisions and one supersede', () => {
+  const off = { approvalOn: false }
+
+  it('covers the three planted decisions and supersedes the first with the contradiction', () => {
+    const steps = planted()
+    const outcomes = simulateSweep(steps, [], off)
+    expect(outcomes.map((o) => [o.result, o.reason])).toEqual(
+      Array.from({ length: 5 }, () => ['auto', 'clean'])
+    )
+    for (const { step, about, key } of manifest.planted) {
+      const outcome = outcomes[step - 1]
+      expect([key, outcome.proposal.kind, outcome.proposal.watches]).toEqual([
+        key,
+        'decision',
+        [about]
+      ])
+      expect(outcome.digestPage).toBe(steps[step - 1].staged.digestPage)
+      expect(outcome.newId).toMatch(/^e-[0-9a-f]{8}$/)
+    }
+    const first = outcomes[0]
+    const contradiction = outcomes[manifest.contradiction.step - 1]
+    expect(steps[4].raw[0].supersedes).toBe(first.newId)
+    expect(contradiction.targetId).toBe(first.newId)
+    expect(outcomes.filter((o) => o.targetId)).toHaveLength(1)
+  })
+
+  it('picks the same target when the recorded supersedes is an unknown id, or absent', () => {
+    for (const supersedes of ['e-ffffffff', undefined]) {
+      const steps = planted()
+      steps[4].raw[0] = { ...steps[4].raw[0], supersedes }
+      const outcomes = simulateSweep(steps, [], off)
+      expect(outcomes[4]).toMatchObject({ result: 'auto', targetId: outcomes[0].newId })
+    }
+  })
+
+  const one = (over: Partial<Record<keyof RawProposal, unknown>> = {}): RawProposal =>
+    raw({ evidence: ['u1'], ...over })
+  const step = (...proposals: RawProposal[]): { staged: StagedInput; raw: RawProposal[] } => ({
+    staged: evidenceStage(),
+    raw: proposals
+  })
+
+  it('refuses, parks and caps as a tick does, and changes nothing it was given', () => {
+    const existing = live('e-00000001', { title: 'The search box sits above the list' })
+    const given = [existing]
+    const outcomes = simulateSweep(
+      [
+        step(
+          one({ kind: 'nothing' }),
+          one({ title: existing.title, body: 'body of e-00000001' }),
+          one({ title: existing.title, evidence: ['t1'] }),
+          ...Array.from({ length: PROPOSALS_MAX }, (_, i) =>
+            one({ title: `Another finding number ${i}` })
+          )
+        )
+      ],
+      given,
+      off
+    )
+    expect(PROPOSALS_MAX).toBe(8)
+    expect(outcomes.map((o) => o.reason)).toEqual([
+      'BAD_KIND',
+      'DUPLICATE',
+      'tainted',
+      'clean',
+      'clean',
+      'clean',
+      'clean',
+      'clean',
+      'PROPOSAL_LIMIT',
+      'PROPOSAL_LIMIT',
+      'PROPOSAL_LIMIT'
+    ])
+    expect(outcomes[2]).toMatchObject({ result: 'park', targetId: existing.id })
+    expect(outcomes[2].newId).toBeUndefined()
+    expect(outcomes[1].result).toBe('refuse')
+    expect(given).toEqual([existing])
+  })
+
+  it('lets a later step see what an earlier one applied, and drops what it replaced', () => {
+    const title = 'The search box sits above the list'
+    const outcomes = simulateSweep(
+      [
+        step(one({ title, body: 'First answer.', watches: ['src/a.ts'] })),
+        step(one({ title, body: 'Second answer.', watches: ['src/b.ts'] })),
+        step(one({ title: 'Something else entirely', body: 'Third.', watches: ['src/a.ts'] })),
+        step(one({ title, body: 'Second answer.' })),
+        step(one({ title: 'A parked rule for later', kind: 'rule' })),
+        step(one({ title: 'A parked rule for later', kind: 'rule' }))
+      ],
+      [],
+      off
+    )
+    const [first, second, third, fourth, ...rules] = outcomes
+    expect(second.targetId).toBe(first.newId)
+    // The first page was replaced, so its watch leads nowhere any more.
+    expect(third).toMatchObject({ result: 'auto' })
+    expect(third.targetId).toBeUndefined()
+    expect(fourth).toMatchObject({ result: 'refuse', reason: 'DUPLICATE' })
+    // A parked proposal wrote no page, so the same one is not a duplicate the next time.
+    expect(rules.map((o) => o.reason)).toEqual(['rule', 'rule'])
+  })
+
+  it('mints the id the store mints, and never one already taken', () => {
+    const title = 'The search box sits above the list'
+    const body = 'It filters as the operator types.'
+    const plain = mintEntryId(`${title}\n${body}`, '2026-11-04')
+    const taken = live(plain)
+    expect(simulateSweep([step(one({ title, body }))], [], off)[0].newId).toBe(plain)
+    const collided = simulateSweep([step(one({ title, body }))], [taken], off)[0].newId
+    expect(collided).toBe(mintEntryId(`${title}\n${body}`, '2026-11-04', new Set([plain])))
+    expect(collided).not.toBe(plain)
+  })
+
+  it('links a page to its digest only', () => {
+    expect(evidenceLinks(proposal({ evidence: ['u1', 't1'] }), DIGEST_PAGE)).toEqual([
+      `[[${DIGEST_PAGE}]]`
+    ])
   })
 })
