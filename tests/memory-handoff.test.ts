@@ -15,7 +15,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { promises as fsp } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { ghToken } from './helpers/secret-fixtures'
 
@@ -448,6 +448,14 @@ describe('open work on a mission', () => {
     await writer()(repo, SID)
     expect(next()).toBe(`${step1} · PR #43`)
 
+    // Of two open ones, the newer is named.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN'), pr(45, 'OPEN')],
+      [step('stp-1', 'Land it', [41, 43, 45], [{ ...checked, settled: ticked }]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #45`)
+
     // The follow-up merged too: nothing is left there.
     await mission(
       [pr(41, 'MERGED'), pr(43, 'MERGED')],
@@ -455,6 +463,72 @@ describe('open work on a mission', () => {
     )
     await writer()(repo, SID)
     expect(next()).toBe(step9)
+  })
+
+  // The line names one step, so it never carries what another step, or the mission, waits for.
+  it("drops another step's ask from a step kept by an open follow-up", async () => {
+    const landed = step('stp-1', 'Land it', [41, 43], [{ ...checked, settled: ticked }])
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN'), pr(44, 'OPEN', 'SUCCESS')],
+      [landed, step('stp-2', 'Second', [44], [checked])]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+
+    // The only step: the mission's own "close it" ask goes too.
+    await mission([pr(41, 'MERGED'), pr(43, 'OPEN')], [landed])
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+  })
+
+  it('keeps the ask of the mission when no follow-up holds the step', async () => {
+    const asks = {
+      ...todo,
+      blockers: [
+        {
+          id: 'blk-1',
+          reason: 'The docs need a name first',
+          ask: 'Name the docs',
+          owner: 'operator',
+          since: '2026-12-23T10:00:00Z'
+        }
+      ]
+    }
+    await mission([pr(43, 'OPEN')], [step('stp-1', 'Land it', [43], [checked]), asks])
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · you: Name the docs`)
+  })
+
+  it('names the step this session is on before an earlier one kept by a follow-up', async () => {
+    const mine = { kind: 'session', ref: SID }
+    const linked = (made: object, link: object = mine): object => ({
+      ...made,
+      links: [...(made as { links: object[] }).links, link]
+    })
+    const landed = step('stp-1', 'Land it', [41, 43], [{ ...checked, settled: ticked }])
+    const idle = step('stp-5', 'Not started', [], [checked])
+    const running = step('stp-2', 'Second', [44], [checked])
+    const prs = [pr(41, 'MERGED'), pr(43, 'OPEN'), pr(44, 'OPEN')]
+    const named = async (steps: object[], session?: Record<string, unknown>): Promise<string> => {
+      await mission(prs, steps, session)
+      await writer()(repo, SID)
+      return next().split(' step ')[1].split(':')[0]
+    }
+
+    expect(await named([landed, linked(running)])).toBe('stp-2')
+    // Before the step it stopped at, too.
+    expect(await named([landed, linked(running)], { stoppedAt: { step: 'stp-1' } })).toBe('stp-2')
+    // Of several, the one that has started, and otherwise the first in plan order.
+    expect(await named([landed, linked(idle), linked(running)])).toBe('stp-2')
+    expect(await named([landed, linked(idle), linked(todo)])).toBe('stp-5')
+    // The worktree it is in still says more than the link.
+    const here = { kind: 'worktree', ref: basename(repo) }
+    expect(await named([linked(idle), linked(running, here)])).toBe('stp-2')
+    // Another session's link is not this one's, and a finished step is not picked for its link.
+    const other = { kind: 'session', ref: '99999999-0000-4000-8000-000000000009' }
+    expect(await named([landed, linked(running, other)])).toBe('stp-1')
+    const finished = step('stp-3', 'Done', [], [{ ...checked, settled: ticked }])
+    expect(await named([landed, linked(finished)])).toBe('stp-1')
   })
 
   it('skips a step with a merged and a closed pull request', async () => {
@@ -497,11 +571,18 @@ describe('open work on a mission', () => {
   it('lists a second session check still open on a merged step', async () => {
     const token = ghToken()
     await mission(
-      [pr(41, 'MERGED'), pr(42, 'MERGED'), pr(43, 'OPEN')],
+      [pr(40, 'MERGED'), pr(41, 'MERGED'), pr(42, 'MERGED'), pr(43, 'OPEN')],
       [
         step('stp-1', `Rotate ${token}`, [41], [merged, checked, { ...checked, id: 'ac-7' }]),
         step('stp-2', 'Checked already', [42], [merged, { ...checked, settled: ticked }]),
         step('stp-3', 'Not merged yet', [43], [merged, checked]),
+        // Open, but not a second session's to settle.
+        step(
+          'stp-4',
+          'Signed by another',
+          [40],
+          [merged, { id: 'ac-6', text: 'Another approves it', by: 'person', person: 'Ana' }]
+        ),
         todo
       ]
     )
@@ -540,6 +621,32 @@ describe('open work on a mission', () => {
     }
   })
 
+  it("says an open check after the operator's own rows", async () => {
+    await mission(
+      [pr(41, 'MERGED')],
+      [
+        step('stp-1', 'Land it', [41], [merged, checked]),
+        {
+          ...todo,
+          blockers: [
+            {
+              id: 'blk-1',
+              reason: 'The docs need a name first',
+              ask: 'Name the docs',
+              owner: 'operator',
+              since: '2026-12-23T10:00:00Z'
+            }
+          ]
+        }
+      ]
+    )
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toEqual([
+      '- Name the docs (mission mnt-0a1b2c3d)',
+      "- Land it: a second session's check is still open (mission mnt-0a1b2c3d)"
+    ])
+  })
+
   it('does not go back to a merged step the session stopped at', async () => {
     await mission([pr(41, 'MERGED')], [todo, step('stp-1', 'Land it', [41], [merged, checked])], {
       stoppedAt: { step: 'stp-1' }
@@ -567,7 +674,7 @@ describe('the last session', () => {
   /** A digest page as the digest writes it; `at` is when it was last written. */
   function digest(
     name: string,
-    entries: { branch: string; message?: string }[],
+    entries: { branch: string; message?: string; question?: string }[],
     at = T0 - 2 * 3_600_000
   ): void {
     const sessions = join(memoryDir, 'sessions')
@@ -577,7 +684,7 @@ describe('the last session', () => {
       (existing, e) =>
         buildMemoryWrite({
           existing,
-          entry: `# T\n\n_Session \`${short}\` \u00b7 ended \u00b7 auto-digest \u00b7 evidence: commits_\n\n## Left off\n\n> THE PROMPT${e.message ? `\n\n## Last message\n\n> ${e.message}` : ''}`,
+          entry: `# T\n\n_Session \`${short}\` \u00b7 ended \u00b7 auto-digest \u00b7 evidence: commits_\n\n## Left off\n\n> THE PROMPT${e.message ? `\n\n## Last message\n\n> ${e.message}` : ''}${e.question ? `\n\n## Open questions\n\n> - ${e.question}` : ''}`,
           provenance: {
             author: 'agent',
             at: name.slice(0, 10),
@@ -618,6 +725,13 @@ describe('the last session', () => {
     await writer()(repo, SID)
     expect(hot()).not.toContain('## Last session')
     expect(rows(hot(), 'Next action')).toEqual(['- \u2014'])
+  })
+
+  it('dates a borrowed question named as the next action', async () => {
+    git('checkout', '-q', '-b', 'feat/asked')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'feat/asked', question: 'Keep the flag?' }])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Next action')).toEqual(['- "Keep the flag?" \u00b7 2 h ago'])
   })
 
   it('quotes its own earlier conclusion when its newest entry is empty', async () => {
