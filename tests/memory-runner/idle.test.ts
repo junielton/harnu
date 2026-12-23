@@ -180,7 +180,7 @@ async function turn(r: Repo, on: boolean): Promise<void> {
 
 async function pin(...repos: Repo[]): Promise<void> {
   write(
-    path.join(env.userData, 'user-projects.json'),
+    path.join(env.userData, 'projects.json'),
     JSON.stringify({
       version: 1,
       projects: repos.map((r) => ({ path: r.path, alias: path.basename(r.path) }))
@@ -248,10 +248,15 @@ async function reported(r: Repo, since: number): Promise<TickReport> {
   return (await report(r)) as TickReport
 }
 
-/** Moves to the runner's next look and returns what it reported for `r`. */
+/**
+ * Moves to the runner's next look, `ms` from now, and returns what it reported for `r`. A long
+ * wait only moves the clock: firing every timer of it would time a call out before its process,
+ * which runs in real time, could answer.
+ */
 async function beat(r: Repo, ms = 5_000): Promise<TickReport> {
   const since = Date.now() + 1
-  await advance(ms)
+  vi.setSystemTime(Date.now() + ms - 5_000)
+  await advance(5_000)
   return reported(r, since)
 }
 
@@ -375,7 +380,7 @@ describe('a working persisted session skips and a run without session persistenc
 
   it('records why a blocked repository is left alone', async () => {
     const r = await ready()
-    const file = path.join(env.userData, 'user-projects.json')
+    const file = path.join(env.userData, 'projects.json')
     const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
     stored.projects[0].agentDenied = true
     write(file, JSON.stringify(stored))

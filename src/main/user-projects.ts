@@ -91,6 +91,12 @@ export interface UserProject {
    */
   aliasFromBranch?: boolean
   /**
+   * Memory U3 — this repository's memory is consolidated by the memory runner, which sends
+   * transcript excerpts of its sessions to the model. Optional and off: only an explicit `true`
+   * runs it. A linked worktree reads its repository's value.
+   */
+  memoryConsolidation?: boolean
+  /**
    * Persisted git metadata mirroring `GitMeta` (`folder-model.ts`). Optional and
    * additive: present only when the folder was probed at add time. Lets the
    * sidebar group a worktree under its repo before the live git probe runs.
@@ -979,6 +985,65 @@ export async function setUserProjectCleanOnPrMerge(
     const next: UserProjectsFile = {
       version: 1,
       projects: file.projects.map((p, i) => (i === idx ? { ...p, cleanOnPrMerge: enabled } : p)),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
+ * Whether `targetPath`'s repository is consolidated (memory U3): its own explicit value, else its
+ * parent repository's (canonical worktree), else OFF.
+ */
+export async function getUserProjectMemoryConsolidation(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (typeof own?.memoryConsolidation === 'boolean') return own.memoryConsolidation
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (typeof main?.memoryConsolidation === 'boolean') return main.memoryConsolidation
+  }
+  return false
+}
+
+/**
+ * Set the per-repository memory consolidation switch. A canonical worktree writes its PARENT's
+ * record. Off is the default, so switching off with no record writes nothing. Idempotent.
+ */
+export async function setUserProjectMemoryConsolidation(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1 ? !enabled : (file.projects[idx].memoryConsolidation ?? false) === enabled) {
+      return file // unchanged
+    }
+    const projects =
+      idx === -1
+        ? [
+            ...file.projects,
+            {
+              path: normalizedPath,
+              alias: path.basename(normalizedPath),
+              addedAt: new Date().toISOString(),
+              worktrees: [],
+              memoryConsolidation: enabled
+            }
+          ]
+        : file.projects.map((p, i) => (i === idx ? { ...p, memoryConsolidation: enabled } : p))
+    const next: UserProjectsFile = {
+      version: 1,
+      projects,
       hiddenPaths: file.hiddenPaths ?? []
     }
     await writeUserProjects(next)

@@ -761,7 +761,8 @@
     "tab": {
       "hot": "hot",
       "decisions": "decisions",
-      "timeline": "timeline"
+      "timeline": "timeline",
+      "proposed": "Proposed"
     },
     "empty": {
       "title": "No project memory yet",
@@ -779,6 +780,25 @@
       "noCommitsHint": "Written from the conversation alone: the session made no commits.",
       "noGitHint": "This folder is not a git repository, so the digest has no git evidence.",
       "orphanHint": "Recovered from a removed folder's transcript before Cleanup could trash it."
+    },
+    "sweep": {
+      "never": "No sweep yet. The first one runs when the repository is quiet.",
+      "ok": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} parked",
+      "okRefused": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} parked, {refused} refused",
+      "error": "Session {session} was not consolidated: the call failed",
+      "timeout": "Session {session} was not consolidated: the call took too long",
+      "stopped": "Stopped on session {session}: someone started working here",
+      "skipped": {
+        "nothing-new": "Nothing new to consolidate",
+        "repo-working": "Waiting: a session is working here",
+        "repo-recently-active": "Waiting: this repository was active in the last 10 minutes",
+        "runner-busy": "Waiting: another repository is being consolidated",
+        "daily-budget": "Paused for today: this repository's daily budget is reached",
+        "global-budget": "Paused for today: the daily budget of all repositories is reached",
+        "consolidation-off": "Consolidation is off",
+        "blocked": "Paused: agents are blocked in this folder"
+      },
+      "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
     }
   },
   "explorerPane": {
@@ -867,7 +887,12 @@
     },
     "blockAgent": "Block agent control",
     "unblockAgent": "Unblock agent control",
-    "openFolder": "Open folder"
+    "openFolder": "Open folder",
+    "memoryConsolidationOn": "Turn on memory consolidation…",
+    "memoryConsolidationOff": "Turn off memory consolidation",
+    "memoryConsolidationTitle": "Turn on memory consolidation",
+    "memoryConsolidationDisclosure": "Harnu will send transcript excerpts and digests of this repo's sessions to your configured model provider through your `claude` CLI, to write what they decided into the project memory. It stays off until you turn it on. To turn it off, open this menu again and choose Turn off memory consolidation.",
+    "memoryConsolidationConfirm": "Turn on"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",

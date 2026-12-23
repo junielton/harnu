@@ -479,6 +479,7 @@ fleet-wide like the sidebar itself.
 | `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
+| `brain`                                  | Memory consolidation switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                              |
 | `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
 | `arrow-up-right`                         | Open the source session of a digest (Memory pane timeline, T79)                                                                                                                                                                                                        |
 | `file-plus`                              | New markdown file (Explorer pane header — Cluster E, creates + opens in edit mode)                                                                                                                                                                                     |
@@ -6489,12 +6490,23 @@ available** (every folder has memory: per-repo, or per-folder outside git, §3.1
 button (`rotate-ccw`, forces a bypass of the TTL cache → rereads disk); **close** button
 (`x`, `removeHelper`). Same 18×18 targets and `mousedown.stop` as the Markdown pane.
 
-**Tab strip (hot · decisions · timeline).** Below the header, a `border-b --border`
+**Tab strip (hot · decisions · timeline · Proposed).** Below the header, a `border-b --border`
 strip (`bg-bg`, `px-2`), `role=tablist`. Each tab: `padding 6px`, 11.5px; active in
 `--text` with a `1.5px --accent` underline (`absolute inset-x-1 bottom-0`), inactive in
 `--text-3` → `--text-2` on hover. Default = **hot** (the "where we left off"). Labels via
 `memoryPane.tab.*` (`hot`/`timeline` tech nouns left untranslated; `decisions` is
 translated in pt-BR).
+
+**"Proposed" tab (memory U3).** The last tab, so showing it moves no other. It exists
+only where memory consolidation is on for the repo. Its first row is the **sweep
+line** (`data-testid="memory-sweep-line"`): one `flex` row, `items-baseline`,
+`justify-between`, `gap 12px`, `flex-wrap`, `padding 7px 8px`, `rounded-sm`,
+`bg-surface`, `border --border`. Left, 12px `--text-2`: the last beat in words
+(`memoryPane.sweep.*`: what a tick consolidated, how it ended, or why it was
+skipped; "No sweep yet" before the first), its full time in `title`. Right, 10.5px
+`--text-4` `tabular-nums`, never wrapping: the age of the oldest digest still to
+consolidate ("Oldest waiting: 3 days"), absent when none waits. No icon and no
+button; the header's reload refreshes it, and opening the tab re-reads it.
 
 **Body (scroll, `padding 14px 16px`).**
 
@@ -7129,7 +7141,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
-     control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
+     control, Auto-organize and Memory consolidation on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
@@ -7309,7 +7321,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
 - **Subfolder ▸** (icon `folder-plus`, T4) → New subfolder… and Open subfolder… (below).
 - **Worktree ▸** (icon `git-branch`, T4, git only) → New worktree…, Create WORKTREE.md, Ask an agent to write
   WORKTREE.md, Set parent folder ▸, Clear parent folder.
-- **Agent access ▸** (icon `bot`, T4) → the seven agent switches below, from Block agent control to Trusted dev
+- **Agent access ▸** (icon `bot`, T4) → the eight agent switches below, from Block agent control to Trusted dev
   hosts….
 - **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
@@ -7400,6 +7412,19 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   boot preamble (mirrors the T85 memory-language line), and honored as model
   behavior per the conservative task-smell contract in
   `docs/harnu-orchestrator.md`.
+
+- **Toggle "Memory consolidation"** (icon `brain`, memory U3), right after
+  auto-organize — the per-repo switch that lets Harnu consolidate this repo's
+  memory with a model call. **Default OFF.** Alternates:
+  - Off → **"Turn on memory consolidation…"** (ellipsis: it asks first).
+  - On → **"Turn off memory consolidation"** → flips at once, removes nothing.
+
+  Per REPO only, like auto-organize: a linked worktree has no entry and reads its
+  repo's value. Turning it on opens the **disclosure**, a `Dialog` `size="sm"`
+  confirm (title "Turn on memory consolidation", subtitle = folder basename)
+  whose body is one paragraph, `folderMenu.memoryConsolidationDisclosure`
+  (12.5px / 19px, `--text-2`), and whose footer is Cancel (ghost, initial focus)
+  and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off.
 
 - **Toggle "New sessions start as Orchestrator"** (icon `crown`, T344), right
   after auto-organize — the per-FOLDER switch for whether every plain new

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { MemoryPaneData } from '../../../preload'
+import type { ConsolidationView, MemoryPaneData } from '../../../preload'
 
 /**
  * Project-memory data cache (T79 S3). A thin shared cache over the confined
@@ -85,5 +85,23 @@ export const useMemoryStore = defineStore('memory', () => {
     cache.value = next
   }
 
-  return { cache, peek, load, invalidate }
+  // Memory U3: folder → what its consolidation last did. Not cached by TTL: it changes on its own
+  // as the runner ticks, and reading it is cheap enough to ask every time the pane does.
+  const views = ref<Map<string, ConsolidationView>>(new Map())
+
+  /** The consolidation view last read for `folder`, or `null` when there is none to show. */
+  function consolidation(folder: string): ConsolidationView | null {
+    return views.value.get(folder) ?? null
+  }
+
+  async function loadConsolidation(folder: string): Promise<void> {
+    if (!folder) return
+    const res = await window.api.memoryConsolidationView(folder).catch(() => null)
+    const next = new Map(views.value)
+    if (res?.ok) next.set(folder, res.data)
+    else next.delete(folder)
+    views.value = next
+  }
+
+  return { cache, peek, load, invalidate, consolidation, loadConsolidation }
 })

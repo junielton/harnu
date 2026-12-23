@@ -159,7 +159,11 @@ import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-asset
 import type { CanvasReadResult } from '../main/canvas-read'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
-import type { MemoryReadResult } from '../main/memory-ipc'
+import type {
+  ConsolidationSetResult,
+  ConsolidationViewResult,
+  MemoryReadResult
+} from '../main/memory-ipc'
 import type {
   FolderMemoryLocationResult,
   SetGlobalResult,
@@ -369,6 +373,7 @@ export type {
 // `{ ok, data }` bundle (hot/decisions/timeline) or a `{ ok:false, code }` steer.
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
 export type { MemoryReadResult } from '../main/memory-ipc'
+export type { ConsolidationView, TickReport } from '../main/memory-runner/runtime'
 export type { MemoryPaneData } from '../main/mcp/memory-store'
 export type { DigestMeta } from '../main/mcp/memory-core'
 // T89 configurable memory location: the config union + the IPC envelopes the
@@ -2090,6 +2095,11 @@ const api = {
   // Harnu folders. Reads never scaffold — an absent memory returns `exists:false`.
   memoryRead: (folder: string): Promise<MemoryReadResult> =>
     ipcRenderer.invoke('memory:read', { folder }),
+  // Memory U3: a repo's consolidation switch (off by default) and what its last sweep did.
+  memoryConsolidationSet: (folder: string, on: boolean): Promise<ConsolidationSetResult> =>
+    ipcRenderer.invoke('memory:consolidation:set', { folder, on }),
+  memoryConsolidationView: (folder: string): Promise<ConsolidationViewResult> =>
+    ipcRenderer.invoke('memory:consolidation:view', { folder }),
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),
