@@ -182,7 +182,7 @@ async function transcriptOf(sessionId: string, checkout: string): Promise<Transc
  * The session a digest is about: the stamp Harnu appended last. The digest quotes what a session
  * said above it, and a quoted line can look like a stamp.
  */
-const sessionOf = (digest: string): string => {
+export const sessionOf = (digest: string): string => {
   const stamps = digest.split(/\r?\n/).filter((line) => line.trim().startsWith('> provenance:'))
   return parseProvenanceLine(stamps.at(-1) ?? '').sessionId ?? ''
 }
