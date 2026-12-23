@@ -19,6 +19,7 @@ import type { TaskState } from '../hook-state'
 import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
 import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-runner'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
+import { readFrom, type ReadResult } from '../your-move/transcript'
 
 type Exact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -53,11 +54,13 @@ type ResolveFolderRouting = (
   kind: string | undefined
 ) => Promise<ResolvedRouting>
 
+type ReadFrom = (path: string, offset: number | { tail: number }) => Promise<ReadResult>
 type GetFleetFolders = () => Promise<FolderEntry[]>
 type GetTaskState = (sessionId: string) => TaskState | undefined
 type ResolveClaudePath = () => Promise<string | null>
 type SpawnChild = (file: string, args: readonly string[], opts?: SpawnChildOptions) => SpawnedChild
 
+export const readFromPinned: Exact<typeof readFrom, ReadFrom> = true
 export const getFleetFoldersPinned: Exact<typeof getFleetFolders, GetFleetFolders> = true
 export const getTaskStatePinned: Exact<typeof getTaskState, GetTaskState> = true
 export const resolveClaudePathPinned: Exact<typeof resolveClaudePath, ResolveClaudePath> = true
@@ -77,6 +80,7 @@ export {
   headlessFlag,
   isChainParticipant,
   isNoiseEntry,
+  readFrom,
   resolveClaudePath,
   resolveFolderRouting,
   sanitizeSpawnEnv,
