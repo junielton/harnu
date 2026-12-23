@@ -130,3 +130,9 @@ describe('the handoff of a folder with session digests off', () => {
     expect(await handoff()).toContain('The importer is done.')
   })
 })
+
+// What an agent is told about the borrowed quote: a session with an open question is not "empty".
+it('harnu-features says a session borrows only when it concluded and asked nothing', () => {
+  const doc = readFileSync(join(__dirname, '../docs/harnu-features.md'), 'utf8')
+  expect(doc.replace(/\s+/g, ' ')).toContain('A session that concluded and asked nothing leaves')
+})
