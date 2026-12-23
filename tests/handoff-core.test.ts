@@ -554,6 +554,22 @@ describe('last session', () => {
   })
 })
 
+describe('a page saved with CRLF endings', () => {
+  const page = (branch: string, at: string): string =>
+    `---\r\nkind: handoff\r\nschema: 1\r\ngenerated: ${at}\r\nbranch: ${branch}\r\n---\r\n\r\nbody\r\n`
+
+  it('is still a handoff, so a newer one on another branch is named', () => {
+    const picked = pickBootPage({
+      hot: page('card/PROJ-232', '2026-12-23T16:00:00.000Z'),
+      snapshot: page('card/PROJ-231', '2026-12-23T15:00:00.000Z')
+    })
+    expect(picked?.newer).toEqual({
+      branch: 'card/PROJ-232',
+      generated: '2026-12-23T16:00:00.000Z'
+    })
+  })
+})
+
 describe('pickBootPage', () => {
   const page = (branch: string, generated: string, body: string): string =>
     `---\nkind: handoff\nschema: 1\ngenerated: ${generated}\nbranch: ${branch}\nlocale: en\n---\n\n${body}\n`
