@@ -186,11 +186,25 @@ function fromOperator(entry: Obj): boolean {
   return isObj(origin) && origin.kind === 'human'
 }
 
-function contentBlocks(entry: Obj): Obj[] {
-  const message = entry.message
-  const content = isObj(message) ? message.content : undefined
+function blocksOf(content: unknown): Obj[] {
   if (typeof content === 'string') return [{ type: 'text', text: content }]
   return Array.isArray(content) ? content.filter(isObj) : []
+}
+
+function contentBlocks(entry: Obj): Obj[] {
+  return blocksOf(isObj(entry.message) ? entry.message.content : undefined)
+}
+
+/**
+ * A message that arrived while the session was working is not a turn: it is an attachment. The same
+ * record carries notices nobody typed, so it is the operator's only when it says so.
+ */
+function queuedMessage(entry: Obj): { blocks: Obj[]; typed: boolean } | null {
+  const a = entry.type === 'attachment' && entry.uuid ? entry.attachment : null
+  if (!isObj(a) || a.type !== 'queued_command') return null
+  const typed =
+    a.commandMode === 'prompt' && a.isMeta !== true && isObj(a.origin) && a.origin.kind === 'human'
+  return { blocks: blocksOf(a.prompt), typed }
 }
 
 /** The text of a tool result: a string, or its `text` items. */
@@ -205,8 +219,8 @@ function resultText(content: unknown): string {
 }
 
 /**
- * The transcript as spans, in order: operator text, assistant text and tool results of the chain.
- * `tool_use` inputs and thinking are never staged. A subagent's lines, the CLI's own injections and
+ * The transcript as spans, in order: operator text, assistant text and tool results of the chain,
+ * and the messages queued mid-turn. `tool_use` inputs and thinking are never staged. A subagent's lines, the CLI's own injections and
  * compact summaries say nothing anyone said, but their tool results are still tool output.
  */
 function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
@@ -218,17 +232,18 @@ function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
     spans.push({ id: `${source[0] === 'o' ? 'u' : source[0]}${++counters[source]}`, source, text })
   }
   for (const entry of transcript) {
-    if (!isChainParticipant(entry) || isNoiseEntry(entry) || entry.type === 'system') continue
+    const queued = queuedMessage(entry)
+    if (!queued && (!isChainParticipant(entry) || entry.type === 'system')) continue
+    if (isNoiseEntry(entry)) continue
     const unsaid =
       entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true
-    for (const block of contentBlocks(entry)) {
+    const typed = queued ? queued.typed : fromOperator(entry)
+    for (const block of queued?.blocks ?? contentBlocks(entry)) {
       if (block.type === 'tool_result' && entry.type === 'user') {
         push('tool', resultText(block.content))
       } else if (block.type === 'text' && typeof block.text === 'string' && !unsaid) {
         if (entry.type === 'assistant') push('assistant', block.text)
-        else
-          for (const [source, part] of userParts(block.text, fromOperator(entry)))
-            push(source, part)
+        else for (const [source, part] of userParts(block.text, typed)) push(source, part)
       }
     }
   }
