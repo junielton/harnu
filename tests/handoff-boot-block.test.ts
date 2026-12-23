@@ -126,4 +126,39 @@ describe('renderBootBlock', () => {
   it('is empty when the page holds nothing', () => {
     expect(renderBootBlock({ ...base, hot: '---\nkind: handoff\n---\n\n' })).toBe('')
   })
+
+  // A pattern that rescans a run of blanks from each of its characters grows with the square of
+  // the run, on the app's main process. One run is timed against the same length of short runs,
+  // so the machine's speed cancels out.
+  describe('a long run of blanks costs what short ones do', () => {
+    const LENGTH = 40_000
+    const long = `<${' '.repeat(LENGTH)}x`
+    const short = `<${' '.repeat(10)}x`.repeat(LENGTH / 12)
+    const cost = (run: () => unknown): number =>
+      Math.min(
+        ...[0, 1, 2].map(() => {
+          const from = performance.now()
+          run()
+          return performance.now() - from
+        })
+      )
+
+    it('in the page a start is given', () => {
+      const start = (hot: string): number => cost(() => renderBootBlock({ ...base, hot }))
+      expect(start(long)).toBeLessThan(start(short) * 20)
+    })
+
+    it('in a prompt given back after a compaction', () => {
+      const compact = (prompt: string): number =>
+        cost(() =>
+          renderBootBlock({
+            ...base,
+            source: 'compact',
+            hot: 'page',
+            prompts: { head: [prompt], tail: [], whole: true }
+          })
+        )
+      expect(compact(long)).toBeLessThan(compact(short) * 20)
+    })
+  })
 })
