@@ -125,6 +125,8 @@ export const MCP_OPS = [
   // could not already write with its ordinary tools. A rendering verb, not an
   // actuator.
   'draw_canvas',
+  // Canvas map S-4: the picture and the problem list of a board, a read.
+  'view_canvas',
   // T96: the agent-owned board verbs — direct writes, no confirm, no grant (§2:
   // same risk class as memory_append). Not members of SAFE_GRANT_VERBS (a grant is
   // unnecessary — they carry `silentAllowInAgentFolder`, so they run free like
@@ -1828,6 +1830,33 @@ export const MCP_TOOLS: McpToolDef[] = [
     grantable: isSafeGrantVerb('draw_canvas'),
     alwaysAllowable: true,
     silentAllowInAgentFolder: true
+  },
+  {
+    name: 'view_canvas',
+    description:
+      'Look at a Harnu canvas board without drawing on it: the answer is a PNG of the board as the pane draws it, in the current theme, and `problems`. Use it to zoom in on part of a large board (`ids`), or to see a board the operator changed. It reads the saved file, not unsaved edits in a pane, opens no pane and takes no focus. `problems` lists {kind, ids}: label-cut, overlap, text-collision, arrow-crosses-node, stranger-in-frame, shared-end, arrows-overlap, arrow-crosses-label, backwards, small-text (the whole board is shown below its own size). The answer also carries `width`, `height` and `scale` (image pixels per board unit). With no picture it is refused: NO_WINDOW, PICTURE_TIMEOUT, PICTURE_FAILED, EMPTY_BOARD, UNKNOWN_ID, or the code of a missing or invalid file.',
+    inputSchema: z.object({
+      folder: z
+        .string()
+        .min(1)
+        .describe('Absolute path of the known repo/folder the canvas belongs to (gate anchor).'),
+      path: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          'Canvas file, with the rules of draw_canvas. Defaults to .harnu/out/canvas/board.harnucanvas.json.'
+        ),
+      ids: z
+        .array(z.string().min(1))
+        .min(1)
+        .optional()
+        .describe(
+          'Zoom: the picture covers the area of these nodes, with whatever else is in it, and `problems` keeps those that name one of them. An arrow id stands for its two ends.'
+        )
+    }),
+    mutates: false,
+    op: 'view_canvas'
   },
   {
     name: 'notify',
