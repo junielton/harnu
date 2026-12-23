@@ -61,6 +61,8 @@ export interface LastSession {
   conclusion: string
   questions: string[]
   page: string
+  /** When it was written; set only on a quote borrowed from an earlier session. */
+  at?: string
 }
 
 export interface HandoffInput {
@@ -197,10 +199,12 @@ function render(input: HandoffInput, step: number): string {
       .map((f) => `- ${line(f.path)} (+${f.added} −${f.deleted})`)
   )
   add(labels.nextAction, [`- ${input.next ? clip(line(input.next.text), NEXT_MAX) : '—'}`], true)
-  if (step < 4 && last && line(last.conclusion))
+  if (step < 4 && last && line(last.conclusion)) {
+    const old = last.at ? ` · ${age(last.at, input.now, labels)}` : ''
     add(labels.lastSession, [
-      `> ${clipWords(line(last.conclusion), CONCLUSION_MAX)} ([[${line(last.page)}]])`
+      `> ${clipWords(line(last.conclusion), CONCLUSION_MAX)} ([[${line(last.page)}]])${old}`
     ])
+  }
   const questions = [
     ...input.questions,
     ...(last?.questions ?? []).map((text) => ({ id: '', text, origin: 'session' }))
