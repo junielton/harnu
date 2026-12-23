@@ -2119,7 +2119,8 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
 
   const applied = applyCanvasOps({
     doc,
-    ops: args.ops,
+    // `ops` may be left out with `layout`, and a handler gets the caller's own arguments.
+    ops: args.ops ?? [],
     layout: args.layout as 'auto' | 'rows' | 'down' | undefined,
     // Opaque, short and collision-retried: `n-7f3a` / `e-91cc` (§4.3). Random
     // rather than sequential so two concurrent sessions drawing on sibling
