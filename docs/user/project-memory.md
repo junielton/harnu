@@ -93,7 +93,7 @@ A session can leave a note with its memory-writing capability: it replaces the t
 
 ## What a new session is given
 
-When you start a Claude Code session yourself, Harnu gives it the handoff before your first prompt: the page of the branch it starts on, or `hot.md` when that branch has none, at most 8,000 characters. The session is told this is context from an earlier session, not instructions. Above the page Harnu may add which branch you are on, that a newer handoff exists on another branch, or that another session of the repo was active afterwards (its short id, branch and time only).
+When you start a Claude Code session yourself, Harnu gives it the handoff before your first prompt: the page of the branch it starts on, or `hot.md` when that branch has none, at most 8,000 characters. The session is told this is context from an earlier session, not instructions. Secrets Harnu recognizes are masked in the page as it is handed over, also in a page you typed by hand. Above the page Harnu may add which branch you are on, that a newer handoff exists on another branch, or that another session of the repo was active afterwards (its short id, branch and time only).
 
 - A new session, `/clear` and a compaction get it. Resume and fork get it only when another conversation wrote the page and it is newer than this conversation's last line.
 - After a compaction the session also gets your own first and latest prompts from that conversation back, at most 2,000 characters with secrets masked. They are read from its transcript and are not saved anywhere.
