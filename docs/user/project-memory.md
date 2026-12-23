@@ -165,13 +165,14 @@ Harnu writes a finding by itself only when nothing about it asks for a second pa
 - text with a link, a command or a code block in it;
 - text that quotes tool output, which can carry instructions from outside;
 - one that would replace something a person or a session wrote;
-- a **weak match**: it shares only one subject with the page it would replace (a topic word, or a file that more than one page of that kind is about).
+- a **weak match**: it shares only one subject with the page it would replace (a topic word, or a file that more than one page of that kind is about);
+- anything you **rejected or reverted before**: a later session that says the same (the same kind and title) waits instead of writing it again. Accepting it lifts that.
 
 [Needs you](approval-inbox.md#needs-you) shows one row per repository with proposals waiting; click it to open the tab.
 
 **A row** is the title, the kind and what it replaces. Click it to read the text and to open the session digest it came from; if that file is gone, the row says so.
 
-**Accept** writes the page under your name and retires the page it replaces, if there is one. **Edit** lets you change the title and text first. **Reject** writes nothing. Whenever the match is weak, whatever else the row waits for, Accept becomes **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected.
+**Accept** writes the page under your name and retires the page it replaces, if there is one. **Edit** lets you change the title and text first. **Reject** writes nothing. Whenever the match is weak, whatever else the row waits for, Accept becomes **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected; edited with the same title, it is written beside that page. For a line of `decisions.md`, replacing keeps the line in the file, marked as replaced. If the old text changed after you opened the tab, nothing is written and the row asks you to read it again. Invisible and text-direction characters are removed before you see a proposal.
 
 **Applied** lists the last 50 that can be taken back. **Open page** shows the page; **Revert** adds a `retracted: YYYY-MM-DD` line to the block at its top, so it no longer comes up in search or recall, and whatever it had replaced comes back. You can add that line by hand too. No file is deleted. A page that a newer one replaced has no revert: the row names the newer one, and reverting that one comes first. Do not delete a page file by hand: that leaves the older one marked as replaced.
 

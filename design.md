@@ -6537,7 +6537,11 @@ counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
 - **Why it waits** (parked only, 11.5px `--text-3`, indented 18px): one sentence for the
   park reason, then what the buttons will do. A weak match that parked for another reason
   says both sentences. A reason about replacing a page that is gone by now says instead
-  that what it would have replaced is gone.
+  that what it would have replaced is gone. What the operator rejected or reverted before
+  says "You took this back before." Where the target is a line of `decisions.md`, the
+  second sentence says the entry stays in the file, marked as replaced. A row whose page
+  exists has no second sentence until it is edited with the same title: then, that it is
+  written beside that page.
 - **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`),
   never markdown or HTML, since a model wrote it from transcripts; then the **source
   digest** as a text button, or, when the file is gone, plain text saying it is missing.
@@ -6545,18 +6549,22 @@ counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
   **Reject** (`--red`). A weak match has **Replace** (accent) and **Keep both** instead of
   Accept, whatever the row parked for. A row whose page already exists has Edit and Reject
   only. **Edit** swaps the
-  body for a title input and a body textarea; the accept buttons then take the edited
-  text, and **Cancel** restores the row.
+  body for a title input and a body textarea, with the focus in the title; the accept
+  buttons then take the edited text, and **Cancel** restores the row and takes the focus
+  back to **Edit**.
 
 **Page view.** _Open page_ and the source digest replace the lists with the page: a
 **Back to proposals** text button, the title (13px / 600) and `MarkdownRenderer` over the
-page without its frontmatter. Back returns the focus to the row.
+page without its frontmatter. The focus goes to **Back**, and Back returns it to the button
+that opened the page.
 
 **Refusals and focus.** An action that could not be done writes one sentence in a
 `role="status"` line above the lists (12px `--warning`) and re-reads the lane. After an
 accept, a reject or a revert the focus moves to the next row's toggle (the previous one
 on the last row, the lane itself when none is left, the pane's body when the tab goes
-with it). An edit under way on one row survives an answer to another.
+with it). An edit under way on one row survives an answer to another. Accept retires only
+the text the row showed: if the target changed since, nothing is written and the sentence
+says so. A failed write names the file.
 
 **A log that cannot be used.** When a month of the proposal log, or its folder, cannot be
 read or written, one 12px `--warning` sentence names it and replaces both lists and the
