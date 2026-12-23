@@ -1,0 +1,276 @@
+/**
+ * Memory U3 S-2 — the memory runner's decisions, as pure functions: what the model is shown, which
+ * proposals are valid, what a proposal replaces, whether it applies by itself or waits for the
+ * operator, and which weeks roll up. No clock, no file system, no environment: `today` and every
+ * date are arguments. Spec: `docs/specs/2026-11-04-memory-u3-consolidation/spec.md`.
+ *
+ * Transcripts are untrusted. Nothing the model writes can lower a taint, skip a check or choose
+ * `auto`: Harnu decides all three here.
+ */
+
+import { TYPED_TITLE_MAX, type TypedPageKind } from '../mcp/memory-pages-core'
+import type { TranscriptEntry } from '../transcript-truth'
+import { isChainParticipant, isNoiseEntry } from './seam'
+
+export type Kind = TypedPageKind
+
+export interface TickSignals {
+  stopFailure: boolean
+  noCommits: boolean
+  unmetCriteria: boolean
+  repeatDispatch: boolean
+}
+
+export type SpanSource = 'operator' | 'assistant' | 'tool' | 'digest'
+
+export interface StagedInput {
+  text: string
+  digestPage: string
+  date: string
+  spans: Record<string, { source: SpanSource; text: string }>
+  /** Transcript spans left out to fit the cap. */
+  dropped: number
+}
+
+export interface LiveTarget {
+  id: string
+  page: string
+  kind: Kind
+  title: string
+  watches: string[]
+  author: 'human' | 'agent' | 'worker'
+  validFrom: string
+  bodyHash: string
+}
+
+/** Most characters of one staged input, header and digest included. */
+export const TICK_INPUT_MAX_CHARS = 96_000
+/** Most characters of one tool span. */
+export const TOOL_SPAN_MAX_CHARS = 2_000
+/** Most candidate targets named in the header. */
+export const CANDIDATES_MAX = 30
+
+// ---- The staged form ----------------------------------------------------------
+
+/** Every way of ending a line, so nothing hides a fence or a command behind a bare CR. */
+const LINE_BREAKS = /\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g
+
+const normalizeBreaks = (text: string): string => text.replace(LINE_BREAKS, '\n')
+
+/** The CLI expands `@path` into the file, even inside a fence: a space after every `@` stops it. */
+const noMentions = (text: string): string => text.replace(/@/g, '@ ')
+
+/** A line that starts with three backticks, invisible characters before them or not. */
+const FENCE_START = /^(?=(?:(?!\n)[\p{Cc}\p{Cf}])*```)/gmu
+
+/** `text` without the half of a surrogate pair or the lone `@` a length cut can leave at its end. */
+function cut(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF@]$/, '')
+}
+
+/** A text as the model reads it and as every overlap check compares it. */
+function stagedText(text: string, max = Infinity): string {
+  return noMentions(cut(normalizeBreaks(text), max)).replace(FENCE_START, ' ')
+}
+
+/** A header value: staged, on one line. */
+const headerValue = (text: string): string => noMentions(normalizeBreaks(text).replace(/\n+/g, ' '))
+
+// ---- Spans --------------------------------------------------------------------
+
+interface Span {
+  id: string
+  source: SpanSource
+  text: string
+}
+
+type Obj = Record<string, unknown>
+
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * Text that reaches a user line without the operator writing it: a command's output, a background
+ * job's notice, another agent's message, or what a page sent. It is staged as tool output.
+ */
+const WRITTEN_BY_SOMETHING_ELSE =
+  /^\s*(?:<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|task-notification|teammate-message)\b|\[harnu-(?:page-event|comment)\])/
+
+/** Whether the CLI records the entry as typed by the operator (older lines record nothing). */
+function fromOperator(entry: Obj): boolean {
+  const origin = entry.origin
+  if (origin === undefined || origin === null) return true
+  return isObj(origin) && origin.kind === 'human'
+}
+
+function contentBlocks(entry: Obj): Obj[] {
+  const message = entry.message
+  const content = isObj(message) ? message.content : undefined
+  if (typeof content === 'string') return [{ type: 'text', text: content }]
+  return Array.isArray(content) ? content.filter(isObj) : []
+}
+
+/** The text of a tool result: a string, or its `text` items. */
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter(isObj)
+    .map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : ''))
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * The transcript as spans, in order: operator text, assistant text and tool results of the chain.
+ * `tool_use` inputs and thinking are never staged. A subagent's lines, the CLI's own injections and
+ * compact summaries say nothing anyone said, but their tool results are still tool output.
+ */
+function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
+  const spans: Span[] = []
+  const counters = { operator: 0, assistant: 0, tool: 0 }
+  const push = (source: keyof typeof counters, raw: string): void => {
+    if (!raw.trim()) return
+    const text = stagedText(raw, source === 'tool' ? TOOL_SPAN_MAX_CHARS : Infinity)
+    spans.push({ id: `${source[0] === 'o' ? 'u' : source[0]}${++counters[source]}`, source, text })
+  }
+  for (const entry of transcript) {
+    if (!isChainParticipant(entry) || isNoiseEntry(entry) || entry.type === 'system') continue
+    const unsaid =
+      entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true
+    for (const block of contentBlocks(entry)) {
+      if (block.type === 'tool_result' && entry.type === 'user') {
+        push('tool', resultText(block.content))
+      } else if (block.type === 'text' && typeof block.text === 'string' && !unsaid) {
+        if (entry.type === 'assistant') push('assistant', block.text)
+        else if (fromOperator(entry) && !WRITTEN_BY_SOMETHING_ELSE.test(block.text)) {
+          push('operator', block.text)
+        } else push('tool', block.text)
+      }
+    }
+  }
+  return spans
+}
+
+/** The digest split on its `## ` headings; the text before the first one is the first section. */
+function digestSpans(digest: string): Span[] {
+  return normalizeBreaks(digest)
+    .split(/^(?=## )/m)
+    .map((section) => section.trim())
+    .filter(Boolean)
+    .map((section, i) => ({ id: `d${i + 1}`, source: 'digest', text: stagedText(section) }))
+}
+
+// ---- Candidate targets ----------------------------------------------------------
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+
+/** Shortest title word that counts as shared: shorter ones are in any digest. */
+const SHARED_WORD_MIN = 4
+
+const byNewest = (a: LiveTarget, b: LiveTarget): number =>
+  b.validFrom.localeCompare(a.validFrom) || a.id.localeCompare(b.id)
+
+/** Whether `text` (lowercased) names the watch: a path or a topic, never a piece of a longer one. */
+function namesWatch(text: string, watch: string): boolean {
+  const needle = watch.toLowerCase().replace(/\/+$/, '')
+  if (!needle) return false
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}_./-])${escaped}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`,
+    'u'
+  ).test(text)
+}
+
+/**
+ * The call has no search, so this list is the model's only view of memory: the targets that share a
+ * watch or a title word with the digest first, newest first, then the newest of the rest.
+ */
+function rankCandidates(candidates: readonly LiveTarget[], digest: string): LiveTarget[] {
+  const text = digest.toLowerCase()
+  const words = new Set(wordsOf(digest))
+  const shares = new Map(
+    candidates.map((c) => [
+      c,
+      c.watches.some((w) => namesWatch(text, w)) ||
+        wordsOf(c.title).some((w) => w.length >= SHARED_WORD_MIN && words.has(w))
+    ])
+  )
+  return [...candidates]
+    .sort((a, b) => Number(shares.get(b)) - Number(shares.get(a)) || byNewest(a, b))
+    .slice(0, CANDIDATES_MAX)
+}
+
+// ---- The staged input -----------------------------------------------------------
+
+const BLOCK_SEPARATOR = '\n\n'
+
+const fenced = (span: Span): string =>
+  `\`\`\`untrusted id=${span.id} source=${span.source}\n${span.text}\n\`\`\``
+
+/**
+ * One tick's input, as the call receives it on stdin: a header, the digest spans, then the
+ * transcript spans. Over the cap the oldest transcript spans go first; a digest that is still too
+ * big loses its last sections. Span ids are numbered before anything is left out.
+ */
+export function buildTickInput(i: {
+  repo: string
+  sessionId: string
+  digestPage: string
+  date: string
+  digestText: string
+  transcript: TranscriptEntry[]
+  signals: TickSignals
+  candidates: LiveTarget[]
+}): StagedInput {
+  const rows = rankCandidates(i.candidates, i.digestText).map(
+    (c) => `- ${headerValue(c.id)} · ${cut(headerValue(c.title), TYPED_TITLE_MAX)}`
+  )
+  const s = i.signals
+  const header = (dropped: number, sectionsCut: number, shortened: boolean): string =>
+    [
+      `repo: ${headerValue(i.repo)}`,
+      `session: ${headerValue(i.sessionId)}`,
+      `digest: ${headerValue(i.digestPage)}`,
+      `signals: stopFailure=${s.stopFailure} noCommits=${s.noCommits} unmetCriteria=${s.unmetCriteria} repeatDispatch=${s.repeatDispatch}`,
+      `dropped transcript spans: ${dropped}`,
+      ...(sectionsCut ? [`digest sections cut: ${sectionsCut}`] : []),
+      ...(shortened ? ['digest section d1 shortened to fit'] : []),
+      rows.length ? 'candidates (id · title):' : 'candidates: none',
+      ...rows
+    ].join('\n')
+
+  const digest = digestSpans(i.digestText)
+  const transcript = transcriptSpans(i.transcript)
+  const sizeOf = (span: Span): number => fenced(span).length + BLOCK_SEPARATOR.length
+  let digestSize = digest.reduce((n, span) => n + sizeOf(span), 0)
+  let transcriptSize = transcript.reduce((n, span) => n + sizeOf(span), 0)
+  let dropped = 0
+  let sectionsCut = 0
+  let shortened = false
+  const excess = (): number =>
+    header(dropped, sectionsCut, shortened).length +
+    digestSize +
+    transcriptSize -
+    TICK_INPUT_MAX_CHARS
+
+  while (dropped < transcript.length && excess() > 0)
+    transcriptSize -= sizeOf(transcript[dropped++])
+  while (sectionsCut < digest.length - 1 && excess() > 0) {
+    digestSize -= sizeOf(digest[digest.length - 1 - sectionsCut++])
+  }
+  const kept = digest.slice(0, digest.length - sectionsCut)
+  if (kept.length && excess() > 0) {
+    shortened = true
+    const only = kept[0]
+    kept[0] = { ...only, text: cut(only.text, Math.max(0, only.text.length - excess())) }
+  }
+
+  const spans = [...kept, ...transcript.slice(dropped)]
+  return {
+    text: [header(dropped, sectionsCut, shortened), ...spans.map(fenced)].join(BLOCK_SEPARATOR),
+    digestPage: i.digestPage,
+    date: i.date,
+    spans: Object.fromEntries(spans.map(({ id, source, text }) => [id, { source, text }])),
+    dropped
+  }
+}
