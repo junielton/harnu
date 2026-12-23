@@ -27,6 +27,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Settings → Skills no longer says every bundled skill is off by default.** Two of them, `walk` and `canvas`, start switched on
 - **Fit to view no longer puts shapes under the canvas toolbar.** It leaves a margin below the toolbar and its hint, both when a board first opens and when you press the button
 - **A board that opens behind another tab is no longer blank when you switch to it.** It is now fitted to view the first time it is shown
 - **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
