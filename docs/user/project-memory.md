@@ -42,7 +42,7 @@ Harnu writes the session digests in `sessions/` on its own, from the hooks it al
 
 ## Turning digests off for a folder
 
-Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. Inside a git repository, a folder's subfolders follow it. Outside git each folder has its own switch, and so does a repository that sits inside another folder: turning that folder off does not turn the repository off. A worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it. A folder you rename or move is a new folder to Harnu: digests are on there until you turn them off.
+Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. Inside a git repository, a folder's subfolders follow it. Outside git each folder has its own switch, and so does a repository that sits inside another folder: turning that folder off does not turn the repository off. A worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it. A folder that you switched itself and then rename or move is a new folder to Harnu: your value does not go with it, so digests are on there unless its repository is off. A renamed subfolder or worktree of a repository that is off stays off, because the repository's own value still counts.
 
 While they are off:
 
