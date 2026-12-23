@@ -4,9 +4,11 @@
  * A typed page is one file, `pages/<kind>-<slug>.md`: a decision, gotcha, rule or concept with a
  * fixed frontmatter and a markdown body that ends with the usual `> provenance:` stamp.
  *
- * A leaf module: it imports nothing, so the page gate (`memory-core.ts`) and the supersede chain
+ * A leaf module: it has no runtime import, so the page gate (`memory-core.ts`) and the supersede chain
  * (`memory-entries.ts`) can both depend on it.
  */
+
+import type { MemoryAuthor } from './memory-core'
 
 export const TYPED_PAGE_KINDS = ['decision', 'gotcha', 'rule', 'concept'] as const
 export type TypedPageKind = (typeof TYPED_PAGE_KINDS)[number]
@@ -69,7 +71,7 @@ export interface TypedPageFields {
   title: string
   /** `YYYY-MM-DD`. */
   valid_from: string
-  author: 'human' | 'agent' | 'harnu' | 'worker'
+  author: MemoryAuthor
   /** 1..5 `[[<page id>]]` links. */
   evidence: string[]
   watches?: string[]
