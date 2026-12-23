@@ -965,6 +965,36 @@ describe('another provider: the closed call would not go there, so it does not r
   })
 })
 
+describe('what cannot be read never stops the queue in silence', () => {
+  it('treats a transcript that cannot be opened as one that is not there', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    const transcript = path.join(root, 'transcripts', `${sessionId(1)}.jsonl`)
+    fs.chmodSync(transcript, 0o000)
+    const name = digest(r, TODAY, 1)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: name })
+    expect(calls()[0].stdin).not.toContain('Keep one file per note.')
+    fs.chmodSync(transcript, 0o600)
+  })
+
+  it('leaves a report when the tick cannot be prepared, and charges nothing', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    // A file where the typed pages live: listing them throws.
+    write(path.join(r.memoryDir, 'pages'), 'not a directory')
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'check-failed' })
+    expect(runs.spawned).toBe(0)
+    expect(state().spentAll.tokens).toBe(0)
+    expect(state().repos[r.memoryDir].lastDigest).toBeNull()
+  })
+})
+
 describe('the report is the last thing a tick does', () => {
   afterEach(() => void vi.restoreAllMocks())
 
