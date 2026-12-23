@@ -189,7 +189,8 @@ that is not one is `BAD_ENTRY`; a longer title, more links or a secret anywhere 
 and what it replaced is live again.
 **Memory consolidation** writes typed pages on its own (`author: worker`, under `pages/`) from
 past sessions, in a repo where the operator turned it on (off by default: folder menu → Agent
-access ▸ Turn on memory consolidation…). No verb turns it on or runs it; suggest it when the
+access ▸ Turn on memory consolidation…). It does not run in a repo set to use another provider,
+endpoint or key. No verb turns it on or runs it; suggest it when the
 operator wants what past sessions decided to reach memory. It replaces only its own pages.
 **Project memory**'s Proposed tab says what its last run did or why it did not run, and an
 automation watching `.harnu/memory/` fires on its writes.

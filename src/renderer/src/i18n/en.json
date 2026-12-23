@@ -893,7 +893,7 @@
     "memoryConsolidationOn": "Turn on memory consolidation…",
     "memoryConsolidationOff": "Turn off memory consolidation",
     "memoryConsolidationTitle": "Turn on memory consolidation",
-    "memoryConsolidationDisclosure": "Harnu will send transcript excerpts and digests of this repo's sessions to your configured model provider through your claude CLI, to write what they decided into the project memory. It stays off until you turn it on. To turn it off, open this menu again and choose Turn off memory consolidation.",
+    "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and digests of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, open this menu again and choose Turn off memory consolidation.",
     "memoryConsolidationConfirm": "Turn on"
   },
   "memoryLocation": {

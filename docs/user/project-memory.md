@@ -143,7 +143,9 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **Turning it on.** Right-click the repository and choose **Agent access ▸ Turn on memory consolidation…**. Harnu first says what it sends, and nothing changes until you confirm. Its worktrees share the setting. **Turn off memory consolidation** in the same menu stops it at once, including a run in progress, and keeps everything already written.
 
-**What it sends.** Transcript excerpts and digests of that repository's sessions go to your model provider through your own `claude` CLI, with your login or your custom endpoint. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
+**What it sends.** Transcript excerpts and digests of that repository's sessions, the folder's name, and the titles of the decisions and pages it already has. They go to Anthropic through your own `claude` CLI, with its login, or wherever the environment Harnu itself was started with points it. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
+
+**With another provider it does not run.** The call reads no settings file and none of your Startup options, so it cannot use a custom endpoint, another provider or another key. Where a session of the repository would use one (an endpoint in **Startup options…**, or a base URL, an API key or token, a Bedrock, Vertex or Foundry switch, or `apiKeyHelper` in a `settings.json` it reads), consolidation does not run and the Proposed tab says so. A settings file that cannot be read counts too. Support for custom endpoints is not built yet.
 
 **When it runs.** One session at a time, across all your repositories: once an hour, and every couple of minutes while older sessions are still waiting. It waits while a session is working in the repository or was active in the last 10 minutes, and stops a run if one starts. Blocking the folder for agents stops it too, the same way turning it off does: nothing is written from a run that was cut short. On turn-on it also goes back over the last 30 days, but only for sessions that ended badly (a failed stop, no commits, unmet criteria, or a task dispatched again).
 
@@ -153,7 +155,7 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
 
-**What it does not do yet.** A finding that is not solid enough to write is only counted: there is no list to review and no undo button. To see what was written, look in `pages/`. To take a page back, delete the file or add a `retracted: YYYY-MM-DD` line to the block at its top.
+**What it does not do yet.** A finding that is not solid enough to write is only counted: there is no list to review and no undo button. To see what was written, look in `pages/`. To take a page back, add a `retracted: YYYY-MM-DD` line to the block at its top: what it had replaced is recalled again. Do not delete the file, which leaves the older one marked as replaced.
 
 **If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
 

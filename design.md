@@ -6505,7 +6505,8 @@ line** (`data-testid="memory-sweep-line"`): one `flex` row, `items-baseline`,
 (`memoryPane.sweep.*`: what a tick consolidated, how it ended, or why it was
 skipped; "No sweep yet" before the first), its full time in `title`. Right, 10.5px
 `--text-4` `tabular-nums`, never wrapping: the age of the oldest digest still to
-consolidate ("Oldest waiting: 3 days"), absent when none waits. No icon and no
+consolidate ("Oldest waiting: 3 days"), absent when none waits. Where the repo
+uses another provider, the line says it was not run, and why. No icon and no
 button; the header's reload refreshes it, and opening the tab re-reads it.
 
 **Body (scroll, `padding 14px 16px`).**
@@ -7423,7 +7424,8 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   repo's value. Turning it on opens the **disclosure**, a `Dialog` `size="sm"`
   confirm (title "Turn on memory consolidation", subtitle = folder basename)
   whose body is one paragraph, `folderMenu.memoryConsolidationDisclosure`
-  (12.5px / 19px, `--text-2`), and whose footer is Cancel (ghost, initial focus)
+  (12.5px / 19px, `--text-2`): what is sent, that it goes to Anthropic, and that
+  another provider means it does not run. Its footer is Cancel (ghost, initial focus)
   and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off.
 
 - **Toggle "New sessions start as Orchestrator"** (icon `crown`, T344), right
