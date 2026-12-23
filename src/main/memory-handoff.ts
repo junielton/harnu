@@ -371,9 +371,11 @@ async function missionView(
   const ask = waiting.next?.ask
   const followUp = step && landed[step.id].followUp
   // A merged step is no longer `Next action`, so a second session's check still open on it is said.
-  const unchecked = record.steps
-    .filter((s) => landed[s.id].merged && results[s.id].open.some((c) => c.by === 'session'))
-    .map((s) => `${clean(s.title)}: ${labels.checkOpen}`)
+  // In one row, or a delivery's unchecked steps would push the real questions out.
+  const [unchecked, ...more] = record.steps.filter(
+    (s) => landed[s.id].merged && results[s.id].open.some((c) => c.by === 'session')
+  )
+  const rest = more.length > 0 ? ` (+${more.length})` : ''
   return {
     ...(step
       ? {
@@ -390,7 +392,7 @@ async function missionView(
       ...waiting.items
         .filter((item) => item.kind === 'unblock' || item.kind === 'settle')
         .map((item) => clean(item.ask)),
-      ...unchecked
+      ...(unchecked ? [`${clean(unchecked.title)}: ${labels.checkOpen}${rest}`] : [])
     ].map((text) => ({ id: '', text, origin: `mission ${record.id}` })),
     surprises: surprises(log)
   }
