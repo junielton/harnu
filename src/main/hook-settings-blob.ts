@@ -121,7 +121,7 @@ function bootHandler(
   const source = role === 'inject' && forkOf && isBareSessionUuid(forkOf) ? `/${forkOf}` : ''
   return {
     type: 'command',
-    command: `curl -s --max-time 4 -X POST --data-binary @- ${bridgeUrl(port, token, 'SessionStart', role)}${source} || true`,
+    command: `curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- ${bridgeUrl(port, token, 'SessionStart', role)}${source} || true`,
     timeout: HOOK_TIMEOUT_S,
     [HARNU_HOOK_MARKER]: 'v1'
   }
