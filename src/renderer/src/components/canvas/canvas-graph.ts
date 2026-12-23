@@ -9,6 +9,7 @@ import {
   CANVAS_DERIVED_CHANGE,
   edgeLabelSpec,
   FRAME_CELL_SHAPE,
+  FRAME_SHAPE,
   toX6Cells,
   toX6Node,
   type ResolvedImages
@@ -598,11 +599,18 @@ export function renderCanvasDocument(
 ): void {
   graph.clearCells()
   const json = toX6Cells(doc, palette, images)
-  // The arrows Harnu routes (next line) come in unrouted: a graph that draws as the cells arrive
-  // would run the library's search for each, several times over, and throw the result away.
+  // The arrows `routeRenderedCanvas` (below) will replace come in unrouted: a graph that draws as
+  // the cells arrive would run the library's search for each, several times over, and throw the
+  // result away. A loop, or an arrow to a frame, is not routed there and keeps the search.
+  const ends = new Set(doc.nodes.filter((n) => n.shape !== FRAME_SHAPE).map((n) => n.id))
+  const replaced = new Set(
+    doc.edges
+      .filter((e) => e.router === undefined && e.source !== e.target)
+      .filter((e) => ends.has(e.source) && ends.has(e.target))
+      .map((e) => e.id)
+  )
   for (const cell of json.cells) {
-    const data = cell.data as { router?: unknown } | undefined
-    if (cell.shape === 'edge' && data?.router === undefined) cell.router = { name: 'normal' }
+    if (replaced.has(cell.id as string)) cell.router = { name: 'normal' }
   }
   graph.fromJSON(json)
   // Now and not on the next tick: a fit that follows has to see where the arrows go.
