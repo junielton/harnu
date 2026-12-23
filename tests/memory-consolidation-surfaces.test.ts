@@ -43,6 +43,7 @@ beforeEach(() => {
     // The import strip under the Timeline asks for its state as the pane mounts.
     memoryImport: vi.fn(async () => ({ ok: true, checkout: REPO, state: { phase: 'idle' } })),
     onMemoryImportChanged: vi.fn(() => () => {}),
+    memoryProposals: vi.fn(async () => ({ ok: true, data: { parked: [], applied: [] } })),
     foldersLoad: vi.fn(async () => []),
     userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] }))
   }
