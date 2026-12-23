@@ -805,6 +805,43 @@ describe('a month of the log that cannot be read or written', () => {
   })
 })
 
+// ---- a log that grew for years -------------------------------------------------
+
+describe('the log is parsed once', () => {
+  it('reads a month again only when its file changes, and sees the change', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    await view(r)
+    const read: string[] = []
+    const readFile = fs.promises.readFile
+    vi.spyOn(fs.promises, 'readFile').mockImplementation((async (
+      ...args: Parameters<typeof readFile>
+    ) => {
+      const file = String(args[0])
+      if (file.endsWith('.jsonl')) read.push(path.basename(file))
+      return readFile(...args)
+    }) as typeof readFile)
+
+    await view(r)
+    await lane(r)
+    expect(read).toEqual([])
+
+    const older = { id: 'p-2026-10-01-1', at: '2026-10-01T10:00:00.000Z', actor: 'runner' }
+    write(
+      path.join(r.memoryDir, 'proposals', '2026-10.jsonl'),
+      [
+        { ...older, state: 'proposed', kind: 'decision', title: 'An older one', body: 'b' },
+        { ...older, state: 'parked', reason: 'rule' }
+      ]
+        .map((line) => JSON.stringify(line) + '\n')
+        .join('')
+    )
+
+    expect(await view(r)).toMatchObject({ waiting: 1 })
+    expect(read).toEqual(['2026-10.jsonl'])
+  })
+})
+
 // ---- the lane's reads (AC-25, K4, K5) ----------------------------------------
 
 describe('what the lane and Needs you read', () => {
