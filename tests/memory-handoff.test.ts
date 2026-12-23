@@ -1148,4 +1148,30 @@ describe('what a starting session is given', () => {
     expect(await boot('clear')).toContain('OLD-PAGE')
     expect(Date.now() - began).toBeLessThan(1_000)
   })
+
+  // Every wait ends a fixed time after the request was asked: a slow step before it never adds to
+  // it, and a page that is ready is not lost to the sum.
+  it('the waits end at a time after the request, not one after another', async () => {
+    const stuck = async (slow: number): Promise<number> => {
+      givenPage('OLD-PAGE')
+      void writer({ prs: () => new Promise(() => {}) })(repo, SID)
+      await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
+      const began = Date.now()
+      const context = await boot('clear', {
+        locate: async () => {
+          await new Promise((resolve) => setTimeout(resolve, slow))
+          return { memoryDir }
+        },
+        sessions: () => new Promise(() => {})
+      })
+      expect(context).toContain('OLD-PAGE')
+      return Date.now() - began
+    }
+
+    // The write is waited for until 600 ms and the session list for 150 ms more.
+    expect(await stuck(300)).toBeLessThan(950)
+    rmSync(join(userData.dir, 'handoff-snapshots'), { recursive: true, force: true })
+    // Past 750 ms the session list is not waited for at all.
+    expect(await stuck(1_000)).toBeLessThan(1_100)
+  })
 })
