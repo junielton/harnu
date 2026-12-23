@@ -110,7 +110,7 @@ export const CANDIDATES_MAX = 30
 // ---- The staged form ----------------------------------------------------------
 
 /** Every way of ending a line, so nothing hides a fence or a command behind a bare CR. */
-const LINE_BREAKS = /\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g
+const LINE_BREAKS = /\r\n?|[\v\f\u0085\u2028\u2029]/g
 
 const normalizeBreaks = (text: string): string => text.replace(LINE_BREAKS, '\n')
 
@@ -339,8 +339,6 @@ const TITLE_MIN = 8
 /** A body and a tool span that share this many characters taint the proposal. */
 const TAINT_RUN = 40
 
-const HAS_LINE_BREAK = /[\n\r\u000B\u000C\u0085\u2028\u2029]/
-
 /** A text as overlap is measured: staged, without invisible characters, whitespace collapsed. */
 const comparable = (text: string): string =>
   noMentions(text)
@@ -382,7 +380,11 @@ export function validateProposal(
   const kind = TYPED_PAGE_KINDS.find((k) => k === given.kind)
   if (!kind) return no('BAD_KIND', `kind is one of ${TYPED_PAGE_KINDS.join(', ')}`)
   const title = typeof given.title === 'string' ? given.title.trim() : ''
-  if (title.length < TITLE_MIN || title.length > TYPED_TITLE_MAX || HAS_LINE_BREAK.test(title)) {
+  if (
+    title.length < TITLE_MIN ||
+    title.length > TYPED_TITLE_MAX ||
+    normalizeBreaks(title).includes('\n')
+  ) {
     return no('BAD_TITLE', `a title is one line of ${TITLE_MIN} to ${TYPED_TITLE_MAX} characters`)
   }
   const body = typeof given.body === 'string' ? given.body : ''
