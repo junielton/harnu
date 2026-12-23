@@ -41,6 +41,7 @@ import { CANVAS_PICTURE_COMMAND } from '../src/main/mcp/canvas-picture'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { COMMAND_OPS } from '../src/renderer/src/stores/command-router'
 import type { ProblemKind } from '../src/renderer/src/components/canvas/canvas-problems'
+import { xmlSafe } from '../src/renderer/src/components/canvas/canvas-xml'
 import { serializeCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import {
   boardProblems,
@@ -50,6 +51,7 @@ import {
   type MeasuredArrow,
   type MeasuredNode
 } from '../src/renderer/src/components/canvas/canvas-problems'
+import { xmlSafe } from '../src/renderer/src/components/canvas/canvas-xml'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -160,6 +162,14 @@ describe('view_canvas with no picture', () => {
     const reloading = await viewCanvas({}, loading.bridge)
     expect(text(reloading)).toContain('NO_WINDOW')
     expect(loading.sent).toEqual([])
+
+    // A window that was just reloaded: what was asked of the old page is dropped, and there is
+    // no window to draw with yet.
+    const reloaded = wired({ window: 'up' })
+    const asked = viewCanvas({}, reloaded.bridge)
+    await reloaded.delivered
+    reloaded.bridge.rejectAll('renderer-reload')
+    expect(JSON.parse(text(await asked))).toMatchObject({ ok: false, error: 'NO_WINDOW' })
 
     // A silent window: PICTURE_TIMEOUT at ten seconds, so within eleven.
     vi.useFakeTimers()
@@ -404,6 +414,35 @@ describe('the area a picture covers', () => {
     const wide = pictureFrame({ x: 0, y: 0, width: 3088, height: 752 })
     expect(wide.scale).toBe(0.5)
     expect(wide.pixels).toEqual({ width: 1568, height: 400 })
+  })
+})
+
+describe('the text of a picture', () => {
+  it('drops the characters XML does not allow and keeps every other', () => {
+    for (const bad of ['\u0000', '\u0001', '\u000b', '\u001b', '\ufffe', '\uffff']) {
+      expect(xmlSafe(`a${bad}b`)).toBe('ab')
+    }
+    // Half an emoji, either half, alone or at an end.
+    expect(xmlSafe('a\ud83db')).toBe('ab')
+    expect(xmlSafe('a\ude00b')).toBe('ab')
+    expect(xmlSafe('end\ud83d')).toBe('end')
+    const fine = 'tab\t line\n\r emoji 😀 👩‍💻 日本語 عربى ไทย ё <&"> \ufffd'
+    expect(xmlSafe(fine)).toBe(fine)
+  })
+})
+
+describe('the scale of a picture', () => {
+  it('is judged as it is answered, so small-text and scale agree', () => {
+    // 1568 / 1574.3 is 0.996, which the answer rounds to 1: not a shrunken picture.
+    expect(pictureFrame({ x: 0, y: 0, width: 1526.3, height: 10 }).scale).toBe(1)
+    expect(pictureFrame({ x: 0, y: 0, width: 1536, height: 10 }).scale).toBe(0.99)
+  })
+})
+
+describe('the picture code', () => {
+  it('is loaded only when a picture is asked for', async () => {
+    const app = await fs.readFile(path.resolve(__dirname, '../src/renderer/src/App.vue'), 'utf8')
+    expect(app).not.toMatch(/^import .*['"]\.\/lib\/canvas-picture['"]/m)
   })
 })
 
