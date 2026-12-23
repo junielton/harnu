@@ -909,6 +909,7 @@
         "CHANGED": "O que ela substituiria mudou. Leia a linha de novo.",
         "DUPLICATE": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
         "REPLACED": "Uma página mais nova substituiu esta. Reverta aquela primeiro.",
+        "SHARED_ID": "Duas linhas do log em .harnu/memory/proposals/ têm este id, então nada foi feito. Troque o id de uma delas no arquivo.",
         "BAD_ENTRY": "O texto está vazio, longo demais ou contém um segredo. Edite e tente de novo.",
         "FAILED": "Não deu certo. Tente de novo."
       }
