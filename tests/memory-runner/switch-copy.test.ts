@@ -66,6 +66,21 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(translated).not.toBe(text)
   })
 
+  it('says that old digests move into weekly pages, where to, and that nothing is deleted', () => {
+    const text = (en.folderMenu as Menu).memoryConsolidationDisclosure
+    expect(text).toMatch(/older than 30 days into weekly pages/i)
+    expect(text).toMatch(/moves the originals to the archive folder/i)
+    expect(text).toMatch(/nothing is deleted/i)
+    expect(text).toMatch(/turning it off moves nothing back/i)
+
+    const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
+    expect(translated).toMatch(/mais de 30 dias/i)
+    expect(translated).toMatch(/páginas semanais/i)
+    expect(translated).toMatch(/pasta de arquivo/i)
+    expect(translated).toMatch(/nada é apagado/i)
+    expect(translated).toMatch(/não traz nada de volta/i)
+  })
+
   it('writes the disclosure as plain text, with no markup the dialog would show as characters', () => {
     for (const locale of [en, ptBR]) {
       expect((locale.folderMenu as Menu).memoryConsolidationDisclosure).not.toContain('`')
