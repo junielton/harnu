@@ -1,6 +1,19 @@
 /**
- * The typed handoff (memory U2, spec F-4), pure. Stub: the tests come first.
+ * The typed handoff (memory U2, spec F-4): what `hot.md` holds once it is derived instead of
+ * written. Pure: the shell (`memory-handoff.ts`) reads git, the memory files, the mission record
+ * and the PR cache, and everything that decides what the page says lives here.
+ *
+ * Two rules hold over the whole page. No user prompt is ever copied: `Last session` and its
+ * `Next action` rung read the digest's `Open questions` and `Last message` only, never its
+ * `Recap` or `Left off`. And a copied value stays on its own line, so a branch name or a card
+ * title can neither open a section nor close the Notes block.
  */
+
+import en from '../handoff-labels/en.json'
+import ptBR from '../handoff-labels/pt-BR.json'
+import { createHash } from 'node:crypto'
+import { parseEntries, recallEntries } from './memory-entries'
+import { sanitizeQuoted } from './secret-patterns'
 
 export interface HandoffLabels {
   title: string
@@ -79,29 +92,273 @@ export const HANDOFF_MAX_CHARS = 7_000
 export const NOTES_BEGIN = '<!-- harnu:notes:begin -->'
 export const NOTES_END = '<!-- harnu:notes:end -->'
 
+/** Row caps of the F-4 sections, and what the overflow order cuts two of them to. */
+const FILES_MAX = 15
+const FILES_CUT = 5
+const QUESTIONS_MAX = 5
+const QUESTIONS_CUT = 2
+const FAILED_MAX = 3
+const DECISIONS_MAX = 5
+const IN_FLIGHT_MAX = 5
+/** The last overflow step: every line outside Notes. */
+const LINE_CUT = 160
+/** `Next action` is two lines at most. */
+const NEXT_MAX = 320
+/** The `Last session` quote, and the `Next action` it can stand in for (quotes included). */
+const CONCLUSION_MAX = 300
+const SESSION_NEXT_MAX = 160
+/** How far the overflow order goes. */
+const OVERFLOW_STEPS = 7
+
+const LABELS: Record<string, HandoffLabels> = { en, 'pt-BR': ptBR }
+
+/** The label file of `locale`; an unknown locale is `en`. */
 export function handoffLabelsFor(locale: string): { locale: string; labels: HandoffLabels } {
-  return { locale, labels: {} as HandoffLabels }
+  return Object.hasOwn(LABELS, locale)
+    ? { locale, labels: LABELS[locale] }
+    : { locale: 'en', labels: LABELS.en }
 }
 
-export function deriveHandoff(_input: HandoffInput): string {
-  return ''
+/** A copied value made fit for one line: no newline, no HTML comment edge. */
+function line(text: string): string {
+  return text
+    .replace(/\s*[\r\n]+\s*/g, ' ')
+    .replace(/<!--|-->/g, ' ')
+    .trim()
 }
 
-export function pickNext(_sources: NextSources, _labels: HandoffLabels): HandoffInput['next'] {
-  return null
+/** A copied value that sits between backticks. */
+const code = (text: string): string => `\`${line(text).replace(/`/g, "'")}\``
+
+/** `text` within `max` characters; a cut one ends in an ellipsis. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text
+  return `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
 }
 
-export function lastSessionFromDigest(_content: string, _page: string): LastSession | undefined {
-  return undefined
+/** Like {@link clip}, but the cut falls on a word boundary when there is one. */
+function clipWords(text: string, max: number): string {
+  if (text.length <= max) return text
+  const head = text.slice(0, max)
+  const space = head.lastIndexOf(' ')
+  return space > 0 && space < max ? `${head.slice(0, space)}…` : clip(text, max)
 }
 
-export function branchWords(_name: string): string[] {
-  return []
+const isoSeconds = (at: string): string => new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')
+const clock = (at: string): string => new Date(at).toISOString().slice(11, 16)
+
+/** `<n> min ago` under an hour, `<n> h ago` under two days, else `<n> d ago`. */
+function age(at: string, now: string, labels: HandoffLabels): string {
+  const minutes = Math.max(0, Math.floor((Date.parse(now) - Date.parse(at)) / 60_000))
+  if (minutes < 60) return `${minutes} ${labels.minAgo}`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours} ${labels.hoursAgo}`
+  return `${Math.floor(hours / 24)} ${labels.daysAgo}`
 }
 
+function branchLine(b: HandoffBranch, input: HandoffInput): string {
+  const { labels } = input
+  const parts = [code(b.name)]
+  if (b.base) parts.push(`${labels.base} ${code(b.base)}`, `${b.ahead} ${labels.commitsAhead}`)
+  if (b.lastCommit) {
+    const c = b.lastCommit
+    parts.push(
+      `${labels.last} ${code(c.shortHash)} ${line(c.subject)} (${age(c.at, input.now, labels)})`
+    )
+  }
+  parts.push(`${b.uncommitted} ${labels.uncommitted}`)
+  return parts.join(' · ')
+}
+
+function prLine(pr: HandoffPr, labels: HandoffLabels): string {
+  const ci = pr.ci === 'unknown' ? '' : ` · ${labels.ci} ${pr.ci}`
+  return `#${pr.number} ${line(pr.title)} — ${pr.state}${ci} (${labels.lastKnown} ${clock(pr.observedAt)})`
+}
+
+/** The page at overflow step `step` (0 cuts nothing). */
+function render(input: HandoffInput, step: number): string {
+  const { labels } = input
+  const sections: string[] = []
+  const add = (heading: string, lines: string[], always = false): void => {
+    if (lines.length === 0 && !always) return
+    const shown = step >= OVERFLOW_STEPS ? lines.map((l) => clip(l, LINE_CUT)) : lines
+    sections.push(`## ${heading}\n\n${shown.join('\n')}`)
+  }
+  const last = input.lastSession
+
+  if (input.branch) add(labels.branch, [branchLine(input.branch, input)])
+  if (input.pr) add(labels.pullRequest, [prLine(input.pr, labels)])
+  add(
+    labels.filesTouched,
+    input.files
+      .slice(0, step >= 5 ? FILES_CUT : FILES_MAX)
+      .map((f) => `- ${line(f.path)} (+${f.added} −${f.deleted})`)
+  )
+  add(labels.nextAction, [`- ${input.next ? clip(line(input.next.text), NEXT_MAX) : '—'}`], true)
+  if (step < 4 && last && line(last.conclusion))
+    add(labels.lastSession, [
+      `> ${clipWords(line(last.conclusion), CONCLUSION_MAX)} ([[${line(last.page)}]])`
+    ])
+  const questions = [
+    ...input.questions,
+    ...(last?.questions ?? []).map((text) => ({ id: '', text, origin: 'session' }))
+  ]
+  add(
+    labels.openQuestions,
+    questions
+      .slice(0, step >= 6 ? QUESTIONS_CUT : QUESTIONS_MAX)
+      .map((q) => `- ${q.id ? `${line(q.id)} ` : ''}${line(q.text)} (${line(q.origin)})`)
+  )
+  if (step < 3)
+    add(
+      labels.failedApproaches,
+      input.failed
+        .slice(0, FAILED_MAX)
+        .map((f) => `- ${line(f.text)}${f.text.includes(f.ref) ? '' : ` (${line(f.ref)})`}`)
+    )
+  if (step < 2)
+    add(
+      labels.recentDecisions,
+      input.decisions
+        .slice(0, DECISIONS_MAX)
+        .map((d) => `- ${d.id} · ${line(d.text)} ([[decisions]])`)
+    )
+  if (step < 1)
+    add(
+      labels.branchesInFlight,
+      input.inFlight.slice(0, IN_FLIGHT_MAX).map((r) => {
+        const about = line(`${r.card} ${r.title}`)
+        const pr = r.pr === undefined ? '' : ` · PR #${r.pr}`
+        return `- ${line(r.branch)}${about ? ` — ${about}` : ''}${pr}`
+      })
+    )
+
+  const date = isoSeconds(input.now).slice(0, 10)
+  const title = input.branch
+    ? `${labels.title} — ${line(input.branch.name)} · ${date}`
+    : `${labels.title} — ${date}`
+  const notes = [NOTES_BEGIN, ...(input.notes ? [input.notes] : []), NOTES_END].join('\n')
+  const head = step >= OVERFLOW_STEPS ? clip(`# ${title}`, LINE_CUT) : `# ${title}`
+  return [head, ...sections, `## ${labels.notes}\n\n${notes}`].join('\n\n') + '\n'
+}
+
+/**
+ * The whole page: frontmatter, body and the Notes block. The `> provenance:` stamp belongs to
+ * the writer. The body stays within {@link HANDOFF_MAX_CHARS} by taking the F-4 overflow steps
+ * one at a time; the title, Branch, Pull request, Next action and Notes are never dropped.
+ */
+export function deriveHandoff(input: HandoffInput): string {
+  let body = render(input, 0)
+  for (let step = 1; step <= OVERFLOW_STEPS && body.trimEnd().length > HANDOFF_MAX_CHARS; step++)
+    body = render(input, step)
+  const frontmatter = [
+    '---',
+    'kind: handoff',
+    'schema: 1',
+    `generated: ${isoSeconds(input.now)}`,
+    `session: ${line(input.sessionId)}`,
+    ...(input.branch ? [`branch: ${line(input.branch.name)}`] : []),
+    `locale: ${input.locale}`,
+    '---'
+  ].join('\n')
+  return `${frontmatter}\n\n${body}`
+}
+
+/** The first sentence of `text`. */
+const firstSentence = (text: string): string => /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text
+
+/**
+ * `Next action`, by the F-4 priority: the mission's step, the card's first unchecked line, a PR
+ * whose CI is red or running, uncommitted changes, then what the last session left (its first
+ * open question, else the first sentence of its conclusion). Null when there is none of these.
+ */
+export function pickNext(sources: NextSources, labels: HandoffLabels): HandoffInput['next'] {
+  const { mission, card, pr, uncommitted, lastSession } = sources
+  if (mission) {
+    const ask = mission.ask ? ` · ${labels.you} ${mission.ask}` : ''
+    return {
+      source: 'mission',
+      text: line(`Mission ${mission.id} step ${mission.step}: ${mission.title}${ask}`)
+    }
+  }
+  if (card) return { source: 'card', text: line(`${card.line} (card ${card.slug})`) }
+  if (pr && (pr.ci === 'red' || pr.ci === 'running'))
+    return { source: 'pr', text: line(`PR #${pr.number} ${pr.title}: ${labels.ci} ${pr.ci}`) }
+  if (uncommitted > 0)
+    return { source: 'uncommitted', text: `${uncommitted} ${labels.uncommitted}` }
+  const said = lastSession?.questions[0] ?? firstSentence(line(lastSession?.conclusion ?? ''))
+  if (!line(said)) return null
+  return { source: 'session', text: `"${clipWords(line(said), SESSION_NEXT_MAX - 2)}"` }
+}
+
+/** The line a digest entry opens with, under its title. */
+const DIGEST_HEADER = /^_Session `[0-9a-f]+`.* · auto-digest · evidence: /
+
+/** The quoted lines under `## <heading>`, without their `> ` mark. */
+function quoted(lines: string[], heading: string): string[] {
+  const at = lines.indexOf(`## ${heading}`)
+  if (at === -1) return []
+  const out: string[] = []
+  for (let i = at + 2; i < lines.length && lines[i].startsWith('>'); i++)
+    out.push(lines[i].replace(/^> ?/, ''))
+  return out
+}
+
+/**
+ * What the newest entry of a session's digest page says it concluded and left open: its
+ * `Last message` (the assistant's words) and its `Open questions`, masked again. Nothing else on
+ * the page is read. Undefined when the entry has neither.
+ */
+export function lastSessionFromDigest(content: string, page: string): LastSession | undefined {
+  const all = content.split(/\r?\n/)
+  let start = all.length - 1
+  while (start >= 0 && !DIGEST_HEADER.test(all[start])) start--
+  if (start < 0) return undefined
+  const lines = all.slice(start)
+  const conclusion = sanitizeQuoted(quoted(lines, 'Last message').join('\n')).trim()
+  const questions = quoted(lines, 'Open questions')
+    .map((l) => sanitizeQuoted(l.replace(/^- /, '')).trim())
+    .filter(Boolean)
+  if (!conclusion && questions.length === 0) return undefined
+  return { conclusion, questions, page }
+}
+
+/** Branch words that say nothing about the work. */
+const BRANCH_STOPWORDS = new Set(['card', 'feat', 'fix', 'chore', 'docs'])
+
+/** The words of a branch name that can match a decision's topic watches. */
+export function branchWords(name: string): string[] {
+  return name
+    .split(/[/\-_.]/)
+    .map((w) => w.toLowerCase())
+    .filter((w) => w.length > 2 && !/^\d+$/.test(w) && !BRANCH_STOPWORDS.has(w))
+}
+
+/**
+ * The live entries of `decisions.md`, at most five: those whose `watches` overlap the files or
+ * the branch words first, then the newest. A superseded entry never appears.
+ */
 export function rankDecisions(
-  _decisions: string,
-  _query: { paths: string[]; topics: string[] }
+  decisions: string,
+  query: { paths: string[]; topics: string[] }
 ): HandoffInput['decisions'] {
-  return []
+  const matched = new Set(
+    recallEntries([{ page: 'decisions', content: decisions }], query, Infinity).map((h) => h.line)
+  )
+  return parseEntries(decisions)
+    .filter((e) => !e.meta.supersededBy)
+    .sort(
+      (a, b) =>
+        Number(matched.has(b.startLine)) - Number(matched.has(a.startLine)) ||
+        (b.meta.validFrom ?? '').localeCompare(a.meta.validFrom ?? '') ||
+        b.startLine - a.startLine
+    )
+    .slice(0, DECISIONS_MAX)
+    .map((e) => ({ id: e.meta.id, text: e.title }))
+}
+
+/** The key a branch's snapshot is stored under; `_` with no branch. Never holds the name. */
+export function branchKeyOf(rawName: string): string {
+  if (!rawName || rawName === 'HEAD') return '_'
+  return createHash('sha256').update(rawName).digest('hex').slice(0, 12)
 }
