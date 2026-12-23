@@ -34,6 +34,32 @@ const fleet = vi.hoisted(() => ({
 /** The turn of the event loop each proposal was checked in. */
 const loop = vi.hoisted(() => ({ turn: 0, checked: [] as number[] }))
 
+/** Processes started, and what runs after the call's routing is read: the last step before one. */
+const runs = vi.hoisted(() => ({ spawned: 0, onRoute: null as null | (() => void) }))
+
+vi.mock('../../src/main/spawn-runner', async (original) => {
+  const real = await original<typeof import('../../src/main/spawn-runner')>()
+  return {
+    ...real,
+    spawnChild: (...args: Parameters<typeof real.spawnChild>) => {
+      runs.spawned++
+      return real.spawnChild(...args)
+    }
+  }
+})
+vi.mock('../../src/main/routing-policy', async (original) => {
+  const real = await original<typeof import('../../src/main/routing-policy')>()
+  return {
+    ...real,
+    resolveFolderRouting: async (...args: Parameters<typeof real.resolveFolderRouting>) => {
+      const routing = await real.resolveFolderRouting(...args)
+      const change = runs.onRoute
+      runs.onRoute = null
+      change?.()
+      return routing
+    }
+  }
+})
 vi.mock('electron', () => ({
   app: { getPath: () => env.userData },
   ipcMain: {
@@ -76,6 +102,7 @@ const TODAY = '2026-11-10'
 
 const realDelay = setTimeout
 const realPath = process.env.PATH
+const realConfigDir = process.env.CLAUDE_CONFIG_DIR
 
 let root = ''
 let records = ''
@@ -346,6 +373,10 @@ beforeEach(async () => {
   fleet.onRead = null
   fleet.failing = false
   notices.length = 0
+  runs.spawned = 0
+  runs.onRoute = null
+  // The runner reads the settings files a session would: never the ones of whoever runs the tests.
+  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config')
   fakeClaude()
   answer(reply([]))
   vi.useFakeTimers({
@@ -367,6 +398,8 @@ afterEach(async () => {
   vi.useRealTimers()
   resetHubForTests()
   process.env.PATH = realPath
+  if (realConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+  else process.env.CLAUDE_CONFIG_DIR = realConfigDir
   clearClaudePathCache()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -812,6 +845,108 @@ describe('a pass reads the board once, not once per digest', () => {
     })
     expect(calls()[0].stdin).toContain('repeatDispatch=true')
     expect(reads.cards()).toBe(5)
+  })
+})
+
+describe('another provider: the closed call would not go there, so it does not run', () => {
+  const userSettings = (): string => path.join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json')
+  const inRepo = (r: Repo, name: string): string => path.join(r.path, '.claude', name)
+  const boot = (global: object, folders: object = {}): void => {
+    const endpoints = [{ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1234' }]
+    write(
+      path.join(env.userData, 'claude-boot.json'),
+      JSON.stringify({ version: 2, global, folders, endpoints })
+    )
+  }
+  const settings = (file: string, value: object): void => void write(file, JSON.stringify(value))
+  const flags = (r: Repo, over: object): void => {
+    const file = path.join(env.userData, 'projects.json')
+    const row = { path: r.path, alias: 'example-web', memoryConsolidation: true, ...over }
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, projects: [row] }))
+    fs.renameSync(`${file}.tmp`, file)
+  }
+  const untouched = (r: Repo): void => {
+    expect(runs.spawned).toBe(0)
+    expect(calls()).toEqual([])
+    expect(state().spentAll.tokens).toBe(0)
+    expect(state().repos[r.memoryDir]).toMatchObject({ lastDigest: null, failures: null })
+  }
+
+  it.each<[string, (r: Repo) => void]>([
+    ['an endpoint in its Startup options', (r) => boot({}, { [r.path]: { provider: 'local' } })],
+    ['an endpoint in the global Startup options', () => boot({ provider: 'local' })],
+    [
+      'a base URL in the user settings',
+      () => settings(userSettings(), { env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } })
+    ],
+    [
+      'a provider switch in the project settings',
+      (r) => settings(inRepo(r, 'settings.json'), { env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
+    ],
+    [
+      'a key helper in the local settings',
+      (r) => settings(inRepo(r, 'settings.local.json'), { apiKeyHelper: '/bin/true' })
+    ],
+    ['settings that do not parse', (r) => void write(inRepo(r, 'settings.json'), '{ not json')]
+  ])('says so, charges nothing and keeps the digest, with %s', async (_, configure) => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    configure(r)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'other-provider' })
+    untouched(r)
+  })
+
+  it('calls when only the environment of Harnu itself names an endpoint: the call uses it', async () => {
+    const had = process.env.ANTHROPIC_BASE_URL
+    process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:1'
+    try {
+      const r = await repo('example-web')
+      await pin(r)
+      digest(r, TODAY, 1)
+      await turn(r, true)
+
+      expect(await beat(r)).toMatchObject({ status: 'ok' })
+      expect(calls()[0].env.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:1')
+    } finally {
+      if (had === undefined) delete process.env.ANTHROPIC_BASE_URL
+      else process.env.ANTHROPIC_BASE_URL = had
+    }
+  })
+
+  it.each<[string, (r: Repo) => void, string]>([
+    [
+      'another provider is configured',
+      () => settings(userSettings(), { apiKeyHelper: '/bin/true' }),
+      'other-provider'
+    ],
+    ['it is turned off', (r) => flags(r, { memoryConsolidation: false }), 'consolidation-off'],
+    ['agents are blocked', (r) => flags(r, { agentDenied: true }), 'blocked']
+  ])('starts no process when, right before it would, %s', async (_, change, reason) => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    runs.onRoute = () => change(r)
+
+    expect(await beat(r)).toMatchObject({ skipped: reason })
+    untouched(r)
+  })
+
+  it('starts no process when a quit was asked for right before it would, and charges nothing', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    let closed: Promise<void> | null = null
+    runs.onRoute = () => (closed = closeMemoryRunner())
+
+    await advance(5_000)
+    await until(() => closed !== null, 'the call to be routed')
+    await closed
+    untouched(r)
   })
 })
 
