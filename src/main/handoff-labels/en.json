@@ -1,0 +1,23 @@
+{
+  "title": "Where we left off",
+  "branch": "Branch",
+  "pullRequest": "Pull request",
+  "filesTouched": "Files touched",
+  "nextAction": "Next action",
+  "lastSession": "Last session",
+  "openQuestions": "Open questions",
+  "failedApproaches": "Failed approaches",
+  "recentDecisions": "Recent decisions",
+  "branchesInFlight": "Branches in flight",
+  "notes": "Notes",
+  "base": "base",
+  "commitsAhead": "commits ahead",
+  "uncommitted": "uncommitted files",
+  "last": "last",
+  "lastKnown": "last known",
+  "ci": "CI",
+  "minAgo": "min ago",
+  "hoursAgo": "h ago",
+  "daysAgo": "d ago",
+  "you": "you:"
+}

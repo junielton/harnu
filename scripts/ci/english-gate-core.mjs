@@ -20,6 +20,8 @@ export const PT_MARKER =
  */
 export const ALLOWED_PATHS = [
   /^src\/renderer\/src\/i18n\/(?!en\.json$)[^/]+\.json$/,
+  // The fixed labels of the typed handoff, one file per app locale (memory U2, D-4).
+  /^src\/main\/handoff-labels\/(?!en\.json$)[^/]+\.json$/,
   /^docs\/lessons\/conventions\/001-english-lingua-franca\.md$/,
   /^docs\/lessons\/i18n\/002-vue-i18n-schema-parity\.md$/,
   // Bilingual search synonyms for the Settings search box (a pt-BR user types in pt-BR).

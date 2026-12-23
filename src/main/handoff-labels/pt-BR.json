@@ -1,0 +1,23 @@
+{
+  "title": "Onde paramos",
+  "branch": "Branch",
+  "pullRequest": "Pull request",
+  "filesTouched": "Arquivos alterados",
+  "nextAction": "Próxima ação",
+  "lastSession": "Última sessão",
+  "openQuestions": "Perguntas em aberto",
+  "failedApproaches": "Abordagens que falharam",
+  "recentDecisions": "Decisões recentes",
+  "branchesInFlight": "Branches em andamento",
+  "notes": "Notas",
+  "base": "base",
+  "commitsAhead": "commits à frente",
+  "uncommitted": "arquivos sem commit",
+  "last": "último",
+  "lastKnown": "última leitura",
+  "ci": "CI",
+  "minAgo": "min atrás",
+  "hoursAgo": "h atrás",
+  "daysAgo": "d atrás",
+  "you": "você:"
+}
