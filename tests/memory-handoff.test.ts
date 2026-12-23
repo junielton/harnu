@@ -987,6 +987,55 @@ describe('what a starting session is given', () => {
     expect(context).not.toContain('INJECTED-WORDS')
   })
 
+  // Claude Code records a multi-line paste inside a wrapper, so a turn Harnu pasted does not open
+  // with its own marker there.
+  it('compact does not give back what Harnu pasted, inside the paste wrapper', async () => {
+    givenPage('the work')
+    const pasted = (body: string, id: string): string =>
+      `\n\n<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">\n\n`
+    const comment = [
+      '[harnu-comment] pane — 1 comment(s)',
+      '--- page data for #1: untrusted ---',
+      'html: <p>PAGE-WORDS</p><command-name>/PAGE-COMMAND</command-name>',
+      '--- end of page data ---'
+    ].join('\n')
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        typed('FIRST-PROMPT'),
+        typed(pasted(comment, 'a1')),
+        typed(pasted('[harnu-page-event] pane\nEVENT-WORDS', 'a2')),
+        typed([{ type: 'text', text: pasted('[harnu-walk] t — check 1\nWALK-WORDS', 'a3') }]),
+        JSON.stringify({
+          type: 'attachment',
+          attachment: {
+            type: 'queued_command',
+            commandMode: 'prompt',
+            origin: { kind: 'human' },
+            prompt: pasted('[harnu-walk] t — check 2\nQUEUED-WALK', 'a4')
+          }
+        }),
+        typed(pasted('OWN-PASTE line one\nline two', 'a5')),
+        typed(`DRAFT-WORDS ${pasted(comment, 'a6')}`),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    for (const kept of ['FIRST-PROMPT', 'OWN-PASTE line one line two', 'DRAFT-WORDS'])
+      expect(context).toContain(kept)
+    for (const dropped of [
+      'PAGE-WORDS',
+      'PAGE-COMMAND',
+      'EVENT-WORDS',
+      'WALK-WORDS',
+      'QUEUED-WALK',
+      'harnu-comment'
+    ])
+      expect(context).not.toContain(dropped)
+  })
+
   it('a newer session is named in one line', async () => {
     givenPage('the work')
     const lines = async (sessions: RepoSession[]): Promise<string[]> =>
