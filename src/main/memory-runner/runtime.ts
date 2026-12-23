@@ -43,6 +43,7 @@ import {
   closedCallEnv,
   closedCallRouting
 } from './policy'
+import { usesAnotherProvider } from './provider'
 import { parseReply } from './reply'
 import {
   addTaskEventObserver,
@@ -91,6 +92,7 @@ export type SkipReason =
   | 'consolidation-off'
   | 'blocked'
   | 'state-unreadable'
+  | 'other-provider'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
 
@@ -499,6 +501,9 @@ type Refusal = 'consolidation-off' | 'blocked'
 
 type StopReason = Refusal | 'repo-working' | 'repo-recently-active' | 'quit'
 
+/** Why a call was not sent at all: its process never started. */
+type NotSent = StopReason | 'other-provider'
+
 async function refusal(folder: string): Promise<Refusal | null> {
   if (!(await getUserProjectMemoryConsolidation(folder))) return 'consolidation-off'
   const denied = (await readUserProjects()).projects.filter((p) => p.agentDenied).map((p) => p.path)
@@ -506,8 +511,8 @@ async function refusal(folder: string): Promise<Refusal | null> {
 }
 
 interface Ending {
-  how: 'exit' | 'timeout' | 'stopped' | 'overflow' | 'no-start'
-  why?: StopReason
+  how: 'exit' | 'timeout' | 'stopped' | 'overflow' | 'no-start' | 'not-sent'
+  why?: NotSent
   code: number
   stdout: string
 }
@@ -524,6 +529,18 @@ async function closedCall(
   const cwd = closedCallDir(app.getPath('userData'))
   await rawRm(cwd, { recursive: true, force: true })
   await fs.mkdir(cwd, { recursive: true })
+
+  // The last look before the process exists: a stop asked for from here on finds it.
+  let asked: StopReason | null = null
+  let stop = (why: StopReason): void => {
+    asked = why
+  }
+  onStop((why) => stop(why))
+  const no =
+    (await refusal(job.repo)) ??
+    ((await usesAnotherProvider(job.repo, checkout)) ? ('other-provider' as const) : null)
+  const why = asked ?? no
+  if (why) return { how: 'not-sent', why, code: 1, stdout: '' }
 
   return new Promise((resolve) => {
     let stdout = ''
@@ -567,7 +584,7 @@ async function closedCall(
     child.stderr?.on('data', heard)
     child.stdin?.on('error', () => undefined)
     child.stdin?.end(job.staged.text)
-    onStop((why) => end('stopped', 1, why))
+    stop = (reason) => end('stopped', 1, reason)
   })
 }
 
@@ -652,6 +669,17 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   })
 
   const ended = await closedCall(job, onStop).catch(() => NOT_STARTED)
+  if (ended.how === 'not-sent') {
+    // Nothing was spent, and the digest waits. A quit leaves the last report as it is.
+    await updateState(memoryDir, (repo, all) => {
+      repo.spent = charged(repo.spent, started, -RESERVE_TOKENS)
+      all.spentAll = charged(all.spentAll, started, -RESERVE_TOKENS)
+      const why = ended.why as NotSent
+      if (why === 'quit') return
+      repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: why }
+    })
+    return BEAT_MS
+  }
   // The app is quitting: the charge stays, and the report is still the last tick's.
   if (ended.why === 'quit') return BEAT_MS
 
@@ -724,6 +752,10 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const no = await refusal(folder)
   if (no) {
     await skip(at, no)
+    return null
+  }
+  if (await usesAnotherProvider(folder, at.checkout)) {
+    await skip(at, 'other-provider')
     return null
   }
   if ((await readState()).heldDate === localDate(Date.now())) {
