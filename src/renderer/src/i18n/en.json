@@ -386,7 +386,8 @@
         "corners": "Corners",
         "fontSize": "Text size",
         "align": "Align",
-        "opacity": "Opacity"
+        "opacity": "Opacity",
+        "motion": "Motion"
       },
       "value": {
         "tone": {
@@ -395,6 +396,8 @@
           "green": "Green",
           "amber": "Amber",
           "red": "Red",
+          "blue": "Blue",
+          "purple": "Purple",
           "muted": "Muted"
         },
         "stroke": {
@@ -427,6 +430,10 @@
           "50": "50%",
           "75": "75%",
           "100": "100%"
+        },
+        "motion": {
+          "none": "None",
+          "flow": "Flowing"
         }
       }
     }

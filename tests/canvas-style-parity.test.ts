@@ -18,6 +18,8 @@ import {
   LEGACY_CANVAS_SHAPE_NAMES,
   canvasShapeSpec
 } from '../src/main/mcp/canvas-shapes'
+import { CANVAS_ICONS } from '../src/main/mcp/canvas-shapes'
+import { CANVAS_ICON_PATHS } from '../src/renderer/src/components/canvas/canvas-icons'
 import { applyCanvasOps, type CanvasIdMinter } from '../src/main/mcp/canvas-ops'
 import { emptyCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import { STYLE_MERGE_CASES } from './fixtures/canvas-style-merge'
@@ -179,4 +181,12 @@ describe('the merge — renderer vs. the agent path, on an EDGE (T536 U5)', () =
       expect(viaAgent).toEqual(c.expected)
     })
   }
+})
+
+// Canvas map S-2: the icons the agent may pick are the icons the pane can draw.
+describe('box icons', () => {
+  it('the renderer has a drawing for every icon the verb accepts, and no other', () => {
+    expect(Object.keys(CANVAS_ICON_PATHS)).toEqual([...CANVAS_ICONS])
+    for (const name of CANVAS_ICONS) expect(CANVAS_ICON_PATHS[name].length).toBeGreaterThan(0)
+  })
 })
