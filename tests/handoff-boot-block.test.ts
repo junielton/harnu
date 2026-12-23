@@ -49,7 +49,8 @@ describe('renderBootBlock', () => {
     expect(block.length).toBeLessThanOrEqual(BOOT_BLOCK_MAX_CHARS)
     // The cut falls between rows and says where the rest is.
     const lines = block.trimEnd().split('\n')
-    expect(lines.at(-2)).toContain('memory_read')
+    // The block can be a branch's own page, and `memory_read` gives `hot.md`.
+    expect(lines.at(-2)).toMatch(/memory_read returns hot\.md, which may be another branch/)
     expect(lines.at(-3)).toMatch(/^- row \d+ x{40}$/)
   })
 
