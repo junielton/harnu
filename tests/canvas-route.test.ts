@@ -424,6 +424,25 @@ describe('two arrows leaving one side of a node start together', () => {
     labelled('c', 'route', 'retry')
   ]
 
+  it('does not cut through a frame just because the fork is forgiven', () => {
+    // Three rows. The only short way from "n01" to "n22" is a curve through a phase it has no
+    // part in: dearer than the way round, forgiven fork or not.
+    const card = (id: string, col: number, row: number): RouteNode =>
+      node(id, col * 220, row * 200, 160, 72)
+    const grid = [0, 1, 2].flatMap((row) =>
+      [0, 1, 2, 3].map((col) => card(`n${row}${col}`, col, row))
+    )
+    // Wide enough to close the gap a straight path would use.
+    grid[5].width = 180
+    const phase = framed(grid, 'phase', ['n10', 'n11', 'n12'])
+    const also = route({
+      nodes: grid,
+      frames: [phase],
+      arrows: [labelled('n01', 'n02'), labelled('n01', 'n22', 'also')]
+    })['n01-n22']
+    expect(drawn(also).some(([p, q]) => passesInside([[p, q]], phase))).toBe(false)
+  })
+
   it('goes straight up to a node above, not round the board', () => {
     const redo = route({ nodes, arrows })['w4-join']
     expect([redo.start.side, redo.end.side]).toEqual(['top', 'bottom'])
