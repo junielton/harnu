@@ -95,13 +95,18 @@ export interface TypedPage {
   lines: number
 }
 
+/** A plain `value` a YAML tool would read as null, a boolean or a number. */
+const readsAsNonString = (value: string): boolean =>
+  /^(true|false|null|yes|no|on|off|y|n|~)$/i.test(value) ||
+  /^[+.]?\d[\d_.:eE+-]*$/.test(value) ||
+  /^(0x[\da-f_]+|0o[0-7_]+|0b[01_]+|[+-]?\.(inf|nan))$/i.test(value)
+
 /** A YAML scalar: plain when YAML would read it back as the same string, else double-quoted. */
 function scalar(value: string): string {
   const plain =
     /^[^\s\-?:,[\]{}#&*!|>'"%@`]/.test(value) &&
     !/: |\s#|:$|\s$|[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) &&
-    !/^(true|false|null|yes|no|on|off|~)$/i.test(value) &&
-    !/^[+.]?\d[\d_.:eE+-]*$/.test(value)
+    !readsAsNonString(value)
   if (plain) return value
   // JSON leaves U+2028/U+2029 as they are, and the parser's `.` stops at them: escape them too.
   return JSON.stringify(value).replace(
@@ -114,7 +119,9 @@ const singleQuoted = (value: string): string => `'${value.replace(/'/g, "''")}'`
 
 /** An item of a flow list: a plain path or word as it is, anything else quoted. */
 const flowItem = (value: string): string =>
-  /^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(value) ? value : singleQuoted(value)
+  /^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(value) && !readsAsNonString(value)
+    ? value
+    : singleQuoted(value)
 
 /** Render a typed page: the frontmatter, a blank line, then `body`. */
 export function renderTypedPage(fields: TypedPageFields, body: string): string {
