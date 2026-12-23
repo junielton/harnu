@@ -59,6 +59,19 @@ describe('extractHotPreview', () => {
     expect(extractHotPreview(hot)).toBe('real content line')
   })
 
+  it('previews a derived page by what comes next, the branch, the PR and the last session', () => {
+    const typed =
+      '---\nkind: handoff\nschema: 1\nlocale: en\n---\n\n# Where we left off — feat/x · 2026-12-23\n\n' +
+      '## Branch\n\n`feat/x` · 0 uncommitted files\n\n## Files touched\n\n- a.ts (+1 −0)\n\n' +
+      '## Next action\n\n- Run the check\n\n## Last session\n\n> It is in. ([[sessions/x]])\n\n' +
+      '## Notes\n\n<!-- harnu:notes:begin -->\n<!-- harnu:notes:end -->\n\n' +
+      '> provenance: author=harnu · at=2026-12-23\n'
+    expect(extractHotPreview(typed)).toBe(
+      '- Run the check\n\n`feat/x` · 0 uncommitted files\n\n> It is in. ([[sessions/x]])'
+    )
+    expect(parseProvenanceLine(typed).author).toBe('harnu')
+  })
+
   it('returns empty string when there is nothing but chrome', () => {
     expect(extractHotPreview('# only a title\n')).toBe('')
     expect(extractHotPreview('')).toBe('')
