@@ -898,7 +898,7 @@ export function decodeCursor(
 
 /**
  * One item of a list view (cards: id/title/status/page; sessions: page/date/title/branch?/sessionId?;
- * learning: page; pages: page/title/retracted?).
+ * learning: page; pages: page/title/retracted?/unreadable?).
  */
 export type ListItem = Record<string, string>
 
@@ -969,7 +969,10 @@ export function learningListItem(name: string): ListItem {
   return { page: `learning/${name.replace(/\.md$/, '')}` }
 }
 
-/** The list-view row of a typed page: its id, title, and the date it was retracted, if it was. */
+/**
+ * The list-view row of a typed page: its id, title, and the date it was retracted, if it was. A
+ * page whose frontmatter does not parse (a hand edit) keeps its row and says so.
+ */
 export function typedListItem(name: string, content: string): ListItem {
   const slug = name.replace(/\.md$/, '')
   const fields = parseTypedPage(content)?.fields
@@ -978,6 +981,7 @@ export function typedListItem(name: string, content: string): ListItem {
     title: clipChars(fields?.title ?? slug, READ_TITLE_MAX_CHARS)
   }
   if (fields?.retracted) item.retracted = fields.retracted
+  if (!fields) item.unreadable = 'frontmatter does not parse'
   return item
 }
 
