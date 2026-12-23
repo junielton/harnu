@@ -783,8 +783,8 @@
     },
     "sweep": {
       "never": "No sweep yet. The first one runs when the repository is quiet.",
-      "ok": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} parked",
-      "okRefused": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} parked, {refused} refused",
+      "ok": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you",
+      "okRefused": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you, {refused} refused",
       "error": "Session {session} was not consolidated: the call failed",
       "timeout": "Session {session} was not consolidated: the call took too long",
       "stopped": "Stopped on session {session}: someone started working here",

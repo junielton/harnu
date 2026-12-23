@@ -783,8 +783,8 @@
     },
     "sweep": {
       "never": "Nenhuma varredura ainda. A primeira roda quando o repositório estiver parado.",
-      "ok": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} retidas",
-      "okRefused": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} retidas, {refused} recusadas",
+      "ok": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} esperando você",
+      "okRefused": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} esperando você, {refused} recusadas",
       "error": "A sessão {session} não foi consolidada: a chamada falhou",
       "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
       "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
