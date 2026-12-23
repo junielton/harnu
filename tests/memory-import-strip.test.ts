@@ -68,6 +68,18 @@ describe('the import store', () => {
   })
 })
 
+describe('the import strip under the pointer', () => {
+  // The buttons hold their height on screen: the row is bottom-aligned and nothing is below it.
+  it('keeps the progress bar above the row of the buttons', async () => {
+    await push({ phase: 'running', done: 1, total: 4 })
+    const bar = wrapper.find('[role="progressbar"]').element
+    const row = wrapper.find('button').element.parentElement!
+    expect(row.classList.contains('items-end')).toBe(true)
+    expect(bar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(row.nextElementSibling).toBeNull()
+  })
+})
+
 describe('the import strip for a screen reader', () => {
   it('names its progress bar', async () => {
     await push({ phase: 'running', done: 1, total: 4 })
