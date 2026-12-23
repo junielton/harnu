@@ -46,7 +46,8 @@ export async function requestCanvasPicture(
     )
   } catch (err) {
     const code = err instanceof CommandBridgeError ? err.code : ''
-    if (code === 'NO_WINDOW') return { ok: false, code: 'NO_WINDOW' }
+    // A reload drops what was asked of the old page: there is no window to draw with yet.
+    if (code === 'NO_WINDOW' || code === 'renderer-reload') return { ok: false, code: 'NO_WINDOW' }
     return { ok: false, code: code === 'TIMEOUT' ? 'PICTURE_TIMEOUT' : 'PICTURE_FAILED' }
   }
   const { ok, data, width, height, scale, problems } = asRecord(answer)
