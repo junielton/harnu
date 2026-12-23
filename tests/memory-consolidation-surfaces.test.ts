@@ -39,6 +39,7 @@ beforeEach(() => {
     })),
     memoryConsolidationView: view,
     memoryConsolidationSet: set,
+    memoryProposals: vi.fn(async () => ({ ok: true, data: { parked: [], applied: [] } })),
     foldersLoad: vi.fn(async () => []),
     userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] }))
   }
