@@ -999,7 +999,8 @@ describe('one entry of the saved state that holds no state', () => {
   it('drops that entry only, keeps a copy, and calls nothing for that repository today', async () => {
     const good = await repo('example-web')
     const bad = await repo('web-api')
-    await pin(good, bad)
+    // The held one is looked at first: behind a call it would only hear that the runner is busy.
+    await pin(bad, good)
     await turn(good, true)
     await turn(bad, true)
     const file = path.join(env.userData, 'memory-runner', 'state.json')
@@ -1086,8 +1087,7 @@ describe('a saved state that cannot be read back', () => {
 
   it.each([
     ['text that is not JSON', '{ "repos": { half'],
-    ['JSON that is not a state', 'null'],
-    ['a repository entry with its fields gone', '{"repos":{"/x":{}},"spentAll":{}}']
+    ['JSON that is not a state', 'null']
   ])('keeps %s aside and calls no model until the next day', async (_, content) => {
     const r = await repo('example-web')
     await pin(r)
