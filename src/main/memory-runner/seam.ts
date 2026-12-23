@@ -12,14 +12,24 @@
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { resolveClaudePath } from '../claude-cli'
 import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
-import { getTaskState } from '../detect/task-state-hub'
+import { addTaskEventObserver, getTaskState, type HookTaskEvent } from '../detect/task-state-hub'
 import { getFleetFolders } from '../fleet-model'
 import type { FolderEntry } from '../folder-model'
 import type { TaskState } from '../hook-state'
+import { atomicWriteFile } from '../mcp/atomic-write'
+import { isFolderDenied } from '../mcp/permission-core'
+import { readMissionsDeduped, type DedupedMissions } from '../missions/store'
+import { parseCard, type RoadmapCard } from '../roadmap-core'
 import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
 import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-runner'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 import { readFrom, type ReadResult } from '../your-move/transcript'
+import {
+  getUserProjectMemoryConsolidation,
+  readUserProjects,
+  setUserProjectMemoryConsolidation,
+  type UserProjectsFile
+} from '../user-projects'
 
 type Exact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -61,6 +71,34 @@ type ResolveClaudePath = () => Promise<string | null>
 type SpawnChild = (file: string, args: readonly string[], opts?: SpawnChildOptions) => SpawnedChild
 
 export const readFromPinned: Exact<typeof readFrom, ReadFrom> = true
+type AddTaskEventObserver = (cb: (ev: HookTaskEvent) => void) => () => void
+type AtomicWriteFile = (targetPath: string, body: string, mode: number) => Promise<void>
+type IsFolderDenied = (folder: string, denyFolders: readonly string[], homeDir?: string) => boolean
+type ReadMissionsDeduped = (
+  roots: readonly string[],
+  opts: { includeClosed: boolean }
+) => Promise<DedupedMissions>
+type ParseCard = (content: string, slug: string) => RoadmapCard
+type ReadUserProjects = () => Promise<UserProjectsFile>
+type GetConsolidation = (targetPath: string) => Promise<boolean>
+type SetConsolidation = (targetPath: string, enabled: boolean) => Promise<UserProjectsFile>
+
+export const addTaskEventObserverPinned: Exact<typeof addTaskEventObserver, AddTaskEventObserver> =
+  true
+export const atomicWriteFilePinned: Exact<typeof atomicWriteFile, AtomicWriteFile> = true
+export const isFolderDeniedPinned: Exact<typeof isFolderDenied, IsFolderDenied> = true
+export const readMissionsDedupedPinned: Exact<typeof readMissionsDeduped, ReadMissionsDeduped> =
+  true
+export const parseCardPinned: Exact<typeof parseCard, ParseCard> = true
+export const readUserProjectsPinned: Exact<typeof readUserProjects, ReadUserProjects> = true
+export const getUserProjectMemoryConsolidationPinned: Exact<
+  typeof getUserProjectMemoryConsolidation,
+  GetConsolidation
+> = true
+export const setUserProjectMemoryConsolidationPinned: Exact<
+  typeof setUserProjectMemoryConsolidation,
+  SetConsolidation
+> = true
 export const getFleetFoldersPinned: Exact<typeof getFleetFolders, GetFleetFolders> = true
 export const getTaskStatePinned: Exact<typeof getTaskState, GetTaskState> = true
 export const resolveClaudePathPinned: Exact<typeof resolveClaudePath, ResolveClaudePath> = true
@@ -74,15 +112,23 @@ export const isNoiseEntryPinned: Exact<typeof isNoiseEntry, IsNoiseEntry> = true
 export const isChainParticipantPinned: Exact<typeof isChainParticipant, IsChainParticipant> = true
 
 export {
+  addTaskEventObserver,
+  atomicWriteFile,
   getFleetFolders,
   getTaskState,
+  getUserProjectMemoryConsolidation,
   headlessArgv,
   headlessFlag,
   isChainParticipant,
+  isFolderDenied,
   isNoiseEntry,
   readFrom,
+  parseCard,
+  readMissionsDeduped,
+  readUserProjects,
   resolveClaudePath,
   resolveFolderRouting,
   sanitizeSpawnEnv,
+  setUserProjectMemoryConsolidation,
   spawnChild
 }
