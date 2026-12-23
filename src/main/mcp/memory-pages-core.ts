@@ -163,7 +163,8 @@ function flowItems(raw: string): string[] {
 
 /** Where the frontmatter closes (the index of its second `---` line), or -1. */
 function frontmatterEnd(lines: readonly string[]): number {
-  if (lines[0]?.trimEnd() !== '---') return -1
+  // Some editors save with a byte order mark: read past it, and leave it in the file.
+  if (lines[0]?.replace(/^\uFEFF/, '').trimEnd() !== '---') return -1
   return lines.findIndex((l, i) => i > 0 && l.trimEnd() === '---')
 }
 
