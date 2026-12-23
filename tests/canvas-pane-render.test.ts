@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { Graph } from '@antv/x6'
+import { Graph, Registry } from '@antv/x6'
 import DiagramPane from '../src/renderer/src/components/DiagramPane.vue'
 import {
   CANVAS_MAX_SCALE,
@@ -454,5 +454,52 @@ describe('DiagramPane', () => {
     expect(canvasRead).not.toHaveBeenCalled()
     expect(w.text()).toContain("isn't a canvas file")
     w.unmount()
+  })
+})
+
+describe('canvas-graph — a graph that draws at once routes each arrow once', () => {
+  let graph: Graph | null = null
+  const real = Registry.Router.registry.get('manhattan')!
+  let searches = 0
+
+  beforeEach(() => {
+    searches = 0
+    Graph.registerRouter(
+      'manhattan',
+      function (...args: Parameters<typeof real>) {
+        searches++
+        return real.apply(this, args)
+      },
+      true
+    )
+  })
+  afterEach(() => {
+    Graph.registerRouter('manhattan', real, true)
+    graph?.dispose()
+    graph = null
+  })
+
+  const drawn = (doc: CanvasDocument): Graph => {
+    const palette = readCanvasPalette()
+    graph = createCanvasGraph({
+      container: host(),
+      palette,
+      width: 800,
+      height: 600,
+      drawNow: true
+    })
+    renderCanvasDocument(graph, doc, palette)
+    return graph
+  }
+
+  it('runs no library search for an arrow Harnu routes itself', () => {
+    const g = drawn(DOC)
+    expect(searches).toBe(0)
+    expect(g.getEdges()[0].getRouter()).toMatchObject({ name: 'normal' })
+  })
+
+  it('still runs it for an arrow the file gives that router', () => {
+    drawn({ ...DOC, edges: [{ ...DOC.edges[0], router: 'manhattan' }] })
+    expect(searches).toBeGreaterThan(0)
   })
 })
