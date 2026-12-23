@@ -8,7 +8,14 @@
  * `auto`: Harnu decides all three here.
  */
 
-import { TYPED_TITLE_MAX, type TypedPageKind } from '../mcp/memory-pages-core'
+import { lintSecrets, MEMORY_ENTRY_MAX_CHARS } from '../mcp/memory-core'
+import { normalizeWatch } from '../mcp/memory-entries'
+import {
+  EVIDENCE_MAX,
+  TYPED_PAGE_KINDS,
+  TYPED_TITLE_MAX,
+  type TypedPageKind
+} from '../mcp/memory-pages-core'
 import type { TranscriptEntry } from '../transcript-truth'
 import { isChainParticipant, isNoiseEntry } from './seam'
 
@@ -42,6 +49,33 @@ export interface LiveTarget {
   validFrom: string
   bodyHash: string
 }
+
+/** A proposal as the reply carries it. Nothing in it is trusted, its types included. */
+export interface RawProposal {
+  kind: string
+  title: string
+  body: string
+  evidence: string[]
+  watches?: string[]
+  supersedes?: string
+}
+
+export interface ValidProposal extends RawProposal {
+  kind: Kind
+  /** Computed by {@link validateProposal}, never read from the model. */
+  taint?: 'tool-output'
+}
+
+export type Refusal =
+  | 'BAD_KIND'
+  | 'BAD_TITLE'
+  | 'BAD_BODY'
+  | 'SECRET'
+  | 'NO_EVIDENCE'
+  | 'TOO_MUCH_EVIDENCE'
+  | 'UNKNOWN_SPAN'
+  | 'DUPLICATE'
+  | 'PROPOSAL_LIMIT'
 
 /** Most characters of one staged input, header and digest included. */
 export const TICK_INPUT_MAX_CHARS = 96_000
@@ -272,5 +306,104 @@ export function buildTickInput(i: {
     date: i.date,
     spans: Object.fromEntries(spans.map(({ id, source, text }) => [id, { source, text }])),
     dropped
+  }
+}
+
+// ---- Validation -----------------------------------------------------------------
+
+/** Shortest title, in characters, after the trim. */
+const TITLE_MIN = 8
+/** A body and a tool span that share this many characters taint the proposal. */
+const TAINT_RUN = 40
+
+const HAS_LINE_BREAK = /[\n\r\u000B\u000C\u0085\u2028\u2029]/
+
+/** A text as overlap is measured: staged, without invisible characters, whitespace collapsed. */
+const comparable = (text: string): string =>
+  noMentions(text)
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Whether `body` shares a run of {@link TAINT_RUN} characters with any tool span. */
+function sharesToolText(body: string, staged: StagedInput): boolean {
+  const runs = new Set<string>()
+  for (const span of Object.values(staged.spans)) {
+    if (span.source !== 'tool') continue
+    const text = comparable(span.text)
+    for (let i = 0; i + TAINT_RUN <= text.length; i++) runs.add(text.slice(i, i + TAINT_RUN))
+  }
+  const text = comparable(body)
+  for (let i = 0; i + TAINT_RUN <= text.length; i++) {
+    if (runs.has(text.slice(i, i + TAINT_RUN))) return true
+  }
+  return false
+}
+
+/**
+ * Check one proposal of a reply against the input that was staged. The result is built field by
+ * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
+ * here: it cites a tool span, or its body repeats one. A refusal never echoes the text.
+ */
+export function validateProposal(
+  raw: RawProposal,
+  staged: StagedInput
+): { ok: true; proposal: ValidProposal } | { ok: false; code: Refusal; reason: string } {
+  const no = (code: Refusal, reason: string): { ok: false; code: Refusal; reason: string } => ({
+    ok: false,
+    code,
+    reason
+  })
+  const given: Obj = isObj(raw) ? raw : {}
+
+  const kind = TYPED_PAGE_KINDS.find((k) => k === given.kind)
+  if (!kind) return no('BAD_KIND', `kind is one of ${TYPED_PAGE_KINDS.join(', ')}`)
+  const title = typeof given.title === 'string' ? given.title.trim() : ''
+  if (title.length < TITLE_MIN || title.length > TYPED_TITLE_MAX || HAS_LINE_BREAK.test(title)) {
+    return no('BAD_TITLE', `a title is one line of ${TITLE_MIN} to ${TYPED_TITLE_MAX} characters`)
+  }
+  const body = typeof given.body === 'string' ? given.body : ''
+  if (!body.trim() || body.length > MEMORY_ENTRY_MAX_CHARS) {
+    return no('BAD_BODY', `a body is 1 to ${MEMORY_ENTRY_MAX_CHARS} characters`)
+  }
+  const watches = Array.isArray(given.watches)
+    ? [
+        ...new Set(
+          given.watches
+            .filter((w): w is string => typeof w === 'string')
+            .map(normalizeWatch)
+            .filter(Boolean)
+        )
+      ]
+    : []
+  for (const text of [title, body, watches.join('\n')]) {
+    const secret = lintSecrets(text)
+    if (!secret.ok) return no('SECRET', `it looks like it holds a secret (${secret.kind})`)
+  }
+  const cited: unknown[] = Array.isArray(given.evidence) ? given.evidence : []
+  if (cited.length === 0) return no('NO_EVIDENCE', 'it cites no span')
+  if (cited.length > EVIDENCE_MAX) {
+    return no('TOO_MUCH_EVIDENCE', `it cites more than ${EVIDENCE_MAX} spans`)
+  }
+  const evidence = cited.filter(
+    (id): id is string => typeof id === 'string' && Object.hasOwn(staged.spans, id)
+  )
+  if (evidence.length !== cited.length) return no('UNKNOWN_SPAN', 'it cites a span not staged')
+
+  const tainted =
+    evidence.some((id) => staged.spans[id].source === 'tool') || sharesToolText(body, staged)
+  return {
+    ok: true,
+    proposal: {
+      kind,
+      title,
+      body,
+      evidence,
+      ...(watches.length ? { watches } : {}),
+      ...(typeof given.supersedes === 'string' && given.supersedes
+        ? { supersedes: given.supersedes }
+        : {}),
+      ...(tainted ? { taint: 'tool-output' as const } : {})
+    }
   }
 }
