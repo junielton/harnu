@@ -62,6 +62,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(translated).toMatch(/claude/)
     expect(translated).toMatch(/Anthropic/)
     expect(translated).toMatch(/endpoint/)
+    expect(translated).toMatch(/nome da pasta/)
     expect(translated).not.toBe(text)
   })
 
@@ -83,6 +84,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
       'blocked',
       'state-unreadable',
       'other-provider',
+      'settings-unreadable',
       'check-failed'
     ]
     for (const locale of [en, ptBR]) {
@@ -148,6 +150,9 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(section).toMatch(/organization's managed settings set/i)
     expect(section).toMatch(/any of its worktrees/i)
     expect(section).toMatch(/worktree that has been removed since is treated like any other/i)
+    expect(section).toMatch(/model that is not Anthropic's/i)
+    expect(section).toMatch(/gateway that answers with Anthropic's (own )?model names/i)
+    expect(section).toMatch(/transcript is gone/i)
     // Deleting the file is not the same: a page it had replaced stays replaced, with no successor.
     expect(section).not.toMatch(/delete the file or/i)
   })
@@ -161,6 +166,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(row).toMatch(/folder's name.*titles/i)
     expect(row).toMatch(/does not run.*another provider/i)
     expect(row).toMatch(/organization's managed settings set/i)
+    expect(row).toMatch(/Harnu's own environment sets/i)
     expect(row).toMatch(/`claude`/)
     expect(row).toMatch(/transcript excerpts and digests/i)
     expect(row).toMatch(/only for a repo where you turned (it|consolidation) on/i)
