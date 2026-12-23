@@ -36,6 +36,7 @@ import { handoffPreview, isTypedHandoff, NOTES_MAX_CHARS } from './handoff-core'
 import * as path from 'node:path'
 import { dataDirAt } from '../data-dir'
 import { renderEntryMeta, type EntryMeta } from './memory-entries'
+import { typedPageKind } from './memory-pages-core'
 import { findSecret } from './secret-patterns'
 
 // ---- Constants --------------------------------------------------------------
@@ -248,7 +249,9 @@ const PAGE_SUBDIRS: Record<string, { requireExists: boolean; appendable: boolean
   // the dir, so a learning record is `learning/record-0001-intro`, never
   // `learning/records/0001-intro`). Plain body files, create-on-append OK — same
   // policy as `sessions`.
-  learning: { requireExists: false, appendable: true }
+  learning: { requireExists: false, appendable: true },
+  // Memory U3: typed pages, `pages/<kind>-<slug>` only (the gate checks the name).
+  pages: { requireExists: false, appendable: true }
 }
 
 /** Single-segment root pages, with their write policy. */
@@ -276,7 +279,7 @@ function withMd(slug: string): string {
  * Accepted shapes:
  *  - a root page: `hot` | `decisions` | `index`;
  *  - a sub-page: `roadmap/<slug>` | `sessions/<slug>` | `archive/<slug>` |
- *    `learning/<slug>`, where `<slug>` is a single filesystem-safe segment
+ *    `learning/<slug>` | `pages/<kind>-<slug>`, where `<slug>` is a single filesystem-safe segment
  *    (`.md` optional). Harnu Learn (T123) flattens mission/path/resources/records
  *    into `learning/<slug>` for this reason — the gate never allows a third
  *    segment (see the `learning/records/NNNN` rejection this shape replaces).
@@ -321,13 +324,19 @@ export function parseMemoryPage(page: unknown): PageResult {
     if (!policy) {
       return {
         ok: false,
-        detail: `unknown page directory "${dir}" (expected roadmap | sessions | archive | learning)`
+        detail: `unknown page directory "${dir}" (expected roadmap | sessions | archive | learning | pages)`
       }
     }
     if (!SAFE_SEGMENT.test(slugRaw)) {
       return { ok: false, detail: `invalid page name "${slugRaw}"` }
     }
     const slug = stripMd(slugRaw)
+    if (dir === 'pages' && typedPageKind(slug) === null) {
+      return {
+        ok: false,
+        detail: `invalid typed page "${raw}" (expected pages/<decision|gotcha|rule|concept>-<slug>, slug in lowercase words joined by "-")`
+      }
+    }
     return {
       ok: true,
       value: {
