@@ -570,7 +570,8 @@ async function derive(
       ? {
           branch: {
             name: label,
-            base: clean(state.base),
+            // On the default branch the base is the branch itself and says nothing.
+            base: state.base === raw ? '' : clean(state.base),
             ahead: state.ahead,
             uncommitted: state.uncommitted,
             ...(state.lastCommit ? { lastCommit: state.lastCommit } : {})
