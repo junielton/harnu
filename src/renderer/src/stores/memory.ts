@@ -23,14 +23,20 @@ export interface HandoffInjectionState {
  * button forces a bypass.
  */
 
+/** The lines that bound a typed handoff's Notes block; the renderer would print them as text. */
+const NOTES_MARKER = /^<!-- harnu:notes:(?:begin|end) -->[ \t]*(?:\r?\n|$)/gm
+
 /**
- * A page as the pane renders it: a typed handoff without its frontmatter block, which is machine
- * data the title and the "Last injected" line already say; any other page as it was written.
+ * A page as the pane renders it: a typed handoff without the machine data around what a person
+ * reads (its frontmatter block and its two Notes marker lines); any other page as it was written.
  */
 export function pageProse(page: string): string {
   const block = /^---\r?\n(?:(?!---).*\r?\n)*---[ \t]*(?:\r?\n|$)/.exec(page)?.[0]
   if (!block || !/^kind: handoff[ \t]*\r?$/m.test(block)) return page
-  return page.slice(block.length).replace(/^(?:\r?\n)+/, '')
+  return page
+    .slice(block.length)
+    .replace(/^(?:\r?\n)+/, '')
+    .replace(NOTES_MARKER, '')
 }
 
 /** How long a cached read stays fresh before the next `load` re-probes. */
