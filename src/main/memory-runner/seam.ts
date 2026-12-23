@@ -9,6 +9,7 @@
  * the same type is not caught.
  */
 
+import type { RmOptions } from 'node:fs'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { resolveClaudePath } from '../claude-cli'
 import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
@@ -20,6 +21,7 @@ import { atomicWriteFile } from '../mcp/atomic-write'
 import { isFolderDenied } from '../mcp/permission-core'
 import { readMissionsDeduped, type DedupedMissions } from '../missions/store'
 import { parseCard, type RoadmapCard } from '../roadmap-core'
+import { rawRm } from '../raw-fs'
 import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
 import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-runner'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
@@ -78,6 +80,7 @@ type ReadMissionsDeduped = (
   roots: readonly string[],
   opts: { includeClosed: boolean }
 ) => Promise<DedupedMissions>
+type RawRm = (target: string, opts: RmOptions) => Promise<void>
 type ParseCard = (content: string, slug: string) => RoadmapCard
 type ReadUserProjects = () => Promise<UserProjectsFile>
 type GetConsolidation = (targetPath: string) => Promise<boolean>
@@ -90,6 +93,7 @@ export const isFolderDeniedPinned: Exact<typeof isFolderDenied, IsFolderDenied> 
 export const readMissionsDedupedPinned: Exact<typeof readMissionsDeduped, ReadMissionsDeduped> =
   true
 export const parseCardPinned: Exact<typeof parseCard, ParseCard> = true
+export const rawRmPinned: Exact<typeof rawRm, RawRm> = true
 export const readUserProjectsPinned: Exact<typeof readUserProjects, ReadUserProjects> = true
 export const getUserProjectMemoryConsolidationPinned: Exact<
   typeof getUserProjectMemoryConsolidation,
@@ -124,6 +128,7 @@ export {
   isNoiseEntry,
   readFrom,
   parseCard,
+  rawRm,
   readMissionsDeduped,
   readUserProjects,
   resolveClaudePath,

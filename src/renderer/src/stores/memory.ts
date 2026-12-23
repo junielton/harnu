@@ -207,7 +207,12 @@ export const useMemoryStore = defineStore('memory', () => {
 
   async function loadConsolidation(folder: string): Promise<void> {
     if (!folder) return
-    const res = await window.api.memoryConsolidationView(folder).catch(() => null)
+    let res: Awaited<ReturnType<typeof window.api.memoryConsolidationView>> | null = null
+    try {
+      res = await window.api.memoryConsolidationView(folder)
+    } catch {
+      // No view: the pane shows the folder as not consolidating.
+    }
     const next = new Map(views.value)
     if (res?.ok) next.set(folder, res.data)
     else next.delete(folder)

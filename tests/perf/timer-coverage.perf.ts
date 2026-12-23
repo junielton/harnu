@@ -65,6 +65,9 @@ const UNCOVERED: Record<string, [number, string]> = {
   'browser/view-host.ts': [1, 'sweep over the open browser panes (at most 4 per folder)'],
   'fleet-model.ts': [1, `degraded-watcher poll of the whole fleet scan; ${FOLLOW_UP}`],
   'memory-digest.ts': [1, `digest catch-up over every repo's memory; ${FOLLOW_UP}`],
+  // The poll compares due times over the enabled repos; a repo's board and digests are read only
+  // when it is due. The second runs only while a call is in flight.
+  'memory-runner/runtime.ts': [2, `consolidation poll and in-flight watch; ${FOLLOW_UP}`],
   'companion/mission-state.ts': [1, `reads every open mission; ${FOLLOW_UP}`],
   'missions/observer.ts': [
     1,
