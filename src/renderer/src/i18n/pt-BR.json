@@ -836,6 +836,8 @@
       "error": "A sessão {session} não foi consolidada: a chamada falhou",
       "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
       "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
+      "otherModel": "{n} sessão ficou de fora: um modelo que não é da Anthropic respondeu nela | {n} sessões ficaram de fora: um modelo que não é da Anthropic respondeu nelas",
+      "settingsUnreadableIn": "Não rodou: não foi possível ler um arquivo de configurações do Claude na pasta “{folder}”. Corrija o arquivo para a consolidação voltar a rodar.",
       "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
       "skipped": {
         "nothing-new": "Nada novo para consolidar",
@@ -848,6 +850,7 @@
         "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
         "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação",
         "other-provider": "Não rodou: esta pasta usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
+        "settings-unreadable": "Não rodou: não foi possível ler um arquivo de configurações do Claude. Corrija o arquivo para a consolidação voltar a rodar.",
         "check-failed": "Não rodou: o Harnu não conseguiu ler o que precisa deste repositório"
       },
       "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
