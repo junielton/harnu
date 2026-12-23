@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { MCP_TOOLS } from '../../src/main/mcp/tool-catalog'
@@ -11,6 +10,7 @@ import {
   closedCallRouting,
   memoryRunnerPrompt
 } from '../../src/main/memory-runner/policy'
+import { realTmpdir } from '../helpers/tmp'
 
 /**
  * Memory U3 S-3 — the closed call. A tick is one `claude -p` turn that can read its standard input
@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: () => undefined, on: () => undefined }
 }))
 
-userData.dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-runner-argv-'))
+userData.dir = mkdtempSync(path.join(realTmpdir(), 'harnu-runner-argv-'))
 afterAll(() => rmSync(userData.dir, { recursive: true, force: true }))
 
 const RUNNER = path.join(__dirname, '../../src/main/memory-runner')
