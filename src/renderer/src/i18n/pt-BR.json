@@ -855,7 +855,8 @@
         "other-provider": "Não rodou: esta pasta usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
         "settings-unreadable": "Não rodou: não foi possível ler um arquivo de configurações do Claude. Corrija o arquivo para a consolidação voltar a rodar.",
         "transcripts-unreadable": "Não rodou: o Harnu não consegue abrir uma pasta de transcripts do Claude. A consolidação aguarda até conseguir.",
-        "check-failed": "Não rodou: o Harnu não conseguiu ler o que precisa deste repositório"
+        "check-failed": "Não rodou: o Harnu não conseguiu ler o que precisa deste repositório",
+        "log-unreadable": "Pausado: não foi possível ler ou gravar o log de propostas"
       },
       "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
     },
@@ -863,6 +864,7 @@
       "waiting": "Esperando você",
       "applied": "Aplicadas",
       "empty": "Nada esperando e nada para reverter.",
+      "unreadable": "O Harnu não consegue ler ou gravar {file} na memória deste projeto. Nada é consolidado e nenhuma proposta pode ser vista ou respondida até você corrigir ou mover esse item.",
       "kind": {
         "decision": "Decisão",
         "gotcha": "Gotcha",

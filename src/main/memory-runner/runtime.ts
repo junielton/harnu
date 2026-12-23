@@ -35,6 +35,7 @@ import {
   asProposal,
   laneCounts,
   loggedDigests,
+  logProblem,
   pagesByProposal,
   pagesFrom,
   unsettled,
@@ -98,6 +99,7 @@ const MAX_REPLY_CHARS = 5_000_000
 
 const BUDGET_NOTICE = 'Memory consolidation paused for today: daily budget reached'
 const STATE_NOTICE = 'Memory consolidation paused for today: its saved state could not be read'
+const LOG_NOTICE = 'Memory consolidation paused: its proposal log cannot be read or written'
 
 export type SkipReason =
   | 'nothing-new'
@@ -115,6 +117,7 @@ export type SkipReason =
   | 'digests-off'
   | 'digests-unreadable'
   | 'check-failed'
+  | 'log-unreadable'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
 
@@ -163,6 +166,8 @@ export interface ConsolidationView {
   /** The date of the oldest digest still to consolidate. */
   oldestPending: string | null
   pending: number
+  /** The part of the proposal log that cannot be read or written. */
+  unreadable: string | null
 }
 
 interface Counted {
@@ -560,7 +565,8 @@ async function skip(at: Location, reason: SkipReason, where?: { folder: string }
 async function pausedSkip(
   folder: string,
   at: Location,
-  reason: 'daily-budget' | 'global-budget' | 'state-unreadable'
+  reason: 'daily-budget' | 'global-budget' | 'state-unreadable' | 'log-unreadable',
+  file?: string
 ): Promise<void> {
   const today = localDate(Date.now())
   const tell = await updateState(at.memoryDir, (repo) => {
@@ -573,7 +579,13 @@ async function pausedSkip(
   await notices
     .dispatch('notify.push', {
       folderPath: folder,
-      title: reason === 'state-unreadable' ? STATE_NOTICE : BUDGET_NOTICE,
+      title:
+        reason === 'state-unreadable'
+          ? STATE_NOTICE
+          : reason === 'log-unreadable'
+            ? LOG_NOTICE
+            : BUDGET_NOTICE,
+      ...(file ? { description: file } : {}),
       kind: 'warning'
     })
     .catch(() => undefined)
@@ -1040,6 +1052,13 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     return null
   }
 
+  // Nothing is decided, or paid for, over a log that cannot say what it already holds.
+  const unreadable = await logProblem(at.memoryDir)
+  if (unreadable) {
+    await pausedSkip(folder, at, 'log-unreadable', unreadable)
+    return null
+  }
+
   await completeSupersedes(at.memoryDir)
   // What a quit, or a switch flipped in the middle of a tick, left half done: finished with no call.
   const left = await settleProposals(folder, at.memoryDir, await unsettled(at.memoryDir))
@@ -1316,12 +1335,13 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
     : []
   const otherModel = repo?.otherModel?.length
   const last = repo?.lastReport ?? null
-  const { waiting, applied } = await laneCounts(at.memoryDir)
+  const { waiting, applied, unreadable } = await laneCounts(at.memoryDir)
   return {
     enabled,
     approval: await getUserProjectMemoryApproval(at.checkout),
     waiting,
     applied,
+    unreadable,
     lastReport: last && otherModel ? { ...last, otherModel } : last,
     oldestPending: pending[0]?.slice(0, 10) ?? null,
     pending: pending.length

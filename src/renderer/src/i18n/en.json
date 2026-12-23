@@ -855,7 +855,8 @@
         "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with.",
         "settings-unreadable": "Not run: a Claude settings file cannot be read. Fix it, and consolidation runs again.",
         "transcripts-unreadable": "Not run: Harnu cannot open a folder of Claude transcripts. Consolidation waits until it can.",
-        "check-failed": "Not run: Harnu could not read what it needs from this repository"
+        "check-failed": "Not run: Harnu could not read what it needs from this repository",
+        "log-unreadable": "Paused: the proposal log can't be read or written"
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
     },
@@ -863,6 +864,7 @@
       "waiting": "Waiting for you",
       "applied": "Applied",
       "empty": "Nothing waits and nothing can be reverted.",
+      "unreadable": "Harnu can't read or write {file} in this project's memory. Nothing is consolidated and no proposal can be shown or answered until you fix or move it.",
       "kind": {
         "decision": "Decision",
         "gotcha": "Gotcha",
