@@ -16,7 +16,7 @@ On disk, it's just files:
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
 - **`sessions/`** — dated digests that Harnu writes for your sessions, one file per session and day (see [When a digest is written](#when-a-digest-is-written)).
 - **`archive/`** — older material that's been superseded but kept for reference.
-- **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file. The folder appears with the first one.
+- **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file, written by a session or by [memory consolidation](#memory-consolidation). The folder appears with the first one.
 
 Because it's plain markdown in your repo, you can read or edit any of it by hand in your normal editor — nothing about the format requires going through Harnu, and hand-editing or deleting a file never corrupts anything else.
 
@@ -140,13 +140,15 @@ While it runs it shows how far it is, and **Stop** ends it after the session bei
 
 ## The memory pane
 
-Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs:
+Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs, and a fourth where [memory consolidation](#memory-consolidation) is on:
 
 - **Hot** — renders `hot.md`, under one line saying what a session was last given: the time, how it started, the size and the session (plus the branch when that branch's own page was used, and `+ prompts` after a compaction), or that nothing was given yet, or that it is off for this folder.
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
 
-The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking.
+- **Proposed** — only with consolidation on. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is.
+
+The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
 
 ## Decisions that replace each other
 
@@ -175,6 +177,24 @@ watches: [src/main/watcher.ts, watcher]
 - `watches` works as it does for decisions: a new mission on those files or words gets the page back.
 
 A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them. If **Ask before agent actions** is on, the confirm shows the page's title, its evidence and its text before anything is written. When a write replaces an older page or line, the confirm names it by id and title, and lists what the new one watches; this goes for `decisions.md` too.
+
+## Memory consolidation
+
+Consolidation reads your past sessions and writes what they decided into project memory, so you don't have to ask a session to do it. **It is off until you turn it on**, one repository at a time.
+
+**Turning it on.** Right-click the repository and choose **Agent access ▸ Turn on memory consolidation…**. Harnu first says what it sends, and nothing changes until you confirm. Its worktrees share the setting. **Turn off memory consolidation** in the same menu stops it at once, including a run in progress, and keeps everything already written.
+
+**What it sends.** Transcript excerpts and digests of that repository's sessions go to your model provider through your own `claude` CLI, with your login or your custom endpoint. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
+
+**When it runs.** One session at a time, across all your repositories: once an hour, and every couple of minutes while older sessions are still waiting. It waits while a session is working in the repository or was active in the last 10 minutes, and stops a run if one starts. On turn-on it also goes back over the last 30 days, but only for sessions that ended badly (a failed stop, no commits, unmet criteria, or a task dispatched again).
+
+**Limits.** A repository can use up to 4 million tokens a day, and all repositories together 10 million. When a limit is reached, Harnu tells you once that day and carries on the next.
+
+**What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
+
+**What it does not do yet.** A finding that is not solid enough to write is only counted: there is no list to review and no undo button. To see what was written, look in `pages/`. To take a page back, delete the file or add a `retracted: YYYY-MM-DD` line to the block at its top.
+
+**If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
 
 ## Memory is context, not instructions
 
