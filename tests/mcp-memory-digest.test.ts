@@ -1,7 +1,27 @@
-import { describe, it, expect } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir },
+  ipcMain: { handle: (): void => {} }
+}))
+
+import type { HookTaskEvent } from '../src/main/detect/task-state-hub'
+import { createHandoffWriter } from '../src/main/memory-handoff'
+import {
+  createDigestEngine,
+  LONG_IDLE_MS,
+  type DigestEngineDeps
+} from '../src/main/mcp/digest-engine'
+import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
+import { deriveTranscriptTruth } from '../src/main/transcript-truth'
 import {
   buildTimeline,
   extractHotPreview,
+  memoryDirFor,
   parseDigestMeta,
   parseProvenanceLine,
   renderProvenance,
@@ -237,5 +257,143 @@ describe('buildTimeline', () => {
 
   it('is empty for no digests', () => {
     expect(buildTimeline([])).toEqual([])
+  })
+})
+
+// ---- the handoff on the digest edges (memory U2) -----------------------------
+
+const T0 = Date.parse('2026-12-23T12:00:00.000Z')
+const A = 'aaaaaaaa-0000-4000-8000-000000000001'
+const B = 'bbbbbbbb-0000-4000-8000-000000000002'
+const HANDOFF_MS = 30_000
+
+const edge = (sessionId: string, event: string, taskState: string): HookTaskEvent =>
+  ({ sessionId, event, taskState, ts: Date.now(), source: 'hook' }) as HookTaskEvent
+
+describe('the handoff on digest edges', () => {
+  const dirs: string[] = []
+  let folder: string
+  let logs: string[]
+  let writes: { sessionId: string; done: Promise<void> }[]
+  let digests: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(T0)
+    folder = mkRealTmp('harnu-edges-')
+    dirs.push(folder)
+    userData.dir = join(folder, 'userData')
+    mkdirSync(join(folder, 'work'))
+    folder = join(folder, 'work')
+    logs = []
+    writes = []
+  })
+  afterEach(() => vi.useRealTimers())
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
+
+  /** A session with no commit and too few turns to be digested, and the real handoff writer. */
+  function engine(userTurns = 2): ReturnType<typeof createDigestEngine> {
+    const writer = createHandoffWriter({
+      now: () => Date.now(),
+      locale: () => 'en',
+      prs: async () => null,
+      log: (m) => logs.push(m)
+    })
+    const facts: TranscriptFacts = { ...emptyFacts(), userTurns }
+    digests = vi.fn(async () => ({ ok: true }))
+    return createDigestEngine({
+      resolveSession: async () => ({ transcriptPath: '/t/x.jsonl', folder }),
+      readFacts: async () => ({ facts, offset: 1 }),
+      readTruth: async () => deriveTranscriptTruth([]),
+      gatherGit: async () => ({ kind: 'no-git' }),
+      writeDigest: digests,
+      writeHandoff: (dir, sessionId, opts) => {
+        const done = writer(dir, sessionId, opts)
+        writes.push({ sessionId, done })
+        return done
+      },
+      memoryCheckout: async (dir) => dir,
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
+    } as DigestEngineDeps)
+  }
+
+  const hotPath = (): string => join(memoryDirFor(folder), 'hot.md')
+  const written = (): Promise<unknown> => Promise.all(writes.map((w) => w.done))
+  const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+
+  it('handoff regenerates on every digest edge regardless of commits', async () => {
+    const e = engine()
+    mkdirSync(memoryDirFor(folder), { recursive: true })
+    writeFileSync(hotPath(), 'an old snapshot\n')
+
+    // Two idle edges, 10 s apart: each is the 5-minute idle timer of its session.
+    e.onTaskEdge(edge(A, 'Stop', 'idle'))
+    await pass(10_000)
+    e.onTaskEdge(edge(B, 'Stop', 'idle'))
+    await pass(LONG_IDLE_MS - 10_000)
+    await pass(10_000)
+    expect(writes).toEqual([])
+    await pass(HANDOFF_MS - 1)
+    expect(writes).toEqual([])
+    await pass(1)
+    expect(writes.map((w) => w.sessionId)).toEqual([B])
+    await written()
+
+    // The digest page stays behind its commit gate; the handoff does not.
+    expect(digests).not.toHaveBeenCalled()
+    const page = readFileSync(hotPath(), 'utf8')
+    expect(page).toContain('kind: handoff')
+    expect(page).toContain(`session: ${B}`)
+    expect(parseProvenanceLine(page)).toMatchObject({ author: 'harnu', sessionId: B })
+    expect(logs).toEqual(['[memory:handoff] hot.md derived — _ (session bbbbbbbb)'])
+    e.close()
+  })
+
+  it('session end and pre-compact write the handoff at once', async () => {
+    const e = engine(3)
+    for (const [event, state] of [
+      ['SessionEnd', 'completed'],
+      ['SessionEnd', 'idle'],
+      ['PreCompact', 'working']
+    ]) {
+      const before = writes.length
+      // No timer is advanced: awaiting the edge is enough.
+      await e.onTaskEdge(edge(A, event, state))
+      expect(writes).toHaveLength(before + 1)
+    }
+    expect(existsSync(hotPath())).toBe(true)
+
+    // A `completed` edge and an idle edge wait for the 30 s.
+    writes = []
+    await pass(60_000)
+    await e.onTaskEdge(edge(A, 'Stop', 'completed'))
+    await pass(HANDOFF_MS - 1)
+    expect(writes).toEqual([])
+    await pass(1)
+    expect(writes).toHaveLength(1)
+    await written()
+
+    e.onTaskEdge(edge(A, 'Stop', 'idle'))
+    await pass(LONG_IDLE_MS)
+    expect(writes).toHaveLength(1)
+    await pass(HANDOFF_MS - 1)
+    expect(writes).toHaveLength(1)
+    await pass(1)
+    expect(writes).toHaveLength(2)
+    await written()
+
+    // A trailing write of an identical page is skipped.
+    const page = readFileSync(hotPath(), 'utf8')
+    logs = []
+    await pass(60_000)
+    await e.onTaskEdge(edge(A, 'Stop', 'completed'))
+    await pass(HANDOFF_MS)
+    expect(writes).toHaveLength(3)
+    await written()
+    expect(readFileSync(hotPath(), 'utf8')).toBe(page)
+    expect(logs).toEqual([])
+    e.close()
   })
 })
