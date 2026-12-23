@@ -2176,7 +2176,8 @@ async function createPtyUnguarded(
       // Memory U2: only the operator's own session is given the memory handoff at its start.
       const hookBlob = hookSettingsProvider({
         ...(runWithheld ? { runTools: true } : {}),
-        role: sessionStartRole({ trust, scoped: !!scopedSpawn, run: runWithheld })
+        role: sessionStartRole({ trust, scoped: !!scopedSpawn, run: runWithheld }),
+        ...(kind === 'claude-fork' ? { forkOf: opts.claudeSessionId } : {})
       })
       if (hookBlob) out = injectHookSettings(out, hookBlob)
       // T217: emit `--plugin-dir <staged>` for the bundled skills this FOLDER has

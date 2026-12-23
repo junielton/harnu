@@ -31,6 +31,7 @@
  */
 
 import { splitOptionArgs } from './claude-args'
+import { isBareSessionUuid } from '../shared/session-id'
 
 /** Per-hook timeout (SECONDS). Mirrors `hook-installer.ts#HOOK_TIMEOUT_S` — a hung
  *  bridge must never stall Claude past this, so `5` stays well under CC's 10-min
@@ -110,10 +111,17 @@ export function sessionStartRole(spawn: {
  * The boot handler: the hook body goes to the bridge, and what the route prints (the handoff as
  * `SessionStart` context, or `{}`) is read by Claude Code. Fails open like the summary handler.
  */
-function bootHandler(port: number, token: string, role: SessionStartRole): Handler {
+function bootHandler(
+  port: number,
+  token: string,
+  role: SessionStartRole,
+  forkOf?: string
+): Handler {
+  // The id goes into a shell command: only a bare session uuid may.
+  const source = role === 'inject' && forkOf && isBareSessionUuid(forkOf) ? `/${forkOf}` : ''
   return {
     type: 'command',
-    command: `curl -s --max-time 4 -X POST --data-binary @- ${bridgeUrl(port, token, 'SessionStart', role)} || true`,
+    command: `curl -s --max-time 4 -X POST --data-binary @- ${bridgeUrl(port, token, 'SessionStart', role)}${source} || true`,
     timeout: HOOK_TIMEOUT_S,
     [HARNU_HOOK_MARKER]: 'v1'
   }
@@ -157,6 +165,8 @@ export interface HookSettingsBlobOptions {
   runTools?: boolean
   /** The tag of this session's `SessionStart`. Defaults to `agent`, which injects nothing. */
   role?: SessionStartRole
+  /** The session a fork spawn copies: its start cannot say, and its own file is not written yet. */
+  forkOf?: string
 }
 
 export function buildHookSettingsBlob(
@@ -169,7 +179,7 @@ export function buildHookSettingsBlob(
     Stop: [{ hooks: [httpHandler(port, token, 'Stop', '_')] }],
     StopFailure: [{ hooks: [httpHandler(port, token, 'StopFailure', '_')] }],
     SessionStart: [
-      { hooks: [bootHandler(port, token, opts.role ?? 'agent')] },
+      { hooks: [bootHandler(port, token, opts.role ?? 'agent', opts.forkOf)] },
       { matcher: 'compact', hooks: [summaryHandler(port, token)] }
     ],
     PreCompact: [{ hooks: [httpHandler(port, token, 'PreCompact', '_')] }],
