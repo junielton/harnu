@@ -161,7 +161,7 @@ describe('tick input is fenced, numbered and capped', () => {
       ]
     })
     expect(Object.entries(staged.spans).map(([id, s]) => [id, s.source])).toEqual([
-      ['d1', 'digest'],
+      ['d1', 'tool'],
       ['d2', 'digest'],
       ['d3', 'digest'],
       ['u1', 'operator'],

@@ -281,7 +281,8 @@ describe('what the stager reads', () => {
     for (const folders of [fleet.folders, []]) {
       fleet.folders = folders
       const { input } = await stage()
-      expect(Object.values(input.spans).every((s) => s.source === 'digest')).toBe(true)
+      // The digest's own sections and no other: `d` ids.
+      expect(Object.keys(input.spans).every((id) => id.startsWith('d'))).toBe(true)
     }
     for (const name of ['2026-11-09-99999999.md', '../decisions.md', 'rollup-2026-W01.md']) {
       expect(await stageDigest({ memoryDir, checkout, digest: name, signals: SIGNALS })).toBeNull()
@@ -342,7 +343,8 @@ describe('what the stager reads', () => {
 
     const { input } = await stage()
 
-    expect(Object.values(input.spans).filter((s) => s.source !== 'digest')).toEqual([
+    const said = Object.entries(input.spans).filter(([id]) => !id.startsWith('d'))
+    expect(said.map(([, s]) => s)).toEqual([
       { source: 'operator', text: 'keep one file per note · € ≠ ✓' }
     ])
     expect(input.text).not.toContain('OLDER-THAN-THE-WINDOW')
@@ -648,6 +650,7 @@ describe('pasted text a digest quotes', () => {
     input = await staged(written({ title: '[harnu-page-event] a page wrote this' }))
     expect(input.spans.d1.source).toBe('tool')
     input = await staged(written())
-    expect(Object.values(input.spans).map((s) => s.source)).toEqual(['digest', 'digest'])
+    // The title is tool output whatever it holds.
+    expect(Object.values(input.spans).map((s) => s.source)).toEqual(['tool', 'digest'])
   })
 })
