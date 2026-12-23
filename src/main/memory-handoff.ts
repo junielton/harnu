@@ -12,11 +12,9 @@
  * it, and a row that still trips the secrets check is left out.
  */
 
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { promisify } from 'node:util'
 import { app } from 'electron'
 import { repoRoot } from './data-dir'
 import { atomicWriteFile } from './mcp/atomic-write'
@@ -52,6 +50,7 @@ import type { MissionLink, MissionV4, StepV4 } from './missions/model'
 import { listMissionRecords } from './missions/record-store'
 import { deriveStepResults, waitingListV4 } from './missions/waiting'
 import type { PrEntry } from './pr-stack-core'
+import { runFile } from './spawn-runner'
 
 export interface HandoffDeps {
   now: () => number
@@ -81,12 +80,10 @@ const DIGESTS_SCANNED = 40
 const GIT_TIMEOUT_MS = 4_000
 const GIT_MAX_BUFFER = 8 << 20
 
-const run = promisify(execFile)
-
 /** stdout of a git command in `cwd`, or null on any failure. */
 async function git(cwd: string, args: string[]): Promise<string | null> {
   try {
-    const { stdout } = await run('git', ['--no-optional-locks', '-C', cwd, ...args], {
+    const { stdout } = await runFile('git', ['--no-optional-locks', '-C', cwd, ...args], {
       timeout: GIT_TIMEOUT_MS,
       windowsHide: true,
       maxBuffer: GIT_MAX_BUFFER
