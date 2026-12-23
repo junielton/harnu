@@ -859,6 +859,7 @@
         "CHANGED": "What it would replace has changed. Read the row again.",
         "DUPLICATE": "A page with this title and text already exists. Reject it, or edit it first.",
         "REPLACED": "A newer page replaced this one. Revert that one first.",
+        "SHARED_ID": "Two rows of the log in .harnu/memory/proposals/ have this id, so nothing was done. Give one of them another id in the file.",
         "BAD_ENTRY": "The text is empty, too long or holds a secret. Edit it and try again.",
         "FAILED": "That didn't work. Try again."
       }

@@ -32,6 +32,7 @@ import {
 import { repoActivity } from './idle'
 import {
   appendLines,
+  highestId,
   asProposal,
   laneCounts,
   loggedDigests,
@@ -674,8 +675,10 @@ interface Tally {
 /** The next `n` proposal ids of a repository, `p-<date>-<seq>`. */
 async function mintIds(memoryDir: string, n: number): Promise<string[]> {
   const today = localDate(Date.now())
+  // The saved counter can be gone, and the log cannot say an id twice.
+  const logged = await highestId(memoryDir, today)
   const first = await updateState(memoryDir, (repo) => {
-    const last = repo.proposalSeq.date === today ? repo.proposalSeq.n : 0
+    const last = Math.max(repo.proposalSeq.date === today ? repo.proposalSeq.n : 0, logged)
     repo.proposalSeq = { date: today, n: last + n }
     return last + 1
   })
@@ -851,6 +854,19 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
       : ended.how === 'stopped'
         ? 'stopped'
         : 'error'
+  // A process that never started spent nothing, and says nothing about the digest.
+  const ran = ended.how !== 'no-start'
+  const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
+  // The log broke while the model was answering: nothing is written from a reply it cannot hold.
+  const unreadable = await logProblem(memoryDir)
+  if (unreadable) {
+    await updateState(memoryDir, (repo, all) => {
+      repo.spent = charged(repo.spent, started, tokens - RESERVE_TOKENS)
+      all.spentAll = charged(all.spentAll, started, tokens - RESERVE_TOKENS)
+    })
+    await pausedSkip(job.repo, job.location, 'log-unreadable', unreadable)
+    return BEAT_MS
+  }
   const none = { proposed: 0, applied: 0, parked: 0, refused: 0 }
   const { tally, halted } = ok
     ? await apply(job, reply.proposals)
@@ -858,9 +874,6 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
         tally: none,
         halted: ended.why === 'consolidation-off' || ended.why === 'blocked' ? ended.why : null
       }
-  // A process that never started spent nothing, and says nothing about the digest.
-  const ran = ended.how !== 'no-start'
-  const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
   /** What this tick leaves behind it in the queue. */
   const settle = (repo: RepoState): void => {
     // Turned off or blocked: the digest waits.
@@ -926,12 +939,6 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, no)
     return null
   }
-  const other = await usesAnotherProvider(folder, at.checkout)
-  if (other) {
-    const held = heldAs(other)
-    await skip(at, held.why, held.where)
-    return null
-  }
   const saved = await readState()
   const day = localDate(Date.now())
   if (saved.heldDate === day || saved.repos[at.memoryDir]?.heldDate === day) {
@@ -956,6 +963,13 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const left = await settleProposals(folder, at.memoryDir, await unsettled(at.memoryDir))
   if (left.halted) {
     await skip(at, left.halted)
+    return null
+  }
+  // After what takes no call: with another provider only the call stops.
+  const other = await usesAnotherProvider(folder, at.checkout)
+  if (other) {
+    const held = heldAs(other)
+    await skip(at, held.why, held.where)
     return null
   }
   const logged = await loggedDigests(at.memoryDir)
