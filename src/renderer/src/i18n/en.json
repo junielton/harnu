@@ -783,7 +783,7 @@
     "openSession": "Open session",
     "sessionNotFound": "That session isn't loaded.",
     "import": {
-      "idle": "Sessions from before capture have no digest.",
+      "idle": "Older sessions may have no digest.",
       "open": "Import older sessions",
       "counting": "Counting sessions…",
       "countingOf": "Counting sessions, {done} of {total}…",
@@ -794,14 +794,14 @@
       "run": "Import",
       "cancel": "Cancel",
       "writing": "Writing {done} of {total}…",
-      "writingStarted": "Writing digests for {total} sessions…",
+      "writingStarted": "Writing digests for {total} session… | Writing digests for {total} sessions…",
       "stop": "Stop",
       "written": "{count} digest written. | {count} digests written.",
       "failed": "{count} failed.",
       "leftOut": "Left out: {list}.",
       "skip": {
         "has-digest": "{count} already digested",
-        "running": "{count} running now",
+        "running": "{count} running or active in the last 5 minutes",
         "too-short": "{count} too short",
         "off": "{count} with digests off",
         "busy": "{count} being digested now"
