@@ -9664,14 +9664,16 @@ the other tabs via `ui.dialog === 'settings'` + `activeTab === 'skills'`, enteri
 Harnu ships (`resources/skills/`) with a per-skill on/off switch. **No new token, no new
 component**: every control below already exists.
 
-**Everything is OFF on a fresh install.** A skill silently added to a session's
-catalog changes model behaviour without consent, so each one is a deliberate opt-in.
+**Skills are OFF on a fresh install, except `walk` and `canvas`.** A skill silently added to a session's
+catalog changes model behaviour without consent, so each one is a deliberate opt-in; those two ship on
+because the thing they serve (a walk asked for in plain words, a board drawn without asking) happens before
+anyone opens Settings. Their toggle reads on until switched off.
 
 ```
 +---------------------------------------------------------------------+
 | BUNDLED SKILLS                                    <- eyebrow         |
-| Skills Harnu ships. All off by default - turn on what you want this   |
-| project's sessions to be able to use.             <- SettingHint     |
+| Skills Harnu ships. Most are off until you turn them on for the      |
+| sessions that should use them.                    <- SettingHint     |
 | [ Global ][ my-repo ]                             <- SegmentedControl|
 |                                                                      |
 |  orchestrate-delivery                                     [ o--]     |
