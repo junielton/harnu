@@ -144,6 +144,19 @@ interface Span {
   text: string
 }
 
+/** A transcript span as it was said. Staging it is work, and a long transcript drops most spans. */
+interface Said {
+  id: string
+  source: 'operator' | 'assistant' | 'tool'
+  raw: string
+}
+
+const stagedSpan = ({ id, source, raw }: Said): Span => ({
+  id,
+  source,
+  text: stagedText(raw, source === 'tool' ? TOOL_SPAN_MAX_CHARS : Infinity)
+})
+
 type Obj = Record<string, unknown>
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -228,13 +241,12 @@ function resultText(content: unknown): string {
  * lines, the CLI's own injections and compact summaries say nothing anyone said, but their tool
  * results are still tool output.
  */
-function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
-  const spans: Span[] = []
+function transcriptSpans(transcript: readonly TranscriptEntry[]): Said[] {
+  const spans: Said[] = []
   const counters = { operator: 0, assistant: 0, tool: 0 }
   const push = (source: keyof typeof counters, raw: string): void => {
     if (!raw.trim()) return
-    const text = stagedText(raw, source === 'tool' ? TOOL_SPAN_MAX_CHARS : Infinity)
-    spans.push({ id: `${source[0] === 'o' ? 'u' : source[0]}${++counters[source]}`, source, text })
+    spans.push({ id: `${source[0] === 'o' ? 'u' : source[0]}${++counters[source]}`, source, raw })
   }
   for (const entry of transcript) {
     const queued = queuedMessage(entry)
@@ -398,8 +410,8 @@ export function buildTickInput(i: {
   const transcript = transcriptSpans(i.transcript)
   const sizeOf = (span: Span): number => fenced(span).length + BLOCK_SEPARATOR.length
   let digestSize = digest.reduce((n, span) => n + sizeOf(span), 0)
-  let transcriptSize = transcript.reduce((n, span) => n + sizeOf(span), 0)
-  let dropped = 0
+  let transcriptSize = 0
+  let dropped = transcript.length
   let sectionsCut = 0
   let shortened = false
   const excess = (): number =>
@@ -408,8 +420,17 @@ export function buildTickInput(i: {
     transcriptSize -
     TICK_INPUT_MAX_CHARS
 
-  while (dropped < transcript.length && excess() > 0)
-    transcriptSize -= sizeOf(transcript[dropped++])
+  // The oldest spans are the ones left out, so they are taken from the newest until one no longer
+  // fits, and the rest are never staged.
+  const newest: Span[] = []
+  while (dropped > 0) {
+    const span = stagedSpan(transcript[dropped - 1])
+    const size = header(dropped - 1, 0, false).length + digestSize + transcriptSize + sizeOf(span)
+    if (size > TICK_INPUT_MAX_CHARS) break
+    newest.push(span)
+    transcriptSize += sizeOf(span)
+    dropped--
+  }
   while (sectionsCut < digest.length - 1 && excess() > 0) {
     digestSize -= sizeOf(digest[digest.length - 1 - sectionsCut++])
   }
@@ -420,7 +441,7 @@ export function buildTickInput(i: {
     kept[0] = { ...only, text: cut(only.text, Math.max(0, only.text.length - excess())) }
   }
 
-  const spans = [...kept, ...transcript.slice(dropped)]
+  const spans = [...kept, ...newest.reverse()]
   return {
     text: [header(dropped, sectionsCut, shortened), ...spans.map(fenced)].join(BLOCK_SEPARATOR),
     digestPage: i.digestPage,
