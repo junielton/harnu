@@ -855,6 +855,10 @@ export function renderRollup(week: string, digests: DigestMeta[], at: string): s
   ].join('\n')
 }
 
+/** The archived files a week's page links, one per digest it lists. */
+export const rollupLinks = (page: string): string[] =>
+  page.split(/\r?\n/).flatMap((line) => ROLLUP_ROW.exec(line)?.[1] ?? [])
+
 /**
  * The week's page with these digests in it: each one it does not link yet gains a line, in date
  * order, the heading counts again, and every line it held stays. Null when it lists them all.
@@ -868,7 +872,7 @@ export function mergeRollup(
   if (existing === null) return renderRollup(week, digests, at)
   const eol = existing.includes('\r\n') ? '\r\n' : '\n'
   const lines = existing.split(/\r?\n/)
-  const listed = new Set(lines.flatMap((line) => ROLLUP_ROW.exec(line)?.[1] ?? []))
+  const listed = new Set(rollupLinks(existing))
   const added = digests
     .filter((d) => !listed.has(`archive/${stemOf(d.file)}`))
     .map(rollupRow)
