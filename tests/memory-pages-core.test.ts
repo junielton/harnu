@@ -223,6 +223,14 @@ describe('typed page frontmatter round-trips and requires evidence', () => {
     )
   })
 
+  it('hashes the id from the title and the body as given', async () => {
+    const res = await writeTyped({ entry: '\n    an indented first line' })
+    expect(res).toMatchObject({
+      ok: true,
+      entryId: mintEntryId(`${TITLE}\n\n    an indented first line`, '2026-11-04')
+    })
+  })
+
   it('a second page of the same title is a new file, never an overwrite', async () => {
     const first = await writeTyped()
     const before = await readPageFile((first as { page: string }).page)
