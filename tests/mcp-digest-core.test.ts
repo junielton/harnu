@@ -400,7 +400,8 @@ describe('renderDigest', () => {
     expect(section(capped, 'Left off')).toBe('> ' + 'p'.repeat(499) + '…')
     expect(section(capped, 'Recap')).toContain('> ' + 'r'.repeat(1_499) + '…')
 
-    // Over 8,000 characters: sections are cut from 8 upward, the title, header and Evidence never.
+    // Over 8,000 characters: the last message is shortened, then Left off and Recap go, and only
+    // then the whole message; the title, header and Evidence never.
     expect(DIGEST_MAX_CHARS).toBe(MEMORY_ENTRY_MAX_CHARS)
     const pairs = Array.from({ length: 9 }, (_, i) => ({
       question: `${i}`.padEnd(299, 'q') + '?',
@@ -418,7 +419,7 @@ describe('renderDigest', () => {
     }
     const fit = renderDigest(base({ facts: full, ...bulky }))
     expect(fit.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS)
-    expect(section(fit, 'Last message')).toBe('_…cut to fit_')
+    expect(section(fit, 'Last message')).toBe(`> ${'m'.repeat(299)}…`)
     expect(section(fit, 'Left off')).toBe('_…cut to fit_')
     expect(section(fit, 'Recap')).toBe('_…cut to fit_')
     expect(section(fit, 'Open questions')).toContain('> - 0oooo')

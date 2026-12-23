@@ -280,6 +280,27 @@ describe('labels', () => {
       for (const k of ['base', 'commitsAhead', 'uncommitted', 'lastKnown', 'hoursAgo'])
         expect(page, `${locale} ${k}`).toContain(file[k])
     }
+    const br = handoffLabelsFor('pt-BR')
+    const committed = (at: string): string =>
+      deriveHandoff(
+        full({
+          ...br,
+          branch: { ...full().branch!, lastCommit: { shortHash: '3a4d73a', subject: 's', at } }
+        })
+      )
+    const recent = committed('2026-12-23T14:32:11.000Z')
+    expect(recent).toContain(`${pt.last} \`3a4d73a\``)
+    expect(recent).toContain(`(30 ${pt.minAgo})`)
+    expect(committed('2026-12-01T15:02:11.000Z')).toContain(`(22 ${pt.daysAgo})`)
+    const asked = pickNext(
+      {
+        uncommitted: 0,
+        mission: { id: 'mnt-0a1b2c3d', step: 'stp-4', title: 'Spec', ask: 'ASK' }
+      },
+      br.labels
+    )
+    expect(deriveHandoff(full({ ...br, next: asked }))).toContain(` · ${pt.you} ASK`)
+
     expect(handoffLabelsFor('xx').locale).toBe('en')
     expect(handoffLabelsFor('xx').labels as HandoffLabels).toEqual(en)
 
@@ -350,6 +371,14 @@ describe('budget', () => {
     expect(seen).toEqual([...seen].sort((a, b) => a - b))
     // Every step of the order was observed on its own, from nothing cut to all seven taken.
     expect([...new Set(seen)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('cuts the title too at the last overflow step', () => {
+    const long = { ...heavy(5_400), branch: { ...full().branch!, name: `feat/${'t'.repeat(300)}` } }
+    const title = deriveHandoff(long)
+      .split('\n')
+      .find((l) => l.startsWith('# '))!
+    expect(title.length).toBeLessThanOrEqual(160)
   })
 })
 
@@ -440,6 +469,7 @@ describe('last session', () => {
     const quoted = quote.slice(2, quote.indexOf(' ([['))
     expect(quoted.length).toBeLessThanOrEqual(300)
     expect(long.startsWith(quoted.replace(/…$/, ''))).toBe(true)
+    expect(long[quoted.replace(/…$/, '').length]).toBe(' ')
     expect(quote).toContain(`([[${PAGE}]])`)
     expect(section(out, 'Open questions')).toEqual([
       '- Should the old table go? (session)',
@@ -463,6 +493,54 @@ describe('last session', () => {
     // A digest with neither a last message nor a question gives no section.
     expect(lastSessionFromDigest(digestPage(digestEntry({})), PAGE)).toBeUndefined()
     expect(lastSessionFromDigest('', PAGE)).toBeUndefined()
+  })
+
+  it('renders no empty quote when the digest has questions and no last message', () => {
+    const lastSession = { conclusion: '', questions: ['Keep it?'], page: PAGE }
+    const out = deriveHandoff(empty({ lastSession }))
+    expect(headings(out)).toEqual(['Next action', 'Open questions', 'Notes'])
+  })
+
+  it('says how old a quote borrowed from an earlier session is', () => {
+    const lastSession = {
+      conclusion: 'The parser is done.',
+      questions: [],
+      page: PAGE,
+      at: '2026-12-23T13:02:11.000Z'
+    }
+    expect(section(deriveHandoff(empty({ lastSession })), 'Last session')).toEqual([
+      `> The parser is done. ([[${PAGE}]]) · 2 h ago`
+    ])
+  })
+
+  it('a heavy session keeps its conclusion', () => {
+    const conclusion = `The importer is finished. ${'It was checked twice. '.repeat(60)}`
+    const page = renderDigest({
+      date: '2026-12-23',
+      title: 'Importer work',
+      sessionShort: '7d2ce4e5',
+      branch: 'main',
+      reason: 'ended',
+      plan: { action: 'write', evidence: 'no-commits', relevance: 'turns' },
+      git: { kind: 'repo', head: '1'.repeat(40), commits: [], fileStats: [], dirtyCount: 0 },
+      facts: {
+        ...emptyFacts(),
+        asked: Array.from({ length: 10 }, (_, i) => ({
+          question: `${i}`.padEnd(299, 'q') + '?',
+          answer: `${i}`.padEnd(300, 'a')
+        })),
+        lastAssistantText: conclusion
+      },
+      awaySummary: 'r'.repeat(1_500),
+      lastPrompt: 'l'.repeat(500)
+    })
+    expect(page.length).toBeLessThanOrEqual(8_000)
+    const last = lastSessionFromDigest(page, PAGE)!
+    expect(last.conclusion.startsWith('The importer is finished.')).toBe(true)
+    expect(last.conclusion.length).toBeLessThanOrEqual(300)
+    // Cut on a word boundary, not inside a word.
+    expect(conclusion[last.conclusion.replace(/…$/, '').length]).toBe(' ')
+    expect(section(deriveHandoff(empty({ lastSession: last })), 'Last session')).toHaveLength(1)
   })
 
   it('masks a secret the digest page still holds', () => {

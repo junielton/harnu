@@ -361,6 +361,18 @@ export const DIGEST_MAX_CHARS = 8_000
 /** The digest title's cap (code points). */
 export const DIGEST_TITLE_MAX = 200
 
+/** What an over-long digest first shortens its `Last message` to, before dropping anything. */
+const LAST_MESSAGE_KEPT = 300
+
+/** `text` within `max` characters, cut after a whole word when there is one. */
+function headWords(text: string, max: number): string {
+  if (text.length <= max) return text
+  const head = text.slice(0, max)
+  const space = head.search(/\s+\S*$/)
+  const kept = space > 0 ? head.slice(0, space) : head.slice(0, max - 1)
+  return `${kept.replace(/[\uD800-\uDBFF]$/, '')}…`
+}
+
 /** The content a section is replaced with when the digest is over {@link DIGEST_MAX_CHARS}. */
 export const CUT_TO_FIT = '_…cut to fit_'
 
@@ -461,8 +473,9 @@ function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
  * title, the header line with its evidence token, Evidence, then the session's own words — the
  * asked-and-answered pairs, the open questions, the recap, where it left off and its last
  * message — each copied verbatim as a blockquote, never translated. Over
- * {@link DIGEST_MAX_CHARS} the sections are cut from the last one up to the pairs; the title,
- * header and Evidence never are. Pure: the same input gives the same bytes. Provenance is added
+ * {@link DIGEST_MAX_CHARS} the last message is shortened first, then `Left off` and `Recap` are
+ * cut, then the last message, then the open questions and the pairs: what the session concluded
+ * outlives what it can be rebuilt from. The title, header and Evidence never are cut. Pure: the same input gives the same bytes. Provenance is added
  * by the memory writer, not here.
  */
 export function renderDigest(raw: DigestRenderInput): string {
@@ -521,10 +534,25 @@ export function renderDigest(raw: DigestRenderInput): string {
     return parts.join('\n\n') + '\n'
   }
 
+  const [asked, open, recap, leftOff, lastMessage] = sections
+  const drop = (section: (typeof sections)[number]) => (): void => {
+    if (section.content !== null) section.content = CUT_TO_FIT
+  }
+  const cuts = [
+    (): void => {
+      if (lastMessage.content !== null)
+        lastMessage.content = quoteBlock(headWords(lastText, LAST_MESSAGE_KEPT))
+    },
+    drop(leftOff),
+    drop(recap),
+    drop(lastMessage),
+    drop(open),
+    drop(asked)
+  ]
   let out = assemble()
-  for (let i = sections.length - 1; i >= 0 && out.length > DIGEST_MAX_CHARS; i--) {
-    if (sections[i].content === null) continue
-    sections[i].content = CUT_TO_FIT
+  for (const cut of cuts) {
+    if (out.length <= DIGEST_MAX_CHARS) break
+    cut()
     out = assemble()
   }
   return out
