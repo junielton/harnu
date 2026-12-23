@@ -58,13 +58,7 @@ import {
   spawnChild,
   rawRm
 } from './seam'
-import {
-  listDigests,
-  readLiveTargets,
-  sessionOf,
-  stageDigest,
-  answeredByAnotherModel
-} from './stage'
+import { listDigests, readLiveTargets, sessionOf, stageDigest, isFromElsewhere } from './stage'
 
 /** How often the runner looks for a due repository. */
 const POLL_MS = 5_000
@@ -105,7 +99,7 @@ export type SkipReason =
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
 
 export type TickReport = {
-  /** How many sessions were never sent because another model answered in them, when any. */
+  /** How many sessions were left out: not answered by Anthropic directly, or unreadable. */
   otherModel?: number
 } & (
   | {
@@ -160,7 +154,7 @@ interface RepoState {
   backfillFrom: string
   /** The day this entry was found unreadable and started over: no call for it until the next. */
   heldDate?: string
-  /** The sessions never sent, because a model that is not Anthropic's answered in them. */
+  /** The sessions left out: not answered by Anthropic directly, or their transcript unreadable. */
   otherModel?: string[]
 }
 
@@ -836,9 +830,9 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   for (const name of pending) {
     const text = await readOrNull(digestFile(at, name))
     if (text !== null) {
-      // One a model that is not Anthropic's answered in is done with, and never sent.
+      // One Anthropic did not answer directly, or that cannot be read, is done with and never sent.
       const session = sessionOf(text)
-      if (!(await answeredByAnotherModel(session))) {
+      if (!(await isFromElsewhere(session))) {
         next = { name, signals: signalsOf(text, await board()) }
         break
       }
