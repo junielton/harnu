@@ -268,3 +268,22 @@ export function markPageSuperseded(
   }
   return lines.join('\n')
 }
+
+/**
+ * Retract a typed page: its `retracted: <date>` key is added, in its place in the key order. The
+ * only writer of that key, and what a revert does to a page: nothing is removed. Returns the new
+ * content, or null when the page is not a typed page or is retracted already. No other line changes.
+ */
+export function markPageRetracted(content: string, date: string): string | null {
+  const page = parseTypedPage(content)
+  if (!page || page.fields.retracted || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
+  const lines = content.split('\n')
+  const end = frontmatterEnd(lines)
+  const later = lines.findIndex((l, i) => i > 0 && i < end && /^(proposal|taint):/.test(l))
+  lines.splice(
+    later === -1 ? end : later,
+    0,
+    `retracted: ${date}${lines[0].endsWith('\r') ? '\r' : ''}`
+  )
+  return lines.join('\n')
+}

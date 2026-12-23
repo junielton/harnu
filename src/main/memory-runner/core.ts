@@ -15,7 +15,13 @@ import {
   renderProvenance,
   type DigestMeta
 } from '../mcp/memory-core'
-import { mintEntryId, normalizeWatch, WATCHES_MAX, WATCH_MAX_CHARS } from '../mcp/memory-entries'
+import {
+  looksLikePath,
+  mintEntryId,
+  normalizeWatch,
+  WATCHES_MAX,
+  WATCH_MAX_CHARS
+} from '../mcp/memory-entries'
 import {
   EVIDENCE_MAX,
   pickPageName,
@@ -74,7 +80,7 @@ export interface ValidProposal extends RawProposal {
 }
 
 export type ParkReason =
-  'approval-on' | 'tainted' | 'rule' | 'risky-body' | 'supersedes-human-or-agent'
+  'approval-on' | 'tainted' | 'rule' | 'risky-body' | 'supersedes-human-or-agent' | 'weak-match'
 
 export type Refusal =
   | 'BAD_KIND'
@@ -588,6 +594,18 @@ const normalizedTitle = (title: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
+/** A live target a proposal replaces, and how it was found. */
+export interface SupersedeMatch {
+  target: LiveTarget
+  via: 'named' | 'title' | 'watches'
+  /**
+   * Too little says this is the page being replaced: the titles differ and one watch is shared,
+   * a topic word or a path that other live pages of the kind also have. Not enumerable: what a
+   * match is, is its target and how it was found.
+   */
+  readonly weak?: boolean
+}
+
 /**
  * The live target a proposal replaces, or the one it merely repeats. The model's `supersedes` is a
  * hint: it counts only when that target is live, of the same kind, and also matches by title or by
@@ -597,7 +615,7 @@ const normalizedTitle = (title: string): string =>
 export function matchSupersede(
   p: ValidProposal,
   live: LiveTarget[]
-): { target: LiveTarget; via: 'named' | 'title' | 'watches' } | { duplicate: LiveTarget } | null {
+): SupersedeMatch | { duplicate: LiveTarget } | null {
   const sameKind = live.filter((t) => t.kind === p.kind).sort(byNewest)
   const title = normalizedTitle(p.title)
   const sameTitle = (t: LiveTarget): boolean => title !== '' && normalizedTitle(t.title) === title
@@ -607,16 +625,28 @@ export function matchSupersede(
   if (duplicate) return { duplicate }
 
   const watches = new Set((p.watches ?? []).map(normalizeWatch))
-  const shared = (t: LiveTarget): number =>
-    new Set(t.watches.map(normalizeWatch).filter((w) => watches.has(w))).size
+  const has = (t: LiveTarget, watch: string): boolean =>
+    t.watches.map(normalizeWatch).includes(watch)
+  const sharedWatches = (t: LiveTarget): string[] => [...watches].filter((w) => has(t, w))
+  const shared = (t: LiveTarget): number => sharedWatches(t).length
+
+  const matched = (target: LiveTarget, via: SupersedeMatch['via']): SupersedeMatch => {
+    const [only, ...more] = sharedWatches(target)
+    const weak =
+      !sameTitle(target) &&
+      only !== undefined &&
+      more.length === 0 &&
+      (!looksLikePath(only) || sameKind.filter((t) => has(t, only)).length > 1)
+    return Object.defineProperty<SupersedeMatch>({ target, via }, 'weak', { value: weak })
+  }
 
   const named = sameKind.find((t) => t.id === p.supersedes)
-  if (named && (sameTitle(named) || shared(named) > 0)) return { target: named, via: 'named' }
+  if (named && (sameTitle(named) || shared(named) > 0)) return matched(named, 'named')
   const titled = sameKind.find(sameTitle)
-  if (titled) return { target: titled, via: 'title' }
+  if (titled) return matched(titled, 'title')
   // The sort is stable, so equal counts keep the newest first.
   const [watched] = [...sameKind].sort((a, b) => shared(b) - shared(a))
-  return watched && shared(watched) > 0 ? { target: watched, via: 'watches' } : null
+  return watched && shared(watched) > 0 ? matched(watched, 'watches') : null
 }
 
 // ---- Apply or park --------------------------------------------------------------
@@ -658,6 +688,8 @@ export function applyDecision(
   if (match && 'target' in match && match.target.author !== 'worker') {
     return park('supersedes-human-or-agent')
   }
+  // Last, so that no proposal that parks for another reason changes it.
+  if (match && 'target' in match && match.weak) return park('weak-match')
   return { decision: 'auto', reason: 'clean' }
 }
 
