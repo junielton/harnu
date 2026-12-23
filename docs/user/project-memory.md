@@ -72,18 +72,18 @@ Removing a worktree takes its folder but leaves the Claude transcripts in `~/.cl
 
 Harnu writes `hot.md` itself, from facts it can read, without calling a model and without asking GitHub. It has a fixed shape, and a section with nothing to say is left out:
 
-| Section            | What it says                                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Branch             | The branch, its base, commits ahead, the last commit and how many files are uncommitted.                                           |
-| Pull request       | The branch's pull request and its checks as Harnu **last knew them**, with the time of that reading.                               |
-| Files touched      | The files changed against the base, largest change first.                                                                          |
-| Next action        | The next thing to do: from the mission, else the card's first unchecked line, else the PR's checks, else the uncommitted files.    |
-| Last session       | What the last session concluded, quoted from its digest, in that conversation's language. Left out when the session has no digest. |
-| Open questions     | What the mission waits on, the spec's open decisions and the last session's open questions, at most five.                          |
-| Failed approaches  | Surprises recorded on the mission and reverted commits.                                                                            |
-| Recent decisions   | Decisions about the same files or words first, then the newest.                                                                    |
-| Branches in flight | Other branches with work in progress, at most five.                                                                                |
-| Notes              | Free text left by a session (see below). It is the only part Harnu keeps as written.                                               |
+| Section            | What it says                                                                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Branch             | The branch, its base, commits ahead, the last commit and how many files are uncommitted.                                                           |
+| Pull request       | The branch's pull request and its checks as Harnu **last knew them**, with the time of that reading.                                               |
+| Files touched      | The files changed against the base, largest change first.                                                                                          |
+| Next action        | The next thing to do: from the mission, else the card's first unchecked line, else an open PR's failing or running checks, else uncommitted files. |
+| Last session       | What the last session concluded, quoted from its digest, in that conversation's language. Left out when the session has no digest.                 |
+| Open questions     | What the mission waits on, the spec's open decisions and the last session's open questions, at most five.                                          |
+| Failed approaches  | Surprises recorded on the mission and reverted commits.                                                                                            |
+| Recent decisions   | Decisions about the same files or words first, then the newest.                                                                                    |
+| Branches in flight | Other branches with work in progress, at most five.                                                                                                |
+| Notes              | Free text left by a session (see below). It is the only part Harnu keeps as written.                                                               |
 
 It is written when a session ends or is compacted, and about half a minute after a session finishes its work or has been idle for five minutes, whether or not it made a commit. A page from an earlier version is replaced the first time, and starts with empty Notes. Your prompts are never copied into the sections Harnu derives.
 
