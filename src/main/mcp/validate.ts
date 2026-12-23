@@ -21,6 +21,7 @@
 import * as path from 'node:path'
 import { z } from 'zod'
 import { compileUrlPattern } from '../browser/wait-for'
+import { WATCHES_MAX, WATCH_MAX_CHARS } from './memory-entries'
 import { DEVICE_PRESET_NAMES, type DevicePresetName } from '../../shared/browser-emulation'
 import { sanitizeAgentBootOverride, type AgentBootOverride } from './agent-boot'
 import { SAFE_GRANT_VERBS, toolByName, type McpOp } from './tool-catalog'
@@ -432,7 +433,7 @@ const MemoryAppendSchema = z.object({
     .string()
     .regex(/^e-[0-9a-f]{8}$/, 'supersedes is an entry id like e-1a2b3c4d')
     .optional(),
-  watches: z.array(z.string().min(1).max(200)).max(20).optional(),
+  watches: z.array(z.string().min(1).max(WATCH_MAX_CHARS)).max(WATCHES_MAX).optional(),
   mission: z
     .string()
     .regex(/^mnt-[0-9a-f]{8}$/, 'mission is a mission id like mnt-1a2b3c4d')
