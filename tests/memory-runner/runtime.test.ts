@@ -1998,3 +1998,44 @@ describe('the consolidation switch', () => {
     expect(res).toMatchObject({ ok: false, code: 'outside-roots' })
   })
 })
+
+describe('a log that cannot be read says it is the log', () => {
+  const provider = (): void => {
+    write(
+      path.join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: '/bin/true' })
+    )
+  }
+
+  it.each<[string, () => void]>([
+    ['on its own', () => undefined],
+    ['with another provider configured', provider]
+  ])('and names the file, not a check that failed, %s', async (_, configure) => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    write(path.join(r.memoryDir, 'proposals'), 'not a folder')
+    configure()
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'log-unreadable' })
+    expect(runs.spawned).toBe(0)
+    expect(notices).toEqual([expect.objectContaining({ description: 'proposals' })])
+  })
+
+  it('pauses when it breaks while the model is answering, and keeps the digest', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    const log = path.join(r.memoryDir, 'proposals')
+    answer({ ...reply([proposal('One file per note')]), write: { file: log, content: 'x' } })
+
+    expect(await beat(r)).toMatchObject({ skipped: 'log-unreadable' })
+
+    expect(state().repos[r.memoryDir]).toMatchObject({ lastDigest: null, failures: null })
+    expect(state().spentAll.tokens).toBe(1000)
+    expect(pages(r)).toEqual([])
+    expect(notices).toEqual([expect.objectContaining({ description: 'proposals' })])
+  })
+})
