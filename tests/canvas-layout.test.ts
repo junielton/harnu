@@ -7,6 +7,9 @@ import {
   type CanvasEdge,
   type CanvasNode
 } from '../src/main/canvas-core'
+import { toX6Node } from '../src/renderer/src/components/canvas/canvas-cells'
+import { TALL_BOX } from '../src/renderer/src/components/canvas/canvas-text'
+import type { CanvasPalette } from '../src/renderer/src/components/canvas/canvas-theme'
 
 /**
  * Canvas map S-3 (`docs/specs/2026-12-22-canvas-map/spec.md`): Harnu sizes and places the nodes.
@@ -254,6 +257,38 @@ describe('sizes from the label', () => {
   }
   /** Three nine-letter words make a line of 29: 232px at 12px holds 31 characters. */
   const words = (n: number): string => Array.from({ length: n }, () => 'abcdefghi').join(' ')
+
+  // `canvas-layout.ts` holds its own copy of these two numbers of the pane's.
+  it('a text is sized by the px the pane draws its font size at', () => {
+    for (const fontSize of ['s', 'm', 'l', 'xl']) {
+      const cell = toX6Node(
+        {
+          id: 't',
+          shape: 'text',
+          x: 0,
+          y: 0,
+          label: 'a',
+          origin: 'agent',
+          props: { style: { fontSize } }
+        },
+        {} as CanvasPalette
+      ) as unknown as { attrs: { label: { fontSize: number } } }
+      const px = cell.attrs.label.fontSize
+      // one line: 1.4 × px + 8, up to an even px
+      expect(sizeOf({ shape: 'text', label: 'a', style: { fontSize } })[1], fontSize).toBe(
+        Math.ceil((px * 1.4 + 8) / 2) * 2
+      )
+    }
+  })
+
+  it('the icon moves above the text at the height where the pane moves it', () => {
+    const label = words(3)
+    const widthAt = (height: number): number =>
+      sizeOf({ shape: 'box', label, height, props: { icon: 'file-text' } })[0]
+    const [plain] = sizeOf({ shape: 'box', label })
+    expect(widthAt(TALL_BOX)).toBe(plain)
+    expect(widthAt(TALL_BOX - 2)).toBeGreaterThan(plain)
+  })
 
   it('a box: text plus 48, between 132 and 280, at least 52 high', () => {
     expect(sizeOf({})).toEqual([132, 52])
