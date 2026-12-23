@@ -140,7 +140,10 @@ export interface DigestEngineDeps {
   clearTimer(handle: unknown): void
 }
 
-/** What an imported page is stamped with in place of the moment and place it is written. */
+/**
+ * What a page about a session that ended earlier (an import, an orphan recovery) is stamped with,
+ * in place of the moment and place it is written.
+ */
 export interface ImportStamp {
   /** The session's last activity, epoch ms. */
   at: number
@@ -210,6 +213,8 @@ export interface OrphanDigestArgs {
   memoryFolder: string
   /** The transcript's `gitBranch`; read as a rev in the owning repo when it resolves. */
   branch: string | null
+  /** The transcript's file time; dates the page when no line of it says when. */
+  mtimeMs?: number
 }
 
 /**
@@ -486,13 +491,16 @@ export function createDigestEngine(
     const id = a.sessionId
     const { facts } = await deps.readFacts(a.transcriptPath)
 
+    // `HEAD` is what a detached checkout records, not a branch of the session's own.
+    const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
+
     // The folder is gone: its git is not reachable. When the transcript's branch still resolves
     // in the owning repo, that branch's commits are the evidence (D-10); otherwise none is claimed.
     let git: GitEvidence = { kind: 'unavailable' }
     let otherCommits = 0
-    if (a.branch && safeBranch(a.branch)) {
+    if (branch && safeBranch(branch)) {
       const since = unixSec(facts.firstAt) ?? Math.floor(deps.now() / 1000) - DAY_SEC
-      const probed = await deps.gatherGit(a.memoryFolder, since, null, a.branch)
+      const probed = await deps.gatherGit(a.memoryFolder, since, null, branch)
       if (probed.kind === 'repo' && probed.head !== null) {
         const own = await attribute(id, a.memoryFolder, probed, facts)
         git = own.git
@@ -512,8 +520,9 @@ export function createDigestEngine(
     const title = sanitizeQuoted(
       pickTitle(truth.titles) || truth.titles.taskSummary || `Session ${shortSessionId(id)}`
     )
-    const date = formatMemoryDate(deps.now())
-    const branch = a.branch || undefined
+    // Recovered long after it ran, so dated and stamped as the session, never as today.
+    const at = Date.parse(facts.lastAt ?? '') || (a.mtimeMs ?? deps.now())
+    const date = formatMemoryDate(at)
     const awaySummary = truth.awaySummary || undefined
     const lastPrompt = truth.titles.lastPrompt || undefined
     const entry = renderDigest({
@@ -531,11 +540,14 @@ export function createDigestEngine(
       ...(otherCommits > 0 ? { otherCommits } : {})
     })
     // No `hot.md`: a removed folder's last prompt is not where the project stands now.
-    await writeDigestNoticing(a.memoryFolder, `sessions/${digestSlug(date, id)}`, entry, id, {
-      folder: a.folder,
-      ownerRepo: a.memoryFolder,
-      lastAt: facts.lastAt
-    })
+    await writeDigestNoticing(
+      a.memoryFolder,
+      `sessions/${digestSlug(date, id)}`,
+      entry,
+      id,
+      { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt },
+      { at, branch: branch && sanitizeQuoted(branch) }
+    )
   }
 
   /**
