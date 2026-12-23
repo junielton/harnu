@@ -299,6 +299,8 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Markdown pane (file-backed viewer, §6 — T74)        | `src/renderer/src/components/MarkdownPane.vue`                                   |
 | Markdown renderer (string→prose, reusable)          | `src/renderer/src/components/MarkdownRenderer.vue` + `lib/markdown.ts` seam      |
 | Unsaved changes dialog (markdown pane close, §6)    | `src/renderer/src/components/UnsavedChangesDialog.vue`                           |
+| Memory proposals lane (Proposed tab, §6 — U3 S-5)   | `src/renderer/src/components/MemoryProposedLane.vue`                             |
+| Needs you row (question + memory rows, §6)          | `src/renderer/src/components/NeedsYouRow.vue`                                    |
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
 | Memory pane — Import older sessions (§6)            | `src/renderer/src/components/MemoryImportStrip.vue` + `stores/memory-import.ts`  |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
