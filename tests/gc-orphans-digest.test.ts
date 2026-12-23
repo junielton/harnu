@@ -74,7 +74,7 @@ function engineOver(): DigestEngine {
         sessionId,
         now: REPLAY
       }),
-    writeHot: async (folder) => void hotCalls.push(folder),
+    writeHandoff: async (folder) => void hotCalls.push(folder),
     memoryCheckout: async (folder) =>
       resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId),
     subagentTranscripts: async (sid) => listSubagentTranscripts(fx.transcriptOf(sid), sid),
@@ -211,7 +211,7 @@ describe('digestTranscriptInto', () => {
         return { kind: 'unavailable' }
       },
       writeDigest: async () => ({ ok: true }),
-      writeHot: async () => undefined,
+      writeHandoff: async () => undefined,
       memoryCheckout: async () => fx.repo,
       now: () => REPLAY,
       setTimer: () => undefined,
@@ -262,7 +262,7 @@ describe('a digest never recreates a removed folder', () => {
           now: REPLAY
         })
       },
-      writeHot: async (folder) => void writes.push(folder),
+      writeHandoff: async (folder) => void writes.push(folder),
       memoryCheckout: async (folder) => folder,
       folderExists: async (folder) => existsSync(folder),
       hasDigest: async () => false,
