@@ -7,8 +7,8 @@
  */
 
 import { app } from 'electron'
-import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, promises as fs } from 'node:fs'
+import { dirname, join, sep } from 'node:path'
 import { probeGitMeta } from './git-probe'
 import { atomicWriteFile } from './mcp/atomic-write'
 import type { DigestRefusal, DigestSource } from './mcp/digest-core'
@@ -86,6 +86,19 @@ async function lookUp(
 ): Promise<SessionDigestSetting> {
   if (Object.keys(file.folders).length === 0) return { enabled: true }
   const at = (dir: string): StoredSwitch | undefined => file.folders[dir]
+
+  const key = await normalizePath(folder)
+  if (!existsSync(key)) {
+    // The part of the path that is gone is the removed worktree and what was under it.
+    for (let dir = key; !existsSync(dir) && dirname(dir) !== dir; dir = dirname(dir)) {
+      const own = at(dir)
+      if (own) return own
+    }
+    // Above a worktree kept beside its repository there is nothing of its own to read.
+    if (ownerRepo && !key.startsWith((await normalizePath(ownerRepo)) + sep)) {
+      return lookUp(file, ownerRepo)
+    }
+  }
 
   const near = await nearestFolderValue(folder, at)
   if (near) return near
