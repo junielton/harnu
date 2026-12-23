@@ -22,6 +22,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Agents are told where the handoff is.** A session is now told that the handoff may already be in its context, and to read project memory first only when it is not.
+- **Project memory refuses Harnu's own session credentials.** An entry holding the credential Harnu gives a session it starts (`scp_…`) is now refused, like other secrets.
 - **`hot.md` is now a handoff Harnu writes from the repo itself.** It says where the work stands (branch, last-known pull request, files touched, next action), quotes what the last session concluded, and lists open questions, failed approaches, recent decisions and other branches in flight. It is refreshed even when the session made no commit: at once when a session ends or is compacted. A session can now write only the Notes block (at most 1,200 characters), and Harnu keeps one copy of the page per branch on this machine. A secret in any quoted value is replaced by a marker. A short session that concluded nothing leaves the last real conclusion of its branch on the page, with its age, and a mission step whose pull request has merged is never the next action.
 
 ### Fixed
