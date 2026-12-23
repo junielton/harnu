@@ -15,7 +15,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { promises as fsp } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { ghToken } from './helpers/secret-fixtures'
 
@@ -46,6 +46,9 @@ import { appendMemoryEntry, readMemoryDefault } from '../src/main/mcp/memory-sto
 import { buildMemoryWrite, memoryDirFor, parseProvenanceLine } from '../src/main/mcp/memory-core'
 import { createGithubReader, type GithubReader } from '../src/main/automations/github-reader'
 import { probeGitMeta } from '../src/main/git-probe'
+import { renderDigest } from '../src/main/mcp/digest-core'
+import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
+import { lastSessionFromDigest } from '../src/main/mcp/handoff-core'
 import { createMissionRecord } from '../src/main/missions/record-store'
 import { lastPrsOf, usePrReaderForTest } from '../src/main/pr-stack'
 import {
@@ -368,13 +371,310 @@ describe('the mission rung', () => {
   })
 })
 
+describe('open work on a mission', () => {
+  const pr = (
+    number: number,
+    state: 'OPEN' | 'MERGED' | 'CLOSED',
+    conclusion?: string
+  ): object => ({
+    number,
+    headRefName: `feat/${number}`,
+    baseRefName: 'main',
+    state,
+    title: `PR ${number}`,
+    ...(conclusion
+      ? { statusCheckRollup: [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion }] }
+      : {})
+  })
+  const ticked = { by: 'operator', at: '2026-12-23T10:00:00Z' }
+  const merged = { id: 'ac-9', text: 'The change is merged', by: 'fact', fact: 'pr-merged' }
+  const checked = { id: 'ac-8', text: 'A second session checked it', by: 'session' }
+  const step = (id: string, title: string, prs: number[], acs: object[]): object => ({
+    id,
+    title,
+    acs,
+    links: prs.map((n) => ({ kind: 'pr', ref: `#${n}` })),
+    blockers: []
+  })
+  const todo = step('stp-9', 'Write the docs', [], [{ id: 'ac-1', text: 'x', by: 'session' }])
+
+  /** The one mission of the repo, led by the ending session, over the PR list `items`. */
+  async function mission(
+    items: object[],
+    steps: object[],
+    session: Record<string, unknown> = {}
+  ): Promise<void> {
+    rmSync(join(repo, '.harnu', 'missions-v4'), { recursive: true, force: true })
+    prItems = items
+    const made = await createMissionRecord(
+      repo,
+      {
+        schemaVersion: 4,
+        id: 'mnt-0a1b2c3d',
+        title: 'Handoff',
+        doneWhen: 'The handoff is read at boot',
+        status: 'open',
+        milestones: [],
+        steps,
+        sessions: [{ id: SID, role: 'leads', from: '2026-12-23T10:00:00Z', to: null, ...session }],
+        links: [],
+        blockers: []
+      } as never,
+      '',
+      'handoff'
+    )
+    expect(made.ok).toBe(true)
+    clock += 2 * 60_000
+    await reader.prs(repo)
+  }
+  const next = (): string => rows(hot(), 'Next action')[0]
+  const step1 = '- Mission mnt-0a1b2c3d step stp-1: Land it'
+  const step9 = '- Mission mnt-0a1b2c3d step stp-9: Write the docs'
+
+  it('keeps a merged step with an open follow-up, and names the open one', async () => {
+    // With a `pr-merged` criterion, which the merged PR alone must not meet.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN')],
+      [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43 · you: Look over the pull request for "Land it"`)
+
+    // With every criterion already settled, so the step reads done.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN')],
+      [step('stp-1', 'Land it', [41, 43], [{ ...checked, settled: ticked }]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+
+    // Of two open ones, the newer is named.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN'), pr(45, 'OPEN')],
+      [step('stp-1', 'Land it', [41, 43, 45], [{ ...checked, settled: ticked }]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #45`)
+
+    // The follow-up merged too: nothing is left there.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'MERGED')],
+      [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(step9)
+  })
+
+  // The line names one step, so it never carries what another step, or the mission, waits for.
+  it("drops another step's ask from a step kept by an open follow-up", async () => {
+    const landed = step('stp-1', 'Land it', [41, 43], [{ ...checked, settled: ticked }])
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'OPEN'), pr(44, 'OPEN', 'SUCCESS')],
+      [landed, step('stp-2', 'Second', [44], [checked])]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+
+    // The only step: the mission's own "close it" ask goes too.
+    await mission([pr(41, 'MERGED'), pr(43, 'OPEN')], [landed])
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · PR #43`)
+  })
+
+  it('keeps the ask of the mission when no follow-up holds the step', async () => {
+    const asks = {
+      ...todo,
+      blockers: [
+        {
+          id: 'blk-1',
+          reason: 'The docs need a name first',
+          ask: 'Name the docs',
+          owner: 'operator',
+          since: '2026-12-23T10:00:00Z'
+        }
+      ]
+    }
+    await mission([pr(43, 'OPEN')], [step('stp-1', 'Land it', [43], [checked]), asks])
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · you: Name the docs`)
+  })
+
+  it('names the step this session is on before an earlier one kept by a follow-up', async () => {
+    const mine = { kind: 'session', ref: SID }
+    const linked = (made: object, link: object = mine): object => ({
+      ...made,
+      links: [...(made as { links: object[] }).links, link]
+    })
+    const landed = step('stp-1', 'Land it', [41, 43], [{ ...checked, settled: ticked }])
+    const idle = step('stp-5', 'Not started', [], [checked])
+    const running = step('stp-2', 'Second', [44], [checked])
+    const prs = [pr(41, 'MERGED'), pr(43, 'OPEN'), pr(44, 'OPEN')]
+    const named = async (steps: object[], session?: Record<string, unknown>): Promise<string> => {
+      await mission(prs, steps, session)
+      await writer()(repo, SID)
+      return next().split(' step ')[1].split(':')[0]
+    }
+
+    expect(await named([landed, linked(running)])).toBe('stp-2')
+    // Before the step it stopped at, too.
+    expect(await named([landed, linked(running)], { stoppedAt: { step: 'stp-1' } })).toBe('stp-2')
+    // Of several, the one that has started, and otherwise the first in plan order.
+    expect(await named([landed, linked(idle), linked(running)])).toBe('stp-2')
+    expect(await named([landed, linked(idle), linked(todo)])).toBe('stp-5')
+    // The worktree it is in still says more than the link.
+    const here = { kind: 'worktree', ref: basename(repo) }
+    expect(await named([linked(idle), linked(running, here)])).toBe('stp-2')
+    // Another session's link is not this one's, and a finished step is not picked for its link.
+    const other = { kind: 'session', ref: '99999999-0000-4000-8000-000000000009' }
+    expect(await named([landed, linked(running, other)])).toBe('stp-1')
+    const finished = step('stp-3', 'Done', [], [{ ...checked, settled: ticked }])
+    expect(await named([landed, linked(finished)])).toBe('stp-1')
+  })
+
+  it('skips a step with a merged and a closed pull request', async () => {
+    // The closed one is the newer: merged still stands for the step.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'CLOSED')],
+      [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(step9)
+  })
+
+  // The record does not say which pull request a blocker waits for, so the open one holds it: a
+  // question asked twice is safer than one lost. The mission views hide it after the first merge.
+  it('keeps asking a pr-merged blocker while a follow-up is open', async () => {
+    const blocked = (prs: number[]): object => ({
+      ...step('stp-1', 'Land it', prs, [checked]),
+      blockers: [
+        {
+          id: 'blk-1',
+          reason: 'The follow-up has to be merged first',
+          ask: 'Merge the follow-up',
+          owner: 'operator',
+          clearsWhen: 'pr-merged',
+          since: '2026-12-23T10:00:00Z'
+        }
+      ]
+    })
+    const asked = '- Merge the follow-up (mission mnt-0a1b2c3d)'
+
+    await mission([pr(41, 'MERGED'), pr(43, 'OPEN')], [blocked([41, 43]), todo])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toContain(asked)
+
+    await mission([pr(41, 'MERGED'), pr(43, 'MERGED')], [blocked([41, 43]), todo])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).not.toContain(asked)
+  })
+
+  it('lists a second session check still open on a merged step', async () => {
+    const token = ghToken()
+    await mission(
+      [pr(40, 'MERGED'), pr(41, 'MERGED'), pr(42, 'MERGED'), pr(43, 'OPEN')],
+      [
+        step('stp-1', `Rotate ${token}`, [41], [merged, checked, { ...checked, id: 'ac-7' }]),
+        step('stp-2', 'Checked already', [42], [merged, { ...checked, settled: ticked }]),
+        step('stp-3', 'Not merged yet', [43], [merged, checked]),
+        // Open, but not a second session's to settle.
+        step(
+          'stp-4',
+          'Signed by another',
+          [40],
+          [merged, { id: 'ac-6', text: 'Another approves it', by: 'person', person: 'Ana' }]
+        ),
+        todo
+      ]
+    )
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toEqual([
+      "- Rotate [redacted:github-token]: a second session's check is still open (mission mnt-0a1b2c3d)"
+    ])
+
+    const labels = JSON.parse(
+      readFileSync(join(__dirname, '../src/main/handoff-labels/pt-BR.json'), 'utf8')
+    ) as Record<string, string>
+    await writer({ locale: () => 'pt-BR' })(repo, SID)
+    expect(hot()).toContain(`${labels.checkOpen} (mission mnt-0a1b2c3d)`)
+  })
+
+  it('folds the open checks of several merged steps into one row', async () => {
+    await mission(
+      [pr(41, 'MERGED'), pr(42, 'MERGED'), pr(44, 'MERGED')],
+      [
+        step('stp-1', 'Land it', [41], [merged, checked]),
+        step('stp-2', 'Land more', [42], [merged, checked]),
+        step('stp-3', 'Land the rest', [44], [merged, checked]),
+        todo
+      ]
+    )
+    for (const locale of ['en', 'pt-BR']) {
+      const { checkOpen } = JSON.parse(
+        readFileSync(join(__dirname, `../src/main/handoff-labels/${locale}.json`), 'utf8')
+      ) as Record<string, string>
+      await writer({ locale: () => locale })(repo, SID)
+      expect(
+        hot()
+          .split('\n')
+          .filter((l) => l.includes(checkOpen))
+      ).toEqual([`- Land it: ${checkOpen} (+2) (mission mnt-0a1b2c3d)`])
+    }
+  })
+
+  it("says an open check after the operator's own rows", async () => {
+    await mission(
+      [pr(41, 'MERGED')],
+      [
+        step('stp-1', 'Land it', [41], [merged, checked]),
+        {
+          ...todo,
+          blockers: [
+            {
+              id: 'blk-1',
+              reason: 'The docs need a name first',
+              ask: 'Name the docs',
+              owner: 'operator',
+              since: '2026-12-23T10:00:00Z'
+            }
+          ]
+        }
+      ]
+    )
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toEqual([
+      '- Name the docs (mission mnt-0a1b2c3d)',
+      "- Land it: a second session's check is still open (mission mnt-0a1b2c3d)"
+    ])
+  })
+
+  it('does not go back to a merged step the session stopped at', async () => {
+    await mission([pr(41, 'MERGED')], [todo, step('stp-1', 'Land it', [41], [merged, checked])], {
+      stoppedAt: { step: 'stp-1' }
+    })
+    await writer()(repo, SID)
+    expect(next()).toBe(step9)
+  })
+
+  it('reads the red checks of a step pull request, so it is not asked for review', async () => {
+    await mission([pr(43, 'OPEN', 'FAILURE')], [step('stp-1', 'Land it', [43], [checked])])
+    await writer()(repo, SID)
+    expect(next()).toBe(step1)
+  })
+
+  it('asks for what the cached pull requests say is waiting', async () => {
+    await mission([pr(43, 'OPEN', 'SUCCESS')], [step('stp-1', 'Land it', [43], [checked])])
+    await writer()(repo, SID)
+    expect(next()).toBe(`${step1} · you: Look over the pull request for "Land it"`)
+  })
+})
+
 describe('the last session', () => {
   const OTHER = '99999999-0000-4000-8000-000000000009'
 
   /** A digest page as the digest writes it; `at` is when it was last written. */
   function digest(
     name: string,
-    entries: { branch: string; message?: string }[],
+    entries: { branch: string; message?: string; question?: string }[],
     at = T0 - 2 * 3_600_000
   ): void {
     const sessions = join(memoryDir, 'sessions')
@@ -384,7 +684,7 @@ describe('the last session', () => {
       (existing, e) =>
         buildMemoryWrite({
           existing,
-          entry: `# T\n\n_Session \`${short}\` \u00b7 ended \u00b7 auto-digest \u00b7 evidence: commits_\n\n## Left off\n\n> THE PROMPT${e.message ? `\n\n## Last message\n\n> ${e.message}` : ''}`,
+          entry: `# T\n\n_Session \`${short}\` \u00b7 ended \u00b7 auto-digest \u00b7 evidence: commits_\n\n## Left off\n\n> THE PROMPT${e.message ? `\n\n## Last message\n\n> ${e.message}` : ''}${e.question ? `\n\n## Open questions\n\n> - ${e.question}` : ''}`,
           provenance: {
             author: 'agent',
             at: name.slice(0, 10),
@@ -425,6 +725,105 @@ describe('the last session', () => {
     await writer()(repo, SID)
     expect(hot()).not.toContain('## Last session')
     expect(rows(hot(), 'Next action')).toEqual(['- \u2014'])
+  })
+
+  it('dates a borrowed question named as the next action', async () => {
+    git('checkout', '-q', '-b', 'feat/asked')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'feat/asked', question: 'Keep the flag?' }])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Next action')).toEqual(['- "Keep the flag?" \u00b7 2 h ago'])
+  })
+
+  it('quotes its own earlier conclusion when its newest entry is empty', async () => {
+    git('checkout', '-q', '-b', 'feat/own')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'feat/own', message: 'Another session.' }])
+    mkdirSync(join(memoryDir, 'sessions'), { recursive: true })
+
+    // Two real digests of one day: the second is heavy and asks nothing, so the writer cuts its
+    // last message to fit and the newest entry concludes nothing.
+    const facts: TranscriptFacts = {
+      ...emptyFacts(),
+      userTurns: 3,
+      lastAssistantText: 'The parser is finished.'
+    }
+    const append = async (over: Partial<TranscriptFacts>, commits: number): Promise<string> => {
+      const entry = renderDigest({
+        date: '2026-12-23',
+        title: 'Parser work',
+        branch: 'feat/own',
+        sessionShort: '7d2ce4e5',
+        reason: 'ended',
+        plan: { action: 'write', evidence: 'commits', relevance: 'commits' },
+        git: {
+          kind: 'repo',
+          head: '1'.repeat(40),
+          commits: Array.from({ length: commits }, (_, i) => ({
+            hash: `${i}`.padStart(40, '0'),
+            shortHash: `${i}`.padStart(7, '0'),
+            committedAt: 0,
+            subject: `change ${i} ${'word '.repeat(40)}`
+          })),
+          fileStats: [],
+          dirtyCount: 0
+        },
+        facts: { ...facts, ...over }
+      })
+      const written = await appendMemoryEntry({
+        memoryDir,
+        page: 'sessions/2026-12-23-7d2ce4e5',
+        entry,
+        author: 'agent',
+        branch: 'feat/own',
+        sessionId: SID,
+        now: clock
+      })
+      expect(written.ok).toBe(true)
+      return entry
+    }
+    await append({}, 1)
+    const heavy = await append(
+      {
+        lastAssistantText: 'Now the second half. '.repeat(40),
+        asked: Array.from({ length: 10 }, (_, i) => ({
+          question: `${i}`.padEnd(300, 'q'),
+          answer: `${i}`.padEnd(300, 'a')
+        }))
+      },
+      20
+    )
+    // The shape the digest writer produces.
+    expect(lastSessionFromDigest(heavy, 'p')).toBeUndefined()
+
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual([
+      '> The parser is finished. ([[sessions/2026-12-23-7d2ce4e5]])'
+    ])
+  })
+
+  it('borrows the later day, whenever each page was written', async () => {
+    git('checkout', '-q', '-b', 'feat/day')
+    digest('2026-12-22-aaaaaaaa', [{ branch: 'feat/day', message: 'Yesterday.' }], T0 - 3_600_000)
+    digest('2026-12-23-0bbbbbbb', [{ branch: 'feat/day', message: 'Today.' }], T0 - 5 * 3_600_000)
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual([
+      '> Today. ([[sessions/2026-12-23-0bbbbbbb]]) \u00b7 5 h ago'
+    ])
+  })
+
+  it('borrows nothing on a detached HEAD', async () => {
+    git('checkout', '-q', '--detach')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'main', message: 'On a branch.' }])
+    await writer()(repo, SID)
+    expect(hot()).not.toContain('## Last session')
+  })
+
+  it('borrows nothing under a masked branch label', async () => {
+    git('checkout', '-q', '-b', `fix/${ghToken()}`)
+    digest('2026-12-23-aaaaaaaa', [
+      { branch: 'fix/[redacted:github-token]', message: 'Which branch was this?' }
+    ])
+    await writer()(repo, SID)
+    expect(hot()).not.toContain('## Last session')
   })
 
   it('reads the newest day of the ending session, with no age on its own quote', async () => {

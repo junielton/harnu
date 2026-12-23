@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   HARNU_MCP_INSTRUCTIONS_BODY,
   buildHarnuMcpInstructions
@@ -36,6 +38,25 @@ describe('HARNU_MCP_INSTRUCTIONS_BODY content sanity', () => {
     expect(body).toMatch(/already (be )?in your context/i)
     expect(body).not.toMatch(/FIRST when you start in a repo/i)
     expect(body).toMatch(/Without that block[^.]*memory_read[^.]*FIRST/)
+    // A session started for an agent or a mission step may have no `memory_read` to call: it is
+    // told where the file is, in a worktree and outside git.
+    expect(body).toMatch(/no `memory_read` verb[^]*`\.harnu\/memory\/hot\.md`[^]*main checkout/i)
+    expect(body).toMatch(/not in git/i)
+    const features = readFileSync(join(__dirname, '../docs/harnu-features.md'), 'utf8').replace(
+      /\s+/g,
+      ' '
+    )
+    expect(features).toMatch(
+      /no `memory_read` verb[^]*`\.harnu\/memory\/hot\.md`[^]*main checkout[^]*not in git/i
+    )
+    // With nothing to read it goes on, and memory stored outside the project has no file there.
+    for (const text of [body.replace(/\s+/g, ' '), features]) {
+      expect(text).toMatch(/no file there: go on without it/i)
+      expect(text).toMatch(/stored outside the project has no current file there/i)
+    }
+    // `memory_read` gives `hot.md`, so it is not promised as the rest of a branch's page.
+    expect(features).toMatch(/`memory_read` returns `hot\.md`, which may be another branch/)
+    expect(features).not.toMatch(/`memory_read` for the rest/)
     // The tiers: the bounded default answer, then the paginated views.
     expect(body).toMatch(/bounded/i)
     for (const view of ["page: 'cards'", "'sessions'", "'learning'"]) {

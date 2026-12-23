@@ -36,7 +36,10 @@ sidebar of folders/sessions, a terminal pane, and an Approval Inbox.
 - The handoff of where work stopped may already be in your context, fenced as
   \`<harnu-handoff>\`: Harnu gives it to a Claude Code session the operator starts.
   Without that block (an agent or an automation started you, you run outside Harnu, the
-  folder's switch is off), call \`memory_read({ folder })\` FIRST.
+  folder's switch is off), call \`memory_read({ folder })\` FIRST. With no \`memory_read\` verb,
+  read \`.harnu/memory/hot.md\` with your file tools, in the repository's main checkout (not in a
+  linked worktree), or in your folder when it is not in git; no file there: go on without it. Memory stored outside the project
+  has no current file there.
 - \`memory_read\` with no \`page\` is a bounded answer: \`hot\` ("where we left off"), the
   in-progress and ready cards and counts; \`page: 'cards'\`, \`'sessions'\` and \`'learning'\`
   page the rest. \`memory_query\` searches it ("why did we choose X?"). \`memory_append\`

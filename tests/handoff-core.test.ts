@@ -7,6 +7,7 @@ import {
   branchWords,
   deriveHandoff,
   handoffLabelsFor,
+  lastConclusionFromDigest,
   lastSessionFromDigest,
   pickBootPage,
   pickNext,
@@ -375,6 +376,23 @@ describe('budget', () => {
     expect([...new Set(seen)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
   })
 
+  it('cuts the text of a borrowed question, never its age, at the last overflow step', () => {
+    const input = heavy(5_400)
+    const at = new Date(Date.parse(input.now) - 2 * 3_600_000).toISOString()
+    const question = 'q'.repeat(400)
+    const page = deriveHandoff({
+      ...input,
+      questions: [],
+      next: { text: question, source: 'session', at },
+      lastSession: { conclusion: '', questions: [question], page: 'sessions/s', at }
+    })
+    for (const heading of ['Next action', 'Open questions']) {
+      const [row] = section(page, heading)
+      expect(row, heading).toMatch(/… · 2 h ago$/)
+      expect(row.length, heading).toBe(160)
+    }
+  })
+
   it('cuts the title too at the last overflow step', () => {
     const long = { ...heavy(5_400), branch: { ...full().branch!, name: `feat/${'t'.repeat(300)}` } }
     const title = deriveHandoff(long)
@@ -513,6 +531,38 @@ describe('last session', () => {
     expect(section(deriveHandoff(empty({ lastSession })), 'Last session')).toEqual([
       `> The parser is done. ([[${PAGE}]]) · 2 h ago`
     ])
+  })
+
+  it('quotes the newest entry that concluded, past one that only asks', () => {
+    const entry = (heading: string, said: string): string =>
+      `_Session \`7d2ce4e5\` · ended · auto-digest · evidence: commits_\n\n## ${heading}\n\n> ${said}`
+    const page = [
+      entry('Last message', 'The first.'),
+      entry('Last message', 'The second.'),
+      entry('Open questions', '- Keep it?')
+    ].join('\n\n')
+    expect(lastConclusionFromDigest(page, PAGE)?.conclusion).toBe('The second.')
+  })
+
+  it('a borrowed question carries its age, with or without a conclusion', () => {
+    const borrowed = {
+      questions: ['Keep it?'],
+      page: PAGE,
+      at: '2026-12-23T13:02:11.000Z'
+    }
+    for (const conclusion of ['', 'The parser is done.']) {
+      const lastSession = { ...borrowed, conclusion }
+      const next = pickNext({ uncommitted: 0, lastSession }, handoffLabelsFor('en').labels)
+      const out = deriveHandoff(empty({ lastSession, next }))
+      expect(section(out, 'Open questions')).toEqual(['- Keep it? (session) · 2 h ago'])
+      expect(section(out, 'Next action')).toEqual(['- "Keep it?" · 2 h ago'])
+    }
+    // The ending session's own question is current: no age.
+    const lastSession = { conclusion: '', questions: ['Keep it?'], page: PAGE }
+    const next = pickNext({ uncommitted: 0, lastSession }, handoffLabelsFor('en').labels)
+    const out = deriveHandoff(empty({ lastSession, next }))
+    expect(section(out, 'Open questions')).toEqual(['- Keep it? (session)'])
+    expect(section(out, 'Next action')).toEqual(['- "Keep it?"'])
   })
 
   it('a heavy session keeps its conclusion', () => {

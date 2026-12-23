@@ -27,7 +27,9 @@ import {
   handoffLabelsFor,
   handoffNotes,
   isTypedHandoff,
+  lastConclusionFromDigest,
   lastSessionFromDigest,
+  type HandoffLabels,
   type LastSession,
   pickNext,
   rankDecisions,
@@ -46,7 +48,7 @@ import {
 } from './mcp/memory-core'
 import { resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
 import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
-import { cachedPrInputs } from './missions/facts'
+import { cachedPrInputs, landedPrs } from './missions/facts'
 import { openEntry } from './missions/guard'
 import type { MissionLink, MissionV4, StepV4 } from './missions/model'
 import { listMissionRecords } from './missions/record-store'
@@ -324,7 +326,8 @@ async function missionView(
   sessionId: string,
   branch: string,
   pr: number | undefined,
-  prs: readonly PrEntry[]
+  prs: readonly PrEntry[],
+  labels: HandoffLabels
 ): Promise<MissionView> {
   const none: MissionView = { questions: [], surprises: [] }
   const { records } = await listMissionRecords(repoRoot(folder))
@@ -351,17 +354,40 @@ async function missionView(
   const inputs = cachedPrInputs(record, prs)
   const results = deriveStepResults(record, inputs)
   const stoppedAt = openEntry(record, sessionId)?.stoppedAt?.step
-  // A step that is done, or whose pull request has merged, is not what comes next.
+  const landed = Object.fromEntries(record.steps.map((s) => [s.id, landedPrs(s, prs)]))
+  // A step that is done, or whose pull request has merged, is not what comes next, unless a linked
+  // follow-up is still open after the merge.
   const ahead = record.steps.filter(
-    (s) => results[s.id].state !== 'done' && inputs[s.id]?.pr !== 'merged'
+    (s) =>
+      landed[s.id].followUp !== undefined ||
+      (results[s.id].state !== 'done' && inputs[s.id]?.pr !== 'merged')
   )
+  // The step this session was linked to, the started one first.
+  const mine = ahead.filter((s) => s.links.some((l) => l.kind === 'session' && l.ref === sessionId))
   const step =
     ahead.find((s) => s.links.some(here)) ??
+    mine.find((s) => results[s.id].state !== 'todo') ??
+    mine[0] ??
     ahead.find((s) => s.id === stoppedAt) ??
     ahead.find((s) => results[s.id].state !== 'todo') ??
     ahead[0]
   const waiting = waitingListV4(record, { findings: [], inputs })
-  const ask = waiting.next?.ask
+  const followUp = step && landed[step.id].followUp
+  // A follow-up keeps a step the waiting list may have moved past, so there the ask is shown only
+  // when it is that step's.
+  const item = waiting.next
+  const about =
+    !!item &&
+    ('stepIds' in item
+      ? item.stepIds.includes(step?.id ?? '')
+      : 'stepId' in item && item.stepId === step?.id)
+  const ask = followUp && !about ? undefined : item?.ask
+  // A merged step is no longer `Next action`, so a second session's check still open on it is said.
+  // In one row, or a delivery's unchecked steps would push the real questions out.
+  const [unchecked, ...more] = record.steps.filter(
+    (s) => landed[s.id].merged && results[s.id].open.some((c) => c.by === 'session')
+  )
+  const rest = more.length > 0 ? ` (+${more.length})` : ''
   return {
     ...(step
       ? {
@@ -369,13 +395,17 @@ async function missionView(
             id: record.id,
             step: step.id,
             title: clean(step.title),
+            ...(followUp ? { pr: followUp } : {}),
             ...(ask ? { ask: clean(ask) } : {})
           }
         }
       : {}),
-    questions: waiting.items
-      .filter((item) => item.kind === 'unblock' || item.kind === 'settle')
-      .map((item) => ({ id: '', text: clean(item.ask), origin: `mission ${record.id}` })),
+    questions: [
+      ...waiting.items
+        .filter((item) => item.kind === 'unblock' || item.kind === 'settle')
+        .map((item) => clean(item.ask)),
+      ...(unchecked ? [`${clean(unchecked.title)}: ${labels.checkOpen}${rest}`] : [])
+    ].map((text) => ({ id: '', text, origin: `mission ${record.id}` })),
     surprises: surprises(log)
   }
 }
@@ -426,6 +456,13 @@ async function storeSnapshot(
 async function digestQuote(sessions: string, name: string): Promise<LastSession | undefined> {
   const content = (await read(path.join(sessions, name))) ?? ''
   return lastSessionFromDigest(content, `sessions/${name.replace(/\.md$/, '')}`)
+}
+
+/** The ending session's own page: its newest entry, else its newest one with a conclusion. */
+async function ownQuote(sessions: string, name: string): Promise<LastSession | undefined> {
+  const content = (await read(path.join(sessions, name))) ?? ''
+  const page = `sessions/${name.replace(/\.md$/, '')}`
+  return lastSessionFromDigest(content, page) ?? lastConclusionFromDigest(content, page)
 }
 
 /**
@@ -503,7 +540,9 @@ async function derive(
   const cards = await inProgressCards(memoryDir)
   const card = raw ? cards.find((c) => c.branch === raw) : undefined
   const line = card && uncheckedLine(card.content)
-  const mission = await missionView(folder, sessionId, raw, found?.number, known?.prs ?? [])
+  const { locale, labels } = handoffLabelsFor(deps.locale())
+  const prs = known?.prs ?? []
+  const mission = await missionView(folder, sessionId, raw, found?.number, prs, labels)
 
   const sessions = path.join(memoryDir, 'sessions')
   const digests = (await listPages(sessions)).sort().reverse()
@@ -512,7 +551,7 @@ async function derive(
   const sameBranch = (stamp: string | undefined): boolean =>
     state ? !!raw && !!stamp && !label.includes('[redacted:') && clean(stamp) === label : !stamp
   const lastSession =
-    (own ? await digestQuote(sessions, own) : undefined) ??
+    (own ? await ownQuote(sessions, own) : undefined) ??
     (await borrowedQuote(
       sessions,
       digests.slice(0, DIGESTS_SCANNED).filter((n) => n !== own),
@@ -548,7 +587,6 @@ async function derive(
     topics: branchWords(label)
   })
 
-  const { locale, labels } = handoffLabelsFor(deps.locale())
   const next = pickNext(
     {
       mission: mission.next,
