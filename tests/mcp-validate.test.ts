@@ -336,6 +336,16 @@ describe('parseDrawCanvas (T218 U5 §8.1)', () => {
     ).toBe(false)
   })
 
+  it('carries `layout`, and with it `ops` may be left out or empty', () => {
+    expect(parseDrawCanvas({ folder: '/a', layout: 'down' })).toEqual({
+      ok: true,
+      value: { folder: '/a', ops: [], layout: 'down', open: true }
+    })
+    expect(parseDrawCanvas({ folder: '/a', ops: [], layout: 'auto' }).ok).toBe(true)
+    expect(parseDrawCanvas({ folder: '/a' }).ok).toBe(false)
+    expect(parseDrawCanvas({ folder: '/a', ops: OPS, layout: 'left' }).ok).toBe(false)
+  })
+
   it('accepts exactly 200 ops', () => {
     expect(
       parseDrawCanvas({ folder: '/a', ops: Array.from({ length: 200 }, () => OPS[0]) }).ok
