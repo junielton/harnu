@@ -1,0 +1,675 @@
+import * as fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearClaudePathCache } from '../../src/main/claude-cli'
+import { ingest, resetHubForTests } from '../../src/main/detect/task-state-hub'
+import { resolveMemoryLocation } from '../../src/main/mcp/memory-store'
+import { registerMemoryReadHandlers } from '../../src/main/memory-ipc'
+import {
+  closeMemoryRunner,
+  setMemoryRunnerNoticeBridge,
+  startMemoryRunner,
+  type ConsolidationView,
+  type TickReport
+} from '../../src/main/memory-runner/runtime'
+import { mkRealTmp } from '../helpers/tmp'
+
+/**
+ * Memory U3 S-4 — the runner at run time, driven through the real IPC with a fake clock, the
+ * task-state hub fed through its real `ingest`, and a fake `claude` on PATH that records its
+ * argv, working directory, environment and stdin and prints a scripted result.
+ */
+
+const env = vi.hoisted(() => ({
+  userData: '',
+  handlers: new Map<string, (event: unknown, args: unknown) => unknown>()
+}))
+const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
+
+vi.mock('electron', () => ({
+  app: { getPath: () => env.userData },
+  ipcMain: {
+    handle: (channel: string, fn: (event: unknown, args: unknown) => unknown) => {
+      env.handlers.set(channel, fn)
+    },
+    on: () => undefined
+  },
+  BrowserWindow: { getAllWindows: () => [] }
+}))
+vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
+vi.mock('../../src/main/claude-reader', async (original) => ({
+  ...(await original<typeof import('../../src/main/claude-reader')>()),
+  scanFolders: async () => []
+}))
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** 10:00 local, so an hour or two later is still the same day. */
+const START = new Date(2026, 10, 10, 10, 0, 0).getTime()
+const TODAY = '2026-11-10'
+
+const realDelay = setTimeout
+const realPath = process.env.PATH
+
+let root = ''
+let records = ''
+
+const write = (file: string, content: string): string => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, content)
+  return file
+}
+
+/** Moves the fake clock, and lets the real disk and process work it started finish. */
+async function advance(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms)
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    await new Promise((done) => realDelay(done, 5))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+}
+
+async function until(cond: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    if (await cond()) return
+    await new Promise((done) => realDelay(done, 5))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+async function invoke<T>(channel: string, args: unknown): Promise<T> {
+  const handler = env.handlers.get(channel)
+  if (!handler) throw new Error(`no IPC handler for ${channel}`)
+  return (await handler({}, args)) as T
+}
+
+// ---- the fake claude ---------------------------------------------------------
+
+interface Script {
+  stdout?: string
+  code?: number
+  hang?: boolean
+}
+
+interface Call {
+  argv: string[]
+  cwd: string
+  cwdEntries: string[]
+  env: Record<string, string>
+  stdin: string
+  pid: number
+}
+
+function fakeClaude(): void {
+  const bin = path.join(root, 'bin')
+  write(
+    path.join(bin, 'claude'),
+    `#!/usr/bin/env node
+const fs = require('fs')
+const path = require('path')
+const dir = ${JSON.stringify(records)}
+let stdin = ''
+process.stdin.on('data', (d) => (stdin += d))
+process.stdin.on('end', () => {
+  const script = JSON.parse(fs.readFileSync(path.join(dir, 'script.json'), 'utf8'))
+  const n = fs.readdirSync(dir).filter((f) => /^call-\\d+\\.json$/.test(f)).length
+  const call = {
+    argv: process.argv.slice(2),
+    cwd: process.cwd(),
+    cwdEntries: fs.readdirSync(process.cwd()),
+    env: process.env,
+    stdin,
+    pid: process.pid
+  }
+  fs.writeFileSync(path.join(dir, 'call.tmp'), JSON.stringify(call))
+  fs.renameSync(path.join(dir, 'call.tmp'), path.join(dir, 'call-' + n + '.json'))
+  if (script.hang) return setInterval(() => {}, 1000)
+  process.stdout.write(script.stdout || '', () => process.exit(script.code || 0))
+})
+`
+  )
+  fs.chmodSync(path.join(bin, 'claude'), 0o755)
+  process.env.PATH = `${bin}${path.delimiter}${realPath}`
+  clearClaudePathCache()
+}
+
+const answer = (script: Script): void => {
+  write(path.join(records, 'script.json'), JSON.stringify(script))
+}
+
+const calls = (): Call[] => {
+  const names = fs.readdirSync(records).filter((f) => /^call-\d+\.json$/.test(f))
+  return names
+    .sort((a, b) => Number(a.slice(5, -5)) - Number(b.slice(5, -5)))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(records, f), 'utf8')) as Call)
+}
+
+/** A CLI result holding these proposals, having used this many tokens. */
+const reply = (proposals: unknown[], tokens = 1000): Script => ({
+  stdout: JSON.stringify({
+    type: 'result',
+    is_error: false,
+    result: JSON.stringify({ proposals }),
+    usage: { input_tokens: tokens, output_tokens: 0 },
+    total_cost_usd: 0.25
+  })
+})
+
+const proposal = (title: string, extra: Record<string, unknown> = {}): unknown => ({
+  kind: 'decision',
+  title,
+  body: `${title}. It was decided while the notes store was written.`,
+  evidence: ['d1'],
+  ...extra
+})
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// ---- repositories, digests and sessions --------------------------------------
+
+interface Repo {
+  path: string
+  memoryDir: string
+}
+
+async function repo(name: string): Promise<Repo> {
+  const at = path.join(root, name)
+  fs.mkdirSync(at, { recursive: true })
+  return { path: at, memoryDir: (await resolveMemoryLocation(at)).memoryDir }
+}
+
+/** Pins the repository, as the sidebar does, then flips its switch through the IPC. */
+async function turn(r: Repo, on: boolean): Promise<void> {
+  const res = await invoke<{ ok: boolean }>('memory:consolidation:set', { folder: r.path, on })
+  expect(res.ok).toBe(true)
+}
+
+async function pin(...repos: Repo[]): Promise<void> {
+  write(
+    path.join(env.userData, 'user-projects.json'),
+    JSON.stringify({
+      version: 1,
+      projects: repos.map((r) => ({ path: r.path, alias: path.basename(r.path) }))
+    })
+  )
+}
+
+const sessionId = (n: number): string => `${String(n).repeat(8)}-0000-4000-8000-000000000001`
+
+function digest(r: Repo, date: string, n: number): string {
+  const name = `${date}-${String(n).repeat(8)}.md`
+  write(
+    path.join(r.memoryDir, 'sessions', name),
+    `# Store notes on disk
+
+## Evidence
+
+**Commits (1)**
+
+- the notes store writes one file per note
+
+> provenance: author=harnu · at=${date} · branch=main · session=${sessionId(n)}
+`
+  )
+  return name
+}
+
+/** A session of the fleet model whose transcript last moved `ago` milliseconds before now. */
+function session(r: Repo, n: number, ago = HOUR, at = r.path): void {
+  const file = write(
+    path.join(root, 'transcripts', `${sessionId(n)}.jsonl`),
+    JSON.stringify({
+      type: 'user',
+      uuid: `u-${n}`,
+      message: { role: 'user', content: 'Keep one file per note.' }
+    }) + '\n'
+  )
+  const entry = { sessionId: sessionId(n), fullPath: file, fileMtime: Date.now() - ago, agents: [] }
+  fleet.folders.push({ path: at, alias: path.basename(at), sessions: [entry] })
+}
+
+const hook = (n: number, event: 'UserPromptSubmit' | 'Stop'): void => {
+  ingest({ sessionId: sessionId(n), event, ts: Date.now(), source: 'hook' }, () => null)
+}
+
+async function view(r: Repo): Promise<ConsolidationView> {
+  const res = await invoke<{ ok: true; data: ConsolidationView }>('memory:consolidation:view', {
+    folder: r.path
+  })
+  expect(res.ok).toBe(true)
+  return res.data
+}
+
+const report = async (r: Repo): Promise<TickReport | null> => (await view(r)).lastReport
+
+/** Waits for a report newer than the clock reading `since`. */
+async function reported(r: Repo, since: number): Promise<TickReport> {
+  await until(
+    async () => {
+      const last = await report(r)
+      return !!last && Date.parse(last.at) >= since
+    },
+    `a report of ${path.basename(r.path)}`
+  )
+  return (await report(r)) as TickReport
+}
+
+/** Moves to the runner's next look and returns what it reported for `r`. */
+async function beat(r: Repo, ms = 5_000): Promise<TickReport> {
+  const since = Date.now() + 1
+  await advance(ms)
+  return reported(r, since)
+}
+
+const state = (): {
+  repos: Record<string, Record<string, unknown>>
+  spentAll: { date: string; tokens: number }
+} => JSON.parse(fs.readFileSync(path.join(env.userData, 'memory-runner', 'state.json'), 'utf8'))
+
+const pages = (r: Repo): string[] => {
+  try {
+    return fs.readdirSync(path.join(r.memoryDir, 'pages')).sort()
+  } catch {
+    return []
+  }
+}
+
+const notices: Array<{ title: string; description: string; folderPath: string }> = []
+
+beforeEach(async () => {
+  root = mkRealTmp('harnu-runner-rt-')
+  records = path.join(root, 'records')
+  fs.mkdirSync(records)
+  env.userData = path.join(root, 'userData')
+  fs.mkdirSync(env.userData)
+  fleet.folders = []
+  notices.length = 0
+  fakeClaude()
+  answer(reply([]))
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+  })
+  vi.setSystemTime(START)
+  registerMemoryReadHandlers()
+  setMemoryRunnerNoticeBridge({
+    dispatch: async (_op, args) => {
+      notices.push(args as (typeof notices)[number])
+      return { ok: true }
+    }
+  })
+  startMemoryRunner()
+})
+
+afterEach(async () => {
+  await closeMemoryRunner()
+  vi.useRealTimers()
+  resetHubForTests()
+  process.env.PATH = realPath
+  clearClaudePathCache()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+describe('the switch per repo, off by default, with the routed model', () => {
+  it('starts no call for a repo nobody turned on', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+
+    await advance(3 * HOUR)
+    await settle()
+
+    expect((await view(r)).enabled).toBe(false)
+    expect(calls()).toEqual([])
+  })
+
+  it('is read by a worktree from its repository', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    const worktree = { path: path.join(r.path, '.claude', 'worktrees', 'wt'), memoryDir: '' }
+    fs.mkdirSync(worktree.path, { recursive: true })
+
+    await turn(worktree, true)
+
+    expect((await view(worktree)).enabled).toBe(true)
+    expect((await view(r)).enabled).toBe(true)
+  })
+
+  it('calls with the model and effort of the routing table scout row', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    write(
+      path.join(env.userData, 'routing-policy.json'),
+      JSON.stringify({
+        version: 1,
+        folders: { [r.path]: { byKind: { scout: { model: 'sonnet', effort: 'medium' } } } }
+      })
+    )
+    digest(r, TODAY, 1)
+
+    await turn(r, true)
+    await beat(r)
+
+    const [{ argv }] = calls()
+    expect(argv.slice(argv.indexOf('--model'), argv.indexOf('--model') + 4)).toEqual([
+      '--model',
+      'sonnet',
+      '--effort',
+      'medium'
+    ])
+  })
+
+  it('stops on turn-off, keeps what it wrote and resumes from its watermark', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    const first = digest(r, TODAY, 1)
+    answer(reply([proposal('One file per note')]))
+    await turn(r, true)
+    expect((await beat(r)).status).toBe('ok')
+
+    await turn(r, false)
+    const second = digest(r, TODAY, 2)
+    await advance(3 * HOUR)
+    await settle()
+    expect(calls()).toHaveLength(1)
+    expect(pages(r)).toHaveLength(1)
+    expect(state().repos[r.memoryDir].lastDigest).toBe(first)
+
+    await turn(r, true)
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: second })
+  })
+})
+
+describe('one closed call at a time, in an empty directory', () => {
+  it('spawns in an empty directory outside every repository, with the input on stdin', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    digest(r, TODAY, 1)
+
+    await turn(r, true)
+    await beat(r)
+
+    const [call] = calls()
+    expect(call.cwd).toBe(path.join(env.userData, 'memory-runner', 'empty'))
+    expect(call.cwdEntries).toEqual([])
+    expect(call.cwd.startsWith(r.path)).toBe(false)
+    expect(call.stdin).toContain('Keep one file per note.')
+    expect(call.argv.join(' ')).not.toContain('Keep one file per note.')
+    expect(call.argv).not.toContain('--plugin-dir')
+  })
+
+  it('does not spawn for a second due repository while one call runs', async () => {
+    const a = await repo('example-web')
+    const b = await repo('web-api')
+    await pin(a, b)
+    digest(a, TODAY, 1)
+    digest(b, TODAY, 2)
+    answer({ hang: true })
+
+    await turn(a, true)
+    await advance(5_000)
+    await until(() => calls().length === 1, 'the first call')
+    await turn(b, true)
+
+    expect((await beat(b)).skipped).toBe('runner-busy')
+    expect(calls()).toHaveLength(1)
+
+    await advance(300_000)
+    answer(reply([]))
+    await reported(a, START)
+    await beat(b, 2 * MINUTE)
+    expect(calls()).toHaveLength(2)
+  })
+})
+
+describe('activity cancels the tick and keeps the watermark', () => {
+  it('kills the call within 5 seconds, writes nothing and retries the same digest', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    const name = digest(r, TODAY, 1)
+    answer({ hang: true, stdout: reply([proposal('One file per note')]).stdout })
+
+    await turn(r, true)
+    await advance(5_000)
+    await until(() => calls().length === 1, 'the call')
+    const [{ pid }] = calls()
+    expect(alive(pid)).toBe(true)
+
+    const started = Date.now()
+    hook(1, 'UserPromptSubmit')
+    await advance(5_000)
+
+    const stopped = await reported(r, started)
+    expect(stopped).toMatchObject({ status: 'stopped', digest: name, proposed: 0, applied: 0 })
+    await until(() => !alive(pid), 'the call to die')
+    expect(pages(r)).toEqual([])
+    expect(state().repos[r.memoryDir].lastDigest).toBeNull()
+    expect(state().repos[r.memoryDir].failures).toBeNull()
+
+    hook(1, 'Stop')
+    answer(reply([proposal('One file per note')]))
+    const next = await beat(r, HOUR + 5_000)
+    expect(next).toMatchObject({ status: 'ok', digest: name, applied: 1 })
+  })
+})
+
+describe('every tick is charged under the daily and global budgets', () => {
+  const spent = (r: Repo): number => (state().repos[r.memoryDir].spent as { tokens: number }).tokens
+
+  it('charges an ok tick its usage and any other ending at least 500,000', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    digest(r, TODAY, 2)
+    answer(reply([], 61_000))
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', tokens: 61_000, costUsd: 0.25 })
+    expect(spent(r)).toBe(61_000)
+
+    answer({ stdout: 'not json', code: 1 })
+    expect((await beat(r, 2 * MINUTE + 5_000)).status).toBe('error')
+    expect(spent(r)).toBe(561_000)
+    expect(state().spentAll).toEqual({ date: TODAY, tokens: 561_000 })
+  })
+
+  it('kills a call still running after 300 seconds', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    answer({ hang: true })
+    await turn(r, true)
+    await advance(5_000)
+    await until(() => calls().length === 1, 'the call')
+    const [{ pid }] = calls()
+
+    await advance(290_000)
+    await settle()
+    expect(alive(pid)).toBe(true)
+
+    const since = Date.now()
+    await advance(15_000)
+    expect((await reported(r, since)).status).toBe('timeout')
+    await until(() => !alive(pid), 'the call to die')
+    expect(spent(r)).toBe(500_000)
+  })
+
+  it('skips until local midnight once a reserve no longer fits, with one notice a day', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    digest(r, TODAY, 2)
+    answer(reply([], 3_600_000))
+    await turn(r, true)
+    expect((await beat(r)).status).toBe('ok')
+
+    expect((await beat(r, 2 * MINUTE + 5_000)).skipped).toBe('daily-budget')
+    expect((await beat(r, HOUR + 5_000)).skipped).toBe('daily-budget')
+    expect(calls()).toHaveLength(1)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({
+      folderPath: r.path,
+      title: 'Memory consolidation paused for today: daily budget reached'
+    })
+
+    vi.setSystemTime(new Date(2026, 10, 11, 0, 5, 0).getTime())
+    answer(reply([]))
+    expect((await beat(r)).status).toBe('ok')
+    expect(calls()).toHaveLength(2)
+  })
+
+  it('counts the spend of every repository against the global budget', async () => {
+    const a = await repo('example-web')
+    const b = await repo('web-api')
+    await pin(a, b)
+    digest(a, TODAY, 1)
+    digest(b, TODAY, 2)
+    answer(reply([], 9_600_000))
+    await turn(a, true)
+    expect((await beat(a)).status).toBe('ok')
+
+    await turn(b, true)
+    expect((await beat(b)).skipped).toBe('global-budget')
+    expect(calls()).toHaveLength(1)
+    expect(notices.map((n) => n.folderPath)).toEqual([b.path])
+  })
+})
+
+describe('the sweep report, the watermark and the Memory pane view', () => {
+  it('applies what may apply, keeps the report and advances by one digest', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    const first = digest(r, TODAY, 1)
+    const second = digest(r, TODAY, 2)
+    answer(
+      reply(
+        [
+          proposal('One file per note'),
+          proposal('Notes are never edited in place', { kind: 'rule' }),
+          proposal('A span nobody staged', { evidence: ['u99'] })
+        ],
+        48_000
+      )
+    )
+    await turn(r, true)
+
+    const done = await beat(r)
+    expect(done).toEqual({
+      kind: 'memory-sweep',
+      at: done.at,
+      sessionId: sessionId(1),
+      digest: first,
+      status: 'ok',
+      proposed: 3,
+      applied: 1,
+      parked: 1,
+      refused: 1,
+      tokens: 48_000,
+      costUsd: 0.25,
+      watermark: first
+    })
+    const [page] = pages(r)
+    expect(pages(r)).toHaveLength(1)
+    const written = fs.readFileSync(path.join(r.memoryDir, 'pages', page), 'utf8')
+    expect(written).toContain('One file per note')
+    expect(written).toContain('author: worker')
+    expect(written).toContain(`[[sessions/${first.slice(0, -3)}]]`)
+
+    expect(await view(r)).toEqual({
+      enabled: true,
+      lastReport: done,
+      oldestPending: TODAY,
+      pending: 1
+    })
+
+    answer(reply([]))
+    expect(await beat(r, 2 * MINUTE + 5_000)).toMatchObject({ digest: second, watermark: second })
+    expect(await view(r)).toMatchObject({ oldestPending: null, pending: 0 })
+  })
+
+  it('takes a digest of the watermark date that was written after the watermark passed it', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 9)
+    await turn(r, true)
+    expect((await beat(r)).status).toBe('ok')
+
+    const late = digest(r, TODAY, 2)
+    expect(await beat(r, HOUR + 5_000)).toMatchObject({ status: 'ok', digest: late })
+  })
+
+  it('skips a digest whose tick failed twice', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    const first = digest(r, TODAY, 1)
+    const second = digest(r, TODAY, 2)
+    answer({ stdout: 'not json', code: 1 })
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ status: 'error', digest: first, watermark: null })
+    expect(await beat(r, 2 * MINUTE + 5_000)).toMatchObject({
+      status: 'error',
+      digest: first,
+      watermark: first
+    })
+
+    answer(reply([]))
+    expect(await beat(r, 2 * MINUTE + 5_000)).toMatchObject({ status: 'ok', digest: second })
+  })
+
+  it('leaves out an old digest with no retrospective signal, and counts no call for it', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, '2026-09-01', 1)
+    digest(r, '2026-11-01', 2)
+    const quiet = digest(r, '2026-11-01', 3)
+    const file = path.join(r.memoryDir, 'sessions', quiet)
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(file, 'utf8').replace('**Commits (1)**', '**Commits (0)**')
+    )
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: quiet })
+    expect(calls()).toHaveLength(1)
+    expect((await beat(r, HOUR + 5_000)).skipped).toBe('nothing-new')
+  })
+
+  it('completes a supersede a crash left half done instead of writing a twin', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    digest(r, TODAY, 2)
+    answer(reply([proposal('One file per note')]))
+    await turn(r, true)
+    await beat(r)
+    const old = pages(r)[0]
+    const oldFile = path.join(r.memoryDir, 'pages', old)
+    const oldId = /^id: (e-[0-9a-f]+)/m.exec(fs.readFileSync(oldFile, 'utf8'))?.[1] as string
+
+    const replacing = proposal('One folder per note', { supersedes: oldId })
+    answer(reply([replacing]))
+    await beat(r, 2 * MINUTE + 5_000)
+    expect(pages(r)).toHaveLength(2)
+    expect(fs.readFileSync(oldFile, 'utf8')).toContain('superseded_by')
+
+    // The crash: the new page is on disk, the mark and the watermark are not.
+    fs.writeFileSync(oldFile, fs.readFileSync(oldFile, 'utf8').replace(/^superseded_by:.*\n/m, ''))
+    const last = digest(r, TODAY, 3)
+    expect(await beat(r, HOUR + 5_000)).toMatchObject({ status: 'ok', digest: last, applied: 0 })
+    expect(pages(r)).toHaveLength(2)
+    expect(fs.readFileSync(oldFile, 'utf8')).toContain('superseded_by')
+  })
+})

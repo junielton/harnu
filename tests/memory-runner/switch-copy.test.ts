@@ -1,0 +1,116 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import en from '../../src/renderer/src/i18n/en.json'
+import ptBR from '../../src/renderer/src/i18n/pt-BR.json'
+import { useSessionsStore } from '../../src/renderer/src/stores/sessions'
+
+/**
+ * Memory U3 S-4 — turning consolidation on sends transcript excerpts out of the machine, so the
+ * folder menu says so, in both locales, before the switch flips.
+ */
+
+const REPO = '/repos/example-web'
+const root = path.join(__dirname, '../..')
+const file = (name: string): string => readFileSync(path.join(root, name), 'utf8')
+
+type Menu = Record<string, string>
+
+describe('the turn-on path discloses transcript egress in both locales', () => {
+  let rows: Array<{ path: string; memoryConsolidation?: boolean }>
+  const set = vi.fn(async (folder: string, on: boolean) => {
+    const row = rows.find((r) => r.path === folder)
+    if (row) row.memoryConsolidation = on
+    else rows.push({ path: folder, memoryConsolidation: on })
+    return { ok: true, enabled: on }
+  })
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    rows = []
+    set.mockClear()
+    ;(globalThis as unknown as { window: unknown }).window = {
+      api: {
+        foldersLoad: vi.fn(async () => []),
+        userProjectsList: vi.fn(async () => ({ projects: rows, hiddenPaths: [] })),
+        orchestratorListArmed: vi.fn(async () => []),
+        memoryConsolidationSet: set
+      }
+    }
+  })
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window
+  })
+
+  it('states what is sent, where, through what, that it is off, and how to turn it off', () => {
+    const text = (en.folderMenu as Menu).memoryConsolidationDisclosure
+    expect(text).toMatch(/transcript excerpts/i)
+    expect(text).toMatch(/this repo's sessions/i)
+    expect(text).toMatch(/model provider/i)
+    expect(text).toMatch(/`claude` CLI/)
+    expect(text).toMatch(/off until you turn it on/i)
+    expect(text).toMatch(/turn it off/i)
+
+    const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
+    expect(translated).toMatch(/`claude`/)
+    expect(translated).not.toBe(text)
+  })
+
+  it('labels the menu entry in both locales, the turn-on one as a step that asks', () => {
+    expect((en.folderMenu as Menu).memoryConsolidationOn).toBe('Turn on memory consolidation…')
+    expect((en.folderMenu as Menu).memoryConsolidationOff).toBe('Turn off memory consolidation')
+    expect((ptBR.folderMenu as Menu).memoryConsolidationOn).toMatch(/…$/)
+    expect((ptBR.folderMenu as Menu).memoryConsolidationOff).toBeTruthy()
+  })
+
+  it('asks first, and leaves the switch off when cancelled', async () => {
+    const store = useSessionsStore()
+    await store.reloadModel()
+
+    await store.toggleMemoryConsolidation(REPO)
+    expect(store.consolidationPrompt).toBe(REPO)
+    expect(set).not.toHaveBeenCalled()
+
+    store.cancelMemoryConsolidation()
+    expect(store.consolidationPrompt).toBeNull()
+    expect(set).not.toHaveBeenCalled()
+    expect(store.memoryConsolidationPaths.has(REPO)).toBe(false)
+  })
+
+  it('turns on only on confirm, and off again without asking', async () => {
+    const store = useSessionsStore()
+    await store.reloadModel()
+
+    await store.toggleMemoryConsolidation(REPO)
+    await store.confirmMemoryConsolidation()
+    expect(set).toHaveBeenLastCalledWith(REPO, true)
+    expect(store.consolidationPrompt).toBeNull()
+    expect(store.memoryConsolidationPaths.has(REPO)).toBe(true)
+
+    await store.toggleMemoryConsolidation(REPO)
+    expect(store.consolidationPrompt).toBeNull()
+    expect(set).toHaveBeenLastCalledWith(REPO, false)
+    expect(store.memoryConsolidationPaths.has(REPO)).toBe(false)
+  })
+
+  it('shows the disclosure in the folder menu dialog, the only way to confirm', () => {
+    const menu = file('src/renderer/src/components/FolderMenu.vue')
+    expect(menu).toContain("id: 'memory-consolidation'")
+    expect(menu).toContain("$t('folderMenu.memoryConsolidationDisclosure')")
+    expect(menu).toContain('sessions.consolidationPrompt')
+    expect(menu).toContain('sessions.confirmMemoryConsolidation()')
+    expect(menu).toContain('sessions.cancelMemoryConsolidation()')
+  })
+
+  it('README lists consolidation as opt-in network activity', () => {
+    const readme = file('README.md')
+    const section = readme.slice(readme.indexOf('## Network activity'))
+    const optIn = section.slice(section.indexOf('**Opt-in**'))
+    const row = optIn.split('\n').find((l) => /memory consolidation/i.test(l)) ?? ''
+    expect(row).toMatch(/Anthropic.*custom endpoint/i)
+    expect(row).toMatch(/`claude`/)
+    expect(row).toMatch(/transcript excerpts and digests/i)
+    expect(row).toMatch(/only for a repo where you turned (it|consolidation) on/i)
+  })
+})
