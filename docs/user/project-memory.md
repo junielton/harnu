@@ -105,9 +105,9 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
 
-- **Proposed** — only with consolidation on. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is.
+- **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
-The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
+The other tabs are a viewer, with no edit or save controls. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
 
 ## Decisions that replace each other
 
@@ -157,7 +157,27 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
 
-**What it does not do yet.** A finding that is not solid enough to write is only counted: there is no list to review and no undo button. To see what was written, look in `pages/`. To take a page back, add a `retracted: YYYY-MM-DD` line to the block at its top: what it had replaced is recalled again. Do not delete the file, which leaves the older one marked as replaced.
+## What waits for you
+
+Harnu writes a finding by itself only when nothing about it asks for a second pair of eyes. These wait in the **Proposed** tab instead, each with one sentence saying why:
+
+- every **rule**, because a rule changes what later sessions do;
+- text with a link, a command or a code block in it;
+- text that quotes tool output, which can carry instructions from outside;
+- one that would replace something a person or a session wrote;
+- a **weak match**: it shares only one subject with the page it would replace (a topic word, or a file that more than one page of that kind is about).
+
+[Needs you](approval-inbox.md#needs-you) shows one row per repository with proposals waiting; click it to open the tab.
+
+**A row** is the title, the kind and what it replaces. Click it to read the text and to open the session digest it came from; if that file is gone, the row says so.
+
+**Accept** writes the page under your name. **Edit** lets you change the title and text first. **Reject** writes nothing. A weak match offers **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected.
+
+**Applied** lists the last 50 that can be taken back. **Open page** shows the page; **Revert** marks it `retracted`, so it no longer comes up in search or recall, and whatever it had replaced comes back. No file is deleted. A page that a newer one replaced has no revert: the row names the newer one, and reverting that one comes first. Do not delete a page file by hand: that leaves the older one marked as replaced.
+
+**Ask before writing memory.** With consolidation on, the same **Agent access** menu has this switch, off by default. On, every proposal waits for you. **Write memory without asking** turns it off; what is already waiting stays until you answer it.
+
+**The trail.** Every proposal and what became of it is logged in `.harnu/memory/proposals/`, one file per month. Search does not read it. A refused proposal keeps only the reason, never its text.
 
 **If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
 
