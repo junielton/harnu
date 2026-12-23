@@ -354,6 +354,15 @@ function entryQuote(lines: string[], page: string): LastSession | undefined {
   return { conclusion, questions, page }
 }
 
+/**
+ * Whether the page's newest entry is one the operator imported from an older session. The handoff
+ * leaves such a page alone: an import must not change where the project is said to stand.
+ */
+export function isImportedDigest(content: string): boolean {
+  const [newest] = digestEntries(content)
+  return !!newest && / · imported, last active \d{4}-\d{2}-\d{2} · auto-digest · /.test(newest[0])
+}
+
 /** The quote of the page's newest entry ({@link entryQuote}). */
 export function lastSessionFromDigest(content: string, page: string): LastSession | undefined {
   const [newest] = digestEntries(content)

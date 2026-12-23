@@ -28,6 +28,10 @@ const GIT_TIMEOUT_MS = 2_000
 const GIT_MAX_BUFFER = 4 << 20 // 4 MiB — a long log/numstat still fits
 /** How many recent commits to read from `git log` before filtering to the session. */
 const GIT_LOG_LIMIT = 80
+/** A past window is already bounded by time, and a session can span months. */
+const GIT_PAST_LOG_LIMIT = 1_000
+
+const isoOf = (unixSec: number): string => new Date(unixSec * 1000).toISOString()
 /** Tail bytes of the JSONL to read for the transcript-truth recap. */
 const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 
@@ -169,13 +173,20 @@ export async function gatherGitEvidence(
   folder: string,
   sinceUnixSec: number,
   baselineHead: string | null,
-  rev = 'HEAD'
+  rev = 'HEAD',
+  /**
+   * For a session that ended long ago: only commits up to this time are read, however many have
+   * landed since. The working tree of today says nothing about it, and the churn is left to the
+   * caller, per commit.
+   */
+  untilUnixSec?: number
 ): Promise<GitEvidence> {
   const inside = await runGit(folder, ['rev-parse', '--is-inside-work-tree'])
   if (inside === null || inside.trim() !== 'true') return { kind: 'not-a-repo' }
 
+  const past = untilUnixSec !== undefined
   const dirty = async (): Promise<number> => {
-    if (rev !== 'HEAD') return 0
+    if (rev !== 'HEAD' || past) return 0
     const statusRaw = await runGit(folder, ['status', '--porcelain'])
     return statusRaw ? countPorcelain(statusRaw) : 0
   }
@@ -189,8 +200,9 @@ export async function gatherGitEvidence(
   const logRaw = await runGit(folder, [
     'log',
     '-n',
-    String(GIT_LOG_LIMIT),
+    String(past ? GIT_PAST_LOG_LIMIT : GIT_LOG_LIMIT),
     `--format=${GIT_LOG_FORMAT}`,
+    ...(past ? [`--since=${isoOf(sinceUnixSec)}`, `--until=${isoOf(untilUnixSec)}`] : []),
     head
   ])
   const allCommits = logRaw ? parseGitLog(logRaw) : []
@@ -199,7 +211,7 @@ export async function gatherGitEvidence(
     : commitsSince(allCommits, sinceUnixSec)
 
   let fileStats: DigestFileStat[] = []
-  if (commits.length > 0) {
+  if (commits.length > 0 && !past) {
     // Diff from the commit BEFORE the session's oldest commit up to the head. With a known
     // baseline that's the baseline itself; otherwise the oldest commit's parent (`~1`). A root
     // commit has no parent — that call fails and the churn block is omitted.
@@ -257,11 +269,18 @@ export async function commitFileStats(folder: string, hashes: string[]): Promise
   return [...byFile.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
 }
 
-/** Whether `<memoryDir>/sessions/` holds a digest of `sessionId` (spec "Has a digest"). */
+/**
+ * The file names of the memory's digests: `sessions/` and `archive/`, where old ones are moved.
+ * A directory that is not there holds nothing.
+ */
+export async function listDigestNames(memoryDir: string): Promise<string[]> {
+  const lists = await Promise.all(
+    ['sessions', 'archive'].map((dir) => fs.readdir(join(memoryDir, dir)).catch((): string[] => []))
+  )
+  return lists.flat()
+}
+
+/** Whether the memory already holds a digest of `sessionId` (spec "Has a digest"). */
 export async function hasSessionDigest(memoryDir: string, sessionId: string): Promise<boolean> {
-  try {
-    return hasDigestFile(await fs.readdir(join(memoryDir, 'sessions')), sessionId)
-  } catch {
-    return false
-  }
+  return hasDigestFile(await listDigestNames(memoryDir), sessionId)
 }

@@ -5,9 +5,11 @@ import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { pageProse, useMemoryStore } from '../stores/memory'
+import { useMemoryImportStore } from '../stores/memory-import'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import MemoryImportStrip from './MemoryImportStrip.vue'
 import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
@@ -30,6 +32,7 @@ const props = defineProps<Props>()
 const { t, locale } = useI18n()
 const helpers = useHelpersStore()
 const memory = useMemoryStore()
+const imports = useMemoryImportStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 
@@ -221,6 +224,17 @@ function reload(): void {
   void load(true)
 }
 
+/**
+ * The import sits under the digests and under a memory that has none yet. Once pressed it stays
+ * on every tab: a first import makes the memory exist, which would otherwise take it away.
+ */
+const showImport = computed<boolean>(() => {
+  if (!data.value) return false
+  if (tab.value === 'timeline' || !data.value.exists) return true
+  const phase = imports.peek(paneFolder.value)?.phase
+  return !!phase && phase !== 'idle'
+})
+
 function onClose(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
 }
@@ -398,5 +412,7 @@ useFocusRegion(props.pane.id, rootEl, {
         </ul>
       </template>
     </div>
+
+    <MemoryImportStrip v-if="showImport" :folder="paneFolder" @imported="reload" />
   </div>
 </template>

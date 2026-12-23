@@ -87,13 +87,16 @@ export interface DigestEngineDeps {
     sinceUnixSec: number,
     baselineHead: string | null,
     /** A rev other than `HEAD` (S-5's orphan branch, read in the owning repo). */
-    rev?: string
+    rev?: string,
+    /** The end of the window of an imported session. */
+    untilUnixSec?: number
   ): Promise<GitEvidence>
   writeDigest(
     folder: string,
     page: string,
     entry: string,
-    sessionId: string
+    sessionId: string,
+    imported?: ImportStamp
   ): Promise<{ ok: boolean; error?: string; detail?: string }>
   /** Why no digest of this session may be written (its folder's switch); null when it may. */
   captureRefusal(source: DigestSource): Promise<DigestRefusal | null>
@@ -137,6 +140,32 @@ export interface DigestEngineDeps {
   clearTimer(handle: unknown): void
 }
 
+/** What an imported page is stamped with in place of the moment and place it is written. */
+export interface ImportStamp {
+  /** The session's last activity, epoch ms. */
+  at: number
+  /** The session's own branch; null stamps none, never the branch checked out today. */
+  branch: string | null
+}
+
+/** One older session the operator asked to digest. */
+export interface ImportArgs {
+  sessionId: string
+  transcriptPath: string
+  /** The folder the session ran in. */
+  folder: string
+  /** The checkout whose memory receives the digest. */
+  memoryFolder: string
+  /** Whether `folder` no longer exists: the orphan path. */
+  gone: boolean
+  branch: string | null
+  /** A title for a transcript that names none. */
+  title: string
+  mtimeMs: number
+}
+
+export type ImportOutcome = 'written' | 'busy' | 'has-digest' | 'off' | 'too-short' | 'failed'
+
 /** A session the catch-up sweep may digest, from the fleet model. */
 export interface CatchUpSession extends CatchUpCandidate {
   folder: string
@@ -164,6 +193,11 @@ export interface DigestEngine {
    * and keeps no state: the transcript is frozen, so "has a digest" is the dedup.
    */
   digestTranscriptInto(args: OrphanDigestArgs): Promise<void>
+  /**
+   * The operator's import of one older session: the same page, masking and write door as a live
+   * digest, dated by the session's last activity. Writes no `hot.md` and keeps no state.
+   */
+  importSession(args: ImportArgs): Promise<ImportOutcome>
   close(): void
 }
 
@@ -249,20 +283,24 @@ export function createDigestEngine(
     page: string,
     entry: string,
     id: string,
-    source: DigestSource
-  ): Promise<boolean> {
+    source: DigestSource,
+    imported?: ImportStamp
+  ): Promise<'written' | 'failed' | DigestRefusal> {
     let res: Awaited<ReturnType<DigestEngineDeps['writeDigest']>>
     try {
-      if (await deps.captureRefusal(source)) return false
-      res = await deps.writeDigest(folder, page, entry, id)
+      const refused = await deps.captureRefusal(source)
+      if (refused) return refused
+      res = await (imported
+        ? deps.writeDigest(folder, page, entry, id, imported)
+        : deps.writeDigest(folder, page, entry, id))
     } catch (err) {
       notifyFailure(folder, err instanceof Error ? err.message : String(err))
       throw err
     }
-    if (res.ok) return true
+    if (res.ok) return 'written'
     console.warn(`[memory-digest] digest write refused (${res.error}): ${res.detail}`)
     notifyFailure(folder, [res.error, res.detail].filter(Boolean).join(': ') || 'write refused')
-    return false
+    return 'failed'
   }
 
   const stateFor = (id: string): SessionState => {
@@ -373,7 +411,9 @@ export function createDigestEngine(
 
     const digestPage = `sessions/${digestSlug(date, id)}`
     const source = { folder: session.folder, lastAt: facts.lastAt }
-    if (!(await writeDigestNoticing(session.folder, digestPage, entry, id, source))) return
+    if ((await writeDigestNoticing(session.folder, digestPage, entry, id, source)) !== 'written') {
+      return
+    }
 
     const head = git.kind === 'repo' ? git.head : null
     st.kept = scan
@@ -498,6 +538,104 @@ export function createDigestEngine(
     })
   }
 
+  /**
+   * The git evidence of a session that ended: the commits of its own branch inside its own time,
+   * in the checkout that still has them. A branch that no longer resolves claims nothing.
+   */
+  async function pastEvidence(
+    a: ImportArgs,
+    facts: TranscriptFacts
+  ): Promise<{ git: GitEvidence; otherCommits: number }> {
+    const dir = a.gone ? a.memoryFolder : a.folder
+    const lastSec = unixSec(facts.lastAt) ?? Math.floor(a.mtimeMs / 1000)
+    const since = unixSec(facts.firstAt) ?? lastSec - DAY_SEC
+    const rev = a.branch && a.branch !== 'HEAD' && safeBranch(a.branch) ? a.branch : null
+    const probed = await deps.gatherGit(dir, since - 60, null, rev ?? 'HEAD', lastSec + 60)
+    if (probed.kind !== 'repo') {
+      return { git: a.gone ? { kind: 'unavailable' } : probed, otherCommits: 0 }
+    }
+    if (!rev || probed.head === null) {
+      return { git: { kind: a.gone ? 'unavailable' : 'branch-gone' }, otherCommits: 0 }
+    }
+    const own = await attribute(a.sessionId, dir, probed, facts)
+    let git = own.git
+    if (git.kind === 'repo' && git.commits.length > 0 && git.fileStats.length === 0) {
+      const hashes = git.commits.map((c) => c.hash)
+      const fileStats = deps.commitFileStats ? await deps.commitFileStats(dir, hashes) : []
+      git = { ...git, fileStats }
+    }
+    return { git, otherCommits: own.otherCommits }
+  }
+
+  async function runImport(a: ImportArgs): Promise<ImportOutcome> {
+    const id = a.sessionId
+    // Asked again here: a live digest may have landed since the sessions were counted.
+    if (await deps.hasDigest?.(a.memoryFolder, id)) return 'has-digest'
+    const { facts } = await deps.readFacts(a.transcriptPath)
+    if (facts.userTurns < DIGEST_GATE.minUserTurns) return 'too-short'
+    const { git, otherCommits } = await pastEvidence(a, facts)
+    const plan = planDigest({ facts, git, last: null, ...(a.gone ? { orphan: true } : {}) })
+    if (plan.action === 'skip') return 'too-short'
+    const checkout = await deps.memoryCheckout(a.memoryFolder)
+    if (!digestTargetAllowed(checkout, homedir())) return 'failed'
+
+    const truth = await deps.readTruth(a.transcriptPath)
+    const title = sanitizeQuoted(
+      pickTitle(truth.titles) ||
+        truth.titles.taskSummary ||
+        a.title ||
+        `Session ${shortSessionId(id)}`
+    )
+    const at = Date.parse(facts.lastAt ?? '') || a.mtimeMs
+    const date = formatMemoryDate(at)
+    const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
+    const awaySummary = truth.awaySummary || undefined
+    const lastPrompt = truth.titles.lastPrompt || undefined
+    const entry = renderDigest({
+      date,
+      title,
+      ...(branch ? { branch } : {}),
+      sessionShort: shortSessionId(id),
+      reason: 'import',
+      plan,
+      git,
+      facts,
+      ...(awaySummary ? { awaySummary } : {}),
+      ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
+      ...(lastPrompt ? { lastPrompt } : {}),
+      ...(otherCommits > 0 ? { otherCommits } : {})
+    })
+    const wrote = await writeDigestNoticing(
+      a.gone ? a.memoryFolder : a.folder,
+      `sessions/${digestSlug(date, id)}`,
+      entry,
+      id,
+      {
+        folder: a.folder,
+        ...(a.gone ? { ownerRepo: a.memoryFolder } : {}),
+        lastAt: facts.lastAt,
+        requested: true
+      },
+      { at, branch: branch && sanitizeQuoted(branch) }
+    )
+    // 'before-on' cannot come back for a requested digest.
+    return wrote === 'written' || wrote === 'off' ? wrote : 'failed'
+  }
+
+  async function importSession(a: ImportArgs): Promise<ImportOutcome> {
+    if (closed) return 'failed'
+    if (inFlight.has(a.sessionId)) return 'busy'
+    let outcome: ImportOutcome = 'failed'
+    await exclusively(
+      a.sessionId,
+      async () => {
+        outcome = await runImport(a)
+      },
+      '[memory-digest] import failed'
+    )
+    return outcome
+  }
+
   function digestTranscriptInto(a: OrphanDigestArgs): Promise<void> {
     return exclusively(
       a.sessionId,
@@ -590,5 +728,5 @@ export function createDigestEngine(
     return done
   }
 
-  return { onTaskEdge, digestNow, catchUp, digestTranscriptInto, close }
+  return { onTaskEdge, digestNow, catchUp, digestTranscriptInto, importSession, close }
 }
