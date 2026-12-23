@@ -349,7 +349,13 @@ export function parseMemoryPage(page: unknown): PageResult {
     }
   }
 
-  return { ok: false, detail: 'page has too many path segments' }
+  return {
+    ok: false,
+    detail:
+      segments[0] === 'pages'
+        ? `invalid typed page "${raw}" (expected pages/<decision|gotcha|rule|concept>-<slug>, with no further "/")`
+        : 'page has too many path segments'
+  }
 }
 
 /** Strip a trailing `.md` (for canonicalizing the page id). */
