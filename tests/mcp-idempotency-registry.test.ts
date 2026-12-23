@@ -5,8 +5,10 @@ import {
   completeCall,
   wasRecentlyFailed,
   IDEMPOTENCY_TTL_MS,
+  callIdFor,
   _resetIdempotencyRegistry
 } from '../src/main/mcp/idempotency-registry'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 /**
@@ -184,5 +186,22 @@ describe('_resetIdempotencyRegistry', () => {
     beginCall(callId)
     _resetIdempotencyRegistry()
     expect(beginCall(callId)).toBeUndefined()
+  })
+})
+
+// Canvas map S-3: `{ layout }` alone means "place the board again", and the board moves between calls.
+describe('draw_canvas — a layout-only call is never replayed', () => {
+  const def = MCP_TOOLS.find((t) => t.op === 'draw_canvas')!
+  const folder = '/work/example-web'
+
+  it('skips the registry with `layout` and no ops, so the same words place the board again', () => {
+    expect(callIdFor(def, folder, { folder, layout: 'rows' })).toBeUndefined()
+    expect(callIdFor(def, folder, { folder, layout: 'down', ops: [] })).toBeUndefined()
+  })
+
+  it('still replays a call that draws, so a retry never draws twice', () => {
+    const ops = [{ op: 'add_node', shape: 'box' }]
+    expect(callIdFor(def, folder, { folder, ops })).toBeTruthy()
+    expect(callIdFor(def, folder, { folder, ops, layout: 'rows' })).toBeTruthy()
   })
 })
