@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  bodyHash,
   buildTickInput,
+  matchSupersede,
   CANDIDATES_MAX,
   TICK_INPUT_MAX_CHARS,
   TOOL_SPAN_MAX_CHARS,
@@ -11,9 +13,10 @@ import {
   type LiveTarget,
   type RawProposal,
   type StagedInput,
-  type TickSignals
+  type TickSignals,
+  type ValidProposal
 } from '../../src/main/memory-runner/core'
-import { MEMORY_ENTRY_MAX_CHARS } from '../../src/main/mcp/memory-core'
+import { buildMemoryWrite, MEMORY_ENTRY_MAX_CHARS } from '../../src/main/mcp/memory-core'
 import type { TranscriptEntry } from '../../src/main/transcript-truth'
 
 // ---- Builders ---------------------------------------------------------------
@@ -527,5 +530,141 @@ describe('validation recomputes evidence and taint', () => {
         code: 'BAD_KIND'
       })
     }
+  })
+})
+
+// ---- AC-7 -------------------------------------------------------------------
+
+const proposal = (over: Partial<ValidProposal> = {}): ValidProposal => ({
+  kind: 'decision',
+  title: 'Typed pages live under pages/',
+  body: 'One file per page, named after its kind.',
+  evidence: ['u1'],
+  watches: ['src/pages.ts', 'memory'],
+  ...over
+})
+
+const live = (id: string, over: Partial<LiveTarget> = {}): LiveTarget =>
+  target(id, `Unrelated ${id}`, { bodyHash: bodyHash(`body of ${id}`), ...over })
+
+describe('supersede matcher precedence', () => {
+  it('hashes a body without its provenance stamp and with whitespace collapsed', () => {
+    const body = 'First line.\n\nSecond   line.'
+    const written = buildMemoryWrite({
+      existing: '',
+      entry: body,
+      provenance: { author: 'worker', at: '2026-11-04' },
+      mode: 'append',
+      meta: { id: 'e-00000001', validFrom: '2026-11-04' }
+    })
+    expect(written).toContain('> provenance:')
+    expect(bodyHash(written)).toBe(bodyHash(body))
+    expect(bodyHash('First line. Second line.\n')).toBe(bodyHash(body))
+    expect(bodyHash(body)).toMatch(/^[0-9a-f]{64}$/)
+    expect(bodyHash('First line. Another line.')).not.toBe(bodyHash(body))
+  })
+
+  it('reports a duplicate for the same kind, normalized title and body', () => {
+    const twin = live('e-00000001', {
+      title: '  typed PAGES, live under pages! ',
+      bodyHash: bodyHash(proposal().body)
+    })
+    const named = live('e-00000002', { watches: ['memory'] })
+    expect(matchSupersede(proposal({ supersedes: named.id }), [named, twin])).toEqual({
+      duplicate: twin
+    })
+    expect(matchSupersede(proposal(), [{ ...twin, kind: 'gotcha' }])).toBeNull()
+  })
+
+  it('takes the named target when it is live, of the same kind, and matches by title or a watch', () => {
+    const byWatch = live('e-00000001', { watches: ['memory'] })
+    const byTitle = live('e-00000002', { title: 'Typed pages live under pages' })
+    const rivals = live('e-00000003', {
+      title: 'Typed pages live under pages/',
+      watches: ['src/pages.ts', 'memory'],
+      validFrom: '2026-12-01'
+    })
+    for (const named of [byWatch, byTitle]) {
+      expect(matchSupersede(proposal({ supersedes: named.id }), [rivals, named])).toEqual({
+        target: named,
+        via: 'named'
+      })
+    }
+  })
+
+  it('ignores a named id that is unknown, of another kind, or unrelated', () => {
+    const other = live('e-00000001', { kind: 'gotcha', watches: ['memory'] })
+    const unrelated = live('e-00000002', { watches: ['src/other.ts'] })
+    const real = live('e-00000003', { watches: ['src/pages.ts'] })
+    // A superseded or retracted page is not in the live set, so naming it names nothing.
+    for (const id of [other.id, unrelated.id, 'e-ffffffff', 'E-00000003', `${real.id} `]) {
+      expect(matchSupersede(proposal({ supersedes: id }), [other, unrelated, real])).toEqual({
+        target: real,
+        via: 'watches'
+      })
+      expect(matchSupersede(proposal({ supersedes: id }), [other, unrelated])).toBeNull()
+    }
+  })
+
+  it('else takes the same-kind target with an equal title, the newest of several', () => {
+    const older = live('e-00000001', {
+      title: 'Typed pages live under: pages',
+      validFrom: '2026-09-01'
+    })
+    const newer = live('e-00000002', {
+      title: 'typed pages live under pages',
+      validFrom: '2026-10-01'
+    })
+    const watching = live('e-00000003', {
+      watches: ['src/pages.ts', 'memory'],
+      validFrom: '2026-12-01'
+    })
+    const otherKind = live('e-00000004', {
+      title: 'Typed pages live under pages',
+      kind: 'rule',
+      validFrom: '2026-12-02'
+    })
+    expect(matchSupersede(proposal(), [watching, older, otherKind, newer])).toEqual({
+      target: newer,
+      via: 'title'
+    })
+  })
+
+  it('else takes the same-kind target sharing the most watches, ties going to the newest', () => {
+    const one = live('e-00000001', { watches: ['memory'], validFrom: '2026-12-01' })
+    const two = live('e-00000002', {
+      watches: ['src/pages.ts', 'memory'],
+      validFrom: '2026-09-01'
+    })
+    const twoNewer = live('e-00000003', {
+      watches: ['memory', 'src/pages.ts'],
+      validFrom: '2026-10-01'
+    })
+    const otherKind = live('e-00000004', { kind: 'concept', watches: ['src/pages.ts', 'memory'] })
+    expect(matchSupersede(proposal(), [one, two, otherKind])).toEqual({
+      target: two,
+      via: 'watches'
+    })
+    expect(matchSupersede(proposal(), [one, two, twoNewer, otherKind])).toEqual({
+      target: twoNewer,
+      via: 'watches'
+    })
+  })
+
+  it('matches nothing when no target of the kind shares a title or a watch', () => {
+    const unrelated = live('e-00000001', { watches: ['src/other.ts'] })
+    expect(matchSupersede(proposal(), [unrelated])).toBeNull()
+    expect(matchSupersede(proposal({ watches: undefined }), [live('e-00000002')])).toBeNull()
+    // Two titles of punctuation only are not "the same title".
+    expect(
+      matchSupersede(proposal({ title: '!!!!!!!!', watches: [] }), [
+        live('e-00000003', { title: '????????' })
+      ])
+    ).toBeNull()
+  })
+
+  it('does not read look-alike letters as the same title', () => {
+    const lookAlike = live('e-00000001', { title: 'Typed p\u0430ges live under pages' })
+    expect(matchSupersede(proposal({ watches: [] }), [lookAlike])).toBeNull()
   })
 })
