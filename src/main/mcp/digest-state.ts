@@ -159,7 +159,8 @@ function isEntry(v: unknown): v is DigestStateEntry {
  */
 export function hasDigestFile(names: readonly string[], sessionId: string): boolean {
   const id8 = shortSessionId(sessionId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const name = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${id8}\\.md$`)
+  // An archived page that collided carries a counter: `-2`, `-3`.
+  const name = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${id8}(-\\d+)?\\.md$`)
   return names.some((n) => name.test(n))
 }
 
