@@ -67,14 +67,24 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
   })
 
   it('says that old digests move into weekly pages, where to, and that nothing is deleted', () => {
-    const text = (en.folderMenu as Menu).memoryConsolidationDisclosure
+    const text = (en.folderMenu as Menu).memoryConsolidationRollupDisclosure
     expect(text).toMatch(/older than 30 days into weekly pages/i)
     expect(text).toMatch(/moves the originals to the archive folder/i)
     expect(text).toMatch(/nothing is deleted/i)
     expect(text).toMatch(/turning it off moves nothing back/i)
 
-    const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
+    const translated = (ptBR.folderMenu as Menu).memoryConsolidationRollupDisclosure
     expect(translated).toMatch(/\b30\b/)
+    expect(translated).not.toBe(text)
+    expect(`${text}${translated}`).not.toContain('`')
+  })
+
+  it('shows that sentence in the same dialog, inside what a screen reader is told', () => {
+    const menu = file('src/renderer/src/components/FolderMenu.vue')
+    const body = menu.slice(menu.indexOf(':id="consolidationBodyId"'))
+    expect(body.slice(0, body.indexOf('<template #footer>'))).toContain(
+      "$t('folderMenu.memoryConsolidationRollupDisclosure')"
+    )
   })
 
   it('writes the disclosure as plain text, with no markup the dialog would show as characters', () => {
