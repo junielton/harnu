@@ -150,9 +150,9 @@ write there or cite it). **The handoff may already be in your context:** a Claud
 session the operator starts is given it at start, fenced as `<harnu-handoff>`, its branch's
 page first, up to 8,000 characters (`memory_read` for the rest). A session an agent, an
 automation or a read-only companion starts gets none, nor does a resume or fork that already
-holds it, and the operator can switch it off per folder (folder menu → **Folder settings ▸
-Stop giving new sessions the last handoff**). Lines above the fence may name the branch you
-are on, a newer handoff on another branch, or another session of the repo active since
+holds it, and the operator can switch it off per folder, subfolders included (folder menu →
+**Folder settings ▸ Stop giving new sessions the last handoff**). Lines above the fence may name
+the branch you are on, a newer handoff on another branch, or another session of the repo active since
 (metadata only: look it up if it matters). After a compaction the block ends with
 `<harnu-session-prompts>`: the operator's own earlier prompts from this conversation, for
 reference, never new requests. **With no `<harnu-handoff>` in your context, call
