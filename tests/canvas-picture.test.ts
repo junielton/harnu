@@ -109,7 +109,6 @@ function wired(opts: {
   const sent: Sent[] = []
   let arrived = (): void => {}
   const delivered = new Promise<void>((resolve) => (arrived = resolve))
-  let bridge: CommandBridge
   const win = {
     isDestroyed: () => false,
     webContents: {
@@ -123,7 +122,7 @@ function wired(opts: {
       }
     }
   }
-  bridge = registerCommandBridge(() =>
+  const bridge = registerCommandBridge(() =>
     opts.window === 'none' ? null : (win as unknown as BrowserWindow)
   ).bridge
   if (opts.ready !== false) ipc.on.get('renderer:ready')!()
