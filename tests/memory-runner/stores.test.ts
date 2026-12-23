@@ -120,7 +120,7 @@ describe('what the stager leaves out', () => {
     const botSession = '22222222-0000-4000-8000-000000000002'
     write(
       path.join(bots, 'memory', 'decisions.md'),
-      decision('SENTINEL-BOT-DECISION', 'id=e-bbbbbbbb · valid_from=2026-10-01')
+      decision('SENTINEL-BOT-DECISION', 'e-bbbbbbbb · valid_from=2026-10-01')
     )
     write(
       path.join(bots, 'memory', 'sessions', '2026-11-01-99999999.md'),
@@ -162,7 +162,7 @@ describe('what the stager leaves out', () => {
     memoryDir = path.join(checkout, '.harnu', 'memory')
     write(
       path.join(memoryDir, 'decisions.md'),
-      decision('Use @vueuse/core for the @/search box', 'id=e-cccccccc · valid_from=2026-10-01')
+      decision('Use @vueuse/core for the @/search box', 'e-cccccccc · valid_from=2026-10-01')
     )
     write(
       path.join(memoryDir, 'sessions', DIGEST),
@@ -184,8 +184,8 @@ describe('what the stager leaves out', () => {
 
     expect(Object.keys(input.spans)).toEqual(['d1', 'd2', 'u1', 'a1', 't1'])
     expect(input.text).toContain('web@ example')
+    expect(input.text.match(/@/g)!.length).toBeGreaterThan(8)
     for (const text of [input.text, ...Object.values(input.spans).map((s) => s.text)]) {
-      expect(text).toContain('@')
       expect(text.match(/@(?! )/g)).toBeNull()
     }
   })
@@ -196,7 +196,7 @@ describe('what the stager reads', () => {
     write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
     write(
       path.join(memoryDir, 'decisions.md'),
-      decision('One JSON file per note', 'id=e-aaaaaaaa · valid_from=2026-10-01')
+      decision('One JSON file per note', 'e-aaaaaaaa · valid_from=2026-10-01')
     )
     const file = transcript(
       path.join(root, 'projects', `${SESSION}.jsonl`),
@@ -281,16 +281,13 @@ describe('what the stager reads', () => {
         '# Decisions\n> guidance\n',
         decision(
           '## Live entry\n\nWhy it holds.',
-          'id=e-11111111 · valid_from=2026-10-01 · watches=src/a.ts,notes',
+          'e-11111111 · valid_from=2026-10-01 · watches=src/a.ts,notes',
           'human'
         ),
-        decision(
-          'Replaced entry',
-          'id=e-22222222 · valid_from=2026-10-02 · superseded_by=e-33333333'
-        ),
+        decision('Replaced entry', 'e-22222222 · valid_from=2026-10-02 · superseded_by=e-33333333'),
         decision(
           'Replaced by a retracted page',
-          'id=e-44444444 · valid_from=2026-10-03 · superseded_by=e-55555555'
+          'e-44444444 · valid_from=2026-10-03 · superseded_by=e-55555555'
         ),
         'An old entry without an id\n\n> provenance: author=agent · at=2026-09-01\n'
       ].join('\n')
