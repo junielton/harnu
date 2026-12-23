@@ -281,7 +281,11 @@ function log(r: Repo): Line[] {
 
 const pages = (r: Repo): string[] => {
   try {
-    return fs.readdirSync(path.join(r.memoryDir, 'pages')).sort()
+    // A crash can leave an atomic write's temporary file behind; only `.md` files are pages.
+    return fs
+      .readdirSync(path.join(r.memoryDir, 'pages'))
+      .filter((f) => f.endsWith('.md'))
+      .sort()
   } catch {
     return []
   }
