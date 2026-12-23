@@ -19,11 +19,13 @@ import { serializeByKey } from '../roadmap-core'
 import { resolveEffectiveMemoryConfig } from '../memory-location'
 import {
   annotateSuperseded,
+  entriesOf,
   markSuperseded,
   mintEntryId,
   normalizeWatch,
   parseEntries,
   recallEntries,
+  retractedIds,
   type AnnotatedMatch,
   type EntryMeta,
   type RecallHit,
@@ -70,6 +72,7 @@ import {
   type Provenance
 } from './memory-core'
 import {
+  markPageSuperseded,
   parseTypedPage,
   pickPageName,
   renderTypedPage,
@@ -529,7 +532,8 @@ export async function appendMemoryEntry(input: {
     let previous = existing ?? ''
     if (parsed.value.page === 'decisions') {
       const taken = new Set(parseEntries(previous).map((e) => e.meta.id))
-      for (const p of await readTypedPages(input.memoryDir)) {
+      const pages = await readTypedPages(input.memoryDir)
+      for (const p of pages) {
         const id = parseTypedPage(p.content)?.fields.id
         if (id) taken.add(id)
       }
@@ -540,7 +544,7 @@ export async function appendMemoryEntry(input: {
         ...(input.supersedes ? { supersedes: input.supersedes } : {})
       }
       if (input.supersedes) {
-        const marked = markSuperseded(previous, input.supersedes, meta.id)
+        const marked = markSuperseded(previous, input.supersedes, meta.id, retractedIds(pages))
         if (marked === null) {
           return {
             ok: false,
@@ -579,6 +583,45 @@ export async function appendMemoryEntry(input: {
       ...(meta ? { entryId: meta.id } : {})
     }
   })
+}
+
+/**
+ * Run `create` and mark `oldId` as replaced by `newId`, under the lock of the page that holds it:
+ * a `> entry:` line on `decisions.md`, or a typed page's frontmatter. Returns what `create` did, or
+ * null, having run nothing, when `oldId` is not live anywhere.
+ */
+async function createSuperseding<T>(
+  memoryDir: string,
+  oldId: string,
+  newId: string,
+  pages: readonly MemoryFile[],
+  create: () => Promise<T>
+): Promise<T | null> {
+  const retracted = retractedIds(pages)
+  const targets = [
+    {
+      file: path.join(memoryDir, 'decisions.md'),
+      mark: (content: string) => markSuperseded(content, oldId, newId, retracted)
+    },
+    ...pages
+      .filter((p) => parseTypedPage(p.content)?.fields.id === oldId)
+      .map((p) => ({
+        file: path.join(memoryDir, `${p.page}.md`),
+        mark: (content: string) => markPageSuperseded(content, newId, retracted)
+      }))
+  ]
+  for (const target of targets) {
+    const done = await withPageFileLock(target.file, async () => {
+      const marked = target.mark((await readMaybe(target.file)) ?? '')
+      if (marked === null) return null
+      // The new page first: a failure after it leaves the old one live, never pointing nowhere.
+      const out = await create()
+      await writeCardPage(target.file, marked)
+      return { out }
+    })
+    if (done) return done.out
+  }
+  return null
 }
 
 /**
@@ -628,16 +671,28 @@ async function writeTypedPage(
     )
 
     await mkdirDataDir(dir)
-    const taken = new Set((await listMd(dir)).map((n) => n.slice(0, -3)))
-    let name = pickPageName(kind, title, taken)
-    for (;;) {
-      try {
-        await fs.writeFile(path.join(dir, `${name}.md`), content, { flag: 'wx' })
-        break
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-        taken.add(name)
-        name = pickPageName(kind, title, taken)
+    const create = async (): Promise<string> => {
+      const taken = new Set((await listMd(dir)).map((n) => n.slice(0, -3)))
+      let name = pickPageName(kind, title, taken)
+      for (;;) {
+        try {
+          await fs.writeFile(path.join(dir, `${name}.md`), content, { flag: 'wx' })
+          return name
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+          taken.add(name)
+          name = pickPageName(kind, title, taken)
+        }
+      }
+    }
+    const name = input.supersedes
+      ? await createSuperseding(input.memoryDir, input.supersedes, id, pages, create)
+      : await create()
+    if (name === null) {
+      return {
+        ok: false,
+        error: 'SUPERSEDES_NOT_FOUND',
+        detail: `no live entry or typed page "${input.supersedes}" — memory_query shows entry ids (\`> entry: e-…\`) and a typed page's \`id:\`; one that already has a successor, or is retracted, cannot be superseded`
       }
     }
     await regenerateIndex(input.memoryDir, input.now)
@@ -689,6 +744,8 @@ async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
     const content = await readMaybe(path.join(memoryDir, name))
     if (content !== null) out.push({ page: strip(name), content })
   }
+  // Typed pages before the episodic folders, so the match cap never drops them for digests.
+  out.push(...(await readTypedPages(memoryDir)))
   for (const dir of ['roadmap', 'sessions', 'archive', 'learning']) {
     for (const name of await listMd(path.join(memoryDir, dir))) {
       const content = await readMaybe(path.join(memoryDir, dir, name))
@@ -707,7 +764,10 @@ export async function queryMemory(
   query: string
 ): Promise<{ matches: AnnotatedMatch[]; truncated: boolean }> {
   const files = await readAllMemoryFiles(memoryDir)
-  const { matches, truncated } = grepMemory(files, query)
+  // A retracted page is out of search (it can still be read by name); the chain is still resolved
+  // over every file.
+  const searched = files.filter((f) => !entriesOf(f).some((e) => e.retracted))
+  const { matches, truncated } = grepMemory(searched, query)
   // Campaign ch.6: a hit inside a superseded decision names the entry that replaced it.
   return { matches: annotateSuperseded(files, matches), truncated }
 }
