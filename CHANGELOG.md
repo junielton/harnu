@@ -19,6 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **Fit to view no longer puts shapes under the canvas toolbar.** It leaves a margin below the toolbar and its hint, both when a board first opens and when you press the button
+- **A board that opens behind another tab is no longer blank when you switch to it.** It is now fitted to view the first time it is shown
 
 ## 2026-12-22
 
