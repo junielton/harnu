@@ -767,6 +767,14 @@
       "title": "No project memory yet",
       "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session digests. It shows up here once a session records something."
     },
+    "injection": {
+      "last": "Last injected {time} · {source} · {chars} chars · session {session}",
+      "branch": " · branch {branch}",
+      "prompts": " + prompts",
+      "none": "Not injected yet",
+      "off": "Injection is off for this folder. Turn it on in Folder settings.",
+      "hooksOff": "Nothing is injected: per-session hooks are switched off."
+    },
     "hotEmpty": "No hot note yet — this is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
     "timelineEmpty": "No session digests yet — they appear here as sessions wrap up.",
@@ -824,6 +832,8 @@
     "label": "Folder actions",
     "bootOptions": "Startup options…",
     "projectMemory": "Project memory…",
+    "handoffInjectionOn": "Give new sessions the last handoff",
+    "handoffInjectionOff": "Stop giving new sessions the last handoff",
     "memoryLocation": "Store memory in…",
     "newFolder": "New folder…",
     "openSubfolder": "Open subfolder…",

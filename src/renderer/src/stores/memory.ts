@@ -1,6 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { MemoryPaneData } from '../../../preload'
+import type { InjectionRecord, MemoryPaneData } from '../../../preload'
+
+/** What the pane and the folder menu show about boot injection (memory U2). */
+export interface HandoffInjectionState {
+  enabled: boolean
+  /** Harnu's per-session hooks are off, so no session is given anything. */
+  hooksOff: boolean
+  last: InjectionRecord | null
+}
 
 /**
  * Project-memory data cache (T79 S3). A thin shared cache over the confined
@@ -85,5 +93,49 @@ export const useMemoryStore = defineStore('memory', () => {
     cache.value = next
   }
 
-  return { cache, peek, load, invalidate }
+  const injections = ref<Map<string, HandoffInjectionState>>(new Map())
+
+  function keepInjection(folder: string, state: HandoffInjectionState): void {
+    injections.value = new Map(injections.value).set(folder, state)
+  }
+
+  /** The last state read for `folder`, or `null`. */
+  function peekInjection(folder: string): HandoffInjectionState | null {
+    return injections.value.get(folder) ?? null
+  }
+
+  /** Never cached: a session started a moment ago has to show. Null when it cannot be read. */
+  async function loadInjection(folder: string): Promise<HandoffInjectionState | null> {
+    if (!folder) return null
+    try {
+      const [setting, newest, hooks] = await Promise.all([
+        window.api.memoryHandoffInjectionGet(folder),
+        window.api.memoryLastInjection(folder),
+        window.api.hooksStatus()
+      ])
+      if (!setting.ok || !newest.ok) return null
+      const state = {
+        enabled: setting.enabled,
+        hooksOff: hooks.injectPerSession === false,
+        last: newest.last
+      }
+      keepInjection(folder, state)
+      return state
+    } catch {
+      return null
+    }
+  }
+
+  async function setInjectionEnabled(folder: string, enabled: boolean): Promise<void> {
+    const res = await window.api.memoryHandoffInjectionSet(folder, enabled)
+    if (!res.ok) return
+    const before = peekInjection(folder)
+    keepInjection(folder, {
+      hooksOff: before?.hooksOff ?? false,
+      last: before?.last ?? null,
+      enabled: res.enabled
+    })
+  }
+
+  return { cache, peek, load, invalidate, peekInjection, loadInjection, setInjectionEnabled }
 })
