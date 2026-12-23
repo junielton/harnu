@@ -127,6 +127,11 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
     images: [`${ALLOWED}/shot.png`],
     open: true
   },
+  view_canvas: {
+    folder: ALLOWED,
+    path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
+    ids: ['n-7f3a']
+  },
   notify: { folder: ALLOWED, title: 'Migration finished', kind: 'success', sessionId: 'sess-1' },
   speak: { folder: ALLOWED, text: 'The migration finished, zero conflicts.', sessionId: 'sess-1' },
   create_card: { folder: ALLOWED, title: 'Investigate flaky test', kind: 'bug' },

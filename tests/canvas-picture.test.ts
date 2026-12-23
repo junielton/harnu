@@ -34,6 +34,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { registerCommandBridge } from '../src/main/command-bridge-ipc'
 import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { parseViewCanvas } from '../src/main/mcp/validate'
 import { serializeCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import {
   boardProblems,
@@ -396,5 +397,15 @@ describe('the area a picture covers', () => {
     const wide = pictureFrame({ x: 0, y: 0, width: 3088, height: 752 })
     expect(wide.scale).toBe(0.5)
     expect(wide.pixels).toEqual({ width: 1568, height: 400 })
+  })
+})
+
+describe('view_canvas arguments', () => {
+  it('takes a list of ids and refuses an empty one', () => {
+    expect(parseViewCanvas({ folder: '/work/app', ids: ['a'] })).toEqual({
+      ok: true,
+      value: { folder: '/work/app', ids: ['a'] }
+    })
+    expect(parseViewCanvas({ folder: '/work/app', ids: [] }).ok).toBe(false)
   })
 })

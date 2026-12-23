@@ -120,7 +120,8 @@ export class CommandBridge {
 
   /**
    * Send `command`+`payload` to the renderer and return a promise that settles
-   * when the matching {@link ack} arrives, the {@link DEADLINE} fires, or
+   * when the matching {@link ack} arrives, the deadline fires ({@link DEADLINE} unless the
+   * command has its own, shorter one), or
    * {@link rejectAll} is called.
    *
    * If `send` reports no window, the promise rejects IMMEDIATELY with code
@@ -128,7 +129,7 @@ export class CommandBridge {
    *
    * @typeParam R - The expected ack result type (caller-narrowed; defaults to `unknown`).
    */
-  dispatch<R = unknown>(command: string, payload: unknown): Promise<R> {
+  dispatch<R = unknown>(command: string, payload: unknown, deadlineMs = DEADLINE): Promise<R> {
     const requestId = this.mintId()
     return new Promise<R>((resolve, reject) => {
       const delivered = this.deps.send({ requestId, command, payload })
@@ -142,7 +143,7 @@ export class CommandBridge {
           'reject',
           new CommandBridgeError('TIMEOUT', `dispatch "${command}" timed out`)
         )
-      }, DEADLINE)
+      }, deadlineMs)
       this.pending.set(requestId, {
         resolve: resolve as (value: unknown) => void,
         reject,

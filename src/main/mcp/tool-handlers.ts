@@ -242,6 +242,7 @@ import {
   planCanvasAssets,
   resolveCanvasWritePath
 } from './canvas-ops'
+import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from './canvas-picture'
 import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
 import { type ClaudeBootConfig } from '../claude-args'
@@ -2179,6 +2180,39 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     shapes: canvasShapeCatalogAck(),
     edgeStyle: canvasEdgeStyleAck()
   })
+}
+
+const viewCanvasHandler: Handler = async (args, ctx) => {
+  // Canvas map S-4: the read half of `draw_canvas`. The same path rules, the saved file (not a
+  // pane's unsaved edits), no pane and no focus.
+  const folder = ctx.folder
+  if (!folder) return errorResult('BAD_ARGS: folder is required')
+  await dataDirReady(folder)
+  const target = resolveCanvasWritePath(folder, strField(args, 'path'))
+  if (!target.ok) return errorResult(`${target.code}: ${target.error}`)
+  const read = await readCanvasFile(target.path)
+  if (!read.ok) return errorResult(`${canvasVerbCode(read.code)}: ${read.error}`)
+
+  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
+  const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
+  const unknown = ids?.filter((id) => !known.has(id)) ?? []
+  if (unknown.length > 0) return errorResult(`UNKNOWN_ID: not on the board: ${unknown.join(', ')}`)
+
+  const picture = await requestCanvasPicture(ctx.bridge, target.path, read.doc, ids)
+  if (!picture.ok) {
+    return errorResult(`${picture.code}: ${CANVAS_PICTURE_ERRORS[picture.code]}`)
+  }
+  return resultWithPicture(
+    { ok: true, path: target.path, ...picture.size, problems: picture.problems },
+    picture.data
+  )
+}
+
+const CANVAS_PICTURE_ERRORS: Record<CanvasPictureCode, string> = {
+  NO_WINDOW: 'no Harnu window can draw the board (none is open, or it is still loading)',
+  PICTURE_TIMEOUT: 'the Harnu window did not answer with a picture in 10 seconds',
+  PICTURE_FAILED: 'the Harnu window could not draw the board',
+  EMPTY_BOARD: 'the board has no node to draw'
 }
 
 const NOTIFICATION_KINDS = new Set(['info', 'success', 'warning', 'danger'])
@@ -4863,6 +4897,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   memory_query: memoryQueryHandler,
   open_file: openFileHandler,
   draw_canvas: drawCanvasHandler,
+  view_canvas: viewCanvasHandler,
   notify: notifyHandler,
   create_card: createCardHandler,
   update_card: updateCardHandler,
