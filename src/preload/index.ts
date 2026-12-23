@@ -375,6 +375,7 @@ export type {
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
 export type { MemoryReadResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
+export type { SessionDigestsResult } from '../main/memory-ipc'
 export type { MemoryPaneData } from '../main/mcp/memory-store'
 export type { DigestMeta } from '../main/mcp/memory-core'
 // T89 configurable memory location: the config union + the IPC envelopes the
