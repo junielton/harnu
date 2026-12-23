@@ -122,6 +122,11 @@ describe('stripControlChars (AC-R6)', () => {
     expect(stripControlChars(text)).toBe('abcde\n\tf')
   })
 
+  it('removes the invisible tag characters, which can spell text nobody sees', () => {
+    const tags = String.fromCodePoint(0xe0000, 0xe0001, 0xe0041, 0xe0078, 0xe007f)
+    expect(stripControlChars(`a${tags}b 🙂 c`)).toBe('ab 🙂 c')
+  })
+
   it('leaves ordinary Unicode alone', () => {
     const text = 'café — naïve 日本語 🙂 «quote»'
     expect(stripControlChars(text)).toBe(text)
