@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-23
+
+### Changed
+
+- **`hot.md` is now a handoff Harnu writes from the repo itself.** It says where the work stands (branch, last-known pull request, files touched, next action), quotes what the last session concluded, and lists open questions, failed approaches, recent decisions and other branches in flight. It is refreshed even when the session made no commit: at once when a session ends or is compacted. A session can now write only the Notes block (at most 1,200 characters), and Harnu keeps one copy of the page per branch on this machine. A secret in any quoted value is replaced by a marker.
+
 ## 2026-12-22
 
 ### Changed
