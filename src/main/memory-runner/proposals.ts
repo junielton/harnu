@@ -200,6 +200,8 @@ export const asProposal = (line: ProposalLine): ValidProposal => ({
 
 const targetOf = (match: ReturnType<typeof matchSupersede>): LiveTarget | null =>
   match && 'target' in match ? match.target : null
+const isWeak = (match: ReturnType<typeof matchSupersede>): boolean =>
+  !!match && 'target' in match && match.weak === true
 
 /** Writes a proposal as a typed page. */
 export function writePage(
@@ -316,6 +318,8 @@ export interface LaneRow {
   duplicate: boolean
   reason?: ParkReason
   replaces: { id: string; title: string } | null
+  /** Parked only: too little says `replaces` is the page it replaces, so both can be kept. */
+  weak: boolean
   /** Applied only: the live page that replaced it, which takes the revert away. */
   replacedBy: { title: string } | null
   page?: string
@@ -380,6 +384,7 @@ export function listLane(memoryDir: string): Promise<Lane> {
         duplicate: match !== null && 'duplicate' in match,
         reason: p.reason,
         replaces: target ? { id: target.id, title: target.title } : null,
+        weak: isWeak(match),
         replacedBy: null
       })
     }
@@ -394,6 +399,7 @@ export function listLane(memoryDir: string): Promise<Lane> {
         body: textOf(body),
         kind: fields.kind,
         duplicate: false,
+        weak: false,
         replaces: fields.supersedes
           ? { id: fields.supersedes, title: await named(fields.supersedes) }
           : null,
@@ -471,8 +477,11 @@ export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResu
     if (p?.state !== 'parked') return no('GONE')
     const live = await readLiveTargets(memoryDir)
     const proposal = asProposal(p.content)
-    const target = targetOf(matchSupersede(proposal, live))
+    const match = matchSupersede(proposal, live)
+    const target = targetOf(match)
     if ((target?.id ?? null) !== a.replaces) return no('CHANGED')
+    // Keep both is the way out of a weak match, and of no other.
+    if (a.keepBoth && !isWeak(match)) return no('CHANGED')
 
     const title = a.edit?.title.trim() ?? proposal.title
     const body = a.edit?.body.trim() ?? proposal.body
