@@ -674,7 +674,7 @@ async function writeTypedPage(
       const id = parseTypedPage(p.content)?.fields.id
       if (id) ids.add(id)
     }
-    const id = mintEntryId(`${title}\n${input.entry.trim()}`, validFrom, ids)
+    const id = mintEntryId(`${title}\n${input.entry}`, validFrom, ids)
 
     const watches = (input.watches ?? []).map(normalizeWatch).filter(Boolean)
     const fields: TypedPageFields = {
