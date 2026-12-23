@@ -190,7 +190,9 @@ describe('the import ratchet catches a planted fault', () => {
     "import type { X } from '../automations/types'",
     "import { x } from '../scheduler-core'",
     "import { x } from '../mcp/scope'",
-    "import { x } from '../mcp/server'"
+    "import { x } from '../mcp/server'",
+    "import { x } from '../mcp/scope.js'",
+    "import { x } from '../mcp/server.js'"
   ])('refuses in every file, seam.ts included: %s', (line) => {
     for (const file of ['seam.ts', 'runtime.ts']) {
       expect(violations(file, line)).toHaveLength(1)
