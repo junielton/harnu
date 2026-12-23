@@ -1,0 +1,12 @@
+{
+  "proposals": [
+    {
+      "kind": "decision",
+      "title": "Notes move into one SQLite database",
+      "body": "One file per note made listing slow with thousands of notes, so the store now keeps them all in one database.",
+      "evidence": ["u1", "a2"],
+      "watches": ["src/notes/store.ts"],
+      "supersedes": "e-a0b6ad0b"
+    }
+  ]
+}
