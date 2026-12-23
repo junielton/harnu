@@ -47,6 +47,14 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 - **Arrows** are routed around your boxes rather than drawn straight through them, and they carry their own label.
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
 
+## Long labels
+
+A label in a box, ellipse or diamond never leaves its shape. It wraps onto as many lines as the shape has room for, and keeps any line break it already has. A word too long for one line is split.
+
+When the text still does not fit, it ends in **…**; hover the shape to read all of it. Make the shape bigger, or the text smaller, to show more. A diamond has the least room for text, then an ellipse, then a box. **Text** nodes and image captions do not wrap.
+
+Wrapping only changes what you see. The saved file holds the label exactly as it was typed.
+
 ## The toolbar
 
 A small bar floats at the top of the board, next to the zoom controls. Each button is a **tool**, and the tool decides what a click or a drag on the board does. You start on **Select**.
@@ -80,6 +88,8 @@ In a very narrow pane the toolbar wraps onto extra rows underneath rather than r
 - Or pick the **Hand** tool and drag.
 - **Ctrl** (or **⌘**) **+ scroll** to zoom. A plain scroll is left alone deliberately, so the canvas never fights the pane you are scrolling.
 - The floating cluster in the top-left has **Fit to view**, **zoom out**, the current percentage, and **zoom in**.
+
+Fit leaves a 40 px margin all round, and keeps every shape below the toolbar and the hint under it. A board too large to fit even at the smallest zoom (20%) is centred at that zoom.
 
 Fit runs when the board first opens, and when you press it. It does **not** run on a reload — if the file changes while you are reading it, the board redraws and your view stays exactly where you put it.
 
@@ -163,7 +173,7 @@ A few things worth knowing:
 - **When the selected shapes disagree** about a group (one dashed, one solid), none of that group's options is highlighted. Click one and every selected shape takes it.
 - **One change is one undo step.** **Ctrl/⌘ + Z** takes back the last pick, whatever it was and however many shapes it touched.
 - **Colours follow the theme.** A tone is stored as a name (`green`, not a hex colour), so the same board looks right in dark and light, and switching theme keeps your selection and its resize handles.
-- **Labels do not wrap.** A long label on a small shape can run past its edge, more so at Large and Extra large. Make the shape bigger or the text smaller. A diamond is the tightest: its left and right labels line up inside the diamond's inner area, but a long word can still stick out of its slanted sides.
+- **Labels wrap inside their shape.** See [Long labels](#long-labels).
 - **Tinted shapes are slightly see-through**, so the dot grid, or an arrow passing behind a shape, shows through the tint.
 - **In a narrow pane** (under about 384 px wide) the panel folds into a single **palette** button (**Show properties**). Click it to open the panel in place and click it again to fold it away. Layers is in there too.
 - **Hovering is not an edit.** Moving the pointer over shapes adds no undo step and never marks the board as having unsaved changes.

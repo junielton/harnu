@@ -1524,11 +1524,23 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
     g.enableHistory()
   })
   if (fit) {
-    await nextTick()
-    fitCanvas(g)
+    await fitBelowToolbar(g)
   }
   syncZoom()
   refreshHistoryFlags()
+}
+
+/**
+ * Fit, clear of the toolbar and its hint line: 40px below their lowest edge, read from the screen
+ * (`design.md` §6 "Fit to view"). The toolbar is placed first — on a narrow pane it drops to a
+ * row of its own, and a fit measured before that would put the top node under it.
+ */
+async function fitBelowToolbar(g: Graph): Promise<void> {
+  await nextTick()
+  measureToolbar()
+  await nextTick()
+  const bar = toolbarEl.value
+  fitCanvas(g, bar ? bar.offsetTop + bar.offsetHeight : 0)
 }
 
 /**
@@ -2011,10 +2023,10 @@ function reloadFromStaleBanner(): void {
     void load(filePath.value, false)
   })
 }
-function onFit(): void {
+async function onFit(): Promise<void> {
   const g = graph.value
   if (!g) return
-  fitCanvas(g)
+  await fitBelowToolbar(g)
   syncZoom()
 }
 function onZoom(factor: number): void {

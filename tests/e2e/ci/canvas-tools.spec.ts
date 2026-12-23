@@ -1180,7 +1180,7 @@ async function drawnLabel(id: string): Promise<Drawn> {
       (t) => !t.classList.contains('v-empty-line')
     )
     return {
-      lines: spans.map((t) => (t.textContent ?? '').replace(/\n$/, '')),
+      lines: spans.map((t) => (t.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\n$/, '')),
       rects: spans.map(box),
       body: box(g.querySelector(':scope > rect, :scope > ellipse, :scope > polygon')!),
       title: g.getAttribute('title') ?? g.getAttribute('data-harnu-title')
@@ -1273,16 +1273,22 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
   })
 
   test.afterEach(async () => {
-    await app?.close()
+    // `exit`, not `close`: a board left with unsaved edits would raise the quit confirmation.
+    await app?.evaluate(({ app }) => app.exit(0)).catch(() => {})
     if (userData) rmSync(userData, { recursive: true, force: true })
     if (folder) rmSync(folder, { recursive: true, force: true })
   })
 
   test('labels stay inside every shape', async () => {
     test.setTimeout(120_000)
-    const ids = await openSeededBoard(caseOps(CASES))
+    // A far-left marker keeps the first column out from under the properties panel.
+    const marker = { op: 'add_node', shape: 'box', x: -600, y: 0, width: 48, height: 32 }
+    const ids = await openSeededBoard([...caseOps(CASES), marker])
     const pane = page.getByTestId('diagram-pane')
     const rename = pane.getByTestId('diagram-rename-input')
+    await resizeWindow(1600, 900)
+    await pane.getByRole('button', { name: 'Fit to view' }).click()
+    await expectStableGeometry(ids[0])
 
     await test.step('as drawn: every shape, every alignment', async () => {
       for (const [i, c] of CASES.entries()) await expectLabelRight(ids[i], c, 'as drawn')
@@ -1378,14 +1384,22 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
         height: 52,
         label: `Step ${i + 1}`
       }))
-    await openSeededBoard(column(6))
+    const ids = await openSeededBoard(column(6))
     const pane = page.getByTestId('diagram-pane')
     const fit = pane.getByRole('button', { name: 'Fit to view' })
 
+    /** Each node's drawn outline; the `<g>` around it also holds the invisible ports. */
+    const outlines = (): Promise<Box[]> =>
+      pane.locator('g.x6-node > rect').evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect()
+          return { x: r.x, y: r.y, width: r.width, height: r.height }
+        })
+      )
     const margins = async (): Promise<Record<'top' | 'left' | 'right' | 'bottom', number>> => {
       const bar = (await pane.getByTestId('canvas-toolbar').boundingBox()) as Box
       const body = (await pane.getByTestId('diagram-canvas-host').boundingBox()) as Box
-      const boxes = Object.values(await allNodeBoxes())
+      const boxes = await outlines()
       return {
         top: Math.min(...boxes.map((b) => b.y)) - (bar.y + bar.height),
         left: Math.min(...boxes.map((b) => b.x)) - body.x,
@@ -1415,15 +1429,31 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
     })
 
     await test.step('narrow pane: the toolbar has its own row', async () => {
-      expect(await ownRow()).toBe(true)
+      // 800px is the narrowest the window goes.
+      await resizeWindow(800, 758)
+      await expect.poll(ownRow).toBe(true)
       await fit.click()
       await expectClear('narrow')
     })
 
+    await test.step('first open in a narrow pane, where the toolbar is placed late', async () => {
+      await page.getByRole('button', { name: /close/i }).first().click()
+      await expect(pane).toHaveCount(0)
+      const redrawn = await mcp.call('draw_canvas', {
+        folder,
+        ops: [{ op: 'update_node', id: ids[0], label: 'Step one' }]
+      })
+      expect(redrawn.opened).toBe(true)
+      // It joins the folder's tabs behind the Folder View; the folder row brings it on screen.
+      await page.getByText(basename(folder), { exact: true }).first().click()
+      await expect(pane).toBeVisible()
+      await expect(pane.locator('g.x6-node')).toHaveCount(6)
+      expect(await ownRow()).toBe(true)
+      await expectClear('narrow, first open')
+    })
+
     await test.step('wide pane: the toolbar shares the row with the zoom cluster', async () => {
-      await app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0].setContentSize(1600, 758)
-      )
+      await resizeWindow(1600, 758)
       await expect.poll(ownRow).toBe(false)
       await fit.click()
       await expectClear('wide')
@@ -1476,6 +1506,15 @@ const SEED_OPS: Record<string, unknown>[] = SEED.map((s) => ({
   height: BOX_H,
   label: s.key
 }))
+
+/** Resize the window's content and wait for the page to have it. */
+async function resizeWindow(width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
+    [width, height]
+  )
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+}
 
 /**
  * Wait for the window, seed the board through MCP, and bring its pane on screen. Returns the

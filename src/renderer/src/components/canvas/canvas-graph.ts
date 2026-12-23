@@ -5,6 +5,7 @@ import { Transform } from '@antv/x6-plugin-transform'
 import { Snapline } from '@antv/x6-plugin-snapline'
 import type { CanvasDocument, CanvasNode } from '../../../../main/canvas-core'
 import { toX6Cells, toX6Node, type ResolvedImages } from './canvas-cells'
+import { registerCanvasLabelAttrs } from './canvas-label'
 import { edgeLineAttrs } from './canvas-style'
 import { nodeDraftFromCell, operatorEdgeData } from './canvas-edit'
 import type { CanvasPalette } from './canvas-theme'
@@ -62,7 +63,7 @@ export const CANVAS_GRID_SIZE = 16
  * Verified in the real app: at 74% a 1px dot was invisible against `--bg`.
  */
 export const CANVAS_GRID_DOT = 2
-/** Inset `zoomToFit` leaves so a node can never be born under the control cluster. */
+/** Inset Fit to view leaves on every side, and below whatever floats over the top edge. */
 export const CANVAS_FIT_PADDING = 40
 
 export interface CreateCanvasGraphOptions {
@@ -164,6 +165,8 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   // Before the graph exists, and therefore before anything can `fromJSON` a
   // document holding one: an unregistered `harnu/<name>` THROWS on add.
   registerCanvasHtmlShapes()
+  // The wrapping `text` attribute, before any cell is drawn with it.
+  registerCanvasLabelAttrs()
   // Forward reference so `connecting.createEdge` can mint through the graph it
   // is being installed on. X6 calls the hook mid-gesture, long after this
   // assignment, so the closure is always resolved by the time it fires.
@@ -569,10 +572,35 @@ export function zoomCanvasBy(graph: Graph, factor: number): number {
 }
 
 /**
- * Fit the document into view. A no-op on an empty document — `zoomToFit` with
- * no cells has no bounding box to fit and would jump the viewport to nowhere.
+ * Fit the document into view (`design.md` §6 "Fit to view"): {@link CANVAS_FIT_PADDING} on every
+ * side, and at the top that much below `topInset` — the lowest edge, in px from the top of the
+ * board, of whatever floats over it. The board stays centred in the viewport, and moves down only
+ * as far as that top margin asks. One too large for the minimum zoom is simply centred. A no-op on an empty document — a fit with no cells has no bounding
+ * box and would jump the viewport to nowhere.
+ *
+ * The maths is here and not `zoomToFit`'s: that one takes an uneven padding into the scale but
+ * then centres in the whole viewport whatever the padding, which puts a tall board back under the
+ * toolbar.
  */
-export function fitCanvas(graph: Graph): void {
+export function fitCanvas(graph: Graph, topInset = 0): void {
   if (graph.getCellCount() === 0) return
-  graph.zoomToFit({ padding: CANVAS_FIT_PADDING, maxScale: 1, minScale: CANVAS_MIN_SCALE })
+  const content = graph.getContentArea()
+  if (!content.width || !content.height) return
+  const view = graph.transform.getComputedSize()
+  const pad = CANVAS_FIT_PADDING
+  const top = topInset + pad
+  const width = view.width - 2 * pad
+  const height = view.height - top - pad
+  const fitting = Math.min(width / content.width, height / content.height, 1)
+  const scale = Math.max(CANVAS_MIN_SCALE, fitting)
+  const half = (content.height * scale) / 2
+  const cy =
+    fitting < CANVAS_MIN_SCALE
+      ? view.height / 2
+      : Math.min(Math.max(view.height / 2, top + half), view.height - pad - half)
+  graph.zoomTo(scale)
+  graph.translate(
+    view.width / 2 - (content.x + content.width / 2) * scale,
+    cy - (content.y + content.height / 2) * scale
+  )
 }
