@@ -1485,6 +1485,119 @@ describe('many random flows', () => {
     }
   })
 
+  /** Additions are cheap and their bad cases rare: many more boards than the other checks. */
+  const MANY = Array.from({ length: 2000 }, (_, i) => i + 1)
+
+  /**
+   * One to three nodes added after, beside or before a node of a board Harnu placed. A framed
+   * board keeps its frames; the new nodes get one of their own, join the anchor's, or neither.
+   */
+  function addition(
+    seed: number,
+    framed: boolean
+  ): { before: CanvasDocument; after: CanvasDocument; added: string[]; down: boolean } | null {
+    const down = seed % 2 === 0
+    const flow = randomFlow(seed)
+    const before = draw({
+      ...flow,
+      frames: framed ? flow.frames : {},
+      layout: down ? 'down' : 'rows'
+    })
+    const next = random(seed * 104729)
+    const joined = nodesOf(before).filter((n) =>
+      before.edges.some((e) => e.source === n.id || e.target === n.id)
+    )
+    const goesOn = joined.filter((n) => before.edges.some((e) => e.source === n.id))
+    const ends = joined.filter((n) => !goesOn.includes(n))
+    const starts = joined.filter((n) => !before.edges.some((e) => e.target === n.id))
+    const kind = Math.floor(next() * 3)
+    const pool = [ends, goesOn, starts][kind]
+    if (pool.length === 0) return null
+    const anchor = pool[Math.floor(next() * pool.length)].id
+    const count = 1 + Math.floor(next() * 3)
+    const added = Array.from({ length: count }, (_, i) => `new${i}`)
+    const label = (): string =>
+      next() < 0.4 ? 'a rather long label for the new step that needs two lines' : 'new step'
+    // `before`: the chain ends at the anchor; else it starts there
+    const path = kind === 2 ? [...added, anchor] : [anchor, ...added]
+    const own = framesOf(before).find((f) => f.around.includes(anchor))
+    const framing = framed ? Math.floor(next() * 3) : 2
+    const join: Op[] =
+      framing === 1 && own
+        ? [{ op: 'update_node', id: own.id, props: { around: [...own.around, ...added] } }]
+        : []
+    const after = draw(
+      {
+        add: added.map((name): [string, Op] => [name, { label: label() }]),
+        arrows: path.slice(1).map((id, i): Arrow => [path[i], id]),
+        frames: framing === 0 ? { fresh: added } : {},
+        after: join,
+        size: null
+      },
+      before
+    )
+    return { before, after, added, down }
+  }
+
+  const freshOverlaps = (a: { before: CanvasDocument; after: CanvasDocument }): string[] => {
+    const already = new Set(overlapping(a.before))
+    return overlapping(a.after).filter((p) => !already.has(p))
+  }
+
+  it('making room never covers a node, on a board without frames', () => {
+    const wrong = MANY.flatMap((seed) => {
+      const a = addition(seed, false)
+      return a ? freshOverlaps(a).map((p) => `seed ${seed}: ${p}`) : []
+    })
+    expect(wrong).toEqual([])
+  })
+
+  it('on framed boards, the additions that still cover a node are these', () => {
+    const left = MANY.flatMap((seed) => {
+      const a = addition(seed, true)
+      return a && freshOverlaps(a).length > 0 ? [{ seed, size: nodesOf(a.before).length }] : []
+    })
+    const smallest = [...left].sort((a, b) => a.size - b.size)[0]
+    console.log(
+      `additions that cover a node: ${left.length} of ${MANY.length} framed boards`,
+      smallest ? `; smallest seed ${smallest.seed}, ${smallest.size} nodes` : ''
+    )
+    // a ceiling to lower, never to raise: see the report of canvas map S-3
+    expect(left.map((l) => l.seed)).toEqual([])
+  })
+
+  it('one new node that meets nothing moves nothing along the reading direction', () => {
+    const wrong: string[] = []
+    let checked = 0
+    for (const seed of MANY) {
+      const a = addition(seed, false)
+      if (!a || a.added.length > 1) continue
+      const along = (n: Box): number => (a.down ? n.y : n.x)
+      const lo = (n: Box): number => (a.down ? n.x : n.y)
+      const hi = (n: Box): number => (a.down ? right(n) : bottom(n))
+      const fresh = node(a.after, 'new0')
+      const old = nodesOf(a.before)
+      // a row that had to move down is another rule: look only where none did
+      const across = (n: Box): number => lo(node(a.after, n.id))
+      if (old.some((n) => across(n) !== lo(n))) continue
+      // Nothing within 32 across, unless it is well behind. The node it was placed after ends a
+      // gap before it, by construction; another one that does pushed it there.
+      const tied = new Set(a.after.edges.flatMap((e) => (e.target === 'new0' ? [e.source] : [])))
+      const meets = old.some((n) => {
+        const reaches = along(n) + (a.down ? n.height : n.width) + 60 - along(fresh)
+        const level = lo(fresh) < hi(n) + 32 && lo(n) < hi(fresh) + 32
+        return level && (tied.has(n.id) ? reaches > 0 : reaches >= 0)
+      })
+      if (meets) continue
+      checked++
+      for (const n of old) {
+        if (along(node(a.after, n.id)) !== along(n)) wrong.push(`seed ${seed}: ${n.id} moved`)
+      }
+    }
+    expect(wrong).toEqual([])
+    expect(checked).toBeGreaterThan(10)
+  })
+
   it('making room never moves a row above the change', () => {
     const wrong: string[] = []
     for (const seed of SEEDS) {
