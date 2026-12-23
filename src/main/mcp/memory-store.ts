@@ -73,6 +73,7 @@ import {
   type Provenance
 } from './memory-core'
 import {
+  markPageRetracted,
   markPageSuperseded,
   parseTypedPage,
   pickPageName,
@@ -168,7 +169,7 @@ async function listTypedPages(memoryDir: string): Promise<string[]> {
 }
 
 /** The typed pages as {@link MemoryFile}s (`pages/<kind>-<slug>`). */
-async function readTypedPages(memoryDir: string): Promise<MemoryFile[]> {
+export async function readTypedPages(memoryDir: string): Promise<MemoryFile[]> {
   const out: MemoryFile[] = []
   for (const name of await listTypedPages(memoryDir)) {
     const content = await readMaybe(path.join(memoryDir, 'pages', name))
@@ -679,6 +680,50 @@ async function createSuperseding<T>(
     if (done) return done.out
   }
   return null
+}
+
+/**
+ * Mark `oldId` as replaced by the page `newId` when a write got no further than that page: the mark
+ * a crash lost. Nothing is written when `oldId` has a live successor already, or is not there.
+ */
+export async function finishSupersede(
+  memoryDir: string,
+  oldId: string,
+  newId: string
+): Promise<void> {
+  const pages = await readTypedPages(memoryDir)
+  const marked = await createSuperseding(
+    memoryDir,
+    oldId,
+    newId,
+    pages,
+    async () => true,
+    async () => {}
+  )
+  if (marked) await regenerateIndex(memoryDir, Date.now())
+}
+
+/**
+ * Retract a typed page (memory U3): it stays on disk and leaves search and recall, and what it
+ * replaced reads as live again. False when `page` is not a typed page still standing.
+ */
+export async function retractTypedPage(
+  memoryDir: string,
+  page: string,
+  now: number
+): Promise<boolean> {
+  const parsed = parseMemoryPage(page)
+  if (!parsed.ok || !parsed.value.page.startsWith('pages/')) return false
+  const file = path.join(memoryDir, parsed.value.file)
+  const done = await withPageFileLock(file, async () => {
+    const content = await readMaybe(file)
+    const next = content === null ? null : markPageRetracted(content, formatMemoryDate(now))
+    if (next === null) return false
+    await writeCardPage(file, next)
+    return true
+  })
+  if (done) await regenerateIndex(memoryDir, now)
+  return done
 }
 
 /**
