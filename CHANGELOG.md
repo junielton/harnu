@@ -12,13 +12,17 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-23
 
-### Fixed
+### Added
 
-- **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
+- **A new session starts knowing where the work stands.** A Claude Code session you start yourself is now given the handoff of its branch before your first prompt, and after a compaction it also gets your own earlier prompts from that conversation back (not saved anywhere). The Memory pane says what was last given, and **Folder settings ▸ Stop giving new sessions the last handoff** turns it off per folder. Sessions an agent or an automation starts get nothing.
 
 ### Changed
 
 - **`hot.md` is now a handoff Harnu writes from the repo itself.** It says where the work stands (branch, last-known pull request, files touched, next action), quotes what the last session concluded, and lists open questions, failed approaches, recent decisions and other branches in flight. It is refreshed even when the session made no commit: at once when a session ends or is compacted. A session can now write only the Notes block (at most 1,200 characters), and Harnu keeps one copy of the page per branch on this machine. A secret in any quoted value is replaced by a marker. A short session that concluded nothing leaves the last real conclusion of its branch on the page, with its age, and a mission step whose pull request has merged is never the next action.
+
+### Fixed
+
+- **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
 
 ## 2026-12-22
 
