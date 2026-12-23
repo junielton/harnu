@@ -1,0 +1,544 @@
+/**
+ * The operator's import of digests for a folder's older sessions: the real engine, reader, git probe
+ * and memory write over a real repository and invented transcripts.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
+import { dirname, join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+import { ghToken } from './helpers/secret-fixtures'
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir, getVersion: () => '0.0.0', on: (): void => {} },
+  ipcMain: { handle: (): void => {}, on: (): void => {} },
+  BrowserWindow: { getAllWindows: (): unknown[] => [] }
+}))
+
+import { scanFoldersUncached } from '../src/main/claude-reader'
+import { digestRefusal, sessionDigestSetting, setSessionDigests } from '../src/main/session-digests'
+import { createDigestEngine, type DigestEngine } from '../src/main/mcp/digest-engine'
+import {
+  commitFileStats,
+  gatherGitEvidence,
+  listSubagentTranscripts,
+  readTranscriptFacts,
+  readTranscriptTruth
+} from '../src/main/mcp/digest-io'
+import { folderExists, hasDigest, memoryCheckout, writeDigest } from '../src/main/memory-digest'
+import {
+  createDigestImporter,
+  importSessions,
+  type DigestImporter,
+  type ImporterDeps,
+  type ImportState
+} from '../src/main/mcp/digest-import'
+import { memoryDirFor } from '../src/main/mcp/memory-core'
+import { createHandoffWriter } from '../src/main/memory-handoff'
+
+const NOW = Date.parse('2026-12-23T12:00:00.000Z')
+const MARCH = '2026-03-04T10:00:00.000Z'
+const APRIL = '2026-04-09T10:00:00.000Z'
+
+let tmp: string
+let repo: string
+let projects: string
+let live: Set<string>
+let engine: DigestEngine
+/** Run between two sessions of a run. */
+let between: () => Promise<void> | void
+/** Every transcript written, by session id. */
+let transcripts: Map<string, string>
+
+const git = (dir: string, args: string[], at?: string): string =>
+  execFileSync(
+    'git',
+    [
+      '-C',
+      dir,
+      '-c',
+      'user.name=Dev',
+      '-c',
+      'user.email=dev@example.test',
+      '-c',
+      'commit.gpgsign=false',
+      ...args
+    ],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, ...(at ? { GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at } : {}) }
+    }
+  )
+
+const commit = (dir: string, subject: string, at: string): void =>
+  void git(dir, ['commit', '-q', '--allow-empty', '-m', subject], at)
+
+beforeEach(() => {
+  tmp = mkRealTmp('digest-import-')
+  userData.dir = join(tmp, 'userData')
+  repo = join(tmp, 'proj')
+  projects = join(tmp, 'projects')
+  mkdirSync(repo)
+  mkdirSync(projects)
+  git(repo, ['init', '-q', '-b', 'main'])
+  commit(repo, 'chore: start', '2026-01-01T00:00:00.000Z')
+  live = new Set()
+  between = () => undefined
+  transcripts = new Map()
+  engine = createDigestEngine({
+    resolveSession: async (id) => {
+      const path = transcripts.get(id)
+      return path ? { transcriptPath: path, folder: repo } : null
+    },
+    readFacts: readTranscriptFacts,
+    readTruth: readTranscriptTruth,
+    gatherGit: gatherGitEvidence,
+    writeDigest,
+    captureRefusal: digestRefusal,
+    writeHandoff: async () => undefined,
+    memoryCheckout,
+    folderExists,
+    subagentTranscripts: async (id) => listSubagentTranscripts(transcripts.get(id)!, id),
+    commitFileStats,
+    hasDigest,
+    now: () => NOW,
+    setTimer: () => 0,
+    clearTimer: () => undefined
+  })
+})
+
+afterEach(() => {
+  engine.close()
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+interface Spec {
+  folder?: string
+  branch?: string
+  at?: string
+  turns?: number
+  first?: string
+  last?: string
+  /** A `git commit` tool call of the session, at this time. */
+  committed?: string
+  entrypoint?: string
+  sidechain?: boolean
+}
+
+/** An id whose first eight characters are unique per `n`. */
+const sid = (n: number): string => `${String(n).padStart(8, 'a')}-0000-4000-8000-000000000000`
+
+/** Writes an invented transcript where Claude Code would, its mtime at the session's last line. */
+function transcript(id: string, spec: Spec = {}): string {
+  const folder = spec.folder ?? repo
+  const at = Date.parse(spec.at ?? MARCH)
+  const iso = (offset: number): string => new Date(at + offset * 1000).toISOString()
+  const base = {
+    cwd: folder,
+    sessionId: id,
+    gitBranch: spec.branch ?? 'main',
+    entrypoint: spec.entrypoint ?? 'cli',
+    ...(spec.sidechain ? { isSidechain: true } : {})
+  }
+  const lines: unknown[] = []
+  for (let i = 0; i < (spec.turns ?? 3); i++) {
+    const content = i === 0 ? (spec.first ?? `Please do thing ${id.slice(0, 8)}`) : `Turn ${i}`
+    lines.push({ ...base, type: 'user', timestamp: iso(i), message: { role: 'user', content } })
+  }
+  if (spec.committed) {
+    lines.push(
+      {
+        ...base,
+        type: 'assistant',
+        timestamp: spec.committed,
+        message: {
+          id: 'm1',
+          content: [
+            { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'git commit -m x' } }
+          ]
+        }
+      },
+      {
+        ...base,
+        type: 'user',
+        timestamp: spec.committed,
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1' }] }
+      }
+    )
+  }
+  lines.push({
+    ...base,
+    type: 'assistant',
+    timestamp: iso(60),
+    message: { id: 'm2', content: [{ type: 'text', text: spec.last ?? 'All done.' }] }
+  })
+  const dir = join(projects, folder.replace(/[^A-Za-z0-9]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `${id}.jsonl`)
+  writeFileSync(path, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  utimesSync(path, (at + 60_000) / 1000, (at + 60_000) / 1000)
+  transcripts.set(id, path)
+  return path
+}
+
+function importer(over: Partial<ImporterDeps> = {}): DigestImporter {
+  return createDigestImporter({
+    sessions: async () =>
+      importSessions(await scanFoldersUncached({ rootDir: projects, fullScrape: true })),
+    liveIds: async () => live,
+    setting: sessionDigestSetting,
+    importSession: (args) => engine.importSession(args),
+    now: () => NOW,
+    turn: async () => between(),
+    ...over
+  })
+}
+
+async function run(subject = importer(), folder = repo): Promise<ImportState> {
+  await subject.scan(folder)
+  await subject.start(folder)
+  return subject.state(folder)
+}
+
+const sessionsDir = (checkout = repo): string => join(memoryDirFor(checkout), 'sessions')
+const pages = (checkout = repo): string[] =>
+  existsSync(sessionsDir(checkout)) ? readdirSync(sessionsDir(checkout)).sort() : []
+const page = (name: string): string => readFileSync(join(sessionsDir(), name), 'utf8')
+
+describe('I1: the action says what it would do, then says what it did', () => {
+  it('counts the sessions and their dates before writing anything', async () => {
+    transcript(sid(1), { at: MARCH })
+    transcript(sid(2), { at: APRIL })
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({
+      phase: 'ready',
+      count: 2,
+      from: '2026-03-04',
+      to: '2026-04-09'
+    })
+    expect(pages()).toEqual([])
+  })
+
+  it('ends with what was written, skipped and why, and failed', async () => {
+    transcript(sid(1))
+    transcript(sid(2), { turns: 2 })
+    expect(await run()).toMatchObject({
+      phase: 'done',
+      total: 1,
+      counts: { written: 1, failed: 0, skipped: { 'too-short': 1 } }
+    })
+  })
+
+  it('says there is nothing to import', async () => {
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'nothing' })
+  })
+
+  it('reports each step of the run', async () => {
+    transcript(sid(1))
+    transcript(sid(2))
+    const subject = importer()
+    const seen: string[] = []
+    subject.onChange((_checkout, s) => {
+      if (s.phase === 'running') seen.push(`${s.done}/${s.total}`)
+    })
+    await run(subject)
+    expect(seen).toContain('0/2')
+    expect(seen).toContain('1/2')
+    expect(seen).toContain('2/2')
+  })
+})
+
+describe('I2: an imported digest carries the session’s own date', () => {
+  it('names, heads, stamps and dates the page by the last activity', async () => {
+    transcript(sid(1), { at: MARCH, branch: 'feat/old' })
+    await run()
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md'])
+    const text = page(pages()[0]!)
+    expect(text).toContain('imported, last active 2026-03-04 · auto-digest')
+    expect(text).toContain('at=2026-03-04')
+    expect(text).toContain('branch=feat/old')
+    const mtime = statSync(join(sessionsDir(), pages()[0]!)).mtimeMs
+    expect(Math.round(mtime / 1000)).toBe(Math.round((Date.parse(MARCH) + 60_000) / 1000))
+  })
+
+  it('changes neither hot.md nor what the next handoff says', async () => {
+    const hot = join(memoryDirFor(repo), 'hot.md')
+    const now = Date.parse('2026-12-23T11:00:00.000Z')
+    transcript(sid(1), { at: new Date(now).toISOString(), last: 'The importer is done.' })
+    await engine.digestNow(sid(1), 'ended')
+    const write = createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => undefined
+    })
+    await write(repo, sid(9))
+    const before = readFileSync(hot, 'utf8')
+    expect(before).toContain('The importer is done.')
+
+    // Older sessions, on the current branch and on branches long gone.
+    transcript(sid(2), { at: MARCH, last: 'An old conclusion.' })
+    transcript(sid(3), { at: APRIL, branch: 'feat/long-gone' })
+    const s = await run()
+    expect(s).toMatchObject({ counts: { written: 2 } })
+    expect(readFileSync(hot, 'utf8')).toBe(before)
+
+    await write(repo, sid(9))
+    expect(readFileSync(hot, 'utf8')).toBe(before)
+  })
+})
+
+describe('I2: what the next handoff quotes', () => {
+  it('quotes nothing from an imported digest, even where nothing else can be quoted', async () => {
+    const write = createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => undefined
+    })
+    const hot = join(memoryDirFor(repo), 'hot.md')
+    await write(repo, sid(9))
+    const before = readFileSync(hot, 'utf8')
+    git(repo, ['branch', 'feat/still-here'])
+    transcript(sid(2), { at: APRIL, last: 'An old conclusion.' })
+    transcript(sid(3), { at: MARCH, branch: 'feat/still-here', last: 'Another old one.' })
+    expect(await run()).toMatchObject({ counts: { written: 2 } })
+    await write(repo, sid(9))
+    expect(readFileSync(hot, 'utf8')).toBe(before)
+  })
+})
+
+describe('I3: never twice', () => {
+  it('skips a session digested under any date, in sessions or in the archive', async () => {
+    transcript(sid(1))
+    transcript(sid(2))
+    transcript(sid(3))
+    mkdirSync(sessionsDir(), { recursive: true })
+    writeFileSync(join(sessionsDir(), '2025-01-01-aaaaaaa1.md'), '# T\n')
+    const archive = join(memoryDirFor(repo), 'archive')
+    mkdirSync(archive)
+    writeFileSync(join(archive, '2025-01-02-aaaaaaa2-2.md'), '# T\n')
+    expect(await run()).toMatchObject({
+      total: 1,
+      counts: { written: 1, skipped: { 'has-digest': 2 } }
+    })
+    expect(pages()).toEqual(['2025-01-01-aaaaaaa1.md', '2026-03-04-aaaaaaa3.md'])
+  })
+
+  it('writes no second page when stopped and run again', async () => {
+    for (let i = 1; i <= 3; i++) transcript(sid(i))
+    const subject = importer()
+    between = () => void subject.stop(repo)
+    expect(await run(subject)).toMatchObject({
+      phase: 'done',
+      stopped: 'operator',
+      counts: { written: 1 }
+    })
+    between = () => undefined
+    expect(await run(subject)).toMatchObject({ total: 2, counts: { written: 2 } })
+    expect(pages()).toHaveLength(3)
+    expect(page(pages()[0]!).match(/> provenance:/g)).toHaveLength(1)
+  })
+
+  it('writes one page when a session is asked for twice at once', async () => {
+    const path = transcript(sid(1))
+    const args = {
+      sessionId: sid(1),
+      transcriptPath: path,
+      folder: repo,
+      memoryFolder: repo,
+      gone: false,
+      branch: 'main',
+      title: '',
+      mtimeMs: Date.parse(MARCH)
+    }
+    const both = await Promise.all([engine.importSession(args), engine.importSession(args)])
+    expect(both.sort()).toEqual(['busy', 'written'])
+    expect(page(pages()[0]!).match(/> provenance:/g)).toHaveLength(1)
+  })
+})
+
+describe('I4: which sessions', () => {
+  it('takes the folder and its worktrees, and leaves out the rest', async () => {
+    const tree = join(repo, '.claude', 'worktrees', 'feat')
+    git(repo, ['worktree', 'add', '-q', '-b', 'feat/search', tree])
+    const other = join(tmp, 'other')
+    mkdirSync(other)
+    transcript(sid(1))
+    transcript(sid(2), { folder: tree, branch: 'feat/search' })
+    transcript(sid(3), { folder: other })
+    transcript(sid(4), { entrypoint: 'sdk-cli' })
+    transcript(sid(5), { sidechain: true })
+    transcript(sid(6))
+    live.add(sid(6))
+    transcript(sid(7), { at: new Date(NOW - 120_000).toISOString() })
+
+    expect(await run()).toMatchObject({
+      total: 2,
+      counts: { written: 2, skipped: { running: 2 } }
+    })
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md', '2026-03-04-aaaaaaa2.md'])
+    expect(pages(other)).toEqual([])
+  })
+
+  it('gives a removed worktree’s session the orphan digest in its repository', async () => {
+    const gone = join(repo, '.claude', 'worktrees', 'removed')
+    const elsewhere = join(tmp, 'other-worktrees', 'x')
+    transcript(sid(1), { folder: gone, branch: 'main' })
+    transcript(sid(2), { folder: elsewhere })
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ count: 1, gone: 1 })
+    await subject.start(repo)
+    expect(page(pages()[0]!)).toContain('evidence: orphan')
+    expect(existsSync(gone)).toBe(false)
+  })
+})
+
+describe('I5: secrets are masked as in a live digest', () => {
+  it('masks the first prompt, the last message, the branch and a commit subject', async () => {
+    const inPrompt = ghToken(36)
+    const inLast = `${ghToken(30)}Zz`
+    const inBranch = `feat/${ghToken(32)}`
+    const inSubject = `${ghToken(34)}Qq`
+    git(repo, ['checkout', '-q', '-b', inBranch])
+    commit(repo, `fix: drop ${inSubject}`, '2026-03-04T10:00:30.000Z')
+    transcript(sid(1), {
+      branch: inBranch,
+      first: `Use ${inPrompt} please`,
+      last: `Stored ${inLast} for you.`,
+      committed: '2026-03-04T10:00:30.000Z'
+    })
+    expect(await run()).toMatchObject({ counts: { written: 1, failed: 0 } })
+    const text = page(pages()[0]!)
+    for (const secret of [inPrompt, inLast, inBranch.slice(5), inSubject]) {
+      expect(text).not.toContain(secret)
+    }
+    expect(text).toContain('[redacted:')
+    expect(text).toContain('**Commits (1)**')
+  })
+})
+
+describe('I6: commits of the session’s own time', () => {
+  it('claims the commit of its window, however many landed since', async () => {
+    commit(repo, 'feat: the session’s work', '2026-03-04T10:00:30.000Z')
+    commit(repo, 'feat: somebody else’s', '2026-03-04T10:00:50.000Z')
+    for (let i = 0; i < 100; i++) commit(repo, `chore: later ${i}`, '2026-06-01T00:00:00.000Z')
+    transcript(sid(1), { committed: '2026-03-04T10:00:30.000Z' })
+    await run()
+    const text = page(pages()[0]!)
+    expect(text).toContain('**Commits (1)**')
+    expect(text).toContain('feat: the session’s work')
+    expect(text).not.toContain('somebody else')
+    expect(text).not.toContain('later 0')
+    expect(text).not.toContain('uncommitted')
+  }, 60_000)
+
+  it('claims nothing when the branch is gone', async () => {
+    commit(repo, 'feat: on main at that time', '2026-03-04T10:00:30.000Z')
+    transcript(sid(1), { branch: 'feat/deleted', committed: '2026-03-04T10:00:30.000Z' })
+    await run()
+    const text = page(pages()[0]!)
+    expect(text).toContain('no commits are claimed')
+    expect(text).not.toContain('**Commits')
+    expect(text).not.toContain('on main at that time')
+    expect(text).toContain('evidence: no-commits')
+  })
+
+  it('digests a folder outside git with no git evidence', async () => {
+    const notes = join(tmp, 'notes')
+    mkdirSync(notes)
+    transcript(sid(1), { folder: notes, branch: '' })
+    await run(importer(), notes)
+    const text = readFileSync(join(sessionsDir(notes), pages(notes)[0]!), 'utf8')
+    expect(text).toContain('evidence: no-git')
+  })
+})
+
+describe('I8: the switch', () => {
+  it('says the folder is off and imports nothing', async () => {
+    transcript(sid(1))
+    await setSessionDigests(repo, false)
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'off' })
+    await subject.start(repo)
+    expect(pages()).toEqual([])
+  })
+
+  it('counts and imports the sessions from before it was turned back on', async () => {
+    transcript(sid(1))
+    await setSessionDigests(repo, false, Date.parse('2026-02-01T00:00:00.000Z'))
+    await setSessionDigests(repo, true, Date.parse('2026-05-01T00:00:00.000Z'))
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1, beforeOn: 1 })
+    await subject.start(repo)
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('skips the sessions of a worktree whose own digests are off', async () => {
+    const tree = join(repo, '.claude', 'worktrees', 'quiet')
+    git(repo, ['worktree', 'add', '-q', '-b', 'feat/quiet', tree])
+    transcript(sid(1))
+    transcript(sid(2), { folder: tree, branch: 'feat/quiet' })
+    await setSessionDigests(tree, false)
+    expect(await run()).toMatchObject({ total: 1, counts: { written: 1, skipped: { off: 1 } } })
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md'])
+  })
+
+  it('stops and says why when the switch goes off during a run', async () => {
+    for (let i = 1; i <= 3; i++) transcript(sid(i))
+    between = () => setSessionDigests(repo, false)
+    expect(await run()).toMatchObject({
+      phase: 'done',
+      stopped: 'off',
+      counts: { written: 1 }
+    })
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('imports nothing when the switch file cannot be read', async () => {
+    transcript(sid(1))
+    mkdirSync(userData.dir, { recursive: true })
+    writeFileSync(join(userData.dir, 'session-digests.json'), '{ not json')
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'error', reason: 'switch-unreadable' })
+    await subject.start(repo)
+    expect(pages()).toEqual([])
+  })
+
+  it('stops when the switch file turns unreadable during a run', async () => {
+    for (let i = 1; i <= 3; i++) transcript(sid(i))
+    const file = join(userData.dir, 'session-digests.json')
+    between = () => {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, '{ not json')
+    }
+    expect(await run()).toMatchObject({ stopped: 'switch-unreadable', counts: { written: 1 } })
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('leaves a live digest refused for a session from before the switch went back on', async () => {
+    transcript(sid(1))
+    await setSessionDigests(repo, false)
+    await setSessionDigests(repo, true, NOW)
+    await engine.digestNow(sid(1), 'ended')
+    expect(pages()).toEqual([])
+  })
+})
