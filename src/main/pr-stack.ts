@@ -920,6 +920,17 @@ export async function lastPrStack(
   })
 }
 
+/**
+ * Memory U2: the PRs the last read held, whatever their state, and when it was made; no `gh`
+ * call. Null when nothing is known. The canvas graph keeps open PRs only, and the handoff also
+ * reports a merged or closed one.
+ */
+export async function lastPrsOf(repoPath: string): Promise<{ prs: PrEntry[]; at: number } | null> {
+  const root = repoRoot(repoPath)
+  const known = prReader.lastPrs(root) ?? (await prLists.read(root))
+  return known ? { prs: parsePrItems(known.prs), at: known.at } : null
+}
+
 /** A `gh`/`git` round-trip for a link click must not stall the click for long. */
 const LINK_OPTS = { windowsHide: true, timeout: 5_000, maxBuffer: 1 << 20 } as const
 

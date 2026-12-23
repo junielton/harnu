@@ -91,6 +91,8 @@ export interface NextSources {
 export const HANDOFF_MAX_CHARS = 7_000
 export const NOTES_BEGIN = '<!-- harnu:notes:begin -->'
 export const NOTES_END = '<!-- harnu:notes:end -->'
+/** The Notes block's cap (JavaScript string length). */
+export const NOTES_MAX_CHARS = 1_200
 
 /** Row caps of the F-4 sections, and what the overflow order cuts two of them to. */
 const FILES_MAX = 15
@@ -361,4 +363,62 @@ export function rankDecisions(
 export function branchKeyOf(rawName: string): string {
   if (!rawName || rawName === 'HEAD') return '_'
   return createHash('sha256').update(rawName).digest('hex').slice(0, 12)
+}
+
+/** Where the Notes markers sit, or null on a page without both. */
+function notesAt(page: string): { from: number; to: number } | null {
+  const begin = page.indexOf(NOTES_BEGIN)
+  const to = page.lastIndexOf(NOTES_END)
+  return begin === -1 || to < begin ? null : { from: begin + NOTES_BEGIN.length, to }
+}
+
+/** The text between the Notes markers, verbatim; `''` when there is none. */
+export function handoffNotes(page: string): string {
+  const at = notesAt(page)
+  return at ? page.slice(at.from, at.to).replace(/^\n/, '').replace(/\n$/, '') : ''
+}
+
+/** `page` with only the Notes text replaced; null when it has no Notes block. */
+export function replaceNotes(page: string, notes: string): string | null {
+  const at = notesAt(page)
+  return at ? `${page.slice(0, at.from)}\n${notes}\n${page.slice(at.to)}` : null
+}
+
+/** A typed page holding nothing but Notes: what a note leaves before the first derivation. */
+export function notesPage(notes: string): string {
+  return `---\nkind: handoff\nschema: 1\n---\n\n## Notes\n\n${NOTES_BEGIN}\n${notes}\n${NOTES_END}\n`
+}
+
+/** Whether a page is a derived handoff. */
+export function isTypedHandoff(page: string): boolean {
+  return /^---\n(?:.*\n)*?kind: handoff\n/.test(page)
+}
+
+/** The `generated` time of a typed page, or null. */
+export function handoffGenerated(page: string): string | null {
+  return isTypedHandoff(page) ? (/^generated: (\S+)$/m.exec(page)?.[1] ?? null) : null
+}
+
+/**
+ * The few lines that say where the work stands, for a preview card: what comes next, the
+ * branch, the pull request and what the last session concluded. Empty when the page has none.
+ */
+export function handoffPreview(page: string, maxLines: number): string {
+  const { labels } = handoffLabelsFor(/^locale: (\S+)$/m.exec(page)?.[1] ?? 'en')
+  const lines = page.split(/\r?\n/)
+  const under = (heading: string): string[] => {
+    const start = lines.indexOf(`## ${heading}`)
+    if (start === -1) return []
+    const rest = lines.slice(start + 1)
+    const end = rest.findIndex((l) => l.startsWith('## '))
+    return (end === -1 ? rest : rest.slice(0, end)).filter((l) => l !== '')
+  }
+  return [labels.nextAction, labels.branch, labels.pullRequest, labels.lastSession]
+    .map((h) => under(h).join('\n'))
+    .filter(Boolean)
+    .join('\n\n')
+    .split('\n')
+    .slice(0, maxLines)
+    .join('\n')
+    .trimEnd()
 }
