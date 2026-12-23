@@ -53,6 +53,14 @@ describe('renderBootBlock', () => {
     expect(lines.at(-3)).toMatch(/^- row \d+ x{40}$/)
   })
 
+  // A derived page is masked when written; a page typed by hand or left by an older Harnu is not.
+  it('masks a secret in a page it did not derive', () => {
+    const token = `ghp_${'a1'.repeat(18)}`
+    const block = renderBootBlock({ ...base, hot: `Deploy with ${token} on fridays.\n` })
+    expect(block).not.toContain(token)
+    expect(block).toContain('Deploy with [redacted:github-token] on fridays.')
+  })
+
   it('opens with the header and keeps the frontmatter and the provenance out', () => {
     const block = renderBootBlock({ ...base, hot: page('## Branch\n\nthe work') })
     const [first, second, fence] = block.split('\n')
