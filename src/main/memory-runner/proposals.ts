@@ -14,7 +14,7 @@
  *    only the first.
  */
 
-import { promises as fs } from 'node:fs'
+import { constants, promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { MemoryAuthor } from '../mcp/memory-core'
 import { retractedIds } from '../mcp/memory-entries'
@@ -90,6 +90,7 @@ export interface Proposal {
 // ---- the log ------------------------------------------------------------------
 
 const logDir = (memoryDir: string): string => path.join(memoryDir, 'proposals')
+const monthOf = (at: string): string => at.slice(0, 7)
 
 const listeners = new Set<() => void>()
 
@@ -121,19 +122,54 @@ async function isCut(file: string): Promise<boolean> {
 export async function appendLines(memoryDir: string, lines: NewLine[]): Promise<void> {
   if (lines.length === 0) return
   const at = new Date().toISOString()
-  const file = path.join(logDir(memoryDir), `${at.slice(0, 7)}.jsonl`)
+  const file = path.join(logDir(memoryDir), `${monthOf(at)}.jsonl`)
   await fs.mkdir(logDir(memoryDir), { recursive: true })
   const text = lines.map(({ id, ...rest }) => JSON.stringify({ id, at, ...rest }) + '\n').join('')
   await fs.appendFile(file, (await isCut(file)) ? `\n${text}` : text)
   for (const listener of listeners) listener()
 }
 
+/** A part of the log that cannot be read: nothing is decided from what is left of it. */
+class LogUnreadable extends Error {
+  constructor(readonly file: string) {
+    super(`${file} cannot be read`)
+  }
+}
+
+/**
+ * The part of the log that cannot be read or written, as `proposals/…`, or null. While there is
+ * one, no model is called and no proposal is shown or answered.
+ */
+export async function logProblem(memoryDir: string): Promise<string | null> {
+  try {
+    await readLines(memoryDir)
+  } catch (err) {
+    if (err instanceof LogUnreadable) return err.file
+    throw err
+  }
+  // A month that reads and cannot be written would take a page and lose its line.
+  for (const file of [`proposals/${monthOf(new Date().toISOString())}.jsonl`, 'proposals']) {
+    try {
+      await fs.access(path.join(memoryDir, file), constants.W_OK)
+      return null
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return file
+    }
+  }
+  return null
+}
+
 async function readLines(memoryDir: string): Promise<ProposalLine[]> {
   const dir = logDir(memoryDir)
-  const names = await fs.readdir(dir).catch((): string[] => [])
+  const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException): string[] => {
+    if (err.code === 'ENOENT') return []
+    throw new LogUnreadable('proposals')
+  })
   const out: ProposalLine[] = []
   for (const name of names.filter((n) => n.endsWith('.jsonl')).sort()) {
-    const text = await fs.readFile(path.join(dir, name), 'utf8')
+    const text = await fs.readFile(path.join(dir, name), 'utf8').catch(() => {
+      throw new LogUnreadable(`proposals/${name}`)
+    })
     for (const line of text.split('\n')) {
       try {
         const read = JSON.parse(line) as ProposalLine
@@ -328,6 +364,8 @@ export interface LaneRow {
 export interface Lane {
   parked: LaneRow[]
   applied: LaneRow[]
+  /** The part of the log that cannot be read or written; both lists are empty then. */
+  unreadable?: string
 }
 
 /** The file of a digest, which a weekly rollup may have moved to `archive/`; null when gone. */
@@ -357,6 +395,8 @@ function written(
 
 export function listLane(memoryDir: string): Promise<Lane> {
   return locked(memoryDir, async () => {
+    const unreadable = await logProblem(memoryDir)
+    if (unreadable) return { parked: [], applied: [], unreadable }
     await reconcile(memoryDir)
     const proposals = await readProposals(memoryDir)
     const pages = await typedPages(memoryDir)
@@ -415,14 +455,18 @@ export function listLane(memoryDir: string): Promise<Lane> {
 /** What waits for the operator (`since`: the oldest of it), and what they can still take back. */
 export function laneCounts(
   memoryDir: string
-): Promise<{ waiting: number; applied: number; since: number }> {
+): Promise<{ waiting: number; applied: number; since: number; unreadable: string | null }> {
   return locked(memoryDir, async () => {
+    const none = { waiting: 0, applied: 0, since: 0, unreadable: null }
+    const unreadable = await logProblem(memoryDir)
+    if (unreadable) return { ...none, unreadable }
     await reconcile(memoryDir)
     const proposals = [...(await readProposals(memoryDir)).values()]
-    if (proposals.length === 0) return { waiting: 0, applied: 0, since: 0 }
+    if (proposals.length === 0) return none
     const { of } = await typedPages(memoryDir)
     const parked = proposals.filter((p) => p.state === 'parked')
     return {
+      unreadable: null,
       waiting: parked.length,
       applied: written(proposals, of).length,
       since: parked.length ? Math.min(...parked.map((p) => Date.parse(p.content.at))) : 0
@@ -453,6 +497,8 @@ const done: ActionResult = { ok: true }
 function act(memoryDir: string, work: () => Promise<ActionResult>): Promise<ActionResult> {
   return locked(memoryDir, async () => {
     try {
+      // No page is written that the log could not then say.
+      if (await logProblem(memoryDir)) return no('FAILED')
       await reconcile(memoryDir)
       return await work()
     } catch (err) {

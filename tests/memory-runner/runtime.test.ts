@@ -703,7 +703,8 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
       applied: 1,
       lastReport: done,
       oldestPending: TODAY,
-      pending: 1
+      pending: 1,
+      unreadable: null
     })
 
     answer(reply([]))
