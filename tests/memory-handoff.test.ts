@@ -188,6 +188,16 @@ describe('the Notes block', () => {
   })
 })
 
+describe('the Branch line', () => {
+  it('names no base when the base is the branch itself', async () => {
+    await writer()(repo, SID)
+    const [line] = rows(hot(), 'Branch')
+    expect(line).toMatch(
+      /^`main` \u00b7 last `[0-9a-f]{7,}` chore: start \(1 h ago\) \u00b7 0 uncommitted files$/
+    )
+  })
+})
+
 describe('the page on disk', () => {
   it('is not overwritten when it cannot be read', async () => {
     mkdirSync(memoryDir, { recursive: true })
