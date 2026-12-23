@@ -202,6 +202,13 @@ describe('the renderer while the file cannot be read', () => {
     expect(line.classes()).not.toContain('truncate')
   })
 
+  it('stops saying it once the file can be read again', async () => {
+    expect((await pane()).text()).toContain(reason())
+    wrapper!.unmount()
+    readable = true
+    expect((await pane()).text()).not.toContain(reason())
+  })
+
   it('says so for a folder that has no memory yet', async () => {
     exists = false
     expect((await pane()).text()).toContain(reason())
