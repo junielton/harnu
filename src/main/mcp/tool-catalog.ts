@@ -531,9 +531,10 @@ export interface McpToolDef {
    * repeat with identical args inside 10 minutes replays the first result WITHOUT actuating.
    * That is right for `create_session` and wrong for a verb whose effect is "make another one"
    * (`spawn_terminal`: a replay would hand back a dead terminal's ACK). `false` makes
-   * `server.ts` skip `deriveCallId`/`beginCall` for this verb. Omitted ⇒ replayable.
+   * `server.ts` skip `deriveCallId`/`beginCall` for this verb. Omitted ⇒ replayable. A function
+   * decides per call, from the arguments.
    */
-  replayable?: boolean
+  replayable?: boolean | ((args: Record<string, unknown>) => boolean)
   /**
    * T120: the op's actuation — the body that used to live in a `runRead`/
    * `runMutation` `case`. NEVER populated on {@link MCP_TOOLS} entries directly
@@ -1820,6 +1821,9 @@ export const MCP_TOOLS: McpToolDef[] = [
         .describe('Open/reveal the canvas pane in the background. Defaults to true.')
     }),
     mutates: true,
+    // A call with no ops only places the board again: running it twice is harmless, and a replay
+    // would swallow a second "tidy up" made after the board changed.
+    replayable: (args) => Array.isArray(args.ops) && args.ops.length > 0,
     op: 'draw_canvas',
     grantable: isSafeGrantVerb('draw_canvas'),
     alwaysAllowable: true,
