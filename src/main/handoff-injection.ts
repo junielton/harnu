@@ -27,10 +27,16 @@ import { sanitizeQuoted } from './mcp/secret-patterns'
 import { pendingHandoffWrite, readBranchSnapshot } from './memory-handoff'
 import { getUserProjectHandoffInjection } from './user-projects'
 
-/** How long a start waits for a handoff write already running. */
-const PENDING_WAIT_MS = 700
-/** How long it waits for the session index before reading the transcript directory instead. */
+/*
+ * Every wait ends a set time after the start asked, not a set time after it began: one after another
+ * they would add up past the bridge's budget, and a page that was ready would be lost.
+ */
+/** A handoff write already running is waited for until this long after the start asked. */
+const PENDING_UNTIL_MS = 600
+/** The longest wait for the session index before reading the transcript directory instead, */
 const SESSIONS_WAIT_MS = 150
+/** which never ends later than this after the start asked. */
+const SESSIONS_UNTIL_MS = 750
 /** The session that wrote a page writes a little more while it ends; that is not newer work. */
 const OWN_TAIL_MS = 60_000
 /** What is read at each end of a transcript. */
@@ -354,7 +360,8 @@ export function createSessionStartInjection(
 
     const loc = await deps.locate(cwd)
     const writing = deps.pendingWrite(loc.memoryDir)
-    if (writing) await within(writing, PENDING_WAIT_MS, undefined)
+    if (writing)
+      await within(writing, Math.max(0, asked + PENDING_UNTIL_MS - Date.now()), undefined)
 
     const hotFile = path.join(loc.memoryDir, 'hot.md')
     let hot: string | undefined
@@ -387,7 +394,8 @@ export function createSessionStartInjection(
         return null
     }
 
-    const sessions = await within(deps.sessions(cwd), SESSIONS_WAIT_MS, null)
+    const sessionsWait = Math.min(SESSIONS_WAIT_MS, asked + SESSIONS_UNTIL_MS - Date.now())
+    const sessions = await within(deps.sessions(cwd), Math.max(0, sessionsWait), null)
     const others =
       sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
 
