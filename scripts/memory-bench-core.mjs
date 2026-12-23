@@ -815,7 +815,7 @@ const ROWS = [
     (m) =>
       m.boot_handoff_measured
         ? `${m.boot_handoff_tokens} tokens`
-        : 'not captured: nothing injects memory at start today'
+        : 'not captured: pass --boot <dir>'
   ],
   [
     'memory_read_default_bytes',
