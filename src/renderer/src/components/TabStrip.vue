@@ -384,9 +384,13 @@ function attend(): void {
   }
 }
 
-/** Once what changed is drawn, and after the active tab is brought into view. */
+/**
+ * Once what changed is drawn: one microtask after the tick, so every scroll the same flush asked for (the active tab
+ * brought into view, the place kept when a tab is added) is done before the strip reads what is in view. Read any
+ * earlier, a tab about to be scrolled out would take its shine where nobody sees it.
+ */
 function scheduleAttend(): void {
-  void nextTick(attend)
+  void nextTick(() => queueMicrotask(attend))
 }
 
 watch(
@@ -401,7 +405,7 @@ watch(
   scheduleAttend
 )
 
-// The strip stays mounted across folders, whose session tabs share ids: a shine never carries over.
+// Session tab ids repeat per folder: a strip given another folder drops its shines.
 watch(
   () => props.folder,
   () => (shining.value = new Set())
