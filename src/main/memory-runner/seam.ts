@@ -31,6 +31,7 @@ import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 import { readFrom, type ReadResult } from '../your-move/transcript'
 import {
+  getUserProjectMemoryApproval,
   getUserProjectMemoryConsolidation,
   readUserProjects,
   setUserProjectMemoryConsolidation,
@@ -105,6 +106,10 @@ export const readMissionsDedupedPinned: Exact<typeof readMissionsDeduped, ReadMi
 export const parseCardPinned: Exact<typeof parseCard, ParseCard> = true
 export const rawRmPinned: Exact<typeof rawRm, RawRm> = true
 export const readUserProjectsPinned: Exact<typeof readUserProjects, ReadUserProjects> = true
+export const getUserProjectMemoryApprovalPinned: Exact<
+  typeof getUserProjectMemoryApproval,
+  GetConsolidation
+> = true
 export const getUserProjectMemoryConsolidationPinned: Exact<
   typeof getUserProjectMemoryConsolidation,
   GetConsolidation
@@ -138,6 +143,7 @@ export {
   fleetProjectsRoot,
   getFleetFolders,
   getTaskState,
+  getUserProjectMemoryApproval,
   getUserProjectMemoryConsolidation,
   headlessArgv,
   headlessFlag,
