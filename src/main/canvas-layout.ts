@@ -263,24 +263,22 @@ function columnsOf(
   return column
 }
 
-/** Whether a path of arrows leads from a node of `from` to a node of `to`. */
-function reaches(
+/** The nodes that one arrow or more lead to, from any node of `from`. */
+function reachedFrom(
   from: readonly string[],
-  to: ReadonlySet<string>,
   out: ReadonlyMap<string, readonly string[]>
-): boolean {
-  const seen = new Set(from)
+): Set<string> {
+  const reached = new Set<string>()
   const queue = [...from]
   for (let i = 0; i < queue.length; i++) {
     for (const next of out.get(queue[i]) ?? []) {
-      if (to.has(next)) return true
-      if (!seen.has(next)) {
-        seen.add(next)
+      if (!reached.has(next)) {
+        reached.add(next)
         queue.push(next)
       }
     }
   }
-  return false
+  return reached
 }
 
 /**
@@ -294,9 +292,11 @@ function framedColumns(
 ): Map<string, number> {
   const out = new Map<string, string[]>()
   for (const a of forward) out.set(a.source, [...(out.get(a.source) ?? []), a.target])
-  const follows = frames.map((from) =>
-    frames.map((to) => from !== to && reaches(from, new Set(to), out))
-  )
+  // One walk per frame: one per pair of frames froze the app on a board with hundreds.
+  const follows = frames.map((from, i) => {
+    const reached = reachedFrom(from, out)
+    return frames.map((to, j) => i !== j && to.some((id) => reached.has(id)))
+  })
   const floor = new Map<string, number>()
   let column = columnsOf(ids, forward, floor)
   // Bounded: frames that follow one another in a ring would push each other for ever.
