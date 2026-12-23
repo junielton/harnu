@@ -7039,12 +7039,23 @@ inside it goes to whatever is under the pointer.
 moves. It draws one of two ways: a soft curve between facing sides, or straight runs between
 turns rounded at 12px that go around the rows. A **row** is a group of nodes with no clear
 horizontal band of 84px or more running through it; `meta.layout: "down"` swaps x and y in every
-rule. No arrow passes inside a node that is not one of its ends, or over a frame's name; a node
-that holds both ends is a backdrop and is not in the way. Two arrows share a stretch only when
-they leave from or arrive at the same node and look the same (label, tone, stroke). Where one
-side both receives and sends, arrivals sit a third along it and departures two thirds. When no
-shape is clear, the arrow is drawn by X6's search router with 8px turns. The rules, costs and
-numbers are the spec's S-2 (`docs/specs/2026-12-22-canvas-map/spec.md`).
+rule. In this order: no arrow passes inside a node that is not one of its ends, or over a frame's
+name (a node that holds both ends is a backdrop and is not in the way); no arrow runs along
+another, for more than 24px, unless both share an end and look the same (label, tone, stroke);
+and the cheapest line wins, where a longer one costs more. Where one side both receives and
+sends, arrivals sit a third along it and departures two thirds. When every shape would cross a
+node or a frame name, the arrow is drawn by X6's search router with 8px turns.
+
+- **Lanes.** Each horizontal or vertical segment has a lane of its own, 0 to 5, 18px apart. In
+  the gap between two rows the lanes start at the spec's position and go away from the row, the
+  third one back towards it, and stay 16px from both rows, so a 96px gap holds four.
+- **Length.** 1 per whole 100px that the line is longer than the straight-turn distance between
+  its ends (`|dx| + |dy|`), at most 15; past that, 1 per further 10,000px, so the shorter of two
+  long ways still wins.
+- **Curves** are measured from sampled points: a curve's slant middle can hide an arrow too.
+
+The shapes, costs and other numbers are the spec's S-2 and its amendments
+(`docs/specs/2026-12-22-canvas-map/spec.md`).
 
 **Arrow pills.** An arrow's label sits on the line in a pill 24px high, as wide as its text plus
 22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. It takes
