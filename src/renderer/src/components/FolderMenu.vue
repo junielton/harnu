@@ -16,6 +16,7 @@ import {
   GitBranch,
   GitFork,
   GraduationCap,
+  History,
   LayoutList,
   NotebookText,
   KanbanSquare,
@@ -35,6 +36,7 @@ import {
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
+import { useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
 import { useModesStore } from '../stores/modes'
 import { useKeybindingsStore } from '../stores/keybindings'
@@ -73,6 +75,7 @@ const MODE_ICONS: Record<string, typeof EyeOff> = {
  */
 
 const ui = useUiStore()
+const memory = useMemoryStore()
 const keybindings = useKeybindingsStore()
 const sessions = useSessionsStore()
 const modes = useModesStore()
@@ -312,6 +315,23 @@ const isTerminalReadOn = computed<boolean>(() => {
   const path = menuState.value.projectPath
   return path ? sessions.terminalReadPaths.has(path) : false
 })
+
+/**
+ * Whether a session starting in the target folder is given the memory handoff (memory U2): default
+ * ON, inherited from the main checkout, read through the memory store when the menu opens.
+ */
+const isHandoffInjectionOn = computed<boolean>(() => {
+  const path = menuState.value.projectPath
+  return path ? (memory.peekInjection(path)?.enabled ?? true) : true
+})
+
+async function onToggleHandoffInjection(folderPath: string): Promise<void> {
+  try {
+    await memory.setInjectionEnabled(folderPath, !isHandoffInjectionOn.value)
+  } catch {
+    /* Swallow: the label simply won't flip — no destructive state to undo. */
+  }
+}
 
 /** Toggle the `agentTerminalRead` flag for the target folder. Non-destructive. */
 async function onToggleTerminalRead(folderPath: string): Promise<void> {
@@ -675,6 +695,14 @@ const entries = computed<MenuItem[]>(() => [
         onSelect: folderActions.run.projectMemory
       },
       {
+        id: 'handoff-injection',
+        label: isHandoffInjectionOn.value
+          ? t('folderMenu.handoffInjectionOff')
+          : t('folderMenu.handoffInjectionOn'),
+        icon: History,
+        onSelect: onToggleHandoffInjection
+      },
+      {
         id: 'memory-location',
         label: t('folderMenu.memoryLocation'),
         icon: FolderCog,
@@ -1019,6 +1047,9 @@ watch(
       focusedIndex.value = 0
       openFlyout.value = null
       measuredSize.value = null
+      // Memory U2: the handoff switch is inherited, so it is read from main, not from the folder's record.
+      const folder = menuState.value.projectPath
+      if (folder) void memory.loadInjection(folder)
       // T87: probe for an existing WORKTREE.md, so Worktree ▸ shows Create only while there is none.
       // Git-only; harmless if it resolves after the menu closes (guarded inside).
       const gitPath = menuState.value.projectPath

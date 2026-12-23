@@ -244,7 +244,12 @@ describe('folder menu grouping (T4)', () => {
       'browser-read',
       'trusted-hosts'
     ])
-    expect(await flyout('folder-settings')).toEqual(['boot', 'project-memory', 'memory-location'])
+    expect(await flyout('folder-settings')).toEqual([
+      'boot',
+      'project-memory',
+      'handoff-injection',
+      'memory-location'
+    ])
     const top = topLevel()
     for (const id of ['agent-control', 'intercept', 'boot', 'project-memory', 'memory-location']) {
       expect(top, id).not.toContain(id)
