@@ -151,8 +151,23 @@ async function turnOn(): Promise<void> {
     :data-phase="state.phase"
   >
     <span class="sr-only" aria-live="polite">{{ announcement }}</span>
-    <div class="flex items-center" style="gap: 8px; min-height: 24px">
-      <div class="min-w-0 flex-1 text-text-3" style="font-size: 11px; line-height: 1.45">
+    <div
+      v-if="progress !== null"
+      class="overflow-hidden rounded-xs bg-surface-2"
+      style="height: 3px; margin-bottom: 4px"
+      role="progressbar"
+      :aria-label="$t('memoryPane.import.open')"
+      :aria-valuenow="Math.round(progress)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <div class="h-full bg-accent" :style="{ width: `${progress}%` }" />
+    </div>
+    <div class="flex items-end" style="gap: 8px; min-height: 24px">
+      <div
+        class="min-w-0 flex-1 text-text-3"
+        style="padding: 4px 0; font-size: 11px; line-height: 1.45"
+      >
         <div v-for="line in lines" :key="line">{{ line }}</div>
       </div>
       <Button v-if="state.phase === 'idle'" size="xs" variant="ghost" @click="send('scan')">
@@ -185,18 +200,6 @@ async function turnOn(): Promise<void> {
           {{ $t('memoryPane.import.close') }}
         </Button>
       </template>
-    </div>
-    <div
-      v-if="progress !== null"
-      class="overflow-hidden rounded-xs bg-surface-2"
-      style="height: 3px; margin-top: 4px"
-      role="progressbar"
-      :aria-label="$t('memoryPane.import.open')"
-      :aria-valuenow="Math.round(progress)"
-      aria-valuemin="0"
-      aria-valuemax="100"
-    >
-      <div class="h-full bg-accent" :style="{ width: `${progress}%` }" />
     </div>
   </div>
 </template>
