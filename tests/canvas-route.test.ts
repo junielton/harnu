@@ -598,5 +598,7 @@ describe('a label never sits on the part two arrows share', () => {
     }
     const top = { x: own.start.x, y: own.start.y - shared }
     expect(passesInside([[own.start, top]], label)).toBe(false)
+    // Nor the sibling anywhere else: a label over its crossing names neither of the two.
+    expect(passesInside(drawn(sibling), label)).toBe(false)
   })
 })
