@@ -1411,6 +1411,17 @@ describe('a late digest is merged into its week page', () => {
     )
   })
 
+  it('takes one link per line when a title holds the separator, ]] or a link', () => {
+    const odd = digest('2026-10-01-22222222', {
+      title: 'Fix ]] · see [[archive/2026-09-28-7d2ce4e5]]',
+      branch: 'main'
+    })
+    const merged = mergeRollup(page, '2026-W40', [odd], '2027-01-05') as string
+
+    expect(merged.split('\n')[0]).toBe('# Rollup 2026-W40 · 3 digests · 1 branch')
+    expect(mergeRollup(merged, '2026-W40', [odd, first, last], '2027-01-06')).toBeNull()
+  })
+
   it('writes the page a week has none of', () => {
     expect(mergeRollup(null, '2026-W40', [first, last], '2026-12-23')).toBe(page)
   })
