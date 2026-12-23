@@ -1036,7 +1036,12 @@ describe('what a tick is charged and records when it ends early', () => {
     await advance(5_000)
     await settle()
 
-    expect((await beat(r, HOUR + 5_000)).skipped).toBe('daily-budget')
+    // Not `beat`: a report of before the clock went back is dated after it.
+    vi.setSystemTime(Date.now() + HOUR)
+    await advance(5_000)
+    await settle()
+
+    expect(state().repos[r.memoryDir].lastReport).toMatchObject({ skipped: 'daily-budget' })
     expect(calls()).toHaveLength(1)
   })
 })
