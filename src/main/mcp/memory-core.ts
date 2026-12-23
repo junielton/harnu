@@ -35,8 +35,8 @@
 import { handoffPreview, isTypedHandoff, NOTES_MAX_CHARS } from './handoff-core'
 import * as path from 'node:path'
 import { dataDirAt } from '../data-dir'
-import { renderEntryMeta, type EntryMeta } from './memory-entries'
-import { typedPageKind } from './memory-pages-core'
+import { isEntryId, renderEntryMeta, type EntryMeta } from './memory-entries'
+import { EVIDENCE_MAX, TYPED_TITLE_MAX, typedPageKind } from './memory-pages-core'
 import { findSecret } from './secret-patterns'
 
 // ---- Constants --------------------------------------------------------------
@@ -422,6 +422,60 @@ export function validateEntry(parsed: ParsedMemoryPage, entry: string): EntryChe
       ok: false,
       detail: `entry looks like it contains a secret (${secret.kind}); memory is not a secret store`
     }
+  }
+  return { ok: true }
+}
+
+/** What a typed page carries beside its body (memory U3). */
+export interface TypedPageInput {
+  title?: string
+  evidence?: readonly string[]
+  watches?: readonly string[]
+  supersedes?: string
+  validFrom?: string
+  proposal?: string
+}
+
+/** True for `[[<page id>]]`, the id as `memory_read` names it. */
+function isPageLink(link: string): boolean {
+  const id = /^\[\[([^[\]|#]+)\]\]$/.exec(link)?.[1]
+  if (!id) return false
+  const parsed = parseMemoryPage(id)
+  return parsed.ok && parsed.value.page === id
+}
+
+/**
+ * Validate what a typed page's frontmatter is built from: a one-line title, 1 to
+ * {@link EVIDENCE_MAX} `[[<page id>]]` links, and no secret in any of them. The body goes through
+ * {@link validateEntry} like every other write. Pure.
+ */
+export function validateTypedPage(input: TypedPageInput): EntryCheck {
+  const no = (detail: string): EntryCheck => ({ ok: false, detail })
+  const title = input.title?.trim() ?? ''
+  if (!title) return no('a typed page needs a title')
+  if (/[\r\n]/.test(title)) return no('a title is one line')
+  if (title.length > TYPED_TITLE_MAX) return no(`a title is at most ${TYPED_TITLE_MAX} characters`)
+  const evidence = input.evidence ?? []
+  if (evidence.length < 1 || evidence.length > EVIDENCE_MAX) {
+    return no(`a typed page cites 1 to ${EVIDENCE_MAX} evidence links`)
+  }
+  if (!evidence.every(isPageLink)) {
+    return no('each evidence link is [[<page id>]], e.g. [[sessions/2026-11-04-7d2ce4e5]]')
+  }
+  if (input.supersedes !== undefined && !isEntryId(input.supersedes)) {
+    return no('supersedes is an entry id like e-1a2b3c4d')
+  }
+  if (input.validFrom !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.validFrom)) {
+    return no('valid_from is a YYYY-MM-DD date')
+  }
+  if (input.proposal !== undefined && !/^[A-Za-z0-9-]+$/.test(input.proposal)) {
+    return no('proposal is a proposal id')
+  }
+  const secret = lintSecrets([title, ...evidence, ...(input.watches ?? [])].join('\n'))
+  if (!secret.ok) {
+    return no(
+      `the page looks like it contains a secret (${secret.kind}); memory is not a secret store`
+    )
   }
   return { ok: true }
 }
