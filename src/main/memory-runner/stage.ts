@@ -92,6 +92,15 @@ export async function listDigests(memoryDir: string): Promise<string[]> {
   return names.filter((name) => DIGEST_FILE.test(name))
 }
 
+/**
+ * A `decisions.md` entry's identity as a proposal states one: what follows its title line. An entry
+ * that is a title line and nothing else is known by it.
+ */
+function entryHash(lines: string[]): string {
+  const body = bodyHash(lines.slice(1).join('\n'))
+  return bodyHash(body === bodyHash('') ? lines.join('\n') : lines.slice(1).join('\n'))
+}
+
 const authorOf = (author: MemoryAuthor | undefined): LiveTarget['author'] =>
   author === 'human' || author === 'worker' ? author : 'agent'
 
@@ -118,7 +127,7 @@ export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> 
         watches: entry.meta.watches ?? [],
         author: authorOf(stamp.author),
         validFrom: entry.meta.validFrom ?? stamp.at ?? '',
-        bodyHash: bodyHash(lines.slice(entry.startLine - 1, entry.endLine).join('\n'))
+        bodyHash: entryHash(lines.slice(entry.startLine - 1, entry.endLine))
       }
     })
   }
