@@ -30,6 +30,7 @@
 import * as path from 'node:path'
 import { cutText, type TranscriptFacts } from './digest-transcript'
 import { HOT_MAX_WORDS, parseProvenanceLine, splitFrontmatter } from './memory-core'
+import { sanitizeQuoted } from './secret-patterns'
 
 // ---- Constants (all tunable knobs live here, pinned by tests) ----------------
 
@@ -371,6 +372,28 @@ function withParallel(head: string, lines: readonly string[]): string {
   return render()
 }
 
+/** A git evidence's commit subjects and file paths, made safe to quote (S-1b). */
+function sanitizeCommits(commits: readonly DigestCommit[]): DigestCommit[] {
+  return commits.map((c) => ({ ...c, subject: sanitizeQuoted(c.subject) }))
+}
+
+/**
+ * The snapshot input with every text copied from the session sanitized: control characters out
+ * and each secret replaced by `[redacted:<kind>]`, before any cut (S-1b).
+ */
+function sanitizeHotInput(input: HotProposalInput): HotProposalInput {
+  return {
+    ...input,
+    title: sanitizeQuoted(input.title),
+    ...(input.branch !== undefined ? { branch: sanitizeQuoted(input.branch) } : {}),
+    commits: sanitizeCommits(input.commits),
+    ...(input.lastPrompt !== undefined ? { lastPrompt: sanitizeQuoted(input.lastPrompt) } : {}),
+    ...(input.openQuestions !== undefined
+      ? { openQuestions: input.openQuestions.map(sanitizeQuoted) }
+      : {})
+  }
+}
+
 /**
  * The merge of a new snapshot into `hot.md` (spec S-7), with which snapshot the body is.
  * `kept: true` means the current body stands, so the next stamp must name `currentKey`.
@@ -381,7 +404,12 @@ export function mergeHotPlan(args: {
   next: HotProposalInput
   nextKey: string
 }): { hot: string; kept: boolean } {
-  const { current, currentKey, next, nextKey } = args
+  const { current } = args
+  const next = sanitizeHotInput(args.next)
+  // The keys are printed (a Parallel line) and stamped, so they are compared sanitized: the same
+  // branch always gives the same key, a secret in it never reaches the file (delta 1, D-5).
+  const currentKey = args.currentKey === null ? null : sanitizeQuoted(args.currentKey)
+  const nextKey = sanitizeQuoted(args.nextKey)
   if (current === null || currentKey === null) return { hot: hotSnapshot(next), kept: false }
   const key = nextKey.replace(/`/g, "'")
 
@@ -605,6 +633,46 @@ function evidenceContent(input: DigestRenderInput): string {
   return lines.join('\n')
 }
 
+/** A string field sanitized when present. */
+function sanitizeOptional(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : sanitizeQuoted(text)
+}
+
+/**
+ * The render input with every text copied from the session or from git sanitized (S-1b): the
+ * title, the recap sources, the last prompt, the asked-and-answered pairs, the open questions, the
+ * last message, the commit subjects and the file paths. Runs before any cut, so a token a cap
+ * would split is already a marker; whatever survives is refused by the memory write lint.
+ */
+function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
+  const { facts, git } = input
+  return {
+    ...input,
+    title: sanitizeQuoted(input.title),
+    branch: sanitizeOptional(input.branch),
+    awaySummary: sanitizeOptional(input.awaySummary),
+    taskSummary: sanitizeOptional(input.taskSummary),
+    lastPrompt: sanitizeOptional(input.lastPrompt),
+    facts: {
+      ...facts,
+      asked: facts.asked.map((p) => ({
+        question: sanitizeQuoted(p.question),
+        answer: sanitizeQuoted(p.answer)
+      })),
+      openQuestions: facts.openQuestions.map(sanitizeQuoted),
+      lastAssistantText: sanitizeQuoted(facts.lastAssistantText)
+    },
+    git:
+      git.kind === 'repo'
+        ? {
+            ...git,
+            commits: sanitizeCommits(git.commits),
+            fileStats: git.fileStats.map((f) => ({ ...f, file: sanitizeQuoted(f.file) }))
+          }
+        : git
+  }
+}
+
 /**
  * Renders the digest body for `sessions/<date>-<id8>.md` (spec Formats, "The digest body"): the
  * title, the header line with its evidence token, Evidence, then the session's own words — the
@@ -614,7 +682,8 @@ function evidenceContent(input: DigestRenderInput): string {
  * header and Evidence never are. Pure: the same input gives the same bytes. Provenance is added
  * by the memory writer, not here.
  */
-export function renderDigest(input: DigestRenderInput): string {
+export function renderDigest(raw: DigestRenderInput): string {
+  const input = sanitizeRenderInput(raw)
   const title = cutText(input.title.trim() || `Session ${input.sessionShort}`, DIGEST_TITLE_MAX)
   const branchPart =
     input.branch && input.git.kind !== 'not-a-repo' ? ` · branch \`${input.branch}\`` : ''
