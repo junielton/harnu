@@ -419,17 +419,12 @@ export function validateProposal(
   if (!body.trim() || body.length > MEMORY_ENTRY_MAX_CHARS) {
     return no('BAD_BODY', `a body is 1 to ${MEMORY_ENTRY_MAX_CHARS} characters`)
   }
-  const watches = Array.isArray(given.watches)
-    ? [
-        ...new Set(
-          given.watches
-            .filter((w): w is string => typeof w === 'string')
-            .map(normalizeWatch)
-            .filter(Boolean)
-        )
-      ]
+  const asWritten = Array.isArray(given.watches)
+    ? given.watches.filter((w): w is string => typeof w === 'string')
     : []
-  for (const text of [title, body, watches.join('\n')]) {
+  const watches = [...new Set(asWritten.map(normalizeWatch).filter(Boolean))]
+  // As written too: normalizing puts `-` for every space, which hides `password = …`.
+  for (const text of [title, body, asWritten.join('\n'), watches.join('\n')]) {
     const secret = lintSecrets(text)
     if (!secret.ok) return no('SECRET', `it looks like it holds a secret (${secret.kind})`)
   }
@@ -549,7 +544,9 @@ export function applyDecision(
   if (ctx.approvalOn) return park('approval-on')
   if (p.taint) return park('tainted')
   if (p.kind === 'rule') return park('rule')
-  if (isRisky(p.title) || isRisky(p.body)) return park('risky-body')
+  // A watch is stored with `-` for every space, so a command line is looked for with the spaces back.
+  const watches = (p.watches ?? []).flatMap((w) => [w, w.replace(/-/g, ' ')])
+  if ([p.title, p.body, ...watches].some(isRisky)) return park('risky-body')
   // Consolidation never silently retires what a person or a session wrote (D-7).
   if (match && 'target' in match && match.target.author !== 'worker') {
     return park('supersedes-human-or-agent')
