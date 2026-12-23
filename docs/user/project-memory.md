@@ -15,7 +15,7 @@ On disk, it's just files:
 - **`index.md`** — an auto-maintained, short catalog (never more than 8 KB, however many cards the repo has): counts for each folder below, the cards in progress and ready to start as links, and a line pointing at the paged card list for the rest.
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
 - **`sessions/`** — dated digests that Harnu writes for your sessions, one file per session and day (see [When a digest is written](#when-a-digest-is-written)).
-- **`archive/`** — older material that's been superseded but kept for reference.
+- **`archive/`** — older material that's been superseded but kept for reference. With [memory consolidation](#memory-consolidation) on, old digests move here as they [roll up by week](#weekly-rollups-of-old-digests).
 - **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file, written by a session or by [memory consolidation](#memory-consolidation). The folder appears with the first one.
 
 Because it's plain markdown in your repo, you can read or edit any of it by hand in your normal editor — nothing about the format requires going through Harnu, and hand-editing or deleting a file never corrupts anything else.
@@ -145,7 +145,7 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 
 - **Hot** — renders `hot.md`, under one line saying what a session was last given: the time, how it started, the size and the session (plus the branch when that branch's own page was used, and `+ prompts` after a compaction), or that nothing was given yet, or that it is off for this folder.
 - **Decisions** — renders `decisions.md`.
-- **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
+- **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)). [Weekly rollup pages](#weekly-rollups-of-old-digests) are listed at the end, without a date.
 
 - **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
@@ -184,6 +184,8 @@ A session writes a typed page with its memory-writing capability. Harnu shows th
 Consolidation reads your past sessions and writes what they decided into project memory, so you don't have to ask a session to do it. **It is off until you turn it on**, one repository at a time.
 
 **Turning it on.** Right-click the repository and choose **Agent access ▸ Turn on memory consolidation…**. Harnu first says what it sends, and nothing changes until you confirm. Its worktrees share the setting. **Turn off memory consolidation** in the same menu stops it at once, including a run in progress, and keeps everything already written.
+
+It also [moves old digests into weekly pages](#weekly-rollups-of-old-digests).
 
 **What it sends.** Transcript excerpts and digests of that repository's sessions, the folder's name, and the titles of the decisions and pages it already has. They go to Anthropic through your own `claude` CLI, with its login, unless the environment Harnu itself was started with, or what your organization's managed settings set, points it elsewhere. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
 
@@ -226,7 +228,18 @@ Harnu writes a finding by itself only when nothing about it asks for a second pa
 
 **If the log cannot be read or written** (its permissions, or a folder where a month's file should be), consolidation pauses for that project, you are told once a day, and the Proposed tab names what is in the way instead of listing proposals. Fix or move it and everything comes back.
 
-**If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
+**If you have automations watching `.harnu/memory/`**, a consolidation run or a weekly rollup that writes there starts them.
+
+### Weekly rollups of old digests
+
+With consolidation on, `sessions/` does not keep growing. Once a week of digests is more than 30 days old, Harnu folds it into one page and moves the digests to `archive/`. No model is called and no tokens are spent.
+
+- **What moves.** Every digest of that week, unchanged, from `sessions/<name>.md` to `archive/<name>.md`. Nothing is deleted and no file is replaced: if `archive/` already holds another file of that name, the digest is stored as `<name>-2.md`.
+- **What you get.** `sessions/rollup-<year>-W<week>.md`, for example `rollup-2026-W37.md`: a count of digests and branches, then one line per digest with its date, session, title, branch and a link to the archived file. A digest that shows up later for that week gets its own line in the same page. A rollup page is not counted as a session digest.
+- **When.** At most once a day per repository, in the same quiet moments as consolidation: not while a session is working there or was active in the last 10 minutes. A pass moves at most 5,000 digests; the rest move the next day.
+- **What waits.** A week stays in `sessions/` while one of its digests is still due to be consolidated. A digest that gained text after consolidation read it also stays.
+- **Finding an old digest.** Open the week's rollup page and follow its line, or search project memory, which covers `archive/` too. A session that asks for `sessions/<name>` after the move still gets the digest, so older evidence links keep working.
+- **Turning it off.** Turning consolidation off, or blocking the folder for agents, stops rollups at once. What was already moved stays in `archive/`.
 
 ## Memory is context, not instructions
 
@@ -244,7 +257,7 @@ npm run memory:bench -- --repo <path to the repo or folder>
 
 It prints a short report. Each line is one measure:
 
-- **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`.
+- **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`. A digest that has [rolled up](#weekly-rollups-of-old-digests) into `archive/` is not counted yet, so limit the report to the last 30 days with `--since` where consolidation is on.
 - **Decision yield:** how many addressable decisions were recorded per working day.
 - **Recall:** given a question file (`--questions`), how often searching memory puts the right note in the first five results.
 - **`memory_read` size:** how many bytes a session gets when it asks for memory with no page.
