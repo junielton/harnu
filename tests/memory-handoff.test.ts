@@ -11,8 +11,10 @@ import {
   readdirSync,
   rmSync,
   utimesSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
+import { promises as fsp } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { ghToken } from './helpers/secret-fixtures'
@@ -183,6 +185,41 @@ describe('the Notes block', () => {
     await writer()(repo, SID)
     expect(split(hot()).notes).toBe('\nkeep me\n')
     expect(hot()).toContain('## Next action')
+  })
+})
+
+describe('the page on disk', () => {
+  it('is not overwritten when it cannot be read', async () => {
+    mkdirSync(memoryDir, { recursive: true })
+    const page = `${NOTES_BEGIN}\nkeep me\n${NOTES_END}\n`
+    writeFileSync(join(memoryDir, 'hot.md'), page)
+    const readFile = fsp.readFile.bind(fsp)
+    const spy = vi
+      .spyOn(fsp, 'readFile')
+      .mockImplementation(((path: string, options: never) =>
+        String(path).endsWith('hot.md')
+          ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+          : readFile(path, options)) as never)
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await writer()(repo, SID)
+      await expect(note('a new note')).rejects.toThrow('EIO')
+    } finally {
+      spy.mockRestore()
+      quiet.mockRestore()
+    }
+    expect(hot()).toBe(page)
+  })
+
+  it('keeps its notes when its line endings are CRLF', async () => {
+    await writer()(repo, SID)
+    expect((await note('first line\nsecond line')).ok).toBe(true)
+    writeFileSync(join(memoryDir, 'hot.md'), hot().replace(/\n/g, '\r\n'))
+    clock += 30 * MINUTE
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    await writer()(repo, SID)
+    expect(split(hot()).notes).toBe('\nfirst line\nsecond line\n')
+    expect(hot()).not.toContain('\r')
   })
 })
 
@@ -408,6 +445,7 @@ describe('the sources', () => {
       )
     digest('7d2ce4e5', 'card/PROJ-231-thing', 'The revert is in.')
     digest('aaaaaaaa', 'spike/parser', 'Other work.')
+    digest('bbbbbbbb', 'spike/parser', 'More of the same work.')
     writeFileSync(
       join(memoryDir, 'decisions.md'),
       buildMemoryWrite({
@@ -516,6 +554,29 @@ describe('the sources', () => {
     expect(rows(hot(), 'Open questions')).toEqual(['- D-1 Read me (spec inside, open)'])
   })
 
+  it.skipIf(process.platform === 'win32')(
+    'never follows a symlink out of the session folder to a spec',
+    async () => {
+      git('checkout', '-q', '-b', 'feat/link')
+      writeFileSync(
+        join(tmp, 'outside.md'),
+        '## Open decisions\n\n| id | question | status |\n| -- | -- | -- |\n| D-1 | LEAKED | open |\n'
+      )
+      file('docs/inside.md', '# nothing\n')
+      symlinkSync(join(tmp, 'outside.md'), join(repo, 'docs', 'link.md'))
+      symlinkSync(tmp, join(repo, 'docs', 'up'))
+      mkdirSync(join(memoryDir, 'roadmap'), { recursive: true })
+      for (const spec of ['docs/link.md', 'docs/up/outside.md']) {
+        writeFileSync(
+          join(memoryDir, 'roadmap', 'PROJ-231.md'),
+          `---\nid: PROJ-231\ntitle: T\nstatus: in-progress\nexecutedIn: feat/link\nspec: ${spec}\n---\n`
+        )
+        await writer()(repo, SID)
+        expect(hot(), spec).not.toContain('LEAKED')
+      }
+    }
+  )
+
   it('omits the git sections outside a repository', async () => {
     const plain = join(tmp, 'plain')
     mkdirSync(plain)
@@ -525,6 +586,82 @@ describe('the sources', () => {
     expect(page).not.toContain('## Branch\n')
     expect(page).not.toContain('## Files touched')
     expect(readBranchSnapshot(memoryDirFor(plain), '_')).toBe(page)
+  })
+})
+
+describe('secrets', () => {
+  it('are masked in every value the page quotes', async () => {
+    const token = ghToken()
+    const mark = '[redacted:github-token]'
+    git('checkout', '-q', '-b', 'card/PROJ-231-thing')
+    file(`src/${token}.ts`, 'x\n')
+    file(
+      'docs/specs/thing/spec.md',
+      `## Open decisions\n\n| id | question | status |\n| -- | -- | -- |\n| D-1 | Rotate ${token}? | open |\n`
+    )
+    mkdirSync(join(memoryDir, 'roadmap'), { recursive: true })
+    writeFileSync(
+      join(memoryDir, 'roadmap', 'PROJ-231.md'),
+      `---\nid: PROJ-231\ntitle: T\nstatus: in-progress\nexecutedIn: card/PROJ-231-thing\nspec: docs/specs/thing/spec.md\n---\n\n- [ ] Revoke ${token}\n`
+    )
+    prItems = [
+      {
+        number: 41,
+        headRefName: 'card/PROJ-231-thing',
+        baseRefName: 'main',
+        state: 'OPEN',
+        title: `Rotate ${token}`
+      }
+    ]
+    await reader.prs(repo)
+    const made = await createMissionRecord(
+      repo,
+      {
+        schemaVersion: 4,
+        id: 'mnt-0a1b2c3d',
+        title: 'Handoff',
+        doneWhen: 'The handoff is read at boot',
+        status: 'open',
+        milestones: [],
+        steps: [
+          {
+            id: 'stp-1',
+            title: `Rotate ${token}`,
+            acs: [{ id: 'ac-1', text: 'The key was rotated', by: 'operator' }],
+            links: [],
+            blockers: [
+              {
+                id: 'blk-1',
+                reason: 'The old key still works',
+                ask: `Revoke ${token}`,
+                owner: 'operator'
+              }
+            ]
+          }
+        ],
+        sessions: [{ id: SID, role: 'leads', from: '2026-12-23T10:00:00Z', to: null }],
+        links: [],
+        blockers: []
+      } as never,
+      '',
+      'handoff'
+    )
+    expect(made.ok).toBe(true)
+
+    await writer()(repo, SID)
+    expect(hot()).not.toContain(token)
+    expect(rows(hot(), 'Files touched')).toContain(`- src/${mark}.ts (+0 \u22120)`)
+    expect(rows(hot(), 'Pull request')[0]).toContain(`#41 Rotate ${mark}`)
+    expect(rows(hot(), 'Next action')).toEqual([
+      `- Mission mnt-0a1b2c3d step stp-1: Rotate ${mark} \u00b7 you: Revoke ${mark}`
+    ])
+    expect(rows(hot(), 'Open questions')).toContain(`- D-1 Rotate ${mark}? (spec thing, open)`)
+
+    // With no mission the card's line is what comes next.
+    rmSync(join(repo, '.harnu', 'missions-v4'), { recursive: true, force: true })
+    await writer()(repo, SID)
+    expect(hot()).not.toContain(token)
+    expect(rows(hot(), 'Next action')).toEqual([`- Revoke ${mark} (card PROJ-231)`])
   })
 })
 

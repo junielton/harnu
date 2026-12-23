@@ -262,11 +262,14 @@ async function specQuestions(
   const named = card && /^spec:[ \t]*["']?([^"'\n]+?)["']?[ \t]*$/m.exec(card.content)?.[1]
   if (!named || named === 'null') return []
   const file = path.resolve(folder, named)
-  // A card is data: the path it names is read only inside the session's folder.
+  // A card is data: the path it names is read only inside the session's folder, links followed.
   // On Windows a path on another drive or a share stays absolute instead of starting with `..`.
-  const rel = path.relative(folder, file)
+  const real = (p: string): Promise<string | null> => fs.realpath(p).catch(() => null)
+  const [root, target] = await Promise.all([real(folder), real(file)])
+  if (root === null || target === null) return []
+  const rel = path.relative(root, target)
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return []
-  const spec = await read(file)
+  const spec = await read(target)
   if (spec === null) return []
   const slug =
     path.basename(file) === 'spec.md'
