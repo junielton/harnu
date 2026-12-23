@@ -4,7 +4,8 @@
  * Never a bot home, and nothing here writes.
  *
  * A digest and a memory page are files any agent can edit, so neither is trusted to choose what is
- * read: a transcript is read only for a session of this repository, and no link is followed.
+ * read: a transcript is read only for a session of this repository, a linked file is skipped, and
+ * nothing is read through a directory that leads into a bot home.
  */
 
 import { promises as fs } from 'node:fs'
@@ -26,10 +27,16 @@ const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+\.md$/
 
 const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT'
 
-/** A regular file's text, or null. A link is not followed: it could lead into a bot home. */
+const inBotHome = (p: string): boolean =>
+  (p + path.sep).includes(`${path.sep}.harnu${path.sep}bots${path.sep}`)
+
+/** Whether a path, its links resolved, lands in a bot home. Throws when it is missing. */
+const leadsToBotHome = async (p: string): Promise<boolean> => inBotHome(await fs.realpath(p))
+
+/** A regular file's text, or null. A linked file is skipped. */
 async function readPlain(file: string): Promise<string | null> {
   try {
-    if (!(await fs.lstat(file)).isFile()) return null
+    if (!(await fs.lstat(file)).isFile() || (await leadsToBotHome(file))) return null
     return await fs.readFile(file, 'utf8')
   } catch (err) {
     if (isMissing(err)) return null
@@ -40,6 +47,7 @@ async function readPlain(file: string): Promise<string | null> {
 /** The names of the regular files directly in `dir`, sorted; `[]` without the directory. */
 async function filesIn(dir: string): Promise<string[]> {
   try {
+    if (await leadsToBotHome(dir)) return []
     const entries = await fs.readdir(dir, { withFileTypes: true })
     return entries
       .filter((e) => e.isFile())
@@ -122,10 +130,9 @@ export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> 
  * for (a removed worktree) counts when it sits inside the checkout. A bot home never does.
  */
 function inRepo(folder: { path: string; repoId?: string }, checkout: string): boolean {
-  const at = folder.path + path.sep
-  if (at.includes(`${path.sep}.harnu${path.sep}bots${path.sep}`)) return false
+  if (inBotHome(folder.path)) return false
   if (folder.repoId) return resolveMemoryCheckout(folder.path, folder.repoId) === checkout
-  return at.startsWith(checkout + path.sep)
+  return (folder.path + path.sep).startsWith(checkout + path.sep)
 }
 
 function entryOf(line: string): TranscriptEntry[] {
