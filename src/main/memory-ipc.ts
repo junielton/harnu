@@ -183,6 +183,8 @@ export interface WaitingRepo {
   folder: string
   alias: string
   count: number
+  /** Epoch ms of the oldest one. */
+  since: number
 }
 
 /** Every pinned repository with a parked proposal, its switch on or off. */
@@ -193,9 +195,9 @@ async function waitingRepos(): Promise<WaitingRepo[]> {
     try {
       const { memoryDir, checkout } = await resolveMemoryLocation(project.path)
       if (seen.has(memoryDir)) continue
-      const { waiting } = await laneCounts(memoryDir)
+      const { waiting, since } = await laneCounts(memoryDir)
       const alias = projects.find((p) => p.path === checkout)?.alias ?? basename(checkout)
-      seen.set(memoryDir, { folder: checkout, alias, count: waiting })
+      seen.set(memoryDir, { folder: checkout, alias, count: waiting, since })
     } catch (err) {
       console.warn('[memory] could not count proposals:', (err as Error).message)
     }
