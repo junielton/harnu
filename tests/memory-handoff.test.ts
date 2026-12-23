@@ -700,6 +700,22 @@ describe('the last session', () => {
     utimesSync(target, new Date(at), new Date(at))
   }
 
+  it('gives no place among the digests it scans to a weekly rollup page', async () => {
+    git('checkout', '-q', '-b', 'feat/quiet')
+    digest('2026-12-23-0bbbbbbb', [{ branch: 'feat/quiet', message: 'The importer is done.' }])
+    // More pages than the handoff scans, and each one sorts after every date.
+    for (let week = 1; week <= 45; week++) {
+      const name = `rollup-2025-W${String(week).padStart(2, '0')}.md`
+      writeFileSync(join(memoryDir, 'sessions', name), '# Rollup\n')
+    }
+
+    await writer()(repo, SID)
+
+    expect(rows(hot(), 'Last session')).toEqual([
+      '> The importer is done. ([[sessions/2026-12-23-0bbbbbbb]]) \u00b7 2 h ago'
+    ])
+  })
+
   it('is borrowed from the same branch when the ending session concluded nothing', async () => {
     git('checkout', '-q', '-b', 'feat/quiet')
     digest('2026-12-23-aaaaaaaa', [{ branch: 'feat/quiet', message: 'The older one.' }], T0 - 5e7)
