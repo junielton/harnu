@@ -429,7 +429,8 @@ describe('drawCanvasHandler — opening the pane', () => {
       { folder, open: false, ops: [{ op: 'add_node', shape: 'box', x: 0, y: 0 }] },
       knownFolderCtx(dispatch)
     )
-    expect(dispatch).not.toHaveBeenCalled()
+    // The window is still asked for the board's picture (S-4); no pane is opened.
+    expect(dispatch).not.toHaveBeenCalledWith('pane.openMarkdown', expect.anything())
     expect(payload(res).opened).toBe(false)
   })
 
@@ -883,7 +884,10 @@ describe('drawCanvasHandler — canvas map S-4: the picture in the answer', () =
 
   it('answers the picture of the board as just written and its problems', async () => {
     const { bridge, commands } = pictureBridge()
-    const res = await drawCanvasHandler({ folder, ops: ADD }, ctxFor({ bridge }))
+    const res = await drawCanvasHandler(
+      { folder, ops: ADD },
+      ctxFor({ bridge, folders: [{ path: folder, sessions: [] }] })
+    )
 
     const body = payload(res)
     expect(body.picture).toEqual({ width: 320, height: 120, scale: 2 })
