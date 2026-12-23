@@ -1,9 +1,9 @@
 /**
  * Campaign ch.6 (T598, AC-6.2 backend + AC-6.3) — `appendMemoryEntry` with `supersedes`, `watches`
  * and `mission`, `queryMemory` showing a superseded decision with its successor, and
- * `recallForScope` reading the real files. Real fs under a tmp dir; no mocks.
+ * `recallForScope` reading the real files. Real fs under a tmp dir; no mocks, but for one rename made to fail.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { appendMemoryEntry, queryMemory, recallForScope } from '../src/main/mcp/memory-store'
@@ -353,6 +353,24 @@ describe('cross-page supersede and retracted successor', () => {
     expect(results.map((r) => r.ok).sort()).toEqual([false, true])
     expect(await fs.readdir(path.join(dir, 'pages'))).toHaveLength(1)
     expect((await read('decisions')).match(/superseded_by=/g)).toHaveLength(1)
+  })
+
+  it('a mark that fails takes the new page away again, so a retry writes one page', async () => {
+    const old = await append('## Poll every minute', WATCH)
+    if (!old.ok) throw new Error('setup')
+    const before = await read('decisions')
+    // The mark is the one write that renames over an existing file.
+    const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('ENOSPC'))
+
+    await expect(typed('Wake on events', 'Body.', { supersedes: old.entryId })).rejects.toThrow(
+      'ENOSPC'
+    )
+    rename.mockRestore()
+    expect(await read('decisions')).toBe(before)
+    expect(await fs.readdir(path.join(dir, 'pages'))).toEqual([])
+
+    const retry = await typed('Wake on events', 'Body.', { supersedes: old.entryId })
+    expect(retry.page).toBe('pages/decision-wake-on-events')
   })
 
   it('keeps CRLF line endings on the page it marks', async () => {
