@@ -369,6 +369,77 @@ textarea,
     transform: translateX(0);
   }
 }
+/* The shine of a tab an agent opened (design.md §6 "Agent tabs (S-7)"): a band three tabs wide that crosses the tab
+   twice, on the chevron's keyframe, in its own clipping box so the tab itself never clips. */
+.tab-shine {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tab-shine-band {
+  display: block;
+  width: 300%;
+  height: 100%;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    color-mix(in oklab, var(--color-accent) 60%, transparent) 50%,
+    transparent 62%
+  );
+  animation: boot-mark-sweep 900ms linear 2 both;
+}
+/* The two ends of a tab list (design.md §6 "Too many tabs"): a neutral fade while the list goes on past it, an accent
+   gradient while a new tab hides there. Each is its own layer, so one fades in over the other. 1px short of the
+   bottom, which keeps the strip's edge. The right end is the left one mirrored. */
+.tab-end {
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  width: 56px;
+  pointer-events: none;
+}
+.tab-end--left {
+  left: 0;
+}
+.tab-end--right {
+  right: 0;
+  transform: scaleX(-1);
+}
+.tab-end::before,
+.tab-end::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity var(--dur-enter) var(--ease);
+}
+.tab-end::before {
+  right: 16px;
+  background: linear-gradient(to right, var(--color-sidebar), transparent);
+}
+.tab-end::after {
+  background: linear-gradient(
+    to right,
+    color-mix(in oklab, var(--color-accent) 75%, var(--color-sidebar)),
+    transparent
+  );
+}
+.tab-end[data-end='more']::before {
+  opacity: 1;
+}
+.tab-end[data-end='new']::after {
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-shine {
+    display: none;
+  }
+  .tab-end::before,
+  .tab-end::after {
+    transition: none;
+  }
+}
 /* The lines fade out around the chevron, in the middle of the body. */
 .boot-lines {
   mask-image: radial-gradient(circle, transparent 90px, black 200px);

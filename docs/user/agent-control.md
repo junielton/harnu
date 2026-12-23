@@ -70,9 +70,15 @@ Everything a session puts on screen — a file, a canvas, a terminal, a browser,
 - With **two or more groups**, the tab goes to the group you used last that is not the one you are in, behind the tab that group shows.
 - When you are looking at the folder's **Folder View** (no tab open yet), it stays on screen. The tab joins the folder's layout behind it, and the folder's row in the sidebar shows the same badge as a folder you are not looking at. The tabs show as soon as you click the folder, a session or the notification, or open a tab yourself.
 - A session a session starts while you have no session selected gets its tab the same way.
-- A file or board that is **already open** is not opened twice: its tab only gets the mark.
+- A file or board that is **already open** is not opened twice: its tab only gets the signals below.
 
-The **mark** is a small accent dot on the tab. It stays until you see the tab — it is the one its group shows, with nothing over it, while Harnu's window has the focus — and comes back when a session types into that terminal, drives that page or updates that live panel while you can't see it. In a folder you are not looking at, the folder's sidebar badge and the notification work as before. Tabs a session opened don't come back after a restart.
+A new tab is easy to spot, in your theme's accent colour:
+
+- A **shine** crosses it twice, the first time you can see it (at least half of it in the strip, with Harnu in front).
+- It keeps a soft **fill** and a small **dot** to the left of its name, in place of its icon. A session tab keeps its status dot, which turns accent only while it is idle.
+- When it is past one end of a strip that has more tabs than fit, that **end of the strip lights up** until you scroll the tab into view. The strip never scrolls to it on its own, and the tabs you are looking at stay where they are.
+
+The fill and the dot stay until you see the tab — it is the one its group shows, with nothing over it, while Harnu's window has the focus — and come back, without a second shine, when a session types into that terminal, drives that page or updates that live panel while you can't see it. A tab that opens in a new group of its own is already on show, so it has none of this. With **reduce motion** on in your system there is no shine and the strip's ends do not fade; the fill, the dot and the lit ends still show. In a folder you are not looking at, the folder's sidebar badge and the notification work as before. Tabs a session opened don't come back after a restart.
 
 Limits stay the same: four files and four canvases per folder, and four terminals and four browsers a session opened. Past four files or canvases, the oldest one that has nothing unsaved and is not on screen makes room; when every one is unsaved or on screen, the new one opens anyway.
 

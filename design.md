@@ -4451,7 +4451,8 @@ pane is a tab of a group too (next section); the helper stack is gone.
 - **Strip** (`TabStrip.vue`, `data-dsqa-part="tab-strip"`): `h-[30px]`, `--sidebar` fill, a 1px `--border`
   bottom edge, `gap: 2px`, 4px right padding, text 12px (the mockup's own size; line height from the body,
   1.45). Left: the tab list; then `+` (4px after the last tab); then an empty flex filler; then the **split
-  button** and the **dots** at the right end (S-10, next section).
+  button** and the **dots** at the right end (S-10, next section). The tab list sits in a box of its own, which
+  also holds the two **list ends** (below, "Too many tabs"), so they stop at the list's edges and never scroll.
 - **Tab:** `align-self: stretch`, a 1px `--border` right edge, padding `0 5px 0 10px`, `gap: 6px`. Inside, left
   to right: a 12px glyph slot (a 6px state dot in the Session status colours, a check for done, the
   `terminal` icon for a shell, the `cloud` for a session with no local transcript, the `moon` for a parked one;
@@ -4507,8 +4508,22 @@ pane is a tab of a group too (next section); the helper stack is gone.
   when the active tab grows while it is still partly in view (it takes its full title width a frame after it becomes
   active). Nothing else moves the list, so a scroll the operator did by hand stays (a tab opened behind, a wider group,
   and an active tab scrolled wholly out of view that resizes: a new title, the agent chip). The list carries the strip's
-  `-1px` bottom margin so the active tab covers the bottom edge and joins its body even while it scrolls (the
-  mockup puts that margin on the active tab, where a scrolling list would clip it).
+  `-1px` bottom margin (on the box around it) so the active tab covers the bottom edge and joins its body even
+  while it scrolls (the mockup puts that margin on the active tab, where a scrolling list would clip it).
+  **A tab added out of sight moves nothing:** when the list already overflows and a tab is added without becoming
+  active, the strip takes the first tab **in view** (at least half of its width inside the list's visible part) and
+  its position before the list draws the new one, and adds the difference to `scrollLeft` afterwards. A tab added
+  inside the visible part takes its place there and moves the ones after it; while there is still room, the tabs
+  shrink to fit a new one. Nothing ever scrolls the list to a new tab.
+- **List ends** (`lib/tab-attention.ts`, `.tab-end` in `main.css`): each end of the list is in one of three states.
+  `none`: the list does not scroll further that way (1px of tolerance), nothing is drawn. `more`: it scrolls further
+  and no unseen tab is hidden there, a **neutral fade** 40px wide, `--sidebar` to transparent. `new`: an unseen tab
+  is hidden there, an **accent gradient** 56px wide from 75% `--accent` mixed with `--sidebar` to transparent, at
+  `opacity: 0.7`, in place of the neutral fade. A tab is hidden on a side when less than half of its width is inside
+  the visible part and its centre is past that side; the active tab never counts. Each layer changes its opacity
+  once over `--dur-enter` with `--ease`, in and out; the accent stays still (no pulse) until no unseen tab is hidden
+  on that side. Both sides can be lit at once. The ends stop 1px above the strip's bottom edge, the right one at the
+  list's edge (before the `+`), and take no pointer events. Reduced motion: they change with no fade.
 - **Maximize:** a double click on the empty part of a strip, or `pane.toggleMaximize`, draws the group over the
   whole layout (`absolute inset-0`, above the others); the groups under it stay mounted at their size, covered.
   The same again brings them back, and so does another group becoming the active one (a session picked in the
@@ -4716,12 +4731,33 @@ section of this file says "the helper stack", read "a tab of the folder's active
   narrower than 280px: then it goes behind the tab that group shows. A single empty group takes it. When the folder's **Folder View** is on screen (an empty layout), it stays: the tab
   joins the layout behind it, marked, the folder's sidebar row gets the unseen badge as for a folder not on screen,
   and the tabs show at the operator's next click on the folder, a session or the notice, or a tab they open. The element that had the keyboard keeps it, also when the split remounts the group. A target that
-  already has a tab is not moved: it only gets the mark. The mark is a **6px `--accent` dot** (`size-1.5`,
-  `rounded-full`) before the close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`. It stays
-  until the tab is **seen** (the tab its group shows, with nothing over it, while the window has the focus and is not hidden) and comes back when an agent types into
-  that terminal, drives that page or writes to that panel (`browser_set_data`, `browser_patch`) while it is not seen. It is born with the tab, so it never pushes a tab that is
-  already there. Reaching a pane limit recycles the oldest pane that is neither on screen nor holding unsaved
-  changes; when none qualifies, the new tab opens anyway.
+  already has a tab is not moved: it only gets the mark. The tab is then **unseen** until it is **seen** (the tab its
+  group shows, with nothing over it, while the window has the focus and is not hidden); scrolling it into view is not
+  seeing it. The mark comes back when an agent types into that terminal, drives that page or writes to that panel
+  (`browser_set_data`, `browser_patch`) while it is not seen. Reaching a pane limit recycles the oldest pane that is
+  neither on screen nor holding unsaved changes; when none qualifies, the new tab opens anyway. An unseen tab has
+  these signals:
+  - **Dot, in the glyph slot:** a **6px `--accent` dot** (`size-1.5`, `rounded-full`), centred in the 12px slot
+    before the name, never after it, so the name does not move. On a pane tab it replaces the icon until the tab is
+    seen, and the slot has `tabs.pane.agentNew` as its `title`. A session tab keeps its status glyph, and so does a
+    terminal running a CLI Harnu does not manage (its dashed ring): only the plain idle grey dot turns accent. The
+    slot stays `aria-hidden`; the tab also holds `tabs.pane.agentNew` as visually hidden text (`sr-only`), and the
+    tab's tooltip does not change.
+  - **Fill** (only a tab that is not its group's active one): an `--accent-soft` background and `--text-2` ink
+    (hover `--text`). No top bar: that is the active tab's.
+  - **Shine** (only a tab that is not active, once per opening): an accent band crosses the tab **twice**, left to
+    right, 900ms each at a constant speed, then is removed. The band is a layer three tabs wide with
+    `linear-gradient(105deg, transparent 38%, color-mix(in oklab, var(--color-accent) 60%, transparent) 50%,
+transparent 62%)`, sliding from `translateX(-66.6667%)` to `0` (the boot light's chevron keyframe), in its own
+    clipping box (`inset: 0`, painted over the glyph, the name and the close button; no pointer events; the tab
+    itself does not clip). An **opening** is an agent opening a tab that was not unseen: opening it again while
+    unseen marks nothing new and shines nothing, and a later write never shines. The shine waits until the tab is at
+    least half in view in a strip that is **on screen** (mounted, with a width, not covered, the window focused and
+    not hidden); it is dropped if the tab becomes active, is seen or is closed first. A shine in progress goes when
+    its tab becomes active or its strip leaves the screen, runs to its end when the tab is scrolled out, and never
+    restarts. A tab that opens in a new group of its own is that group's active tab, so it has no shine, fill or
+    end: the new pane is its signal. Reduced motion: the opening is dropped with no shine.
+  - **List end:** an unseen tab hidden past an end of its list lights that end (see "Too many tabs").
 - **Close.** The tab's close is the pane's own close (`pane.close`), so every guard stays: a file or a canvas
   with unsaved changes asks first; a terminal ends its shell. The close button's tooltip carries `pane.close`'s
   chord on a pane tab and `session.close`'s on a session tab.
@@ -15349,6 +15385,8 @@ it ran too long.**
 | Copy button reveal         | `--dur-fast`           | `--ease`    | Opacity 0 → 1 on block hover / button focus-visible (T121 copy affordance)                                                                                                                                                                                                                        |
 | Copy → copied              | 1.5s                   | steps(1)    | Icon swaps `copy` → `check`, then reverts to idle (no cross-fade — a hard icon swap)                                                                                                                                                                                                              |
 | Rescan spin                | 0.7s loop              | linear      | `refresh-cw` icon rotates continuously while a manual rescan is in flight (Sidebar toolbar, `.anim-spin`)                                                                                                                                                                                         |
+| Tab shine (agent tabs)     | 2 × 900ms              | linear      | An accent band crosses a new agent tab twice, then is removed (§6 "Agent tabs (S-7)"). `transform` only. Reduced motion: none                                                                                                                                                                     |
+| Tab list ends              | `--dur-enter` (400ms)  | `--ease`    | The neutral and accent gradients at the ends of a tab list change opacity once, in and out; no animation, no pulse (§6 "Too many tabs"). Reduced motion: snaps                                                                                                                                    |
 | Pasted-images pill bump    | 300ms                  | `--ease`    | Scale 1 → 1.16 → 1 + accent fill/border cross-fade at the peak (`.anim-pill-bump`). One pass, no overshoot; fires only when a new screenshot lands for the session already on screen                                                                                                              |
 | Lightbox image swap        | `--dur`                | `--ease`    | Opacity cross-fade on the shown image (`.anim-fade-in`, keyed by filename) — no slide, no parallax                                                                                                                                                                                                |
 | Jump flash                 | `--dur-slow`           | `--ease`    | `--accent-soft` background decaying to transparent, one pass, on the sidebar row a jump-palette jump landed on (`.anim-jump-flash`). Says WHICH of the rows now on screen you asked for                                                                                                           |
