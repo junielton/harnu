@@ -80,7 +80,13 @@ export interface ValidProposal extends RawProposal {
 }
 
 export type ParkReason =
-  'approval-on' | 'tainted' | 'rule' | 'risky-body' | 'supersedes-human-or-agent' | 'weak-match'
+  | 'taken-back'
+  | 'approval-on'
+  | 'tainted'
+  | 'rule'
+  | 'risky-body'
+  | 'supersedes-human-or-agent'
+  | 'weak-match'
 
 export type Refusal =
   | 'BAD_KIND'
@@ -122,6 +128,16 @@ const normalizeBreaks = (text: string): string => text.replace(LINE_BREAKS, '\n'
 
 /** What a reader does not see: ignorable code points and control characters, newline and tab aside. */
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|(?![\n\t])\p{Cc}/gu
+
+/**
+ * What a person cannot see and would still read into a page: direction controls, other invisible
+ * format characters (tag characters included) and controls that are no line break or tab. The
+ * joiners and variation selectors stay, since emoji and several scripts are written with them.
+ */
+const HIDDEN =
+  /[\p{Bidi_Control}\u00AD\u180E\u200B\u2060-\u2064\u206A-\u206F\uFEFF\u{E0000}-\u{E007F}]|(?![\t\n\v\f\r\x85])\p{Cc}/gu
+
+export const stripHidden = (text: string): string => text.replace(HIDDEN, '')
 
 /** The CLI expands `@path` into the file, even inside a fence: a space after every `@` stops it. */
 const noMentions = (text: string): string => text.replace(/@/g, '@ ')
@@ -519,7 +535,7 @@ export function validateProposal(
 
   const kind = TYPED_PAGE_KINDS.find((k) => k === given.kind)
   if (!kind) return no('BAD_KIND', `kind is one of ${TYPED_PAGE_KINDS.join(', ')}`)
-  const title = typeof given.title === 'string' ? given.title.trim() : ''
+  const title = typeof given.title === 'string' ? stripHidden(given.title).trim() : ''
   if (
     title.length < TITLE_MIN ||
     title.length > TYPED_TITLE_MAX ||
@@ -527,7 +543,7 @@ export function validateProposal(
   ) {
     return no('BAD_TITLE', `a title is one line of ${TITLE_MIN} to ${TYPED_TITLE_MAX} characters`)
   }
-  const body = typeof given.body === 'string' ? given.body : ''
+  const body = typeof given.body === 'string' ? stripHidden(given.body) : ''
   if (!body.trim() || body.length > MEMORY_ENTRY_MAX_CHARS) {
     return no('BAD_BODY', `a body is 1 to ${MEMORY_ENTRY_MAX_CHARS} characters`)
   }
@@ -672,12 +688,14 @@ function isRisky(text: string): boolean {
 export function applyDecision(
   p: ValidProposal,
   match: ReturnType<typeof matchSupersede>,
-  ctx: { approvalOn: boolean }
+  ctx: { approvalOn: boolean; takenBack?: boolean }
 ): { decision: 'auto'; reason: 'clean' } | { decision: 'park'; reason: ParkReason } {
   const park = (reason: ParkReason): { decision: 'park'; reason: ParkReason } => ({
     decision: 'park',
     reason
   })
+  // The operator said no to this once: that is what they need to hear, whatever else holds it.
+  if (ctx.takenBack) return park('taken-back')
   if (ctx.approvalOn) return park('approval-on')
   if (p.taint) return park('tainted')
   if (p.kind === 'rule') return park('rule')

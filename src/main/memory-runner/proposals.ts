@@ -33,6 +33,7 @@ import {
   evidenceLinks,
   matchSupersede,
   normalizedTitle,
+  stripHidden,
   type LiveTarget,
   type ParkReason,
   type Refusal,
@@ -104,7 +105,7 @@ export function onProposalsChanged(cb: () => void): () => void {
 }
 
 /** One thing at a time on a repository's log, so that no state change is logged twice. */
-const locked = <T>(memoryDir: string, work: () => Promise<T>): Promise<T> =>
+export const locked = <T>(memoryDir: string, work: () => Promise<T>): Promise<T> =>
   withPageFileLock(logDir(memoryDir), work)
 
 /** Whether the file ends in the middle of a line: a write a crash cut. */
@@ -121,11 +122,21 @@ async function isCut(file: string): Promise<boolean> {
   }
 }
 
+/**
+ * The month a line written now goes to: never one older than the newest the log has, so that a
+ * clock set back cannot put a change of a row before the row itself.
+ */
+async function monthFor(memoryDir: string, at: string): Promise<string> {
+  const names = await fs.readdir(logDir(memoryDir)).catch((): string[] => [])
+  const months = names.filter((n) => /^\d{4}-\d{2}\.jsonl$/.test(n)).map((n) => n.slice(0, 7))
+  return [monthOf(at), ...months].sort().at(-1)!
+}
+
 /** Appends one line per change, in one write. */
 export async function appendLines(memoryDir: string, lines: NewLine[]): Promise<void> {
   if (lines.length === 0) return
   const at = new Date().toISOString()
-  const file = path.join(logDir(memoryDir), `${monthOf(at)}.jsonl`)
+  const file = path.join(logDir(memoryDir), `${await monthFor(memoryDir, at)}.jsonl`)
   await fs.mkdir(logDir(memoryDir), { recursive: true })
   const text = lines.map(({ id, ...rest }) => JSON.stringify({ id, at, ...rest }) + '\n').join('')
   await fs.appendFile(file, (await isCut(file)) ? `\n${text}` : text)
@@ -151,7 +162,8 @@ export async function logProblem(memoryDir: string): Promise<string | null> {
     throw err
   }
   // A month that reads and cannot be written would take a page and lose its line.
-  for (const file of [`proposals/${monthOf(new Date().toISOString())}.jsonl`, 'proposals']) {
+  const month = await monthFor(memoryDir, new Date().toISOString())
+  for (const file of [`proposals/${month}.jsonl`, 'proposals']) {
     try {
       await fs.access(path.join(memoryDir, file), constants.W_OK)
       return null
@@ -204,15 +216,19 @@ async function readLines(memoryDir: string): Promise<ProposalLine[]> {
 }
 
 /**
- * The ids two rows of the log have. Every line of a row carries its digest, and only its first is
+ * The ids two rows of the log have. Every line of a row carries its digest, and only one is
  * `proposed`, so another digest or a second `proposed` is another row under the same id.
  */
 function sharedIds(lines: ProposalLine[]): Set<string> {
   const first = new Map<string, string | undefined>()
+  const proposed = new Set<string>()
   const shared = new Set<string>()
   for (const line of lines) {
     if (!first.has(line.id)) first.set(line.id, line.digest)
-    else if (line.state === 'proposed' || line.digest !== first.get(line.id)) shared.add(line.id)
+    else if (line.digest !== first.get(line.id)) shared.add(line.id)
+    if (line.state !== 'proposed') continue
+    if (proposed.has(line.id)) shared.add(line.id)
+    proposed.add(line.id)
   }
   return shared
 }
@@ -256,6 +272,32 @@ export async function highestId(memoryDir: string, day: string): Promise<number>
   }
   return high
 }
+
+/**
+ * Whether a proposal says what the operator rejected or reverted: the same kind, and the title
+ * test {@link matchSupersede} uses, on the title proposed and on the one its page had. A later
+ * accept of that title lets it through again.
+ */
+export async function takenBack(memoryDir: string): Promise<(p: ValidProposal) => boolean> {
+  const rows = [...(await readProposals(memoryDir)).values()].sort((a, b) => a.order - b.order)
+  const titles = rows.some((p) => p.state === 'reverted')
+    ? (await typedPages(memoryDir)).of
+    : new Map<string, Page>()
+  const gone = new Set<string>()
+  const key = (kind: string, title: string): string => `${kind}\n${normalizedTitle(title)}`
+  for (const p of rows) {
+    const said = [p.content.title!, titles.get(p.id)?.parsed.fields.title]
+      .filter((t): t is string => !!t && normalizedTitle(t) !== '')
+      .map((t) => key(p.content.kind!, t))
+    if (p.state === 'rejected' || p.state === 'reverted') said.forEach((k) => gone.add(k))
+    else if (WRITTEN.includes(p.state)) said.forEach((k) => gone.delete(k))
+  }
+  return (p) => gone.has(key(p.kind, p.title))
+}
+
+/** The state a row is in now, or undefined when the log has no such row. */
+export const stateOf = async (memoryDir: string, id: string): Promise<ProposalState | undefined> =>
+  (await readProposals(memoryDir)).get(id)?.state
 
 /** The pages already written from these digests: a reply is not judged against its own pages. */
 export async function pagesFrom(memoryDir: string, digests: Set<string>): Promise<Set<string>> {
@@ -363,12 +405,14 @@ const textOf = (body: string): string =>
 // ---- finishing what a restart cut -----------------------------------------------
 
 /**
- * Logs what reached a page and never reached the log, and finishes the mark it left out. Returns
- * the pages it read when it changed nothing, so the caller does not read them all again.
+ * Logs what reached a page and never reached the log, and finishes the mark it left out. Needs no
+ * runner, so it also holds with consolidation off, held or over budget. Returns the pages it read
+ * when it changed nothing, so the caller does not read them all again.
  */
 async function reconcile(memoryDir: string): Promise<Pages | undefined> {
   const known = [...(await readProposals(memoryDir)).values()].filter(
-    (p) => !p.shared && (p.state === 'parked' || WRITTEN.includes(p.state))
+    (p) =>
+      !p.shared && (p.state === 'proposed' || p.state === 'parked' || WRITTEN.includes(p.state))
   )
   if (known.length === 0) return
   const read = await typedPages(memoryDir)
@@ -383,7 +427,14 @@ async function reconcile(memoryDir: string): Promise<Pages | undefined> {
       digest: p.content.digest,
       page: page.name
     }
-    if (p.state === 'parked') {
+    if (p.state === 'proposed') {
+      // Only the runner writes a page for a row in this state.
+      changed = true
+      if (fields.supersedes) await finishSupersede(memoryDir, fields.supersedes, fields.id)
+      await appendLines(memoryDir, [
+        { ...about, actor: 'runner', state: 'applied', spans: p.content.spans }
+      ])
+    } else if (p.state === 'parked') {
       changed = true
       if (fields.supersedes) await finishSupersede(memoryDir, fields.supersedes, fields.id)
       const same =
@@ -432,6 +483,9 @@ export function liveIndex(live: LiveTarget[]): (p: ValidProposal) => LiveTarget[
   }
 }
 
+/** A target's title and text, as far as an accept compares them. */
+const seenAs = (t: LiveTarget): string => `${t.bodyHash}\n${t.title}`
+
 /** Applied proposals the lane lists (the spec's last 50). */
 export const APPLIED_MAX = 50
 
@@ -447,7 +501,11 @@ export interface LaneRow {
   /** Parked only: a live page has this title and text already. */
   duplicate: boolean
   reason?: ParkReason
-  replaces: { id: string; title: string } | null
+  /**
+   * `entry`: it is a line of `decisions.md`, not a page. `seen` (parked only) is its title and
+   * text as this row shows them, which an accept sends back.
+   */
+  replaces: { id: string; title: string; entry: boolean; seen?: string } | null
   /** Parked only: too little says `replaces` is the page it replaces, so both can be kept. */
   weak: boolean
   /** Applied only: the live page that replaced it, which takes the revert away. */
@@ -495,8 +553,10 @@ export function listLane(memoryDir: string): Promise<Lane> {
     const proposals = await readProposals(memoryDir)
     const pages = read ?? (await typedPages(memoryDir))
     const candidates = liveIndex(await readLiveTargets(memoryDir))
-    const named = async (id: string): Promise<string> =>
-      (await findMemoryEntry(memoryDir, id))?.title ?? id
+    const named = async (id: string): Promise<{ title: string; entry: boolean }> => {
+      const found = await findMemoryEntry(memoryDir, id)
+      return { title: found?.title ?? id, entry: found?.page === 'decisions' }
+    }
     const about = async (
       p: Proposal
     ): Promise<Pick<LaneRow, 'id' | 'digest' | 'digestMissing' | 'spans'>> => ({
@@ -518,7 +578,14 @@ export function listLane(memoryDir: string): Promise<Lane> {
         kind: p.content.kind!,
         duplicate: match !== null && 'duplicate' in match,
         reason: p.reason,
-        replaces: target ? { id: target.id, title: target.title } : null,
+        replaces: target
+          ? {
+              id: target.id,
+              title: target.title,
+              entry: target.page === 'decisions',
+              seen: seenAs(target)
+            }
+          : null,
         weak: isWeak(match),
         replacedBy: null
       })
@@ -536,10 +603,12 @@ export function listLane(memoryDir: string): Promise<Lane> {
         duplicate: false,
         weak: false,
         replaces: fields.supersedes
-          ? { id: fields.supersedes, title: await named(fields.supersedes) }
+          ? { id: fields.supersedes, ...(await named(fields.supersedes)) }
           : null,
         replacedBy:
-          successor && !pages.retracted.has(successor) ? { title: await named(successor) } : null,
+          successor && !pages.retracted.has(successor)
+            ? { title: (await named(successor)).title }
+            : null,
         page: page.name
       })
     }
@@ -576,6 +645,8 @@ export type ActionCode =
   | 'GONE'
   /** What it would replace is not what the row showed. */
   | 'CHANGED'
+  /** The page or entry it would retire has other text than the row showed. */
+  | 'OLD_CHANGED'
   | 'DUPLICATE'
   /** A newer page replaced it: revert that one first. */
   | 'REPLACED'
@@ -585,9 +656,14 @@ export type ActionCode =
   | 'BAD_ENTRY'
   | 'FAILED'
 
-export type ActionResult = { ok: true } | { ok: false; code: ActionCode }
+/** `file`: what could not be written, relative to the memory. */
+export type ActionResult = { ok: true } | { ok: false; code: ActionCode; file?: string }
 
-const no = (code: ActionCode): ActionResult => ({ ok: false, code })
+const no = (code: ActionCode, file?: string): ActionResult => ({
+  ok: false,
+  code,
+  ...(file ? { file } : {})
+})
 const done: ActionResult = { ok: true }
 
 /** One operator action on a repository's log, after finishing what an earlier one left. */
@@ -609,6 +685,8 @@ export interface Accept {
   id: string
   /** What the row said it replaces: an id, or null. */
   replaces: string | null
+  /** The row's `replaces.seen`: nothing is retired whose title or text is no longer that. */
+  seen?: string
   edit?: { title: string; body: string }
   /** A weak match only: write the page beside the one it matched. */
   keepBoth?: boolean
@@ -627,8 +705,10 @@ export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResu
     // Keep both is the way out of a weak match, and of no other.
     if (a.keepBoth && !isWeak(match)) return no('CHANGED')
 
-    const title = a.edit?.title.trim() ?? proposal.title
-    const body = a.edit?.body.trim() ?? proposal.body
+    if (target && !a.keepBoth && a.seen !== seenAs(target)) return no('OLD_CHANGED')
+
+    const title = a.edit ? stripHidden(a.edit.title).trim() : proposal.title
+    const body = a.edit ? stripHidden(a.edit.body).trim() : proposal.body
     const twin = matchSupersede({ ...proposal, title, body }, live)
     if (twin && 'duplicate' in twin) return no('DUPLICATE')
 
@@ -639,10 +719,11 @@ export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResu
       body,
       supersedes,
       now: Date.now()
-    })
+    }).catch(() => null)
+    if (!written) return no('FAILED', 'pages/')
     if (!written.ok) {
       if (written.error === 'SUPERSEDES_NOT_FOUND') return no('CHANGED')
-      return no(written.error === 'BAD_ENTRY' ? 'BAD_ENTRY' : 'FAILED')
+      return written.error === 'BAD_ENTRY' ? no('BAD_ENTRY') : no('FAILED', 'pages/')
     }
     await appendLines(memoryDir, [
       {
@@ -683,7 +764,8 @@ export function revertProposal(memoryDir: string, id: string): Promise<ActionRes
     // K2: only the live end of a chain, or recall would answer one question twice.
     const successor = page.parsed.fields.superseded_by
     if (successor && !pages.retracted.has(successor)) return no('REPLACED')
-    if (!(await retractTypedPage(memoryDir, page.name, Date.now()))) return no('FAILED')
+    const retracted = await retractTypedPage(memoryDir, page.name, Date.now()).catch(() => false)
+    if (!retracted) return no('FAILED', `${page.name}.md`)
     await appendLines(memoryDir, [
       {
         id,
