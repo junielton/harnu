@@ -494,6 +494,23 @@ describe('createDigestEngine', () => {
     expect(bareEntry).not.toContain('**Files')
   })
 
+  it('writes back the entries it loaded, not only the sessions digested since', async () => {
+    const loaded = {
+      lastDigestAt: NOW - 1000,
+      last: { head: HEAD, userTurns: 3 },
+      scan: { offset: 7, facts: { ...emptyFacts(), userTurns: 3 } }
+    }
+    const saved: { sessions: Record<string, unknown> }[] = []
+    const f = fakes({ saveState: vi.fn((s) => void saved.push(s)) })
+    const engine = createDigestEngine(f.deps, {
+      state: { version: 1, sessions: { before: loaded } }
+    })
+    await engine.digestNow('s30', 'ended')
+    expect(Object.keys(saved.at(-1)!.sessions).sort()).toEqual(['before', 's30'])
+    expect(saved.at(-1)!.sessions.before).toEqual(loaded)
+    engine.close()
+  })
+
   it('catches up quiet undigested sessions one after another', async () => {
     const turns: Record<string, number> = { a: 5, b: 3, c: 1, d: 4, home: 6, done: 4 }
     let running = 0
