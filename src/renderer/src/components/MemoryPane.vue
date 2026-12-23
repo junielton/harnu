@@ -113,6 +113,8 @@ const stoppedReason = computed<string>(() =>
     : ''
 )
 
+const digestsOff = computed<boolean>(() => memory.peekSessionDigests(paneFolder.value) === false)
+
 /**
  * The one line above the hot note: that session digests are stopped or off, when they are, then
  * what a starting session was last given, or why none is.
@@ -121,7 +123,7 @@ const injectionLine = computed<string>(() => {
   const given = handoffLine.value
   const off =
     stoppedReason.value ||
-    (memory.peekSessionDigests(paneFolder.value) === false
+    (digestsOff.value
       ? t('memoryPane.injection.digestsOff', {
           item: t('folderMenu.sessionDigestsOn'),
           menu: t('folderMenu.folderSettings')
@@ -323,7 +325,10 @@ useFocusRegion(props.pane.id, rootEl, {
       <template v-else-if="tab === 'hot' || tab === 'decisions'">
         <div
           v-if="tab === 'hot' && injectionLine"
-          :class="stoppedReason ? 'break-words text-warning' : 'truncate text-text-3'"
+          :class="[
+            stoppedReason || digestsOff ? 'break-words' : 'truncate',
+            stoppedReason ? 'text-warning' : 'text-text-3'
+          ]"
           style="font-size: 11px; margin-bottom: 10px"
           :title="injectionLine"
           data-testid="memory-injection-line"
