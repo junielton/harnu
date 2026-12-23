@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from './ui/Button.vue'
 import { useMemoryImportStore } from '../stores/memory-import'
@@ -107,6 +107,32 @@ const progress = computed<number | null>(() => {
   return s.total ? (s.done / s.total) * 100 : null
 })
 
+/**
+ * What a screen reader is told: the sentences of each answer, and for the count and the run one
+ * line that holds still, not one per session. Nothing before the operator presses the button.
+ */
+const announcement = computed<string>(() => {
+  const s = state.value
+  if (s.phase === 'idle') return ''
+  if (s.phase === 'scanning') return t('memoryPane.import.counting')
+  if (s.phase === 'running') return t('memoryPane.import.writingStarted', { total: s.total })
+  return lines.value.join(' ')
+})
+
+// A change of state replaces the buttons, and keyboard focus that was here must not fall to the
+// page. It lands on the last button, the one that writes nothing.
+const root = ref<HTMLElement | null>(null)
+watch(
+  () => state.value.phase,
+  async () => {
+    if (!root.value?.contains(document.activeElement)) return
+    await nextTick()
+    Array.from(root.value?.querySelectorAll('button') ?? [])
+      .at(-1)
+      ?.focus()
+  }
+)
+
 const send = (action: 'scan' | 'start' | 'stop' | 'dismiss'): void =>
   void imports.send(props.folder, action)
 
@@ -118,11 +144,13 @@ async function turnOn(): Promise<void> {
 
 <template>
   <div
+    ref="root"
     class="shrink-0 border-t border-border bg-surface"
     style="padding: 6px 8px"
     data-testid="memory-import"
     :data-phase="state.phase"
   >
+    <span class="sr-only" aria-live="polite">{{ announcement }}</span>
     <div class="flex items-center" style="gap: 8px; min-height: 24px">
       <div class="min-w-0 flex-1 text-text-3" style="font-size: 11px; line-height: 1.45">
         <div v-for="line in lines" :key="line">{{ line }}</div>
@@ -163,6 +191,7 @@ async function turnOn(): Promise<void> {
       class="overflow-hidden rounded-xs bg-surface-2"
       style="height: 3px; margin-top: 4px"
       role="progressbar"
+      :aria-label="$t('memoryPane.import.open')"
       :aria-valuenow="Math.round(progress)"
       aria-valuemin="0"
       aria-valuemax="100"
