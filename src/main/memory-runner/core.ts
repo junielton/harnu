@@ -594,6 +594,8 @@ export function simulateSweep(
   for (const { staged, raw } of steps) {
     const written: LiveTarget[] = []
     const replaced = new Set<string>()
+    // One snapshot per reply, so a proposal the reply makes twice is caught here.
+    const seen = new Set<string>()
     raw.forEach((proposal, index) => {
       const outcome = (
         result: SweepOutcome['result'],
@@ -606,8 +608,10 @@ export function simulateSweep(
       const checked = validateProposal(proposal, staged)
       if (!checked.ok) return outcome('refuse', checked.code)
       const p = checked.proposal
+      const twin = [p.kind, normalizedTitle(p.title), bodyHash(p.body)].join('\n')
       const match = matchSupersede(p, snapshot)
-      if (match && 'duplicate' in match) return outcome('refuse', 'DUPLICATE')
+      if (seen.has(twin) || (match && 'duplicate' in match)) return outcome('refuse', 'DUPLICATE')
+      seen.add(twin)
       const decided = applyDecision(p, match, ctx)
       const extra = match ? { targetId: match.target.id } : {}
       if (decided.decision === 'park') return outcome('park', decided.reason, extra)
