@@ -24,12 +24,12 @@ import {
 import { getFleetFolders, readFrom } from './seam'
 
 /**
- * How much of a transcript is read, from its end. A transcript can be hundreds of MiB, and this
- * runs in the app's main process. The input cap drops the oldest spans first anyway: on 148 local
- * transcripts long enough to reach it (2026-12-23), the cap was reached at most 19.6 MiB from the
- * end.
+ * How much of a transcript is read, from its end. A transcript can be hundreds of MiB, and what is
+ * read is parsed in one go in the app's main process: about 50 ms for 32 MiB. The input cap drops
+ * the oldest spans first anyway: on 148 local transcripts long enough to reach it (2026-12-23), the
+ * cap was reached at most 19.6 MiB from the end.
  */
-const TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024
+const TRANSCRIPT_TAIL_BYTES = 24 * 1024 * 1024
 
 const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+\.md$/
 
