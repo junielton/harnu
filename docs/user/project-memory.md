@@ -42,7 +42,7 @@ Harnu writes the session digests in `sessions/` on its own, from the hooks it al
 
 ## Turning digests off for a folder
 
-Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. A folder's subfolders follow it, a worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it.
+Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. Inside a git repository, a folder's subfolders follow it. Outside git each folder has its own switch, and so does a repository that sits inside another folder: turning that folder off does not turn the repository off. A worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it. A folder you rename or move is a new folder to Harnu: digests are on there until you turn them off.
 
 While they are off:
 
@@ -51,7 +51,7 @@ While they are off:
 - `hot.md` is still written, from git, mission and board facts. It does not quote what those sessions said: no **Last session**, and no question or next action taken from their digests.
 - The Memory pane says so above the hot note.
 
-The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file, or remove it: removing it turns digests on everywhere.
+The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file if you can; removing it turns digests on everywhere, for sessions of the last 7 days too. Cleanup can also digest older sessions of removed worktrees once the file is gone.
 
 Turning digests back on does not go back for the sessions that ran while they were off: a session is digested only if it was active after that moment. A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
 
