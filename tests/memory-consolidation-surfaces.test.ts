@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { i18n } from '@renderer/i18n'
+import en from '../src/renderer/src/i18n/en.json'
+import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
+import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import type { AnyHelperPane } from '../src/renderer/src/stores/helpers'
+import type { ConsolidationView } from '../src/preload'
+
+/**
+ * Memory U3 S-4 — what the operator sees of consolidation: the Proposed tab and its sweep line, and
+ * the disclosure that stands between the menu entry and the switch.
+ */
+
+const REPO = '/work/example-web'
+const view = vi.fn<() => Promise<{ ok: true; data: ConsolidationView } | null>>()
+const set = vi.fn(async () => ({ ok: true }))
+
+const consolidation = (over: Partial<ConsolidationView>): void => {
+  view.mockResolvedValue({
+    ok: true,
+    data: { enabled: true, lastReport: null, oldestPending: null, pending: 0, ...over }
+  })
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  localStorage.clear()
+  consolidation({})
+  set.mockClear()
+  ;(window as unknown as { api: unknown }).api = {
+    memoryRead: vi.fn(async () => ({
+      ok: true,
+      data: { hot: '# Hot', decisions: null, timeline: [], index: null }
+    })),
+    memoryConsolidationView: view,
+    memoryConsolidationSet: set,
+    foldersLoad: vi.fn(async () => []),
+    userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] }))
+  }
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+async function pane(): Promise<ReturnType<typeof mount>> {
+  const wrapper = mount(MemoryPane, {
+    props: {
+      pane: { id: 'm1', type: 'memory', folder: REPO } as unknown as AnyHelperPane,
+      worktreePath: REPO
+    },
+    global: { plugins: [i18n] },
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+const proposedTab = (wrapper: ReturnType<typeof mount>): ReturnType<typeof wrapper.findAll> =>
+  wrapper.findAll('button').filter((b) => b.text() === en.memoryPane.tab.proposed)
+
+describe('the Proposed tab of the memory pane', () => {
+  it('is not there where consolidation is off', async () => {
+    consolidation({ enabled: false })
+    const wrapper = await pane()
+    expect(proposedTab(wrapper)).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('says why the last tick did not run, and how long the oldest digest has waited', async () => {
+    consolidation({
+      lastReport: { kind: 'memory-sweep', at: new Date().toISOString(), skipped: 'other-provider' },
+      oldestPending: '2020-01-01',
+      pending: 1
+    })
+    const wrapper = await pane()
+    await proposedTab(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const line = wrapper.find('[data-testid="memory-sweep-line"]')
+    expect(line.text()).toContain(en.memoryPane.sweep.skipped['other-provider'])
+    expect(wrapper.find('[data-testid="memory-sweep-waiting"]').text()).toMatch(/\d+ days/)
+    wrapper.unmount()
+  })
+})
+
+describe('the disclosure dialog of the folder menu', () => {
+  const dialog = (): HTMLElement | null =>
+    document.body.querySelector('[data-test="consolidation-disclosure"]')
+  const press = async (test: string): Promise<void> => {
+    document.body.querySelector<HTMLButtonElement>(`[data-test="${test}"]`)!.click()
+    await flushPromises()
+  }
+
+  async function asked(): Promise<ReturnType<typeof mount>> {
+    const wrapper = mount(FolderMenu, { global: { plugins: [i18n] }, attachTo: document.body })
+    await useSessionsStore().toggleMemoryConsolidation(REPO)
+    await flushPromises()
+    return wrapper
+  }
+
+  it('shows what is sent before anything is switched on, and Cancel leaves it off', async () => {
+    const wrapper = await asked()
+    expect(dialog()?.textContent).toContain(en.folderMenu.memoryConsolidationDisclosure)
+    expect(set).not.toHaveBeenCalled()
+
+    await press('consolidation-cancel')
+    expect(set).not.toHaveBeenCalled()
+    expect(useSessionsStore().consolidationPrompt).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('switches it on only from the confirm button', async () => {
+    const wrapper = await asked()
+    await press('consolidation-confirm')
+    expect(set).toHaveBeenCalledWith(REPO, true)
+    wrapper.unmount()
+  })
+})
