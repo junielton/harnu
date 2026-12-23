@@ -3,7 +3,9 @@
  * "The engine"). Hook edges drive it: a session that ends, compacts, or sits idle for
  * {@link LONG_IDLE_MS} is read from its whole transcript, probed for git evidence, planned with
  * {@link planDigest} (a commit, or three user turns), and written as a
- * `sessions/<date>-<id8>` digest followed by a `hot.md` snapshot. A folder outside git gets a
+ * `sessions/<date>-<id8>` digest. Every digest edge also asks for the typed handoff (`hot.md`,
+ * memory U2), whether or not the gate passed: at once for a session end or a compaction, else
+ * {@link HANDOFF_DEBOUNCE_MS} after the last edge of that memory. A folder outside git gets a
  * digest too (evidence `no-git`), unless its memory root is unsafe ({@link digestTargetAllowed}).
  * Only the session's own commits are evidence ({@link attributeEvidence}); what each session's
  * digest saw is persisted ({@link DigestEngineOptions.state}, `saveState`), and a catch-up pass
@@ -23,8 +25,6 @@ import {
   digestSlug,
   digestTargetAllowed,
   digestTriggerFor,
-  hotKeyOf,
-  mergeHotPlan,
   planDigest,
   renderDigest,
   shortSessionId,
@@ -51,6 +51,9 @@ import {
  * while its transcript is still fresh.
  */
 export const LONG_IDLE_MS = 5 * 60 * 1000
+
+/** Idle and `completed` edges of one memory this close together make one handoff. */
+export const HANDOFF_DEBOUNCE_MS = 30_000
 
 const DAY_SEC = 86_400
 
@@ -87,20 +90,16 @@ export interface DigestEngineDeps {
     entry: string,
     sessionId: string
   ): Promise<{ ok: boolean; error?: string; detail?: string }>
-  writeHot(
+  /**
+   * Derives and writes the folder's `hot.md` (memory U2). `after` is work to wait for first (the
+   * digest of the same edge, which the page quotes); `trailing` marks a debounced write. Absent:
+   * no handoff.
+   */
+  writeHandoff?(
     folder: string,
     sessionId: string,
-    branch: string | undefined,
-    title: string,
-    hot: string
+    opts?: { trailing?: boolean; after?: Promise<unknown> }
   ): Promise<void>
-  /** The folder's `hot.md` as it is on disk, or null when it has none (S-7). Absent: none. */
-  readHot?(folder: string): Promise<string | null>
-  /**
-   * The branch the folder is on now, from git (omitted when detached or not a repo). The key of
-   * the folder's hot snapshot when the transcript names no branch (S-7). Absent: none.
-   */
-  folderBranch?(folder: string): Promise<string | undefined>
   /** The checkout whose memory serves `folder` (S-3's unsafe-root guard checks it). */
   memoryCheckout(folder: string): Promise<string>
   /**
@@ -196,7 +195,10 @@ export function createDigestEngine(
   for (const [id, e] of Object.entries(opts.state?.sessions ?? {})) {
     states.set(id, { scan: e.scan, last: e.last, lastDigestAt: e.lastDigestAt })
   }
-  const inFlight = new Set<string>()
+  /** The digests running now, by session. */
+  const inFlight = new Map<string, Promise<void>>()
+  /** The debounced handoff waiting per memory checkout. */
+  const handoffTimers = new Map<string, unknown>()
   /** When each folder last raised a failure notice (S-8). */
   const lastNoticeAt = new Map<string, number>()
   /** Sessions a catch-up pass already handed to the digest. */
@@ -323,7 +325,7 @@ export function createDigestEngine(
     }
 
     const truth = await deps.readTruth(session.transcriptPath)
-    // Sanitized here too (S-1b): the title also names the hot.md write in the shadow log.
+    // Sanitized here too (S-1b), before the digest page quotes it.
     const title = sanitizeQuoted(
       pickTitle(truth.titles) ||
         session.summary ||
@@ -359,64 +361,64 @@ export function createDigestEngine(
     st.last = { head, userTurns: facts.userTurns }
     st.lastDigestAt = deps.now()
     deps.saveState?.(snapshot())
-
-    // The hot snapshot is merged into the one on disk: another branch's stays, this one becomes a
-    // line of its Parallel list. A hot.md that cannot be read is left alone rather than overwritten.
-    let current: string | null = null
-    try {
-      current = (await deps.readHot?.(session.folder)) ?? null
-    } catch (err) {
-      console.warn('[memory-digest] hot.md unreadable; left as it is', err)
-      return
-    }
-    const currentKey = current === null ? null : hotKeyOf(current)
-    // The snapshot's branch: the transcript's, else the one the folder is on now. Only a folder
-    // outside git (or one on a detached HEAD) is keyed by its path.
-    let hotBranch = branch
-    if (!hotBranch && git.kind === 'repo') {
-      try {
-        hotBranch = (await deps.folderBranch?.(session.folder)) || undefined
-      } catch {
-        hotBranch = undefined
-      }
-    }
-    const merged = mergeHotPlan({
-      current,
-      currentKey,
-      next: {
-        date,
-        title,
-        ...(hotBranch ? { branch: hotBranch } : {}),
-        commits: git.kind === 'repo' ? git.commits : [],
-        ...(lastPrompt ? { lastPrompt } : {}),
-        openQuestions: facts.openQuestions,
-        digestPage
-      },
-      // A folder outside git has no branch: its path is its key, which no stamp can carry.
-      nextKey: hotBranch ?? session.folder
-    })
-    // The write path stamps the file with a branch, so the stamp names the snapshot the body is.
-    // Sanitized like the key mergeHotPlan compares, so the next digest reads the same key back.
-    const stampBranch = merged.kept ? (currentKey ?? undefined) : hotBranch
-    await deps.writeHot(
-      session.folder,
-      id,
-      stampBranch === undefined ? undefined : sanitizeQuoted(stampBranch),
-      title,
-      merged.hot
-    )
   }
 
-  async function digestNow(id: string, reason: DigestReason): Promise<void> {
+  /** Runs `job` as the session's one digest, unless one is already running. */
+  async function exclusively(id: string, job: () => Promise<void>, failure: string): Promise<void> {
     if (closed || inFlight.has(id)) return
-    inFlight.add(id)
+    const run = (async () => {
+      try {
+        await job()
+      } catch (err) {
+        console.error(failure, err)
+      } finally {
+        inFlight.delete(id)
+      }
+    })()
+    inFlight.set(id, run)
+    await run
+  }
+
+  function digestNow(id: string, reason: DigestReason): Promise<void> {
+    return exclusively(id, () => runDigest(id, reason), '[memory-digest] digest failed')
+  }
+
+  const cancelHandoff = (checkout: string): void => {
+    const timer = handoffTimers.get(checkout)
+    if (timer !== undefined) deps.clearTimer(timer)
+    handoffTimers.delete(checkout)
+  }
+
+  /**
+   * The handoff of one digest edge. `atOnce` writes now; else the write waits for the last edge
+   * of this memory and is built from that edge's session.
+   */
+  async function handoff(id: string, after: Promise<void>, atOnce: boolean): Promise<void> {
+    const write = deps.writeHandoff?.bind(deps)
+    if (!write) return
     try {
-      await runDigest(id, reason)
+      const session = await deps.resolveSession(id)
+      if (!session) return
+      if (deps.folderExists && !(await deps.folderExists(session.folder))) return
+      const checkout = await deps.memoryCheckout(session.folder)
+      if (closed || !digestTargetAllowed(checkout, homedir())) return
+      cancelHandoff(checkout)
+      if (atOnce) return await write(session.folder, id, { after })
+      // The callback hands back the write's promise so a caller holding the timer can await it.
+      const fire = (): Promise<void> => {
+        handoffTimers.delete(checkout)
+        return write(session.folder, id, { trailing: true, after })
+      }
+      handoffTimers.set(checkout, deps.setTimer(fire, HANDOFF_DEBOUNCE_MS))
     } catch (err) {
-      console.error('[memory-digest] digest failed', err)
-    } finally {
-      inFlight.delete(id)
+      console.error('[memory:handoff] edge failed', err)
     }
+  }
+
+  /** One digest edge: the digest, and the handoff that quotes it. */
+  async function digestEdge(id: string, reason: DigestReason, atOnce: boolean): Promise<void> {
+    const run = digestNow(id, reason)
+    await Promise.all([run, handoff(id, inFlight.get(id) ?? run, atOnce)])
   }
 
   /** A rev that is safe to hand to git: a branch name, never an option or a range. */
@@ -474,16 +476,12 @@ export function createDigestEngine(
     await writeDigestNoticing(a.memoryFolder, `sessions/${digestSlug(date, id)}`, entry, id)
   }
 
-  async function digestTranscriptInto(a: OrphanDigestArgs): Promise<void> {
-    if (closed || inFlight.has(a.sessionId)) return
-    inFlight.add(a.sessionId)
-    try {
-      await runOrphanDigest(a)
-    } catch (err) {
-      console.error('[memory-digest] orphan digest failed', err)
-    } finally {
-      inFlight.delete(a.sessionId)
-    }
+  function digestTranscriptInto(a: OrphanDigestArgs): Promise<void> {
+    return exclusively(
+      a.sessionId,
+      () => runOrphanDigest(a),
+      '[memory-digest] orphan digest failed'
+    )
   }
 
   function onTaskEdge(ev: HookTaskEvent): Promise<void> | undefined {
@@ -492,17 +490,18 @@ export function createDigestEngine(
     switch (digestTriggerFor({ event: ev.event, taskState: ev.taskState })) {
       case 'digest-ended':
         clearIdle(id)
-        return digestNow(id, 'ended')
+        // A `completed` state reached by any other event waits like an idle one.
+        return digestEdge(id, 'ended', ev.event === 'SessionEnd')
       case 'digest-compact':
         clearIdle(id)
-        return digestNow(id, 'compact')
+        return digestEdge(id, 'compact', true)
       case 'arm-idle': {
         clearIdle(id)
         const st = stateFor(id)
         // The callback hands back the digest's promise so a caller holding the timer can await it.
         const fire = (): Promise<void> => {
           st.timer = undefined
-          return digestNow(id, 'idle')
+          return digestEdge(id, 'idle', false)
         }
         st.timer = deps.setTimer(fire, LONG_IDLE_MS)
         return undefined
@@ -518,6 +517,7 @@ export function createDigestEngine(
   function close(): void {
     closed = true
     for (const id of states.keys()) clearIdle(id)
+    for (const checkout of [...handoffTimers.keys()]) cancelHandoff(checkout)
     states.clear()
     inFlight.clear()
     caughtUp.clear()

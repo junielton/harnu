@@ -8,10 +8,10 @@
  *  - `resolveSession` over the fleet model (`scanFolders()`),
  *  - the whole-transcript reader, the transcript-truth recap and the git probe
  *    (`./mcp/digest-io`),
- *  - `writeDigest` / `writeHot` through the serialized memory write path
- *    (`appendMemoryEntry` — server-stamped provenance, multi-writer safe). The `hot.md`
- *    snapshot is applied immediately (BUG-26 removed the review gate) and recorded in the
- *    main-process log, so it stays auditable after the fact,
+ *  - `writeDigest` through the serialized memory write path (`appendMemoryEntry` —
+ *    server-stamped provenance, multi-writer safe),
+ *  - `writeHandoff`, the typed `hot.md` of `./memory-handoff` (memory U2), written without a
+ *    review gate and recorded in the main-process log, so it stays auditable after the fact,
  *  - the persisted state (`<userData>/memory-digest-state.json`, S-4): read once at
  *    registration, rewritten atomically after every successful digest,
  *  - the failure notice (S-8): a digest the memory write refused or threw on posts one
@@ -29,10 +29,12 @@ import { app } from 'electron'
 import { scanFolders } from './claude-reader'
 import { addTaskEventObserver } from './hook-bridge'
 import { sanitizeQuoted } from './mcp/secret-patterns'
-import { appendMemoryEntry, readMemoryPage, resolveMemoryLocation } from './mcp/memory-store'
+import { appendMemoryEntry, resolveMemoryLocation } from './mcp/memory-store'
+import { appLocale } from './app-locale'
+import { createHandoffWriter } from './memory-handoff'
+import { lastPrsOf } from './pr-stack'
 import { resolveMemoryCheckout } from './mcp/memory-core'
 import { probeGitMeta } from './git-probe'
-import { shortSessionId } from './mcp/digest-core'
 import {
   createDigestEngine,
   type CatchUpSession,
@@ -109,43 +111,6 @@ async function writeDigest(
 }
 
 /**
- * Write the `hot.md` snapshot immediately (auto-accept — BUG-26) and record the outcome in the
- * main-process log. Write failures are logged and swallowed.
- */
-async function writeHot(
-  folder: string,
-  sessionId: string,
-  branch: string | undefined,
-  title: string,
-  hot: string
-): Promise<void> {
-  try {
-    const loc = await resolveMemoryLocation(folder)
-    const res = await appendMemoryEntry({
-      memoryDir: loc.memoryDir,
-      page: 'hot',
-      entry: hot,
-      author: 'agent',
-      // The stamp names the snapshot's branch (the engine passes it): a snapshot of another
-      // branch that was kept stays filed under that branch, not under the folder's.
-      ...(branch || loc.branch ? { branch: sanitizeQuoted((branch ?? loc.branch) as string) } : {}),
-      sessionId,
-      ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
-      now: Date.now()
-    })
-    if (!res.ok) {
-      console.warn(`[memory-digest] hot write refused (${res.error}): ${res.detail}`)
-      return
-    }
-    console.info(
-      `[memory-digest] hot.md auto-updated — ${branch ?? title} (session ${shortSessionId(sessionId)})`
-    )
-  } catch (err) {
-    console.error('[memory-digest] hot write failed', err)
-  }
-}
-
-/**
  * The checkout whose memory serves `folder`: the same value as
  * `resolveMemoryLocation(folder).checkout`, computed without that call's side effect (it
  * copies a legacy `.capy/` into `.harnu/` for the checkout), so asking about an unsafe root
@@ -154,23 +119,6 @@ async function writeHot(
 async function memoryCheckout(folder: string): Promise<string> {
   const meta = await probeGitMeta(folder)
   return resolveMemoryCheckout(folder, meta.repoId)
-}
-
-/**
- * The folder's `hot.md` as it is on disk, or null when it has none. Any other failure throws,
- * so a hot.md that exists but cannot be read is never overwritten blind.
- */
-async function readHot(folder: string): Promise<string | null> {
-  const loc = await resolveMemoryLocation(folder)
-  const res = await readMemoryPage(loc.memoryDir, 'hot')
-  if (res.ok) return res.content
-  if (res.error === 'PAGE_NOT_FOUND') return null
-  throw new Error(res.detail)
-}
-
-/** The branch the folder is on now; undefined when detached or not a repo. */
-async function folderBranch(folder: string): Promise<string | undefined> {
-  return (await probeGitMeta(folder)).gitBranch
 }
 
 /** Whether the folder is still there; any answer but "it is missing" counts as there. */
@@ -263,15 +211,20 @@ function notifyDigestFailure(folder: string, reason: string): void {
   ).catch(() => undefined)
 }
 
+const writeHandoff = createHandoffWriter({
+  now: () => Date.now(),
+  locale: appLocale,
+  prs: lastPrsOf,
+  log: (message) => console.info(message)
+})
+
 const liveDeps: DigestEngineDeps = {
   resolveSession,
   readFacts: readTranscriptFacts,
   readTruth: readTranscriptTruth,
   gatherGit: gatherGitEvidence,
   writeDigest,
-  writeHot,
-  readHot,
-  folderBranch,
+  writeHandoff,
   memoryCheckout,
   folderExists,
   subagentTranscripts,
