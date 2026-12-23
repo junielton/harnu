@@ -1,6 +1,6 @@
 # ADR-0031 — Memory consolidation runs on its own runner, not as an automation
 
-**Status:** Proposed (accepted when the operator approves the amended spec)
+**Status:** Accepted (the operator approved the amended spec on 2026-12-23)
 **Date:** 2026-12-23
 **Technical context:** [`docs/specs/2026-11-04-memory-u3-consolidation/spec.md`](../specs/2026-11-04-memory-u3-consolidation/spec.md),
 [`ADR-0024`](0024-project-memory-architecture.md) decision (c), [`docs/prds/automations.md`](../prds/automations.md)
