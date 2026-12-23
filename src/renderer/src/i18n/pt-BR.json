@@ -844,7 +844,8 @@
         "daily-budget": "Pausado por hoje: o orçamento diário deste repositório acabou",
         "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
         "consolidation-off": "A consolidação está desativada",
-        "blocked": "Pausado: os agentes estão bloqueados nesta pasta"
+        "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
+        "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação"
       },
       "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
     }

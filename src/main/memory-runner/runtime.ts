@@ -79,6 +79,7 @@ const GLOBAL_DAILY_TOKENS = 10_000_000
 const MAX_REPLY_CHARS = 5_000_000
 
 const BUDGET_NOTICE = 'Memory consolidation paused for today: daily budget reached'
+const STATE_NOTICE = 'Memory consolidation paused for today: its saved state could not be read'
 
 export type SkipReason =
   | 'nothing-new'
@@ -89,6 +90,7 @@ export type SkipReason =
   | 'global-budget'
   | 'consolidation-off'
   | 'blocked'
+  | 'state-unreadable'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
 
@@ -141,6 +143,8 @@ interface RepoState {
 interface RunnerState {
   repos: Record<string, RepoState>
   spentAll: Counted
+  /** The day an unreadable state was set aside: no call for the rest of it. */
+  heldDate?: string
 }
 
 interface Location {
@@ -205,16 +209,50 @@ const spentOn = (counted: Counted, date: string): number =>
 
 const stateFile = (): string => path.join(app.getPath('userData'), 'memory-runner', 'state.json')
 
-async function readState(): Promise<RunnerState> {
+const emptyState = (): RunnerState => ({ repos: {}, spentAll: { date: '', tokens: 0 } })
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The state a file holds, or null when it does not hold one. */
+function parseState(text: string): RunnerState | null {
+  let read: unknown
   try {
-    const parsed = JSON.parse(await fs.readFile(stateFile(), 'utf8')) as Partial<RunnerState>
-    return {
-      repos: parsed.repos ?? {},
-      spentAll: parsed.spentAll ?? { date: '', tokens: 0 }
-    }
+    read = JSON.parse(text)
   } catch {
-    return { repos: {}, spentAll: { date: '', tokens: 0 } }
+    return null
   }
+  if (!isObject(read) || !isObject(read.repos) || !isObject(read.spentAll)) return null
+  const whole = Object.values(read.repos).every(
+    (r) => isObject(r) && Array.isArray(r.done) && isObject(r.spent) && isObject(r.proposalSeq)
+  )
+  return whole ? (read as unknown as RunnerState) : null
+}
+
+async function writeState(state: RunnerState): Promise<void> {
+  await fs.mkdir(path.dirname(stateFile()), { recursive: true })
+  await atomicWriteFile(stateFile(), JSON.stringify(state, null, 2) + '\n', 0o600)
+}
+
+/**
+ * The stored state. No file is a new start. A file that holds no state is kept aside under another
+ * name, never written over, and the runner calls no model for the rest of the day: the watermark,
+ * the skipped digests and today's spend are in it. A file that could not be read at all throws.
+ */
+async function loadState(): Promise<RunnerState> {
+  let text: string
+  try {
+    text = await fs.readFile(stateFile(), 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyState()
+    throw err
+  }
+  const state = parseState(text)
+  if (state) return state
+  await fs.rename(stateFile(), `${stateFile()}.unreadable-${Date.now()}`)
+  const held = { ...emptyState(), heldDate: localDate(Date.now()) }
+  await writeState(held)
+  return held
 }
 
 function newRepoState(now: number): RepoState {
@@ -233,21 +271,27 @@ function newRepoState(now: number): RepoState {
 
 let writes: Promise<unknown> = Promise.resolve()
 
+/** One thing at a time on the state file. */
+function queued<T>(work: () => Promise<T>): Promise<T> {
+  const next = writes.then(work)
+  writes = next.catch(() => undefined)
+  return next
+}
+
+const readState = (): Promise<RunnerState> => queued(loadState)
+
 /** Reads, changes and writes the state, one change at a time. */
 function updateState<T>(
   memoryDir: string,
   change: (repo: RepoState, all: RunnerState) => T
 ): Promise<T> {
-  const next = writes.then(async (): Promise<T> => {
-    const state = await readState()
+  return queued(async () => {
+    const state = await loadState()
     const repo = (state.repos[memoryDir] ??= newRepoState(Date.now()))
     const result = change(repo, state)
-    await fs.mkdir(path.dirname(stateFile()), { recursive: true })
-    await atomicWriteFile(stateFile(), JSON.stringify(state, null, 2) + '\n', 0o600)
+    await writeState(state)
     return result
   })
-  writes = next.catch(() => undefined)
-  return next
 }
 
 // ---- which digest ------------------------------------------------------------
@@ -408,10 +452,11 @@ async function skip(at: Location, reason: SkipReason): Promise<void> {
   })
 }
 
-async function budgetSkip(
+/** A skip that lasts the day, told to the operator once per repository. */
+async function pausedSkip(
   folder: string,
   at: Location,
-  reason: 'daily-budget' | 'global-budget'
+  reason: 'daily-budget' | 'global-budget' | 'state-unreadable'
 ): Promise<void> {
   const today = localDate(Date.now())
   const tell = await updateState(at.memoryDir, (repo) => {
@@ -422,7 +467,11 @@ async function budgetSkip(
   })
   if (!tell || !notices) return
   await notices
-    .dispatch('notify.push', { folderPath: folder, title: BUDGET_NOTICE, kind: 'warning' })
+    .dispatch('notify.push', {
+      folderPath: folder,
+      title: reason === 'state-unreadable' ? STATE_NOTICE : BUDGET_NOTICE,
+      kind: 'warning'
+    })
     .catch(() => undefined)
 }
 
@@ -611,6 +660,10 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, 'blocked')
     return null
   }
+  if ((await readState()).heldDate === localDate(Date.now())) {
+    await pausedSkip(folder, at, 'state-unreadable')
+    return null
+  }
   const busy = await repoActivity(at.checkout, Date.now())
   if (busy) {
     await skip(at, busy)
@@ -643,11 +696,11 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const today = localDate(Date.now())
   const mine = spentOn(state.repos[at.memoryDir].spent, today)
   if (mine + RESERVE_TOKENS > REPO_DAILY_TOKENS) {
-    await budgetSkip(folder, at, 'daily-budget')
+    await pausedSkip(folder, at, 'daily-budget')
     return null
   }
   if (spentOn(state.spentAll, today) + RESERVE_TOKENS > GLOBAL_DAILY_TOKENS) {
-    await budgetSkip(folder, at, 'global-budget')
+    await pausedSkip(folder, at, 'global-budget')
     return null
   }
 
