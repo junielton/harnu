@@ -95,6 +95,11 @@ export interface CreateCanvasGraphOptions {
    * read-only graph, where nothing is interactive anyway.
    */
   nodesInteractive?: () => boolean
+  /**
+   * Render every change at once instead of a frame at a time (canvas map S-4): the off-screen
+   * graph of a picture must not wait for a window that is hidden.
+   */
+  drawNow?: boolean
 }
 
 /**
@@ -216,6 +221,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   let self: Graph | null = null
   const graph = new Graph({
     container,
+    ...(opts.drawNow ? { async: false } : {}),
     ...(opts.width ? { width: opts.width } : {}),
     ...(opts.height ? { height: opts.height } : {}),
     background: { color: palette.bg },
