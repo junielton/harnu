@@ -85,7 +85,7 @@ function fakes(over: Partial<DigestEngineDeps> = {}): {
     readTruth: vi.fn(async () => deriveTranscriptTruth([])),
     gatherGit: vi.fn(async () => git),
     writeDigest: vi.fn(async () => ({ ok: true })),
-    writeHot: vi.fn(async () => undefined),
+    writeHandoff: vi.fn(async () => undefined),
     memoryCheckout: vi.fn(async (folder: string) => folder),
     now: vi.fn(() => NOW),
     setTimer: vi.fn((fn: () => void, ms: number) => {
@@ -126,7 +126,7 @@ describe('createDigestEngine', () => {
       expect(page).toBe('sessions/2026-11-03-s1')
       expect(sessionId).toBe('s1')
       expect(entry).toContain(' · compacted · auto-digest · evidence: no-commits_')
-      expect(f.deps.writeHot).toHaveBeenCalledTimes(1)
+      expect(f.deps.writeHandoff).toHaveBeenCalledTimes(1)
       engine.close()
     }
 
@@ -217,7 +217,7 @@ describe('createDigestEngine', () => {
       })
       const engine = createDigestEngine(f.deps)
       gitCalls.length = 0
-      await engine.digestNow('s7', 'ended')
+      await engine.onTaskEdge(edge('s7', 'SessionEnd', 'completed'))
 
       // One probe, and no other git command after it.
       expect(gitCalls).toEqual([['-C', plain, 'rev-parse', '--is-inside-work-tree']])
@@ -234,7 +234,7 @@ describe('createDigestEngine', () => {
       expect(header).toBe('_Session `s7` · ended · auto-digest · evidence: no-git_')
       expect(header).not.toContain('branch')
       expect(entry).toContain('_Not a git repository: no git evidence._')
-      expect(f.deps.writeHot).toHaveBeenCalledTimes(1)
+      expect(f.deps.writeHandoff).toHaveBeenCalledTimes(1)
 
       // The digest is remembered: a second end with nothing new plans `unchanged`.
       await engine.digestNow('s7', 'ended')
@@ -370,7 +370,7 @@ describe('createDigestEngine', () => {
       // The first digest had no title source: `Session <id8>`.
       expect(f.deps.writeDigest.mock.calls[0][2].split('\n')[0]).toBe('# Session s8')
 
-      // A refused write logs and writes no hot.
+      // A refused write logs.
       const refused = fakes({
         writeDigest: vi.fn(async () => ({ ok: false, error: 'BAD_ENTRY', detail: 'too long' }))
       })
@@ -378,7 +378,6 @@ describe('createDigestEngine', () => {
       expect(warn).toHaveBeenCalledWith(
         '[memory-digest] digest write refused (BAD_ENTRY): too long'
       )
-      expect(refused.deps.writeHot).not.toHaveBeenCalled()
 
       // A throw is logged and swallowed, and the session is no longer in flight.
       const boom = fakes()
@@ -465,9 +464,6 @@ describe('createDigestEngine', () => {
     expect(entry).toContain(
       '_1 other commit landed on this checkout during the session (not attributed to it)._'
     )
-    // The hot snapshot lists the session's own commits only.
-    const hot = f.deps.writeHot.mock.calls[0][4] as string
-    expect(hot).not.toContain('other')
     // State is saved once, after the write, with what the digest saw.
     expect(saved).toHaveLength(1)
     expect(saved[0]).toEqual({
@@ -495,170 +491,6 @@ describe('createDigestEngine', () => {
     const bareEntry = bare.deps.writeDigest.mock.calls[0][2] as string
     expect(bareEntry).toContain('**Commits (2)**')
     expect(bareEntry).not.toContain('**Files')
-  })
-
-  it('merges hot.md with the snapshot on disk instead of overwriting it', async () => {
-    const onDisk = (branch: string | null): string =>
-      `**Now:**\n> Other branch work\n\nFull digest: [[sessions/2026-11-01-oooooooo]]\n\n> provenance: author=agent · at=2026-11-01${branch ? ` · branch=${branch}` : ''} · session=o1\n`
-    const withQuestions: TranscriptFacts = {
-      ...emptyFacts(),
-      userTurns: 3,
-      firstAt: '2026-11-03T10:00:00.000Z',
-      lastAt: '2026-11-03T11:00:00.000Z',
-      openQuestions: ['Should we migrate old entries?']
-    }
-    const truth = deriveTranscriptTruth([
-      { type: 'last-prompt', lastPrompt: 'a prompt the questions outrank' }
-    ])
-
-    // Another branch's snapshot is kept; the new one becomes a Parallel line, and the stamp
-    // written next names the branch the body belongs to.
-    {
-      const f = fakes({
-        readHot: vi.fn(async () => onDisk('feat/other')),
-        readFacts: vi.fn(async () => ({ facts: withQuestions, offset: 1 })),
-        readTruth: vi.fn(async () => truth)
-      })
-      await createDigestEngine(f.deps).digestNow('s30', 'ended')
-      expect(f.deps.readHot).toHaveBeenCalledWith('/repo')
-      expect(f.deps.writeHot).toHaveBeenCalledTimes(1)
-      const [folder, sessionId, stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect([folder, sessionId, stampBranch]).toEqual(['/repo', 's30', 'feat/other'])
-      expect(hot).toContain('> Other branch work')
-      expect(hot).not.toContain('> provenance:')
-      expect(hot).toContain(
-        '**Parallel:**\n- `main` · 2026-11-03 · Session s30 → [[sessions/2026-11-03-s30]]'
-      )
-    }
-
-    // The same branch, no hot at all, a hot without a branch stamp and a deps without readHot all
-    // replace; the open questions are Next, and the stamp names the new snapshot's branch.
-    for (const readHot of [
-      vi.fn(async () => onDisk('main')),
-      vi.fn(async () => null),
-      vi.fn(async () => onDisk(null)),
-      undefined
-    ]) {
-      const f = fakes({
-        ...(readHot ? { readHot } : {}),
-        readFacts: vi.fn(async () => ({ facts: withQuestions, offset: 1 })),
-        readTruth: vi.fn(async () => truth)
-      })
-      await createDigestEngine(f.deps).digestNow('s31', 'ended')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect(stampBranch).toBe('main')
-      expect(hot).not.toContain('Other branch work')
-      expect(hot).not.toContain('**Parallel:**')
-      expect(hot).toContain('**Next:**\n> - Should we migrate old entries?')
-      expect(hot).not.toContain('a prompt the questions outrank')
-    }
-
-    // A folder outside git is keyed by its path and its hot carries no branch stamp: it replaces,
-    // and the snapshot it writes gets no branch stamp of its own.
-    {
-      const f = fakes({
-        readHot: vi.fn(async () => onDisk(null)),
-        gatherGit: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
-        resolveSession: vi.fn(async (id: string) => ({
-          transcriptPath: `/t/${id}.jsonl`,
-          folder: '/plain'
-        }))
-      })
-      await createDigestEngine(f.deps).digestNow('s32', 'ended')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as unknown[]
-      expect(stampBranch).toBeUndefined()
-      expect(hot).not.toContain('Other branch work')
-      expect(hot).not.toContain('**Parallel:**')
-    }
-
-    // A hot.md that cannot be read is not overwritten blind: the digest stands, the hot waits.
-    {
-      const f = fakes({
-        readHot: vi.fn(async () => {
-          throw new Error('EIO')
-        })
-      })
-      const err = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      try {
-        await createDigestEngine(f.deps).digestNow('s33', 'ended')
-      } finally {
-        err.mockRestore()
-      }
-      expect(f.deps.writeDigest).toHaveBeenCalledTimes(1)
-      expect(f.deps.writeHot).not.toHaveBeenCalled()
-    }
-  })
-
-  it('keys a git folder by its branch when the transcript names none', async () => {
-    const noBranch = (folder: string) => async (id: string) => ({
-      transcriptPath: `/t/${id}.jsonl`,
-      folder
-    })
-    const hotOf = (branch: string | null, extra = ''): string =>
-      `**Now:**\n> Earlier work\n\nFull digest: [[sessions/2026-11-01-oooooooo]]\n${extra}\n> provenance: author=agent · at=2026-11-01${branch ? ` · branch=${branch}` : ''} · session=o1\n`
-
-    // The folder's own branch is the key: the same one replaces, whatever the transcript said.
-    {
-      const f = fakes({
-        resolveSession: vi.fn(noBranch('/repo')),
-        folderBranch: vi.fn(async () => 'feat/x'),
-        readHot: vi.fn(async () =>
-          hotOf('feat/x', '\n**Parallel:**\n- `feat/y` · 2026-11-01 · Y → [[sessions/y]]')
-        )
-      })
-      await createDigestEngine(f.deps).digestNow('s40', 'ended')
-      expect(f.deps.folderBranch).toHaveBeenCalledWith('/repo')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect(stampBranch).toBe('feat/x')
-      expect(hot).not.toContain('Earlier work')
-      expect(hot).toContain('no new commits on `feat/x`')
-      // The other branch's parallel line survives a same-branch replace.
-      expect(hot).toContain('**Parallel:**\n- `feat/y` · 2026-11-01 · Y → [[sessions/y]]')
-    }
-
-    // Another branch's hot is kept, and the folder's branch (not its path) is the line's key.
-    {
-      const f = fakes({
-        resolveSession: vi.fn(noBranch('/repo')),
-        folderBranch: vi.fn(async () => 'feat/x'),
-        readHot: vi.fn(async () => hotOf('feat/other'))
-      })
-      await createDigestEngine(f.deps).digestNow('s41', 'ended')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect(stampBranch).toBe('feat/other')
-      expect(hot).toContain('- `feat/x` · 2026-11-03 ·')
-      expect(hot).not.toContain('`/repo`')
-    }
-
-    // A transcript's own branch wins and the git probe is not asked; a folder outside git is
-    // keyed by its path and the probe is not asked either.
-    {
-      const named = fakes({ folderBranch: vi.fn(async () => 'never') })
-      await createDigestEngine(named.deps).digestNow('s42', 'ended')
-      expect(named.deps.folderBranch).not.toHaveBeenCalled()
-      expect((named.deps.writeHot.mock.calls[0] as string[])[2]).toBe('main')
-
-      const plain = fakes({
-        resolveSession: vi.fn(noBranch('/plain')),
-        gatherGit: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
-        folderBranch: vi.fn(async () => 'never')
-      })
-      await createDigestEngine(plain.deps).digestNow('s43', 'ended')
-      expect(plain.deps.folderBranch).not.toHaveBeenCalled()
-      expect((plain.deps.writeHot.mock.calls[0] as unknown[])[2]).toBeUndefined()
-    }
-
-    // A probe that fails or finds no branch (detached HEAD) leaves the key a path: no stamp.
-    for (const folderBranch of [
-      vi.fn(async () => undefined),
-      vi.fn(async () => {
-        throw new Error('boom')
-      })
-    ]) {
-      const f = fakes({ resolveSession: vi.fn(noBranch('/repo')), folderBranch })
-      await createDigestEngine(f.deps).digestNow('s44', 'ended')
-      expect((f.deps.writeHot.mock.calls[0] as unknown[])[2]).toBeUndefined()
-    }
   })
 
   it('catches up quiet undigested sessions one after another', async () => {
