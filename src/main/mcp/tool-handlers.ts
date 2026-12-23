@@ -2120,6 +2120,7 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
   const applied = applyCanvasOps({
     doc,
     ops: args.ops,
+    layout: args.layout as 'auto' | 'rows' | 'down' | undefined,
     // Opaque, short and collision-retried: `n-7f3a` / `e-91cc` (§4.3). Random
     // rather than sequential so two concurrent sessions drawing on sibling
     // worktrees never mint the same id for different nodes.
@@ -2169,6 +2170,9 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     nodeCount: next.nodes.length,
     edgeCount: next.edges.length,
     applied: applied.applied,
+    keys: applied.keys,
+    moved: applied.moved,
+    overlaps: applied.overlaps,
     ...(assetSrcs.length > 0 ? { assets: assetSrcs } : {}),
     opened,
     shapes: canvasShapeCatalogAck(),
