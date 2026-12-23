@@ -58,6 +58,7 @@ const STORE = 'src/notes/store.ts'
 
 const realDelay = setTimeout
 const realPath = process.env.PATH
+const realConfigDir = process.env.CLAUDE_CONFIG_DIR
 
 let root = ''
 let records = ''
@@ -309,6 +310,8 @@ beforeEach(() => {
   fs.mkdirSync(env.userData)
   env.sent = []
   digests = 0
+  // The runner reads the settings files a session would: never the ones of whoever runs the tests.
+  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config')
   fakeClaude()
   answer([])
   vi.useFakeTimers({
@@ -325,6 +328,8 @@ afterEach(async () => {
   vi.useRealTimers()
   resetHubForTests()
   process.env.PATH = realPath
+  if (realConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+  else process.env.CLAUDE_CONFIG_DIR = realConfigDir
   clearClaudePathCache()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -1095,5 +1100,163 @@ describe('a restart after each of the writes', () => {
       'decision-search-runs-in-the-browser.md'
     ])
     expect(calls()).toBe(1)
+  })
+})
+
+// ---- what changed under the lane: another provider, and a saved state that is gone ----
+
+const monthFile = (r: Repo): string => path.join(r.memoryDir, 'proposals', '2026-11.jsonl')
+const rowOf = (rows: Row[], title: string): Row => rows.find((x) => x.title === title)!
+/** The name of the page a proposal was written as. */
+const pageOf = (r: Repo, id: string): string =>
+  pages(r).find((f) => page(r, f).includes(`proposal: ${id}\n`))!
+
+describe('with another provider, only the call stops', () => {
+  const NEW = 'All notes live in one database'
+  const provider = (): void => {
+    write(
+      path.join(root, 'claude-config', 'settings.json'),
+      JSON.stringify({ apiKeyHelper: '/bin/true' })
+    )
+  }
+
+  it('answers the lane in full and sends nothing', async () => {
+    const r = await consolidating()
+    await consolidate(r, [
+      proposal('One file per note', { watches: [STORE, 'notes'] }),
+      proposal('Always restart after a schema edit', { kind: 'rule' }),
+      proposal('Never edit the store by hand', { kind: 'rule' }),
+      proposal('Always export before a migration', { kind: 'rule' })
+    ])
+    await consolidate(r, [proposal(NEW, { watches: ['notes'] })])
+    const { parked, applied } = await lane(r)
+    const weak = rowOf(parked, NEW)
+    expect(weak.weak).toBe(true)
+    const sent = calls()
+    provider()
+
+    expect(await accept(r, rowOf(parked, 'Always restart after a schema edit'))).toEqual({
+      ok: true
+    })
+    const edit = { title: 'Edit the store through the app', body: 'The app writes the store.' }
+    expect(await accept(r, rowOf(parked, 'Never edit the store by hand'), edit)).toEqual({
+      ok: true
+    })
+    expect(await reject(r, rowOf(parked, 'Always export before a migration'))).toEqual({ ok: true })
+    expect(await keepBoth(r, weak)).toEqual({ ok: true })
+    expect(await revert(r, rowOf(applied, 'One file per note'))).toEqual({ ok: true })
+    expect((await lane(r)).parked).toEqual([])
+
+    digest(r)
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'other-provider' })
+    expect(calls()).toBe(sent)
+  })
+
+  it('still finishes what was left half done, which takes no call', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    // A quit between the reply and the page: the line is there, nothing else.
+    const [first] = fs.readFileSync(monthFile(r), 'utf8').split('\n')
+    fs.writeFileSync(monthFile(r), `${first}\n`)
+    fs.rmSync(path.join(r.memoryDir, 'pages', pages(r)[0]))
+    const sent = calls()
+    provider()
+
+    digest(r)
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'other-provider' })
+
+    expect(log(r).map((l) => l.state)).toEqual(['proposed', 'applied'])
+    expect(pages(r)).toHaveLength(1)
+    expect(calls()).toBe(sent)
+  })
+})
+
+describe('proposal ids after the saved state is gone', () => {
+  const file = (): string => path.join(env.userData, 'memory-runner', 'state.json')
+  /** The repository's entry is reset, as when it could not be read. */
+  function forget(r: Repo): void {
+    const stored = JSON.parse(read(file())) as { repos: Record<string, unknown> }
+    delete stored.repos[r.memoryDir]
+    fs.writeFileSync(file(), JSON.stringify(stored))
+  }
+  const id = (n: number): string => `p-${TODAY}-000${n}`
+
+  it('goes on from the highest id in the log, so accept and revert find their own page', async () => {
+    const r = await consolidating()
+    await consolidate(r, [
+      proposal('One file per note'),
+      proposal('Always restart after a schema edit', { kind: 'rule' })
+    ])
+    forget(r)
+    await consolidate(r, [
+      proposal('Exports are written as CSV'),
+      proposal('Never edit the store by hand', { kind: 'rule' })
+    ])
+    expect(log(r).flatMap((l) => (l.state === 'proposed' ? [l.id] : []))).toEqual(
+      [1, 2, 3, 4].map(id)
+    )
+
+    const { parked, applied } = await lane(r)
+    expect(parked).toHaveLength(2)
+    expect(await accept(r, rowOf(parked, 'Always restart after a schema edit'))).toEqual({
+      ok: true
+    })
+    expect(page(r, pageOf(r, id(2)))).toContain('title: Always restart after a schema edit\n')
+    expect(await revert(r, rowOf(applied, 'One file per note'))).toEqual({ ok: true })
+    expect(page(r, pageOf(r, id(1)))).toContain('retracted:')
+    expect(page(r, pageOf(r, id(3)))).not.toContain('retracted:')
+    expect((await lane(r)).parked.map((x) => x.id)).toEqual([id(4)])
+  })
+
+  /** A second row under `twin`'s id, as a log written before this could hold. */
+  function share(r: Repo, twin: string, extra: Record<string, unknown>): void {
+    const line = { id: twin, at: new Date().toISOString(), actor: 'runner', ...extra }
+    fs.appendFileSync(monthFile(r), `${JSON.stringify(line)}\n`)
+  }
+  const second = {
+    state: 'proposed',
+    digest: 'sessions/2026-11-09-00000099',
+    spans: ['d2'],
+    kind: 'decision',
+    title: 'Exports are written as CSV',
+    body: 'The export writes CSV.',
+    date: '2026-11-09'
+  }
+
+  it('guesses nothing between two rows with one id', async () => {
+    const r = await consolidating()
+    await consolidate(r, [
+      proposal('One file per note'),
+      proposal('Always restart after a schema edit', { kind: 'rule' })
+    ])
+    const { parked, applied } = await lane(r)
+    share(r, id(1), second)
+    share(r, id(2), second)
+    const before = pages(r)
+    const lines = log(r).length
+    const no = { ok: false, code: 'SHARED_ID' }
+
+    expect(await accept(r, parked[0])).toEqual(no)
+    expect(await reject(r, parked[0])).toEqual(no)
+    expect(await revert(r, applied[0])).toEqual(no)
+    await beat(r, HOUR)
+
+    expect(pages(r)).toEqual(before)
+    expect(page(r, before[0])).not.toContain('retracted:')
+    expect(log(r)).toHaveLength(lines)
+  })
+
+  it('does not take another row’s refusal for the applied one', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    share(r, id(1), {
+      state: 'refused',
+      code: 'BAD_TITLE',
+      digest: 'sessions/2026-11-09-00000099'
+    })
+
+    const [row] = (await lane(r)).applied
+    expect(row.title).toBe('One file per note')
+    expect(await revert(r, row)).toEqual({ ok: false, code: 'SHARED_ID' })
   })
 })
