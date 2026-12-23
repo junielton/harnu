@@ -1,4 +1,4 @@
-<!-- harnu-features v193 (2026-12-23) -->
+<!-- harnu-features v194 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -213,7 +213,8 @@ content. After opening, say ONE line pointing at it; never also paste its conten
 `draw_canvas({ folder, path?, ops?, layout?, images?, open? })` draws on a Harnu canvas: an infinite
 whiteboard in a pane beside the session that the operator can move, relabel, connect and
 delete on, then Save. Use it when a picture is the deliverable (architecture map, flow,
-dependency graph, plan) instead of ASCII art. `path` defaults to
+dependency graph, plan) instead of ASCII art. If you have `harnu:canvas` (a bundled skill, on by
+default), load it before you draw: when to draw, which kind of board, how to judge the picture. `path` defaults to
 `.harnu/out/canvas/board.harnucanvas.json` (one board per worktree); a path you name must
 end in `.harnucanvas.json` and live under `.harnu/out/canvas/` or `docs/canvas/` (legacy
 `.capycanvas.json` and `capy/<shape>` names are still accepted), or it is refused
@@ -1670,7 +1671,7 @@ subagents' reads always pass, and so do pipes and redirects (`cat big.md | grep 
 in Harnu's Hook Bridge, so with Harnu down every read goes ahead. Never staged into an `observe`
 tick. If the user keeps pasting large specs into context, offer it.
 
-**Nothing is on by default** except `walk` (see Guided walks); an off skill is never staged. If the user wants what one does
+**Nothing is on by default** except `walk` (see Guided walks) and `canvas` (see `draw_canvas`); an off skill is never staged. If the user wants what one does
 ("orchestrate this delivery", "verify the ACs", "run a coordination tick") and you see no
 `harnu:` skill, point them at **Settings → Skills** (a switch per skill, global or per
 project); **toggling takes effect on the NEXT session**. Its "Also outside Harnu" switch
