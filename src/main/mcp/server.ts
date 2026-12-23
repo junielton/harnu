@@ -98,6 +98,7 @@ import { readOrCreateToken, readStoredPort, writeStore } from './token-store'
 import { buildHarnuMcpInstructions } from './instructions'
 import { appLocale } from '../app-locale'
 import { memoryLanguageLine } from '../memory-language'
+import { findMemoryEntry, resolveMemoryLocation } from './memory-store'
 import {
   CONFIRM_WINDOW_MS,
   type ConfirmCore,
@@ -507,6 +508,16 @@ function resolveSessionGateFolder(folders: FolderEntry[], sessionId: string): st
   return inFlightFolderFor(sessionId)
 }
 
+/** The entry a `supersedes` names, as the confirm shows it: id, title and where it is. */
+async function replacedForConfirm(folder: string, id: string): Promise<string> {
+  const found = await resolveMemoryLocation(folder)
+    .then((location) => findMemoryEntry(location.memoryDir, id))
+    .catch(() => null)
+  return found
+    ? `${escapeForConfirm(id)} "${escapeForConfirm(found.title)}" (${found.page})`
+    : `${escapeForConfirm(id)} (not found in this memory)`
+}
+
 /**
  * Build the B2 disclosure the operator sees before approving an agent mutation:
  * the ACTUAL action + the verbatim agent-supplied prompt (the prompt-injection
@@ -705,10 +716,18 @@ async function buildConfirmDisclosure(
             : 'append to the body'
       const evidence = Array.isArray(args.evidence) ? args.evidence.map(String) : []
       const cited = evidence.length === 0 ? '(none)' : evidence.map(escapeForConfirm).join(', ')
-      const fields = typed
-        ? `Title: "${escapeForConfirm(strField(args, 'title') ?? '')}"\n` +
-          `Evidence (${evidence.length}): ${cited}\n\n`
-        : ''
+      const named = typed
+        ? [
+            `Title: "${escapeForConfirm(strField(args, 'title') ?? '')}"`,
+            `Evidence (${evidence.length}): ${cited}`
+          ]
+        : []
+      // What the write replaces and watches, on a typed page and on `decisions` alike.
+      const replaced = strField(args, 'supersedes')
+      if (replaced) named.push(`Replaces: ${await replacedForConfirm(folder, replaced)}`)
+      const watches = Array.isArray(args.watches) ? args.watches.map(String) : []
+      if (watches.length > 0) named.push(`Watches: ${watches.map(escapeForConfirm).join(', ')}`)
+      const fields = named.length > 0 ? `${named.join('\n')}\n\n` : ''
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
         `Action: ${mode}. Frontmatter/status is never touched; ` +
