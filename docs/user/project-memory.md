@@ -257,7 +257,7 @@ npm run memory:bench -- --repo <path to the repo or folder>
 
 It prints a short report. Each line is one measure:
 
-- **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`. A digest that has [rolled up](#weekly-rollups-of-old-digests) into `archive/` is not counted yet, so limit the report to the last 30 days with `--since` where consolidation is on.
+- **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`. A digest that has [rolled up](#weekly-rollups-of-old-digests) into `archive/` still counts.
 - **Decision yield:** how many addressable decisions were recorded per working day.
 - **Recall:** given a question file (`--questions`), how often searching memory puts the right note in the first five results.
 - **`memory_read` size:** how many bytes a session gets when it asks for memory with no page.
