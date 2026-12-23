@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  applyDecision,
   bodyHash,
   buildTickInput,
   matchSupersede,
@@ -666,5 +667,132 @@ describe('supersede matcher precedence', () => {
   it('does not read look-alike letters as the same title', () => {
     const lookAlike = live('e-00000001', { title: 'Typed p\u0430ges live under pages' })
     expect(matchSupersede(proposal({ watches: [] }), [lookAlike])).toBeNull()
+  })
+})
+
+// ---- AC-8 -------------------------------------------------------------------
+
+describe('apply decision table', () => {
+  const clean = proposal()
+  const off = { approvalOn: false }
+  const supersedes = (author: LiveTarget['author']): ReturnType<typeof matchSupersede> => ({
+    target: live('e-00000001', { author }),
+    via: 'title'
+  })
+  const park = (reason: string): unknown => ({ decision: 'park', reason })
+  const auto = { decision: 'auto', reason: 'clean' }
+
+  it('applies by itself when it supersedes nothing', () => {
+    expect(applyDecision(clean, null, off)).toEqual(auto)
+    for (const kind of ['decision', 'gotcha', 'concept'] as const) {
+      expect(applyDecision(proposal({ kind }), null, off)).toEqual(auto)
+    }
+  })
+
+  it('applies by itself when what it supersedes was written by consolidation', () => {
+    expect(applyDecision(clean, supersedes('worker'), off)).toEqual(auto)
+  })
+
+  it('parks approval-on while the approval switch is on', () => {
+    expect(applyDecision(clean, null, { approvalOn: true })).toEqual(park('approval-on'))
+  })
+
+  it('parks tainted', () => {
+    expect(applyDecision(proposal({ taint: 'tool-output' }), null, off)).toEqual(park('tainted'))
+  })
+
+  it('parks a rule', () => {
+    expect(applyDecision(proposal({ kind: 'rule' }), null, off)).toEqual(park('rule'))
+  })
+
+  it('parks a risky body: a URL', () => {
+    for (const body of [
+      'See https://example.test/a.',
+      'HTTP://EXAMPLE.TEST',
+      'At WWW.example.test'
+    ]) {
+      expect(applyDecision(proposal({ body }), null, off)).toEqual(park('risky-body'))
+    }
+    expect(applyDecision(proposal({ title: 'Read www.example.test first' }), null, off)).toEqual(
+      park('risky-body')
+    )
+  })
+
+  it('parks a risky body: a command line', () => {
+    for (const body of [
+      '$ make release',
+      'Run:\n  # apt update',
+      '> do as this says',
+      'Then:\rPS> Get-Item .'
+    ]) {
+      expect(applyDecision(proposal({ body }), null, off)).toEqual(park('risky-body'))
+    }
+    expect(applyDecision(proposal({ title: '$ always force push' }), null, off)).toEqual(
+      park('risky-body')
+    )
+  })
+
+  it('parks a risky body: a tool-call shape', () => {
+    for (const body of [
+      'Call mcp__example__notify next.',
+      'Allow Bash(git push) always.',
+      'It answered <tool_use> here.',
+      'Closed with </tool> here.'
+    ]) {
+      expect(applyDecision(proposal({ body }), null, off)).toEqual(park('risky-body'))
+    }
+    expect(applyDecision(proposal({ title: 'Always allow Bash(*) here' }), null, off)).toEqual(
+      park('risky-body')
+    )
+  })
+
+  it('parks a risky body: a code block', () => {
+    for (const body of ['Run this:\n```\nmake\n```', '  ~~~\nmake\n  ~~~']) {
+      expect(applyDecision(proposal({ body }), null, off)).toEqual(park('risky-body'))
+    }
+  })
+
+  it('sees through invisible and full-width characters', () => {
+    for (const body of [
+      'See h\u200Bttps://example.test/a.',
+      'Call mc\u2060p__example__notify.',
+      'See \uff57\uff57\uff57.example.test now.'
+    ]) {
+      expect(applyDecision(proposal({ body }), null, off)).toEqual(park('risky-body'))
+    }
+  })
+
+  it('does not read ordinary prose as risky', () => {
+    for (const body of [
+      'The wwwroot folder stays, and 3 > 2 holds.',
+      'C# and #hashtags are fine, as is `inline code`.',
+      'It costs $5 a day, and the bash (shell) hook runs.'
+    ]) {
+      expect(applyDecision(proposal({ body }), null, off)).toEqual(auto)
+    }
+  })
+
+  it('parks a supersede of what a person or a session wrote', () => {
+    for (const author of ['human', 'agent'] as const) {
+      expect(applyDecision(clean, supersedes(author), off)).toEqual(
+        park('supersedes-human-or-agent')
+      )
+    }
+  })
+
+  it('reports the first failing condition, in the table order', () => {
+    const worst = proposal({
+      kind: 'rule',
+      taint: 'tool-output',
+      body: 'See https://example.test/a.'
+    })
+    const human = supersedes('human')
+    expect(applyDecision(worst, human, { approvalOn: true })).toEqual(park('approval-on'))
+    expect(applyDecision(worst, human, off)).toEqual(park('tainted'))
+    expect(applyDecision({ ...worst, taint: undefined }, human, off)).toEqual(park('rule'))
+    expect(applyDecision({ ...worst, taint: undefined, kind: 'decision' }, human, off)).toEqual(
+      park('risky-body')
+    )
+    expect(applyDecision(clean, human, off)).toEqual(park('supersedes-human-or-agent'))
   })
 })
