@@ -88,7 +88,8 @@ async function answer(
   busy.value = false
   if (res.ok) {
     notice.value = ''
-    editing.value = null
+    // An edit under way on another row is the operator's: it stays.
+    if (editing.value?.id === row.id) editing.value = null
     focusRow(near.find((id) => ids().includes(id)))
     return
   }
@@ -142,21 +143,29 @@ function back(): void {
 }
 
 const replacesKey = (section: Section, row: LaneRow): string =>
-  section === 'applied' ? 'replaces' : row.reason === 'weak-match' ? 'mayReplace' : 'wouldReplace'
+  section === 'applied' ? 'replaces' : row.weak ? 'mayReplace' : 'wouldReplace'
 
 /** What the buttons of a parked row will do. */
 function effectOf(row: LaneRow): string {
   if (row.duplicate) return ''
-  if (row.reason === 'weak-match' && row.replaces) return t('memoryPane.proposed.effect.weak')
+  if (row.weak) return t('memoryPane.proposed.effect.weak')
   return t(`memoryPane.proposed.effect.${row.replaces ? 'acceptReplacing' : 'accept'}`)
 }
-const whyOf = (row: LaneRow): string =>
-  row.duplicate
-    ? t('memoryPane.proposed.duplicate')
-    : t(`memoryPane.proposed.reason.${row.reason ?? 'approval-on'}`)
+const reasonText = (reason: string): string => t(`memoryPane.proposed.reason.${reason}`)
+
+/** Why a parked row waits and, for a weak match under another reason, why it is weak too. */
+function whyOf(row: LaneRow): string {
+  if (row.duplicate) return t('memoryPane.proposed.duplicate')
+  const reason = row.reason ?? 'approval-on'
+  // Judged days later, the page a reason speaks about may no longer be there.
+  const gone = !row.replaces && (reason === 'weak-match' || reason === 'supersedes-human-or-agent')
+  if (gone) return t('memoryPane.proposed.targetGone')
+  return row.weak && reason !== 'weak-match'
+    ? `${reasonText(reason)} ${reasonText('weak-match')}`
+    : reasonText(reason)
+}
 
 const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id === row.id
-const weak = (row: LaneRow): boolean => row.reason === 'weak-match' && row.replaces !== null
 </script>
 
 <template>
@@ -328,7 +337,7 @@ const weak = (row: LaneRow): boolean => row.reason === 'weak-match' && row.repla
                 style="gap: 6px; margin-top: 6px"
               >
                 <template v-if="canAccept(row)">
-                  <template v-if="weak(row)">
+                  <template v-if="row.weak">
                     <button
                       type="button"
                       data-act="replace"

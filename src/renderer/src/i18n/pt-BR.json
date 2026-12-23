@@ -824,7 +824,7 @@
       "mayReplace": "Pode substituir “{title}”",
       "replacedBy": "Substituída por “{title}”",
       "reason": {
-        "approval-on": "Este projeto pergunta antes de gravar na memória.",
+        "approval-on": "Espera porque este projeto perguntava antes de gravar na memória.",
         "tainted": "Cita saída de ferramenta, que pode trazer instruções de fora.",
         "rule": "Uma regra sempre espera: ela muda o que as próximas sessões fazem.",
         "risky-body": "Contém um link, um comando ou um bloco de código.",
@@ -832,6 +832,7 @@
         "weak-match": "As duas têm só um assunto em comum, então podem tratar de coisas diferentes."
       },
       "duplicate": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
+      "targetGone": "O que ela substituiria não existe mais.",
       "effect": {
         "accept": "Aceitar grava a página.",
         "acceptReplacing": "Aceitar grava a página e aposenta a que ela substitui.",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
@@ -62,7 +62,13 @@ const tabs = computed<Tab[]>(() =>
     : ['hot', 'decisions', 'timeline']
 )
 watch(tabs, (next) => {
-  if (!next.includes(tab.value)) tab.value = 'hot'
+  if (next.includes(tab.value)) return
+  tab.value = 'hot'
+  // Answering the last proposal can take the tab, and the focused row with it: stay in the pane.
+  const at = document.activeElement
+  if (at === document.body || rootEl.value?.contains(at)) {
+    void nextTick(() => bodyEl.value?.focus())
+  }
 })
 
 // "Needs you" asks this folder's pane for the tab, whether the pane is new or already open.
