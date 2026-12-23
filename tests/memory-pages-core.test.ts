@@ -147,7 +147,9 @@ describe('typed page frontmatter round-trips and requires evidence', () => {
     'true',
     '2026',
     'ends with a colon:',
-    'back\\slash and "quote": both'
+    'back\\slash and "quote": both',
+    'pasted\u2028line separator',
+    'pasted\u2029paragraph separator'
   ])('round-trips the title %s', (title) => {
     const parsed = parseTypedPage(renderTypedPage({ ...FULL, title }, 'x\n'))
     expect(parsed?.fields.title).toBe(title)
