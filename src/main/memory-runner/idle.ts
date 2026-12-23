@@ -21,11 +21,14 @@ function inRepo(folder: FolderEntry, checkout: string): boolean {
   return (folder.path + path.sep).startsWith(checkout + path.sep)
 }
 
+/** The folders of the repository the fleet model lists, its worktrees among them. */
+export async function repoFolders(checkout: string): Promise<FolderEntry[]> {
+  return (await getFleetFolders()).filter((folder) => inRepo(folder, checkout))
+}
+
 /** Why the repository whose main checkout is `checkout` is busy, or null when it is idle. */
 export async function repoActivity(checkout: string, now: number): Promise<Activity | null> {
-  const sessions = (await getFleetFolders())
-    .filter((folder) => inRepo(folder, checkout))
-    .flatMap((folder) => folder.sessions)
+  const sessions = (await repoFolders(checkout)).flatMap((folder) => folder.sessions)
   if (sessions.some((s) => getTaskState(s.sessionId) === 'working')) return 'repo-working'
   const moved = sessions.some((s) =>
     [s, ...(s.agents ?? [])].some((t) => now - t.fileMtime < QUIET_MS)
