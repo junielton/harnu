@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MemoryProposedLane from '../src/renderer/src/components/MemoryProposedLane.vue'
+import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
+import { useMemoryStore } from '@renderer/stores/memory'
 import { i18n } from '@renderer/i18n'
 
 /**
@@ -248,5 +250,30 @@ describe('the focus and the refusals', () => {
     await open()
 
     expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.proposed.empty'))
+  })
+})
+
+describe('the pane’s Proposed tab', () => {
+  it('shows the lane under the sweep line, when Needs you asks for the tab', async () => {
+    Object.assign(api, {
+      memoryRead: vi.fn(async () => ({ ok: true, data: { exists: false } })),
+      memoryConsolidationView: vi.fn(async () => ({
+        ok: true,
+        data: { enabled: false, approval: false, waiting: 1, applied: 0, pending: 0 }
+      }))
+    })
+    lane.parked = [parked('p1')]
+    wrapper = mount(MemoryPane, {
+      props: { pane: { id: 'h1', type: 'memory', folder: WT }, worktreePath: WT } as never,
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await flushPromises()
+
+    useMemoryStore().proposedAsked = WT
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="memory-sweep-line"]').exists()).toBe(true)
+    expect(rowOf('p1').exists()).toBe(true)
   })
 })
