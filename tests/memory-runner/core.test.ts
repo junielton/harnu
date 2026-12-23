@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   applyDecision,
   bodyHash,
@@ -475,6 +475,20 @@ describe('tick input is fenced, numbered and capped', () => {
     expect(kept[0]).toBe(`a${staged.dropped + 1}`)
     expect(kept[kept.length - 1]).toBe('a40')
     expect(Object.keys(staged.spans).filter((id) => id.startsWith('d'))).toHaveLength(3)
+  })
+
+  it('does no text work on the spans it drops', () => {
+    const transcript = Array.from({ length: 2_000 }, (_, i) =>
+      assistant(text(`turn ${i} ${'y'.repeat(2_000)}`))
+    )
+    const replace = vi.spyOn(String.prototype, 'replace')
+    const staged = stage({ transcript })
+    const worked = replace.mock.contexts.reduce((n: number, s) => n + String(s).length, 0)
+    replace.mockRestore()
+
+    expect(staged.dropped).toBeGreaterThan(1_900)
+    // 4 MB of transcript, of which about 96,000 characters are kept. The rest is only counted.
+    expect(worked).toBeLessThan(1_000_000)
   })
 
   it('cuts the digest from its end when it alone is over the cap', () => {
