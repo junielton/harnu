@@ -955,7 +955,7 @@ describe('what a starting session is given', () => {
     })(repo, SID)
     await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
     const fresh = await boot('clear')
-    expect(fresh).toContain('src/a.ts')
+    expect(fresh).toContain('feat: add a')
     expect(fresh).not.toContain('OLD-PAGE')
     await write
 
