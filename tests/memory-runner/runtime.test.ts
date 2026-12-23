@@ -804,6 +804,35 @@ describe('a pass reads the board once, not once per digest', () => {
   })
 })
 
+describe('the report is the last thing a tick does', () => {
+  afterEach(() => void vi.restoreAllMocks())
+
+  // Whoever reads the report may act at once: the runner must be about to be free.
+  it('lists no digest after its report is written', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+
+    /** For each listing of the digests, whether the report was already on disk. */
+    const listed: boolean[] = []
+    const real = fs.promises.readdir
+    vi.spyOn(fs.promises, 'readdir').mockImplementation(((...args: Parameters<typeof real>) => {
+      if (String(args[0]) === path.join(r.memoryDir, 'sessions')) {
+        listed.push(!!state().repos[r.memoryDir]?.lastReport)
+      }
+      return real(...args)
+    }) as typeof real)
+
+    await advance(5_000)
+    await until(() => !!state().repos[r.memoryDir]?.lastReport, 'the report')
+    await settle()
+
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed).not.toContain(true)
+  })
+})
+
 describe('the main process stays responsive', () => {
   it('lets the event loop turn between two proposals of a reply', async () => {
     const r = await repo('example-web')
