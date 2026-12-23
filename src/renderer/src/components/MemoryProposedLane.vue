@@ -26,7 +26,11 @@ const sections = computed<{ key: Section; rows: LaneRow[] }[]>(() => {
     { key: 'applied' as const, rows: lane?.applied ?? [] }
   ].filter((s) => s.rows.length > 0)
 })
-const empty = computed(() => memory.lane(props.folder) !== null && sections.value.length === 0)
+/** The part of the log main cannot use: said in the lane's place, never "nothing waits". */
+const unreadable = computed(() => memory.lane(props.folder)?.unreadable)
+const empty = computed(
+  () => memory.lane(props.folder) !== null && !unreadable.value && sections.value.length === 0
+)
 const ids = (): string[] => sections.value.flatMap((s) => s.rows.map((r) => r.id))
 
 const root = ref<HTMLElement | null>(null)
@@ -195,6 +199,13 @@ const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id
     </div>
 
     <template v-else>
+      <p
+        v-if="unreadable"
+        class="text-warning [overflow-wrap:anywhere]"
+        style="font-size: 12px; line-height: 1.45"
+      >
+        {{ $t('memoryPane.proposed.unreadable', { file: unreadable }) }}
+      </p>
       <p v-if="empty" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.proposed.empty') }}
       </p>
