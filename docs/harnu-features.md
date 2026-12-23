@@ -153,7 +153,7 @@ each), `counts` and `more` (the calls for the rest) — never the index body or 
 `page: 'cards'`, `page: 'sessions'`, `page: 'learning'` and `page: 'pages'` are paginated views of
 every card, every digest (newest first), every `learning/*` page id (name order, so a Learn session
 finds its past `record-NNNN-*` pages) and every typed page with its title (name order; a retracted
-one carries `retracted`; `counts.pages` and `more.pages` appear only once one exists): pass `limit` (default 50, at most 200), `status` (cards only) and the
+one carries `retracted`, one whose frontmatter does not parse carries `unreadable` and is not recalled; `counts.pages` and `more.pages` appear only once one exists): pass `limit` (default 50, at most 200), `status` (cards only) and the
 `nextCursor` of the last answer as `cursor`, until `nextCursor` is `null`; a cursor from
 another view or filter is refused `BAD_CURSOR`; `status`, `limit` or `cursor` on any other page is
 `BAD_ARGS`. Any other `page` reads that page as before.
@@ -184,8 +184,8 @@ characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was 
 `[[sessions/2026-11-04-7d2ce4e5]]`) writes a NEW file, never an append. It is named after the
 TITLE (`-2` when taken), so keep the ACK's real `page` and its `entryId`. `supersedes` there takes
 a `decisions` entry id or another typed page's `id:` (a `decisions` entry can only replace one on
-`decisions`), and `watches` recalls it like a decision. No title or a bad `evidence` list is
-`BAD_ENTRY`; a secret anywhere is `BAD_ARGS`. A retracted page is out of `memory_query` and recall,
+`decisions`), and `watches` recalls it like a decision. No title, no `evidence` or a link
+that is not one is `BAD_ENTRY`; a longer title, more links or a secret anywhere is `BAD_ARGS`. A retracted page is out of `memory_query` and recall,
 and what it replaced is live again.
 **Write everything you persist to memory** — `hot`, decisions,
 digests, roadmap/kanban cards, session summaries — **in Harnu's configured app language**

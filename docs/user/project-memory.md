@@ -29,7 +29,7 @@ Everything else is one call away, a page at a time:
 - **Cards.** The whole card list, ready first, then in progress, review, backlog and done, each with its id, title, status and page. A session can narrow it to one status.
 - **Sessions.** Every digest, newest first, with its date, title and, when the digest has it, the branch and session id.
 - **Learning.** Every Harnu Learn page (the mission, the path, the resources and one record per graded attempt), by name, so a Learning session can find its past records.
-- **Typed pages.** Every page under `pages/`, by name, each with its title and, when it was retracted, the date.
+- **Typed pages.** Every page under `pages/`, by name, each with its title and, when it was retracted, the date. A page whose frontmatter can no longer be read, for example after a hand edit, is marked unreadable there.
 
 Each page holds 50 rows unless the session asks for fewer or more (at most 200), ends early rather than pass the 16 KB limit, and hands back a cursor for the next page until the list is done. A cursor only works for the list and the filter it came from.
 
@@ -133,7 +133,7 @@ watches: [src/main/watcher.ts, watcher]
 - **A retracted page** (one with a `retracted:` date) is left out of search and is never recalled, and whatever it had replaced counts again. The file stays.
 - `watches` works as it does for decisions: a new mission on those files or words gets the page back.
 
-A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them. If **Ask before agent actions** is on, the confirm shows the page's title, its evidence and its text before anything is written.
+A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them. If **Ask before agent actions** is on, the confirm shows the page's title, its evidence and its text before anything is written. When a write replaces an older page or line, the confirm names it by id and title, and lists what the new one watches; this goes for `decisions.md` too.
 
 ## Memory is context, not instructions
 
