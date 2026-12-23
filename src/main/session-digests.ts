@@ -143,7 +143,7 @@ export async function setSessionDigests(
 export async function digestRefusal(source: DigestSource): Promise<DigestRefusal | null> {
   const setting = await sessionDigestSetting(source.folder, source.ownerRepo)
   if (!setting.enabled) return 'off'
-  if (!setting.since) return null
+  if (!setting.since || source.requested) return null
   const active = source.lastAt === null ? NaN : Date.parse(source.lastAt)
   return active >= Date.parse(setting.since) ? null : 'before-on'
 }

@@ -205,8 +205,14 @@ function importer(over: Partial<ImporterDeps> = {}): DigestImporter {
   })
 }
 
-async function run(subject = importer(), folder = repo): Promise<ImportState> {
+async function run(
+  subject = importer(),
+  folder = repo,
+  /** Set as `between` once the sessions are counted, so it runs in the import itself. */
+  during?: () => Promise<void> | void
+): Promise<ImportState> {
   await subject.scan(folder)
+  if (during) between = during
   await subject.start(folder)
   return subject.state(folder)
 }
@@ -259,6 +265,16 @@ describe('I1: the action says what it would do, then says what it did', () => {
     expect(seen).toContain('0/2')
     expect(seen).toContain('1/2')
     expect(seen).toContain('2/2')
+  })
+})
+
+describe('I1: putting the answer away', () => {
+  it('goes back to the one line once dismissed', async () => {
+    transcript(sid(1))
+    const subject = importer()
+    await run(subject)
+    await subject.dismiss(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
   })
 })
 
@@ -503,8 +519,8 @@ describe('I8: the switch', () => {
 
   it('stops and says why when the switch goes off during a run', async () => {
     for (let i = 1; i <= 3; i++) transcript(sid(i))
-    between = () => setSessionDigests(repo, false)
-    expect(await run()).toMatchObject({
+    const off = (): Promise<void> => setSessionDigests(repo, false)
+    expect(await run(importer(), repo, off)).toMatchObject({
       phase: 'done',
       stopped: 'off',
       counts: { written: 1 }
@@ -526,11 +542,14 @@ describe('I8: the switch', () => {
   it('stops when the switch file turns unreadable during a run', async () => {
     for (let i = 1; i <= 3; i++) transcript(sid(i))
     const file = join(userData.dir, 'session-digests.json')
-    between = () => {
+    const garble = (): void => {
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, '{ not json')
     }
-    expect(await run()).toMatchObject({ stopped: 'switch-unreadable', counts: { written: 1 } })
+    expect(await run(importer(), repo, garble)).toMatchObject({
+      stopped: 'switch-unreadable',
+      counts: { written: 1 }
+    })
     expect(pages()).toHaveLength(1)
   })
 
