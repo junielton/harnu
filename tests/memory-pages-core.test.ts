@@ -377,3 +377,28 @@ describe('the gate takes what the store takes', () => {
     expect(parseMemoryAppend(args(extra))).toMatchObject({ ok: false, error: 'BAD_ARGS' })
   })
 })
+
+describe('a watch that YAML would read as something other than a string', () => {
+  const WATCHES = ['null', 'True', 'no', '1', '1.5', '1e5', '0x1F', '0o17', '.inf', '.NaN']
+  const page = renderTypedPage(
+    {
+      id: 'e-1a2b3c4d',
+      kind: 'rule',
+      title: 'Quoted watches',
+      valid_from: '2026-11-04',
+      author: 'agent',
+      evidence: ['[[decisions]]'],
+      watches: [...WATCHES, 'wake', 'src/main/pty.ts']
+    },
+    'Body.\n'
+  )
+
+  it('is written quoted, and a word or a path stays plain', () => {
+    const quoted = WATCHES.map((w) => `'${w}'`).join(', ')
+    expect(page).toContain(`watches: [${quoted}, wake, src/main/pty.ts]\n`)
+  })
+
+  it('reads back as the same strings', () => {
+    expect(parseTypedPage(page)?.fields.watches).toEqual([...WATCHES, 'wake', 'src/main/pty.ts'])
+  })
+})
