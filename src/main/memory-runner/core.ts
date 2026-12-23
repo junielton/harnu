@@ -114,6 +114,9 @@ const LINE_BREAKS = /\r\n?|[\v\f\u0085\u2028\u2029]/g
 
 const normalizeBreaks = (text: string): string => text.replace(LINE_BREAKS, '\n')
 
+/** What a reader does not see: ignorable code points and control characters, newline and tab aside. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}|(?![\n\t])\p{Cc}/gu
+
 /** The CLI expands `@path` into the file, even inside a fence: a space after every `@` stops it. */
 const noMentions = (text: string): string => text.replace(/@/g, '@ ')
 
@@ -436,10 +439,7 @@ const TAINT_RUN = 40
 
 /** A text as overlap is measured: staged, without invisible characters, whitespace collapsed. */
 const comparable = (text: string): string =>
-  noMentions(text)
-    .replace(/\p{Cf}/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  normalizeBreaks(noMentions(text)).replace(INVISIBLE, '').replace(/\s+/g, ' ').trim()
 
 /** Whether one of `texts` shares a run of {@link TAINT_RUN} characters with any tool span. */
 function sharesToolText(texts: readonly string[], staged: StagedInput): boolean {
@@ -590,9 +590,7 @@ const RISKY: readonly RegExp[] = [
 
 /** Full-width and invisible characters must not spell past the patterns. */
 function isRisky(text: string): boolean {
-  const plain = normalizeBreaks(text)
-    .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '')
+  const plain = normalizeBreaks(text).normalize('NFKC').replace(INVISIBLE, '')
   return RISKY.some((pattern) => pattern.test(plain))
 }
 
