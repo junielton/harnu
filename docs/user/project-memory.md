@@ -124,7 +124,7 @@ If project memory refuses a digest or the write fails, the Activity bell shows o
 
 ## Importing older sessions
 
-Harnu digests sessions as they end, and looks back 7 days for the ones it missed. For anything older, open the Memory pane on the **Timeline** tab (or on a folder that has no memory yet) and press **Import older sessions**. Nothing is written yet: the line at the foot of the pane says how many sessions would be digested, from which dates, how many ran in a folder that is gone or while digests may have been off, and what is left out and why. **Import** starts it; **Cancel** puts it away.
+Harnu digests sessions as they end, and looks back 7 days for the ones it missed. For anything older, open the Memory pane on the **Timeline** tab (or on a folder that has no memory yet) and press **Import older sessions**. Nothing is written yet: the line at the foot of the pane says how many sessions would be digested, from which dates, how many ran in a folder that is gone or while digests may have been off, and what is left out and why. Reading the transcripts for that count shows how far it is, and **Cancel** ends it. **Import** then starts it, and **Cancel** puts it away.
 
 While it runs it shows how far it is, and **Stop** ends it after the session being written. What was written stays, and running it again picks up the rest. It ends with the count of digests written, left out and failed. Closing the pane does not stop it; quitting Harnu does.
 
