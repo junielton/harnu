@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -45,6 +46,7 @@ import {
   type Provenance
 } from '../src/main/mcp/memory-core'
 import { parseTypedPage } from '../src/main/mcp/memory-pages-core'
+import { mintScopedBearer } from '../src/main/mcp/scope'
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
@@ -397,6 +399,29 @@ describe('lintSecrets', () => {
     expect(lintSecrets('We decided to use grep for v1; embeddings deferred to S5.')).toEqual({
       ok: true
     })
+  })
+})
+
+describe('lintSecrets refuses a Harnu bearer', () => {
+  // Minted at run time: a bearer is never a literal in the repo.
+  const bearer = mintScopedBearer(randomUUID(), { role: 'observer', folder: '/work/example-web' })
+
+  it('refuses a scoped-credential bearer wherever it sits in the text', () => {
+    for (const text of [bearer, `the call answered with ${bearer} in it`, `"${bearer}"`]) {
+      expect(lintSecrets(text)).toEqual({ ok: false, kind: 'harnu-scoped-bearer' })
+    }
+  })
+
+  it('refuses it through the entry check that guards a memory write', () => {
+    const page = parseMemoryPage('decisions')
+    if (!page.ok) throw new Error('decisions is a page')
+    expect(validateEntry(page.value, `the step used ${bearer}`).ok).toBe(false)
+  })
+
+  it('passes prose that only names the prefix', () => {
+    expect(
+      lintSecrets('A spawned session presents an scp_ bearer. See scp_<payload>.<mac>.')
+    ).toEqual({ ok: true })
   })
 })
 
