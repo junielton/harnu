@@ -82,7 +82,8 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
       'consolidation-off',
       'blocked',
       'state-unreadable',
-      'other-provider'
+      'other-provider',
+      'check-failed'
     ]
     for (const locale of [en, ptBR]) {
       expect(Object.keys(locale.memoryPane.sweep.skipped).sort()).toEqual([...reasons].sort())
