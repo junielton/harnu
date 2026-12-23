@@ -351,6 +351,14 @@ async function onToggleSessionDigests(folderPath: string): Promise<void> {
   } catch {
     /* Swallow: the label simply won't flip — no destructive state to undo. */
   }
+  const file = memory.digestsUnreadable
+  if (file)
+    ui.pushToast({
+      kind: 'warning',
+      title: t('folderMenu.sessionDigestsStopped'),
+      description: t('memoryPane.injection.digestsUnreadable', { file }),
+      timeoutMs: 0
+    })
 }
 
 /** Toggle the `agentTerminalRead` flag for the target folder. Non-destructive. */
