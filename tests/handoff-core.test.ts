@@ -515,6 +515,27 @@ describe('last session', () => {
     ])
   })
 
+  it('a borrowed question carries its age, with or without a conclusion', () => {
+    const borrowed = {
+      questions: ['Keep it?'],
+      page: PAGE,
+      at: '2026-12-23T13:02:11.000Z'
+    }
+    for (const conclusion of ['', 'The parser is done.']) {
+      const lastSession = { ...borrowed, conclusion }
+      const next = pickNext({ uncommitted: 0, lastSession }, handoffLabelsFor('en').labels)
+      const out = deriveHandoff(empty({ lastSession, next }))
+      expect(section(out, 'Open questions')).toEqual(['- Keep it? (session) · 2 h ago'])
+      expect(section(out, 'Next action')).toEqual(['- "Keep it?" · 2 h ago'])
+    }
+    // The ending session's own question is current: no age.
+    const lastSession = { conclusion: '', questions: ['Keep it?'], page: PAGE }
+    const next = pickNext({ uncommitted: 0, lastSession }, handoffLabelsFor('en').labels)
+    const out = deriveHandoff(empty({ lastSession, next }))
+    expect(section(out, 'Open questions')).toEqual(['- Keep it? (session)'])
+    expect(section(out, 'Next action')).toEqual(['- "Keep it?"'])
+  })
+
   it('a heavy session keeps its conclusion', () => {
     const conclusion = `The importer is finished. ${'It was checked twice. '.repeat(60)}`
     const page = renderDigest({
