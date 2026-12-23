@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
+import { probeGitMeta } from './git-probe'
 import { atomicWriteFile } from './mcp/atomic-write'
 import {
   branchKeyOf,
@@ -54,7 +55,7 @@ export interface InjectionDeps {
   pendingWrite: (memoryDir: string) => Promise<void> | undefined
   snapshot: (memoryDir: string, branchKey: string) => string | undefined
   /** The sessions of the folder's repository, from what the main process holds. */
-  sessions: (folder: string, checkout?: string) => Promise<NewerSession[]>
+  sessions: (folder: string) => Promise<NewerSession[]>
   now: () => number
 }
 
@@ -285,17 +286,16 @@ async function siblingTranscripts(transcript: string): Promise<NewerSession[]> {
   )
 }
 
-/** The sessions the fleet model holds for the folder's repository. */
-async function fleetSessions(folder: string, checkout?: string): Promise<NewerSession[]> {
+/**
+ * The sessions the fleet model holds for the folder's repository: every folder of that repository
+ * or, outside a checkout, the folder at that very path. A folder is never picked for holding the
+ * starting one, since it may be another project's.
+ */
+async function fleetSessions(folder: string): Promise<NewerSession[]> {
   const { scanFolders } = await import('./claude-reader')
-  const folders = await scanFolders()
+  const [folders, { repoId }] = await Promise.all([scanFolders(), probeGitMeta(folder)])
   const at = path.resolve(folder)
-  const own =
-    folders
-      .filter((f) => at === f.path || at.startsWith(f.path + path.sep))
-      .sort((a, b) => b.path.length - a.path.length)[0] ?? folders.find((f) => f.path === checkout)
-  if (!own) return []
-  const repo = own.repoId ? folders.filter((f) => f.repoId === own.repoId) : [own]
+  const repo = folders.filter((f) => (repoId ? f.repoId === repoId : path.resolve(f.path) === at))
   return repo.flatMap((f) =>
     f.sessions.map((s) => ({
       id: s.sessionId,
@@ -387,7 +387,7 @@ export function createSessionStartInjection(
         return null
     }
 
-    const sessions = await within(deps.sessions(cwd, loc.checkout), SESSIONS_WAIT_MS, null)
+    const sessions = await within(deps.sessions(cwd), SESSIONS_WAIT_MS, null)
     const others =
       sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
 
