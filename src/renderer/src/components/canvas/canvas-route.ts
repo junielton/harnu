@@ -337,7 +337,7 @@ function lanesOf(
   }
   const frameOf = (node: RouteNode): RouteFrame | undefined =>
     frames.find((f) => f.around.includes(node.id))
-  // A frame with no node left is drawn but takes no room in the outer lanes' margins.
+  // The outer lanes go round frames too, an emptied one included: it keeps its last size.
   const everything = [...nodes, ...frames.filter((f) => f.width > 0)]
   const leftmost = Math.min(...everything.map((b) => b.x))
   const rightmost = Math.max(...everything.map(right))
