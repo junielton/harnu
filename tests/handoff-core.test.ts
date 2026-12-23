@@ -375,6 +375,23 @@ describe('budget', () => {
     expect([...new Set(seen)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
   })
 
+  it('cuts the text of a borrowed question, never its age, at the last overflow step', () => {
+    const input = heavy(5_400)
+    const at = new Date(Date.parse(input.now) - 2 * 3_600_000).toISOString()
+    const question = 'q'.repeat(400)
+    const page = deriveHandoff({
+      ...input,
+      questions: [],
+      next: { text: question, source: 'session', at },
+      lastSession: { conclusion: '', questions: [question], page: 'sessions/s', at }
+    })
+    for (const heading of ['Next action', 'Open questions']) {
+      const [row] = section(page, heading)
+      expect(row, heading).toMatch(/… · 2 h ago$/)
+      expect(row.length, heading).toBe(160)
+    }
+  })
+
   it('cuts the title too at the last overflow step', () => {
     const long = { ...heavy(5_400), branch: { ...full().branch!, name: `feat/${'t'.repeat(300)}` } }
     const title = deriveHandoff(long)

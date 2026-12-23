@@ -372,7 +372,11 @@ describe('the mission rung', () => {
 })
 
 describe('open work on a mission', () => {
-  const pr = (number: number, state: 'OPEN' | 'MERGED', conclusion?: string): object => ({
+  const pr = (
+    number: number,
+    state: 'OPEN' | 'MERGED' | 'CLOSED',
+    conclusion?: string
+  ): object => ({
     number,
     headRefName: `feat/${number}`,
     baseRefName: 'main',
@@ -451,6 +455,43 @@ describe('open work on a mission', () => {
     )
     await writer()(repo, SID)
     expect(next()).toBe(step9)
+  })
+
+  it('skips a step with a merged and a closed pull request', async () => {
+    // The closed one is the newer: merged still stands for the step.
+    await mission(
+      [pr(41, 'MERGED'), pr(43, 'CLOSED')],
+      [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
+    )
+    await writer()(repo, SID)
+    expect(next()).toBe(step9)
+  })
+
+  // The record does not say which pull request a blocker waits for, so the open one holds it: a
+  // question asked twice is safer than one lost. The mission views hide it after the first merge.
+  it('keeps asking a pr-merged blocker while a follow-up is open', async () => {
+    const blocked = (prs: number[]): object => ({
+      ...step('stp-1', 'Land it', prs, [checked]),
+      blockers: [
+        {
+          id: 'blk-1',
+          reason: 'The follow-up has to be merged first',
+          ask: 'Merge the follow-up',
+          owner: 'operator',
+          clearsWhen: 'pr-merged',
+          since: '2026-12-23T10:00:00Z'
+        }
+      ]
+    })
+    const asked = '- Merge the follow-up (mission mnt-0a1b2c3d)'
+
+    await mission([pr(41, 'MERGED'), pr(43, 'OPEN')], [blocked([41, 43]), todo])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toContain(asked)
+
+    await mission([pr(41, 'MERGED'), pr(43, 'MERGED')], [blocked([41, 43]), todo])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).not.toContain(asked)
   })
 
   it('lists a second session check still open on a merged step', async () => {
