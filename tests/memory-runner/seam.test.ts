@@ -79,7 +79,7 @@ function target(file: string, from: string): string | null {
 }
 
 const INSIDE = /^(memory-runner\/|memory-[^/]*$|mcp\/memory-[^/]*$)/
-const NEVER = /(^|\/)(automations(\/|$)|scheduler-[^/]*$)|^mcp\/(scope|server)(\.ts)?$/
+const NEVER = /(^|\/)(automations(\/|$)|scheduler-[^/]*$)|^mcp\/(scope|server)(\.[jt]s)?$/
 
 /** What the ratchet refuses in one file of the runner. */
 function violations(file: string, source: string): string[] {
