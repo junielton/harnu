@@ -67,6 +67,9 @@ export interface ValidProposal extends RawProposal {
   taint?: 'tool-output'
 }
 
+export type ParkReason =
+  'approval-on' | 'tainted' | 'rule' | 'risky-body' | 'supersedes-human-or-agent'
+
 export type Refusal =
   | 'BAD_KIND'
   | 'BAD_TITLE'
@@ -460,4 +463,46 @@ export function matchSupersede(
   // The sort is stable, so equal counts keep the newest first.
   const [watched] = [...sameKind].sort((a, b) => shared(b) - shared(a))
   return watched && shared(watched) > 0 ? { target: watched, via: 'watches' } : null
+}
+
+// ---- Apply or park --------------------------------------------------------------
+
+/** What an injected directive needs: a URL, a command line, a tool-call shape, a code block. */
+const RISKY: readonly RegExp[] = [
+  /https?:\/\/|www\./i,
+  /^\s*(\$|#|>|PS>)\s/m,
+  /mcp__|Bash\(|<\/?tool/,
+  /^\s*(```|~~~)/m
+]
+
+/** Full-width and invisible characters must not spell past the patterns. */
+function isRisky(text: string): boolean {
+  const plain = normalizeBreaks(text)
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+  return RISKY.some((pattern) => pattern.test(plain))
+}
+
+/**
+ * Whether a proposal writes itself or waits for the operator. Each condition is checked in order and
+ * the first that fails names the park. The caller refuses a duplicate before asking.
+ */
+export function applyDecision(
+  p: ValidProposal,
+  match: ReturnType<typeof matchSupersede>,
+  ctx: { approvalOn: boolean }
+): { decision: 'auto'; reason: 'clean' } | { decision: 'park'; reason: ParkReason } {
+  const park = (reason: ParkReason): { decision: 'park'; reason: ParkReason } => ({
+    decision: 'park',
+    reason
+  })
+  if (ctx.approvalOn) return park('approval-on')
+  if (p.taint) return park('tainted')
+  if (p.kind === 'rule') return park('rule')
+  if (isRisky(p.title) || isRisky(p.body)) return park('risky-body')
+  // Consolidation never silently retires what a person or a session wrote (D-7).
+  if (match && 'target' in match && match.target.author !== 'worker') {
+    return park('supersedes-human-or-agent')
+  }
+  return { decision: 'auto', reason: 'clean' }
 }
