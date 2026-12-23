@@ -118,6 +118,7 @@ beforeAll(async () => {
         now: REPLAY
       }),
     writeHandoff: async () => undefined,
+    captureRefusal: async () => null,
     memoryCheckout: async (folder) =>
       resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId),
     subagentTranscripts: async (id) => listSubagentTranscripts(fx.transcriptOf(id), id),

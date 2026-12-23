@@ -31,8 +31,14 @@ const hasUndigested = computed(() => undigested.value.length > 0)
 const undigestedSessions = computed(() =>
   undigested.value.reduce((a, i) => a + orphanDigestState(i).missing, 0)
 )
-/** Harnu can retry a digest only where a repo was found to hold it. */
-const canRetryDigest = computed(() => undigested.value.some((i) => i.digest?.home))
+/** Of an item's missing digests, those its folder's switch keeps from being written. */
+const refusedCount = (i: OrphanTranscriptItem): number => i.digest?.refused?.sessions ?? 0
+const otherCount = (i: OrphanTranscriptItem): number =>
+  orphanDigestState(i).missing - refusedCount(i)
+/** Harnu can retry a digest only where a repo was found to hold it and no switch forbids it. */
+const canRetryDigest = computed(() =>
+  undigested.value.some((i) => i.digest?.home && otherCount(i) > 0)
+)
 const undigestedAck = ref(false)
 const canConfirm = computed(
   () => (!hasNotFound.value || ack.value) && (!hasUndigested.value || undigestedAck.value)
@@ -131,21 +137,37 @@ function onBackdropMousedown(e: MouseEvent): void {
                 >{{ i.repoLabel }} ·
                 {{ t('cleanup.gc.orphans.sessions', { n: i.sessionCount }, i.sessionCount) }}</span
               >
-              <span
-                v-if="orphanDigestState(i).kind === 'partial'"
-                class="break-all text-caption text-text-4"
-                :title="i.digest?.home ?? undefined"
-                data-testid="orphan-dialog-digest"
-                >{{
-                  i.digest?.home
-                    ? t(
-                        'cleanup.gc.orphans.confirm.undigested.row',
-                        { n: orphanDigestState(i).missing, home: i.digest.home },
-                        orphanDigestState(i).missing
-                      )
-                    : t('cleanup.gc.orphans.confirm.undigested.noHome')
-                }}</span
-              >
+              <template v-if="orphanDigestState(i).kind === 'partial'">
+                <span
+                  v-if="i.digest?.refused"
+                  class="break-all text-caption text-text-4"
+                  data-testid="orphan-dialog-digest"
+                  >{{
+                    t(
+                      i.digest.refused.why === 'off'
+                        ? 'cleanup.gc.orphans.confirm.undigested.off'
+                        : 'cleanup.gc.orphans.confirm.undigested.beforeOn',
+                      { n: refusedCount(i) },
+                      refusedCount(i)
+                    )
+                  }}</span
+                >
+                <span
+                  v-if="otherCount(i) > 0"
+                  class="break-all text-caption text-text-4"
+                  :title="i.digest?.home ?? undefined"
+                  data-testid="orphan-dialog-digest"
+                  >{{
+                    i.digest?.home
+                      ? t(
+                          'cleanup.gc.orphans.confirm.undigested.row',
+                          { n: otherCount(i), home: i.digest.home },
+                          otherCount(i)
+                        )
+                      : t('cleanup.gc.orphans.confirm.undigested.noHome')
+                  }}</span
+                >
+              </template>
             </span>
             <span class="text-right text-ui leading-4 tabular-nums text-text">{{
               formatBytes(i.bytes)

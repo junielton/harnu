@@ -597,6 +597,7 @@ describe('digestTargetAllowed', () => {
           gatherGit: async () => ({ kind: 'not-a-repo' }),
           writeDigest,
           writeHandoff,
+          captureRefusal: async () => null,
           memoryCheckout: async (folder) => folder,
           now: () => Date.parse('2026-11-03T12:00:00.000Z'),
           setTimer: () => 0,

@@ -103,6 +103,21 @@ export function orphanDigestState(item: OrphanTranscriptItem): OrphanDigestState
   return { kind: 'partial', missing: d.total - d.done }
 }
 
+/** The row chip's key and count when some session has no digest: it says why, when known. */
+export function orphanDigestChip(item: OrphanTranscriptItem): { key: string; n: number } {
+  const { missing } = orphanDigestState(item)
+  const refused = item.digest?.refused
+  const key = !refused
+    ? 'partial'
+    : refused.why === 'off'
+      ? 'off'
+      : // Sessions that ran while off are only part of what is missing: the chip counts them all.
+        refused.sessions < missing
+        ? 'partial'
+        : 'beforeOn'
+  return { key: `cleanup.gc.orphans.digest.${key}`, n: missing }
+}
+
 /** The items the operator must explicitly choose to trash without a digest. */
 export function undigestedItems(items: readonly OrphanTranscriptItem[]): OrphanTranscriptItem[] {
   return items.filter((i) => orphanDigestState(i).kind === 'partial')
