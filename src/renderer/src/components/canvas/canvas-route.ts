@@ -84,6 +84,14 @@ const SHARED_GAP = 24
 /** Two runs side by side for longer than this read as one line: one of the arrows is hidden. */
 const HIDDEN_AT = 24
 const CROSSING_COST = 100
+/** A straight run closer than this to a node that is not one of its ends hugs it. */
+const HUG_GAP = 10
+/** More than any other lane of the same shape costs: in the last step, the next lane wins. */
+const HUG_COST = 3
+/** Two arrows leaving one side of a node may run as one this far: it is a fork. */
+const TRUNK = 96
+/** An arrow this much longer than the straight turns between its ends goes round the board. */
+const ROUND = 600
 const SHARED_COST = 10
 const HIDDEN_COST = 20
 /** One more point of cost for each this much an arrow goes beyond its ends' distance. */
@@ -389,8 +397,14 @@ interface Placed {
   bounds: RouteBox
   /** Nodes and frame names the line passes inside. */
   crossed: number
+  /** Nodes a straight run is nearly touching. */
+  hugs: number
   /** Arrows it runs along for long enough to hide one of the two. */
   hidden: number
+  /** How much longer the line is than the straight turns between its ends. */
+  excess: number
+  /** What it was drawn with, to weigh it again. */
+  drawnWith: { laneOf: LaneOf; startAt: number; endAt: number }
   cost: number
 }
 
@@ -467,25 +481,33 @@ interface Against {
   unlike: readonly Placed[]
   /** The first pass, where every end is still in the middle of its side. */
   endsNotSplit: boolean
+  /** Is the shared start of a fork forgiven? Only for an arrow that would go round without. */
+  forks: boolean
+  /** Does a run beside a node cost? Only in the last step, when every other line is known. */
+  hugging: boolean
 }
 
 function against(
   board: Board,
   arrow: RouteArrow,
   placed: readonly Placed[],
-  endsNotSplit: boolean
+  endsNotSplit: boolean,
+  { forks = false, hugging = false } = {}
 ): Against {
   const unlike = placed.filter(
     (p) =>
       p.arrow.look !== arrow.look ||
       (p.arrow.source !== arrow.source && p.arrow.target !== arrow.target)
   )
-  return { board, arrow, placed, unlike, endsNotSplit }
+  return { board, arrow, placed, unlike, endsNotSplit, forks, hugging }
 }
+
+/** A way that is clear and not round the board. */
+const isShort = (p: Placed): boolean => p.excess <= ROUND && p.crossed === 0 && p.hidden === 0
 
 /** Draw one candidate and add up what is wrong with it. */
 function weigh(
-  { board, arrow, placed, unlike, endsNotSplit }: Against,
+  { board, arrow, placed, unlike, endsNotSplit, forks, hugging }: Against,
   shape: Shape,
   laneOf: LaneOf,
   startAt: number,
@@ -514,19 +536,27 @@ function weigh(
   const passes = (box: RouteBox): boolean =>
     !clear(bounds, box, 0) && segments.some((s) => enters(s, box, INSIDE))
   let crossed = 0
+  let hugs = 0
   let cost = 0
   for (const node of board.nodes.values()) {
     if (node === source || node === target) continue
     // A node holding both ends is a backdrop: there is no way around it.
     if (contains(node, source) && contains(node, target)) continue
     if (passes(node)) crossed++
+    else if (
+      kind === 'path' &&
+      !clear(bounds, node, HUG_GAP) &&
+      segments.some((s) => enters(s, node, -HUG_GAP))
+    ) {
+      hugs++
+    }
   }
   for (const frame of board.frames) {
     if (frame.name && passes(frame.name)) crossed++
     const own = frame.around.includes(source.id) || frame.around.includes(target.id)
     if (!own && passes(frame)) cost += kind === 'curve' ? 40 : 4
   }
-  cost += crossed * CROSSING_COST
+  cost += crossed * CROSSING_COST + (hugging ? hugs * HUG_COST : 0)
 
   // An arrival and a departure on one side of a node are split before they are drawn.
   const stubsIn = (p: Placed): [Segment, Segment][] => {
@@ -540,16 +570,30 @@ function weigh(
     return out
   }
   const pieces = kind === 'curve' ? coarse(points) : segments
+  // Arrows that leave one side of a node from one point start as one line: a fork, not a hiding.
+  const forkWith = (p: Placed): [Segment, Segment] | null =>
+    forks &&
+    p.arrow.source === arrow.source &&
+    p.start.side === start.side &&
+    p.start.x === start.x &&
+    p.start.y === start.y &&
+    runs.length > 0 &&
+    p.runs.length > 0
+      ? [runs[0], p.runs[0]]
+      : null
   let hidden = 0
   for (const other of unlike) {
     if (clear(bounds, other.bounds, SHARED_GAP)) continue
     const split = endsNotSplit ? stubsIn(other) : []
+    const fork = forkWith(other)
     let most = 0
     for (const run of runs) {
       let longest = -Infinity
       for (const theirs of other.runs) {
         if (split.some(([mine, his]) => mine === run && his === theirs)) continue
-        longest = Math.max(longest, besideBy(run, theirs) ?? -Infinity)
+        const beside = besideBy(run, theirs) ?? -Infinity
+        if (beside <= TRUNK && fork?.[0] === run && fork[1] === theirs) continue
+        longest = Math.max(longest, beside)
       }
       most = Math.max(most, longest)
       if (longest > -SHARED_GAP) cost += SHARED_COST
@@ -584,7 +628,23 @@ function weigh(
   cost += endAt === 0.75 ? 0.5 : endAt === 0.9 ? 1 : 0
   for (const lane of lines.values()) cost += 0.01 * lane
 
-  return { arrow, kind, start, end, turns, runs, points, pieces, bounds, crossed, hidden, cost }
+  return {
+    arrow,
+    kind,
+    start,
+    end,
+    turns,
+    runs,
+    points,
+    pieces,
+    bounds,
+    crossed,
+    hugs,
+    hidden,
+    excess,
+    drawnWith: { laneOf, startAt, endAt },
+    cost
+  }
 }
 
 /**
@@ -624,7 +684,8 @@ function inLanes(on: Against, shape: Shape, startAt: number, endAt: number): Pla
     }
   }
   // One line has nothing to add to the single lane, and a clean line nothing to gain.
-  if (lines.length < 2 || (best!.crossed === 0 && best!.hidden === 0)) return best!
+  const clean = best!.crossed === 0 && best!.hidden === 0 && !(on.hugging && best!.hugs > 0)
+  if (lines.length < 2 || clean) return best!
   const chosen = new Map(lines.map((line) => [line, single]))
   for (let pass = 0; pass < 2; pass++) {
     for (const line of lines) {
@@ -668,17 +729,34 @@ function routeRows(input: RouteInput): Route[] {
   // First pass: which shape, with every end in the middle of its side.
   const first: Placed[] = []
   const shapes = new Map<string, Shape>()
+  const forking = new Set<string>()
   for (const arrow of order) {
     const source = nodes.get(arrow.source)!
     const target = nodes.get(arrow.target)!
-    const on = against(board, arrow, first, true)
-    let best: { shape: Shape; placed: Placed } | undefined
-    for (const shape of shapesFor(source, target, rows.get(source.id)!, rows.get(target.id)!)) {
-      const placed = inLanes(on, shape, 0.5, 0.5)
-      if (!best || better(placed, best.placed)) best = { shape, placed }
+    const options = shapesFor(source, target, rows.get(source.id)!, rows.get(target.id)!)
+    const choose = (on: Against, among: Shape[]): { shape: Shape; placed: Placed } =>
+      among
+        .map((shape) => ({ shape, placed: inLanes(on, shape, 0.5, 0.5) }))
+        .reduce((best, next) => (better(next.placed, best.placed) ? next : best))
+    let best = choose(against(board, arrow, first, true), options)
+    // Going round the board only to stay off a sibling's first stretch is worse than sharing it.
+    // Never from a diamond, where a "no" must not hide under a "yes".
+    if (best.placed.excess > ROUND && source.shape !== 'diamond') {
+      // Only a shape that leaves by a side a sibling already uses has a fork to forgive.
+      const sides = new Set(
+        first.filter((p) => p.arrow.source === source.id).map((p) => p.start.side)
+      )
+      const siblings = options.filter((shape) => sides.has(shape.from))
+      const forked =
+        siblings.length > 0 && choose(against(board, arrow, first, true, { forks: true }), siblings)
+      // The way round uses no fork, so the two costs compare.
+      if (forked && isShort(forked.placed) && forked.placed.cost < best.placed.cost) {
+        best = forked
+        forking.add(arrow.id)
+      }
     }
-    first.push(best!.placed)
-    shapes.set(arrow.id, best!.shape)
+    first.push(best.placed)
+    shapes.set(arrow.id, best.shape)
   }
 
   // Second pass: a side with both arrivals and departures splits them.
@@ -691,7 +769,7 @@ function routeRows(input: RouteInput): Route[] {
     const shape = shapes.get(arrow.id)!
     const startAt = both(arrow.source, shape.from) ? 2 / 3 : 0.5
     const endAt = both(arrow.target, shape.to) ? 1 / 3 : 0.5
-    const on = against(board, arrow, final, false)
+    const on = against(board, arrow, final, false, { forks: forking.has(arrow.id) })
     let best = inLanes(on, shape, startAt, endAt)
     // Another end costs a little: it is only worth a look when something is in the way here.
     if (best.crossed > 0 || best.hidden > 0 || best.cost >= SHARED_COST) {
@@ -702,6 +780,19 @@ function routeRows(input: RouteInput): Route[] {
         ? { ...best, kind: 'search', turns: [], runs: [], points: [], pieces: [] }
         : best
     )
+  }
+
+  // Last, with every line drawn: a run beside a node takes another lane when that hides no more.
+  for (const [i, drawn] of final.entries()) {
+    if (drawn.hugs === 0 || drawn.kind !== 'path') continue
+    const { arrow, drawnWith } = drawn
+    const others = final.filter((_, j) => j !== i)
+    const forks = forking.has(arrow.id)
+    const on = against(board, arrow, others, false, { forks, hugging: true })
+    const shape = shapes.get(arrow.id)!
+    const now = weigh(on, shape, drawnWith.laneOf, drawnWith.startAt, drawnWith.endAt)
+    const next = inLanes(on, shape, drawnWith.startAt, drawnWith.endAt)
+    if (next.crossed === 0 && next.hidden <= now.hidden && next.hugs < now.hugs) final[i] = next
   }
 
   const pills = placePills(board, final, arrows)
