@@ -2193,26 +2193,33 @@ const viewCanvasHandler: Handler = async (args, ctx) => {
   // Canvas map S-4: the read half of `draw_canvas`. The same path rules, the saved file (not a
   // pane's unsaved edits), no pane and no focus.
   const folder = ctx.folder
-  if (!folder) return errorResult('BAD_ARGS: folder is required')
+  if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
   await dataDirReady(folder)
   const target = resolveCanvasWritePath(folder, strField(args, 'path'))
-  if (!target.ok) return errorResult(`${target.code}: ${target.error}`)
+  if (!target.ok) return canvasRefused(target.code, target.error)
   const read = await readCanvasFile(target.path)
-  if (!read.ok) return errorResult(`${canvasVerbCode(read.code)}: ${read.error}`)
+  if (!read.ok) return canvasRefused(canvasVerbCode(read.code), read.error)
 
   const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
   const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
   const unknown = ids?.filter((id) => !known.has(id)) ?? []
-  if (unknown.length > 0) return errorResult(`UNKNOWN_ID: not on the board: ${unknown.join(', ')}`)
+  if (unknown.length > 0) {
+    return canvasRefused('UNKNOWN_ID', `not on the board: ${unknown.join(', ')}`)
+  }
 
   const picture = await requestCanvasPicture(ctx.bridge, target.path, read.doc, ids)
   if (!picture.ok) {
-    return errorResult(`${picture.code}: ${CANVAS_PICTURE_ERRORS[picture.code]}`)
+    return canvasRefused(picture.code, CANVAS_PICTURE_ERRORS[picture.code])
   }
   return resultWithPicture(
     { ok: true, path: target.path, ...picture.size, problems: picture.problems },
     picture.data
   )
+}
+
+/** A refused `view_canvas`: `ok: false` with the code S-4 names, as an error result. */
+function canvasRefused(error: string, message: string): ReturnType<typeof textResult> {
+  return { ...textResult({ ok: false, error, message }), isError: true }
 }
 
 const CANVAS_PICTURE_ERRORS: Record<CanvasPictureCode, string> = {
