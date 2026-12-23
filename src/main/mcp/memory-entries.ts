@@ -272,7 +272,7 @@ function pathsOverlap(a: string, b: string): boolean {
   return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)
 }
 
-function looksLikePath(watch: string): boolean {
+export function looksLikePath(watch: string): boolean {
   return watch.includes('/') || /\.[A-Za-z0-9]+$/.test(watch)
 }
 

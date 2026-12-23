@@ -18,17 +18,11 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { retractedIds } from '../mcp/memory-entries'
 import { markPageSuperseded, parseTypedPage } from '../mcp/memory-pages-core'
-import {
-  appendMemoryEntry,
-  regenerateIndex,
-  resolveMemoryLocation,
-  withPageFileLock
-} from '../mcp/memory-store'
+import { regenerateIndex, resolveMemoryLocation, withPageFileLock } from '../mcp/memory-store'
 import {
   PROPOSALS_MAX,
   applyDecision,
   bodyHash,
-  evidenceLinks,
   matchSupersede,
   validateProposal,
   type RawProposal,
@@ -36,6 +30,18 @@ import {
   type TickSignals
 } from './core'
 import { repoActivity } from './idle'
+import {
+  appendLines,
+  asProposal,
+  laneCounts,
+  loggedDigests,
+  pagesByProposal,
+  pagesFrom,
+  unsettled,
+  writePage,
+  type NewLine,
+  type Proposal
+} from './proposals'
 import {
   CLOSED_CALL_TIMEOUT_MS,
   closedCallArgv,
@@ -48,6 +54,7 @@ import { parseReply } from './reply'
 import {
   addTaskEventObserver,
   atomicWriteFile,
+  getUserProjectMemoryApproval,
   getUserProjectMemoryConsolidation,
   isFolderDenied,
   parseCard,
@@ -146,6 +153,12 @@ export type TickReport = {
 /** What the Memory pane shows of a repository's consolidation. */
 export interface ConsolidationView {
   enabled: boolean
+  /** The operator accepts every proposal before it is written. */
+  approval: boolean
+  /** Proposals parked for the operator. */
+  waiting: number
+  /** Applied proposals that can still be reverted. */
+  applied: number
   lastReport: TickReport | null
   /** The date of the oldest digest still to consolidate. */
   oldestPending: string | null
@@ -751,9 +764,90 @@ interface Tally {
   refused: number
 }
 
+/** The next `n` proposal ids of a repository, `p-<date>-<seq>`. */
+async function mintIds(memoryDir: string, n: number): Promise<string[]> {
+  const today = localDate(Date.now())
+  const first = await updateState(memoryDir, (repo) => {
+    const last = repo.proposalSeq.date === today ? repo.proposalSeq.n : 0
+    repo.proposalSeq = { date: today, n: last + n }
+    return last + 1
+  })
+  return Array.from({ length: n }, (_, i) => `p-${today}-${String(first + i).padStart(4, '0')}`)
+}
+
+const digestPage = (name: string): string => `sessions/${name.slice(0, -3)}`
+
 /**
- * Writes what may be written by itself, each proposal judged against one snapshot (AC-21). The
- * switch and the block are read again before each write: `halted` says which one ended it.
+ * Writes or parks every proposal the log holds as `proposed`, all judged against one snapshot
+ * (AC-21). The switch and the block are read again before each: `halted` says which one ended it,
+ * and what is left stays `proposed` for the next tick.
+ */
+async function settle(
+  folder: string,
+  memoryDir: string,
+  pending: Proposal[]
+): Promise<Omit<Tally, 'proposed'> & { halted: Refusal | null }> {
+  const done = { applied: 0, parked: 0, refused: 0 }
+  if (pending.length === 0) return { ...done, halted: null }
+  const own = await pagesFrom(memoryDir, new Set(pending.map((p) => p.content.digest!)))
+  const live = (await readLiveTargets(memoryDir)).filter((t) => !own.has(t.page))
+  // A page with no log line yet is one a restart cut off right after it was written.
+  const written = await pagesByProposal(memoryDir)
+  for (const p of pending) {
+    const halted = await refusal(folder)
+    if (halted) return { ...done, halted }
+    const { content } = p
+    const about = {
+      id: p.id,
+      actor: 'runner' as const,
+      digest: content.digest,
+      spans: content.spans
+    }
+    const proposal = asProposal(content)
+    const match = matchSupersede(proposal, live)
+    const refuse = async (code: 'DUPLICATE' | 'WRITE_FAILED'): Promise<void> => {
+      done.refused++
+      await appendLines(memoryDir, [
+        { id: p.id, actor: 'runner', state: 'refused', code, digest: content.digest }
+      ])
+    }
+    let page = written.get(p.id)
+    if (!page) {
+      if (match && 'duplicate' in match) {
+        await refuse('DUPLICATE')
+        continue
+      }
+      const approvalOn = await getUserProjectMemoryApproval(folder)
+      const decided = applyDecision(proposal, match, { approvalOn })
+      if (decided.decision === 'park') {
+        done.parked++
+        const { kind, title, body } = content
+        await appendLines(memoryDir, [
+          { ...about, state: 'parked', reason: decided.reason, kind, title, body }
+        ])
+        continue
+      }
+      const result = await writePage(memoryDir, p, {
+        author: 'worker',
+        supersedes: match?.target.id,
+        now: Date.now()
+      }).catch(() => ({ ok: false }) as const)
+      if (!result.ok) {
+        await refuse('WRITE_FAILED')
+        continue
+      }
+      page = result.page
+    }
+    done.applied++
+    await appendLines(memoryDir, [{ ...about, state: 'applied', page }])
+  }
+  return { ...done, halted: await refusal(folder) }
+}
+
+/**
+ * Checks a reply, logs every proposal of it in one write, then settles them. A reply that reaches
+ * the log is never asked for again; one of a repository turned off or blocked by now reaches
+ * nothing.
  */
 async function apply(
   job: Job,
@@ -761,57 +855,58 @@ async function apply(
 ): Promise<{ tally: Tally; halted: Refusal | null }> {
   const tally: Tally = { proposed: raw.length, applied: 0, parked: 0, refused: 0 }
   const { memoryDir } = job.location
+  const digest = job.staged.digestPage
   const live = await readLiveTargets(memoryDir)
   const seen = new Set<string>()
+  const lines: Omit<NewLine, 'id'>[] = []
   for (const [index, proposal] of raw.entries()) {
     // Checking one is synchronous work over the whole staged input: typing gets a turn between two.
     await nextTurn()
+    const refused = (code: NewLine['code']): void => {
+      tally.refused++
+      lines.push({ actor: 'runner', state: 'refused', code, digest })
+    }
     const checked = index < PROPOSALS_MAX ? validateProposal(proposal, job.staged) : null
     if (!checked?.ok) {
-      tally.refused++
+      refused(checked ? checked.code : 'PROPOSAL_LIMIT')
       continue
     }
     const p = checked.proposal
     const twin = [p.kind, p.title.toLowerCase(), bodyHash(p.body)].join('\n')
     const match = matchSupersede(p, live)
     if (seen.has(twin) || (match && 'duplicate' in match)) {
-      tally.refused++
+      refused('DUPLICATE')
       continue
     }
     seen.add(twin)
-    // The approval switch arrives with the Proposed lane (S-5).
-    if (applyDecision(p, match, { approvalOn: false }).decision === 'park') {
-      tally.parked++
-      continue
-    }
-    const halted = await refusal(job.repo)
-    if (halted) return { tally, halted }
-    const now = Date.now()
-    const today = localDate(now)
-    const n = await updateState(memoryDir, (repo) => {
-      const last = repo.proposalSeq
-      repo.proposalSeq = { date: today, n: last.date === today ? last.n + 1 : 1 }
-      return repo.proposalSeq.n
+    const { evidence, ...text } = p
+    lines.push({
+      actor: 'runner',
+      state: 'proposed',
+      digest,
+      spans: evidence,
+      ...text,
+      date: job.staged.date,
+      sessionId: job.sessionId
     })
-    const written = await appendMemoryEntry({
-      memoryDir,
-      page: `pages/${p.kind}-page`,
-      entry: p.body,
-      title: p.title,
-      author: 'worker',
-      sessionId: job.sessionId,
-      now,
-      watches: p.watches,
-      supersedes: match?.target.id,
-      evidence: evidenceLinks(p, job.staged.digestPage),
-      validFrom: job.staged.date,
-      proposal: `p-${today}-${String(n).padStart(4, '0')}`,
-      taint: p.taint
-    }).catch(() => ({ ok: false }) as const)
-    if (written.ok) tally.applied++
-    else tally.refused++
   }
-  return { tally, halted: await refusal(job.repo) }
+  const off = await refusal(job.repo)
+  if (off) return { tally, halted: off }
+  const ids = await mintIds(memoryDir, lines.length)
+  await appendLines(
+    memoryDir,
+    lines.map((line, i) => ({ ...line, id: ids[i] }))
+  )
+  const mine = new Set(ids)
+  const done = await settle(
+    job.repo,
+    memoryDir,
+    (await unsettled(memoryDir)).filter((p) => mine.has(p.id))
+  )
+  tally.applied = done.applied
+  tally.parked = done.parked
+  tally.refused += done.refused
+  return { tally, halted: done.halted }
 }
 
 /** The call of one job, its charge, what it wrote and its report. Returns when the next is due. */
@@ -860,6 +955,20 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   // A process that never started spent nothing, and says nothing about the digest.
   const ran = ended.how !== 'no-start'
   const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
+  // The second failure of a digest gives it up, and the log says so.
+  const failures = (await readState()).repos[memoryDir]?.failures
+  if (!ok && !halted && ran && status !== 'stopped' && failures?.digest === job.digest) {
+    const [id] = await mintIds(memoryDir, 1)
+    await appendLines(memoryDir, [
+      {
+        id,
+        actor: 'runner',
+        state: 'refused',
+        code: 'TICK_FAILED',
+        digest: digestPage(job.digest)
+      }
+    ])
+  }
 
   /** What this tick leaves behind it in the queue. */
   const settle = (repo: RepoState): void => {
@@ -933,6 +1042,13 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   }
 
   await completeSupersedes(at.memoryDir)
+  // What a quit, or a switch flipped in the middle of a tick, left half done: finished with no call.
+  const left = await settle(folder, at.memoryDir, await unsettled(at.memoryDir))
+  if (left.halted) {
+    await skip(at, left.halted)
+    return null
+  }
+  const logged = await loggedDigests(at.memoryDir)
 
   const before = await updateState(at.memoryDir, (repo) => repo)
   const board = boardOf(at)
@@ -945,6 +1061,11 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const originOf = originCheck()
   let closed: string | undefined
   for (const name of pending) {
+    // Its reply is in the log already: the watermark passes it without a call.
+    if (logged.has(digestPage(name))) {
+      leave.push(name)
+      continue
+    }
     const text = await readOrNull(digestFile(at, name))
     if (text !== null) {
       // One Anthropic did not answer directly, or that cannot be read, is done with and never sent.
@@ -1198,6 +1319,8 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
   const last = repo?.lastReport ?? null
   return {
     enabled,
+    approval: await getUserProjectMemoryApproval(at.checkout),
+    ...(await laneCounts(at.memoryDir)),
     lastReport: last && otherModel ? { ...last, otherModel } : last,
     oldestPending: pending[0]?.slice(0, 10) ?? null,
     pending: pending.length
