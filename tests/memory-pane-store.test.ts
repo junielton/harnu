@@ -203,3 +203,36 @@ describe('the text the pane hands to the renderer', () => {
     }
   })
 })
+
+describe('consolidation view (memory U3)', () => {
+  const data = { enabled: true, lastReport: null, oldestPending: '2026-11-08', pending: 2 }
+  const read = vi.fn(async () => ({ ok: true, data }))
+
+  beforeEach(() => {
+    read.mockClear()
+    ;(window as unknown as { api: unknown }).api = { memoryConsolidationView: read }
+  })
+
+  it('keeps the view of each folder, and re-reads it on every ask', async () => {
+    const memory = useMemoryStore()
+    expect(memory.consolidation(WT)).toBeNull()
+
+    await memory.loadConsolidation(WT)
+    await memory.loadConsolidation(WT)
+
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenLastCalledWith(WT)
+    expect(memory.consolidation(WT)).toEqual(data)
+    expect(memory.consolidation('/home/user/other-repo')).toBeNull()
+  })
+
+  it('drops a view it can no longer read, so the pane shows no tab for it', async () => {
+    const memory = useMemoryStore()
+    await memory.loadConsolidation(WT)
+    read.mockResolvedValueOnce({ ok: false, code: 'outside-roots' } as never)
+
+    await memory.loadConsolidation(WT)
+
+    expect(memory.consolidation(WT)).toBeNull()
+  })
+})
