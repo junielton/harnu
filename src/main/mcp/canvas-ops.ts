@@ -593,10 +593,13 @@ export function mergeNodeStyle(
 ): Record<string, unknown> | undefined {
   const existing = isRecord(props?.style) ? (props.style as Record<string, unknown>) : undefined
   const merged: Record<string, unknown> = { ...existing }
+  // Beside an icon the text is left-aligned, so `center` is a choice there and is stored.
+  const besideIcon = typeof props?.icon === 'string'
   for (const [key, value] of Object.entries(patch)) {
     const isDefault =
       Object.hasOwn(CANVAS_STYLE_DEFAULTS, key) &&
-      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value
+      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value &&
+      !(key === 'align' && besideIcon)
     if (value === null || isDefault) delete merged[key]
     else {
       // defineProperty, not assignment: a key named `__proto__` must land as data.

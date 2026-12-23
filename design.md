@@ -6928,6 +6928,10 @@ A `text` node has no frame, so its tone colours the **label** with the stroke co
 `default` keeps `--text-2`, `muted` is `--text-3`, and the other six use `--accent`,
 `--green`, `--warning`, `--red`, `--blue` and `--purple`.
 
+Writing a key's default removes it, with one exception: on a box with an `icon`, `align:
+center` is stored, because beside an icon the text is drawn left-aligned. The panel shows the
+alignment that is drawn, so such a box with no `align` shows `left`.
+
 `left`/`right` follow the edges of the shape's **text area** ("Label wrapping" below), not
 of its bounding box: an ellipse and a diamond are narrower than that box away from their
 middle. A `text` node has no frame and keeps an 8px inset.
@@ -6991,7 +6995,7 @@ same treatment as a selected node.
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a
 moving line on the path in progress. All of it is drawing only, from what the file says; a board
-with none of the new keys keeps its nodes exactly as they were. Components: `canvas-look.ts`
+with none of the new keys keeps its nodes exactly as they were. Components: `canvas-cells.ts`
 (box, frame, arrow cells), `canvas-icons.ts`, `canvas-route.ts` (pure arrow routing) and
 `canvas-routing.ts` (which puts the routes on the graph).
 
@@ -7003,7 +7007,7 @@ both.
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | icon      | 24px, 2px stroke in the box's outline colour. Box under 120px high: 12px from the left edge, centred vertically. From 120px up: 14px from the top, centred |
 | text area | beside a left icon it starts 12px after it (48px from the edge); under a top icon it starts 46px from the top; 12px from the other sides                   |
-| name      | weight 600 when the box has an icon or a subtitle. Left-aligned beside a left icon unless `align` is `right`; centred otherwise                            |
+| name      | weight 600 when the box has an icon or a subtitle. Left-aligned beside a left icon unless `align` is `center` or `right`; centred otherwise                |
 | subtitle  | 11px, `--text-3`, line height 1.4, directly under the name, same alignment. Never wraps: `…`                                                               |
 
 The name and the subtitle are centred together in the text area. When space is short the name

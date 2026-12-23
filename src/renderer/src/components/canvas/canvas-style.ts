@@ -1,3 +1,5 @@
+import { CANVAS_ICON_PATHS } from './canvas-icons'
+import { TALL_BOX } from './canvas-text'
 import type { CanvasPalette } from './canvas-theme'
 
 /**
@@ -189,10 +191,13 @@ export function mergeCanvasStyle(
 ): Record<string, unknown> | undefined {
   const existing = isRecord(props?.style) ? props.style : undefined
   const merged: Record<string, unknown> = { ...existing }
+  // Beside an icon the text is left-aligned, so `center` is a choice there and is stored.
+  const besideIcon = typeof props?.icon === 'string'
   for (const [key, value] of Object.entries(patch)) {
     const isDefault =
       Object.hasOwn(CANVAS_STYLE_DEFAULTS, key) &&
-      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value
+      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value &&
+      !(key === 'align' && besideIcon)
     if (value === null || isDefault) delete merged[key]
     else {
       // defineProperty, not assignment: a key named `__proto__` must land as data.
@@ -329,17 +334,32 @@ export function sharedStyleKeys(kinds: readonly string[]): CanvasStyleKey[] {
 /** What the panel shows for a key the selected nodes disagree on. */
 export const MIXED = 'mixed' as const
 
+/** What an absent key draws as on this node: beside a box's icon the text is left-aligned. */
+function drawnDefault(
+  node: { kind: string; props?: Record<string, unknown>; height?: number },
+  key: CanvasStyleKey
+): CanvasStyleValue {
+  const icon = node.props?.icon
+  const beside =
+    node.kind === 'box' &&
+    typeof icon === 'string' &&
+    Object.hasOwn(CANVAS_ICON_PATHS, icon) &&
+    (node.height ?? 0) < TALL_BOX
+  return key === 'align' && beside ? 'left' : CANVAS_STYLE_DEFAULTS[key]
+}
+
 /**
- * The panel's value per shared key: the value every node has (an unset key counts
- * as the key's default), or {@link MIXED} where they differ.
+ * The panel's value per shared key: the value every node is drawn with (an unset key counts
+ * as what it draws), or {@link MIXED} where they differ.
  */
 export function panelValues(
-  nodes: readonly { kind: string; props?: Record<string, unknown> }[] // `kind` may be EDGE_STYLE_KIND
+  // `kind` may be EDGE_STYLE_KIND
+  nodes: readonly { kind: string; props?: Record<string, unknown>; height?: number }[]
 ): Partial<Record<CanvasStyleKey, CanvasStyleValue | typeof MIXED>> {
   const out: Partial<Record<CanvasStyleKey, CanvasStyleValue | typeof MIXED>> = {}
   const styles = nodes.map((n) => readCanvasStyle(n.props, n.kind))
   for (const key of sharedStyleKeys(nodes.map((n) => n.kind))) {
-    const values = styles.map((s) => s[key] ?? CANVAS_STYLE_DEFAULTS[key])
+    const values = styles.map((s, i) => s[key] ?? drawnDefault(nodes[i], key))
     out[key] = values.every((v) => v === values[0]) ? values[0] : MIXED
   }
   return out

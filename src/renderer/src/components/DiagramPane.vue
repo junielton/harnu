@@ -28,6 +28,7 @@ import {
   setCanvasRubberband,
   zoomCanvasBy
 } from './canvas/canvas-graph'
+import { setCanvasFileOrder } from './canvas/canvas-routing'
 import {
   canvasImageSources,
   FRAME_SHAPE,
@@ -376,6 +377,7 @@ function wireEditing(g: Graph): void {
   }
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
+  g.on('node:change:size', restyled)
 }
 
 function refreshHistoryFlags(): void {
@@ -508,7 +510,14 @@ const panelEdgeOnly = computed<boolean>(
   () => panelCells.value.length > 0 && panelCells.value.every((c) => c.isEdge())
 )
 const panelStyleValues = computed(() =>
-  panelValues(panelCells.value.map((c) => ({ kind: cellKind(c), props: cellProps(c) })))
+  panelValues(
+    panelCells.value.map((c) => ({
+      kind: cellKind(c),
+      props: cellProps(c),
+      // An icon sits beside the text or above it by the box's height.
+      ...(c.isNode() ? { height: c.getSize().height } : {})
+    }))
+  )
 )
 /**
  * The CHOSEN tool, not the effective one: holding Space is a temporary Hand, and
@@ -1851,6 +1860,7 @@ async function save(): Promise<void> {
   saving.value = false
   if (res.ok) {
     doc.value = draft as CanvasDocument
+    if (graph.value) setCanvasFileOrder(graph.value, doc.value)
     dirty.value = false
     staleOnDisk.value = false
     dismissUnsavedToast()

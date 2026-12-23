@@ -275,7 +275,8 @@ the style keys that shape takes, each with its allowed values (`box` takes `tone
 `harnu/mockup-card` takes none). A key the shape does not take, or a value outside the
 key's list (`opacity` is the number `50`, not `"50"`), is `BAD_PROPS`. `style` merges per
 key: `null` — or the key's default value — removes it, so a reset node is identical to one
-never styled, and keys you do not name stay as they were, the operator's included.
+never styled, and keys you do not name stay as they were, the operator's included. One exception:
+on a box with an `icon` the text sits left, so `align: 'center'` is stored there.
 `update_node` with only `style` is a valid change, a `props` replace never touches the
 style, and a `style` inside `props` is refused `BAD_PROPS`.
 
