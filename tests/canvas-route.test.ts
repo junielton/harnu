@@ -13,6 +13,7 @@ import {
   type RouteNode
 } from '../src/renderer/src/components/canvas/canvas-route'
 import { TOGETHER, drawn, passesInside, together } from './helpers/canvas-route-boards'
+import release from './fixtures/canvas-route-label-board.json'
 
 /**
  * Canvas map S-2 — arrow routing, as pure geometry (spec "Arrows"). The same rules are measured on
@@ -600,5 +601,36 @@ describe('a label never sits on the part two arrows share', () => {
     expect(passesInside([[own.start, top]], label)).toBe(false)
     // Nor the sibling anywhere else: a label over its crossing names neither of the two.
     expect(passesInside(drawn(sibling), label)).toBe(false)
+  })
+})
+
+describe('a label does not cover the name of a frame', () => {
+  // A release flow drawn downwards, as the pane hands it to the router: two phases side by side,
+  // and a second "yes" whose other spots have its sibling's line under them.
+  const input = release as RouteInput
+
+  it('takes a spot clear of nodes and names before it looks at the lines under it', () => {
+    const covered = routeArrows(input).flatMap((r) => {
+      const pill = input.arrows.find((a) => a.id === r.id)!.pill
+      if (!pill) return []
+      const segments = drawn(r)
+      const lengths = segments.map(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y))
+      let left = lengths.reduce((sum, l) => sum + l, 0) * r.labelAt
+      let i = 0
+      while (left > lengths[i]) left -= lengths[i++]
+      const [a, b] = segments[i]
+      const x = a.x + ((b.x - a.x) * left) / lengths[i] - pill.width / 2
+      const y = a.y + ((b.y - a.y) * left) / lengths[i] - pill.height / 2
+      const under = (box: { x: number; y: number; width: number; height: number }): boolean =>
+        x < box.x + box.width &&
+        box.x < x + pill.width &&
+        y < box.y + box.height &&
+        box.y < y + pill.height
+      return [
+        ...input.nodes.filter(under).map((n) => `${r.id} on node ${n.id}`),
+        ...input.frames!.filter((f) => under(f.name!)).map((f) => `${r.id} on name of ${f.id}`)
+      ]
+    })
+    expect(covered).toEqual([])
   })
 })
