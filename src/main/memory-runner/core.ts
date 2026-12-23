@@ -9,7 +9,12 @@
  */
 
 import { createHash } from 'node:crypto'
-import { lintSecrets, MEMORY_ENTRY_MAX_CHARS } from '../mcp/memory-core'
+import {
+  lintSecrets,
+  MEMORY_ENTRY_MAX_CHARS,
+  renderProvenance,
+  type DigestMeta
+} from '../mcp/memory-core'
 import { mintEntryId, normalizeWatch } from '../mcp/memory-entries'
 import {
   EVIDENCE_MAX,
@@ -582,4 +587,85 @@ export function simulateSweep(
     snapshot = [...snapshot.filter((t) => !replaced.has(t.id)), ...written]
   }
   return outcomes
+}
+
+// ---- Weekly rollups -------------------------------------------------------------
+
+/** A week rolls up once its last day is more than this many days before today (D-5). */
+const ROLLUP_AFTER_DAYS = 30
+const DAY_MS = 86_400_000
+const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+$/
+
+/** A digest named by file, path or page id, as its file name without `.md`. */
+const stemOf = (name: string): string => name.slice(name.lastIndexOf('/') + 1).replace(/\.md$/, '')
+
+/** A calendar date as days since 1970-01-01, or null when it is not one. */
+function dayNumber(date: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
+  const ms = Date.parse(`${date}T00:00:00Z`)
+  return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== date ? null : ms / DAY_MS
+}
+
+/** The ISO week a day is in, and that week's Sunday. A week belongs to its Thursday's year. */
+function isoWeek(day: number): { week: string; lastDay: number } {
+  // Day 0 was a Thursday; Monday is 0 here.
+  const thursday = day - ((day + 3) % 7) + 3
+  const year = new Date(thursday * DAY_MS).getUTCFullYear()
+  const number = Math.floor((thursday - Date.UTC(year, 0, 1) / DAY_MS) / 7) + 1
+  return { week: `${year}-W${String(number).padStart(2, '0')}`, lastDay: thursday + 3 }
+}
+
+/**
+ * The weeks to fold into one page each, oldest first, with the page ids of their digests. A week is
+ * taken when it closed more than 30 days ago and none of its digests still waits to be
+ * consolidated: past the watermark and dated `backfillFrom` or later. Only `YYYY-MM-DD-<id>` files
+ * are digests, so a rollup page is never taken.
+ */
+export function planRollup(
+  digests: DigestMeta[],
+  i: { today: string; watermark: string | null; backfillFrom: string }
+): { week: string; digests: string[] }[] {
+  const today = dayNumber(i.today)
+  if (today === null) return []
+  const watermark = i.watermark === null ? null : stemOf(i.watermark)
+  const weeks = new Map<string, { lastDay: number; pages: string[]; waits: boolean }>()
+  for (const d of digests) {
+    const stem = stemOf(d.file)
+    const date = DIGEST_FILE.exec(stem)?.[1]
+    const day = date ? dayNumber(date) : null
+    if (date === undefined || day === null) continue
+    const { week, lastDay } = isoWeek(day)
+    const found = weeks.get(week) ?? { lastDay, pages: [], waits: false }
+    found.pages.push(`sessions/${stem}`)
+    if ((watermark === null || stem > watermark) && date >= i.backfillFrom) found.waits = true
+    weeks.set(week, found)
+  }
+  return [...weeks]
+    .filter(([, w]) => !w.waits && today - w.lastDay > ROLLUP_AFTER_DAYS)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([week, w]) => ({ week, digests: w.pages.sort() }))
+}
+
+/** A week's page: the counts, one line per digest linking its archived file, and the stamp. */
+export function renderRollup(week: string, digests: DigestMeta[], at: string): string {
+  const rows = [...digests].sort((a, b) => stemOf(a.file).localeCompare(stemOf(b.file)))
+  const branches = new Set(rows.flatMap((d) => d.branch ?? [])).size
+  const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+  const oneLine = (text: string): string => normalizeBreaks(text).replace(/\n+/g, ' ')
+  return [
+    `# Rollup ${week} · ${count(rows.length, 'digest', 'digests')} · ${count(branches, 'branch', 'branches')}`,
+    '',
+    ...rows.map((d) =>
+      [
+        `- ${d.date}`,
+        d.sessionShort,
+        oneLine(d.title),
+        oneLine(d.branch ?? 'no branch'),
+        `[[archive/${stemOf(d.file)}]]`
+      ].join(' · ')
+    ),
+    '',
+    renderProvenance({ author: 'worker', at }),
+    ''
+  ].join('\n')
 }
