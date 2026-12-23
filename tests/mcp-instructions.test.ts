@@ -49,7 +49,13 @@ describe('HARNU_MCP_INSTRUCTIONS_BODY content sanity', () => {
     expect(features).toMatch(
       /no `memory_read` verb[^]*`\.harnu\/memory\/hot\.md`[^]*main checkout[^]*not in git/i
     )
+    // With nothing to read it goes on, and memory stored outside the project has no file there.
+    for (const text of [body.replace(/\s+/g, ' '), features]) {
+      expect(text).toMatch(/no file there: go on without it/i)
+      expect(text).toMatch(/stored outside the project has no current file there/i)
+    }
     // `memory_read` gives `hot.md`, so it is not promised as the rest of a branch's page.
+    expect(features).toMatch(/`memory_read` returns `hot\.md`, which may be another branch/)
     expect(features).not.toMatch(/`memory_read` for the rest/)
     // The tiers: the bounded default answer, then the paginated views.
     expect(body).toMatch(/bounded/i)
