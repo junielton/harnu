@@ -761,7 +761,8 @@
     "tab": {
       "hot": "hot",
       "decisions": "decisões",
-      "timeline": "timeline"
+      "timeline": "timeline",
+      "proposed": "Propostas"
     },
     "empty": {
       "title": "Ainda sem memória de projeto",
@@ -827,6 +828,25 @@
       "noCommitsHint": "Escrito só a partir da conversa: nenhum commit é atribuído à sessão.",
       "noGitHint": "Esta pasta não é um repositório git, então o digest não tem evidência de git.",
       "orphanHint": "Recuperado do transcript de uma pasta removida antes de o Cleanup poder mandá-lo para a lixeira."
+    },
+    "sweep": {
+      "never": "Nenhuma varredura ainda. A primeira roda quando o repositório estiver parado.",
+      "ok": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} retidas",
+      "okRefused": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} retidas, {refused} recusadas",
+      "error": "A sessão {session} não foi consolidada: a chamada falhou",
+      "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
+      "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
+      "skipped": {
+        "nothing-new": "Nada novo para consolidar",
+        "repo-working": "Aguardando: há uma sessão trabalhando aqui",
+        "repo-recently-active": "Aguardando: este repositório teve atividade nos últimos 10 minutos",
+        "runner-busy": "Aguardando: outro repositório está sendo consolidado",
+        "daily-budget": "Pausado por hoje: o orçamento diário deste repositório acabou",
+        "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
+        "consolidation-off": "A consolidação está desativada",
+        "blocked": "Pausado: os agentes estão bloqueados nesta pasta"
+      },
+      "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
     }
   },
   "explorerPane": {
@@ -922,7 +942,12 @@
     },
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
-    "openFolder": "Abrir pasta"
+    "openFolder": "Abrir pasta",
+    "memoryConsolidationOn": "Ativar consolidação de memória…",
+    "memoryConsolidationOff": "Desativar consolidação de memória",
+    "memoryConsolidationTitle": "Ativar consolidação de memória",
+    "memoryConsolidationDisclosure": "O Harnu vai enviar trechos de transcript e resumos das sessões deste repo ao provedor de modelo configurado, pelo seu CLI `claude`, para gravar na memória do projeto o que elas decidiram. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
+    "memoryConsolidationConfirm": "Ativar"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",

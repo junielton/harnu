@@ -1462,6 +1462,15 @@ export const useSessionsStore = defineStore('sessions', () => {
   const orchestratorDefaultPaths = ref<Set<string>>(new Set())
 
   /**
+   * Repositories whose memory consolidation is ON (the `memoryConsolidation` flag in
+   * `projects.json`, memory U3). Track-the-ON-set, default OFF. Hydrated on `reloadModel()` and
+   * mirrored from every `memory:consolidation:set` response.
+   */
+  const memoryConsolidationPaths = ref<Set<string>>(new Set())
+  /** The folder whose turn-on disclosure is open, or null. */
+  const consolidationPrompt = ref<string | null>(null)
+
+  /**
    * Set of normalized absolute paths whose operator-opened terminals agents may read (the
    * `agentTerminalRead` flag in `projects.json#projects[]`, T481). Track-the-ON-set like
    * `orchestratorDefaultPaths` (default OFF). EXACT-PATH ONLY — a linked worktree never
@@ -4945,6 +4954,34 @@ export const useSessionsStore = defineStore('sessions', () => {
     return !autoOrganizeOffPaths.value.has(path)
   }
 
+  async function setMemoryConsolidation(path: string, on: boolean): Promise<void> {
+    const res = await window.api.memoryConsolidationSet(path, on)
+    if (!res.ok) return
+    const next = new Set(memoryConsolidationPaths.value)
+    if (res.enabled) next.add(path)
+    else next.delete(path)
+    memoryConsolidationPaths.value = next
+  }
+
+  /**
+   * The folder menu's switch. Turning it on sends transcript excerpts to the model, so it only
+   * opens the disclosure; turning it off takes effect at once.
+   */
+  async function toggleMemoryConsolidation(path: string): Promise<void> {
+    if (memoryConsolidationPaths.value.has(path)) await setMemoryConsolidation(path, false)
+    else consolidationPrompt.value = path
+  }
+
+  async function confirmMemoryConsolidation(): Promise<void> {
+    const path = consolidationPrompt.value
+    consolidationPrompt.value = null
+    if (path) await setMemoryConsolidation(path, true)
+  }
+
+  function cancelMemoryConsolidation(): void {
+    consolidationPrompt.value = null
+  }
+
   /**
    * T191: manually set (or clear) a worktree's `bornFrom` lineage edge — the
    * folder menu's "Set parent folder" / "Clear parent folder". Persists via
@@ -5987,6 +6024,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // the ref's own doc comment): only EXPLICIT `false` lands here.
     autoOrganizeOffPaths.value = new Set(
       userProjects.filter((p) => p.autoOrganizeCards === false).map((p) => p.path)
+    )
+    memoryConsolidationPaths.value = new Set(
+      userProjects.filter((p) => p.memoryConsolidation).map((p) => p.path)
     )
     // Refresh the orchestrator-role mirror (T98) from the durable main-process
     // truth (`armed.json`), so a restart never visually demotes a still-armed
@@ -7476,6 +7516,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     agentDeniedPaths,
     aliasFromBranchPaths,
     autoOrganizeOffPaths,
+    memoryConsolidationPaths,
+    consolidationPrompt,
+    toggleMemoryConsolidation,
+    confirmMemoryConsolidation,
+    cancelMemoryConsolidation,
     orchestratorSessionIds,
     orchestratorDefaultPaths,
     terminalReadPaths,
