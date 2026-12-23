@@ -1,0 +1,646 @@
+/**
+ * The shell of the typed handoff (memory U2): gathers what `deriveHandoff` renders and writes
+ * `hot.md`. It reads local git in the session's own folder, the repo's memory (cards, decisions,
+ * digests), the mission record, the spec a card names and the last-known PR list. It never runs
+ * `gh` and never fetches.
+ *
+ * Every write of `hot.md` also stores the page as a snapshot of its branch under `userData`, the
+ * newest {@link SNAPSHOTS_KEPT} per memory, so a session starting on a branch can be given that
+ * branch's page. A snapshot is named by a hash of the branch: the raw name is stored nowhere.
+ *
+ * Every copied value is sanitized (control characters out, secrets masked) before the core sees
+ * it, and a row that still trips the secrets check is left out.
+ */
+
+import { createHash } from 'node:crypto'
+import { readFileSync, promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { app } from 'electron'
+import { repoRoot } from './data-dir'
+import { atomicWriteFile } from './mcp/atomic-write'
+import { shortSessionId } from './mcp/digest-core'
+import {
+  branchKeyOf,
+  branchWords,
+  deriveHandoff,
+  handoffGenerated,
+  handoffLabelsFor,
+  handoffNotes,
+  isTypedHandoff,
+  lastSessionFromDigest,
+  type LastSession,
+  pickNext,
+  rankDecisions,
+  type HandoffBranch,
+  type HandoffInput,
+  type HandoffPr,
+  type NextSources
+} from './mcp/handoff-core'
+import {
+  formatMemoryDate,
+  parseCardMeta,
+  parseProvenanceLine,
+  renderProvenance,
+  splitFrontmatter,
+  type Provenance
+} from './mcp/memory-core'
+import { resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
+import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
+import { cachedPrInputs } from './missions/facts'
+import { openEntry } from './missions/guard'
+import type { MissionLink, MissionV4, StepV4 } from './missions/model'
+import { listMissionRecords } from './missions/record-store'
+import { deriveStepResults, waitingListV4 } from './missions/waiting'
+import type { PrEntry } from './pr-stack-core'
+import { runFile } from './spawn-runner'
+
+export interface HandoffDeps {
+  now: () => number
+  locale: () => string
+  /** The repo's last-known PRs, whatever their state, without asking GitHub. */
+  prs: (folder: string) => Promise<{ prs: PrEntry[]; at: number } | null>
+  log: (message: string) => void
+}
+
+export interface HandoffWriteOptions {
+  /** A debounced write: skipped when the page would not change. */
+  trailing?: boolean
+  /** Work to wait for before deriving (the digest of the same edge). */
+  after?: Promise<unknown>
+}
+
+export type HandoffWriter = (
+  folder: string,
+  sessionId: string,
+  opts?: HandoffWriteOptions
+) => Promise<void>
+
+/** Branch snapshots kept per memory. */
+export const SNAPSHOTS_KEPT = 20
+/** The newest digests read for branches that have no card. */
+const DIGESTS_SCANNED = 40
+const GIT_TIMEOUT_MS = 4_000
+const GIT_MAX_BUFFER = 8 << 20
+
+/** stdout of a git command in `cwd`, or null on any failure. */
+async function git(cwd: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await runFile('git', ['--no-optional-locks', '-C', cwd, ...args], {
+      timeout: GIT_TIMEOUT_MS,
+      windowsHide: true,
+      maxBuffer: GIT_MAX_BUFFER
+    })
+    return stdout
+  } catch {
+    return null
+  }
+}
+
+async function read(file: string): Promise<string | null> {
+  try {
+    return await fs.readFile(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/** The `.md` names in a directory; `[]` when it is missing. */
+async function listPages(dir: string): Promise<string[]> {
+  try {
+    return (await fs.readdir(dir)).filter((n) => n.endsWith('.md'))
+  } catch {
+    return []
+  }
+}
+
+/** A copied value fit to write: masked. */
+const clean = (text: string): string => sanitizeQuoted(text)
+/** Whether a row is safe to write (the backstop behind {@link clean}). */
+const safe = (...texts: string[]): boolean => texts.every((t) => findSecret(t) === null)
+
+// ---- Git ----------------------------------------------------------------------
+
+interface GitState {
+  /** The raw branch name; `''` on a detached HEAD. */
+  branch: string
+  base: string
+  ahead: number
+  uncommitted: number
+  lastCommit?: HandoffBranch['lastCommit']
+  files: HandoffInput['files']
+  reverts: HandoffInput['failed']
+}
+
+/** Memory's own files are Harnu's bookkeeping, not the session's work. */
+const ownFile = (p: string): boolean => p.startsWith('.harnu/') || p.startsWith('.capy/')
+
+/** The ref `base` resolves to here, the remote's first; null when neither exists. */
+async function refOf(folder: string, base: string): Promise<string | null> {
+  for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
+    if ((await git(folder, ['rev-parse', '--verify', '-q', ref])) !== null) return ref
+  }
+  return null
+}
+
+async function defaultBase(folder: string): Promise<string> {
+  const head = await git(folder, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'])
+  const named = head?.trim().replace(/^refs\/remotes\/origin\//, '')
+  if (named) return named
+  for (const name of ['main', 'master']) if (await refOf(folder, name)) return name
+  return ''
+}
+
+/** Local git only; null outside a work tree. `prBase` wins over the default branch. */
+async function gatherGit(
+  folder: string,
+  prBaseOf: (branch: string) => string | undefined
+): Promise<GitState | null> {
+  if ((await git(folder, ['rev-parse', '--is-inside-work-tree']))?.trim() !== 'true') return null
+  const branch = (await git(folder, ['symbolic-ref', '--short', '-q', 'HEAD']))?.trim() ?? ''
+  const base = prBaseOf(branch) || (await defaultBase(folder))
+  const baseRef = base ? await refOf(folder, base) : null
+  const fork = baseRef ? (await git(folder, ['merge-base', 'HEAD', baseRef]))?.trim() : undefined
+  const ahead = fork
+    ? Number((await git(folder, ['rev-list', '--count', `${fork}..HEAD`]))?.trim() ?? 0)
+    : 0
+
+  const state: GitState = {
+    branch,
+    base: fork ? base : '',
+    ahead,
+    uncommitted: 0,
+    files: [],
+    reverts: []
+  }
+
+  const last = await git(folder, ['log', '-1', '--format=%h%x00%cI%x00%s'])
+  if (last) {
+    const [shortHash, at, subject] = last.replace(/\n$/, '').split('\0')
+    state.lastCommit = { shortHash, at, subject: clean(subject ?? '') }
+  }
+
+  const files = new Map<string, { added: number; deleted: number }>()
+  const numstat = await git(folder, [
+    'diff',
+    '--numstat',
+    '-z',
+    '--no-renames',
+    fork ?? 'HEAD',
+    '--'
+  ])
+  for (const entry of (numstat ?? '').split('\0')) {
+    const [added, deleted, ...name] = entry.split('\t')
+    const file = name.join('\t')
+    if (file) files.set(file, { added: Number(added) || 0, deleted: Number(deleted) || 0 })
+  }
+  const status = await git(folder, [
+    'status',
+    '--porcelain',
+    '-z',
+    '--no-renames',
+    '--untracked-files=all'
+  ])
+  for (const entry of (status ?? '').split('\0')) {
+    const file = entry.slice(3)
+    if (!file || ownFile(file)) continue
+    state.uncommitted++
+    if (!files.has(file)) files.set(file, { added: 0, deleted: 0 })
+  }
+  state.files = [...files]
+    .filter(([file]) => !ownFile(file))
+    .map(([file, churn]) => ({ path: clean(file), ...churn }))
+    .filter((f) => safe(f.path))
+    .sort((a, b) => b.added + b.deleted - (a.added + a.deleted) || a.path.localeCompare(b.path))
+
+  if (fork) {
+    const log = await git(folder, ['log', '--format=%h%x00%s%x00%b%x1e', `${fork}..HEAD`])
+    for (const record of (log ?? '').split('\x1e')) {
+      const [hash, subject, body] = record.replace(/^\n/, '').split('\0')
+      const of = /^Revert "(.*)"$/.exec(subject ?? '')
+      if (!of) continue
+      const ref = /This reverts commit ([0-9a-f]{7,40})/.exec(body ?? '')?.[1].slice(0, 7) ?? hash
+      state.reverts.push({ text: `Reverted \`${ref}\` ${clean(of[1])}`, ref })
+    }
+  }
+  return state
+}
+
+// ---- Cards and specs ----------------------------------------------------------
+
+interface InProgressCard {
+  id: string
+  title: string
+  branch: string
+  content: string
+}
+
+/** The repo's in-progress cards that a dispatch stamped a branch on, by id. */
+async function inProgressCards(memoryDir: string): Promise<InProgressCard[]> {
+  const dir = path.join(memoryDir, 'roadmap')
+  const cards: InProgressCard[] = []
+  for (const name of await listPages(dir)) {
+    const content = await read(path.join(dir, name))
+    if (content === null) continue
+    const meta = parseCardMeta(content)
+    if (meta.status !== 'in-progress' || !meta.executedIn) continue
+    const id = meta.id ?? name.replace(/\.md$/, '')
+    cards.push({ id, title: meta.title ?? '', branch: meta.executedIn, content })
+  }
+  return cards.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/** The card's first unchecked box, from its body. */
+function uncheckedLine(content: string): string | undefined {
+  return /^\s*[-*] \[ \] (.+)$/m.exec(splitFrontmatter(content).body)?.[1]
+}
+
+/** The open rows of the `## Open decisions` table of the spec a card names. */
+async function specQuestions(
+  folder: string,
+  card: InProgressCard | undefined
+): Promise<HandoffInput['questions']> {
+  const named = card && /^spec:[ \t]*["']?([^"'\n]+?)["']?[ \t]*$/m.exec(card.content)?.[1]
+  if (!named || named === 'null') return []
+  const file = path.resolve(folder, named)
+  // A card is data: the path it names is read only inside the session's folder, links followed.
+  // On Windows a path on another drive or a share stays absolute instead of starting with `..`.
+  const real = (p: string): Promise<string | null> => fs.realpath(p).catch(() => null)
+  const [root, target] = await Promise.all([real(folder), real(file)])
+  if (root === null || target === null) return []
+  const rel = path.relative(root, target)
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return []
+  const spec = await read(target)
+  if (spec === null) return []
+  const slug =
+    path.basename(file) === 'spec.md'
+      ? path.basename(path.dirname(file))
+      : path.basename(file, '.md')
+  const lines = spec.split(/\r?\n/)
+  const start = lines.findIndex((l) => /^## Open decisions\b/.test(l))
+  if (start === -1) return []
+  const out: HandoffInput['questions'] = []
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith('## ')) break
+    if (!line.startsWith('|')) continue
+    const cells = line
+      .split(/(?<!\\)\|/)
+      .slice(1, -1)
+      .map((c) => c.trim())
+    if (cells.length < 3 || !cells.at(-1)!.toLowerCase().startsWith('open')) continue
+    out.push({ id: clean(cells[0]), text: clean(cells[1]), origin: `spec ${clean(slug)}, open` })
+  }
+  return out.filter((q) => safe(q.id, q.text, q.origin))
+}
+
+// ---- Missions -----------------------------------------------------------------
+
+interface MissionView {
+  next?: NextSources['mission']
+  questions: HandoffInput['questions']
+  surprises: HandoffInput['failed']
+}
+
+/** The `surprise` entries of a mission Log, newest first. */
+function surprises(log: string): HandoffInput['failed'] {
+  const found: { at: string; text: string; ref: string }[] = []
+  const lines = log.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const head = /^### (\S+) · surprise(?: · (\S+))?$/.exec(lines[i].trim())
+    if (!head) continue
+    let j = i + 1
+    while (j < lines.length && !lines[j].trim()) j++
+    const text = lines[j]?.startsWith('### ') ? '' : (lines[j]?.trim() ?? '')
+    if (text) found.push({ at: head[1], text: clean(text), ref: head[2] ?? 'mission' })
+  }
+  return found.sort((a, b) => b.at.localeCompare(a.at)).map(({ text, ref }) => ({ text, ref }))
+}
+
+/**
+ * The open mission this work belongs to: the one the ending session is attached to (the ones it
+ * leads first), else one linked to this worktree or pull request.
+ */
+async function missionView(
+  folder: string,
+  sessionId: string,
+  branch: string,
+  pr: number | undefined,
+  prs: readonly PrEntry[]
+): Promise<MissionView> {
+  const none: MissionView = { questions: [], surprises: [] }
+  const { records } = await listMissionRecords(repoRoot(folder))
+  const open = records
+    .filter((r) => r.record.status === 'open')
+    .sort((a, b) => a.record.id.localeCompare(b.record.id))
+
+  const here = (link: MissionLink): boolean =>
+    (link.kind === 'worktree' &&
+      (link.ref === folder || link.ref === path.basename(folder) || link.ref === branch)) ||
+    (link.kind === 'pr' && pr !== undefined && link.ref.replace(/^#/, '') === String(pr))
+  const linkedStep = (record: MissionV4): StepV4 | undefined =>
+    record.steps.find((s) => s.links.some(here))
+
+  const attached = open.filter((r) => openEntry(r.record, sessionId))
+  const picked =
+    attached.find((r) => openEntry(r.record, sessionId)!.role === 'leads') ??
+    attached[0] ??
+    open.find((r) => r.record.links.some(here) || linkedStep(r.record))
+  if (!picked) return none
+
+  const { record, log } = picked
+  // Only what the cached list answers: the derivation runs on every handoff and never calls `gh`.
+  const inputs = cachedPrInputs(record, prs)
+  const results = deriveStepResults(record, inputs)
+  const stoppedAt = openEntry(record, sessionId)?.stoppedAt?.step
+  // A step that is done, or whose pull request has merged, is not what comes next.
+  const ahead = record.steps.filter(
+    (s) => results[s.id].state !== 'done' && inputs[s.id]?.pr !== 'merged'
+  )
+  const step =
+    ahead.find((s) => s.links.some(here)) ??
+    ahead.find((s) => s.id === stoppedAt) ??
+    ahead.find((s) => results[s.id].state !== 'todo') ??
+    ahead[0]
+  const waiting = waitingListV4(record, { findings: [], inputs })
+  const ask = waiting.next?.ask
+  return {
+    ...(step
+      ? {
+          next: {
+            id: record.id,
+            step: step.id,
+            title: clean(step.title),
+            ...(ask ? { ask: clean(ask) } : {})
+          }
+        }
+      : {}),
+    questions: waiting.items
+      .filter((item) => item.kind === 'unblock' || item.kind === 'settle')
+      .map((item) => ({ id: '', text: clean(item.ask), origin: `mission ${record.id}` })),
+    surprises: surprises(log)
+  }
+}
+
+// ---- Snapshots ----------------------------------------------------------------
+
+/** Where this memory's branch snapshots live. */
+function snapshotDir(memoryDir: string): string {
+  const key = createHash('sha256').update(path.resolve(memoryDir)).digest('hex').slice(0, 12)
+  return path.join(app.getPath('userData'), 'handoff-snapshots', key)
+}
+
+/** The stored page of a branch ({@link branchKeyOf}), or undefined. */
+export function readBranchSnapshot(memoryDir: string, branchKey: string): string | undefined {
+  if (!/^(?:_|[0-9a-f]{12})$/.test(branchKey)) return undefined
+  try {
+    return readFileSync(path.join(snapshotDir(memoryDir), `${branchKey}.md`), 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+async function storeSnapshot(
+  memoryDir: string,
+  branchKey: string,
+  page: string,
+  now: number
+): Promise<void> {
+  const dir = snapshotDir(memoryDir)
+  await fs.mkdir(dir, { recursive: true })
+  const file = path.join(dir, `${branchKey}.md`)
+  await atomicWriteFile(file, page, 0o600)
+  // The write's own time orders the prune, so two writes in one filesystem tick stay ordered.
+  await fs.utimes(file, now / 1000, now / 1000)
+  const stored = await Promise.all(
+    (await listPages(dir)).map(async (name) => ({
+      file: path.join(dir, name),
+      at: (await fs.stat(path.join(dir, name))).mtimeMs
+    }))
+  )
+  stored.sort((a, b) => b.at - a.at)
+  for (const old of stored.slice(SNAPSHOTS_KEPT)) await fs.rm(old.file, { force: true })
+}
+
+// ---- Last session -------------------------------------------------------------
+
+/** What one digest page concluded; undefined when it holds no conclusion and no question. */
+async function digestQuote(sessions: string, name: string): Promise<LastSession | undefined> {
+  const content = (await read(path.join(sessions, name))) ?? ''
+  return lastSessionFromDigest(content, `sessions/${name.replace(/\.md$/, '')}`)
+}
+
+/**
+ * For an ending session that concluded nothing: what the newest digest of the same branch did, by
+ * its day and then by when it was written, marked with its age. A page's branch is the one on its
+ * newest entry, the entry that is quoted.
+ */
+async function borrowedQuote(
+  sessions: string,
+  names: readonly string[],
+  sameBranch: (stamp: string | undefined) => boolean
+): Promise<LastSession | undefined> {
+  const dated = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      at: await fs.stat(path.join(sessions, name)).then(
+        (s) => s.mtimeMs,
+        () => 0
+      )
+    }))
+  )
+  dated.sort((a, b) => b.name.slice(0, 10).localeCompare(a.name.slice(0, 10)) || b.at - a.at)
+  for (const { name, at } of dated) {
+    const content = (await read(path.join(sessions, name))) ?? ''
+    const newest = content.slice(Math.max(0, content.lastIndexOf('\n> provenance:')))
+    if (!sameBranch(parseProvenanceLine(newest).branch)) continue
+    const quote = await digestQuote(sessions, name)
+    if (quote) return { ...quote, at: new Date(at).toISOString() }
+  }
+  return undefined
+}
+
+// ---- The write ----------------------------------------------------------------
+
+const pending = new Map<string, Promise<void>>()
+
+/** The handoff write now running for this memory, to wait for; undefined when none is. */
+export function pendingHandoffWrite(memoryDir: string): Promise<void> | undefined {
+  return pending.get(path.resolve(memoryDir))
+}
+
+type MemoryLocation = Awaited<ReturnType<typeof resolveMemoryLocation>>
+
+async function derive(
+  deps: HandoffDeps,
+  loc: MemoryLocation,
+  folder: string,
+  sessionId: string,
+  trailing: boolean
+): Promise<void> {
+  const { memoryDir } = loc
+  const known = await deps.prs(folder).catch(() => null)
+  const prsOf = (branch: string): PrEntry[] =>
+    (known?.prs ?? []).filter((p) => p.branch === branch).sort((a, b) => b.number - a.number)
+  const prOf = (branch: string): PrEntry | undefined =>
+    branch ? (prsOf(branch).find((p) => p.state === 'OPEN') ?? prsOf(branch)[0]) : undefined
+
+  const state = await gatherGit(folder, (b) => {
+    const open = prOf(b)
+    return open?.state === 'OPEN' ? open.base : undefined
+  })
+  const raw = state?.branch ?? ''
+  const label = raw ? clean(raw) : ''
+
+  const found = prOf(raw)
+  const ci = { passing: 'green', failing: 'red', pending: 'running', unknown: 'unknown' } as const
+  const pr: HandoffPr | undefined = found && {
+    number: found.number,
+    title: clean(found.title),
+    state: found.state.toLowerCase() as HandoffPr['state'],
+    ci: ci[found.ci],
+    observedAt: new Date(known!.at).toISOString()
+  }
+
+  const cards = await inProgressCards(memoryDir)
+  const card = raw ? cards.find((c) => c.branch === raw) : undefined
+  const line = card && uncheckedLine(card.content)
+  const mission = await missionView(folder, sessionId, raw, found?.number, known?.prs ?? [])
+
+  const sessions = path.join(memoryDir, 'sessions')
+  const digests = (await listPages(sessions)).sort().reverse()
+  const own = digests.find((n) => n.endsWith(`-${shortSessionId(sessionId)}.md`))
+  // On a detached HEAD, or under a masked label two branches share, nothing is borrowed.
+  const sameBranch = (stamp: string | undefined): boolean =>
+    state ? !!raw && !!stamp && !label.includes('[redacted:') && clean(stamp) === label : !stamp
+  const lastSession =
+    (own ? await digestQuote(sessions, own) : undefined) ??
+    (await borrowedQuote(
+      sessions,
+      digests.slice(0, DIGESTS_SCANNED).filter((n) => n !== own),
+      sameBranch
+    ))
+
+  const inFlight: HandoffInput['inFlight'] = cards
+    .filter((c) => c.branch !== raw)
+    .map((c) => {
+      const number = prOf(c.branch)?.number
+      return {
+        branch: clean(c.branch),
+        card: clean(c.id),
+        title: clean(c.title),
+        ...(number !== undefined ? { pr: number } : {})
+      }
+    })
+  const listed = new Set(inFlight.map((r) => r.branch))
+  for (const name of digests.slice(0, DIGESTS_SCANNED)) {
+    const stamp = parseProvenanceLine((await read(path.join(sessions, name))) ?? '').branch
+    if (!stamp) continue
+    const branch = clean(stamp)
+    // Two branches can be masked to one label, so a masked label never merges two rows.
+    const masked = branch.includes('[redacted:')
+    if (masked ? name === own : branch === label || listed.has(branch)) continue
+    listed.add(branch)
+    const number = masked ? undefined : prOf(branch)?.number
+    inFlight.push({ branch, card: '', title: '', ...(number !== undefined ? { pr: number } : {}) })
+  }
+
+  const decisions = rankDecisions((await read(path.join(memoryDir, 'decisions.md'))) ?? '', {
+    paths: state?.files.map((f) => f.path) ?? [],
+    topics: branchWords(label)
+  })
+
+  const { locale, labels } = handoffLabelsFor(deps.locale())
+  const next = pickNext(
+    {
+      mission: mission.next,
+      ...(card && line ? { card: { slug: clean(card.id), line: clean(line) } } : {}),
+      pr,
+      uncommitted: state?.uncommitted ?? 0,
+      lastSession
+    },
+    labels
+  )
+  const questions = [...mission.questions, ...(await specQuestions(folder, card))]
+  const now = deps.now()
+  const input: HandoffInput = {
+    now: new Date(now).toISOString(),
+    sessionId,
+    locale,
+    labels,
+    ...(state && raw
+      ? {
+          branch: {
+            name: label,
+            // On the default branch the base is the branch itself and says nothing.
+            base: state.base === raw ? '' : clean(state.base),
+            ahead: state.ahead,
+            uncommitted: state.uncommitted,
+            ...(state.lastCommit ? { lastCommit: state.lastCommit } : {})
+          }
+        }
+      : {}),
+    ...(pr && safe(pr.title) ? { pr } : {}),
+    files: state?.files ?? [],
+    next: next && safe(next.text) ? next : null,
+    lastSession,
+    questions: questions.filter((q) => safe(q.text)),
+    failed: [...mission.surprises, ...(state?.reverts ?? [])].filter((f) => safe(f.text)),
+    decisions: decisions.map((d) => ({ ...d, text: clean(d.text) })).filter((d) => safe(d.text)),
+    inFlight: inFlight.filter((r) => safe(r.branch, r.title)),
+    notes: ''
+  }
+
+  const stamp: Omit<Provenance, 'at'> = {
+    author: 'harnu',
+    ...(label ? { branch: label } : {}),
+    sessionId
+  }
+  const page = (notes: string, at: string): string =>
+    `${deriveHandoff({ ...input, now: at, notes })}\n${renderProvenance({ ...stamp, at: formatMemoryDate(Date.parse(at)) })}\n`
+
+  const written = await writeHandoffPage({
+    memoryDir,
+    now,
+    ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
+    build: (existing) => {
+      const typed = existing !== null && isTypedHandoff(existing)
+      // A page from before the handoff starts with empty Notes.
+      const notes = typed ? handoffNotes(existing) : ''
+      const generated = typed ? handoffGenerated(existing) : null
+      // "Would not change": the same page as the one on disk, derived at its own time.
+      if (trailing && generated && page(notes, generated) === existing) return null
+      return page(notes, input.now)
+    }
+  })
+  if (written === null) return
+  deps.log(
+    `[memory:handoff] hot.md derived — ${label || '_'} (session ${shortSessionId(sessionId)})`
+  )
+  await storeSnapshot(memoryDir, branchKeyOf(raw), written, now)
+}
+
+/**
+ * A writer of the typed handoff. Writes to one memory run one at a time, in the order asked, and
+ * a failed one is logged, never thrown: the caller is a hook edge.
+ */
+export function createHandoffWriter(deps: HandoffDeps): HandoffWriter {
+  return async (folder, sessionId, opts = {}) => {
+    const loc = await resolveMemoryLocation(folder)
+    const key = path.resolve(loc.memoryDir)
+    const previous = pending.get(key)
+    const settled = opts.after?.then(
+      () => undefined,
+      () => undefined
+    )
+    const write: Promise<void> = (async () => {
+      await previous
+      await settled
+      await derive(deps, loc, folder, sessionId, opts.trailing === true)
+    })()
+      .catch((err) => console.error('[memory:handoff] write failed', err))
+      .finally(() => {
+        if (pending.get(key) === write) pending.delete(key)
+      })
+    pending.set(key, write)
+    await write
+  }
+}

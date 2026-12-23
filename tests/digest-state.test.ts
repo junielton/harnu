@@ -89,7 +89,7 @@ describe('digest state', () => {
         dirtyCount: 0
       })),
       writeDigest: vi.fn(async () => ({ ok: true })),
-      writeHot: vi.fn(async () => undefined),
+      writeHandoff: vi.fn(async () => undefined),
       memoryCheckout: vi.fn(async (folder: string) => folder),
       saveState: vi.fn((s: DigestState) => {
         saved.push(JSON.parse(serializeDigestState(s)) as DigestState)

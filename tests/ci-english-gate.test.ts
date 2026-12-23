@@ -25,6 +25,12 @@ describe('english gate core', () => {
     expect(scan('src/renderer/src/i18n/en.json', '"a": "não"')).toHaveLength(1)
   })
 
+  it('skips the pt-BR handoff labels but not the English ones or the core', () => {
+    expect(isAllowedPath('src/main/handoff-labels/pt-BR.json')).toBe(true)
+    expect(isAllowedPath('src/main/handoff-labels/en.json')).toBe(false)
+    expect(isAllowedPath('src/main/mcp/handoff-core.ts')).toBe(false)
+  })
+
   it('ignores files it does not scan', () => {
     expect(scan('resources/icon.png', 'não')).toEqual([])
   })

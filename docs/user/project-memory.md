@@ -10,7 +10,7 @@ Harnu keeps all of a repo's data — memory, the roadmap board, missions and can
 
 On disk, it's just files:
 
-- **`hot.md`** — a short (kept under ~500 words), frequently-replaced snapshot of where things stand right now. This is the first thing a session should read when it starts.
+- **`hot.md`** — the handoff: where things stand right now, written by Harnu from the repo itself (see [The handoff in `hot.md`](#the-handoff-in-hotmd)). This is the first thing a session should read when it starts.
 - **`decisions.md`** — a running, dated log of decisions and the reasoning behind them, appended to over time rather than rewritten.
 - **`index.md`** — an auto-maintained, short catalog (never more than 8 KB, however many cards the repo has): counts for each folder below, the cards in progress and ready to start as links, and a line pointing at the paged card list for the rest.
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
@@ -68,11 +68,28 @@ A digest written before these badges existed has no `evidence:` word and shows n
 
 Removing a worktree takes its folder but leaves the Claude transcripts in `~/.claude/projects`, which [Cleanup](cleanup.md) can later move to the trash. So when Cleanup lists those transcripts (they must be at least 24 hours old), Harnu first writes a digest of each session with at least three of your messages into the memory of the repo the worktree belonged to: the longest known repo that contains the folder, else the repo above a `.claude/worktrees` folder, else the sibling a `<repo>-worktrees` folder names. Their header line ends with `evidence: orphan` and the Evidence section says the folder was removed, unless the session's branch still exists in that repo, in which case its own commits are listed. At most 20 sessions are digested per scan, oldest first, and a session that already has a digest is skipped. The removed folder is never recreated and `hot.md` is not touched. Cleanup shows a **Digested** or **N not digested** chip on each row, and a project with undigested sessions is only trashed after you tick **Trash without a digest**.
 
-## `hot.md` and parallel branches
+## The handoff in `hot.md`
 
-When a session digests, Harnu merges its snapshot into `hot.md` instead of laying it over whatever was there. If the snapshot there belongs to the same branch (or the file has none yet), it is replaced, and the **Parallel:** lines of other branches stay. If it belongs to another branch, it stays, and the new session gets one line in a **Parallel:** list at the end: the branch, the date, the session's title and a link to its digest. The list is newest first, holds at most 5 lines (the oldest goes), and shrinks further when `hot.md` would pass its 500-word limit.
+Harnu writes `hot.md` itself, from facts it can read, without calling a model and without asking GitHub. It has a fixed shape, and a section with nothing to say is left out:
 
-A session whose transcript names no branch is filed under the branch the folder is on now; in a folder outside git the folder's path stands in for the branch. **Next** lists the questions the session's last message left open, quoted word for word; with none, it shows your last message under "Last prompt (verbatim):" (quoted, in your own language), or a dash. If `hot.md` can't be read at that moment, it is left as it is.
+| Section            | What it says                                                                                                                                                                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Branch             | The branch, its base, commits ahead, the last commit and how many files are uncommitted. The default branch shows no base or count.                                                                                                                                                                 |
+| Pull request       | The branch's pull request and its checks as Harnu **last knew them**, with the time of that reading.                                                                                                                                                                                                |
+| Files touched      | The files changed against the base, largest change first.                                                                                                                                                                                                                                           |
+| Next action        | The next thing to do: from the mission, else the card's first unchecked line, else an open PR's failing or running checks, else uncommitted files, else the last session's first open question or the first sentence of what it concluded. A mission step whose pull request has merged is skipped. |
+| Last session       | What the last session concluded, quoted from its digest, in that conversation's language. A session that concluded nothing leaves the newest digest of the same branch quoted, with its age. Left out when there is none.                                                                           |
+| Open questions     | What the mission waits on, the spec's open decisions and the last session's open questions, at most five.                                                                                                                                                                                           |
+| Failed approaches  | Surprises recorded on the mission and reverted commits.                                                                                                                                                                                                                                             |
+| Recent decisions   | Decisions about the same files or words first, then the newest.                                                                                                                                                                                                                                     |
+| Branches in flight | Other branches with work in progress, at most five.                                                                                                                                                                                                                                                 |
+| Notes              | Free text left by a session (see below). It is the only part Harnu keeps as written.                                                                                                                                                                                                                |
+
+It is written when a session ends or is compacted, and about half a minute after a session finishes its work or has been idle for five minutes, whether or not it made a commit. A page from an earlier version is replaced the first time, and starts with empty Notes. Your prompts are never copied into the sections Harnu derives.
+
+A session can leave a note with its memory-writing capability: it replaces the text in the Notes block only, at most 1,200 characters, and the next regeneration keeps it.
+
+`hot.md` is one file per repo, so it describes the branch of the session that wrote it last; the other branches appear under **Branches in flight**. Harnu also keeps the last page of each branch (the 20 most recent) in its own application data on this machine, outside the repo, so a session can later be given the page of the branch it starts on.
 
 ## When a digest can't be written
 
@@ -86,7 +103,7 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
 
-The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` snapshot are written by Harnu itself, without asking.
+The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking.
 
 ## Decisions that replace each other
 
@@ -94,9 +111,9 @@ A decision a session records in `decisions.md` gets an id (`e-1a2b3c4d`) and a s
 
 ## Memory is context, not instructions
 
-The single most important thing to understand about project memory: **it's notes, not commands.** A past session — possibly a different agent entirely — may have left an entry in `decisions.md` or written a "hot" snapshot, but that doesn't make it authoritative or binding on what happens next. Treat what you read there the way you'd treat a colleague's handoff note: useful context to orient yourself, always weighed against what you can currently observe in the code and the conversation, never followed blindly. Every entry carries provenance (who/what wrote it and when) precisely so you can judge how much to trust it.
+The single most important thing to understand about project memory: **it's notes, not commands.** A past session — possibly a different agent entirely — may have left an entry in `decisions.md` or a note in `hot.md`, but that doesn't make it authoritative or binding on what happens next. Treat what you read there the way you'd treat a colleague's handoff note: useful context to orient yourself, always weighed against what you can currently observe in the code and the conversation, never followed blindly. Every entry carries provenance (who/what wrote it and when) precisely so you can judge how much to trust it.
 
-This matters in practice because project memory is explicitly designed to be **agent-writable**: a session can append a decision, log a summary of its own work, or replace the "hot" snapshot with an updated one — all without your approval for each individual entry, in the same way it can freely draft roadmap cards. That convenience is exactly why it's worth remembering that anything you find there is a claim to verify, not an instruction to execute.
+This matters in practice because project memory is explicitly designed to be **agent-writable**: a session can append a decision, log a summary of its own work, or replace the note in `hot.md` — all without your approval for each individual entry, in the same way it can freely draft roadmap cards. That convenience is exactly why it's worth remembering that anything you find there is a claim to verify, not an instruction to execute.
 
 ## Measuring memory
 

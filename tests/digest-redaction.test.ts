@@ -1,12 +1,21 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir },
+  ipcMain: { handle: (): void => {} }
+}))
+
+import { createHandoffWriter } from '../src/main/memory-handoff'
 import { createDigestEngine } from '../src/main/mcp/digest-engine'
 import { readTranscriptFacts, readTranscriptTruth } from '../src/main/mcp/digest-io'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
-import { mergeHot, renderDigest, type GitEvidence } from '../src/main/mcp/digest-core'
+import { renderDigest, type GitEvidence } from '../src/main/mcp/digest-core'
 import {
   emptyFacts,
   scanTranscriptLines,
@@ -37,6 +46,7 @@ beforeEach(async () => {
   tmp = await mkdtemp(join(realTmpdir(), 'digest-redact-'))
   folder = join(tmp, 'proj')
   await fs.mkdir(folder, { recursive: true })
+  userData.dir = join(tmp, 'userData')
 })
 
 afterEach(async () => {
@@ -50,6 +60,8 @@ interface GitFields {
 
 /** Runs the real engine over a transcript on disk, writing through the real memory store. */
 interface SessionOpts {
+  /** Makes the folder a git repo on the session's branch, with this commit subject. */
+  repoSubject?: string
   /** The session's branch (default `main`). */
   branch?: string
   /** The session id (default {@link SID}); a second session in the same folder needs its own. */
@@ -83,6 +95,16 @@ async function digestSession(
   const refusals: string[] = []
   let state = ''
   const memoryDir = memoryDirFor(folder)
+  // The handoff reads the branch and the last commit from the folder's own git.
+  const subject = opts.repoSubject ?? (opts.branch ? 'fix: rotate' : undefined)
+  if (subject !== undefined && !existsSync(join(folder, '.git'))) {
+    const run = (...args: string[]): Buffer => execFileSync('git', ['-C', folder, ...args])
+    run('init', '-q', '-b', branch)
+    run('config', 'user.email', 'dev@example.test')
+    run('config', 'user.name', 'Dev')
+    run('config', 'commit.gpgsign', 'false')
+    run('commit', '-q', '--allow-empty', '-m', subject)
+  }
   const engine = createDigestEngine({
     resolveSession: async () => ({ transcriptPath, folder, branch }),
     readFacts: readTranscriptFacts,
@@ -100,22 +122,12 @@ async function digestSession(
       if (!res.ok) refusals.push(`${res.error}: ${res.detail}`)
       return res
     },
-    writeHot: async (_f, sessionId, branch, _title, hot) => {
-      const res = await appendMemoryEntry({
-        memoryDir,
-        page: 'hot',
-        entry: hot,
-        author: 'agent',
-        ...(branch ? { branch } : {}),
-        sessionId,
-        now: NOW
-      })
-      if (!res.ok) refusals.push(`${res.error}: ${res.detail}`)
-    },
-    readHot: async () => {
-      const p = join(memoryDir, 'hot.md')
-      return existsSync(p) ? fs.readFile(p, 'utf8') : null
-    },
+    writeHandoff: createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => {}
+    }),
     memoryCheckout: async (f) => f,
     saveState: (s) => {
       state = JSON.stringify(s)
@@ -124,7 +136,13 @@ async function digestSession(
     setTimer: () => undefined,
     clearTimer: () => undefined
   })
-  await engine.digestNow(sid, 'ended')
+  await engine.onTaskEdge({
+    sessionId: sid,
+    event: 'SessionEnd',
+    taskState: 'completed',
+    ts: NOW,
+    source: 'hook'
+  })
   engine.close()
   const sessions = join(memoryDir, 'sessions')
   const names = existsSync(sessions) ? await fs.readdir(sessions) : []
@@ -190,10 +208,10 @@ describe('a secret in a digested field is redacted, not fatal (AC-R1)', () => {
     expect(all).not.toContain(value)
   })
 
-  it('redacts in hot.md too, where the title and the open questions are quoted', async () => {
+  it('redacts in hot.md too, where the conclusion and the open questions are quoted', async () => {
     const t = ghToken()
     const q = fixture('slack-token')
-    const { hot } = await digestSession({ title: `Ship ${t}`, lastText: `Should I post ${q} now?` })
+    const { hot } = await digestSession({ lastText: `Shipped ${t}. Should I post ${q} now?` })
     expect(hot).toContain('[redacted:github-token]')
     expect(hot).toContain('[redacted:slack-token]')
     expect(hot).not.toContain(t)
@@ -305,37 +323,16 @@ describe('redaction runs before every cut (AC-R2)', () => {
     expect(out).not.toContain(prefixOf(t))
   })
 
-  it('the hot.md title, commit subject, open questions and last prompt', () => {
+  it('the hot.md commit subject, conclusion and open questions', async () => {
     const t = ghToken()
-    const base = {
-      date: '2026-12-01',
-      title: 'T'.repeat(180) + ' ' + t,
-      branch: 'main',
-      commits: [commit('s'.repeat(180) + ' ' + t)],
-      digestPage: 'sessions/2026-12-01-abcdef12'
-    }
-    const withQuestions = mergeHot({
-      current: null,
-      currentKey: null,
-      next: { ...base, openQuestions: ['q'.repeat(280) + ' ' + t + '?'] },
-      nextKey: 'main'
-    })
-    expect(withQuestions).not.toContain(prefixOf(t))
-    const withPrompt = mergeHot({
-      current: null,
-      currentKey: null,
-      next: { ...base, lastPrompt: 'p'.repeat(480) + ' ' + t },
-      nextKey: 'main'
-    })
-    expect(withPrompt).not.toContain(prefixOf(t))
-    // The Parallel line of another branch cuts the title at 80.
-    const parallel = mergeHot({
-      current: withPrompt,
-      currentKey: 'main',
-      next: { ...base, title: 'P'.repeat(60) + ' ' + t },
-      nextKey: 'feature'
-    })
-    expect(parallel).not.toContain(prefixOf(t))
+    const { hot } = await digestSession(
+      { lastText: 'p'.repeat(280) + ' ' + t + '. Should I ' + 'q'.repeat(150) + ' ' + t + '?' },
+      {},
+      { repoSubject: 's'.repeat(180) + ' ' + t }
+    )
+    expect(hot).toContain('## Last session')
+    expect(hot).toContain('## Branch')
+    expect(hot).not.toContain(prefixOf(t))
   })
 })
 
@@ -429,17 +426,16 @@ describe('delta 1 · D-5: a secret in the branch name', () => {
   })
 
   it('keys hot.md the same way twice: a second session on that branch replaces the snapshot', async () => {
-    await digestSession({ title: 'First pass' }, {}, { branch })
+    await digestSession({ lastText: 'First pass.' }, {}, { branch })
     const second = '5ec2e7a2-0000-4000-8000-000000000000'
     const { hot, refusals } = await digestSession(
-      { title: 'Second pass' },
+      { lastText: 'Second pass.' },
       {},
       { branch, sid: second }
     )
     expect(refusals).toEqual([])
     expect(hot).toContain('Second pass')
     expect(hot).not.toContain('First pass')
-    expect(hot).not.toContain('**Parallel:**')
   })
 })
 

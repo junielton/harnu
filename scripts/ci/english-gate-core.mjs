@@ -20,12 +20,16 @@ export const PT_MARKER =
  */
 export const ALLOWED_PATHS = [
   /^src\/renderer\/src\/i18n\/(?!en\.json$)[^/]+\.json$/,
+  // The fixed labels of the typed handoff, one file per app locale (memory U2, D-4).
+  /^src\/main\/handoff-labels\/(?!en\.json$)[^/]+\.json$/,
   /^docs\/lessons\/conventions\/001-english-lingua-franca\.md$/,
   /^docs\/lessons\/i18n\/002-vue-i18n-schema-parity\.md$/,
   // Bilingual search synonyms for the Settings search box (a pt-BR user types in pt-BR).
   /^src\/renderer\/src\/components\/SettingsDialog\.vue$/,
   // Fixtures that exercise locale, unicode or non-English input handling.
   /^tests\/push-relay\.test\.ts$/,
+  // Scans a Portuguese sample to prove only the pt-BR handoff labels are exempt (memory U2).
+  /^tests\/handoff-core\.test\.ts$/,
   // Asserts the pt-BR name of the review bucket (D2): a locale fixture.
   /^tests\/cleanup-gc-i18n\.test\.ts$/,
   /^tests\/branch-slug\.test\.ts$/,
