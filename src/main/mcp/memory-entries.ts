@@ -13,12 +13,17 @@
  * - `supersedes` — the id of the entry this one replaces; the old entry then gains
  *   `superseded_by=<new id>` ({@link markSuperseded}), the ONLY edit ever made to an existing entry.
  *
+ * Memory U3: a typed page (`pages/<kind>-<slug>`) is one entry whose meta is its frontmatter, so
+ * the chain and recall cross `decisions.md` and `pages/` ({@link entriesOf}). A successor that was
+ * retracted no longer counts: what it replaced reads as live again.
+ *
  * Entries without a meta line (all memory written before this chapter) are simply not part of the
  * chain and never recalled. Everything here works on strings: the shell reads and writes the files.
  */
 
 import { createHash } from 'node:crypto'
 import type { MemoryFile, MemoryMatch } from './memory-core'
+import { parseTypedPage } from './memory-pages-core'
 
 /** The structured part of a `> entry:` line. */
 export interface EntryMeta {
@@ -38,6 +43,10 @@ export interface ParsedEntry {
   startLine: number
   /** 1-indexed line of the entry's `> provenance:` stamp (the block's last line). */
   endLine: number
+  /** 1-indexed first line a match counts as inside the entry, when it is before `startLine`. */
+  fromLine?: number
+  /** A retracted typed page: never recalled. */
+  retracted?: boolean
 }
 
 const ENTRY_PREFIX = '> entry:'
@@ -127,19 +136,62 @@ export function parseEntries(content: string): ParsedEntry[] {
   return out
 }
 
+/** A typed page as the one entry it is: a match anywhere on the page is a match in it. */
+function typedEntry(content: string): ParsedEntry[] {
+  const page = parseTypedPage(content)
+  if (!page) return []
+  const f = page.fields
+  const meta: EntryMeta = { id: f.id, validFrom: f.valid_from }
+  if (f.watches) meta.watches = f.watches
+  if (f.supersedes) meta.supersedes = f.supersedes
+  if (f.superseded_by) meta.supersededBy = f.superseded_by
+  return [
+    {
+      meta,
+      title: f.title,
+      fromLine: 1,
+      startLine: page.titleLine,
+      endLine: page.lines,
+      ...(f.retracted ? { retracted: true } : {})
+    }
+  ]
+}
+
+/** The addressable entries of one memory file: a typed page's one, else its `> entry:` blocks. */
+export function entriesOf(file: MemoryFile): ParsedEntry[] {
+  return file.page.startsWith('pages/') ? typedEntry(file.content) : parseEntries(file.content)
+}
+
+/** The ids of the retracted pages among `files`: a `superseded_by` naming one no longer holds. */
+export function retractedIds(files: readonly MemoryFile[]): Set<string> {
+  const out = new Set<string>()
+  for (const f of files) {
+    for (const e of entriesOf(f)) if (e.retracted) out.add(e.meta.id)
+  }
+  return out
+}
+
 /**
  * Mark `oldId` as replaced by `newId`: its meta line gains ` · superseded_by=<newId>`. Returns the
  * new content, or `null` when the page has no such entry or it already has a successor — a chain
- * stays a chain, never a fork. Nothing else on the page changes.
+ * stays a chain, never a fork. A successor in `retracted` is rewritten in place, since the entry is
+ * live again. Nothing else on the page changes.
  */
-export function markSuperseded(content: string, oldId: string, newId: string): string | null {
+export function markSuperseded(
+  content: string,
+  oldId: string,
+  newId: string,
+  retracted: ReadonlySet<string> = new Set()
+): string | null {
   if (oldId === newId) return null // an entry never replaces itself
   const lines = content.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const m = parseMetaLine(lines[i])
     if (!m || m.id !== oldId) continue
-    if (m.supersededBy) return null
-    lines[i] = `${lines[i].replace(/\s+$/, '')} · superseded_by=${newId}`
+    if (m.supersededBy && !retracted.has(m.supersededBy)) return null
+    lines[i] = m.supersededBy
+      ? lines[i].replace(`superseded_by=${m.supersededBy}`, `superseded_by=${newId}`)
+      : `${lines[i].replace(/\s+$/, '')} · superseded_by=${newId}`
     return lines.join('\n')
   }
   return null
@@ -161,16 +213,17 @@ export function annotateSuperseded(
   const byPage = new Map<string, ParsedEntry[]>()
   const byId = new Map<string, { page: string; entry: ParsedEntry }>()
   for (const f of files) {
-    const entries = parseEntries(f.content)
+    const entries = entriesOf(f)
     byPage.set(f.page, entries)
     for (const entry of entries) byId.set(entry.meta.id, { page: f.page, entry })
   }
+  const retracted = retractedIds(files)
   return matches.map((match) => {
     const inside = byPage
       .get(match.page)
-      ?.find((e) => match.line >= e.startLine && match.line <= e.endLine)
+      ?.find((e) => match.line >= (e.fromLine ?? e.startLine) && match.line <= e.endLine)
     const successorId = inside?.meta.supersededBy
-    if (!successorId) return { ...match }
+    if (!successorId || retracted.has(successorId)) return { ...match }
     const succ = byId.get(successorId)
     if (!succ) return { ...match }
     return {
@@ -233,8 +286,8 @@ function entryMatches(watches: readonly string[], q: RecallQuery): boolean {
 
 /**
  * The live entries whose `watches` overlap the query, newest page order preserved. A superseded
- * entry is never recalled (its successor is, if it watches the same things), and an empty query
- * recalls nothing.
+ * entry is never recalled (its successor is, if it watches the same things) unless that successor
+ * was retracted, a retracted page is never recalled, and an empty query recalls nothing.
  */
 export function recallEntries(
   files: readonly MemoryFile[],
@@ -243,9 +296,10 @@ export function recallEntries(
 ): RecallHit[] {
   if (query.paths.length === 0 && query.topics.length === 0) return []
   const hits: RecallHit[] = []
+  const retracted = retractedIds(files)
   for (const f of files) {
-    for (const e of parseEntries(f.content)) {
-      if (e.meta.supersededBy) continue
+    for (const e of entriesOf(f)) {
+      if (e.retracted || (e.meta.supersededBy && !retracted.has(e.meta.supersededBy))) continue
       if (!e.meta.watches?.length || !entryMatches(e.meta.watches, query)) continue
       hits.push({ page: f.page, line: e.startLine, text: e.title })
       if (hits.length >= max) return hits
