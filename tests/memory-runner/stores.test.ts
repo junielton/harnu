@@ -61,7 +61,11 @@ vi.mock('../../src/main/your-move/transcript', async (original) => {
     }
   }
 })
-vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
+vi.mock('../../src/main/fleet-model', () => ({
+  // No transcripts root: the look on disk is origin.test.ts's.
+  fleetProjectsRoot: () => '/nonexistent/projects',
+  getFleetFolders: async () => fleet.folders
+}))
 
 const SIGNALS = {
   stopFailure: false,
