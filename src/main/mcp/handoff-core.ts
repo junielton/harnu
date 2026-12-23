@@ -270,8 +270,8 @@ export function deriveHandoff(input: HandoffInput): string {
 const firstSentence = (text: string): string => /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text
 
 /**
- * `Next action`, by the F-4 priority: the mission's step, the card's first unchecked line, a PR
- * whose CI is red or running, uncommitted changes, then what the last session left (its first
+ * `Next action`, by the F-4 priority: the mission's step, the card's first unchecked line, an
+ * open PR whose CI is red or running, uncommitted changes, then what the last session left (its first
  * open question, else the first sentence of its conclusion). Null when there is none of these.
  */
 export function pickNext(sources: NextSources, labels: HandoffLabels): HandoffInput['next'] {
@@ -284,7 +284,8 @@ export function pickNext(sources: NextSources, labels: HandoffLabels): HandoffIn
     }
   }
   if (card) return { source: 'card', text: line(`${card.line} (card ${card.slug})`) }
-  if (pr && (pr.ci === 'red' || pr.ci === 'running'))
+  // The source keeps merged and closed PRs too, and their checks are nothing left to act on.
+  if (pr && pr.state === 'open' && (pr.ci === 'red' || pr.ci === 'running'))
     return { source: 'pr', text: line(`PR #${pr.number} ${pr.title}: ${labels.ci} ${pr.ci}`) }
   if (uncommitted > 0)
     return { source: 'uncommitted', text: `${uncommitted} ${labels.uncommitted}` }
