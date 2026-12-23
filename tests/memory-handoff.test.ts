@@ -42,7 +42,7 @@ import {
   type HandoffDeps
 } from '../src/main/memory-handoff'
 import { branchKeyOf, NOTES_BEGIN, NOTES_END } from '../src/main/mcp/handoff-core'
-import { appendMemoryEntry } from '../src/main/mcp/memory-store'
+import { appendMemoryEntry, readMemoryDefault } from '../src/main/mcp/memory-store'
 import { buildMemoryWrite, memoryDirFor, parseProvenanceLine } from '../src/main/mcp/memory-core'
 import { createGithubReader, type GithubReader } from '../src/main/automations/github-reader'
 import { probeGitMeta } from '../src/main/git-probe'
@@ -247,6 +247,28 @@ describe('the page on disk', () => {
     await writer()(repo, SID)
     expect(split(hot()).notes).toBe('\nfirst line\nsecond line\n')
     expect(hot()).not.toContain('\r')
+  })
+
+  it('keeps its notes when it starts with a byte order mark', async () => {
+    await writer()(repo, SID)
+    expect((await note('first line')).ok).toBe(true)
+    writeFileSync(join(memoryDir, 'hot.md'), `\uFEFF${hot()}`)
+    clock += 30 * MINUTE
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    await writer()(repo, SID)
+    expect(split(hot()).notes).toBe('\nfirst line\n')
+    expect(hot()).toMatch(/^---\nkind: handoff\n/)
+  })
+
+  it('takes a note on a page with a byte order mark, and keeps it', async () => {
+    await writer()(repo, SID)
+    writeFileSync(join(memoryDir, 'hot.md'), `\uFEFF${hot()}`)
+    expect((await note('keep me')).ok).toBe(true)
+    expect(hot()).toMatch(/^---\nkind: handoff\n/)
+    clock += 30 * MINUTE
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    await writer()(repo, SID)
+    expect(split(hot()).notes).toBe('\nkeep me\n')
   })
 })
 
@@ -823,6 +845,15 @@ function everything(dir: string): string {
 
 describe('what a starting session is given', () => {
   afterEach(() => injectionsSettled())
+
+  it('reads a page with a byte order mark as the handoff it is', async () => {
+    givenPage('# Where we left off')
+    writeFileSync(join(memoryDir, 'hot.md'), `\uFEFF${hot()}`)
+    expect((await readMemoryDefault(memoryDir))?.memory.hot).toBe('# Where we left off')
+    const context = await boot('startup')
+    expect(context).toContain('2026-12-23 12:00 UTC, branch main')
+    expect(context).not.toContain('kind: handoff')
+  })
 
   it('compact gives the session its own prompts back, boot only', async () => {
     givenPage(Array.from({ length: 300 }, (_, i) => `- row ${i} ${'y'.repeat(40)}`).join('\n'))
