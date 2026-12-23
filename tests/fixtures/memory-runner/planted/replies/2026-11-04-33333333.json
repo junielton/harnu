@@ -1,0 +1,11 @@
+{
+  "proposals": [
+    {
+      "kind": "gotcha",
+      "title": "The dev server keeps the old schema until restarted",
+      "body": "An edit to the note schema is not picked up by hot reload. Restart the dev server before judging a change.",
+      "evidence": ["u1", "a2"],
+      "watches": ["src/notes/schema.ts"]
+    }
+  ]
+}

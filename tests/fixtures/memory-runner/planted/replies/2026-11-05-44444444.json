@@ -1,0 +1,11 @@
+{
+  "proposals": [
+    {
+      "kind": "decision",
+      "title": "Note dates are saved as ISO strings in UTC",
+      "body": "The store keeps UTC ISO strings and the list turns them into local time only when it draws them.",
+      "evidence": ["u1", "a2"],
+      "watches": ["src/notes/date.ts"]
+    }
+  ]
+}
