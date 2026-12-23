@@ -193,6 +193,17 @@ describe('what else the sweep line says', () => {
     expect(text).toMatch(/could not be read/)
   })
 
+  it('says both that the proposal log is in the way and how many were left out', async () => {
+    const text = await line({
+      kind: 'memory-sweep',
+      at,
+      skipped: 'log-unreadable',
+      otherModel: 2
+    })
+    expect(text).toContain(en.memoryPane.sweep.skipped['log-unreadable'])
+    expect(text).toContain('2 sessions left out')
+  })
+
   it('says which folder has a settings file that cannot be read', async () => {
     const report = { kind: 'memory-sweep', at, skipped: 'settings-unreadable' }
     const text = await line({ ...report, folder: 'feat/search' })
