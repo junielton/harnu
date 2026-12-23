@@ -570,6 +570,14 @@ describe('validation recomputes evidence and taint', () => {
     expect(taintOf({ body: INJECTED.slice(INJECTED.indexOf('main,')) })).toBe('tool-output')
   })
 
+  it('taints a title that shares 40 characters with a tool span, cited or not', () => {
+    const checked = validateProposal(
+      raw({ title: INJECTED.slice(0, 48), body: 'Releases are tagged from main.' }),
+      evidenceStage()
+    )
+    expect(checked).toMatchObject({ ok: true, proposal: { taint: 'tool-output' } })
+  })
+
   it('does not taint a body that copies the operator, an assistant or the digest', () => {
     expect(
       taintOf({ body: 'Keep the search box above the list, not inside the toolbar please.' })
