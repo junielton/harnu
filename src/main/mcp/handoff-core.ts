@@ -637,7 +637,8 @@ function cutBody(text: string, max: number): string {
  */
 export function renderBootBlock(input: BootBlockInput): string {
   const { frontmatter, body } = split(input.hot)
-  const text = fenced(body.replace(/^> provenance: author=.*$/gm, '')).trim()
+  // A derived page was masked when written; a page typed by hand or by an older Harnu was not.
+  const text = fenced(sanitizeQuoted(body.replace(/^> provenance: author=.*$/gm, ''))).trim()
   if (!text) return ''
 
   const typed = isTypedHandoff(input.hot)
