@@ -30,7 +30,8 @@ const fakes = vi.hoisted(() => {
     options: Record<string, unknown>
     disposed = false
     refresh = vi.fn()
-    focus = vi.fn()
+    // As xterm does: it focuses its textarea, which fires `focusin` through the group (BUG-21).
+    focus = vi.fn(() => this.element?.querySelector('textarea')?.focus())
     buffer = { active: { length: 0, baseY: 0, getLine: () => undefined } }
     private dataCbs: Cb<string>[] = []
     constructor(opts: Record<string, unknown>) {
@@ -43,6 +44,7 @@ const fakes = vi.hoisted(() => {
     open(el: HTMLElement): void {
       this.element = document.createElement('div')
       this.element.className = 'xterm'
+      this.element.appendChild(document.createElement('textarea'))
       el.appendChild(this.element)
     }
     write(_data: string, cb?: () => void): void {
@@ -1067,4 +1069,84 @@ describe('drags, edge drops and reopen in the random walk (tabs shell S-11)', ()
       await settle(10)
     }
   }, 180_000)
+})
+
+/**
+ * BUG-21: the folder the operator clicks into mounts on the session it showed last. That session's live terminal must
+ * not take the keyboard, or its `focusin` makes it the selected session and the click is lost.
+ */
+describe('clicking a session in another folder', () => {
+  const terminalOf = (id: string): HTMLElement => {
+    const ptyId = (t: (typeof fakes.FakeTerminal.all)[number]): string | undefined => {
+      api.api.ptyWrite.mockClear()
+      t.type('k')
+      return api.ptyOf.get(api.api.ptyWrite.mock.calls.at(-1)?.[0] as string)
+    }
+    return fakes.FakeTerminal.all.find((t) => !t.disposed && ptyId(t) === id)!.element!
+  }
+  const hasKeyboard = (id: string): boolean => terminalOf(id).contains(document.activeElement)
+
+  /** Folder B has `b1` and `b2`, both live, and last showed `b2`; the operator is then in folder A. */
+  async function setUp(split: boolean): Promise<Env> {
+    const env = await boot()
+    const { sessions, tabs, sync } = env
+    sessions.select('b1')
+    await settle(20)
+    sessions.select('b2')
+    await settle(20)
+    if (split) {
+      expect(sync.splitGroupOf(B, tabs.layoutOf(B).activeGroupId, 'row', BIG)).toBe('split')
+      await settle(20)
+    }
+    sessions.select('a1')
+    await settle(30)
+    return env
+  }
+
+  for (const split of [false, true]) {
+    const shape = split ? 'split groups' : 'one group'
+
+    it(`opens that session and gives it the keyboard, with ${shape}`, async () => {
+      const env = await setUp(split)
+      env.sessions.select('b1')
+      await settle(60)
+      expect(env.sessions.selectedId).toBe('b1')
+      const layout = env.tabs.layoutOf(B)
+      expect(env.groupsLib.sessionShownBy(layout, layout.activeGroupId)).toBe('b1')
+      expect(hasKeyboard('b1')).toBe(true)
+      env.wrapper.unmount()
+    })
+  }
+
+  it('gives the keyboard to a session shown in the other group of the folder on screen', async () => {
+    const env = await setUp(true)
+    env.sessions.select('b2')
+    await settle(60)
+    env.sessions.select('b1')
+    await settle(60)
+    expect(env.sessions.selectedId).toBe('b1')
+    expect(hasKeyboard('b1')).toBe(true)
+    env.wrapper.unmount()
+  })
+
+  for (const event of ['mousedown', 'focusin']) {
+    it(`a ${event} inside a terminal still focuses its session`, async () => {
+      const env = await setUp(true)
+      env.sessions.select('b1')
+      await settle(60)
+      terminalOf('b2').dispatchEvent(new Event(event, { bubbles: true }))
+      await settle(20)
+      expect(env.sessions.selectedId).toBe('b2')
+      env.wrapper.unmount()
+    })
+  }
+
+  it('selecting the folder still gives the keyboard to the session it shows', async () => {
+    const env = await setUp(false)
+    env.sessions.selectFolder(B)
+    await settle(60)
+    expect(env.sessions.selectedId).toBe('b2')
+    expect(hasKeyboard('b2')).toBe(true)
+    env.wrapper.unmount()
+  })
 })

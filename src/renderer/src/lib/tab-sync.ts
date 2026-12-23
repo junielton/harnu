@@ -31,7 +31,7 @@ import { isPaneTab } from './pane-tabs'
 import { isViewTab } from './view-tab-layout'
 import { closePaneTab, markTabSeen, placeAgentSessionTab } from './pane-tab-sync'
 import { applyDrop, type DropTarget } from './tab-drop'
-import { focusHost } from './session-host'
+import { focusHost, sessionInHost } from './session-host'
 import { focusRegion } from '../composables/useTerminalFocus'
 import { floatGapPx } from './float-gap'
 import { maybeShowClosedSessionHint } from './closed-session-hint'
@@ -86,7 +86,14 @@ export async function showSessionTab(id: string): Promise<void> {
     placeAgentSessionTab(folder, id)
     return
   }
-  tabs.update(folder, (l) => openTab(l, { kind: 'session', target: id, openedBy: 'operator' }))
+  const after = tabs.update(folder, (l) =>
+    openTab(l, { kind: 'session', target: id, openedBy: 'operator' })
+  )
+  // A terminal already up in its group before that group became the active one is not shown again, so nothing else
+  // gives it the keyboard (BUG-21). One that is not up yet takes it when `showInHost` puts it there.
+  await nextTick()
+  const hostId = hostIdFor(folder, after.activeGroupId)
+  if (sessions.selectedId === id && sessionInHost(hostId) === id) focusHost(hostId)
 }
 
 async function syncFromSelection(id: string | null, folderPath: string | null): Promise<void> {
