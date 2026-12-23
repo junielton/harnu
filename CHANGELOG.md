@@ -101,6 +101,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **The handoff no longer hides open work.** A mission step with one pull request merged and a follow-up still open stays as the next action, with the open one named. A second session's check still pending on a merged step is listed under open questions. A question carried over from an earlier session says how old it is, and a session whose latest digest entry is empty keeps its own earlier conclusion.
 - **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
 - **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 - **Settings → Skills no longer says every bundled skill is off by default.** Two of them, `walk` and `canvas`, start switched on
