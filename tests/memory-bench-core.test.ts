@@ -559,6 +559,15 @@ describe('memory-bench core', () => {
     expect(card.metrics.boot_handoff_measured).toBe(1)
   })
 
+  it('says how to measure the boot handoff when no capture was given', () => {
+    const report = renderMarkdown(
+      computeScorecard({ ...base, memory: null, sessions: [], boot: null })
+    )
+    const row = report.split('\n').find((line) => line.startsWith('| `boot_handoff_chars`'))
+    expect(row).toContain('not captured: pass --boot <dir>')
+    expect(row).not.toContain('nothing injects memory')
+  })
+
   it('metric memory_read_default_bytes: UTF-8 bytes of the payload', () => {
     const input = { hot: 'é', decisions: null, names: { root: ['hot.md'] }, cards: [] }
     const small = memoryReadDefaultBytes(input)
