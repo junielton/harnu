@@ -476,6 +476,29 @@ describe('open work on a mission', () => {
     expect(hot()).toContain(`${labels.checkOpen} (mission mnt-0a1b2c3d)`)
   })
 
+  it('folds the open checks of several merged steps into one row', async () => {
+    await mission(
+      [pr(41, 'MERGED'), pr(42, 'MERGED'), pr(44, 'MERGED')],
+      [
+        step('stp-1', 'Land it', [41], [merged, checked]),
+        step('stp-2', 'Land more', [42], [merged, checked]),
+        step('stp-3', 'Land the rest', [44], [merged, checked]),
+        todo
+      ]
+    )
+    for (const locale of ['en', 'pt-BR']) {
+      const { checkOpen } = JSON.parse(
+        readFileSync(join(__dirname, `../src/main/handoff-labels/${locale}.json`), 'utf8')
+      ) as Record<string, string>
+      await writer({ locale: () => locale })(repo, SID)
+      expect(
+        hot()
+          .split('\n')
+          .filter((l) => l.includes(checkOpen))
+      ).toEqual([`- Land it: ${checkOpen} (+2) (mission mnt-0a1b2c3d)`])
+    }
+  })
+
   it('does not go back to a merged step the session stopped at', async () => {
     await mission([pr(41, 'MERGED')], [todo, step('stp-1', 'Land it', [41], [merged, checked])], {
       stoppedAt: { step: 'stp-1' }
