@@ -386,3 +386,34 @@ describe('configured: a boot config and every injector', () => {
     })
   })
 })
+
+// Memory U2: the hook a spawn gets decides whether its session is handed the memory at its start.
+describe('what the hook settings provider is told about a spawn', () => {
+  const asked: unknown[] = []
+  beforeEach(async () => {
+    await writeBoot({})
+    wireInjectors(false)
+    asked.length = 0
+    pty.setHookSettingsProvider((opts) => {
+      asked.push(opts)
+      return null
+    })
+  })
+
+  it('a session the operator started may be given the memory', async () => {
+    await spawnOf({ kind: 'claude-new' })
+    await spawnOf({ kind: 'claude-resume', claudeSessionId: RESUME_ID })
+    expect(asked).toStrictEqual([{ role: 'inject' }, { role: 'inject' }])
+  })
+
+  it("an agent's session is not", async () => {
+    await spawnOf({ kind: 'claude-new', agentControlled: true, spawnedBy: 'agent' })
+    await spawnOf({ kind: 'claude-resume', claudeSessionId: RESUME_ID, spawnedBy: 'agent' })
+    expect(asked).toStrictEqual([{ role: 'agent' }, { role: 'agent' }])
+  })
+
+  it('a fork says which session it copied', async () => {
+    await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })
+    expect(asked).toStrictEqual([{ role: 'inject', forkOf: RESUME_ID }])
+  })
+})
