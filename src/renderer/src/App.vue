@@ -43,6 +43,7 @@ import { tabShortcutBindings } from './composables/useTabShortcuts'
 import { isPaneTab } from './lib/pane-tabs'
 import { installViewTabs, isViewTab } from './lib/view-tabs'
 import { installMissionAnchor } from './lib/mission-anchor'
+import { drawBoardPicture } from './lib/canvas-picture'
 import Onboarding from './components/Onboarding.vue'
 import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -125,6 +126,10 @@ import {
 import { startFleetArrival } from './lib/fleet-arrival'
 import type { Session } from './stores/sessions'
 import type { UserProject } from '../../preload'
+
+// Canvas map S-4: the e2e suite calls the function `view_canvas` draws with, to compare what it
+// drew with the pane (`tests/e2e/ci/canvas-picture.spec.ts`). It only draws the board it is given.
+Object.assign(window, { __harnuCanvasPicture: drawBoardPicture })
 
 const { t } = useI18n()
 
