@@ -39,7 +39,11 @@ import {
   withReviewCorrective,
   type ReviewCorrective
 } from './review-corrective'
-import { injectHookSettings, type HookSettingsBlobOptions } from './hook-settings-blob'
+import {
+  injectHookSettings,
+  sessionStartRole,
+  type HookSettingsBlobOptions
+} from './hook-settings-blob'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
 import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
@@ -2150,15 +2154,16 @@ async function createPtyUnguarded(
     // was exactly this — a freshly spawned session got neither `--settings` nor
     // `--plugin-dir`, while resumed sessions (no pre-prompt, so no separator)
     // worked. Add the NEXT injector inside this callback, never after it.
+    const trust = trustFor({
+      readOnly: opts.readOnly,
+      agentControlled: opts.agentControlled,
+      spawnedBy: opts.spawnedBy
+    })
     companionPlan = await companionSpawnProvider({
       cwd: opts.cwd ?? '',
       kind,
       owner: { kind: 'pty', ptyId: id },
-      trust: trustFor({
-        readOnly: opts.readOnly,
-        agentControlled: opts.agentControlled,
-        spawnedBy: opts.spawnedBy
-      })
+      trust
     })
     args = await withOptionArgs(args, async (optionArgs) => {
       const before = [...optionArgs]
@@ -2168,7 +2173,11 @@ async function createPtyUnguarded(
       // notifications. Composes with any user `--settings` without clobbering it.
       // Applied to agent + non-agent spawns alike; a `null` provider is a no-op.
       // T90 (A-1): a session a run started also reports its tool calls, for the run ledger.
-      const hookBlob = hookSettingsProvider(runWithheld ? { runTools: true } : undefined)
+      // Memory U2: only the operator's own session is given the memory handoff at its start.
+      const hookBlob = hookSettingsProvider({
+        ...(runWithheld ? { runTools: true } : {}),
+        role: sessionStartRole({ trust, scoped: !!scopedSpawn, run: runWithheld })
+      })
       if (hookBlob) out = injectHookSettings(out, hookBlob)
       // T217: emit `--plugin-dir <staged>` for the bundled skills this FOLDER has
       // switched on. A skill that is off is never staged, so it is absent from the
