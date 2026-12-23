@@ -6559,6 +6559,9 @@ and under the row a 3px bar: `--surface-2` track, `--accent` fill, `role="progre
 if it did, written, failed, left out; **Close** `ghost`); _nothing to import_ (**Close**); _digests off_ (**Turn
 on** `soft`, **Close**); _error_ (**Close**). `data-testid="memory-import"`, `data-phase`. Keys:
 `memoryPane.import.*`. The run lives in the main process: closing the pane does not stop it.
+For a screen reader, a hidden `aria-live="polite"` line says each answer's sentences, and for the count and the run
+one line that holds still (never one per session); the bar is named. When a change of state replaces the buttons and
+the keyboard focus was in the strip, it lands on the last button, the one that writes nothing.
 
 **States.** `loading` (`memoryPane.loading`), `error` (read denied/failed →
 `memoryPane.error`, centered `--text-3`), and **memory empty** (`data.exists === false`

@@ -794,6 +794,7 @@
       "run": "Importar",
       "cancel": "Cancelar",
       "writing": "Gravando {done} de {total}…",
+      "writingStarted": "Gravando os digests de {total} sessões…",
       "stop": "Parar",
       "written": "{count} digest gravado. | {count} digests gravados.",
       "failed": "{count} falharam.",

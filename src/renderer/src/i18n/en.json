@@ -794,6 +794,7 @@
       "run": "Import",
       "cancel": "Cancel",
       "writing": "Writing {done} of {total}…",
+      "writingStarted": "Writing digests for {total} sessions…",
       "stop": "Stop",
       "written": "{count} digest written. | {count} digests written.",
       "failed": "{count} failed.",
