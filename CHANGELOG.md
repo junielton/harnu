@@ -10,6 +10,16 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-23
+
+### Added
+
+- **A tab an agent opens is easy to spot.** When a session opens a file, a page, a board, a terminal or a session behind the tab you are looking at, a light in your theme's accent colour crosses the new tab twice, and the tab keeps a soft fill until you see it. If it is past one end of a crowded tab strip, that end lights up until you scroll there. The strip never scrolls on its own, and the tabs on screen stay put. With reduced motion there is no shine.
+
+### Changed
+
+- **The dot of a new tab is now to the left of its name,** where a session's status dot is, in place of the tab's icon. Session tabs show it too: an idle session's dot turns accent.
+
 ## 2026-12-22
 
 ### Changed
