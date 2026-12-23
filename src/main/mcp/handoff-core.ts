@@ -534,6 +534,13 @@ const PROMPTS_NOTE =
 
 /** What Harnu, the CLI or a peer put in a prompt's place: not something the user typed. */
 const INJECTED_TURN = /^\[(?:Harnu ·|harnu-|capy-|Request interrupted)/
+/**
+ * A paste of several lines as Claude Code records it, when what was pasted opens with Harnu's own
+ * marker: a turn Harnu sent, carrying text the user did not write. What the user typed around it
+ * stays. The id is the CLI's own, so the pasted text cannot close the wrapper early.
+ */
+const INJECTED_PASTE =
+  /<pasted_content id="([^"]*)">\s*\[(?:Harnu ·|harnu-|capy-)[\s\S]*?(?:<\/pasted_content id="\1">|$)/g
 
 /**
  * The prompts the user typed, in order, from transcript lines. A typed turn is a `user` entry the
@@ -572,13 +579,14 @@ export function typedPrompts(jsonl: string): string[] {
     const content = queued ? entry.attachment?.prompt : entry.message?.content
     const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : []
     if (blocks.some((b) => b.type === 'tool_result')) continue
-    const raw =
+    const raw = (
       typeof content === 'string'
         ? content
         : blocks
             .filter((b) => b.type === 'text')
             .map((b) => b.text ?? '')
             .join(' ')
+    ).replace(INJECTED_PASTE, ' ')
     const command = /<command-name>([^<]*)<\/command-name>/.exec(raw)?.[1]
     const text = (
       command
