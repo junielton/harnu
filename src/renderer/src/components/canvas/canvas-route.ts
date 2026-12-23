@@ -98,8 +98,14 @@ const HIDDEN_COST = 20
 const DETOUR_PER = 100
 const DETOUR_MOST = 15
 const PILL_SPOTS = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85]
-/** More than everything else a label can cover: over a sibling's line it names neither arrow. */
-const SHARED_PILL = 100
+/**
+ * What a label may cover, worst first: each weighs more than all that follows it can add up to. A
+ * sibling's line comes before the rest, since a label over it names neither arrow.
+ */
+const ON_NODE = 1_000_000
+const ON_NAME = 100_000
+const ON_LABEL = 10_000
+const ON_SIBLING = 1_000
 const CURVE_SAMPLES = 40
 
 const right = (b: RouteBox): number => b.x + b.width
@@ -862,14 +868,14 @@ function placePills(
       const centre = pointAt(line.points, at)
       const box = { x: centre.x - width / 2, y: centre.y - height / 2, width, height }
       const onSibling = siblings.some((o) => segmentsOf(o.points).some((s) => enters(s, box)))
-      let cost = onSibling ? SHARED_PILL : 0
+      let cost = onSibling ? ON_SIBLING : 0
       for (const node of board.nodes.values()) {
         const backdrop = contains(node, source) && contains(node, target)
-        if (!backdrop && overlaps(box, node)) cost += 20
+        if (!backdrop && overlaps(box, node)) cost += ON_NODE
       }
-      for (const pill of taken) if (overlaps(box, pill)) cost += 20
+      for (const pill of taken) if (overlaps(box, pill)) cost += ON_LABEL
       for (const frame of board.frames) {
-        if (frame.name && overlaps(box, frame.name)) cost += 20
+        if (frame.name && overlaps(box, frame.name)) cost += ON_NAME
         const corners = [
           { x: frame.x, y: frame.y },
           { x: right(frame), y: frame.y },
