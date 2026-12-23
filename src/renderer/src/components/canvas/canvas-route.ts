@@ -98,6 +98,8 @@ const HIDDEN_COST = 20
 const DETOUR_PER = 100
 const DETOUR_MOST = 15
 const PILL_SPOTS = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85]
+/** More than everything else a label can cover: on a shared start it names no arrow. */
+const SHARED_PILL = 100
 const CURVE_SAMPLES = 40
 
 const right = (b: RouteBox): number => b.x + b.width
@@ -839,6 +841,25 @@ const overlaps = (a: RouteBox, b: RouteBox): boolean =>
   a.x < right(b) && b.x < right(a) && a.y < bottom(b) && b.y < bottom(a)
 
 /** For each labelled arrow, the first spot along it that covers nothing, else the cheapest. */
+/** The stretches two arrows draw on top of each other from the point where both start. */
+function sharedStart(a: readonly Point[], b: readonly Point[]): Segment[] {
+  const out: Segment[] = []
+  for (let i = 0; i + 1 < Math.min(a.length, b.length); i++) {
+    if (Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y) > 0.5) break
+    const mine = Math.hypot(a[i + 1].x - a[i].x, a[i + 1].y - a[i].y)
+    const theirs = Math.hypot(b[i + 1].x - b[i].x, b[i + 1].y - b[i].y)
+    if (mine === 0 || theirs === 0) break
+    const ux = (a[i + 1].x - a[i].x) / mine
+    const uy = (a[i + 1].y - a[i].y) / mine
+    if (ux * (b[i + 1].x - b[i].x) + uy * (b[i + 1].y - b[i].y) < 0.999 * theirs) break
+    const length = Math.min(mine, theirs)
+    out.push([a[i], { x: a[i].x + ux * length, y: a[i].y + uy * length }])
+    // One of the two turns off here.
+    if (Math.abs(mine - theirs) > 0.5) break
+  }
+  return out
+}
+
 function placePills(
   board: Board,
   lines: readonly Placed[],
@@ -853,11 +874,20 @@ function placePills(
     const source = board.nodes.get(arrow.source)!
     const target = board.nodes.get(arrow.target)!
     const { width, height } = arrow.pill
+    // A curve leaves its sibling at once: only straight runs from one point lie on each other.
+    const shared =
+      line.kind === 'path'
+        ? lines.flatMap((o) =>
+            o !== line && o.kind === 'path' && o.arrow.source === arrow.source
+              ? sharedStart(line.points, o.points)
+              : []
+          )
+        : []
     let best = { at: 0.5, cost: Infinity, box: { x: 0, y: 0, width, height } }
     for (const at of PILL_SPOTS) {
       const centre = pointAt(line.points, at)
       const box = { x: centre.x - width / 2, y: centre.y - height / 2, width, height }
-      let cost = 0
+      let cost = shared.some((s) => enters(s, box)) ? SHARED_PILL : 0
       for (const node of board.nodes.values()) {
         const backdrop = contains(node, source) && contains(node, target)
         if (!backdrop && overlaps(box, node)) cost += 20
