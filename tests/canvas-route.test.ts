@@ -551,3 +551,52 @@ describe('an arrow does not hug a node that is not its end', () => {
     expect(hugs).toEqual([])
   })
 })
+
+describe('a label never sits on the part two arrows share', () => {
+  // "retry" leaves the top of "from" together with an unlabelled arrow, 44px on one line.
+  const nodes = [
+    node('ask', 780, 0, 170, 104, 'diamond'),
+    node('n2', 1040, 0, 160, 72),
+    node('n3', 0, 200, 160, 56),
+    node('n4', 260, 200, 132, 56, 'ellipse'),
+    node('far', 520, 200, 180, 56),
+    node('n6', 780, 200, 132, 72),
+    node('near', 1040, 200, 160, 88),
+    node('from', 1040, 400, 160, 72)
+  ]
+  const arrows = [
+    labelled('n3', 'n6'),
+    labelled('ask', 'n3'),
+    labelled('near', 'n3'),
+    labelled('n2', 'n4', 'retry'),
+    labelled('far', 'n2'),
+    labelled('from', 'near', 'retry'),
+    labelled('from', 'far')
+  ]
+
+  it('skips a spot over the shared start', () => {
+    const drawnBy = route({ nodes, arrows })
+    const own = drawnBy['from-near']
+    const sibling = drawnBy['from-far']
+    // Both leave one point going up: the shared start ends where the first of the two turns.
+    expect(sibling.start).toEqual(own.start)
+    const shared = own.start.y - Math.max(own.turns[0].y, sibling.turns[0].y)
+    expect(shared).toBeGreaterThan(24)
+
+    const segments = drawn(own)
+    const lengths = segments.map(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y))
+    let left = lengths.reduce((sum, l) => sum + l, 0) * own.labelAt
+    let i = 0
+    while (left > lengths[i]) left -= lengths[i++]
+    const [a, b] = segments[i]
+    const { width, height } = arrows[5].pill!
+    const label = {
+      x: a.x + ((b.x - a.x) * left) / lengths[i] - width / 2,
+      y: a.y + ((b.y - a.y) * left) / lengths[i] - height / 2,
+      width,
+      height
+    }
+    const top = { x: own.start.x, y: own.start.y - shared }
+    expect(passesInside([[own.start, top]], label)).toBe(false)
+  })
+})
