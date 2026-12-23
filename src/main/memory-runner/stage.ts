@@ -4,7 +4,7 @@
  * Never a bot home, and nothing here writes.
  *
  * A digest and a memory page are files any agent can edit, so neither is trusted to choose what is
- * read: a transcript is read only for a session of this repository, a linked file is skipped, and
+ * read: a transcript is staged only for a session of this repository, a linked file is skipped, and
  * nothing is read through a linked directory of the memory or from a bot home.
  */
 
@@ -21,6 +21,7 @@ import {
   type StagedInput,
   type TickSignals
 } from './core'
+import { anotherModelAnswered } from './models'
 import { getFleetFolders, readFrom } from './seam'
 
 /**
@@ -172,17 +173,34 @@ function inRepo(folder: { path: string; repoId?: string }, checkout: string): bo
   return (folder.path + path.sep).startsWith(checkout + path.sep)
 }
 
-/** The transcript of a session of this repository, or null when there is none to read. */
-async function transcriptOf(sessionId: string, checkout: string): Promise<string | null> {
+/**
+ * The transcript of a session of a folder that `from` takes, or null when there is none to read. A
+ * bot home's is never read.
+ */
+async function transcriptOf(
+  sessionId: string,
+  from: (folder: { path: string; repoId?: string }) => boolean
+): Promise<string | null> {
   if (!sessionId) return null
   for (const folder of await getFleetFolders()) {
-    if (!inRepo(folder, checkout)) continue
+    if (inBotHome(folder.path) || !from(folder)) continue
     const session = folder.sessions.find((s) => s.sessionId === sessionId)
     if (!session) continue
     // One that cannot even be looked at is as good as not there.
     return (await isPlain(session.fullPath).catch(() => false)) ? session.fullPath : null
   }
   return null
+}
+
+/**
+ * Whether a model that is not Anthropic's answered in this session, wherever it is listed: a
+ * worktree removed from beside the checkout is no longer known as the repository's. This reads names
+ * only, and can only hold a digest back. A transcript that is gone, or cannot be read, says nothing.
+ */
+export async function answeredByAnotherModel(sessionId: string): Promise<boolean> {
+  const file = await transcriptOf(sessionId, () => true)
+  if (!file) return false
+  return anotherModelAnswered(file).catch(() => false)
 }
 
 /**
@@ -232,7 +250,7 @@ export async function stageDigest(i: {
   if (text === null) return null
   const checkout = resolveMemoryCheckout(i.checkout)
   const sessionId = sessionOf(text)
-  const file = await transcriptOf(sessionId, checkout)
+  const file = await transcriptOf(sessionId, (folder) => inRepo(folder, checkout))
   const candidates = await readLiveTargets(i.memoryDir)
   const input = await withTranscript(file, (transcript) =>
     buildTickInput({

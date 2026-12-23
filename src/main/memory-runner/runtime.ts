@@ -58,7 +58,13 @@ import {
   spawnChild,
   rawRm
 } from './seam'
-import { listDigests, readLiveTargets, sessionOf, stageDigest } from './stage'
+import {
+  listDigests,
+  readLiveTargets,
+  sessionOf,
+  stageDigest,
+  answeredByAnotherModel
+} from './stage'
 
 /** How often the runner looks for a due repository. */
 const POLL_MS = 5_000
@@ -93,11 +99,15 @@ export type SkipReason =
   | 'blocked'
   | 'state-unreadable'
   | 'other-provider'
+  | 'settings-unreadable'
   | 'check-failed'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
 
-export type TickReport =
+export type TickReport = {
+  /** How many sessions were never sent because another model answered in them, when any. */
+  otherModel?: number
+} & (
   | {
       kind: 'memory-sweep'
       at: string
@@ -117,9 +127,10 @@ export type TickReport =
       kind: 'memory-sweep'
       at: string
       skipped: SkipReason
-      /** With `other-provider`: the worktree that has it, named as the sidebar does. */
+      /** With `other-provider` or `settings-unreadable`: the worktree, as the sidebar names it. */
       folder?: string
     }
+)
 
 /** What the Memory pane shows of a repository's consolidation. */
 export interface ConsolidationView {
@@ -149,6 +160,8 @@ interface RepoState {
   backfillFrom: string
   /** The day this entry was found unreadable and started over: no call for it until the next. */
   heldDate?: string
+  /** The sessions never sent, because a model that is not Anthropic's answered in them. */
+  otherModel?: string[]
 }
 
 interface RunnerState {
@@ -481,7 +494,7 @@ async function completeSupersedes(memoryDir: string): Promise<void> {
 
 // ---- reports -----------------------------------------------------------------
 
-async function skip(at: Location, reason: SkipReason, where?: OtherProvider): Promise<void> {
+async function skip(at: Location, reason: SkipReason, where?: { folder: string }): Promise<void> {
   await updateState(at.memoryDir, (repo) => {
     const now = new Date().toISOString()
     repo.lastReport = { kind: 'memory-sweep', at: now, skipped: reason, ...where }
@@ -519,7 +532,13 @@ type Refusal = 'consolidation-off' | 'blocked'
 type StopReason = Refusal | 'repo-working' | 'repo-recently-active' | 'quit'
 
 /** Why a call was not sent at all: its process never started. */
-type NotSent = StopReason | 'other-provider'
+type NotSent = StopReason | 'other-provider' | 'settings-unreadable' | 'check-failed'
+
+/** The skip a held repository reports. */
+const heldAs = ({ folder, unreadable }: OtherProvider) => ({
+  why: unreadable ? ('settings-unreadable' as const) : ('other-provider' as const),
+  where: folder ? { folder } : undefined
+})
 
 async function refusal(folder: string): Promise<Refusal | null> {
   if (!(await getUserProjectMemoryConsolidation(folder))) return 'consolidation-off'
@@ -530,7 +549,7 @@ async function refusal(folder: string): Promise<Refusal | null> {
 interface Ending {
   how: 'exit' | 'timeout' | 'stopped' | 'overflow' | 'no-start' | 'not-sent'
   why?: NotSent
-  where?: OtherProvider
+  where?: { folder: string }
   code: number
   stdout: string
 }
@@ -548,18 +567,29 @@ async function closedCall(
   await rawRm(cwd, { recursive: true, force: true })
   await fs.mkdir(cwd, { recursive: true })
 
-  // The last look before the process exists: a stop asked for from here on finds it.
+  // The last look before the process exists: a stop asked for from here on finds it. The slow
+  // question first, then the switch and the block, with nothing awaited after them.
   let asked: StopReason | null = null
   let stop = (why: StopReason): void => {
     asked = why
   }
   onStop((why) => stop(why))
-  const no = await refusal(job.repo)
-  const other = no ? null : await usesAnotherProvider(job.repo, checkout)
-  const why = asked ?? no ?? (other ? 'other-provider' : null)
-  if (why) {
-    const where = why === 'other-provider' ? (other ?? undefined) : undefined
+  const notSent = (why: NotSent, where?: { folder: string }): Ending => {
     return { how: 'not-sent', why, where, code: 1, stdout: '' }
+  }
+  let other: OtherProvider | null
+  let no: Refusal | null
+  try {
+    other = await usesAnotherProvider(job.repo, checkout)
+    no = await refusal(job.repo)
+  } catch {
+    return notSent('check-failed')
+  }
+  const stopped = asked ?? no
+  if (stopped) return notSent(stopped)
+  if (other) {
+    const held = heldAs(other)
+    return notSent(held.why, held.where)
   }
 
   return new Promise((resolve) => {
@@ -777,7 +807,8 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   }
   const other = await usesAnotherProvider(folder, at.checkout)
   if (other) {
-    await skip(at, 'other-provider', other)
+    const held = heldAs(other)
+    await skip(at, held.why, held.where)
     return null
   }
   const saved = await readState()
@@ -798,16 +829,27 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const board = boardOf(at)
   const { pending, leave } = await sortDigests(at, before, board)
   let next: Pending | undefined
+  const elsewhere: string[] = []
   for (const name of pending) {
     const text = await readOrNull(digestFile(at, name))
     if (text !== null) {
-      next = { name, signals: signalsOf(text, await board()) }
-      break
+      // One a model that is not Anthropic's answered in is done with, and never sent.
+      const session = sessionOf(text)
+      if (!(await answeredByAnotherModel(session))) {
+        next = { name, signals: signalsOf(text, await board()) }
+        break
+      }
+      elsewhere.push(session)
     }
     leave.push(name)
   }
   if (leave.length > 0) {
-    await updateState(at.memoryDir, (repo) => leave.forEach((name) => advance(repo, name)))
+    await updateState(at.memoryDir, (repo) => {
+      leave.forEach((name) => advance(repo, name))
+      if (elsewhere.length > 0) {
+        repo.otherModel = [...new Set([...(repo.otherModel ?? []), ...elsewhere])]
+      }
+    })
   }
   if (!next) {
     await skip(at, 'nothing-new')
@@ -1008,9 +1050,11 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
   const pending = enabled
     ? (await sortDigests(at, repo ?? newRepoState(Date.now()), boardOf(at))).pending
     : []
+  const otherModel = repo?.otherModel?.length
+  const last = repo?.lastReport ?? null
   return {
     enabled,
-    lastReport: repo?.lastReport ?? null,
+    lastReport: last && otherModel ? { ...last, otherModel } : last,
     oldestPending: pending[0]?.slice(0, 10) ?? null,
     pending: pending.length
   }

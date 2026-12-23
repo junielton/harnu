@@ -895,8 +895,7 @@ describe('another provider: the closed call would not go there, so it does not r
     [
       'a key helper in the local settings',
       (r) => settings(inRepo(r, 'settings.local.json'), { apiKeyHelper: '/bin/true' })
-    ],
-    ['settings that do not parse', (r) => void write(inRepo(r, 'settings.json'), '{ not json')]
+    ]
   ])('says so, charges nothing and keeps the digest, with %s', async (_, configure) => {
     const r = await repo('example-web')
     await pin(r)
@@ -905,6 +904,17 @@ describe('another provider: the closed call would not go there, so it does not r
     await turn(r, true)
 
     expect(await beat(r)).toMatchObject({ skipped: 'other-provider' })
+    untouched(r)
+  })
+
+  it('says the file cannot be read, and holds the repository, with settings that do not parse', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    write(inRepo(r, 'settings.json'), '{ not json')
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'settings-unreadable' })
     untouched(r)
   })
 
@@ -1507,7 +1517,7 @@ describe('a session another model answered', () => {
 
     expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
     expect(runs.spawned).toBe(0)
-    expect(spent(r)).toBe(0)
+    expect(state().spentAll.tokens).toBe(0)
     expect((await view(r)).pending).toBe(0)
   })
 
