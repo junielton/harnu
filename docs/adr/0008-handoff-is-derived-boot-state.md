@@ -1,6 +1,6 @@
 # ADR-0008 — The typed handoff is derived boot state, not a memory tier
 
-**Status:** Proposed
+**Status:** Superseded in part by [`docs/specs/2026-11-04-memory-u2-read-handoff/spec.md`](../specs/2026-11-04-memory-u2-read-handoff/spec.md); it was still Proposed, and ADR-0024 and that spec took over its useful parts (the separate `handoff.md` is replaced by a typed `hot.md`).
 **Date:** 2026-08-02
 **Author:** Claude (drafting), from the T79 memory contract and the T55 boot-preamble design
 **Deciders:** operator (this ADR is not accepted until read)
