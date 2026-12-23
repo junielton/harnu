@@ -94,6 +94,19 @@ function httpHandler(port: number, token: string, event: string, tag: string): H
 export type SessionStartRole = 'inject' | 'agent'
 
 /**
+ * The role of a spawn: `inject` only for a session the operator started for themselves. An agent's,
+ * a read-only companion's, a scoped worker's and an automation run's get `agent`.
+ */
+export function sessionStartRole(spawn: {
+  /** The spawn's trust class (`companion/spawn-inject.ts`); only `operator` can inject. */
+  trust: string
+  scoped: boolean
+  run: boolean
+}): SessionStartRole {
+  return spawn.trust === 'operator' && !spawn.scoped && !spawn.run ? 'inject' : 'agent'
+}
+
+/**
  * The boot handler: the hook body goes to the bridge, and what the route prints (the handoff as
  * `SessionStart` context, or `{}`) is read by Claude Code. Fails open like the summary handler.
  */

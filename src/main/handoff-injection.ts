@@ -1,0 +1,331 @@
+/**
+ * Boot injection of the memory handoff (memory U2, spec F-5): what a `SessionStart` of the
+ * operator's own session is given as context, and the record of what was given (F-6).
+ *
+ * Everything that decides what the text says lives in `mcp/handoff-core.ts`; this file reads the
+ * switch, the branch, the pages, the other sessions and the transcript. It runs inside the Hook
+ * Bridge's one-second budget, on a session that is waiting to start: every wait here has its own
+ * shorter limit, and any failure gives the session nothing.
+ */
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { app } from 'electron'
+import { atomicWriteFile } from './mcp/atomic-write'
+import {
+  branchKeyOf,
+  handoffGenerated,
+  pageBranch,
+  pickBootPage,
+  renderBootBlock,
+  typedPrompts,
+  type NewerSession,
+  type SessionPrompts
+} from './mcp/handoff-core'
+import { resolveMemoryLocation } from './mcp/memory-store'
+import { sanitizeQuoted } from './mcp/secret-patterns'
+import { pendingHandoffWrite, readBranchSnapshot } from './memory-handoff'
+import { getUserProjectHandoffInjection } from './user-projects'
+
+/** How long a start waits for a handoff write already running. */
+const PENDING_WAIT_MS = 700
+/** How long it waits for the session index before reading the transcript directory instead. */
+const SESSIONS_WAIT_MS = 150
+/** The session that wrote a page writes a little more while it ends; that is not newer work. */
+const OWN_TAIL_MS = 60_000
+/** What is read at each end of a transcript. */
+const TRANSCRIPT_CHUNK = 64 * 1024
+/** Rows of the record kept per memory. */
+export const INJECTIONS_KEPT = 20
+
+const SOURCES = new Set(['startup', 'clear', 'compact', 'resume', 'fork'])
+
+export interface InjectionDeps {
+  enabled: (folder: string) => Promise<boolean>
+  locate: (folder: string) => Promise<{ memoryDir: string; checkout?: string; branch?: string }>
+  pendingWrite: (memoryDir: string) => Promise<void> | undefined
+  snapshot: (memoryDir: string, branchKey: string) => string | undefined
+  /** The sessions of the folder's repository, from what the main process holds. */
+  sessions: (folder: string, checkout?: string) => Promise<NewerSession[]>
+  now: () => number
+}
+
+export type RepoSession = NewerSession
+
+export interface InjectionRecord {
+  at: string
+  sessionId: string
+  source: string
+  chars: number
+  /** The branch of the page given. */
+  branch?: string
+  /** The page was the branch's own snapshot, not `hot.md`. */
+  snapshot: boolean
+  /** The size of the prompts block; its text is never stored. */
+  promptChars: number
+}
+
+export interface BootAnswer {
+  context: string
+  /** Records the injection; called once the context has really been answered. */
+  delivered: () => void
+}
+
+export type SessionStartAnswerer = (body: Record<string, unknown>) => Promise<BootAnswer | null>
+
+// ---- The record -------------------------------------------------------------
+
+const recordFile = (): string => path.join(app.getPath('userData'), 'handoff-injections.json')
+
+let writes: Promise<void> = Promise.resolve()
+
+/** The record writes asked for so far. */
+export function injectionsSettled(): Promise<void> {
+  return writes
+}
+
+async function readRecords(): Promise<Record<string, InjectionRecord[]>> {
+  try {
+    const parsed: unknown = JSON.parse(await fs.readFile(recordFile(), 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, InjectionRecord[]>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function record(memoryDir: string, row: InjectionRecord): void {
+  writes = writes
+    .then(async () => {
+      const all = await readRecords()
+      const key = path.resolve(memoryDir)
+      all[key] = [...(Array.isArray(all[key]) ? all[key] : []), row].slice(-INJECTIONS_KEPT)
+      await fs.mkdir(path.dirname(recordFile()), { recursive: true })
+      await atomicWriteFile(recordFile(), `${JSON.stringify(all)}\n`, 0o600)
+    })
+    .catch((err) => console.warn('[memory:handoff] injection not recorded', err))
+}
+
+/** The newest injection of a memory, or null. */
+export async function lastInjection(memoryDir: string): Promise<InjectionRecord | null> {
+  await writes
+  return (await readRecords())[path.resolve(memoryDir)]?.at(-1) ?? null
+}
+
+// ---- Reads ------------------------------------------------------------------
+
+const isMissing = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException).code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
+/** `work`, or `fallback` when it takes longer than `ms`. A failure is `fallback` too. */
+async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      work.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** `length` bytes of a file from `from`, as text. */
+async function readChunk(file: fs.FileHandle, from: number, length: number): Promise<string> {
+  const buffer = Buffer.alloc(length)
+  const { bytesRead } = await file.read(buffer, 0, length, from)
+  return buffer.subarray(0, bytesRead).toString('utf8')
+}
+
+/** The transcript's first and last {@link TRANSCRIPT_CHUNK} bytes; one string when it is short. */
+async function transcriptEnds(
+  transcript: string
+): Promise<{ head: string; tail: string; whole: boolean }> {
+  const file = await fs.open(transcript, 'r')
+  try {
+    const { size } = await file.stat()
+    if (size <= 2 * TRANSCRIPT_CHUNK) {
+      const all = await readChunk(file, 0, size)
+      return { head: all, tail: all, whole: true }
+    }
+    return {
+      head: await readChunk(file, 0, TRANSCRIPT_CHUNK),
+      tail: await readChunk(file, size - TRANSCRIPT_CHUNK, TRANSCRIPT_CHUNK),
+      whole: false
+    }
+  } finally {
+    await file.close()
+  }
+}
+
+/** The time of the transcript's last dated line; null when there is no transcript or no date. */
+async function lastLineTime(transcript: string): Promise<string | null> {
+  let tail: string
+  try {
+    tail = (await transcriptEnds(transcript)).tail
+  } catch (err) {
+    if (isMissing(err)) return null
+    throw err
+  }
+  const lines = tail.split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const { timestamp } = JSON.parse(lines[i]) as { timestamp?: unknown }
+      if (typeof timestamp === 'string') return timestamp
+    } catch {
+      // A cut or empty line.
+    }
+  }
+  return null
+}
+
+async function promptsOf(transcript: string): Promise<SessionPrompts | undefined> {
+  try {
+    const ends = await transcriptEnds(transcript)
+    return { head: typedPrompts(ends.head), tail: typedPrompts(ends.tail), whole: ends.whole }
+  } catch {
+    return undefined
+  }
+}
+
+/** The transcripts beside this session's own, by their file times. */
+async function siblingTranscripts(transcript: string): Promise<NewerSession[]> {
+  const dir = path.dirname(transcript)
+  const names = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+  return Promise.all(
+    names.map(async (name) => ({
+      id: name.slice(0, -'.jsonl'.length),
+      at: (await fs.stat(path.join(dir, name))).mtime.toISOString()
+    }))
+  )
+}
+
+/** The sessions the fleet model holds for the folder's repository. */
+async function fleetSessions(folder: string, checkout?: string): Promise<NewerSession[]> {
+  const { scanFolders } = await import('./claude-reader')
+  const folders = await scanFolders()
+  const at = path.resolve(folder)
+  const own =
+    folders
+      .filter((f) => at === f.path || at.startsWith(f.path + path.sep))
+      .sort((a, b) => b.path.length - a.path.length)[0] ?? folders.find((f) => f.path === checkout)
+  if (!own) return []
+  const repo = own.repoId ? folders.filter((f) => f.repoId === own.repoId) : [own]
+  return repo.flatMap((f) =>
+    f.sessions.map((s) => ({
+      id: s.sessionId,
+      at: s.modified,
+      ...(s.gitBranch ? { branch: sanitizeQuoted(s.gitBranch) } : {})
+    }))
+  )
+}
+
+/** The newest session active after the page was written, other than the one starting. */
+function newerThan(
+  sessions: NewerSession[],
+  generated: string,
+  page: string,
+  starting: string
+): NewerSession | undefined {
+  const writer = /^session: (\S+)$/m.exec(page)?.[1]
+  const since = Date.parse(generated)
+  return sessions
+    .filter(
+      (s) => s.id !== starting && Date.parse(s.at) > since + (s.id === writer ? OWN_TAIL_MS : 0)
+    )
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+}
+
+// ---- The answer -------------------------------------------------------------
+
+const defaults: InjectionDeps = {
+  enabled: getUserProjectHandoffInjection,
+  locate: resolveMemoryLocation,
+  pendingWrite: pendingHandoffWrite,
+  snapshot: readBranchSnapshot,
+  sessions: fleetSessions,
+  now: Date.now
+}
+
+/**
+ * The answerer of an operator session's `SessionStart`. Null means the session is given nothing:
+ * the switch is off, there is no memory, or the session already holds what the page says.
+ */
+export function createSessionStartInjection(
+  over: Partial<InjectionDeps> = {}
+): SessionStartAnswerer {
+  const deps = { ...defaults, ...over }
+  return async (body) => {
+    const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+    const source = text(body.source)
+    const cwd = text(body.cwd)
+    const sessionId = text(body.session_id)
+    const transcript = text(body.transcript_path)
+    if (!SOURCES.has(source) || !cwd || !(await deps.enabled(cwd))) return null
+
+    const loc = await deps.locate(cwd)
+    const writing = deps.pendingWrite(loc.memoryDir)
+    if (writing) await within(writing, PENDING_WAIT_MS, undefined)
+
+    const hotFile = path.join(loc.memoryDir, 'hot.md')
+    let hot: string | undefined
+    try {
+      hot = await fs.readFile(hotFile, 'utf8')
+    } catch (err) {
+      if (!isMissing(err)) throw err
+    }
+    const snapshot = loc.branch ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch)) : undefined
+    const picked = pickBootPage({ hot, snapshot })
+    if (!picked) return null
+
+    // A page from before the handoff carries no time of its own: the file's stands in.
+    const derived = handoffGenerated(picked.page)
+    const modified = derived ? undefined : (await fs.stat(hotFile)).mtime.toISOString()
+    const generated = derived ?? modified!
+
+    // A resumed or forked conversation already holds whatever was written before its last line.
+    if (source === 'resume' || source === 'fork') {
+      const last = transcript ? await lastLineTime(transcript) : null
+      if (last && !(Date.parse(generated) > Date.parse(last))) return null
+    }
+
+    const sessions = await within(deps.sessions(cwd, loc.checkout), SESSIONS_WAIT_MS, null)
+    const others =
+      sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
+
+    const context = renderBootBlock({
+      sessionId,
+      source,
+      cwd,
+      // "You are on" belongs to `hot.md`: a snapshot is of this branch already.
+      ...(!picked.fromSnapshot && loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
+      hot: picked.page,
+      modified,
+      newer: picked.newer,
+      session: newerThan(others, generated, picked.page, sessionId),
+      ...(source === 'compact' && transcript ? { prompts: await promptsOf(transcript) } : {})
+    })
+    if (!context) return null
+
+    const branch = pageBranch(picked.page)
+    const fence = '</harnu-handoff>'
+    const promptChars = context.slice(context.lastIndexOf(fence) + fence.length).trim().length
+    return {
+      context,
+      delivered: () =>
+        record(loc.memoryDir, {
+          at: new Date(deps.now()).toISOString(),
+          sessionId,
+          source,
+          chars: context.length,
+          ...(branch ? { branch } : {}),
+          snapshot: picked.fromSnapshot,
+          promptChars
+        })
+    }
+  }
+}
