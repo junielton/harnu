@@ -1,0 +1,279 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  routeArrows,
+  rowsOf,
+  sidePoint,
+  straightRuns,
+  type Point,
+  type Route,
+  type RouteArrow,
+  type RouteInput,
+  type RouteNode
+} from '../src/renderer/src/components/canvas/canvas-route'
+
+/**
+ * Canvas map S-2 — arrow routing, as pure geometry (spec "Arrows"). The same rules are measured on
+ * the drawn board by `tests/e2e/ci/canvas-look.spec.ts`.
+ */
+
+const node = (
+  id: string,
+  x: number,
+  y: number,
+  width = 100,
+  height = 40,
+  shape = 'box'
+): RouteNode => ({ id, shape, x, y, width, height })
+const arrow = (source: string, target: string, look = ''): RouteArrow => ({
+  id: `${source}-${target}`,
+  source,
+  target,
+  look
+})
+const route = (input: RouteInput): Record<string, Route> =>
+  Object.fromEntries(routeArrows(input).map((r) => [r.id, r]))
+const only = (nodes: RouteNode[], a = 'a', b = 'b', extra: Partial<RouteInput> = {}): Route =>
+  route({ nodes, arrows: [arrow(a, b)], ...extra })[`${a}-${b}`]
+const ends = (r: Route): unknown => [r.start, r.end]
+
+describe('rows', () => {
+  it('a row ends at a clear band of 84px or more', () => {
+    const rows = rowsOf([
+      node('a', 0, 0),
+      node('b', 200, 30),
+      node('c', 400, 153),
+      node('d', 0, 277)
+    ])
+    // a, b and c chain: 40→30 overlaps, 70→153 is 83px (same row), 193→277 is 84px (new row).
+    expect([rows.get('a'), rows.get('b'), rows.get('c'), rows.get('d')]).toEqual([0, 0, 0, 1])
+  })
+})
+
+describe('side points', () => {
+  it('lie on the outline of a diamond and an ellipse, not on their bounding box', () => {
+    const diamond = node('d', 0, 0, 120, 90, 'diamond')
+    expect(sidePoint(diamond, 'left', 0.5)).toEqual({ x: 0, y: 45 })
+    const low = sidePoint(diamond, 'bottom', 2 / 3)
+    expect([Math.round(low.x), Math.round(low.y)]).toEqual([80, 75])
+    const oval = sidePoint(node('o', 0, 0, 100, 100, 'ellipse'), 'top', 0.9)
+    expect([oval.x, Math.round(oval.y)]).toEqual([90, 20])
+  })
+})
+
+describe('the shape of each case', () => {
+  it('draws a curve right to left to a target ahead in the same row', () => {
+    const r = only([node('a', 0, 0), node('b', 200, 0)])
+    expect(r.kind).toBe('curve')
+    expect(r.curve).toBe('H')
+    expect(ends(r)).toEqual([
+      { side: 'right', x: 100, y: 20 },
+      { side: 'left', x: 200, y: 20 }
+    ])
+  })
+
+  it('goes over the row when a node is in the way', () => {
+    const r = only([node('a', 0, 0), node('m', 150, 0), node('b', 300, 0)])
+    expect(r.kind).toBe('path')
+    expect([r.start.side, r.end.side]).toEqual(['top', 'top'])
+    expect(r.turns).toEqual([
+      { x: 50, y: -44 },
+      { x: 350, y: -44 }
+    ])
+  })
+
+  it('goes under the row to a target wholly to the left', () => {
+    const r = only([node('a', 300, 0), node('b', 0, 0)])
+    expect([r.start.side, r.end.side]).toEqual(['bottom', 'bottom'])
+    expect(r.turns).toEqual([
+      { x: 350, y: 70 },
+      { x: 50, y: 70 }
+    ])
+  })
+
+  it('curves between the facing sides of two nodes one above the other', () => {
+    const r = only([node('a', 0, 0), node('b', 0, 100)])
+    expect(r).toMatchObject({ kind: 'curve', curve: 'V' })
+    expect([r.start.side, r.end.side]).toEqual(['bottom', 'top'])
+  })
+
+  it('curves right to left to another row that starts within 260px ahead', () => {
+    const r = only([node('a', 0, 0), node('b', 360, 300)])
+    expect([r.kind, r.start.side, r.end.side]).toEqual(['curve', 'right', 'left'])
+  })
+
+  it('takes the gap above the target row when the curve has something in the way', () => {
+    const r = only([node('a', 0, 0), node('m', 200, 150, 100, 60), node('b', 360, 300)])
+    expect(r.kind).toBe('path')
+    for (const turn of r.turns) expect(turn.y === 256 || turn.x === 116).toBe(true)
+  })
+
+  it('wraps back to the start of the next row through the gap', () => {
+    const r = only([node('a', 900, 0), node('b', 0, 300)])
+    expect(r.kind).toBe('path')
+    expect([r.start.side, r.end.side]).toEqual(['bottom', 'top'])
+    expect(r.turns).toEqual([
+      { x: 950, y: 256 },
+      { x: 50, y: 256 }
+    ])
+  })
+
+  it('leaves a loop, a wrap and a skip to the same rules with x and y swapped on a down board', () => {
+    const rows = only([node('a', 0, 0), node('m', 150, 0), node('b', 300, 0)])
+    const down = only(
+      [node('a', 0, 0, 40, 100), node('m', 0, 150, 40, 100), node('b', 0, 300, 40, 100)],
+      'a',
+      'b',
+      { layout: 'down' }
+    )
+    expect([down.start.side, down.end.side]).toEqual(['left', 'left'])
+    expect(down.turns).toEqual(rows.turns.map((p) => ({ x: p.y, y: p.x })))
+  })
+})
+
+describe('cost', () => {
+  const ahead = [node('a', 0, 0), node('b', 400, 0)]
+  const frame = (around: string[]): RouteInput['frames'] => [
+    { id: 'f', x: 180, y: -20, width: 140, height: 80, around }
+  ]
+
+  it('goes round a frame that holds neither end', () => {
+    expect(only(ahead, 'a', 'b', { frames: frame([]) }).kind).toBe('path')
+  })
+
+  it('stays a curve into a frame of its own', () => {
+    expect(only(ahead, 'a', 'b', { frames: frame(['b']) }).kind).toBe('curve')
+  })
+
+  it('goes round a frame name', () => {
+    const r = only(ahead, 'a', 'b', {
+      frames: [
+        {
+          id: 'f',
+          x: 0,
+          y: 0,
+          width: 0,
+          height: 0,
+          around: ['a'],
+          name: { x: 220, y: 10, width: 60, height: 14 }
+        }
+      ]
+    })
+    expect(r.kind).toBe('path')
+  })
+
+  it('does not treat a node that holds both ends as being in the way', () => {
+    const r = only([node('card', -50, -50, 600, 160), ...ahead])
+    expect(r.kind).toBe('curve')
+  })
+
+  it('leaves it to the search when every shape passes inside a node', () => {
+    const r = only([node('a', 0, 0), node('wall', 350, -200, 200, 440), node('b', 400, 0)])
+    expect(r.kind).toBe('search')
+    expect(r.labelAt).toBe(0.5)
+  })
+
+  it('skips an arrow with no node at an end, or from a node to itself', () => {
+    expect(routeArrows({ nodes: ahead, arrows: [arrow('a', 'ghost'), arrow('a', 'a')] })).toEqual(
+      []
+    )
+  })
+})
+
+describe('ends and pills', () => {
+  it('gives arrivals a third and departures two thirds of a side that has both', () => {
+    const r = route({
+      nodes: [node('p', 0, 0), node('q', 200, 0), node('s', 400, 0)],
+      arrows: [arrow('s', 'q'), arrow('q', 'p')]
+    })
+    expect(r['s-q'].end.x).toBeCloseTo(200 + 100 / 3, 1)
+    expect(r['q-p'].start.x).toBeCloseTo(200 + 200 / 3, 1)
+    expect(r['s-q'].start.x).toBe(450)
+  })
+
+  it('puts a pill in the middle, and moves it when the middle is taken', () => {
+    const pill = { width: 60, height: 24 }
+    const r = route({
+      nodes: [node('a', 0, 0), node('b', 300, 200), node('c', 0, 200), node('d', 300, 0)],
+      arrows: [
+        { ...arrow('a', 'b'), pill },
+        { ...arrow('c', 'd'), pill }
+      ]
+    })
+    expect(r['a-b'].labelAt).toBe(0.5)
+    expect(r['c-d'].labelAt).toBe(0.35)
+  })
+})
+
+describe('arrows stay apart (AC-24)', () => {
+  const small = (id: string, x: number, y: number): RouteNode => node(id, x, y, 132, 56)
+  const nodes = [
+    small('start', 0, 60),
+    node('decide', 230, 30, 150, 116, 'diamond'),
+    small('yes', 480, 0),
+    small('no', 480, 120),
+    small('merge', 710, 60),
+    small('next', 0, 340),
+    small('work', 230, 340),
+    small('last', 480, 340)
+  ]
+  const arrows = [
+    arrow('start', 'decide'),
+    arrow('decide', 'yes', 'yes'),
+    arrow('decide', 'no', 'no'),
+    arrow('yes', 'merge'),
+    arrow('no', 'merge'),
+    arrow('no', 'decide', 'again'),
+    arrow('merge', 'next'),
+    arrow('next', 'work'),
+    arrow('work', 'last'),
+    arrow('last', 'merge', 'back'),
+    arrow('last', 'start')
+  ]
+
+  const beside = (a: [Point, Point], b: [Point, Point], gap: number): number => {
+    for (const axis of ['x', 'y'] as const) {
+      const cross = axis === 'x' ? 'y' : 'x'
+      const along = (s: [Point, Point]): boolean => Math.abs(s[0][cross] - s[1][cross]) < 0.5
+      if (!along(a) || !along(b) || Math.abs(a[0][cross] - b[0][cross]) >= gap) continue
+      return (
+        Math.min(Math.max(a[0][axis], a[1][axis]), Math.max(b[0][axis], b[1][axis])) -
+        Math.max(Math.min(a[0][axis], a[1][axis]), Math.min(b[0][axis], b[1][axis]))
+      )
+    }
+    return 0
+  }
+
+  it.each(['rows', 'down'] as const)('on a %s board', (layout) => {
+    const laid =
+      layout === 'rows'
+        ? nodes
+        : nodes.map((n) => ({ ...n, x: n.y, y: n.x, width: n.height, height: n.width }))
+    const routes = routeArrows({ nodes: laid, arrows, layout })
+    expect(routes).toHaveLength(arrows.length)
+    expect(routes.filter((r) => r.kind === 'search')).toEqual([])
+    const problems: string[] = []
+    for (const [i, r] of routes.entries()) {
+      const a = arrows[i]
+      for (const [j, s] of routes.entries()) {
+        if (i === j) continue
+        const b = arrows[j]
+        if (Math.hypot(r.end.x - s.start.x, r.end.y - s.start.y) < 8) {
+          problems.push(`${r.id} lands where ${s.id} leaves`)
+        }
+        if (j < i) continue
+        const shared = (gap: number): number =>
+          Math.max(
+            0,
+            ...straightRuns(r).flatMap((p) => straightRuns(s).map((q) => beside(p, q, gap)))
+          )
+        if (a.source === b.source && a.source === 'decide' && a.look !== b.look && shared(2) > 1) {
+          problems.push(`${r.id} and ${s.id} share a line`)
+        }
+        const common = [a.source, a.target].some((n) => n === b.source || n === b.target)
+        if (!common && shared(16) > 24) problems.push(`${r.id} and ${s.id} run together`)
+      }
+    }
+    expect(problems).toEqual([])
+  })
+})
