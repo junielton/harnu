@@ -19,5 +19,6 @@
   "minAgo": "min ago",
   "hoursAgo": "h ago",
   "daysAgo": "d ago",
-  "you": "you:"
+  "you": "you:",
+  "checkOpen": "a second session's check is still open"
 }

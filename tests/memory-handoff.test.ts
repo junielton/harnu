@@ -434,7 +434,7 @@ describe('open work on a mission', () => {
       [step('stp-1', 'Land it', [41, 43], [merged, checked]), todo]
     )
     await writer()(repo, SID)
-    expect(next()).toBe(`${step1} · PR #43`)
+    expect(next()).toBe(`${step1} · PR #43 · you: Look over the pull request for "Land it"`)
 
     // With every criterion already settled, so the step reads done.
     await mission(
