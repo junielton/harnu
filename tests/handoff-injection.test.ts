@@ -13,8 +13,18 @@ vi.mock('electron', () => ({
   app: { getPath: () => userData.dir, isPackaged: false },
   ipcMain: { handle: (): void => {} }
 }))
+// The known folders are the pinned ones here; this machine's own session index is not read.
+vi.mock('../src/main/claude-reader', async (original) => ({
+  ...(await original<object>()),
+  scanFolders: async () => []
+}))
 
 import { startHookServer } from '../src/main/hook-bridge'
+import {
+  readHandoffInjection,
+  readLastInjection,
+  writeHandoffInjection
+} from '../src/main/memory-ipc'
 import {
   createSessionStartInjection,
   injectionsSettled,
@@ -152,5 +162,35 @@ describe('boot injection', () => {
     const last = await lastInjection(memoryDir)
     expect(last?.chars).toBeGreaterThan(100)
     expect(Number.isNaN(Date.parse(last!.at))).toBe(false)
+  })
+})
+
+describe('what the Memory pane asks', () => {
+  it('reads and sets injection only for a known folder', async () => {
+    const stranger = join(tmp, 'elsewhere')
+    mkdirSync(stranger)
+    const refused = { ok: false, code: 'outside-roots' }
+    expect(await readHandoffInjection(stranger)).toEqual(refused)
+    expect(await readLastInjection(stranger)).toEqual(refused)
+    expect(await writeHandoffInjection(stranger, false)).toEqual(refused)
+    expect(await getUserProjectHandoffInjection(stranger)).toBe(true)
+    expect(await writeHandoffInjection(repo, 'no' as unknown as boolean)).toEqual({
+      ok: false,
+      code: 'invalid-path'
+    })
+
+    await setUserProjectHandoffInjection(repo, true) // pins the folder
+    expect(await readHandoffInjection(repo)).toEqual({ ok: true, enabled: true })
+    expect(await readLastInjection(repo)).toEqual({ ok: true, last: null })
+
+    expect(given(await post('inject', { source: 'startup' }))).toContain('WHERE-WE-LEFT-OFF')
+    await injectionsSettled()
+    expect(await readLastInjection(repo)).toMatchObject({
+      ok: true,
+      last: { sessionId: SID, source: 'startup' }
+    })
+
+    expect(await writeHandoffInjection(repo, false)).toEqual({ ok: true, enabled: false })
+    expect(await readHandoffInjection(repo)).toEqual({ ok: true, enabled: false })
   })
 })
