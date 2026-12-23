@@ -128,6 +128,7 @@ async function digestSession(
       prs: async () => null,
       log: () => {}
     }),
+    captureRefusal: async () => null,
     memoryCheckout: async (f) => f,
     saveState: (s) => {
       state = JSON.stringify(s)

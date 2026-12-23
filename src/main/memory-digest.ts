@@ -57,6 +57,7 @@ import {
   serializeDigestState,
   type DigestState
 } from './mcp/digest-state'
+import { digestRefusal } from './session-digests'
 
 export { LONG_IDLE_MS } from './mcp/digest-engine'
 
@@ -215,7 +216,8 @@ const writeHandoff = createHandoffWriter({
   now: () => Date.now(),
   locale: appLocale,
   prs: lastPrsOf,
-  log: (message) => console.info(message)
+  log: (message) => console.info(message),
+  folderOfSession: async (id) => (await resolveSession(id))?.folder
 })
 
 const liveDeps: DigestEngineDeps = {
@@ -224,6 +226,7 @@ const liveDeps: DigestEngineDeps = {
   readTruth: readTranscriptTruth,
   gatherGit: gatherGitEvidence,
   writeDigest,
+  captureRefusal: digestRefusal,
   writeHandoff,
   memoryCheckout,
   folderExists,

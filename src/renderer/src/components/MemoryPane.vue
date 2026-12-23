@@ -64,7 +64,11 @@ async function load(force = false): Promise<void> {
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
   // Read together, so the marker is there on the first paint and nothing moves under it.
-  const [data] = await Promise.all([memory.load(folder, { force }), memory.loadInjection(folder)])
+  const [data] = await Promise.all([
+    memory.load(folder, { force }),
+    memory.loadInjection(folder),
+    memory.loadSessionDigests(folder)
+  ])
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
@@ -102,8 +106,21 @@ function injectedAt(iso: string): string {
   })
 }
 
-/** The one line above the hot note: what a starting session was last given, or why none is. */
+/**
+ * The one line above the hot note: that this folder's session digests are off, when they are, then
+ * what a starting session was last given, or why none is.
+ */
 const injectionLine = computed<string>(() => {
+  const given = handoffLine.value
+  if (memory.peekSessionDigests(paneFolder.value) !== false) return given
+  const off = t('memoryPane.injection.digestsOff', {
+    item: t('folderMenu.sessionDigestsOn'),
+    menu: t('folderMenu.folderSettings')
+  })
+  return given ? `${off} ${given}` : off
+})
+
+const handoffLine = computed<string>(() => {
   const state = memory.peekInjection(paneFolder.value)
   if (!state) return ''
   // The item's and the submenu's own labels, so the line and the folder menu cannot drift.

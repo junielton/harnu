@@ -153,5 +153,45 @@ export const useMemoryStore = defineStore('memory', () => {
     })
   }
 
-  return { cache, peek, load, invalidate, peekInjection, loadInjection, setInjectionEnabled }
+  /** Folder path → whether its sessions leave a digest, as last read. */
+  const digestSwitches = ref<Map<string, boolean>>(new Map())
+
+  function keepDigests(folder: string, enabled: boolean): void {
+    digestSwitches.value = new Map(digestSwitches.value).set(folder, enabled)
+  }
+
+  /** The last value read for `folder`, or `null`. */
+  function peekSessionDigests(folder: string): boolean | null {
+    return digestSwitches.value.get(folder) ?? null
+  }
+
+  async function loadSessionDigests(folder: string): Promise<boolean | null> {
+    if (!folder) return null
+    try {
+      const res = await window.api.memorySessionDigestsGet(folder)
+      if (!res.ok) return null
+      keepDigests(folder, res.enabled)
+      return res.enabled
+    } catch {
+      return null
+    }
+  }
+
+  async function setSessionDigestsEnabled(folder: string, enabled: boolean): Promise<void> {
+    const res = await window.api.memorySessionDigestsSet(folder, enabled)
+    if (res.ok) keepDigests(folder, res.enabled)
+  }
+
+  return {
+    cache,
+    peek,
+    load,
+    invalidate,
+    peekInjection,
+    loadInjection,
+    setInjectionEnabled,
+    peekSessionDigests,
+    loadSessionDigests,
+    setSessionDigestsEnabled
+  }
 })
