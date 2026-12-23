@@ -269,7 +269,7 @@ const TMP_SUFFIX = '.tmp'
  */
 const queues = new Map<string, Promise<unknown>>()
 
-function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
+export function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(filePath) ?? Promise.resolve()
   const next = prev.then(fn, fn)
   queues.set(
@@ -1003,25 +1003,34 @@ function upToCheckoutRoot(dir: string): string[] {
 }
 
 /**
+ * The value a folder setting holds for `targetPath`: the folder's own or the nearest one above it in
+ * the same checkout, else the main checkout's. A hook names the session's current folder, which a
+ * `cd` moves below the folder it started in.
+ */
+export async function nearestFolderValue<T>(
+  targetPath: string,
+  valueOf: (dir: string) => T | undefined
+): Promise<T | undefined> {
+  const chain = upToCheckoutRoot(await normalizePath(targetPath))
+  for (const dir of chain) {
+    const own = valueOf(dir)
+    if (own !== undefined) return own
+  }
+  const parentRepo = canonicalWorktreeParentRepo(chain[chain.length - 1])
+  return parentRepo ? valueOf(await normalizePath(parentRepo)) : undefined
+}
+
+/**
  * Whether a session in `targetPath` is given the memory handoff: the value of the folder or of the
- * nearest one above it in the same checkout, else the main checkout's, else yes. A hook names the
- * session's current folder, which a `cd` moves below the folder it started in.
+ * nearest one above it in the same checkout, else the main checkout's, else yes.
  */
 export async function getUserProjectHandoffInjection(targetPath: string): Promise<boolean> {
   const file = await readUserProjects()
-  const chain = upToCheckoutRoot(await normalizePath(targetPath))
-  for (const dir of chain) {
-    const own = file.projects.find((p) => p.path === dir)
-    if (own?.handoffInjection !== undefined) return own.handoffInjection
-  }
-
-  const parentRepo = canonicalWorktreeParentRepo(chain[chain.length - 1])
-  if (parentRepo) {
-    const normalizedParent = await normalizePath(parentRepo)
-    const main = file.projects.find((p) => p.path === normalizedParent)
-    if (main?.handoffInjection !== undefined) return main.handoffInjection
-  }
-  return true
+  const own = await nearestFolderValue(
+    targetPath,
+    (dir) => file.projects.find((p) => p.path === dir)?.handoffInjection
+  )
+  return own ?? true
 }
 
 /** Set the folder's own value, creating its record when it has none (the switch must survive). */
