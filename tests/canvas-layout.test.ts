@@ -782,13 +782,12 @@ describe('frames keep to themselves', () => {
       const own = lines.filter((line) => line.some((n) => frame.around.includes(n.id)))
       expect(own).toHaveLength(1)
     }
-  })
-
-  it('a frame that would cross the row limit starts the next row whole', () => {
+    if (layout === 'down') return
+    // A frame that would cross the row limit starts the next row whole: columns of 160, 60 apart,
+    // a5 would end at 1260, so the row breaks before a4, not before a5.
     const { add, arrows } = chain('a', 7)
-    const doc = draw({ add, arrows, frames: { f: ['a4', 'a5', 'a6'] }, layout: 'rows' })
-    // columns of 160, 60 apart: a5 would end at 1260, so the row breaks before a4, not before a5
-    expect(rows(doc).map((row) => row.map((n) => n.id).sort())).toEqual([
+    const cut = draw({ add, arrows, frames: { f: ['a4', 'a5', 'a6'] }, layout })
+    expect(rows(cut).map((row) => row.map((n) => n.id).sort())).toEqual([
       ['a0', 'a1', 'a2', 'a3'],
       ['a4', 'a5', 'a6']
     ])
@@ -1241,6 +1240,17 @@ describe('makes room and leaves the rest', () => {
       expect(strangers(doc)).toEqual([])
     })
 
+    it('before a node of its second line, the whole frame moves to make space', () => {
+      const before = folded()
+      const doc = draw({ add: ['x'], arrows: [['x', 'c6']], size: null }, before)
+      // the frame starts at 0, so x does; 132 + 60 = 192 to the right for all eight, not one line
+      expect(at(doc)).toEqual({
+        ...Object.fromEntries(Object.entries(at(before)).map(([id, [x, y]]) => [id, [x + 192, y]])),
+        x: [0, 148]
+      })
+      expect(strangers(doc)).toEqual([])
+    })
+
     it('beside a node of its first line, a new node stands under the whole frame', () => {
       const before = folded()
       const doc = draw({ add: ['x'], arrows: [['c2', 'x']], size: null }, before)
@@ -1469,7 +1479,11 @@ describe('many random flows', () => {
       const after = draw({ add: ['new'], arrows: [arrow], size: null }, doc)
 
       const lines = rows(doc, down)
-      const changed = lines.findIndex((line) => line.some((n) => n.id === from.id))
+      // the lines of the neighbour's folded frame count as one row with it
+      const framed = framesOf(doc).find((f) => f.around.includes(from.id))?.around ?? [from.id]
+      const changed = lines.findIndex((line) =>
+        line.some((n) => n.id === from.id || (!down && framed.includes(n.id)))
+      )
       for (const n of lines.slice(0, changed).flat()) {
         const now = node(after, n.id)
         if (now.x !== n.x || now.y !== n.y) wrong.push(`seed ${seed} (${layout}): ${n.id} moved`)

@@ -69,7 +69,9 @@ import {
   type LayoutBoard,
   type LayoutMode,
   type LayoutNode,
-  type Positions
+  type Positions,
+  FRAME_MARGIN,
+  FRAME_MARGIN_TOP
 } from '../canvas-layout'
 
 /** Max ops in a single call (§4.7 / §8.3 rule 4). Over or empty: `BAD_ARGS`. */
@@ -451,8 +453,6 @@ function checkProps(
 
 export const CANVAS_FRAME_SHAPE = 'frame'
 /** Room around the framed nodes: at the sides and bottom, and on top for the name. */
-const FRAME_MARGIN = 18
-const FRAME_MARGIN_TOP = 34
 /** What a frame never takes from a caller: its box comes from its nodes. */
 const FRAME_FORBIDDEN = ['x', 'y', 'width', 'height', 'zIndex'] as const
 

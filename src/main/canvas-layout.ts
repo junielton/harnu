@@ -59,6 +59,9 @@ const ROW_BAND = 84
 const TEXT_GAP = 12
 const TEXT_ABOVE_GAP = 48
 const PILL_CLEARANCE = 40
+/** What a frame's outline adds around the nodes it names; more on top, for its name. */
+export const FRAME_MARGIN = 18
+export const FRAME_MARGIN_TOP = 34
 
 // ── sizes ───────────────────────────────────────────────────────────────────
 
@@ -681,6 +684,52 @@ function rowsOf(nodes: readonly LayoutNode[]): LayoutNode[][] {
 
 const sameColumn = (a: LayoutNode, b: LayoutNode): boolean => Math.abs(centreX(a) - centreX(b)) < 1
 
+/**
+ * The rows that making room works with: the lines of a folded frame that the new node has to stand
+ * outside of count as one row.
+ */
+function roomRows(
+  nodes: readonly LayoutNode[],
+  frameOf: ReadonlyMap<string, LayoutFrame>,
+  whole: ReadonlySet<LayoutFrame>
+): LayoutNode[][] {
+  const out: LayoutNode[][] = []
+  for (const row of rowsOf(nodes)) {
+    const frames = new Set(row.flatMap((n) => frameOf.get(n.id) ?? []).filter((f) => whole.has(f)))
+    // The first row above that shares a frame takes this one, and all between them.
+    const at = out.findIndex((above) => above.some((n) => frames.has(frameOf.get(n.id)!)))
+    if (at < 0) out.push(row)
+    else out.splice(at, out.length - at, [...out.slice(at).flat(), ...row])
+  }
+  return out
+}
+
+/**
+ * A new node can be wider than the column it joins. Where it comes closer than the column gap to a
+ * node of another column that it meets, room is made: what is on its right moves right; for one on
+ * its left, its own column and everything after it does. Column mates stay together.
+ */
+function makeColumnRoom(
+  n: LayoutNode,
+  row: readonly LayoutNode[],
+  meets: (m: LayoutNode) => boolean,
+  gapTo: (m: LayoutNode) => number
+): void {
+  const near = row.filter((m) => !sameColumn(m, n) && meets(m))
+  const onTheRight = (m: LayoutNode): boolean => !sameColumn(m, n) && centreX(m) > centreX(n)
+
+  const before = near.filter((m) => centreX(m) < centreX(n))
+  const short = Math.ceil(Math.max(0, ...before.map((m) => right(m) + gapTo(m) - n.x)))
+  if (short > 0) {
+    const moving = [n, ...row.filter((m) => sameColumn(m, n) || onTheRight(m))]
+    for (const m of moving) m.x += short
+  }
+
+  const after = near.filter(onTheRight)
+  const missing = Math.ceil(Math.max(0, ...after.map((m) => right(n) + gapTo(m) - m.x)))
+  if (missing > 0) for (const m of row.filter(onTheRight)) m.x += missing
+}
+
 /** Put one new node next to the placed node its arrows join it to, and push what is in the way. */
 function insert(
   n: LayoutNode,
@@ -690,14 +739,23 @@ function insert(
   frameOf: ReadonlyMap<string, LayoutFrame>,
   down: boolean
 ): void {
-  const rows = rowsOf(placed)
+  const rowOf = (m: LayoutNode): LayoutNode[] => rows.find((row) => row.includes(m))!
+  const sameFrame = (m: LayoutNode): boolean => frameOf.get(m.id) === frameOf.get(n.id)
+  const outsideFrameOf = (m: LayoutNode): boolean => frameOf.has(m.id) && !sameFrame(m)
+  const tied = placed.filter((m) => points(m.id, n.id) || points(n.id, m.id))
+  const whole = new Set(tied.filter(outsideFrameOf).map((m) => frameOf.get(m.id)!))
+  const rows = roomRows(placed, frameOf, whole)
   const gaps = rows.map((row, i) =>
     i === 0 ? 0 : Math.min(...row.map((m) => m.y)) - Math.max(...rows[i - 1].map(bottom))
   )
-  const rowOf = (m: LayoutNode): LayoutNode[] => rows.find((row) => row.includes(m))!
-  const outsideFrameOf = (m: LayoutNode): boolean => {
-    const frame = frameOf.get(m.id)
-    return frame !== undefined && frameOf.get(n.id) !== frame
+  const stackGap = (m: LayoutNode): number => (sameFrame(m) ? STACK_GAP : LANE_GAP)
+  /** Across the reading direction: closer than a stack gap, or `n` on another frame's outline. */
+  const meets = (m: LayoutNode): boolean => {
+    if (n.y < bottom(m) + STACK_GAP && m.y < bottom(n) + STACK_GAP) return true
+    if (!outsideFrameOf(m)) return false
+    const own = placed.filter((o) => frameOf.get(o.id) === frameOf.get(m.id))
+    const top = Math.min(...own.map((o) => o.y)) - (down ? FRAME_MARGIN : FRAME_MARGIN_TOP)
+    return n.y <= Math.max(...own.map(bottom)) + FRAME_MARGIN && bottom(n) >= top
   }
   /** The nodes of the frame whose edges stand in for `m`'s own, when `n` is outside that frame. */
   const standIns = (m: LayoutNode): LayoutNode[] => {
@@ -708,10 +766,7 @@ function insert(
   const rightOf = (m: LayoutNode): number => Math.max(...standIns(m).map(right))
   const bottomOf = (m: LayoutNode): number => Math.max(...standIns(m).map(bottom))
   const gapTo = (others: readonly LayoutNode[]): number => {
-    if (down) {
-      const same = others.every((m) => frameOf.get(m.id) === frameOf.get(n.id))
-      return same ? LEVEL_GAP : FRAMED_LEVEL_GAP
-    }
+    if (down) return others.every(sameFrame) ? LEVEL_GAP : FRAMED_LEVEL_GAP
     const ids = new Set(others.map((m) => m.id))
     const between = arrows.filter(
       (a) => (a.source === n.id && ids.has(a.target)) || (a.target === n.id && ids.has(a.source))
@@ -729,9 +784,8 @@ function insert(
     const taken = row.filter((q) => q.x >= right(p) && points(p.id, q.id) && !points(n.id, q.id))
     if (taken.length > 0) {
       beside = taken.reduce((a, b) => (bottom(b) > bottom(a) ? b : a))
-      const gap = outsideFrameOf(beside) ? LANE_GAP : STACK_GAP
       n.x = Math.floor(centreX(beside) - n.width / 2)
-      n.y = Math.ceil(bottomOf(beside) + gap)
+      n.y = Math.ceil(bottomOf(beside) + stackGap(beside))
     } else {
       after = p
       n.x = Math.ceil(rightOf(p) + gapTo(standIns(p)))
@@ -752,22 +806,18 @@ function insert(
     const under = row.filter((m) => m.y >= anchorBottom - 1 && sameColumn(m, beside))
     const missing = Math.max(
       0,
-      ...under.map(
-        (m) =>
-          bottom(n) +
-          (outsideFrameOf(m) ? LANE_GAP : STACK_GAP) -
-          Math.min(...standIns(m).map((o) => o.y))
-      )
+      ...under.map((m) => bottom(n) + stackGap(m) - Math.min(...standIns(m).map((o) => o.y)))
     )
     const moving = new Set(under.flatMap((m) => standIns(m)))
     for (const m of moving) m.y += Math.ceil(missing)
   } else {
-    // Sideways: what starts at or after it, or under it, moves right, column mates together.
+    // Sideways: nothing moves unless `n` meets something closer than its gap. Then what starts at
+    // or after it, or under it, moves right, column mates together.
     const others = row.filter((m) => m !== after)
     const inWay = others.filter(
       (m) => m.x >= n.x || (right(m) > n.x && m.x < right(n) && bottom(m) > n.y && m.y < bottom(n))
     )
-    if (inWay.length > 0) {
+    if (inWay.some((m) => meets(m) && m.x - right(n) < gapTo([m]))) {
       const nearest = Math.min(...inWay.map((m) => m.x))
       const missing = right(n) + gapTo(inWay.filter((m) => m.x - nearest < 1)) - nearest
       if (missing > 0) {
@@ -776,6 +826,8 @@ function insert(
       }
     }
   }
+
+  makeColumnRoom(n, row, meets, (m) => gapTo([m]))
 
   // Rows: the row that grew, and those below, move down until each gap is what it was.
   row.push(n)
