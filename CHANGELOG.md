@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Harnu places what a session draws.** A session now sends boxes and arrows without any positions, and Harnu sizes each box from its text and lays the board out: left to right for a short flow, top to bottom or in rows for a long one, with each framed phase in its own lane. A step added later is slotted in next to what it connects to, and the rest of the board stays where it was
 - **Canvas boards can look like a map.** A box can carry an icon and a one-line subtitle, a named dashed frame can group the steps of a phase, shapes and arrows gain blue and purple, and an arrow can move to mark the path in progress (it stands still if your system asks for reduced motion). A session draws these; by hand you can select, rename, recolour and delete a frame
 
 ### Changed
