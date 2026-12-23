@@ -2165,7 +2165,10 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     }
   }
 
-  return textResult({
+  // Canvas map S-4: the session sees what it just drew, with no other call. A board that could
+  // not be drawn is still written, so the answer stays ok and says why there is no picture.
+  const picture = await requestCanvasPicture(ctx.bridge, target.path, next)
+  const ack = {
     ok: true,
     op: 'draw_canvas',
     path: target.path,
@@ -2177,9 +2180,13 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     overlaps: applied.overlaps,
     ...(assetSrcs.length > 0 ? { assets: assetSrcs } : {}),
     opened,
+    ...(picture.ok
+      ? { picture: picture.size, problems: picture.problems }
+      : { picture: null, pictureError: picture.code }),
     shapes: canvasShapeCatalogAck(),
     edgeStyle: canvasEdgeStyleAck()
-  })
+  }
+  return picture.ok ? resultWithPicture(ack, picture.data) : textResult(ack)
 }
 
 const viewCanvasHandler: Handler = async (args, ctx) => {
