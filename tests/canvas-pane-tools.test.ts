@@ -1521,3 +1521,42 @@ describe('DiagramPane tools — Eraser', () => {
     expect(w.find('[data-testid="diagram-rename-input"]').exists()).toBe(false)
   })
 })
+
+describe('DiagramPane tools — a frame still names a removed node', () => {
+  // `n-1` was removed; the frame keeps the id until the next `draw_canvas` call. The pane mints
+  // the lowest free id, so a box drawn by hand must not get this one.
+  const framed: CanvasDocument = {
+    ...DOC,
+    nodes: [
+      {
+        id: 'f-a',
+        shape: 'frame',
+        x: 22,
+        y: 6,
+        width: 168,
+        height: 104,
+        label: 'Phase',
+        origin: 'agent',
+        props: { around: ['n-a', 'n-1'] }
+      },
+      ...DOC.nodes
+    ]
+  }
+
+  it('does not give that id to a box drawn by hand, which the frame would adopt', async () => {
+    canvasRead.mockImplementationOnce(async (p: string) => ({ ok: true, path: p, doc: framed }))
+    const w = await mountPaneReady([...BOARD, 'f-a'])
+    focusPane(w)
+    key('r')
+    dragOnBlankCanvas(w, [500, 400], [620, 480])
+    await settle()
+    await w.find('[data-testid="diagram-rename-input"]').trigger('keydown', { key: 'Enter' })
+    await settle()
+
+    const drawnIds = created(await saveAndRead(w))
+      .map((n) => n.id)
+      .filter((id) => id !== 'f-a')
+    expect(drawnIds).toHaveLength(1)
+    expect(drawnIds).not.toContain('n-1')
+  })
+})

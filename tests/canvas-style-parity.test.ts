@@ -75,10 +75,41 @@ describe('style tables — renderer mirror vs. the agent catalog', () => {
   })
 })
 
+/**
+ * Beside an icon the default alignment is left, so `center` is a choice there and is stored.
+ * A box with no icon keeps the rule of every other key: its default is removed.
+ */
+const BESIDE_AN_ICON: typeof STYLE_MERGE_CASES = [
+  {
+    name: 'center is stored on a box with an icon',
+    props: { icon: 'bug' },
+    patch: { align: 'center' },
+    expected: { icon: 'bug', style: { align: 'center' } }
+  },
+  {
+    name: 'center replaces right on a box with an icon',
+    props: { icon: 'bug', style: { align: 'right' } },
+    patch: { align: 'center' },
+    expected: { icon: 'bug', style: { align: 'center' } }
+  },
+  {
+    name: 'null still removes it',
+    props: { icon: 'bug', style: { align: 'center' } },
+    patch: { align: null },
+    expected: { icon: 'bug' }
+  },
+  {
+    name: 'a subtitle alone is no icon: center is the default and goes',
+    props: { subtitle: 'why', style: { align: 'left' } },
+    patch: { align: 'center' },
+    expected: { subtitle: 'why' }
+  }
+]
+
 describe('the merge — renderer vs. the agent path, one fixture table', () => {
   const mint: CanvasIdMinter = (prefix, attempt) => `${prefix}-${attempt}`
 
-  for (const c of STYLE_MERGE_CASES) {
+  for (const c of [...STYLE_MERGE_CASES, ...BESIDE_AN_ICON]) {
     it(c.name, () => {
       const doc: CanvasDocument = {
         ...emptyCanvasDocument('2026-10-19T12:00:00.000Z'),
