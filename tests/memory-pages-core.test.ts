@@ -189,7 +189,7 @@ describe('typed page frontmatter round-trips and requires evidence', () => {
 
   it('slugs a title: lowercased, folded to dashes, trimmed, cut to 60', () => {
     expect(slugForTitle('  Never `git stash` -- ever!  ')).toBe('never-git-stash-ever')
-    expect(slugForTitle('Decisão é única')).toBe('decisao-e-unica')
+    expect(slugForTitle('Café naïve façade')).toBe('cafe-naive-facade')
     expect(slugForTitle('x'.repeat(59) + ' tail')).toBe('x'.repeat(59))
     expect(slugForTitle('y'.repeat(80))).toBe('y'.repeat(60))
     expect(slugForTitle('!!!')).toBe('untitled')

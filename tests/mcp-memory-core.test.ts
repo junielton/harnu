@@ -655,11 +655,21 @@ describe('pages are indexed, grepped and listed', () => {
     await fs.rm(repo, { recursive: true, force: true })
   })
 
+  /** The fields of the three verbs' answers that the assertions read. */
+  interface Body {
+    content?: string
+    page?: string
+    entryId?: string
+    nextCursor?: string
+    matches?: { supersededBy?: { page: string } }[]
+    memory?: { counts: { pages?: number }; more: { pages?: string } }
+  }
+
   /** One verb as an MCP session calls it: translator, gate, then the wired handler. */
   async function call(
     tool: 'memory_read' | 'memory_append' | 'memory_query',
     args: Record<string, unknown>
-  ): Promise<{ refused?: string; body: any }> {
+  ): Promise<{ refused?: string; body: Body }> {
     const input = buildPlanInput(tool, { folder: repo, ...args }, repo)
     const plan = planToolCall({
       tool,
@@ -667,7 +677,7 @@ describe('pages are indexed, grepped and listed', () => {
       policy: { serverEnabled: true, allowFolders: [repo], knownRoots: [repo] },
       now: FIXED_NOW
     })
-    if (plan.verdict === 'deny') return { refused: plan.auditRecord.result, body: null }
+    if (plan.verdict === 'deny') return { refused: plan.auditRecord.result, body: {} }
     const handler = WIRED_TOOLS.find((t) => t.op === tool)!.handler!
     const res: CallToolResult = await handler({ folder: repo, ...args }, {
       folder: repo,
@@ -676,7 +686,7 @@ describe('pages are indexed, grepped and listed', () => {
       bridge: undefined
     } as ToolHandlerCtx)
     const text = (res.content[0] as { text: string }).text
-    return res.isError ? { refused: text, body: null } : { body: JSON.parse(text) }
+    return res.isError ? { refused: text, body: {} } : { body: JSON.parse(text) as Body }
   }
 
   const LINK = '[[sessions/2026-11-04-7d2ce4e5]]'
@@ -698,7 +708,7 @@ describe('pages are indexed, grepped and listed', () => {
       entryId: expect.stringMatching(/^e-[0-9a-f]{8}$/)
     })
     const read = await call('memory_read', { page: res.body.page })
-    expect(parseTypedPage(read.body.content)?.fields).toMatchObject({
+    expect(parseTypedPage(read.body.content!)?.fields).toMatchObject({
       author: 'agent',
       title: 'Watcher misses a rename',
       evidence: [LINK]
@@ -710,7 +720,7 @@ describe('pages are indexed, grepped and listed', () => {
     const next = await call('memory_append', typed('New', { supersedes: old.body.entryId }))
     expect(next.body.ok).toBe(true)
     const hits = await call('memory_query', { query: 'title: Old' })
-    expect(hits.body.matches[0].supersededBy).toMatchObject({ page: next.body.page })
+    expect(hits.body.matches![0].supersededBy).toMatchObject({ page: next.body.page })
   })
 
   it('refuses what the page gate and the store refuse', async () => {
@@ -739,8 +749,8 @@ describe('pages are indexed, grepped and listed', () => {
     await call('memory_append', typed('Bravo'))
     await call('memory_append', typed('Alpha', { page: 'pages/concept-x' }))
     const def = await call('memory_read', {})
-    expect(def.body.memory.counts.pages).toBe(2)
-    expect(def.body.memory.more.pages).toContain("page: 'pages'")
+    expect(def.body.memory!.counts.pages).toBe(2)
+    expect(def.body.memory!.more.pages).toContain("page: 'pages'")
 
     const first = await call('memory_read', { page: 'pages', limit: 1 })
     expect(first.body).toMatchObject({
@@ -769,8 +779,8 @@ describe('pages are indexed, grepped and listed', () => {
   it('a memory with no pages/ directory answers as before', async () => {
     await call('memory_append', { page: 'decisions', entry: '## Chosen' })
     const def = await call('memory_read', {})
-    expect(Object.keys(def.body.memory.counts)).not.toContain('pages')
-    expect(Object.keys(def.body.memory.more)).not.toContain('pages')
+    expect(Object.keys(def.body.memory!.counts)).not.toContain('pages')
+    expect(Object.keys(def.body.memory!.more)).not.toContain('pages')
     expect(await fs.readFile(path.join(memoryDir, 'index.md'), 'utf8')).not.toContain('pages/')
     await expect(fs.readdir(path.join(memoryDir, 'pages'))).rejects.toThrow()
   })
