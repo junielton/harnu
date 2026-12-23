@@ -1126,6 +1126,49 @@ describe('what a starting session is given', () => {
     }
   })
 
+  // The writer's own files read back by the answerer's own reads: nothing is stood in for but
+  // the fleet model.
+  it('a start on an earlier branch is given what the writer left for it', async () => {
+    git('checkout', '-q', '-b', 'feat/a')
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    await writer()(repo, SID)
+    clock += 30 * MINUTE
+    git('checkout', '-q', '-b', 'feat/b')
+    commit('src/b.ts', 'export {}\n', 'feat: add b')
+    await writer()(repo, 'bbbbbbbb-0000-4000-8000-000000000000')
+    git('checkout', '-q', 'feat/a')
+    expect(hot()).toContain('feat: add b')
+
+    await import('../src/main/claude-reader')
+    const { repoId } = await probeGitMeta(repo)
+    fleet.folders = [
+      {
+        path: repo,
+        repoId,
+        sessions: [
+          { sessionId: 'eeeeeeee-0000-4000-8000-000000000000', modified: at(T0 + 40 * MINUTE) }
+        ]
+      }
+    ]
+    try {
+      const inject = createSessionStartInjection()
+      const answer = await inject({ session_id: STARTING, cwd: repo, source: 'startup' })
+      answer?.delivered()
+      const [header] = answer!.context.split('<harnu-handoff>')
+      const page = answer!.context.slice(header.length)
+      expect(page).toContain('feat: add a')
+      expect(page).not.toContain('feat: add b')
+      expect(header).toContain('feat/b')
+      expect(header).toMatch(/^Another session .*: eeeeeeee, /m)
+      await expect(lastInjection(memoryDir)).resolves.toMatchObject({
+        branch: 'feat/a',
+        snapshot: true
+      })
+    } finally {
+      fleet.folders = null
+    }
+  })
+
   it('injection waits for a handoff write in flight', async () => {
     commit('src/a.ts', 'export {}\n', 'feat: add a')
     givenPage('OLD-PAGE')
