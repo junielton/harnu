@@ -141,6 +141,8 @@ interface RepoState {
   /** When consolidation was first turned on, and how far back it then looks (D-8). */
   enabledAt: string
   backfillFrom: string
+  /** The day this entry was found unreadable and started over: no call for it until the next. */
+  heldDate?: string
 }
 
 interface RunnerState {
@@ -234,8 +236,14 @@ const emptyState = (): RunnerState => ({ repos: {}, spentAll: { date: '', tokens
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** The state a file holds, or null when it does not hold one. */
-function parseState(text: string): RunnerState | null {
+const isRepoState = (r: unknown): boolean =>
+  isObject(r) && Array.isArray(r.done) && isObject(r.spent) && isObject(r.proposalSeq)
+
+/**
+ * The state a file holds, or null when it does not hold one. An entry that holds none is replaced
+ * by a new one held for the day, and `dropped` says so.
+ */
+function parseState(text: string): { state: RunnerState; dropped: boolean } | null {
   let read: unknown
   try {
     read = JSON.parse(text)
@@ -243,10 +251,11 @@ function parseState(text: string): RunnerState | null {
     return null
   }
   if (!isObject(read) || !isObject(read.repos) || !isObject(read.spentAll)) return null
-  const whole = Object.values(read.repos).every(
-    (r) => isObject(r) && Array.isArray(r.done) && isObject(r.spent) && isObject(r.proposalSeq)
-  )
-  return whole ? (read as unknown as RunnerState) : null
+  const state = read as unknown as RunnerState
+  const bad = Object.keys(state.repos).filter((dir) => !isRepoState(state.repos[dir]))
+  const now = Date.now()
+  for (const dir of bad) state.repos[dir] = { ...newRepoState(now), heldDate: localDate(now) }
+  return { state, dropped: bad.length > 0 }
 }
 
 async function writeState(state: RunnerState): Promise<void> {
@@ -267,12 +276,12 @@ async function loadState(): Promise<RunnerState> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyState()
     throw err
   }
-  const state = parseState(text)
-  if (state) return state
+  const parsed = parseState(text)
+  if (parsed && !parsed.dropped) return parsed.state
   await fs.rename(stateFile(), `${stateFile()}.unreadable-${Date.now()}`)
-  const held = { ...emptyState(), heldDate: localDate(Date.now()) }
-  await writeState(held)
-  return held
+  const next = parsed?.state ?? { ...emptyState(), heldDate: localDate(Date.now()) }
+  await writeState(next)
+  return next
 }
 
 function newRepoState(now: number): RepoState {
@@ -759,7 +768,9 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, 'other-provider')
     return null
   }
-  if ((await readState()).heldDate === localDate(Date.now())) {
+  const saved = await readState()
+  const day = localDate(Date.now())
+  if (saved.heldDate === day || saved.repos[at.memoryDir]?.heldDate === day) {
     await pausedSkip(folder, at, 'state-unreadable')
     return null
   }

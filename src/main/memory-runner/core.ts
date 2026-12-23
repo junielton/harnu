@@ -529,8 +529,9 @@ export function validateProposal(
     ? given.watches.filter((w): w is string => typeof w === 'string')
     : []
   // What is not a watch is dropped, never a reason to refuse the proposal.
-  const paths = [...new Set(asWritten.map((w) => w.trim()).filter(isWatch))]
-  const watches = paths.map(normalizeWatch).filter(Boolean).slice(0, WATCHES_MAX)
+  // One that normalizes to nothing is out before the cap, so every watch kept is one checked.
+  const paths = [...new Set(asWritten.map((w) => w.trim()).filter(isWatch))].filter(normalizeWatch)
+  const watches = paths.map(normalizeWatch).slice(0, WATCHES_MAX)
   // The watches as written, the dropped ones too: a secret anywhere refuses the proposal.
   for (const text of [title, body, asWritten.join('\n')]) {
     const secret = lintSecrets(text)
