@@ -3,8 +3,14 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearClaudePathCache } from '../../src/main/claude-cli'
 import { resetHubForTests } from '../../src/main/detect/task-state-hub'
-import { queryMemory, recallForScope, resolveMemoryLocation } from '../../src/main/mcp/memory-store'
+import {
+  appendMemoryEntry,
+  queryMemory,
+  recallForScope,
+  resolveMemoryLocation
+} from '../../src/main/mcp/memory-store'
 import { registerMemoryReadHandlers } from '../../src/main/memory-ipc'
+import { createHandoffWriter } from '../../src/main/memory-handoff'
 import {
   applyDecision,
   matchSupersede,
@@ -725,6 +731,102 @@ describe('a weak replacement waits for the operator', () => {
 
     expect(pages(r)).toEqual(before)
     expect((await lane(r)).parked.map((x) => x.id)).toEqual([row.id])
+  })
+})
+
+// ---- the handoff and the lane agree on what is live -----------------------------
+
+describe('hot.md quotes the decisions that are live', () => {
+  const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+  const handoff = createHandoffWriter({
+    now: () => Date.now(),
+    locale: () => 'en',
+    prs: async () => null,
+    log: () => undefined
+  })
+
+  /** The titles under `## Recent decisions`, after the handoff is derived again. */
+  async function quoted(r: Repo): Promise<string[]> {
+    await handoff(r.path, SID)
+    const hot = read(path.join(r.memoryDir, 'hot.md'))
+    const section = hot.split('## Recent decisions\n')[1]?.split('\n## ')[0] ?? ''
+    return section
+      .split('\n')
+      .filter((l) => l.startsWith('- '))
+      .map((l) => l.replace(/^- e-[0-9a-f]+ · /, '').replace(/ \(\[\[.*\]\]\)$/, ''))
+      .sort()
+  }
+
+  const byHand = (r: Repo, title: string): Promise<unknown> =>
+    appendMemoryEntry({
+      memoryDir: r.memoryDir,
+      page: 'decisions',
+      entry: title,
+      author: 'human',
+      sessionId: SID,
+      now: Date.now(),
+      watches: [STORE]
+    })
+
+  /** One tick whose proposal replaces the live decision on the store, then the operator accepts. */
+  async function replaceWith(r: Repo, title: string): Promise<Row> {
+    expect(await consolidate(r, [proposal(title, { watches: [STORE] })])).toMatchObject({
+      parked: 1
+    })
+    const [row] = (await lane(r)).parked
+    expect(await accept(r, row)).toEqual({ ok: true })
+    const applied = (await lane(r)).applied.find((x) => x.title === title)
+    return applied!
+  }
+
+  it('drops the decision a proposal replaced, and takes it back on revert', async () => {
+    const r = await consolidating()
+    await byHand(r, 'Notes live in one database')
+    expect(await quoted(r)).toEqual(['Notes live in one database'])
+
+    const row = await replaceWith(r, 'One file per note')
+    expect(await quoted(r)).toEqual(['One file per note'])
+
+    expect(await revert(r, row)).toEqual({ ok: true })
+    expect(await quoted(r)).toEqual(['Notes live in one database'])
+  })
+
+  it('walks a chain of three back one revert at a time', async () => {
+    const r = await consolidating()
+    await byHand(r, 'Notes live in one database')
+    const second = await replaceWith(r, 'One file per note')
+    const third = await replaceWith(r, 'One folder per note')
+    expect(await quoted(r)).toEqual(['One folder per note'])
+
+    expect(await revert(r, third)).toEqual({ ok: true })
+    expect(await quoted(r)).toEqual(['One file per note'])
+
+    expect(await revert(r, second)).toEqual({ ok: true })
+    expect(await quoted(r)).toEqual(['Notes live in one database'])
+  })
+
+  it('quotes a decision page an agent wrote, and no other kind of page', async () => {
+    const r = await repo('example-web')
+    await byHand(r, 'Notes live in one database')
+    const written = (kind: string, title: string): Promise<unknown> =>
+      appendMemoryEntry({
+        memoryDir: r.memoryDir,
+        page: `pages/${kind}-page`,
+        entry: `${title}.`,
+        title,
+        author: 'agent',
+        sessionId: SID,
+        now: Date.now(),
+        evidence: ['[[decisions]]']
+      })
+    await written('decision', 'Sync runs hourly')
+    await written('gotcha', 'The clock drifts')
+
+    expect(await quoted(r)).toEqual(['Notes live in one database', 'Sync runs hourly'])
+    // The row links to where the decision is written.
+    expect(read(path.join(r.memoryDir, 'hot.md'))).toContain(
+      'Sync runs hourly ([[pages/decision-sync-runs-hourly]])'
+    )
   })
 })
 
