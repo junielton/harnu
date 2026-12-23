@@ -165,6 +165,8 @@ export interface ImportArgs {
   /** A title for a transcript that names none. */
   title: string
   mtimeMs: number
+  /** When a person or Claude last said something in it, where the transcript tells. */
+  lastMessageAt?: number
 }
 
 export type ImportOutcome = 'written' | 'busy' | 'has-digest' | 'off' | 'too-short' | 'failed'
@@ -567,18 +569,19 @@ export function createDigestEngine(
    */
   async function pastEvidence(
     a: ImportArgs,
-    facts: TranscriptFacts
+    facts: TranscriptFacts,
+    gone: boolean
   ): Promise<{ git: GitEvidence; otherCommits: number }> {
-    const dir = a.gone ? a.memoryFolder : a.folder
+    const dir = gone ? a.memoryFolder : a.folder
     const lastSec = unixSec(facts.lastAt) ?? Math.floor(a.mtimeMs / 1000)
     const since = unixSec(facts.firstAt) ?? lastSec - DAY_SEC
     const rev = a.branch && a.branch !== 'HEAD' && safeBranch(a.branch) ? a.branch : null
     const probed = await deps.gatherGit(dir, since - 60, null, rev ?? 'HEAD', lastSec + 60)
     if (probed.kind !== 'repo') {
-      return { git: a.gone ? { kind: 'unavailable' } : probed, otherCommits: 0 }
+      return { git: gone ? { kind: 'unavailable' } : probed, otherCommits: 0 }
     }
     if (!rev || probed.head === null) {
-      return { git: { kind: a.gone ? 'unavailable' : 'branch-gone' }, otherCommits: 0 }
+      return { git: { kind: gone ? 'unavailable' : 'branch-gone' }, otherCommits: 0 }
     }
     const own = await attribute(a.sessionId, dir, probed, facts)
     let git = own.git
@@ -598,22 +601,36 @@ export function createDigestEngine(
     const id = a.sessionId
     // Asked again here: a live digest may have landed since the sessions were counted.
     if (await deps.hasDigest?.(a.memoryFolder, id)) return 'has-digest'
-    const { facts } = await deps.readFacts(a.transcriptPath)
-    if (facts.userTurns < DIGEST_GATE.minUserTurns) return 'too-short'
-    const { git, otherCommits } = await pastEvidence(a, facts)
-    const plan = planDigest({ facts, git, last: null, ...(a.gone ? { orphan: true } : {}) })
+    const read = (await deps.readFacts(a.transcriptPath)).facts
+    const at = a.lastMessageAt ?? (Date.parse(read.lastAt ?? '') || a.mtimeMs)
+    const facts = { ...read, lastAt: new Date(at).toISOString() }
+    // The live rule: a commit of its own, or three turns. A short session that ran no git has none.
+    if (facts.userTurns < DIGEST_GATE.minUserTurns && !(await ranGit(id, facts))) {
+      return 'too-short'
+    }
+
+    const truth = await deps.readTruth(a.transcriptPath)
+    let gone = a.gone
+    let evidence = await pastEvidence(a, facts, gone)
+    // Asked now, right before the write: the folder may have gone since the count, even while git
+    // was reading it, and then nothing read from it holds.
+    if (!gone && deps.folderExists && !(await deps.folderExists(a.folder))) {
+      gone = true
+      evidence = await pastEvidence(a, facts, gone)
+    }
+    const { git, otherCommits } = evidence
+    const plan = planDigest({ facts, git, last: null, ...(gone ? { orphan: true } : {}) })
     if (plan.action === 'skip') return 'too-short'
     const checkout = await deps.memoryCheckout(a.memoryFolder)
     if (!digestTargetAllowed(checkout, homedir())) return 'failed'
-
-    const truth = await deps.readTruth(a.transcriptPath)
+    // The memory's own folder may be what went: writing would create it again.
+    if (deps.folderExists && !(await deps.folderExists(a.memoryFolder))) return 'failed'
     const title = sanitizeQuoted(
       pickTitle(truth.titles) ||
         truth.titles.taskSummary ||
         a.title ||
         `Session ${shortSessionId(id)}`
     )
-    const at = Date.parse(facts.lastAt ?? '') || a.mtimeMs
     const date = formatMemoryDate(at)
     const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
     const awaySummary = truth.awaySummary || undefined
@@ -632,17 +649,14 @@ export function createDigestEngine(
       ...(lastPrompt ? { lastPrompt } : {}),
       ...(otherCommits > 0 ? { otherCommits } : {})
     })
+    // Always into the memory's own folder, so nothing here can create the session's folder again.
     const wrote = await writeDigestNoticing(
-      a.gone ? a.memoryFolder : a.folder,
+      a.memoryFolder,
       `sessions/${digestSlug(date, id)}`,
       entry,
       id,
-      {
-        folder: a.folder,
-        ...(a.gone ? { ownerRepo: a.memoryFolder } : {}),
-        lastAt: facts.lastAt,
-        requested: true
-      },
+      // The repository answers for a folder that is gone by now and has no value of its own.
+      { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt, requested: true },
       { at, branch: branch && sanitizeQuoted(branch) }
     )
     // 'before-on' cannot come back for a requested digest.

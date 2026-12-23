@@ -422,6 +422,9 @@ function evidenceContent(input: DigestRenderInput): string {
     lines.push(
       '_The session ran git, but no commit of its own is on its branch: none are claimed._'
     )
+  } else if (plan.evidence === 'no-commits' && input.reason === 'import' && input.otherCommits) {
+    // Made by a script, or pulled in later: long after the session nobody can say "none".
+    lines.push("_No commit is known to be the session's own: none are claimed._")
   } else if (plan.evidence === 'no-commits') {
     lines.push('**Commits (0)** — none in this session')
     if (repo && repo.dirtyCount > 0) lines.push('', dirtyLine(repo.dirtyCount))

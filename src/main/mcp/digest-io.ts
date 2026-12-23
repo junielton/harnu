@@ -6,7 +6,7 @@
  */
 
 import { createReadStream, promises as fs } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { deriveTranscriptTruth, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 import {
   commitsAfter,
@@ -155,6 +155,28 @@ async function runGit(cwd: string, args: string[]): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+/**
+ * Whether git itself has had something of `checkout` at `rel`: a worktree it still lists there or
+ * above, or files under it anywhere in its history. A submodule is only a link, so it does not count.
+ */
+export async function repoHadPath(checkout: string, rel: string): Promise<boolean> {
+  const root = resolve(checkout)
+  const target = resolve(root, rel)
+  const listed = await runGit(root, ['worktree', 'list', '--porcelain'])
+  const inWorktree = (listed ?? '').split(/\r?\n/).some((line) => {
+    if (!line.startsWith('worktree ')) return false
+    const tree = resolve(line.slice('worktree '.length))
+    return tree !== root && (target === tree || target.startsWith(tree + sep))
+  })
+  if (inWorktree) return true
+  const spec = rel
+    .split(sep)
+    .join('/')
+    .replace(/[*?[\]\\]/g, '\\$&')
+  const found = await runGit(root, ['log', '--all', '-1', '--format=%H', '--', `:(glob)${spec}/**`])
+  return !!found?.trim()
 }
 
 /** Count non-empty `git status --porcelain` lines (each = one changed path). */
