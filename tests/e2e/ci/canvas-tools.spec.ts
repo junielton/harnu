@@ -1076,6 +1076,44 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
 
 // ── Labels stay inside their shapes (canvas map S-1) ──────────────────────────
 
+/** `n` boxes in one tall column: a board that Fit to view fits by its height. */
+function column(n: number, name = 'Step'): Record<string, unknown>[] {
+  return Array.from({ length: n }, (_, i) => ({
+    op: 'add_node',
+    shape: 'box',
+    x: 0,
+    y: i * 180,
+    width: 132,
+    height: 52,
+    label: `${name} ${i + 1}`
+  }))
+}
+
+/** Each box's drawn outline in `pane`; the `<g>` around it also holds the invisible ports. */
+function outlinesOf(pane: Locator): Promise<Box[]> {
+  return pane.locator('g.x6-node > rect').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    })
+  )
+}
+
+type Margins = Record<'top' | 'left' | 'right' | 'bottom', number>
+
+/** The room left around the board's boxes; `top` is measured from the toolbar and its hint. */
+async function fitMargins(pane: Locator): Promise<Margins> {
+  const bar = (await pane.getByTestId('canvas-toolbar').boundingBox()) as Box
+  const body = (await pane.getByTestId('diagram-canvas-host').boundingBox()) as Box
+  const boxes = await outlinesOf(pane)
+  return {
+    top: Math.min(...boxes.map((b) => b.y)) - (bar.y + bar.height),
+    left: Math.min(...boxes.map((b) => b.x)) - body.x,
+    right: body.x + body.width - Math.max(...boxes.map((b) => b.x + b.width)),
+    bottom: body.y + body.height - Math.max(...boxes.map((b) => b.y + b.height))
+  }
+}
+
 /** Room enough to wrap in full. */
 const ROOMY = {
   box: { width: 220, height: 110 },
@@ -1274,7 +1312,14 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
 
   test.afterEach(async () => {
     // `exit`, not `close`: a board left with unsaved edits would raise the quit confirmation.
-    await app?.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    // `close` on the process fires once it and every helper holding its pipes have ended, so
+    // nothing is still writing into the folders removed below.
+    const child = app?.process()
+    if (child && child.exitCode === null) {
+      const ended = new Promise<void>((resolve) => child.once('close', () => resolve()))
+      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+      await ended
+    }
     if (userData) rmSync(userData, { recursive: true, force: true })
     if (folder) rmSync(folder, { recursive: true, force: true })
   })
@@ -1342,6 +1387,64 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
     }
   })
 
+  test('a board first shown from behind a tab is fitted then, and only then', async () => {
+    await openSeededBoard(column(6))
+    const drawBoard = (name: string, ops: Record<string, unknown>[]): Promise<unknown> =>
+      mcp.call('draw_canvas', { folder, path: `.harnu/out/canvas/${name}.harnucanvas.json`, ops })
+    // Two boards in a row: the second joins behind the first, which its group goes on showing.
+    await drawBoard('front', column(6, 'Front'))
+    await drawBoard('behind', column(6, 'Behind'))
+
+    const tab = (name: string): Locator => page.getByRole('tab', { name: `${name}.harnucanvas` })
+    const behind = page.getByTestId('diagram-pane').filter({
+      has: page.locator('g.x6-node', { hasText: 'Behind 1' })
+    })
+    await expect(tab('behind'), 'the second board is behind a tab').toHaveAttribute(
+      'aria-selected',
+      'false'
+    )
+    await expect(behind.locator('g.x6-node')).toHaveCount(6)
+    // An agent writes to it before anyone has looked: the first fit must take that in.
+    await drawBoard('behind', [
+      { op: 'add_node', shape: 'box', x: 0, y: 1080, width: 132, height: 52, label: 'Behind 7' }
+    ])
+    await expect(behind.locator('g.x6-node')).toHaveCount(7)
+
+    const nodeRects = (): Promise<Box[]> => outlinesOf(behind)
+    const expectInView = async (when: string): Promise<void> => {
+      await expect
+        .poll(async () => Math.min(...Object.values(await fitMargins(behind))), when)
+        .toBeGreaterThanOrEqual(39)
+    }
+
+    await test.step('shown for the first time: every node in view, below the toolbar', async () => {
+      await tab('behind').click()
+      await expect(behind).toBeVisible()
+      await expectInView('first shown')
+    })
+
+    await test.step('a board the operator zoomed is not fitted again', async () => {
+      await behind.getByRole('button', { name: /zoom in/i }).click()
+      const zoomed = await nodeRects()
+      await tab('front').click()
+      await expect(behind).toBeHidden()
+      await tab('behind').click()
+      await expect(behind).toBeVisible()
+      await expect.poll(nodeRects).toEqual(zoomed)
+    })
+
+    await test.step('an agent’s write while it is behind keeps the viewport', async () => {
+      const [first] = await nodeRects()
+      await tab('front').click()
+      await drawBoard('behind', [
+        { op: 'add_node', shape: 'box', x: 300, y: 0, width: 132, height: 52, label: 'Behind 8' }
+      ])
+      await tab('behind').click()
+      await expect(behind.locator('g.x6-node')).toHaveCount(8)
+      await expect.poll(async () => (await nodeRects())[0]).toEqual(first)
+    })
+  })
+
   test('wrapping never reaches the file', async () => {
     const cases = CASES.filter((c) => c.align !== 'center' || !c.fits).slice(0, 8)
     const ops = [
@@ -1374,39 +1477,11 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
   })
 
   test('fit clears the toolbar', async () => {
-    const column = (n: number): Record<string, unknown>[] =>
-      Array.from({ length: n }, (_, i) => ({
-        op: 'add_node',
-        shape: 'box',
-        x: 0,
-        y: i * 180,
-        width: 132,
-        height: 52,
-        label: `Step ${i + 1}`
-      }))
     const ids = await openSeededBoard(column(6))
     const pane = page.getByTestId('diagram-pane')
     const fit = pane.getByRole('button', { name: 'Fit to view' })
 
-    /** Each node's drawn outline; the `<g>` around it also holds the invisible ports. */
-    const outlines = (): Promise<Box[]> =>
-      pane.locator('g.x6-node > rect').evaluateAll((els) =>
-        els.map((el) => {
-          const r = el.getBoundingClientRect()
-          return { x: r.x, y: r.y, width: r.width, height: r.height }
-        })
-      )
-    const margins = async (): Promise<Record<'top' | 'left' | 'right' | 'bottom', number>> => {
-      const bar = (await pane.getByTestId('canvas-toolbar').boundingBox()) as Box
-      const body = (await pane.getByTestId('diagram-canvas-host').boundingBox()) as Box
-      const boxes = await outlines()
-      return {
-        top: Math.min(...boxes.map((b) => b.y)) - (bar.y + bar.height),
-        left: Math.min(...boxes.map((b) => b.x)) - body.x,
-        right: body.x + body.width - Math.max(...boxes.map((b) => b.x + b.width)),
-        bottom: body.y + body.height - Math.max(...boxes.map((b) => b.y + b.height))
-      }
-    }
+    const margins = (): Promise<Margins> => fitMargins(pane)
     const expectClear = async (when: string): Promise<void> => {
       await expect
         .poll(async () => Math.min(...Object.values(await margins())), `${when}: 40px all round`)
@@ -1436,7 +1511,7 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
       await expectClear('narrow')
     })
 
-    await test.step('first open in a narrow pane, where the toolbar is placed late', async () => {
+    await test.step('first open in a narrow pane', async () => {
       await page.getByRole('button', { name: /close/i }).first().click()
       await expect(pane).toHaveCount(0)
       const redrawn = await mcp.call('draw_canvas', {
@@ -1590,6 +1665,10 @@ async function openSeededBoard(ops = SEED_OPS): Promise<string[]> {
   expect(drawn.opened, 'draw_canvas opened the pane').toBe(true)
   boardPath = String(drawn.path)
   const seeded = JSON.parse(readFileSync(boardPath, 'utf8')) as SavedDoc
+  expect(
+    seeded.nodes.map((n) => n.label ?? ''),
+    'the saved labels are the seeded ones, in order'
+  ).toEqual(ops.map((o) => o.label ?? ''))
   for (const n of seeded.nodes) idOf[n.label ?? ''] = n.id
   const ids = seeded.nodes.map((n) => n.id)
 
