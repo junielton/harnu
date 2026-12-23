@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
-- **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. The session you click now also gets the keyboard, including when it sits in another split group.
+- **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 
 ## 2026-12-22
 
