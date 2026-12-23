@@ -664,7 +664,7 @@ describe('memory-bench core', () => {
     expect(card.metrics.capture_sessions).toBe(4)
     expect(card.metrics.captured_sessions).toBe(3)
     expect(card.metrics.capture_coverage).toBe(0.75)
-    expect(card.metrics.orphan_loss).toBe(1 / 3)
+    expect(card.metrics.orphan_loss).toBe(0.3333)
   })
 
   it('metric orphan_loss: sessions of missing folders with no digest, by count and bytes', () => {
