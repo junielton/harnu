@@ -11,19 +11,8 @@ import {
 } from '../../../../src/main/memory-runner/policy'
 import { HARDCODED_ROUTING_DEFAULTS } from '../../../../src/main/routing-policy'
 
-/** The app's environment, without what marks the test's own shell as a Claude Code session. */
-const appEnv = (): Record<string, string | undefined> =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([k]) =>
-        !/^(CLAUDECODE$|CLAUDE_EFFORT$|CLAUDE_PID$|CLAUDE_CODE_(SESSION|CHILD|MESSAGING|ENTRYPOINT|BRIDGE|SUBAGENT|EXECPATH))/.test(
-          k
-        )
-    )
-  )
-
 /** The environment a tick runs with. */
-export const tickEnv = (): Record<string, string> => closedCallEnv(appEnv())
+export const tickEnv = (): Record<string, string> => closedCallEnv(process.env)
 
 /** What the CLI printed, or `''` when it never ran. */
 export function runClosedCall(
