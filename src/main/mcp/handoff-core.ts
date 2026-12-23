@@ -396,7 +396,7 @@ export function notesPage(notes: string): string {
 
 /** Whether a page is a derived handoff. */
 export function isTypedHandoff(page: string): boolean {
-  return /^---\n(?:.*\n)*?kind: handoff\n/.test(page)
+  return /^---\r?\n(?:.*\r?\n)*?kind: handoff\r?\n/.test(page)
 }
 
 /** The `generated` time of a typed page, or null. */
