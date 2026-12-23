@@ -161,7 +161,8 @@ another view or filter is refused `BAD_CURSOR`; `status`, `limit` or `cursor` on
 `memory_append` to record a dated decision (`page:decisions`) or to leave a note
 (`page:hot`). **`hot.md` is a typed handoff Harnu derives** (no model call): the branch, the
 last-known PR, the files touched, the next action, the last session, open questions, failed
-approaches, recent decisions, branches in flight and Notes. `## Last session` quotes what the
+approaches, recent decisions, branches in flight and Notes. Recent decisions are the live ones:
+`decisions.md` entries and typed decision pages, without what is retracted or replaced. `## Last session` quotes what the
 ending session's digest concluded, in that conversation's language, and its open questions are
 listed under Open questions with origin `session`. A session that concluded nothing leaves
 the newest digest of its branch quoted, with its age. You write **only the Notes block**:

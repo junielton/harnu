@@ -36,6 +36,9 @@ import {
   asProposal,
   laneCounts,
   loggedDigests,
+  locked,
+  stateOf,
+  takenBack,
   logProblem,
   pagesByProposal,
   pagesFrom,
@@ -703,9 +706,13 @@ async function settleProposals(
   const live = (await readLiveTargets(memoryDir)).filter((t) => !own.has(t.page))
   // A page with no log line yet is one a restart cut off right after it was written.
   const written = await pagesByProposal(memoryDir)
-  for (const p of pending) {
-    const halted = await refusal(folder)
-    if (halted) return { ...done, halted }
+  const settle = async (p: Proposal): Promise<void> => {
+    // A read of the lane may have finished it since it was listed.
+    const state = await stateOf(memoryDir, p.id)
+    if (state !== 'proposed') {
+      if (state === 'applied') done.applied++
+      return
+    }
     const { content } = p
     const about = {
       id: p.id,
@@ -725,17 +732,20 @@ async function settleProposals(
     if (!page) {
       if (match && 'duplicate' in match) {
         await refuse('DUPLICATE')
-        continue
+        return
       }
       const approvalOn = await getUserProjectMemoryApproval(folder)
-      const decided = applyDecision(proposal, match, { approvalOn })
+      const decided = applyDecision(proposal, match, {
+        approvalOn,
+        takenBack: isTakenBack(proposal)
+      })
       if (decided.decision === 'park') {
         done.parked++
         const { kind, title, body } = content
         await appendLines(memoryDir, [
           { ...about, state: 'parked', reason: decided.reason, kind, title, body }
         ])
-        continue
+        return
       }
       const result = await writePage(memoryDir, p, {
         author: 'worker',
@@ -744,12 +754,19 @@ async function settleProposals(
       }).catch(() => ({ ok: false }) as const)
       if (!result.ok) {
         await refuse('WRITE_FAILED')
-        continue
+        return
       }
       page = result.page
     }
     done.applied++
     await appendLines(memoryDir, [{ ...about, state: 'applied', page }])
+  }
+  const isTakenBack = await takenBack(memoryDir)
+  for (const p of pending) {
+    const halted = await refusal(folder)
+    if (halted) return { ...done, halted }
+    // The page and its line are one step, so a read of the lane cannot log the page in between.
+    await locked(memoryDir, () => settle(p))
   }
   return { ...done, halted: await refusal(folder) }
 }
