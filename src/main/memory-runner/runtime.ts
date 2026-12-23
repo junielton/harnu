@@ -172,6 +172,8 @@ let polling: Promise<void> | null = null
 let running: { repo: string; done: Promise<void>; stop: () => void } | null = null
 /** Repository → when its next tick is due (epoch ms). */
 const due = new Map<string, number>()
+/** Digest file of before turn-on → whether it was left out, so no pass judges it a second time. */
+const judged = new Map<string, boolean>()
 /** Sessions whose last hub event carried a failure (the `stopFailure` signal). */
 const failed = new Set<string>()
 
@@ -271,65 +273,95 @@ const readOrNull = (file: string): Promise<string | null> =>
 const markdownIn = async (dir: string): Promise<string[]> =>
   (await fs.readdir(dir).catch((): string[] => [])).filter((f) => f.endsWith('.md')).sort()
 
-/** The retrospective signals of a session (memory PRD T265). */
-async function signalsOf(
-  at: Location,
-  digestText: string,
-  sessionId: string
-): Promise<TickSignals> {
+/** What the retrospective signals need from the missions and the cards: the sessions they name. */
+interface Board {
+  unmet: Set<string>
+  redispatched: Set<string>
+}
+
+/** Reads the missions and every card once. There can be thousands of cards. */
+async function readBoard(at: Location): Promise<Board> {
+  const unmet = new Set<string>()
   const { missions } = await readMissionsDeduped([at.checkout], { includeClosed: true })
-  const unmetCriteria = missions.some(({ mission }) =>
-    mission.steps.some(
-      (step) =>
-        step.verifiedBy?.verdict === 'unmet' &&
-        step.links.some((l) => l.kind === 'session' && l.ref === sessionId)
-    )
-  )
-  let repeatDispatch = false
+  for (const { mission } of missions) {
+    for (const step of mission.steps) {
+      if (step.verifiedBy?.verdict !== 'unmet') continue
+      for (const link of step.links) if (link.kind === 'session') unmet.add(link.ref)
+    }
+  }
+  const redispatched = new Set<string>()
   const cards = path.join(at.memoryDir, 'roadmap')
   for (const file of await markdownIn(cards)) {
     const text = await readOrNull(path.join(cards, file))
-    if (!text) continue
-    const card = parseCard(text, file.slice(0, -3))
-    if (card.session !== sessionId) continue
-    repeatDispatch = (text.match(/^dispatched-with:/gm)?.length ?? 0) > 1
-    if (repeatDispatch) break
+    if (!text || (text.match(/^dispatched-with:/gm)?.length ?? 0) < 2) continue
+    const { session } = parseCard(text, file.slice(0, -3))
+    if (session) redispatched.add(session)
   }
+  return { unmet, redispatched }
+}
+
+/** The board of one pass: read when the first digest needs it, and only then. */
+function boardOf(at: Location): () => Promise<Board> {
+  let board: Promise<Board> | null = null
+  return () => (board ??= readBoard(at))
+}
+
+/** The retrospective signals of a digest's session (memory PRD T265). */
+function signalsOf(name: string, digestText: string, board: Board): TickSignals {
+  const sessionId = parseDigestMeta(name, digestText).sessionId ?? ''
   return {
     stopFailure: failed.has(sessionId),
     noCommits:
       /^\*\*Commits \(0\)\*\*/m.test(digestText) && !/^\*\*Commits \([1-9]/m.test(digestText),
-    unmetCriteria,
-    repeatDispatch
+    unmetCriteria: board.unmet.has(sessionId),
+    repeatDispatch: board.redispatched.has(sessionId)
   }
 }
 
+const digestFile = (at: Location, name: string): string => path.join(at.memoryDir, 'sessions', name)
+
 /**
- * The digests still to consolidate, oldest first, and those that are left out: older than the
- * backfill window, or written before turn-on with no retrospective signal (D-8).
+ * Whether a digest is left out: older than the backfill window, or written before turn-on with no
+ * retrospective signal (D-8). A digest of after turn-on is taken whatever it holds, so it is not
+ * read to know it; one of before is judged once while the app runs.
+ */
+async function isLeftOut(
+  at: Location,
+  repo: RepoState,
+  name: string,
+  board: () => Promise<Board>
+): Promise<boolean> {
+  const date = name.slice(0, 10)
+  if (date < repo.backfillFrom) return true
+  if (date >= repo.enabledAt) return false
+  const file = digestFile(at, name)
+  const known = judged.get(file)
+  if (known !== undefined) return known
+  const text = await readOrNull(file)
+  // One that could not be read is not remembered: it is left out of this pass only.
+  if (text === null) return true
+  const left = !Object.values(signalsOf(name, text, await board())).some(Boolean)
+  judged.set(file, left)
+  return left
+}
+
+/**
+ * The digests still to consolidate, oldest first, and those left out before the first of them: the
+ * watermark may pass those, and no other.
  */
 async function sortDigests(
   at: Location,
   repo: RepoState,
-  limit: number
-): Promise<{ take: Pending[]; leave: string[] }> {
-  const take: Pending[] = []
+  board: () => Promise<Board>
+): Promise<{ pending: string[]; leave: string[] }> {
+  const pending: string[] = []
   const leave: string[] = []
   for (const name of await listDigests(at.memoryDir)) {
-    if (take.length >= limit) break
     if (!isPending(name, repo)) continue
-    const date = name.slice(0, 10)
-    const text = await readOrNull(path.join(at.memoryDir, 'sessions', name))
-    if (text === null || date < repo.backfillFrom) {
-      leave.push(name)
-      continue
-    }
-    const sessionId = parseDigestMeta(name, text).sessionId ?? ''
-    const signals = await signalsOf(at, text, sessionId)
-    if (date < repo.enabledAt && !Object.values(signals).some(Boolean)) leave.push(name)
-    else take.push({ name, signals })
+    if (!(await isLeftOut(at, repo, name, board))) pending.push(name)
+    else if (pending.length === 0) leave.push(name)
   }
-  return { take, leave }
+  return { pending, leave }
 }
 
 // ---- half-done supersedes ----------------------------------------------------
@@ -561,8 +593,8 @@ async function tick(job: Job, onStop: (stop: () => void) => void): Promise<numbe
   })
   if (!ran) return BEAT_MS
   const repo = (await readState()).repos[memoryDir]
-  const waiting = (await sortDigests(job.location, repo, 1)).take.length > 0
-  return waiting ? DRAIN_MS : BEAT_MS
+  const { pending } = await sortDigests(job.location, repo, boardOf(job.location))
+  return pending.length > 0 ? DRAIN_MS : BEAT_MS
 }
 
 /** Everything that comes before a call: the reasons not to make one, then the staged input. */
@@ -585,11 +617,20 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   await completeSupersedes(at.memoryDir)
 
   const before = await updateState(at.memoryDir, (repo) => repo)
-  const { take, leave } = await sortDigests(at, before, 1)
+  const board = boardOf(at)
+  const { pending, leave } = await sortDigests(at, before, board)
+  let next: Pending | undefined
+  for (const name of pending) {
+    const text = await readOrNull(digestFile(at, name))
+    if (text !== null) {
+      next = { name, signals: signalsOf(name, text, await board()) }
+      break
+    }
+    leave.push(name)
+  }
   if (leave.length > 0) {
     await updateState(at.memoryDir, (repo) => leave.forEach((name) => advance(repo, name)))
   }
-  const [next] = take
   if (!next) {
     await skip(at, 'nothing-new')
     return null
@@ -750,6 +791,7 @@ export async function closeMemoryRunner(): Promise<void> {
   await running?.done
   await writes
   due.clear()
+  judged.clear()
   failed.clear()
   notices = null
 }
@@ -776,13 +818,13 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
   const enabled = await getUserProjectMemoryConsolidation(folder)
   const at = await locate(folder)
   const repo = (await readState()).repos[at.memoryDir]
-  const take = enabled
-    ? (await sortDigests(at, repo ?? newRepoState(Date.now()), Infinity)).take
+  const pending = enabled
+    ? (await sortDigests(at, repo ?? newRepoState(Date.now()), boardOf(at))).pending
     : []
   return {
     enabled,
     lastReport: repo?.lastReport ?? null,
-    oldestPending: take[0]?.name.slice(0, 10) ?? null,
-    pending: take.length
+    oldestPending: pending[0]?.slice(0, 10) ?? null,
+    pending: pending.length
   }
 }
