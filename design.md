@@ -6530,7 +6530,8 @@ line** (`data-testid="memory-sweep-line"`): one `flex` row, `items-baseline`,
 skipped; "No sweep yet" before the first), its full time in `title`. Right, 10.5px
 `--text-4` `tabular-nums`, never wrapping: the age of the oldest digest still to
 consolidate ("Oldest waiting: 3 days"), absent when none waits. Where the repo
-uses another provider, the line says it was not run, and why. No icon and no
+uses another provider, the line says it was not run, and why, naming the
+worktree (as its sidebar row does) when it is not the repo's own folder. No icon and no
 button; the header's reload refreshes it, and opening the tab re-reads it.
 
 **Body (scroll, `padding 14px 16px`).**

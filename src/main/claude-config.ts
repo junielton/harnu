@@ -262,13 +262,28 @@ export async function resolveClaudeBootArgs(
   /** Optional Harnu self-awareness preamble (T55) prepended to append-system-prompt. */
   harnuPreamble?: string
 ): Promise<ClaudeBootSpawn> {
-  const file = await readBootFile()
+  return spawnFrom(await readBootFile(), cwd, base, sessionOverride, harnuPreamble)
+}
+
+function spawnFrom(
+  file: ClaudeBootFile,
+  cwd: string | undefined,
+  base: string[],
+  sessionOverride?: ClaudeBootConfig,
+  harnuPreamble?: string
+): ClaudeBootSpawn {
   const key = cwd ? folderKey(cwd) : undefined
   const merged = mergeFromFile(file, cwd, key, sessionOverride)
   return {
     args: buildClaudeArgs(base, merged, harnuPreamble),
     env: resolveProviderEnv(file, merged)
   }
+}
+
+/** One read of the config for many folders, each resolved as a session start resolves it. */
+export async function claudeBootResolver(): Promise<(cwd: string) => ClaudeBootSpawn> {
+  const file = await readBootFile()
+  return (cwd) => spawnFrom(file, cwd, [])
 }
 
 /**

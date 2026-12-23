@@ -836,6 +836,7 @@
       "error": "Session {session} was not consolidated: the call failed",
       "timeout": "Session {session} was not consolidated: the call took too long",
       "stopped": "Stopped on session {session}: someone started working here",
+      "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
       "skipped": {
         "nothing-new": "Nothing new to consolidate",
         "repo-working": "Waiting: a session is working here",
