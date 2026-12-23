@@ -192,6 +192,15 @@ describe('what the stager leaves out', () => {
     expect(reads.filter((p) => p.includes(`${path.sep}pages`))).toEqual([])
   })
 
+  it('lists nothing of a memory reached through a link into a bot home', async () => {
+    const home = path.join(checkout, '.harnu', 'bots', 'scout', 'memory')
+    write(path.join(home, 'sessions', DIGEST), digest('SENTINEL-BOT-DIGEST'))
+    const linked = path.join(root, 'linked-memory')
+    fs.symlinkSync(home, linked)
+
+    expect(await listDigests(linked)).toEqual([])
+  })
+
   it('nothing is read through a directory that leads out of the memory', async () => {
     const other = path.join(root, 'api-gateway', '.harnu', 'memory')
     write(path.join(other, 'sessions', DIGEST), digest('SENTINEL-OTHER-DIGEST'))
