@@ -114,7 +114,7 @@ export const useMemoryStore = defineStore('memory', () => {
    */
   function showsProposed(folder: string): boolean {
     const view = consolidation(folder)
-    return !!view && (view.enabled || view.waiting > 0 || view.applied > 0)
+    return !!view && (view.enabled || view.waiting > 0 || view.applied > 0 || !!view.unreadable)
   }
 
   // Memory U3 S-5: folder → the proposals its lane lists.
