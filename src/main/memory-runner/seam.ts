@@ -10,10 +10,14 @@
  */
 
 import { sanitizeSpawnEnv } from '../appimage-env'
+import { resolveClaudePath } from '../claude-cli'
 import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
+import { getTaskState } from '../detect/task-state-hub'
 import { getFleetFolders } from '../fleet-model'
 import type { FolderEntry } from '../folder-model'
+import type { TaskState } from '../hook-state'
 import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
+import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-runner'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 
 type Exact<A, B> =
@@ -50,8 +54,14 @@ type ResolveFolderRouting = (
 ) => Promise<ResolvedRouting>
 
 type GetFleetFolders = () => Promise<FolderEntry[]>
+type GetTaskState = (sessionId: string) => TaskState | undefined
+type ResolveClaudePath = () => Promise<string | null>
+type SpawnChild = (file: string, args: readonly string[], opts?: SpawnChildOptions) => SpawnedChild
 
 export const getFleetFoldersPinned: Exact<typeof getFleetFolders, GetFleetFolders> = true
+export const getTaskStatePinned: Exact<typeof getTaskState, GetTaskState> = true
+export const resolveClaudePathPinned: Exact<typeof resolveClaudePath, ResolveClaudePath> = true
+export const spawnChildPinned: Exact<typeof spawnChild, SpawnChild> = true
 export const sanitizeSpawnEnvPinned: Exact<typeof sanitizeSpawnEnv, SanitizeSpawnEnv> = true
 export const headlessArgvPinned: Exact<typeof headlessArgv, HeadlessArgv> = true
 export const headlessFlagPinned: Exact<typeof headlessFlag, HeadlessFlag> = true
@@ -62,10 +72,13 @@ export const isChainParticipantPinned: Exact<typeof isChainParticipant, IsChainP
 
 export {
   getFleetFolders,
+  getTaskState,
   headlessArgv,
   headlessFlag,
   isChainParticipant,
   isNoiseEntry,
+  resolveClaudePath,
   resolveFolderRouting,
-  sanitizeSpawnEnv
+  sanitizeSpawnEnv,
+  spawnChild
 }

@@ -82,7 +82,7 @@ export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> 
         title: entry.title.slice(0, TYPED_TITLE_MAX),
         watches: entry.meta.watches ?? [],
         author: authorOf(stamp.author),
-        validFrom: entry.meta.validFrom,
+        validFrom: entry.meta.validFrom ?? stamp.at ?? '',
         bodyHash: bodyHash(lines.slice(entry.startLine - 1, entry.endLine).join('\n'))
       }
     })
