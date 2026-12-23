@@ -6,7 +6,7 @@
  * Terminal ANSI palette (`--term-ansi-*`) is NOT a Tailwind namespace — it is
  * read at runtime by `lib/terminalTheme.ts` (`themeFromCss`) and pushed into
  * xterm's 16-colour theme. Documented in design.md §9 "Terminal ANSI (xterm)".
- * Every theme block below MUST define the full token set (20 UI colours + 9 syntax + 4
+ * Every theme block below MUST define the full token set (24 UI colours + 9 syntax + 4
  * token-type + 16 ANSI + 2 diff-word) — no theme-specific tokens, no gaps.
  */
 @theme {
@@ -39,6 +39,10 @@
   --color-red-line: rgba(209, 113, 124, 0.3);
   --color-warning-soft: rgba(192, 138, 62, 0.1);
   --color-warning-line: rgba(192, 138, 62, 0.3);
+  --color-blue: #6f9fd0;
+  --color-blue-soft: rgba(111, 159, 208, 0.18);
+  --color-purple: #a98bc9;
+  --color-purple-soft: rgba(169, 139, 201, 0.18);
 
   /* shape */
   --radius-sm: 5px;
@@ -206,6 +210,10 @@
   --color-red-line: rgba(220, 38, 38, 0.3);
   --color-warning-soft: rgba(146, 97, 0, 0.1);
   --color-warning-line: rgba(146, 97, 0, 0.3);
+  --color-blue: #2563eb;
+  --color-blue-soft: rgba(37, 99, 235, 0.12);
+  --color-purple: #9333ea;
+  --color-purple-soft: rgba(147, 51, 234, 0.12);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #71717a;
@@ -276,6 +284,10 @@
   --color-red-line: rgba(247, 118, 142, 0.3);
   --color-warning-soft: rgba(224, 175, 104, 0.1);
   --color-warning-line: rgba(224, 175, 104, 0.3);
+  --color-blue: #7dcfff;
+  --color-blue-soft: rgba(125, 207, 255, 0.18);
+  --color-purple: #bb9af7;
+  --color-purple-soft: rgba(187, 154, 247, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #7a83ac;
@@ -346,6 +358,10 @@
   --color-red-line: rgba(255, 85, 85, 0.3);
   --color-warning-soft: rgba(241, 250, 140, 0.1);
   --color-warning-line: rgba(241, 250, 140, 0.3);
+  --color-blue: #8be9fd;
+  --color-blue-soft: rgba(139, 233, 253, 0.18);
+  --color-purple: #bd93f9;
+  --color-purple-soft: rgba(189, 147, 249, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #8791c0;
@@ -416,6 +432,10 @@
   --color-red-line: rgba(243, 139, 168, 0.3);
   --color-warning-soft: rgba(249, 226, 175, 0.1);
   --color-warning-line: rgba(249, 226, 175, 0.3);
+  --color-blue: #89b4fa;
+  --color-blue-soft: rgba(137, 180, 250, 0.18);
+  --color-purple: #cba6f7;
+  --color-purple-soft: rgba(203, 166, 247, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #8a8fa8;
@@ -489,6 +509,10 @@
   --color-red-line: rgba(210, 15, 57, 0.3);
   --color-warning-soft: rgba(132, 85, 0, 0.1);
   --color-warning-line: rgba(132, 85, 0, 0.3);
+  --color-blue: #1a5de0;
+  --color-blue-soft: rgba(26, 93, 224, 0.12);
+  --color-purple: #8839ef;
+  --color-purple-soft: rgba(136, 57, 239, 0.12);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #646779;
@@ -559,6 +583,10 @@
   --color-red-line: rgba(224, 108, 117, 0.3);
   --color-warning-soft: rgba(229, 192, 123, 0.1);
   --color-warning-line: rgba(229, 192, 123, 0.3);
+  --color-blue: #61afef;
+  --color-blue-soft: rgba(97, 175, 239, 0.18);
+  --color-purple: #c678dd;
+  --color-purple-soft: rgba(198, 120, 221, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #9097a4;
@@ -629,6 +657,10 @@
   --color-red-line: rgba(248, 81, 73, 0.3);
   --color-warning-soft: rgba(210, 153, 34, 0.1);
   --color-warning-line: rgba(210, 153, 34, 0.3);
+  --color-blue: #79c0ff;
+  --color-blue-soft: rgba(121, 192, 255, 0.18);
+  --color-purple: #bc8cff;
+  --color-purple-soft: rgba(188, 140, 255, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #8b949e;
@@ -701,6 +733,10 @@
   --color-red-line: rgba(207, 34, 46, 0.3);
   --color-warning-soft: rgba(154, 103, 0, 0.1);
   --color-warning-line: rgba(154, 103, 0, 0.3);
+  --color-blue: #0a53a8;
+  --color-blue-soft: rgba(10, 83, 168, 0.12);
+  --color-purple: #8250df;
+  --color-purple-soft: rgba(130, 80, 223, 0.12);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #6e7781;
@@ -771,6 +807,10 @@
   --color-red-line: rgba(251, 73, 52, 0.3);
   --color-warning-soft: rgba(250, 189, 47, 0.1);
   --color-warning-line: rgba(250, 189, 47, 0.3);
+  --color-blue: #83a598;
+  --color-blue-soft: rgba(131, 165, 152, 0.18);
+  --color-purple: #d3869b;
+  --color-purple-soft: rgba(211, 134, 155, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #a89984;
@@ -844,6 +884,10 @@
   --color-red-line: rgba(157, 0, 6, 0.3);
   --color-warning-soft: rgba(149, 87, 0, 0.1);
   --color-warning-line: rgba(149, 87, 0, 0.3);
+  --color-blue: #076678;
+  --color-blue-soft: rgba(7, 102, 120, 0.12);
+  --color-purple: #8f3f71;
+  --color-purple-soft: rgba(143, 63, 113, 0.12);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #6b5f55;
@@ -914,6 +958,10 @@
   --color-red-line: rgba(191, 97, 106, 0.3);
   --color-warning-soft: rgba(235, 203, 139, 0.1);
   --color-warning-line: rgba(235, 203, 139, 0.3);
+  --color-blue: #81a1c1;
+  --color-blue-soft: rgba(129, 161, 193, 0.18);
+  --color-purple: #bd9ab7;
+  --color-purple-soft: rgba(189, 154, 183, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #929cb2;
@@ -984,6 +1032,10 @@
   --color-red-line: rgba(192, 143, 143, 0.3);
   --color-warning-soft: rgba(192, 180, 143, 0.1);
   --color-warning-line: rgba(192, 180, 143, 0.3);
+  --color-blue: #8f9fb8;
+  --color-blue-soft: rgba(143, 159, 184, 0.18);
+  --color-purple: #a99ab8;
+  --color-purple-soft: rgba(169, 154, 184, 0.18);
 
   /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
   --color-syntax-comment: #7a7a7a;
