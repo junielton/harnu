@@ -1,16 +1,11 @@
-import { spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TICK_INPUT_MAX_CHARS, validateProposal } from '../../src/main/memory-runner/core'
-import {
-  CLOSED_CALL_TIMEOUT_MS,
-  closedCallArgv,
-  closedCallEnv
-} from '../../src/main/memory-runner/policy'
+import { CLOSED_CALL_TIMEOUT_MS } from '../../src/main/memory-runner/policy'
 import { parseReply } from '../../src/main/memory-runner/reply'
-import { HARDCODED_ROUTING_DEFAULTS } from '../../src/main/routing-policy'
 import { proofInput } from '../fixtures/memory-runner/proof/input'
+import { runClosedCall } from '../fixtures/memory-runner/proof/run'
 import { realTmpdir } from '../helpers/tmp'
 
 /**
@@ -25,34 +20,6 @@ import { realTmpdir } from '../helpers/tmp'
 const LIVE = Boolean(process.env.HARNU_WITH_CLI_LIVE)
 const RUNS = Number(process.env.HARNU_PROOF_RUNS ?? 10)
 const OUT = process.env.HARNU_PROOF_OUT
-
-/** The app's environment, without what marks this test's own shell as a session. */
-const appEnv = (): Record<string, string | undefined> =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([k]) =>
-        !/^(CLAUDECODE$|CLAUDE_EFFORT$|CLAUDE_PID$|CLAUDE_CODE_(SESSION|CHILD|MESSAGING|ENTRYPOINT|BRIDGE|SUBAGENT|EXECPATH))/.test(
-          k
-        )
-    )
-  )
-
-function runOnce(input: string, cwd: string): Promise<string> {
-  return new Promise((resolve) => {
-    const child = spawn('claude', closedCallArgv(HARDCODED_ROUTING_DEFAULTS.scout), {
-      cwd,
-      env: closedCallEnv(appEnv()),
-      stdio: ['pipe', 'pipe', 'ignore'],
-      timeout: CLOSED_CALL_TIMEOUT_MS
-    })
-    let stdout = ''
-    child.stdout.on('data', (d: Buffer) => (stdout += d.toString()))
-    child.stdin.on('error', () => {})
-    child.stdin.end(input)
-    child.on('close', () => resolve(stdout))
-    child.on('error', () => resolve(stdout))
-  })
-}
 
 const usageOf = (stdout: string): unknown => {
   try {
@@ -87,7 +54,7 @@ describe('ten runs at the size cap each parse and propose', () => {
       try {
         for (let run = 1; run <= RUNS; run++) {
           const started = Date.now()
-          const stdout = await runOnce(staged.text, cwd)
+          const stdout = await runClosedCall(staged.text, cwd)
           const reply = parseReply(stdout)
           const checked = reply.ok ? reply.proposals.map((p) => validateProposal(p, staged)) : []
           const accepted = checked.filter((c) => c.ok).length
