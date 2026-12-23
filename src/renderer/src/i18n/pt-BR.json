@@ -797,7 +797,8 @@
         "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
         "consolidation-off": "A consolidação está desativada",
         "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
-        "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação"
+        "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação",
+        "other-provider": "Não rodou: esta pasta usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado."
       },
       "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
     }

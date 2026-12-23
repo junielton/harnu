@@ -11,6 +11,8 @@
 
 import type { RmOptions } from 'node:fs'
 import { sanitizeSpawnEnv } from '../appimage-env'
+import type { ClaudeBootConfig } from '../claude-args'
+import { resolveClaudeBootArgs, type ClaudeBootSpawn } from '../claude-config'
 import { resolveClaudePath } from '../claude-cli'
 import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
 import { addTaskEventObserver, getTaskState, type HookTaskEvent } from '../detect/task-state-hub'
@@ -61,6 +63,12 @@ type HeadlessFlag = {
   systemPromptFile: (path: string) => string[]
   appendSystemPrompt: (text: string) => string[]
 }
+type ResolveClaudeBootArgs = (
+  cwd: string | undefined,
+  base: string[],
+  sessionOverride?: ClaudeBootConfig,
+  harnuPreamble?: string
+) => Promise<ClaudeBootSpawn>
 type ResolveFolderRouting = (
   folderPath: string,
   kind: string | undefined
@@ -110,6 +118,10 @@ export const spawnChildPinned: Exact<typeof spawnChild, SpawnChild> = true
 export const sanitizeSpawnEnvPinned: Exact<typeof sanitizeSpawnEnv, SanitizeSpawnEnv> = true
 export const headlessArgvPinned: Exact<typeof headlessArgv, HeadlessArgv> = true
 export const headlessFlagPinned: Exact<typeof headlessFlag, HeadlessFlag> = true
+export const resolveClaudeBootArgsPinned: Exact<
+  typeof resolveClaudeBootArgs,
+  ResolveClaudeBootArgs
+> = true
 export const resolveFolderRoutingPinned: Exact<typeof resolveFolderRouting, ResolveFolderRouting> =
   true
 export const isNoiseEntryPinned: Exact<typeof isNoiseEntry, IsNoiseEntry> = true
@@ -131,6 +143,7 @@ export {
   rawRm,
   readMissionsDeduped,
   readUserProjects,
+  resolveClaudeBootArgs,
   resolveClaudePath,
   resolveFolderRouting,
   sanitizeSpawnEnv,

@@ -797,7 +797,8 @@
         "global-budget": "Paused for today: the daily budget of all repositories is reached",
         "consolidation-off": "Consolidation is off",
         "blocked": "Paused: agents are blocked in this folder",
-        "state-unreadable": "Paused for today: the saved state of consolidation could not be read"
+        "state-unreadable": "Paused for today: the saved state of consolidation could not be read",
+        "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with."
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
     }
