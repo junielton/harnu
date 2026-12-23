@@ -363,7 +363,7 @@ export function buildTickInput(i: {
 
 /** Shortest title, in characters, after the trim. */
 const TITLE_MIN = 8
-/** A body and a tool span that share this many characters taint the proposal. */
+/** A title or body that shares this many characters with a tool span taints the proposal. */
 const TAINT_RUN = 40
 
 /** A text as overlap is measured: staged, without invisible characters, whitespace collapsed. */
@@ -373,25 +373,26 @@ const comparable = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** Whether `body` shares a run of {@link TAINT_RUN} characters with any tool span. */
-function sharesToolText(body: string, staged: StagedInput): boolean {
+/** Whether one of `texts` shares a run of {@link TAINT_RUN} characters with any tool span. */
+function sharesToolText(texts: readonly string[], staged: StagedInput): boolean {
   const runs = new Set<string>()
   for (const span of Object.values(staged.spans)) {
     if (span.source !== 'tool') continue
     const text = comparable(span.text)
     for (let i = 0; i + TAINT_RUN <= text.length; i++) runs.add(text.slice(i, i + TAINT_RUN))
   }
-  const text = comparable(body)
-  for (let i = 0; i + TAINT_RUN <= text.length; i++) {
-    if (runs.has(text.slice(i, i + TAINT_RUN))) return true
-  }
-  return false
+  return texts.map(comparable).some((text) => {
+    for (let i = 0; i + TAINT_RUN <= text.length; i++) {
+      if (runs.has(text.slice(i, i + TAINT_RUN))) return true
+    }
+    return false
+  })
 }
 
 /**
  * Check one proposal of a reply against the input that was staged. The result is built field by
  * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
- * here: it cites a tool span, or its body repeats one. A refusal never echoes the text.
+ * here: it cites a tool span, or its title or body repeats one. A refusal never echoes the text.
  */
 export function validateProposal(
   raw: RawProposal,
@@ -443,7 +444,8 @@ export function validateProposal(
   if (evidence.length !== cited.length) return no('UNKNOWN_SPAN', 'it cites a span not staged')
 
   const tainted =
-    evidence.some((id) => staged.spans[id].source === 'tool') || sharesToolText(body, staged)
+    evidence.some((id) => staged.spans[id].source === 'tool') ||
+    sharesToolText([title, body], staged)
   return {
     ok: true,
     proposal: {
