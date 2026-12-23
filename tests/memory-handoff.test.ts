@@ -208,6 +208,72 @@ describe('the pull request', () => {
   })
 })
 
+describe('the mission rung', () => {
+  it('next action never names a step whose pull request is merged', async () => {
+    git('checkout', '-q', '-b', 'feat/pr')
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    prItems = [
+      { number: 41, headRefName: 'feat/pr', baseRefName: 'main', state: 'MERGED', title: 'A' },
+      { number: 42, headRefName: 'feat/other', baseRefName: 'main', state: 'MERGED', title: 'B' }
+    ]
+    // A step is started (one criterion settled) and its `pr-merged` fact is never stored.
+    const landed = (id: string, pr: string): object => ({
+      id,
+      title: `Landed ${pr}`,
+      acs: [
+        {
+          id: 'ac-1',
+          text: 'The label was chosen',
+          by: 'operator',
+          settled: { by: 'operator', at: '2026-12-23T10:00:00Z' }
+        },
+        { id: 'ac-2', text: 'The change is merged', by: 'fact', fact: 'pr-merged' },
+        { id: 'ac-3', text: 'A second session checked it', by: 'session' }
+      ],
+      links: [{ kind: 'pr', ref: pr }],
+      blockers: []
+    })
+    const made = await createMissionRecord(
+      repo,
+      {
+        schemaVersion: 4,
+        id: 'mnt-0a1b2c3d',
+        title: 'Handoff',
+        doneWhen: 'The handoff is read at boot',
+        status: 'open',
+        milestones: [],
+        steps: [
+          // One linked to this branch's pull request, one to another branch's.
+          landed('stp-1', '#41'),
+          landed('stp-2', '42'),
+          {
+            id: 'stp-3',
+            title: 'Still to do',
+            acs: [{ id: 'ac-1', text: 'The page is derived', by: 'operator' }],
+            links: [],
+            blockers: []
+          }
+        ],
+        sessions: [{ id: SID, role: 'leads', from: '2026-12-23T10:00:00Z', to: null }],
+        links: [],
+        blockers: []
+      } as never,
+      '',
+      'handoff'
+    )
+    expect(made.ok).toBe(true)
+    await reader.prs(repo)
+    ghCalls = []
+    clock += 2 * 3_600_000
+
+    await writer()(repo, SID)
+    expect(ghCalls).toEqual([])
+    expect(rows(hot(), 'Next action')[0]).toMatch(
+      /^- Mission mnt-0a1b2c3d step stp-3: Still to do( |$)/
+    )
+  })
+})
+
 describe('the sources', () => {
   it('reads the mission, the card, the spec, the digests and git', async () => {
     commit('src/keep.ts', 'export const a = 1\n', 'feat: keep')

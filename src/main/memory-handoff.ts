@@ -45,6 +45,7 @@ import {
 } from './mcp/memory-core'
 import { resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
 import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
+import { cachedPrInputs } from './missions/facts'
 import { openEntry } from './missions/guard'
 import type { MissionLink, MissionV4, StepV4 } from './missions/model'
 import { listMissionRecords } from './missions/record-store'
@@ -318,7 +319,8 @@ async function missionView(
   folder: string,
   sessionId: string,
   branch: string,
-  pr: number | undefined
+  pr: number | undefined,
+  prs: readonly PrEntry[]
 ): Promise<MissionView> {
   const none: MissionView = { questions: [], surprises: [] }
   const { records } = await listMissionRecords(repoRoot(folder))
@@ -341,14 +343,20 @@ async function missionView(
   if (!picked) return none
 
   const { record, log } = picked
-  const results = deriveStepResults(record)
+  // Only what the cached list answers: the derivation runs on every handoff and never calls `gh`.
+  const inputs = cachedPrInputs(record, prs)
+  const results = deriveStepResults(record, inputs)
   const stoppedAt = openEntry(record, sessionId)?.stoppedAt?.step
+  // A step that is done, or whose pull request has merged, is not what comes next.
+  const ahead = record.steps.filter(
+    (s) => results[s.id].state !== 'done' && inputs[s.id]?.pr !== 'merged'
+  )
   const step =
-    linkedStep(record) ??
-    record.steps.find((s) => s.id === stoppedAt) ??
-    record.steps.find((s) => !['todo', 'done'].includes(results[s.id].state)) ??
-    record.steps.find((s) => results[s.id].state === 'todo')
-  const waiting = waitingListV4(record, { findings: [] })
+    ahead.find((s) => s.links.some(here)) ??
+    ahead.find((s) => s.id === stoppedAt) ??
+    ahead.find((s) => results[s.id].state !== 'todo') ??
+    ahead[0]
+  const waiting = waitingListV4(record, { findings: [], inputs })
   const ask = waiting.next?.ask
   return {
     ...(step
@@ -453,7 +461,7 @@ async function derive(
   const cards = await inProgressCards(memoryDir)
   const card = raw ? cards.find((c) => c.branch === raw) : undefined
   const line = card && uncheckedLine(card.content)
-  const mission = await missionView(folder, sessionId, raw, found?.number)
+  const mission = await missionView(folder, sessionId, raw, found?.number, known?.prs ?? [])
 
   const sessions = path.join(memoryDir, 'sessions')
   const digests = (await listPages(sessions)).sort().reverse()

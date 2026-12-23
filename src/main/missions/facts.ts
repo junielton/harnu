@@ -106,7 +106,9 @@ const linksOf = (step: StepV4, kind: MissionLink['kind']): MissionLink[] =>
 type PrRow = NonNullable<PrJoin['numbers'][number]>
 
 /** Merged beats open beats closed: the one pull request whose state stands for the step. */
-function pickPr(candidates: readonly PrRow[]): PrRow | undefined {
+function pickPr<T extends Pick<PrRow, 'state' | 'number'>>(
+  candidates: readonly T[]
+): T | undefined {
   for (const state of ['MERGED', 'OPEN', 'CLOSED'] as const) {
     const hit = candidates.filter((p) => p.state === state).sort((a, b) => b.number - a.number)[0]
     if (hit) return hit
@@ -122,6 +124,29 @@ const PR_STATE: Record<PrRow['state'], Exclude<PrState, 'none'>> = {
 
 const ciFact = (ci: string | undefined): boolean | undefined =>
   ci === 'passing' ? true : ci === 'failing' ? false : undefined
+
+/**
+ * The step inputs a pull request list the caller already holds can answer, from the record's `pr`
+ * links alone: no `gh`, no board, no step memory. A step with no linked pull request in the list
+ * gets no input, so its facts stay unknown.
+ */
+export function cachedPrInputs(
+  record: Pick<MissionV4, 'steps'>,
+  prs: readonly Pick<PrRow, 'number' | 'state' | 'ci'>[]
+): Record<string, StepInput> {
+  const inputs: Record<string, StepInput> = {}
+  for (const step of record.steps) {
+    const numbers = linksOf(step, 'pr').map((link) => prNumberOf(link.ref))
+    const hit = pickPr(prs.filter((p) => numbers.includes(p.number)))
+    if (!hit) continue
+    const ci = ciFact(hit.ci)
+    inputs[step.id] = {
+      pr: PR_STATE[hit.state],
+      ...(ci === undefined ? {} : { facts: { 'ci-green': ci } })
+    }
+  }
+  return inputs
+}
 
 /**
  * The board's step index, built once per board: a pass that gathers the facts of N records hands the
