@@ -168,6 +168,21 @@ describe('panelValues', () => {
     expect(Object.keys(v)).toEqual(['tone', 'fontSize', 'align', 'opacity'])
   })
 
+  it('shows the alignment that is drawn beside an icon', () => {
+    const icon = (height: number, style?: Record<string, unknown>) => ({
+      kind: 'box',
+      height,
+      props: { icon: 'bug', ...(style ? { style } : {}) }
+    })
+    expect(panelValues([icon(72)]).align).toBe('left')
+    expect(panelValues([icon(72, { align: 'center' })]).align).toBe('center')
+    expect(panelValues([icon(72, { align: 'right' })]).align).toBe('right')
+    // From 120px the icon is above the text, which is centred.
+    expect(panelValues([icon(120)]).align).toBe('center')
+    expect(panelValues([{ kind: 'box', height: 72 }]).align).toBe('center')
+    expect(panelValues([icon(72), { kind: 'box', height: 72 }]).align).toBe(MIXED)
+  })
+
   it('is {} for no nodes', () => {
     expect(panelValues([])).toEqual({})
   })
