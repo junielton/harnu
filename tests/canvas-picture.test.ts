@@ -51,7 +51,6 @@ import {
   type MeasuredArrow,
   type MeasuredNode
 } from '../src/renderer/src/components/canvas/canvas-problems'
-import { xmlSafe } from '../src/renderer/src/components/canvas/canvas-xml'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -201,6 +200,20 @@ describe('view_canvas with no picture', () => {
     const res = await viewCanvas({}, wired({ window: 'up', reply: () => reply }).bridge)
     expect(res.isError).toBe(true)
     expect(text(res)).toContain('PICTURE_FAILED')
+  })
+
+  it('says what the window said when it could not draw', async () => {
+    const reply = {
+      ok: false,
+      code: 'PICTURE_FAILED',
+      error: 'The source image cannot be decoded.'
+    }
+    const res = await viewCanvas({}, wired({ window: 'up', reply: () => reply }).bridge)
+    expect(JSON.parse(text(res))).toEqual({
+      ok: false,
+      error: 'PICTURE_FAILED',
+      message: 'the Harnu window could not draw the board: The source image cannot be decoded.'
+    })
   })
 
   it('refuses an empty board, an unknown id, a missing file and a path outside the canvas folders', async () => {
