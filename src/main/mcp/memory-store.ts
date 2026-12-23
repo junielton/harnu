@@ -547,7 +547,9 @@ export async function writeHandoffPage(input: {
   // Read before the scaffold, so a fresh memory is derived over no page rather than its seed.
   await mkdirDataDir(path.join(input.memoryDir, 'sessions'))
   return withPageFileLock(file, async () => {
-    const content = input.build(await readMaybe(file))
+    // A page rewritten with CRLF endings (an editor, a synced root) is still the same page.
+    const existing = await readMaybe(file)
+    const content = input.build(existing === null ? null : existing.replace(/\r\n/g, '\n'))
     if (content === null) return null
     await atomicWriteFile(file, content, 0o644)
     await ensureScaffold(input.memoryDir, input.now, input.backlink)

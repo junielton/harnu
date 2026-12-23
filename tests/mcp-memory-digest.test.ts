@@ -263,6 +263,8 @@ describe('buildTimeline', () => {
 // ---- the handoff on the digest edges (memory U2) -----------------------------
 
 const T0 = Date.parse('2026-12-23T12:00:00.000Z')
+/** Taken before any test fakes the timers. */
+const realSetTimeout = globalThis.setTimeout
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
 const B = 'bbbbbbbb-0000-4000-8000-000000000002'
 const HANDOFF_MS = 30_000
@@ -292,7 +294,10 @@ describe('the handoff on digest edges', () => {
   afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
   /** A session with no commit and too few turns to be digested, and the real handoff writer. */
-  function engine(userTurns = 2): ReturnType<typeof createDigestEngine> {
+  function engine(
+    userTurns = 2,
+    writeDigest: () => Promise<{ ok: boolean }> = async () => ({ ok: true })
+  ): ReturnType<typeof createDigestEngine> {
     const writer = createHandoffWriter({
       now: () => Date.now(),
       locale: () => 'en',
@@ -300,7 +305,7 @@ describe('the handoff on digest edges', () => {
       log: (m) => logs.push(m)
     })
     const facts: TranscriptFacts = { ...emptyFacts(), userTurns }
-    digests = vi.fn(async () => ({ ok: true }))
+    digests = vi.fn(writeDigest)
     return createDigestEngine({
       resolveSession: async () => ({ transcriptPath: '/t/x.jsonl', folder }),
       readFacts: async () => ({ facts, offset: 1 }),
@@ -348,6 +353,32 @@ describe('the handoff on digest edges', () => {
     expect(page).toContain(`session: ${B}`)
     expect(parseProvenanceLine(page)).toMatchObject({ author: 'harnu', sessionId: B })
     expect(logs).toEqual(['[memory:handoff] hot.md derived — _ (session bbbbbbbb)'])
+    e.close()
+  })
+
+  it('writes the handoff after the digest it quotes, however late that one lands', async () => {
+    let land!: () => void
+    const landed = new Promise<void>((r) => (land = r))
+    const e = engine(6, async () => {
+      await landed
+      const sessions = join(memoryDirFor(folder), 'sessions')
+      mkdirSync(sessions, { recursive: true })
+      writeFileSync(
+        join(sessions, `2026-12-23-${A.slice(0, 8)}.md`),
+        `# T\n\n_Session \`${A.slice(0, 8)}\` \u00b7 ended \u00b7 auto-digest \u00b7 evidence: no-commits_\n\n## Last message\n\n> Landed late.\n`
+      )
+      return { ok: true }
+    })
+    const done = e.onTaskEdge(edge(A, 'SessionEnd', 'completed'))
+    // A write that did not wait for the digest gets all the time it needs to finish.
+    while (writes.length === 0) await new Promise((r) => setImmediate(r))
+    await Promise.race([writes[0].done, new Promise((r) => realSetTimeout(r, 1_500))])
+    expect(existsSync(hotPath())).toBe(false)
+    land()
+    await done
+    await written()
+    expect(readFileSync(hotPath(), 'utf8')).toContain('> Landed late.')
+    expect(digests).toHaveBeenCalledTimes(1)
     e.close()
   })
 

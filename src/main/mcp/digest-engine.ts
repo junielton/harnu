@@ -92,10 +92,9 @@ export interface DigestEngineDeps {
   ): Promise<{ ok: boolean; error?: string; detail?: string }>
   /**
    * Derives and writes the folder's `hot.md` (memory U2). `after` is work to wait for first (the
-   * digest of the same edge, which the page quotes); `trailing` marks a debounced write. Absent:
-   * no handoff.
+   * digest of the same edge, which the page quotes); `trailing` marks a debounced write.
    */
-  writeHandoff?(
+  writeHandoff(
     folder: string,
     sessionId: string,
     opts?: { trailing?: boolean; after?: Promise<unknown> }
@@ -394,8 +393,7 @@ export function createDigestEngine(
    * of this memory and is built from that edge's session.
    */
   async function handoff(id: string, after: Promise<void>, atOnce: boolean): Promise<void> {
-    const write = deps.writeHandoff?.bind(deps)
-    if (!write) return
+    const write = deps.writeHandoff.bind(deps)
     try {
       const session = await deps.resolveSession(id)
       if (!session) return
