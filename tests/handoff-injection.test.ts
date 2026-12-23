@@ -38,6 +38,7 @@ import {
 
 const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
 const GENERATED = '2026-12-23T12:00:00Z'
+const SOURCE = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
 
 let tmp: string
 let repo: string
@@ -47,6 +48,11 @@ let port = 0
 
 const page = (body: string): string =>
   `---\nkind: handoff\nschema: 1\ngenerated: ${GENERATED}\nbranch: main\nlocale: en\n---\n\n${body}\n`
+
+const writtenBy = (session: string): string =>
+  page('WHERE-WE-LEFT-OFF').replace('branch: main\n', `session: ${session}\nbranch: main\n`)
+
+const line = (at: string): string => `${JSON.stringify({ type: 'assistant', timestamp: at })}\n`
 
 /** A transcript whose last dated line is at `at`, followed by a line with no time. */
 function transcript(at: string): string {
@@ -132,6 +138,38 @@ describe('boot injection', () => {
       expect(await post('agent', { source, transcript_path: before })).toBe('{}')
     // A source the CLI has never sent is given nothing.
     expect(await post('inject', { source: 'something-new' })).toBe('{}')
+  })
+
+  it('a resume is never handed the page its own session wrote', async () => {
+    writeFileSync(join(memoryDir, 'hot.md'), writtenBy(SID))
+    // The page is derived when the session ends, so it is always later than the last line.
+    const before = transcript('2026-12-23T11:00:00.000Z')
+    expect(await post('inject', { source: 'resume', transcript_path: before })).toBe('{}')
+    // With no transcript there is no conversation that holds it, and a new one starts without.
+    for (const source of ['startup', 'clear'])
+      expect(given(await post('inject', { source, transcript_path: before }))).toContain(
+        'WHERE-WE-LEFT-OFF'
+      )
+    expect(
+      given(await post('inject', { source: 'resume', transcript_path: join(tmp, 'absent.jsonl') }))
+    ).toContain('WHERE-WE-LEFT-OFF')
+  })
+
+  it('a fork is judged on the conversation it copies', async () => {
+    // The fork's own file is not written when it starts; the source's is beside it.
+    const own = join(tmp, 'the-fork.jsonl')
+    const from = (at: string): void => writeFileSync(join(tmp, `${SOURCE}.jsonl`), line(at))
+    const fork = (): Promise<string> =>
+      post(`inject/${SOURCE}`, { source: 'fork', transcript_path: own })
+
+    from('2026-12-23T11:00:00.000Z')
+    expect(given(await fork())).toContain('WHERE-WE-LEFT-OFF')
+    from('2026-12-23T13:00:00.000Z')
+    expect(await fork()).toBe('{}')
+
+    writeFileSync(join(memoryDir, 'hot.md'), writtenBy(SOURCE))
+    from('2026-12-23T11:00:00.000Z')
+    expect(await fork()).toBe('{}')
   })
 
   it('switch persists and inherits and the record is bounded', async () => {
