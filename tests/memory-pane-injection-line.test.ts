@@ -6,6 +6,7 @@ import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
 import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import type { AnyHelperPane } from '../src/renderer/src/stores/helpers'
 
 const FOLDER = '/work/example-web'
@@ -45,7 +46,10 @@ beforeEach(() => {
   setActivePinia(pinia)
 })
 
-afterEach(() => pane?.unmount())
+afterEach(() => {
+  pane?.unmount()
+  i18n.global.locale.value = 'en'
+})
 
 async function line(): Promise<string> {
   pane = mount(MemoryPane, {
@@ -64,5 +68,20 @@ describe('the injection line', () => {
     const text = await line()
     for (const part of ['Last injected', 'startup', '712 chars', 'session 7d2ce4e5', 'branch main'])
       expect(text).toContain(part)
+  })
+
+  // "Folder settings" is only the submenu: the message has to name the item to press.
+  it('names the menu item that turns it back on, in both languages', async () => {
+    enabled = false
+    for (const [locale, messages] of [
+      ['en', en],
+      ['pt-BR', ptBR]
+    ] as const) {
+      i18n.global.locale.value = locale
+      const text = await line()
+      expect(text).toContain(messages.folderMenu.handoffInjectionOn)
+      expect(text).toContain(messages.folderMenu.folderSettings)
+      pane?.unmount()
+    }
   })
 })
