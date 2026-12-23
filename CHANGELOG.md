@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-23
+
+### Added
+
+- **A second sidebar, on the right.** `⌘⌥B` / `Ctrl+Alt+B`, or **View → Toggle Right Sidebar**, shows and hides it. Drag its left edge to resize it, and double-click the edge to reset the width. It starts hidden, remembers its width and whether it is open, and hides with the left one while a tab group is expanded to the window. It is empty for now.
+
 ## 2026-12-22
 
 ### Changed

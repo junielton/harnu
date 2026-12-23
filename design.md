@@ -401,6 +401,10 @@ Comfortable; its Compact column is derived from the values Compact already used.
 | Sidebar — default width                | 268px                                                         | Initial width / reset on double-click                                                                                                                                                                                                                                                                                                                                              |
 | Sidebar — maximum width                | 480px                                                         | Drag-resize ceiling                                                                                                                                                                                                                                                                                                                                                                |
 | Sidebar resize handle                  | `--float-gap` (4px)                                           | The gap between the sidebar and content                                                                                                                                                                                                                                                                                                                                            |
+| Right sidebar — minimum width          | 200px                                                         | Drag-resize floor                                                                                                                                                                                                                                                                                                                                                                  |
+| Right sidebar — default width          | 280px                                                         | Initial width / reset on double-click                                                                                                                                                                                                                                                                                                                                              |
+| Right sidebar — maximum width          | 560px                                                         | Drag-resize ceiling                                                                                                                                                                                                                                                                                                                                                                |
+| Right sidebar resize handle            | `--float-gap` (4px)                                           | The gap between content and the right sidebar                                                                                                                                                                                                                                                                                                                                      |
 | Tab group resize handle                | `calc(var(--float-gap) + 2px)` (6px)                          | The gap and the 1px border of each neighbouring island                                                                                                                                                                                                                                                                                                                             |
 | Sidebar list — minimum height          | `min(160px, 40vh)`                                            | The folder list keeps at least this much room while a section is dragged taller; the dock is never pushed off-screen                                                                                                                                                                                                                                                               |
 | Footer / status bar — height           | 24px (`h-6`)                                                  | Full-width footer, fixed to the bottom of the shell                                                                                                                                                                                                                                                                                                                                |
@@ -420,6 +424,11 @@ three limits are a runtime dimension (they feed the drag and clamp
 math), not visual tokens — they live as constants in
 `src/renderer/src/stores/layout.ts` (`SIDEBAR_WIDTH_MIN/DEFAULT/MAX`), not in
 `themes.css`. The divider dimensions use `--float-gap`.
+
+The [right sidebar](#right-sidebar) keeps its own pair, persisted the same way: width under
+`om2tab.rightSidebarWidth` (clamped to `[200, 560]`, default `280`) and the collapsed flag under
+`om2tab.rightSidebarCollapsed`. It **starts collapsed**: only a stored `true`/`false` changes that, and
+anything else reads as collapsed. The limits are `RIGHT_SIDEBAR_WIDTH_MIN/DEFAULT/MAX` in the same store.
 
 There is no fourth column: the **Inbox rail** and its persisted width and state were removed by the
 sidebar redesign. Pending approvals sit in the sidebar's [bottom dock](#bottom-dock), which is
@@ -718,6 +727,7 @@ Examples: `⌘K` / `Ctrl+K` (search), `⌘N` / `Ctrl+N` (new session), `⌘⇧P`
 | `⌘⇧R`              | Resume last session                                                                                                                                                                                                                                                                                                                                                                       | global   | Most recent by `lastActivity`                                                                                                                                                                                                                                                                                                                                                                                    |
 | `⌘⇧A`              | Open the dock's Needs you section (and expand a collapsed sidebar); pressed again, fold it (§6 "Bottom dock")                                                                                                                                                                                                                                                                             | global   | The dock is part of the sidebar, so the chord expands a collapsed sidebar first. The chord's command id stays `inbox.toggle`                                                                                                                                                                                                                                                                                     |
 | `⌘B`               | Hide/show the left sidebar (folders/sessions) — "full screen for the terminal"                                                                                                                                                                                                                                                                                                            | global   | Owned by the native menu (`&View`), so the accelerator is consumed **before** xterm (same as `⌘N`/`⌘K`); the renderer double-binds as a fallback. Also hides via the sidebar toolbar's `panel-left-close` button and reopens via the `panel-left-open` button at the start of the top-left tab strip (or the window strip)                                                                                       |
+| `⌘⌥B`              | Show/hide the [right sidebar](#right-sidebar)                                                                                                                                                                                                                                                                                                                                             | global   | Owned by the native menu (`&View`), like `⌘B`; the renderer double-binds as a fallback. `view.toggleRightSidebar`. With no folder on screen it does nothing                                                                                                                                                                                                                                                      |
 | `⌘W`               | Close the focused tab: the selected session, a pane tab or a terminal. On macOS this holds **while a terminal has the focus too** (⌘W means nothing to a terminal). On Linux and Windows the chord is `Ctrl+W`, which a focused terminal keeps (the shell, `nano` and the Claude prompt delete the previous word with it); there `Ctrl+Shift+W` closes the tab. `⌘Q` still closes the app | global   | `enabled` is `sessionCloseEnabled` (`lib/session-close-guard.ts`, T-4.5): fires over a focused terminal only on macOS. A focused browser pane chrome takes the chord as its close-tab                                                                                                                                                                                                                            |
 | `⌥←` / `⌘[`        | Back to the previous session you viewed (browser-style history; also mouse button 3 — back)                                                                                                                                                                                                                                                                                               | global   | Rebindable (`nav.back`, T486 U5a); the default is per platform — `⌥←` / `Alt+←` off macOS, `⌘[` on macOS. Native menu (`&Session`), and **shielded**: the chord is taken in the window capture phase before xterm sees it. Off macOS the shield only stops propagation, so the accelerator still fires and the Alt release never toggles the menu bar. From Folder View/a takeover: back to the session you left |
 | `⌥→` / `⌘]`        | Forward through the session history after a Back (also mouse button 4 — forward)                                                                                                                                                                                                                                                                                                          | global   | Same scheme (`nav.forward`). Skips closed sessions; silent at the ends; 50 entries, in memory only. The bound chord no longer reaches the terminal                                                                                                                                                                                                                                                               |
@@ -4423,14 +4433,21 @@ context menus.
 
 ### Resizable divider (handle)
 
-The sidebar and the main area are separated by a vertical drag handle the width of
+Each sidebar is separated from the main area by a vertical drag handle the width of
 `--float-gap`. A centered grip appears on hover (see "Floating panels layout" below).
 A collapsed sidebar has no divider; the window frame supplies the gap.
 
+Both handles are **one component**, `components/ui/ResizeDivider.vue`. It is told which side of the
+window its sidebar is docked on (`side`), and nothing else differs: on the **left** sidebar's handle a
+drag to the right widens it, on the **right** sidebar's handle a drag to the **left** does. It only
+reports the width the pointer asks for and the double-click; the layout store clamps, resets and
+persists.
+
 - **Cursor:** `col-resize` when hovering over it.
-- **Drag:** adjusts the width in real time. In the sidebar, the `clientX` delta is
-  added to the initial width and clamped to `[200, 480]` (see §4 — Layout dimensions).
-- **Double-click:** resets the sidebar to 268px.
+- **Drag:** adjusts the width in real time. The `clientX` delta is added to the initial width (left
+  sidebar) or subtracted from it (right sidebar), then clamped to `[200, 480]` or `[200, 560]` (see §4 —
+  Layout dimensions).
+- **Double-click:** resets the left sidebar to 268px, the right one to 280px.
 - **Motion.** The grip uses `--dur-fast` / `--ease`. Width tracks the pointer 1:1 during a drag.
   Respects `prefers-reduced-motion` via §7.
 - **A11y:** `role="separator"`, `aria-orientation="vertical"`.
@@ -4856,12 +4873,13 @@ An even gap separates islands, and the resize grip appears on hover.
   of `data-island`. Because it sits inside the island's 1px top border, a head is
   `calc(var(--float-band) - 1px)` tall, so its inner rule stays where the band ends.
 - **Island background.** Sidebar-family islands (Return here, the folder list with its toolbar, dock,
-  the dock sections) paint `--sidebar`; content-family islands (every tab group, and the cover over them) paint
+  the dock sections, the right sidebar) paint `--sidebar`; content-family islands (every tab group, and the cover over them) paint
   `--bg`.
 
 ##### Islands and the grid
 
-One grid, two columns since the sidebar redesign removed the Fleet rail. The sidebar column is a stack of islands; the
+One grid, two columns since the sidebar redesign removed the Fleet rail, plus the [right sidebar](#right-sidebar)
+while it is shown. The sidebar column is a stack of islands; the
 middle column holds the tab groups of the folder on screen, each an island (tabs shell S-12). The middle column itself
 is **not** an island around them: no border, no padding, no fill of its own, so the groups' outer edges are where its
 edges are.
@@ -4870,6 +4888,7 @@ edges are.
 | ------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Sidebar | `sidebar-list` (toolbar head + Needs attention + folder list) · [`sidebar-needs-you`] · [`sidebar-return`] · `sidebar-dock` |
 | Middle  | each tab group (`tab-group`); a cover drawn instead of them is one island (`session`), see below                            |
+| Right   | `right-sidebar`, one island, the full height; only while shown ([Right sidebar](#right-sidebar))                            |
 
 - **Top band.** `sidebar-toolbar` is the **band**: `--float-band` (42px) tall (y = gap … gap + 42),
   marked `data-island-band`. It is the head of its list island (see "Joined heads"), not an island
@@ -4881,7 +4900,7 @@ edges are.
   the active tab follow the rounded top corners; the strip keeps its own 1px bottom rule as the inner divider. The one
   thing drawn over that border is the **boot light** (§6 "Boot light"), which sits beside the island, not inside it.
 - **Columns are separated by the dividers.** The vertical dividers are exactly
-  `--float-gap` wide (4px; the sidebar divider carries `data-float-divider`), so the
+  `--float-gap` wide (4px; both sidebar dividers carry `data-float-divider`), so the
   divider is both the gap and the drag handle. The divider between two tab groups, side by
   side or one above the other, at any depth of splits, is the same `--float-gap` (`data-split-divider`).
 - **Main is not one box.** Each tab group floats on its own.
@@ -5048,7 +5067,7 @@ pane id is **ephemeral, per-worktree state** — never persisted to `helpers.jso
 
 #### Expanding a group to the window
 
-**Expand to window** draws the active group over the other groups and hides the sidebar.
+**Expand to window** draws the active group over the other groups and hides both sidebars.
 The expanded island keeps the canvas frame and the `--float-gap` above the footer.
 
 - **Enter and exit.** Use the tab menu or bind `pane.expandToWindow` (no default chord).
@@ -6248,14 +6267,16 @@ no period — §8) in a `bg-surface` + `shadow-pop` chip. The overlay uses
 
 ### Collapsing sidebars (collapse — "full screen for the terminal")
 
-The layout shell (`App.vue`) can **hide the left sidebar** to give the terminal the
-full width. It's global layout state (persisted alongside `sidebarWidth`), not
-per-worktree. The right auxiliary panel and its toggle are gone (tabs shell S-6, S-10).
+The layout shell (`App.vue`) can **hide either sidebar** to give the terminal the
+full width. Each is global layout state (persisted alongside its width), not
+per-worktree. The old right auxiliary panel and its toggle are gone (tabs shell S-6, S-10); the
+[right sidebar](#right-sidebar) is a different thing, a sidebar like the left one.
 
 - **Left sidebar (folders/sessions).** `layout.sidebarCollapsed` hides the mounted
   sidebar, preserving its scroll, filter and folder state. The resize divider is removed.
   The tab groups gain the width up to the canvas frame, and the terminal's
   `ResizeObserver` re-measures the PTY grid.
+- **Right sidebar.** `layout.rightSidebarCollapsed`, the same way. See [Right sidebar](#right-sidebar).
 
 **Controls (two, redundant — shortcut + mouse):**
 
@@ -6274,6 +6295,33 @@ per-worktree. The right auxiliary panel and its toggle are gone (tabs shell S-6,
   exists to deliver.
 - **Labels (i18n):** `sidebar.hide`/`sidebar.show` (the `title`/`aria-label`).
   No trailing period (short labels, §8).
+
+#### Right sidebar
+
+A second sidebar, docked on the **right edge of the window** (`RightSidebar.vue`). It is a generic
+shell: a width, a collapsed flag, a divider and a **slot**. The slot is **empty** today, so an open right
+sidebar is a blank island.
+
+- **Island.** One island (`data-island="right-sidebar"`), `--sidebar` fill, the 1px `--border` and
+  `--float-radius` of every island, the full height between the frame's top and bottom gaps. Its content
+  is clipped to the rounded corners. The tab groups take the rest of the width.
+- **Width.** 280px by default, `[200, 560]`, persisted (§4). The [divider](#resizable-divider-handle) sits
+  on its **left** edge: drag it left to widen, right to narrow, double-click to reset.
+- **Collapsed by default.** A fresh install shows no right sidebar and no divider. The flag persists.
+- **Toggle.** `⌘⌥B` / `Ctrl+Alt+B`, or **View → Toggle Right Sidebar** (`view.toggleRightSidebar`,
+  listed in Settings → Keyboard Shortcuts and in the command palette). The window has **no toggle button**
+  for it.
+- **A folder on screen.** It belongs to the folder on screen. With none (the empty state, onboarding, a
+  Folder View over nothing) it is hidden and the toggle does nothing, so the stored flag is left as it was.
+  A full-area view over a folder does not hide it, as it does not hide the left one.
+- **Expand to window** hides it with the left sidebar, and ending the expanded view brings it back.
+- **Motion.** The same hooks as the left sidebar (§7 "Layout motion"): `data-lm`, and `lm-collapse-w` to
+  hide. It is created the first time it is shown and then stays mounted, so its content keeps its state
+  across a collapse; a run that never opens it mounts nothing.
+- **Browser panes.** A drag of its divider freezes the pages like every `col-resize` drag, and a page
+  follows its group when the sidebar opens, closes or is resized.
+- **Labels (i18n):** `rightSidebar.label` (the region's `aria-label`) and `rightSidebar.resize` (the
+  divider's).
 
 #### Takeover dismissal (shared rule — all main-pane takeovers)
 
@@ -15364,7 +15412,7 @@ it ran too long.**
 ### Layout motion (T628)
 
 Size changes of the big layout containers animate briefly instead of snapping: pane maximize and
-restore, expand to window and back, and sidebar collapse and expand. All use `--dur-slow` and `--ease` (never a new duration or curve).
+restore, expand to window and back, and collapse and expand of either sidebar. All use `--dur-slow` and `--ease` (never a new duration or curve).
 
 - **Transient, never ambient.** The transitions exist only while `[data-app-shell][data-layout-motion]`
   is set. The layout store sets it for one `--dur-slow` (plus a short slack) around a state change that
@@ -15372,7 +15420,7 @@ restore, expand to window and back, and sidebar collapse and expand. All use `--
   as before. Elements opt in with `data-lm`; `transition` lists only the properties a collapse or a
   resize changes (`flex`, `width`, `height`, `opacity`, `margin`, `border-width`, `padding`).
 - **Collapse classes.** `.lm-collapse` (a flex item sized by `flex`: the session area, the helper
-  stack, a pane), `.lm-collapse-w` (sized by `width`: the sidebar, a vertical
+  stack, a pane), `.lm-collapse-w` (sized by `width`: a sidebar, a vertical
   divider) and `.lm-collapse-h` (a horizontal divider) bring an element to zero size with `overflow:
 hidden`, `opacity: 0`, no margin or border, and `pointer-events: none`. They replace `display: none` /
   `v-show`, which cannot animate. The floating-panels rules are untouched; the collapse classes win over them
