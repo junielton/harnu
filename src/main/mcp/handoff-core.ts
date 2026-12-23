@@ -128,10 +128,13 @@ export function handoffLabelsFor(locale: string): { locale: string; labels: Hand
 
 /** A copied value made fit for one line: no newline, no HTML comment edge. */
 function line(text: string): string {
-  return text
-    .replace(/\s*[\r\n]+\s*/g, ' ')
-    .replace(/<!--|-->/g, ' ')
-    .trim()
+  return (
+    text
+      // Each run of blanks is read once: `\s*[\r\n]+\s*` rescans a long one from every blank in it.
+      .replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run))
+      .replace(/<!--|-->/g, ' ')
+      .trim()
+  )
 }
 
 /** A copied value that sits between backticks. */
@@ -545,7 +548,8 @@ export const pageBranch = (page: string): string | undefined =>
 
 /** Characters a reader does not see, which some text keeps on purpose (joiners, direction marks). */
 const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu
-const FENCE_TAG = /^<\s*\/?\s*harnu-(?:handoff|session-prompts)/i
+// The second `\s*` follows a `/` only: two that can meet grow with the square of the blanks.
+const FENCE_TAG = /^<\s*(?:\/\s*)?harnu-(?:handoff|session-prompts)/i
 
 /** Text that goes inside a fence: no control characters, and no way to open or close one. */
 function fenced(text: string): string {
