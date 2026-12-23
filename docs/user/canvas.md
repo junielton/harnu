@@ -91,7 +91,7 @@ In a very narrow pane the toolbar wraps onto extra rows underneath rather than r
 
 Fit leaves a 40 px margin all round, and keeps every shape below the toolbar and the hint under it. A board too large to fit even at the smallest zoom (20%) is centred at that zoom.
 
-Fit runs when the board first opens, and when you press it. It does **not** run on a reload — if the file changes while you are reading it, the board redraws and your view stays exactly where you put it.
+Fit runs when the board first opens, and when you press it. A board that opens behind another tab is fitted the first time you look at it. It does **not** run on a reload — if the file changes while you are reading it, the board redraws and your view stays exactly where you put it.
 
 ## Drawing
 

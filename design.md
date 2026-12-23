@@ -6785,7 +6785,8 @@ buttons. It holds **Fit** (`scan`), **zoom −** (`minus`), the current percenta
 **0.2–3**; the wheel zooms with `ctrl`/`meta` held and the canvas pans on drag, so a
 plain scroll gesture never fights the pane's own scrolling.
 
-**Fit to view (canvas map S-1).** Runs on first open and on the Fit button. It leaves **40px**
+**Fit to view (canvas map S-1).** Runs on first open and on the Fit button. A board that opens
+behind another tab has no size yet: its first fit runs when the tab is first shown, once. It leaves **40px**
 on every side, and at the top 40px below the lowest edge of the toolbar and its hint line, as
 measured on screen, so no node is born under either. The board is centred in the viewport and
 moved down only as far as that top margin asks, so one that already clears the toolbar does not
