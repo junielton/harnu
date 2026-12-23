@@ -1888,6 +1888,16 @@ describe('refuses a wrong look', () => {
     expect(refusal([box, { ...box, props: { icon: 'unicorn' } }])).toBe('BAD_PROPS')
   })
 
+  it('stores center beside an icon, where left is the default, and nowhere else', () => {
+    const centred = { align: 'center' }
+    const doc = applied([
+      { ...box, props: { icon: 'bug' }, style: centred },
+      { ...box, x: 300, style: centred }
+    ])
+    expect(doc.nodes[0].props).toEqual({ icon: 'bug', style: centred })
+    expect(doc.nodes[1].props).toBeUndefined()
+  })
+
   it('refuses icon and subtitle on a shape that is not a box', () => {
     expect(refusal([{ ...box, shape: 'ellipse', props: { icon: 'bug' } }])).toBe('BAD_PROPS')
   })
