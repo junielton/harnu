@@ -8,8 +8,10 @@ import {
   deriveHandoff,
   handoffLabelsFor,
   lastSessionFromDigest,
+  pickBootPage,
   pickNext,
   rankDecisions,
+  renderBootBlock,
   type HandoffInput,
   type HandoffLabels,
   type NextSources
@@ -549,5 +551,45 @@ describe('last session', () => {
     const last = lastSessionFromDigest(page, PAGE)!
     expect(JSON.stringify(last)).not.toContain(token)
     expect(last.conclusion).toContain('[redacted:github-token]')
+  })
+})
+
+describe('pickBootPage', () => {
+  const page = (branch: string, generated: string, body: string): string =>
+    `---\nkind: handoff\nschema: 1\ngenerated: ${generated}\nbranch: ${branch}\nlocale: en\n---\n\n${body}\n`
+  const render = (picked: ReturnType<typeof pickBootPage>): string =>
+    renderBootBlock({
+      sessionId: SESSION,
+      source: 'startup',
+      cwd: '/work/example-web',
+      hot: picked!.page,
+      newer: picked!.newer
+    })
+
+  it('boot picks the snapshot of the starting branch', () => {
+    const mine = page('card/PROJ-231-read', '2026-12-23T15:00:00Z', 'MINE-BODY')
+    const theirs = page('card/PROJ-232-other', '2026-12-23T16:00:00Z', 'OTHER-BODY')
+
+    // A snapshot of the starting branch wins, and a newer page of another branch is only named.
+    const picked = pickBootPage({ snapshot: mine, hot: theirs })
+    expect(picked?.fromSnapshot).toBe(true)
+    const block = render(picked)
+    expect(block).toContain('MINE-BODY')
+    expect(block).not.toContain('OTHER-BODY')
+    const header = block.slice(0, block.indexOf('<harnu-handoff>'))
+    expect(header).toContain('card/PROJ-232-other')
+    expect(header).toContain('2026-12-23 16:00 UTC')
+
+    // With none, hot.md.
+    const fallback = pickBootPage({ hot: theirs })
+    expect(fallback).toEqual({ page: theirs, fromSnapshot: false })
+
+    // Nothing is named when hot.md is older, or is this branch's own.
+    const older = page('card/PROJ-232-other', '2026-12-23T14:00:00Z', 'OTHER-BODY')
+    expect(pickBootPage({ snapshot: mine, hot: older })?.newer).toBeUndefined()
+    const same = page('card/PROJ-231-read', '2026-12-23T16:00:00Z', 'OTHER-BODY')
+    expect(pickBootPage({ snapshot: mine, hot: same })?.newer).toBeUndefined()
+
+    expect(pickBootPage({})).toBeNull()
   })
 })

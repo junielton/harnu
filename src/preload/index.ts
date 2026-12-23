@@ -159,7 +159,11 @@ import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-asset
 import type { CanvasReadResult } from '../main/canvas-read'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
-import type { MemoryReadResult } from '../main/memory-ipc'
+import type {
+  HandoffInjectionResult,
+  LastInjectionResult,
+  MemoryReadResult
+} from '../main/memory-ipc'
 import type {
   FolderMemoryLocationResult,
   SetGlobalResult,
@@ -369,6 +373,7 @@ export type {
 // `{ ok, data }` bundle (hot/decisions/timeline) or a `{ ok:false, code }` steer.
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
 export type { MemoryReadResult } from '../main/memory-ipc'
+export type { InjectionRecord } from '../main/handoff-injection'
 export type { MemoryPaneData } from '../main/mcp/memory-store'
 export type { DigestMeta } from '../main/mcp/memory-core'
 // T89 configurable memory location: the config union + the IPC envelopes the
@@ -2090,6 +2095,13 @@ const api = {
   // Harnu folders. Reads never scaffold — an absent memory returns `exists:false`.
   memoryRead: (folder: string): Promise<MemoryReadResult> =>
     ipcRenderer.invoke('memory:read', { folder }),
+  // Memory U2: the newest boot injection of a folder's memory, and the folder's switch for it.
+  memoryLastInjection: (folder: string): Promise<LastInjectionResult> =>
+    ipcRenderer.invoke('memory:lastInjection', { folder }),
+  memoryHandoffInjectionGet: (folder: string): Promise<HandoffInjectionResult> =>
+    ipcRenderer.invoke('memory:handoffInjection:get', { folder }),
+  memoryHandoffInjectionSet: (folder: string, enabled: boolean): Promise<HandoffInjectionResult> =>
+    ipcRenderer.invoke('memory:handoffInjection:set', { folder, enabled }),
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),

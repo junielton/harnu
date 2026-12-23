@@ -32,6 +32,8 @@ import {
   type HookPayload
 } from './detect/task-state-hub'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
+import type { SessionStartAnswerer } from './handoff-injection'
+import { isBareSessionUuid } from '../shared/session-id'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
 export {
@@ -67,11 +69,63 @@ interface StartedServer {
   close: () => Promise<void>
 }
 
+/** The role tag of a `SessionStart` that is given the memory handoff (`hook-settings-blob.ts`). */
+const START_INJECT_TAG = 'inject'
+/** The whole of an injection, reads and waits included; past it the session gets nothing. */
+export const SESSION_START_BUDGET_MS = 1_000
+
+/** Answer a starting session with its context, or `{}`. It never answers anything but 200. */
+async function answerSessionStart(
+  answerer: SessionStartAnswerer,
+  body: Record<string, unknown>,
+  forkOf: string | undefined,
+  respond: (code: number, body?: string) => void
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const answer = await Promise.race([
+      answerer(body, forkOf && isBareSessionUuid(forkOf) ? { forkOf } : {}),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), SESSION_START_BUDGET_MS)
+      })
+    ])
+    if (!answer) return respond(200)
+    respond(
+      200,
+      JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: answer.context }
+      })
+    )
+    answer.delivered()
+  } catch (err) {
+    console.warn('[memory:handoff] injection failed (answering empty):', err)
+    respond(200)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Both hook installs post a compaction; posts this close together are one edge. */
+const COMPACT_REPEAT_MS = 5_000
+
+/**
+ * Whether this `PreCompact` repeats one just seen. Each one the observers get writes the memory
+ * handoff at once, so the second install's copy stops here.
+ */
+function isRepeatedCompact(seen: Map<string, number>, key: string): boolean {
+  const now = Date.now()
+  for (const [other, at] of seen) if (now - at >= COMPACT_REPEAT_MS) seen.delete(other)
+  if (seen.has(key)) return true
+  seen.set(key, now)
+  return false
+}
+
 /**
  * Bind an `http` server to an ephemeral loopback port. On every
  * `POST /hook/<token>/<event>/<tag>` it validates the token, derives the
  * semantic matcher (URL tag, else the body's `reason`/`source`), reads
- * `session_id` from the body, fires `onEvent`, and answers `200 {}`.
+ * `session_id` from the body, fires `onEvent`, and answers `200 {}`. A `SessionStart`
+ * tagged `inject` is the one that may answer context: the memory handoff.
  */
 export function startHookServer(
   onEvent: (ev: BridgeEvent) => void,
@@ -87,15 +141,21 @@ export function startHookServer(
      * hook prints after a compaction. Plain text. Absent, or a throw = the route prints nothing.
      */
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
+    /**
+     * Memory U2: what a `SessionStart` tagged `inject` is given as context. Absent, null, a throw or
+     * more than {@link SESSION_START_BUDGET_MS} = the route answers `{}`.
+     */
+    sessionStart?: SessionStartAnswerer
   } = {}
 ): Promise<StartedServer> {
+  const compacted = new Map<string, number>()
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
         res.writeHead(code, { 'content-type': 'application/json' })
         res.end(body)
       }
-      const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag]
+      const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag, forkOf?]
       // Missions v4 S-38: the steward is gone, but a session started before the upgrade may still run
       // the hooks it installed. They are answered with nothing (no steward route is served any more).
       const isRetiredRoute = parts[0] === 'steward' // ['steward', token, route]
@@ -196,6 +256,11 @@ export function startHookServer(
         }
 
         const sessionId = String(body.session_id ?? body.sessionId ?? '')
+        const repeated =
+          event === 'PreCompact' &&
+          sessionId !== '' &&
+          isRepeatedCompact(compacted, `${sessionId}:${String(body.agent_id ?? '')}`)
+        if (repeated) return respond(200)
         // T5: the `gh pr create` fast path. Answered at once and kept out of the fleet fold
         // (a PostToolUse is not a state change); the card move runs after the answer.
         if (event === 'PostToolUse' && tag === 'pr_create') {
@@ -210,7 +275,9 @@ export function startHookServer(
           if (sessionId && runToolHandler) void runToolHandler(event, body).catch(() => {})
           return
         }
-        let matcher: string | undefined = tag && tag !== '_' ? tag : undefined
+        // A `SessionStart` tag is the spawn's role, never the matcher: that is the body's `source`.
+        const isStart = event === 'SessionStart'
+        let matcher: string | undefined = !isStart && tag && tag !== '_' ? tag : undefined
         if (!matcher) {
           if (event === 'SessionEnd' && typeof body.reason === 'string') matcher = body.reason
           else if (event === 'SessionStart' && typeof body.source === 'string')
@@ -257,7 +324,9 @@ export function startHookServer(
             ...(agentId !== undefined ? { agentId } : {}),
             ...(Object.keys(payload).length > 0 ? { payload } : {})
           })
-        respond(200)
+        // The start is recorded above whatever happens to the injection below.
+        if (!isStart || tag !== START_INJECT_TAG || !opts.sessionStart) return respond(200)
+        void answerSessionStart(opts.sessionStart, body, parts[4], respond)
       })
       req.on('error', () => respond(400))
     })
@@ -430,6 +499,13 @@ export function setMissionSummaryHandler(
   missionSummaryHandler = fn
 }
 
+let sessionStartHandler: SessionStartAnswerer | null = null
+
+/** Memory U2: who answers an operator session's `SessionStart`. Set from `index.ts`. */
+export function setSessionStartHandler(fn: SessionStartAnswerer | null): void {
+  sessionStartHandler = fn
+}
+
 let prCreateHandler: ((body: Record<string, unknown>) => Promise<unknown>) | null = null
 
 let runToolHandler: ((event: string, body: Record<string, unknown>) => Promise<unknown>) | null =
@@ -453,7 +529,8 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
   currentToken = randomUUID()
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
-    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? ''
+    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
+    sessionStart: async (body, from) => (await sessionStartHandler?.(body, from)) ?? null
   })
   serverClose = started.close
   currentPort = started.port

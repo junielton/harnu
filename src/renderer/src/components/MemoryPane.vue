@@ -4,7 +4,7 @@ import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
-import { useMemoryStore } from '../stores/memory'
+import { pageProse, useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
@@ -27,7 +27,7 @@ interface Props {
 }
 const props = defineProps<Props>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const helpers = useHelpersStore()
 const memory = useMemoryStore()
 const sessions = useSessionsStore()
@@ -63,7 +63,8 @@ async function load(force = false): Promise<void> {
     return
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
-  const data = await memory.load(folder, { force })
+  // Read together, so the marker is there on the first paint and nothing moves under it.
+  const [data] = await Promise.all([memory.load(folder, { force }), memory.loadInjection(folder)])
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
@@ -85,9 +86,45 @@ const data = computed<MemoryPaneData | null>(() =>
 const activePageContent = computed<string | null>(() => {
   const d = data.value
   if (!d) return null
-  if (tab.value === 'hot') return d.hot
+  if (tab.value === 'hot') return d.hot && pageProse(d.hot)
   if (tab.value === 'decisions') return d.decisions
   return null
+})
+
+/** `HH:MM`, with the day in front when it is not today's. */
+function injectedAt(iso: string): string {
+  const at = new Date(iso)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(locale.value, {
+    ...(today ? {} : { day: '2-digit', month: '2-digit' }),
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+/** The one line above the hot note: what a starting session was last given, or why none is. */
+const injectionLine = computed<string>(() => {
+  const state = memory.peekInjection(paneFolder.value)
+  if (!state) return ''
+  // The item's and the submenu's own labels, so the line and the folder menu cannot drift.
+  if (!state.enabled)
+    return t('memoryPane.injection.off', {
+      item: t('folderMenu.handoffInjectionOn'),
+      menu: t('folderMenu.folderSettings')
+    })
+  if (state.hooksOff) return t('memoryPane.injection.hooksOff')
+  const last = state.last
+  if (!last) return t('memoryPane.injection.none')
+  let line = t('memoryPane.injection.last', {
+    time: injectedAt(last.at),
+    source: last.source,
+    chars: last.chars.toLocaleString(locale.value),
+    session: last.sessionId.slice(0, 8)
+  })
+  if (last.snapshot && last.branch)
+    line += t('memoryPane.injection.branch', { branch: last.branch })
+  if (last.promptChars > 0) line += t('memoryPane.injection.prompts')
+  return line
 })
 
 const timeline = computed<DigestMeta[]>(() => data.value?.timeline ?? [])
@@ -250,6 +287,15 @@ useFocusRegion(props.pane.id, rootEl, {
 
       <!-- hot / decisions: rendered markdown, or a per-tab empty note -->
       <template v-else-if="tab === 'hot' || tab === 'decisions'">
+        <div
+          v-if="tab === 'hot' && injectionLine"
+          class="truncate text-text-3"
+          style="font-size: 11px; margin-bottom: 10px"
+          :title="injectionLine"
+          data-testid="memory-injection-line"
+        >
+          {{ injectionLine }}
+        </div>
         <MarkdownRenderer v-if="activePageContent" :source="activePageContent" />
         <div v-else class="text-text-3" style="font-size: 12px">
           {{ tab === 'hot' ? $t('memoryPane.hotEmpty') : $t('memoryPane.decisionsEmpty') }}

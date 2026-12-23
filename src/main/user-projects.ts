@@ -135,6 +135,12 @@ export interface UserProject {
    */
   autoOrganizeCards?: boolean
   /**
+   * "Give new sessions the last handoff" (memory U2): whether a session starting here is given the
+   * memory handoff at `SessionStart`. Absent = ON. Read from the folder's own record, then its
+   * main checkout's, like {@link autoOrganizeCards}.
+   */
+  handoffInjection?: boolean
+  /**
    * BUG-197: the per-repo In Progress WIP ceiling the manifest drain and the
    * roadmap board both read (ADR-0021). Absent = the default
    * ({@link WIP_LIMIT}). Always clamped to `WIP_LIMIT_MIN…WIP_LIMIT_MAX` on read
@@ -980,6 +986,74 @@ export async function setUserProjectCleanOnPrMerge(
       version: 1,
       projects: file.projects.map((p, i) => (i === idx ? { ...p, cleanOnPrMerge: enabled } : p)),
       hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/** `dir` and the folders above it up to its checkout's root; `dir` alone outside a checkout. */
+function upToCheckoutRoot(dir: string): string[] {
+  const chain: string[] = []
+  for (let at = dir; ; at = path.dirname(at)) {
+    chain.push(at)
+    if (existsSync(path.join(at, '.git'))) return chain
+    if (path.dirname(at) === at) return [dir]
+  }
+}
+
+/**
+ * Whether a session in `targetPath` is given the memory handoff: the value of the folder or of the
+ * nearest one above it in the same checkout, else the main checkout's, else yes. A hook names the
+ * session's current folder, which a `cd` moves below the folder it started in.
+ */
+export async function getUserProjectHandoffInjection(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const chain = upToCheckoutRoot(await normalizePath(targetPath))
+  for (const dir of chain) {
+    const own = file.projects.find((p) => p.path === dir)
+    if (own?.handoffInjection !== undefined) return own.handoffInjection
+  }
+
+  const parentRepo = canonicalWorktreeParentRepo(chain[chain.length - 1])
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (main?.handoffInjection !== undefined) return main.handoffInjection
+  }
+  return true
+}
+
+/** Set the folder's own value, creating its record when it has none (the switch must survive). */
+export async function setUserProjectHandoffInjection(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const normalizedPath = await normalizePath(targetPath)
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx !== -1 && file.projects[idx].handoffInjection === enabled) return file // unchanged
+    const projects =
+      idx === -1
+        ? [
+            ...file.projects,
+            {
+              path: normalizedPath,
+              alias: path.basename(normalizedPath),
+              addedAt: new Date().toISOString(),
+              worktrees: [],
+              handoffInjection: enabled
+            }
+          ]
+        : file.projects.map((p, i) => (i === idx ? { ...p, handoffInjection: enabled } : p))
+    const next: UserProjectsFile = {
+      version: 1,
+      projects,
+      hiddenPaths:
+        idx === -1
+          ? (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+          : (file.hiddenPaths ?? [])
     }
     await writeUserProjects(next)
     return next

@@ -35,6 +35,7 @@ describe('buildHookSettingsBlob', () => {
       [
         'Notification',
         'PostToolUse',
+        'PreCompact',
         'SessionEnd',
         'SessionStart',
         'Stop',
@@ -83,17 +84,41 @@ describe('buildHookSettingsBlob', () => {
     }
   })
 
-  it('has exactly one handler that is not an observer: the summary after a compaction', () => {
+  it('has two command handlers, both on SessionStart: the boot hook and the compaction summary', () => {
     const others = Object.entries(blob.hooks).flatMap(([event, entries]) =>
       entries.flatMap((e) =>
         e.hooks.filter((h) => h.type !== 'http').map((h) => ({ event, matcher: e.matcher, h }))
       )
     )
-    expect(others).toHaveLength(1)
-    expect(others[0].event).toBe('SessionStart')
-    expect(others[0].matcher).toBe('compact')
-    expect(others[0].h.type).toBe('command')
-    expect(others[0].h.timeout).toBe(HOOK_TIMEOUT_S)
+    expect(others.map((o) => [o.event, o.matcher, o.h.type, o.h.timeout])).toEqual([
+      ['SessionStart', undefined, 'command', HOOK_TIMEOUT_S],
+      ['SessionStart', 'compact', 'command', HOOK_TIMEOUT_S]
+    ])
+  })
+
+  // The CLI skips `http` hooks on SessionStart, so the start is posted by `curl`.
+  it('posts SessionStart through a command hook that carries who started the session', () => {
+    const command = (role?: 'inject' | 'agent'): string =>
+      String(buildHookSettingsBlob(PORT, TOKEN, { role }).hooks.SessionStart[0].hooks[0].command)
+    const post = (tag: string): string =>
+      `curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- http://127.0.0.1:${PORT}/hook/${TOKEN}/SessionStart/${tag} || true`
+    expect(command('inject')).toBe(post('inject'))
+    expect(command('agent')).toBe(post('agent'))
+    // Only a caller that says so injects.
+    expect(command()).toBe(post('agent'))
+  })
+
+  it('posts PreCompact, so the handoff is written before a compaction without the global install', () => {
+    expect(blob.hooks.PreCompact).toEqual([
+      {
+        hooks: [
+          expect.objectContaining({
+            type: 'http',
+            url: `http://127.0.0.1:${PORT}/hook/${TOKEN}/PreCompact/_`
+          })
+        ]
+      }
+    ])
   })
 
   it('the summary hook posts the hook body to the mission route and can never fail a session', () => {
@@ -104,10 +129,9 @@ describe('buildHookSettingsBlob', () => {
     )
     // `|| true`: Harnu down, a stale token or a slow bridge fails no session
     expect(command.endsWith(' || true')).toBe(true)
-    // the observer's own SessionStart entry stays, before it, with no matcher
+    // the boot hook's own SessionStart entry stays, before it, with no matcher
     expect(blob.hooks.SessionStart).toHaveLength(2)
     expect(blob.hooks.SessionStart[0].matcher).toBeUndefined()
-    expect(blob.hooks.SessionStart[0].hooks[0].type).toBe('http')
   })
 
   it('routes each blocking notification type on its own matcher entry', () => {
@@ -125,6 +149,20 @@ describe('buildHookSettingsBlob', () => {
     const json = buildHookSettingsBlobJson(PORT, TOKEN)
     expect(json).not.toContain('\n')
     expect(JSON.parse(json)).toEqual(blob)
+  })
+})
+
+describe('the SessionStart of a fork', () => {
+  const SOURCE = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
+  const command = (opts: { role?: 'inject' | 'agent'; forkOf?: string }): string =>
+    String(buildHookSettingsBlob(PORT, TOKEN, opts).hooks.SessionStart[0].hooks[0].command)
+
+  it('names the source on the inject route, and nothing that is not a session id', () => {
+    expect(command({ role: 'inject', forkOf: SOURCE })).toContain(
+      `/SessionStart/inject/${SOURCE} ||`
+    )
+    expect(command({ role: 'inject', forkOf: 'x; rm -rf ~' })).toContain('/SessionStart/inject ||')
+    expect(command({ role: 'agent', forkOf: SOURCE })).toContain('/SessionStart/agent ||')
   })
 })
 

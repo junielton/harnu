@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { request } from 'node:http'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // BUG-54: the terminal-ledger integration test below persists through
@@ -27,9 +27,12 @@ import {
   registerHookBridge,
   startHookServer,
   setRunToolHandler,
+  setSessionStartHandler,
   type BridgeEvent
 } from '../src/main/hook-bridge'
 import { readUserProjects } from '../src/main/user-projects'
+import { createSessionStartInjection, injectionsSettled } from '../src/main/handoff-injection'
+import { buildHookSettingsBlob, sessionStartRole } from '../src/main/hook-settings-blob'
 import { markHibernated, resetHibernation } from '../src/main/hibernation'
 import {
   initTerminalLedger,
@@ -65,6 +68,30 @@ function post(
     req.end()
   })
 }
+
+it('hands the registered SessionStart handler the source a fork copied', async () => {
+  userDataDir = mkdtempSync(join(realTmpdir(), 'hook-fork-source-'))
+  const source = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
+  const seen: unknown[] = []
+  setSessionStartHandler(async (_body, from) => {
+    seen.push(from)
+    return null
+  })
+  try {
+    await registerHookBridge(() => null)
+    const endpoint = getHookBridgeEndpoint()!
+    await post(endpoint.port, `/hook/${endpoint.token}/SessionStart/inject/${source}`, {
+      session_id: 'a-fork',
+      cwd: userDataDir,
+      source: 'fork'
+    })
+    expect(seen).toEqual([{ forkOf: source }])
+  } finally {
+    setSessionStartHandler(null)
+    await closeHookBridge()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
 
 it('boots with legacy interceptor preferences and only observes native permission requests', async () => {
   userDataDir = mkdtempSync(join(realTmpdir(), 'hook-observer-upgrade-'))
@@ -478,5 +505,155 @@ describe('mission summary route', () => {
     expect(res).toEqual({ status: 200, text: '{}' })
     expect(events).toHaveLength(1)
     expect(calls).toBe(0)
+  })
+})
+
+/** `SessionStart` answers the memory handoff as context (memory U2, AC-20/23/24). */
+describe('SessionStart boot injection', () => {
+  let close: (() => Promise<void>) | null = null
+  let repo = ''
+  let memory = ''
+  beforeEach(() => {
+    userDataDir = mkdtempSync(join(realTmpdir(), 'hook-boot-'))
+    repo = join(userDataDir, 'example-web')
+    memory = join(repo, '.harnu', 'memory')
+    mkdirSync(memory, { recursive: true })
+    writeFileSync(
+      join(memory, 'hot.md'),
+      '---\nkind: handoff\nschema: 1\ngenerated: 2026-12-23T12:00:00Z\nbranch: main\n---\n\nWHERE-WE-LEFT-OFF\n'
+    )
+  })
+  afterEach(async () => {
+    if (close) await close()
+    close = null
+    await injectionsSettled()
+    rmSync(userDataDir, { recursive: true, force: true })
+  })
+
+  const serve = async (
+    over: Parameters<typeof createSessionStartInjection>[0] = {},
+    events: BridgeEvent[] = []
+  ): Promise<number> => {
+    const started = await startHookServer((e) => events.push(e), 'tok', {
+      sessionStart: createSessionStartInjection({ sessions: async () => [], ...over })
+    })
+    close = started.close
+    return started.port
+  }
+  const start = (port: number, tag: string, source: string, cwd = repo) =>
+    post(port, `/hook/tok/SessionStart/${tag}`, { session_id: 'S1', cwd, source })
+
+  it('SessionStart startup and clear answer the fenced handoff', async () => {
+    const port = await serve()
+    for (const source of ['startup', 'clear']) {
+      const res = await start(port, 'inject', source)
+      expect(res.status).toBe(200)
+      const { hookSpecificOutput } = JSON.parse(res.text) as {
+        hookSpecificOutput: { hookEventName: string; additionalContext: string }
+      }
+      expect(hookSpecificOutput.hookEventName).toBe('SessionStart')
+      expect(hookSpecificOutput.additionalContext).toMatch(
+        /^Harnu project memory: the handoff the last session in this repo left \(2026-12-23 12:00 UTC, branch main\)\./
+      )
+      expect(hookSpecificOutput.additionalContext).toContain(
+        '<harnu-handoff>\nWHERE-WE-LEFT-OFF\n</harnu-handoff>'
+      )
+    }
+  })
+
+  it('only the per-session hook injects and the matcher stays the source', async () => {
+    const events: BridgeEvent[] = []
+    const port = await serve({}, events)
+    for (const source of ['startup', 'compact']) {
+      expect((await start(port, '_', source)).text).toBe('{}')
+      expect((await start(port, 'agent', source)).text).toBe('{}')
+      expect((await start(port, 'inject', source)).text).toContain('additionalContext')
+    }
+    expect(events.map((e) => [e.event, e.matcher])).toEqual(
+      ['startup', 'compact'].flatMap((s) => Array(3).fill(['SessionStart', s]))
+    )
+
+    expect(sessionStartRole({ trust: 'operator', scoped: false, run: false })).toBe('inject')
+    expect(sessionStartRole({ trust: 'agent', scoped: false, run: false })).toBe('agent')
+    expect(sessionStartRole({ trust: 'read-only', scoped: false, run: false })).toBe('agent')
+    expect(sessionStartRole({ trust: 'operator', scoped: true, run: false })).toBe('agent')
+    expect(sessionStartRole({ trust: 'operator', scoped: false, run: true })).toBe('agent')
+    // A headless automation run builds its blob without a role.
+    expect(
+      String(
+        buildHookSettingsBlob(port, 'tok', { runTools: true }).hooks.SessionStart[0].hooks[0]
+          .command
+      )
+    ).toContain('/SessionStart/agent ')
+  })
+
+  it('SessionStart injection fails open', async () => {
+    const events: BridgeEvent[] = []
+    const expectNothing = async (
+      over: Parameters<typeof createSessionStartInjection>[0],
+      cwd = repo
+    ): Promise<void> => {
+      const port = await serve(over, events)
+      const before = events.length
+      expect(await start(port, 'inject', 'startup', cwd)).toEqual({ status: 200, text: '{}' })
+      expect(events).toHaveLength(before + 1)
+      await close!()
+      close = null
+    }
+
+    const bare = join(userDataDir, 'no-memory')
+    mkdirSync(bare)
+    await expectNothing({}, bare)
+
+    await expectNothing({ enabled: async () => false })
+
+    // `hot.md` that cannot be read.
+    const broken = join(userDataDir, 'broken')
+    mkdirSync(join(broken, '.harnu', 'memory', 'hot.md'), { recursive: true })
+    await expectNothing({}, broken)
+
+    await expectNothing({
+      locate: async () => {
+        throw new Error('boom')
+      }
+    })
+
+    const began = Date.now()
+    await expectNothing({ locate: () => new Promise(() => {}) })
+    expect(Date.now() - began).toBeGreaterThanOrEqual(950)
+    expect(Date.now() - began).toBeLessThan(2_000)
+  })
+})
+
+describe('a PreCompact posted by two installs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // Memory U2 S-3: the global install and the per-session settings both post it, and each post
+  // that reaches the observers writes the handoff at once.
+  it('reaches the observers once', async () => {
+    let now = Date.parse('2026-12-23T12:00:00.000Z')
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const seen: string[] = []
+    const server = await startHookServer((ev) => seen.push(`${ev.event}:${ev.sessionId}`), 'tok')
+    const compact = (session: string): Promise<{ status: number; text: string }> =>
+      post(server.port, '/hook/tok/PreCompact/_', { session_id: session })
+    try {
+      const both = await Promise.all([compact('one'), compact('one')])
+      expect(both.map((r) => [r.status, r.text])).toEqual([
+        [200, '{}'],
+        [200, '{}']
+      ])
+      expect(seen).toEqual(['PreCompact:one'])
+      await compact('two')
+      expect(seen).toEqual(['PreCompact:one', 'PreCompact:two'])
+      // A later compaction of the same session is its own edge.
+      now += 6_000
+      await compact('one')
+      expect(seen).toEqual(['PreCompact:one', 'PreCompact:two', 'PreCompact:one'])
+    } finally {
+      await server.close()
+    }
   })
 })

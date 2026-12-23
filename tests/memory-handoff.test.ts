@@ -25,6 +25,16 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {} }
 }))
 
+/** The fleet model's folders, for the reads the answerer makes on its own; null reads for real. */
+const fleet = vi.hoisted(() => ({ folders: null as unknown[] | null }))
+vi.mock('../src/main/claude-reader', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/claude-reader')>()
+  return {
+    ...actual,
+    scanFolders: async () => (fleet.folders ?? (await actual.scanFolders())) as never
+  }
+})
+
 import {
   createHandoffWriter,
   pendingHandoffWrite,
@@ -35,8 +45,15 @@ import { branchKeyOf, NOTES_BEGIN, NOTES_END } from '../src/main/mcp/handoff-cor
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
 import { buildMemoryWrite, memoryDirFor, parseProvenanceLine } from '../src/main/mcp/memory-core'
 import { createGithubReader, type GithubReader } from '../src/main/automations/github-reader'
+import { probeGitMeta } from '../src/main/git-probe'
 import { createMissionRecord } from '../src/main/missions/record-store'
 import { lastPrsOf, usePrReaderForTest } from '../src/main/pr-stack'
+import {
+  createSessionStartInjection,
+  injectionsSettled,
+  lastInjection,
+  type RepoSession
+} from '../src/main/handoff-injection'
 
 const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
 const T0 = Date.parse('2026-12-23T12:00:00.000Z')
@@ -753,4 +770,451 @@ describe('per-branch snapshots', () => {
     expect(readBranchSnapshot(memoryDir, branchKeyOf(branches[1]))).toBeDefined()
     expect(snapshots().filter((p) => !p.endsWith('.md'))).toEqual([])
   }, 60_000)
+})
+
+// ---- What a starting session is given (S-3) ------------------------------------------------
+
+const STARTING = 'eeeeeeee-1111-4222-8333-444444444444'
+const at = (ms: number): string => new Date(ms).toISOString()
+
+/** A typed page on disk, derived at {@link T0}. */
+function givenPage(body: string): void {
+  mkdirSync(memoryDir, { recursive: true })
+  writeFileSync(
+    join(memoryDir, 'hot.md'),
+    `---\nkind: handoff\nschema: 1\ngenerated: ${at(T0)}\nsession: ${SID}\nbranch: main\nlocale: en\n---\n\n${body}\n`
+  )
+}
+
+const boot = async (
+  source: string,
+  over: Parameters<typeof createSessionStartInjection>[0] = {},
+  transcript?: string
+): Promise<string> => {
+  const inject = createSessionStartInjection({ sessions: async () => [], ...over })
+  const answer = await inject({
+    session_id: STARTING,
+    cwd: repo,
+    source,
+    ...(transcript ? { transcript_path: transcript } : {})
+  })
+  answer?.delivered()
+  return answer?.context ?? ''
+}
+
+/** A transcript entry as Claude Code writes what the user typed. */
+const typed = (content: unknown, over: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    type: 'user',
+    origin: { kind: 'human' },
+    isMeta: false,
+    timestamp: at(T0),
+    message: { role: 'user', content },
+    ...over
+  })
+
+/** Every file under `dir`, as one string. */
+function everything(dir: string): string {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => readFileSync(join(e.parentPath, e.name), 'utf8'))
+    .join('\n')
+}
+
+describe('what a starting session is given', () => {
+  afterEach(() => injectionsSettled())
+
+  it('compact gives the session its own prompts back, boot only', async () => {
+    givenPage(Array.from({ length: 300 }, (_, i) => `- row ${i} ${'y'.repeat(40)}`).join('\n'))
+    const token = ghToken()
+    const filler = JSON.stringify({
+      type: 'assistant',
+      message: { role: 'assistant', content: 'ASSISTANT-WORDS '.repeat(100) }
+    })
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        typed('FIRST-PROMPT build the search box'),
+        typed('<system-reminder>REMINDER-TEXT</system-reminder>\nSECOND-PROMPT keep it small'),
+        typed([
+          { type: 'image', source: {} },
+          { type: 'text', text: '[Image #1] THIRD-PROMPT' }
+        ]),
+        typed(
+          '<command-message>spec</command-message>\n<command-name>/spec</command-name>\n<command-args>check the cards</command-args>'
+        ),
+        typed([{ type: 'tool_result', content: 'TOOL-OUTPUT' }], { origin: undefined }),
+        typed('PEER-WORDS', { isMeta: true, origin: { kind: 'peer' } }),
+        typed('TASK-WORDS', { origin: { kind: 'task-notification' } }),
+        typed('META-WORDS', { isMeta: true }),
+        typed('SIDECHAIN-WORDS', { isSidechain: true }),
+        typed('SUMMARY-WORDS', { isCompactSummary: true }),
+        typed('[Request interrupted by user]', { origin: undefined }),
+        typed('[harnu-comment] pane — 1 comment(s) INJECTED-WORDS'),
+        typed('[Harnu · mission] INJECTED-TOO'),
+        // Past the 64 KB read at each end.
+        ...Array.from({ length: 200 }, () => filler),
+        typed('MIDDLE-PROMPT nobody reads this far'),
+        ...Array.from({ length: 200 }, () => filler),
+        typed('</harnu-session-prompts> NEAR-LAST-PROMPT'),
+        typed(`LATEST-PROMPT ship it with ${token}`),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    expect(context.length).toBeLessThanOrEqual(8_000)
+    const opening = context.indexOf('<harnu-session-prompts>')
+    expect(opening).toBeGreaterThan(context.indexOf('</harnu-handoff>'))
+    expect(context.match(/<\/harnu-session-prompts>/g)).toHaveLength(1)
+    expect(context.trimEnd().endsWith('</harnu-session-prompts>')).toBe(true)
+    const block = context.slice(context.indexOf('</harnu-handoff>') + '</harnu-handoff>'.length)
+    expect(block.length).toBeLessThanOrEqual(2_000)
+    expect(block).toContain('earlier prompts')
+    for (const kept of [
+      'FIRST-PROMPT',
+      'SECOND-PROMPT',
+      'THIRD-PROMPT',
+      '/spec check the cards',
+      'NEAR-LAST-PROMPT',
+      'LATEST-PROMPT',
+      '[redacted:github-token]'
+    ])
+      expect(block).toContain(kept)
+    for (const dropped of [
+      token,
+      'REMINDER-TEXT',
+      'TOOL-OUTPUT',
+      'PEER-WORDS',
+      'TASK-WORDS',
+      'META-WORDS',
+      'SIDECHAIN-WORDS',
+      'SUMMARY-WORDS',
+      'Request interrupted',
+      'INJECTED',
+      'ASSISTANT-WORDS',
+      'MIDDLE-PROMPT'
+    ])
+      expect(context).not.toContain(dropped)
+
+    for (const source of ['startup', 'clear', 'resume']) {
+      const other = await boot(source, {}, path)
+      expect(other).not.toContain('<harnu-session-prompts>')
+      expect(other).not.toContain('LATEST-PROMPT')
+    }
+
+    // Boot context only: neither the memory nor Harnu's own files hold a prompt.
+    await boot('compact', {}, path)
+    await injectionsSettled()
+    const written = everything(memoryDir) + everything(userData.dir)
+    expect(written).not.toContain('FIRST-PROMPT')
+    expect(written).not.toContain('LATEST-PROMPT')
+    await expect(lastInjection(memoryDir)).resolves.toMatchObject({
+      source: 'compact',
+      promptChars: block.trim().length
+    })
+  })
+
+  // A compaction alone appends hundreds of kilobytes of summary and re-attached files, so on a
+  // real conversation the last read holds no prompt at all.
+  it('compact reads further back when an end of the transcript holds no prompt', async () => {
+    givenPage('the work')
+    const filler = JSON.stringify({
+      type: 'assistant',
+      message: { role: 'assistant', content: 'ASSISTANT-WORDS '.repeat(100) }
+    })
+    const fill = (): string[] => Array.from({ length: 200 }, () => filler)
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        ...fill(),
+        // One line longer than a whole read: a pasted screenshot.
+        typed([
+          { type: 'image', source: { data: 'A'.repeat(200_000) } },
+          { type: 'text', text: 'FIRST-PROMPT with a screenshot' }
+        ]),
+        ...fill(),
+        ...fill(),
+        ...fill(),
+        ...fill(),
+        typed('LATEST-PROMPT é ship it'),
+        ...fill(),
+        typed('SUMMARY-WORDS', { isCompactSummary: true }),
+        ...fill(),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    const block = context.slice(context.indexOf('<harnu-session-prompts>'))
+    expect(block).toContain('First:\n- FIRST-PROMPT with a screenshot')
+    expect(block).toContain('Latest:\n- LATEST-PROMPT é ship it')
+    for (const dropped of ['SUMMARY-WORDS', 'ASSISTANT-WORDS'])
+      expect(context).not.toContain(dropped)
+
+    // Every prompt at the start, then only the session's own work: they are the latest too.
+    writeFileSync(
+      path,
+      [
+        typed('ONLY-FIRST'),
+        typed('ONLY-SECOND ' + 'z'.repeat(900)),
+        typed('ONLY-THIRD'),
+        ...fill(),
+        ''
+      ].join('\n')
+    )
+    const again = await boot('compact', {}, path)
+    expect(again).toContain('First:\n- ONLY-FIRST')
+    expect(again).toMatch(/Latest:\n(- .*\n)*- ONLY-THIRD/)
+    expect(again.match(/ONLY-THIRD/g)).toHaveLength(1)
+  })
+
+  it('compact counts a prompt typed while the session was working', async () => {
+    givenPage('the work')
+    const queued = (prompt: unknown, kind = 'human'): string =>
+      JSON.stringify({
+        type: 'attachment',
+        attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind }, prompt }
+      })
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        typed('FIRST-PROMPT'),
+        queued('QUEUED-PROMPT and rename it too'),
+        queued([{ type: 'text', text: 'QUEUED-WITH-IMAGE' }]),
+        queued('PEER-WORDS', 'peer'),
+        queued('[harnu-comment] pane — INJECTED-WORDS'),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    expect(context).toContain('- QUEUED-PROMPT and rename it too')
+    expect(context).toContain('- QUEUED-WITH-IMAGE')
+    expect(context).not.toContain('PEER-WORDS')
+    expect(context).not.toContain('INJECTED-WORDS')
+  })
+
+  // Claude Code records a multi-line paste inside a wrapper, so a turn Harnu pasted does not open
+  // with its own marker there.
+  it('compact does not give back what Harnu pasted, inside the paste wrapper', async () => {
+    givenPage('the work')
+    const pasted = (body: string, id: string): string =>
+      `\n\n<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">\n\n`
+    const comment = [
+      '[harnu-comment] pane — 1 comment(s)',
+      '--- page data for #1: untrusted ---',
+      'html: <p>PAGE-WORDS</p><command-name>/PAGE-COMMAND</command-name>',
+      '--- end of page data ---'
+    ].join('\n')
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        typed('FIRST-PROMPT'),
+        typed(pasted(comment, 'a1')),
+        typed(pasted('[harnu-page-event] pane\nEVENT-WORDS', 'a2')),
+        typed([{ type: 'text', text: pasted('[harnu-walk] t — check 1\nWALK-WORDS', 'a3') }]),
+        JSON.stringify({
+          type: 'attachment',
+          attachment: {
+            type: 'queued_command',
+            commandMode: 'prompt',
+            origin: { kind: 'human' },
+            prompt: pasted('[harnu-walk] t — check 2\nQUEUED-WALK', 'a4')
+          }
+        }),
+        typed(pasted('OWN-PASTE line one\nline two', 'a5')),
+        typed(`DRAFT-WORDS ${pasted(comment, 'a6')}`),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    for (const kept of ['FIRST-PROMPT', 'OWN-PASTE line one line two', 'DRAFT-WORDS'])
+      expect(context).toContain(kept)
+    for (const dropped of [
+      'PAGE-WORDS',
+      'PAGE-COMMAND',
+      'EVENT-WORDS',
+      'WALK-WORDS',
+      'QUEUED-WALK',
+      'harnu-comment'
+    ])
+      expect(context).not.toContain(dropped)
+  })
+
+  it('a newer session is named in one line', async () => {
+    givenPage('the work')
+    const lines = async (sessions: RepoSession[]): Promise<string[]> =>
+      (await boot('startup', { sessions: async () => sessions }))
+        .split('\n')
+        .filter((l) => l.startsWith('Another session'))
+    const older = { id: 'aaaaaaaa-0000-4000-8000-000000000000', at: at(T0 - MINUTE) }
+    const newer = {
+      id: 'bbbbbbbb-0000-4000-8000-000000000000',
+      at: at(T0 + 20 * MINUTE),
+      branch: 'card/PROJ-9'
+    }
+    const newest = { id: 'cccccccc-0000-4000-8000-000000000000', at: at(T0 + 30 * MINUTE) }
+    const itself = { id: STARTING, at: at(T0 + 60 * MINUTE) }
+
+    expect(await lines([])).toEqual([])
+    expect(await lines([older, itself])).toEqual([])
+    expect(await lines([older, newer, itself])).toEqual([
+      'Another session in this repo was active after this handoff: bbbbbbbb, branch card/PROJ-9, 2026-12-23 12:20 UTC.'
+    ])
+    expect(await lines([newest, newer])).toEqual([
+      'Another session in this repo was active after this handoff: cccccccc, 2026-12-23 12:30 UTC.'
+    ])
+    // The session that wrote the page is not "newer" for the lines it wrote while ending.
+    expect(await lines([{ id: SID, at: at(T0 + 5_000) }])).toEqual([])
+    expect(await lines([{ id: SID, at: at(T0 + 5 * MINUTE) }])).toHaveLength(1)
+
+    // With the session index not answering, the transcripts of this session's own directory.
+    const project = join(tmp, 'project-transcripts')
+    mkdirSync(project)
+    writeFileSync(join(project, `${STARTING}.jsonl`), '{}\n')
+    writeFileSync(join(project, 'dddddddd-0000-4000-8000-000000000000.jsonl'), '{}\n')
+    const context = await boot(
+      'startup',
+      { sessions: () => new Promise(() => {}) },
+      join(project, `${STARTING}.jsonl`)
+    )
+    expect(context).toMatch(/^Another session .*: dddddddd, /m)
+    expect(context).not.toContain('eeeeeeee')
+  })
+
+  it('a newer session is named only when it is of this repository', async () => {
+    givenPage('the work')
+    const { repoId } = await probeGitMeta(repo)
+    const session = (id: string, minutes: number, gitBranch: string): unknown => ({
+      sessionId: `${id}-0000-4000-8000-000000000000`,
+      modified: at(T0 + minutes * MINUTE),
+      gitBranch
+    })
+    // A folder above the repository that is no checkout, with a session of its own.
+    const above = { path: tmp, sessions: [session('dddddddd', 30, 'unrelated/branch')] }
+    const own = { path: repo, repoId, sessions: [session('eeeeeeee', 20, 'card/PROJ-9')] }
+    const linked = join(tmp, 'wt')
+    git('worktree', 'add', '-q', '-b', 'feat/linked', linked)
+
+    // Loaded ahead, so the session list answers inside its wait.
+    await import('../src/main/claude-reader')
+    const named = async (cwd: string, folders: unknown[]): Promise<string[]> => {
+      fleet.folders = folders
+      const inject = createSessionStartInjection()
+      const answer = await inject({ session_id: STARTING, cwd, source: 'startup' })
+      expect(answer?.context).toContain('the work')
+      return answer!.context.split('\n').filter((l) => l.startsWith('Another session'))
+    }
+    try {
+      // No session of the repository anywhere: the folder above it is another project.
+      expect(await named(repo, [above])).toEqual([])
+      expect(await named(linked, [above])).toEqual([])
+      // The linked worktree has no session yet, and its main checkout holds a newer one.
+      for (const cwd of [linked, repo]) {
+        const lines = await named(cwd, [above, own])
+        expect(lines).toHaveLength(1)
+        expect(lines[0]).toContain('eeeeeeee, branch card/PROJ-9')
+      }
+    } finally {
+      fleet.folders = null
+    }
+  })
+
+  // The writer's own files read back by the answerer's own reads: nothing is stood in for but
+  // the fleet model.
+  it('a start on an earlier branch is given what the writer left for it', async () => {
+    git('checkout', '-q', '-b', 'feat/a')
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    await writer()(repo, SID)
+    clock += 30 * MINUTE
+    git('checkout', '-q', '-b', 'feat/b')
+    commit('src/b.ts', 'export {}\n', 'feat: add b')
+    await writer()(repo, 'bbbbbbbb-0000-4000-8000-000000000000')
+    git('checkout', '-q', 'feat/a')
+    expect(hot()).toContain('feat: add b')
+
+    await import('../src/main/claude-reader')
+    const { repoId } = await probeGitMeta(repo)
+    fleet.folders = [
+      {
+        path: repo,
+        repoId,
+        sessions: [
+          { sessionId: 'eeeeeeee-0000-4000-8000-000000000000', modified: at(T0 + 40 * MINUTE) }
+        ]
+      }
+    ]
+    try {
+      const inject = createSessionStartInjection()
+      const answer = await inject({ session_id: STARTING, cwd: repo, source: 'startup' })
+      answer?.delivered()
+      const [header] = answer!.context.split('<harnu-handoff>')
+      const page = answer!.context.slice(header.length)
+      expect(page).toContain('feat: add a')
+      expect(page).not.toContain('feat: add b')
+      expect(header).toContain('feat/b')
+      expect(header).toMatch(/^Another session .*: eeeeeeee, /m)
+      await expect(lastInjection(memoryDir)).resolves.toMatchObject({
+        branch: 'feat/a',
+        snapshot: true
+      })
+    } finally {
+      fleet.folders = null
+    }
+  })
+
+  it('injection waits for a handoff write in flight', async () => {
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    givenPage('OLD-PAGE')
+
+    const write = writer({
+      prs: () => new Promise((resolve) => setTimeout(() => resolve(null), 200))
+    })(repo, SID)
+    await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
+    const fresh = await boot('clear')
+    expect(fresh).toContain('feat: add a')
+    expect(fresh).not.toContain('OLD-PAGE')
+    await write
+
+    // A write that never ends: the start is answered with what is on disk.
+    givenPage('OLD-PAGE')
+    rmSync(join(userData.dir, 'handoff-snapshots'), { recursive: true, force: true })
+    void writer({ prs: () => new Promise(() => {}) })(repo, SID)
+    await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
+    const began = Date.now()
+    expect(await boot('clear')).toContain('OLD-PAGE')
+    expect(Date.now() - began).toBeLessThan(1_000)
+  })
+
+  // Every wait ends a fixed time after the request was asked: a slow step before it never adds to
+  // it, and a page that is ready is not lost to the sum.
+  it('the waits end at a time after the request, not one after another', async () => {
+    const stuck = async (slow: number): Promise<number> => {
+      givenPage('OLD-PAGE')
+      void writer({ prs: () => new Promise(() => {}) })(repo, SID)
+      await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
+      const began = Date.now()
+      const context = await boot('clear', {
+        locate: async () => {
+          await new Promise((resolve) => setTimeout(resolve, slow))
+          return { memoryDir }
+        },
+        sessions: () => new Promise(() => {})
+      })
+      expect(context).toContain('OLD-PAGE')
+      return Date.now() - began
+    }
+
+    // The write is waited for until 600 ms and the session list for 150 ms more.
+    expect(await stuck(300)).toBeLessThan(950)
+    rmSync(join(userData.dir, 'handoff-snapshots'), { recursive: true, force: true })
+    // Past 750 ms the session list is not waited for at all.
+    expect(await stuck(1_000)).toBeLessThan(1_100)
+  })
 })

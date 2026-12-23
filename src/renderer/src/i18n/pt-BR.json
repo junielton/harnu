@@ -767,6 +767,14 @@
       "title": "Ainda sem memória de projeto",
       "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e digests de sessão. Aparece aqui assim que uma sessão registrar algo."
     },
+    "injection": {
+      "last": "Última injeção {time} · {source} · {chars} caracteres · sessão {session}",
+      "branch": " · branch {branch}",
+      "prompts": " + prompts",
+      "none": "Nada foi injetado ainda",
+      "off": "A injeção está desligada nesta pasta: escolha “{item}” em {menu}.",
+      "hooksOff": "Nada é injetado: os hooks por sessão estão desligados."
+    },
     "hotEmpty": "Ainda sem nota hot — é aqui que fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
     "timelineEmpty": "Ainda sem digests de sessão — eles aparecem aqui conforme as sessões se encerram.",
@@ -824,6 +832,8 @@
     "label": "Ações da pasta",
     "bootOptions": "Opções de inicialização…",
     "projectMemory": "Memória do projeto…",
+    "handoffInjectionOn": "Dar o último handoff às novas sessões",
+    "handoffInjectionOff": "Parar de dar o último handoff às novas sessões",
     "memoryLocation": "Guardar memória em…",
     "newFolder": "Nova pasta…",
     "openSubfolder": "Abrir subpasta…",

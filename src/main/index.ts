@@ -206,8 +206,10 @@ import {
   hookSettingsBlobJson,
   getHookBridgeEndpoint,
   getTaskStates,
-  setMissionSummaryHandler
+  setMissionSummaryHandler,
+  setSessionStartHandler
 } from './hook-bridge'
+import { createSessionStartInjection } from './handoff-injection'
 import { registerCompanionHost, closeCompanionHost } from './companion/host'
 import {
   initTerminalLedger,
@@ -888,6 +890,8 @@ app.whenReady().then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
       // after a compaction. It prints something only for the open leader of an open v4 mission.
       setMissionSummaryHandler(answerMissionSummaryHook)
+      // Memory U2: what an operator session is given as context when it starts.
+      setSessionStartHandler(createSessionStartInjection())
       // T5: a `gh pr create` in a dispatched session moves its card to Review at once.
       setPrCreateHandler((body) => handlePrCreateHook(body, defaultPrWatchDeps()))
       // T90: a run session's tool hooks feed the run ledger, so its own writes never restart it.

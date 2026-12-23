@@ -478,6 +478,7 @@ fleet-wide like the sidebar itself.
 | `copy`                                   | Duplicate / per-code-block copy button (Markdown viewer, hover-revealed) / "Copy file" toolbar action (Markdown pane) · copy a path in an open step's Links (Mission dropdown)                                                                                         |
 | `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
+| `history`                                | Give new sessions the last handoff (FolderMenu → Folder settings, memory U2)                                                                                                                                                                                           |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
 | `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
 | `arrow-up-right`                         | Open the source session of a digest (Memory pane timeline, T79)                                                                                                                                                                                                        |
@@ -6496,10 +6497,23 @@ strip (`bg-bg`, `px-2`), `role=tablist`. Each tab: `padding 6px`, 11.5px; active
 `memoryPane.tab.*` (`hot`/`timeline` tech nouns left untranslated; `decisions` is
 translated in pt-BR).
 
+**Injection line (hot tab only, memory U2).** One line at the top of the hot tab body, above the note and also
+when there is no note: 11px `--text-3`, one line with `truncate` (the full text in the `title`), `10px` below it,
+`data-testid="memory-injection-line"`. It says, in this order of precedence: **"Injection is off for this folder:
+choose “Give new sessions the last handoff” in Folder settings."** (the folder's switch; the item and the submenu
+are named with the folder menu's own keys); **"Nothing is injected: per-session hooks are switched
+off."**; **"Not injected yet"**; or **"Last injected {time} · {source} · {chars} chars · session {8 chars}"**,
+followed by ` · branch {branch}` when the branch's own snapshot was given instead of `hot.md`, and ` + prompts` when
+the block also gave a compacted session its own prompts back. `{time}` is `HH:MM`, with the date in front when not
+today. It is read with the memory itself, so it is there on the first paint and nothing moves; the reload button
+reads it again. No control of its own. Keys: `memoryPane.injection.*`.
+
 **Body (scroll, `padding 14px 16px`).**
 
 - **hot / decisions:** the rendered prose of `hot.md` / `decisions.md` via
-  `MarkdownRenderer`; missing page → an empty note per tab (`memoryPane.hotEmpty` /
+  `MarkdownRenderer` (a typed handoff on the hot tab is shown without its frontmatter block and its
+  two Notes marker lines, which are machine data; the text between the markers and the provenance line
+  stay; any other page as written); missing page → an empty note per tab (`memoryPane.hotEmpty` /
   `memoryPane.decisionsEmpty`, `--text-3` 12px).
 - **timeline** (default view of the digests, §4.2): the `sessions/` list, **most recent
   on top** (`buildTimeline`, pure). Each row: **date** (`YYYY-MM-DD`, mono
@@ -7131,7 +7145,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
      control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
-     (Startup options…, Project memory, Store memory in…).
+     (Startup options…, Project memory, Give new sessions the last handoff, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
   5. Tag (see "Sidebar colour tags").
   6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
@@ -7311,7 +7325,8 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   WORKTREE.md, Set parent folder ▸, Clear parent folder.
 - **Agent access ▸** (icon `bot`, T4) → the seven agent switches below, from Block agent control to Trusted dev
   hosts….
-- **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Store memory in….
+- **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Give new sessions the last
+  handoff, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
   described above, beside All notes…. One row per
   mode in the registry (`SESSION_MODES`) — today only **Learning**
@@ -7329,6 +7344,10 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   and the basename differs from the branch, the label falls back to `gitBranch` (a
   custom alias always wins). Appears/disappears with the toggle. Non-destructive.
 - **Startup options…** (icon `sliders-horizontal`) → opens the folder's Claude Boot.
+- Toggle **Give new sessions the last handoff / Stop giving new sessions the last handoff** (icon `history`,
+  memory U2), right under Project memory: whether a session the operator starts here is given the memory handoff
+  at `SessionStart`. On by default; a folder with no value of its own follows its main checkout. A label pair like
+  the other switches. Non-destructive.
 - **Store memory in…** (icon `folder-cog`, with ellipsis → opens a dialog, T89) →
   the **per-project override** for the memory location, which wins over the global
   default (Settings → Memory). Opens `MemoryLocationDialog` (a `Dialog` variant,

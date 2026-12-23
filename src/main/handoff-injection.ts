@@ -1,0 +1,440 @@
+/**
+ * Boot injection of the memory handoff (memory U2, spec F-5): what a `SessionStart` of the
+ * operator's own session is given as context, and the record of what was given (F-6).
+ *
+ * Everything that decides what the text says lives in `mcp/handoff-core.ts`; this file reads the
+ * switch, the branch, the pages, the other sessions and the transcript. It runs inside the Hook
+ * Bridge's one-second budget, on a session that is waiting to start: every wait here has its own
+ * shorter limit, and any failure gives the session nothing.
+ */
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { app } from 'electron'
+import { probeGitMeta } from './git-probe'
+import { atomicWriteFile } from './mcp/atomic-write'
+import {
+  branchKeyOf,
+  handoffGenerated,
+  pageBranch,
+  pickBootPage,
+  renderBootBlock,
+  typedPrompts,
+  type NewerSession,
+  type SessionPrompts
+} from './mcp/handoff-core'
+import { resolveMemoryLocation } from './mcp/memory-store'
+import { sanitizeQuoted } from './mcp/secret-patterns'
+import { pendingHandoffWrite, readBranchSnapshot } from './memory-handoff'
+import { getUserProjectHandoffInjection } from './user-projects'
+
+/*
+ * Every wait ends a set time after the start asked, not a set time after it began: one after another
+ * they would add up past the bridge's budget, and a page that was ready would be lost.
+ */
+/** A handoff write already running is waited for until this long after the start asked. */
+const PENDING_UNTIL_MS = 600
+/** The longest wait for the session index before reading the transcript directory instead, */
+const SESSIONS_WAIT_MS = 150
+/** which never ends later than this after the start asked. */
+const SESSIONS_UNTIL_MS = 750
+/** The session that wrote a page writes a little more while it ends; that is not newer work. */
+const OWN_TAIL_MS = 60_000
+/** What is read at each end of a transcript. */
+const TRANSCRIPT_CHUNK = 64 * 1024
+/**
+ * An end with no typed prompt is read further, in growing reads up to this size. A compaction alone
+ * appends more than {@link TRANSCRIPT_CHUNK}, so the latest prompt is usually megabytes back.
+ */
+const SEARCH_CHUNK_MAX = 4 * 1024 * 1024
+/** Reading further stops this long after the start asked, well inside the bridge's own budget, */
+const SEARCH_UNTIL_MS = 800
+/** and never sooner than this after the reading began. */
+const SEARCH_MIN_MS = 100
+/** Rows of the record kept per memory. */
+export const INJECTIONS_KEPT = 20
+
+const SOURCES = new Set(['startup', 'clear', 'compact', 'resume', 'fork'])
+
+export interface InjectionDeps {
+  enabled: (folder: string) => Promise<boolean>
+  locate: (folder: string) => Promise<{ memoryDir: string; checkout?: string; branch?: string }>
+  pendingWrite: (memoryDir: string) => Promise<void> | undefined
+  snapshot: (memoryDir: string, branchKey: string) => string | undefined
+  /** The sessions of the folder's repository, from what the main process holds. */
+  sessions: (folder: string) => Promise<NewerSession[]>
+  now: () => number
+}
+
+export type RepoSession = NewerSession
+
+export interface InjectionRecord {
+  at: string
+  sessionId: string
+  source: string
+  chars: number
+  /** The branch of the page given. */
+  branch?: string
+  /** The page was the branch's own snapshot, not `hot.md`. */
+  snapshot: boolean
+  /** The size of the prompts block; its text is never stored. */
+  promptChars: number
+}
+
+export interface BootAnswer {
+  context: string
+  /** Records the injection; called once the context has really been answered. */
+  delivered: () => void
+}
+
+/** What Harnu knows about a start that the hook body does not say. */
+export interface StartOrigin {
+  /** The session a fork copied, from the fork's own hook URL. */
+  forkOf?: string
+}
+
+export type SessionStartAnswerer = (
+  body: Record<string, unknown>,
+  from?: StartOrigin
+) => Promise<BootAnswer | null>
+
+// ---- The record -------------------------------------------------------------
+
+const recordFile = (): string => path.join(app.getPath('userData'), 'handoff-injections.json')
+
+let writes: Promise<void> = Promise.resolve()
+
+/** The record writes asked for so far. */
+export function injectionsSettled(): Promise<void> {
+  return writes
+}
+
+async function readRecords(): Promise<Record<string, InjectionRecord[]>> {
+  try {
+    const parsed: unknown = JSON.parse(await fs.readFile(recordFile(), 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, InjectionRecord[]>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function record(memoryDir: string, row: InjectionRecord): void {
+  writes = writes
+    .then(async () => {
+      const all = await readRecords()
+      const key = path.resolve(memoryDir)
+      all[key] = [...(Array.isArray(all[key]) ? all[key] : []), row].slice(-INJECTIONS_KEPT)
+      await fs.mkdir(path.dirname(recordFile()), { recursive: true })
+      await atomicWriteFile(recordFile(), `${JSON.stringify(all)}\n`, 0o600)
+    })
+    .catch((err) => console.warn('[memory:handoff] injection not recorded', err))
+}
+
+/** The newest injection of a memory, or null. */
+export async function lastInjection(memoryDir: string): Promise<InjectionRecord | null> {
+  await writes
+  return (await readRecords())[path.resolve(memoryDir)]?.at(-1) ?? null
+}
+
+// ---- Reads ------------------------------------------------------------------
+
+const isMissing = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException).code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
+/** `work`, or `fallback` when it takes longer than `ms`. A failure is `fallback` too. */
+async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      work.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** `length` bytes of a file from `from`. */
+async function readBytes(file: fs.FileHandle, from: number, length: number): Promise<Buffer> {
+  const buffer = Buffer.alloc(length)
+  const { bytesRead } = await file.read(buffer, 0, length, from)
+  return buffer.subarray(0, bytesRead)
+}
+
+/** `length` bytes of a file from `from`, as text. */
+async function readChunk(file: fs.FileHandle, from: number, length: number): Promise<string> {
+  return (await readBytes(file, from, length)).toString('utf8')
+}
+
+/** The transcript's first and last {@link TRANSCRIPT_CHUNK} bytes; one string when it is short. */
+async function transcriptEnds(
+  transcript: string
+): Promise<{ head: string; tail: string; whole: boolean }> {
+  const file = await fs.open(transcript, 'r')
+  try {
+    const { size } = await file.stat()
+    if (size <= 2 * TRANSCRIPT_CHUNK) {
+      const all = await readChunk(file, 0, size)
+      return { head: all, tail: all, whole: true }
+    }
+    return {
+      head: await readChunk(file, 0, TRANSCRIPT_CHUNK),
+      tail: await readChunk(file, size - TRANSCRIPT_CHUNK, TRANSCRIPT_CHUNK),
+      whole: false
+    }
+  } finally {
+    await file.close()
+  }
+}
+
+/** The time of the transcript's last dated line; null when there is no transcript or no date. */
+async function lastLineTime(transcript: string): Promise<string | null> {
+  let tail: string
+  try {
+    tail = (await transcriptEnds(transcript)).tail
+  } catch (err) {
+    if (isMissing(err)) return null
+    throw err
+  }
+  const lines = tail.split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const { timestamp } = JSON.parse(lines[i]) as { timestamp?: unknown }
+      if (typeof timestamp === 'string') return timestamp
+    } catch {
+      // A cut or empty line.
+    }
+  }
+  return null
+}
+
+/**
+ * The typed prompts of the first stretch of whole lines that holds any, reading from `from` towards
+ * `to` (forwards or backwards), and the offset the last whole line read stops at. `exhausted` means
+ * the whole range was read and holds none.
+ */
+async function searchPrompts(
+  file: fs.FileHandle,
+  from: number,
+  to: number,
+  deadline: number
+): Promise<{ prompts: string[]; stop: number; exhausted: boolean }> {
+  const forwards = from < to
+  let at = from
+  let size = TRANSCRIPT_CHUNK
+  // The pieces, in file order, of a line no read has held whole yet.
+  let cut: Buffer[] = []
+  for (;;) {
+    const length = Math.min(size, Math.abs(to - at))
+    const read = await readBytes(file, forwards ? at : at - length, length)
+    at += forwards ? length : -length
+    const last = at === to
+    const edge = last ? -1 : forwards ? read.lastIndexOf(10) : read.indexOf(10)
+    if (!last && edge === -1) cut = forwards ? [...cut, read] : [read, ...cut]
+    else {
+      const whole = last ? read : forwards ? read.subarray(0, edge + 1) : read.subarray(edge + 1)
+      const rest = last
+        ? read.subarray(0, 0)
+        : forwards
+          ? read.subarray(edge + 1)
+          : read.subarray(0, edge + 1)
+      const lines = Buffer.concat(forwards ? [...cut, whole] : [whole, ...cut])
+      cut = [rest]
+      const prompts = lines.includes('"human"') ? typedPrompts(lines.toString('utf8')) : []
+      const stop = forwards ? at - rest.length : at + rest.length
+      if (prompts.length > 0 || last) return { prompts, stop, exhausted: prompts.length === 0 }
+    }
+    if (Date.now() >= deadline) return { prompts: [], stop: at, exhausted: false }
+    size = Math.min(size * 2, SEARCH_CHUNK_MAX)
+  }
+}
+
+/** The first and the latest prompts of a transcript; undefined when it cannot be read. */
+async function promptsOf(
+  transcript: string,
+  deadline: number
+): Promise<SessionPrompts | undefined> {
+  try {
+    const file = await fs.open(transcript, 'r')
+    try {
+      const { size } = await file.stat()
+      if (size <= 2 * TRANSCRIPT_CHUNK) {
+        const all = typedPrompts(await readChunk(file, 0, size))
+        return { head: all, tail: all, whole: true }
+      }
+      const first = await searchPrompts(file, 0, size, deadline)
+      const latest = await searchPrompts(file, size, first.stop, deadline)
+      // Nothing typed after the first stretch: it holds the latest prompts too.
+      if (latest.exhausted) return { head: first.prompts, tail: first.prompts, whole: true }
+      return { head: first.prompts, tail: latest.prompts, whole: false }
+    } finally {
+      await file.close()
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/** The transcripts beside this session's own, by their file times. */
+async function siblingTranscripts(transcript: string): Promise<NewerSession[]> {
+  const dir = path.dirname(transcript)
+  const names = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+  return Promise.all(
+    names.map(async (name) => ({
+      id: name.slice(0, -'.jsonl'.length),
+      at: (await fs.stat(path.join(dir, name))).mtime.toISOString()
+    }))
+  )
+}
+
+/**
+ * The sessions the fleet model holds for the folder's repository: every folder of that repository
+ * or, outside a checkout, the folder at that very path. A folder is never picked for holding the
+ * starting one, since it may be another project's.
+ */
+async function fleetSessions(folder: string): Promise<NewerSession[]> {
+  const { scanFolders } = await import('./claude-reader')
+  const [folders, { repoId }] = await Promise.all([scanFolders(), probeGitMeta(folder)])
+  const at = path.resolve(folder)
+  const repo = folders.filter((f) => (repoId ? f.repoId === repoId : path.resolve(f.path) === at))
+  return repo.flatMap((f) =>
+    f.sessions.map((s) => ({
+      id: s.sessionId,
+      at: s.modified,
+      ...(s.gitBranch ? { branch: sanitizeQuoted(s.gitBranch) } : {})
+    }))
+  )
+}
+
+/** The session that wrote a page, from its front matter. */
+const writerOf = (page: string): string | undefined => /^session: (\S+)$/m.exec(page)?.[1]
+
+/** The newest session active after the page was written, other than the one starting. */
+function newerThan(
+  sessions: NewerSession[],
+  generated: string,
+  page: string,
+  starting: string
+): NewerSession | undefined {
+  const writer = writerOf(page)
+  const since = Date.parse(generated)
+  return sessions
+    .filter(
+      (s) => s.id !== starting && Date.parse(s.at) > since + (s.id === writer ? OWN_TAIL_MS : 0)
+    )
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+}
+
+// ---- The answer -------------------------------------------------------------
+
+const defaults: InjectionDeps = {
+  enabled: getUserProjectHandoffInjection,
+  locate: resolveMemoryLocation,
+  pendingWrite: pendingHandoffWrite,
+  snapshot: readBranchSnapshot,
+  sessions: fleetSessions,
+  now: Date.now
+}
+
+/**
+ * The answerer of an operator session's `SessionStart`. Null means the session is given nothing:
+ * the switch is off, there is no memory, or the session already holds what the page says.
+ */
+export function createSessionStartInjection(
+  over: Partial<InjectionDeps> = {}
+): SessionStartAnswerer {
+  const deps = { ...defaults, ...over }
+  return async (body, from) => {
+    const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+    const source = text(body.source)
+    const cwd = text(body.cwd)
+    const asked = Date.now()
+    const sessionId = text(body.session_id)
+    const transcript = text(body.transcript_path)
+    if (!SOURCES.has(source) || !cwd || !(await deps.enabled(cwd))) return null
+
+    const loc = await deps.locate(cwd)
+    const writing = deps.pendingWrite(loc.memoryDir)
+    if (writing)
+      await within(writing, Math.max(0, asked + PENDING_UNTIL_MS - Date.now()), undefined)
+
+    const hotFile = path.join(loc.memoryDir, 'hot.md')
+    let hot: string | undefined
+    try {
+      hot = await fs.readFile(hotFile, 'utf8')
+    } catch (err) {
+      if (!isMissing(err)) throw err
+    }
+    const snapshot = loc.branch ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch)) : undefined
+    const picked = pickBootPage({ hot, snapshot })
+    if (!picked) return null
+
+    // A page from before the handoff carries no time of its own: the file's stands in.
+    const derived = handoffGenerated(picked.page)
+    const modified = derived ? undefined : (await fs.stat(hotFile)).mtime.toISOString()
+    const generated = derived ?? modified!
+
+    // A resumed or forked conversation already holds whatever was written before its last line.
+    if (source === 'resume' || source === 'fork') {
+      // The conversation this one carries: its own, or the one a fork copied. A fork's own file is
+      // not written yet when it starts, so the source's stands for it.
+      const held = source === 'fork' && from?.forkOf ? from.forkOf : sessionId
+      const file =
+        held === sessionId || !transcript
+          ? transcript
+          : path.join(path.dirname(transcript), `${held}.jsonl`)
+      const last = file ? await lastLineTime(file) : null
+      // Its own page says nothing it does not hold, however late the page was written.
+      if (last && (writerOf(picked.page) === held || !(Date.parse(generated) > Date.parse(last))))
+        return null
+    }
+
+    const sessionsWait = Math.min(SESSIONS_WAIT_MS, asked + SESSIONS_UNTIL_MS - Date.now())
+    const sessions = await within(deps.sessions(cwd), Math.max(0, sessionsWait), null)
+    const others =
+      sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
+
+    const context = renderBootBlock({
+      sessionId,
+      source,
+      cwd,
+      // "You are on" belongs to `hot.md`: a snapshot is of this branch already.
+      ...(!picked.fromSnapshot && loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
+      hot: picked.page,
+      modified,
+      newer: picked.newer,
+      session: newerThan(others, generated, picked.page, sessionId),
+      ...(source === 'compact' && transcript
+        ? {
+            prompts: await promptsOf(
+              transcript,
+              Math.max(Date.now() + SEARCH_MIN_MS, asked + SEARCH_UNTIL_MS)
+            )
+          }
+        : {})
+    })
+    if (!context) return null
+
+    const branch = pageBranch(picked.page)
+    const fence = '</harnu-handoff>'
+    const promptChars = context.slice(context.lastIndexOf(fence) + fence.length).trim().length
+    return {
+      context,
+      delivered: () =>
+        record(loc.memoryDir, {
+          at: new Date(deps.now()).toISOString(),
+          sessionId,
+          source,
+          chars: context.length,
+          ...(branch ? { branch } : {}),
+          snapshot: picked.fromSnapshot,
+          promptChars
+        })
+    }
+  }
+}
