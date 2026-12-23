@@ -7064,10 +7064,10 @@ The shapes, costs and other numbers are the spec's S-2 and its amendments
 (`docs/specs/2026-12-22-canvas-map/spec.md`).
 
 **Arrow pills.** An arrow's label sits on the line in a pill 24px high, as wide as its text plus
-22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. It takes
-the first spot along the arrow that covers no node, frame name or other pill (0.5, 0.35, 0.65,
-0.25, 0.75, 0.15, 0.85 of the length). While another spot exists, it never covers the line of
-another arrow from the same node.
+22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. Its place
+is one of seven spots along the arrow (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85 of the length),
+chosen in this order: clear of nodes, then of frame names, then of other pills, then of the line of
+another arrow from the same node, then of frame edges and other arrows.
 
 **Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
 end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
