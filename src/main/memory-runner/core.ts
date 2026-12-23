@@ -252,13 +252,41 @@ function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
   return spans
 }
 
-/** The digest split on its `## ` headings; the text before the first one is the first section. */
+/** A turn nobody typed, at the start of any line. */
+const NOT_TYPED_LINE = new RegExp(WRITTEN_BY_SOMETHING_ELSE.source, 'm')
+
+/** A digest section's lines without the marks that quote, head or list them. */
+const unquoted = (section: string): string =>
+  normalizeBreaks(section).replace(/^[ \t]*(?:(?:[>#]|-(?=[ \t]))[ \t]*)+/gm, '')
+
+/**
+ * The digest split on its `## ` headings; the text before the first one is the title section.
+ *
+ * A section that can hold pasted text is staged as tool output, so it taints. `Left off` is the
+ * session's last prompt; so is `Recap` when the writer had no summary (then no `Left off` follows
+ * it); and the title falls back to that prompt. The CLI records the last prompt without the wrapper
+ * of a paste, so no marker is left to look for in these. Elsewhere a paste wrapper, or a quoted
+ * turn nobody typed, marks the section.
+ */
 function digestSpans(digest: string): Span[] {
-  return normalizeBreaks(digest)
-    .split(/^(?=## )/m)
+  // On `\n` only, the break the writer quotes by: no other one in a prompt opens a section.
+  const sections = digest
+    .split(/(?<=\n)(?=## )/)
     .map((section) => section.trim())
     .filter(Boolean)
-    .map((section, i) => ({ id: `d${i + 1}`, source: 'digest', text: stagedText(section) }))
+  const heads = sections.map((section) => section.split('\n', 1)[0].trim())
+  const isPrompt = (head: string, i: number): boolean =>
+    head === '## Left off' || (head === '## Recap' && !heads.includes('## Left off', i + 1))
+  const quotesPrompt = heads.some(isPrompt)
+
+  return sections.map((section, i) => {
+    const pasted =
+      isPrompt(heads[i], i) ||
+      (i === 0 && quotesPrompt) ||
+      section.includes('<pasted_content') ||
+      NOT_TYPED_LINE.test(unquoted(section))
+    return { id: `d${i + 1}`, source: pasted ? 'tool' : 'digest', text: stagedText(section) }
+  })
 }
 
 // ---- Candidate targets ----------------------------------------------------------
