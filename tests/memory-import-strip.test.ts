@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+/**
+ * The import strip of the Memory pane (design.md §6) for keyboard and screen-reader use: its
+ * progress has a name, its result is announced, and focus stays with it as its buttons change.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { i18n } from '@renderer/i18n'
+import MemoryImportStrip from '../src/renderer/src/components/MemoryImportStrip.vue'
+import type { MemoryImportState } from '../src/preload'
+
+const FOLDER = '/w/org-a/api-gateway'
+const READY: MemoryImportState = {
+  phase: 'ready',
+  count: 2,
+  from: '2026-03-04',
+  to: '2026-04-09',
+  gone: 0,
+  beforeOn: 0,
+  skipped: {}
+}
+const DONE: MemoryImportState = {
+  phase: 'done',
+  total: 2,
+  counts: { written: 2, failed: 0, skipped: {} }
+}
+
+let change: (state: MemoryImportState) => void
+let wrapper: VueWrapper
+
+beforeEach(async () => {
+  i18n.global.locale.value = 'en'
+  setActivePinia(createPinia())
+  ;(window as unknown as { api: unknown }).api = {
+    memoryImport: async () => ({ ok: true, checkout: FOLDER, state: { phase: 'idle' } }),
+    onMemoryImportChanged: (cb: (c: { checkout: string; state: MemoryImportState }) => void) => {
+      change = (state) => cb({ checkout: FOLDER, state })
+      return () => {}
+    }
+  }
+  wrapper = mount(MemoryImportStrip, {
+    props: { folder: FOLDER },
+    global: { plugins: [i18n] },
+    attachTo: document.body
+  })
+  await flushPromises()
+})
+
+afterEach(() => wrapper.unmount())
+
+async function push(state: MemoryImportState): Promise<void> {
+  change(state)
+  await flushPromises()
+}
+
+const announced = (): string => wrapper.find('[aria-live="polite"]').text()
+const focused = (): string => (document.activeElement as HTMLElement).textContent!.trim()
+
+describe('the import strip for a screen reader', () => {
+  it('names its progress bar', async () => {
+    await push({ phase: 'running', done: 1, total: 4 })
+    expect(wrapper.find('[role="progressbar"]').attributes('aria-label')).toBeTruthy()
+  })
+
+  it('announces the run once, not every session, and then how it ended', async () => {
+    await push({ phase: 'running', done: 1, total: 400 })
+    const first = announced()
+    expect(first).toContain('400')
+    await push({ phase: 'running', done: 2, total: 400 })
+    expect(announced()).toBe(first)
+    await push(DONE)
+    expect(announced()).toContain('2 digests written.')
+  })
+
+  it('announces what the count found', async () => {
+    await push(READY)
+    expect(announced()).toContain('2 sessions to import')
+  })
+})
+
+describe('the import strip for a keyboard', () => {
+  it('keeps the focus on itself as its buttons change, on the one that writes nothing', async () => {
+    const open = wrapper.find('button').element
+    open.focus()
+    await push({ phase: 'scanning', done: 0, total: 0 })
+    expect(focused()).toBe('Cancel')
+    await push(READY)
+    expect(focused()).toBe('Cancel')
+    await push({ phase: 'running', done: 0, total: 2 })
+    expect(focused()).toBe('Stop')
+    await push(DONE)
+    expect(focused()).toBe('Close')
+  })
+
+  it('takes no focus it did not have', async () => {
+    await push(READY)
+    await push(DONE)
+    expect(document.activeElement).toBe(document.body)
+  })
+})
