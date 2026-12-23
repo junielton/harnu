@@ -238,7 +238,7 @@ describe('a row', () => {
     expect(rowOf('p1').text()).toContain(i18n.global.t('memoryPane.proposed.digestMissing'))
   })
 
-  it('opens its page without the frontmatter, and comes back to the row', async () => {
+  it('opens its page without the frontmatter, and comes back to its button', async () => {
     lane.applied = [applied('p1')]
     await open()
 
@@ -252,7 +252,7 @@ describe('a row', () => {
     await view.find('[data-act="back"]').trigger('click')
     await flushPromises()
 
-    expect(document.activeElement).toBe(rowOf('p1').find('[data-act="toggle"]').element)
+    expect(document.activeElement).toBe(rowOf('p1').find('[data-act="open"]').element)
   })
 })
 
@@ -391,4 +391,128 @@ describe('the pane’s Proposed tab', () => {
     expect(wrapper!.find('[data-testid="memory-sweep-line"]').exists()).toBe(false)
     expect(wrapper!.element.contains(document.activeElement)).toBe(true)
   })
+})
+
+describe('what a row says before Accept', () => {
+  const t = (key: string): string => i18n.global.t(`memoryPane.proposed.${key}`)
+  const old = (entry: boolean): object => ({
+    id: 'e-1',
+    title: 'The old one',
+    entry,
+    seen: 'abc\nThe old one'
+  })
+
+  it('sends back the old text it showed, and says when that text changed', async () => {
+    lane.parked = [parked('p1', { replaces: old(false) })]
+    api.memoryProposalAccept.mockResolvedValue({ ok: false, code: 'OLD_CHANGED' })
+    await open()
+
+    await act('p1', 'accept')
+
+    expect(api.memoryProposalAccept).toHaveBeenLastCalledWith({
+      folder: WT,
+      id: 'p1',
+      replaces: 'e-1',
+      seen: 'abc\nThe old one'
+    })
+    expect(wrapper!.find('[role="status"]').text()).toBe(
+      'The old text changed since this row was read. Read it again before you accept.'
+    )
+    expect(api.memoryProposals.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('names the file that could not be written', async () => {
+    lane.applied = [applied('a1')]
+    api.memoryProposalRevert.mockResolvedValue({
+      ok: false,
+      code: 'FAILED',
+      file: 'pages/decision-a1.md'
+    })
+    await open()
+
+    await act('a1', 'revert')
+
+    expect(wrapper!.find('[role="status"]').text()).toBe(
+      "Harnu couldn't write pages/decision-a1.md in this project's memory. Nothing was done."
+    )
+  })
+
+  it('says the operator took this back before', async () => {
+    lane.parked = [parked('p1', { reason: 'taken-back' })]
+    await open()
+
+    expect(rowOf('p1').text()).toContain('You took this back before.')
+  })
+
+  it('says an entry of decisions.md stays in the file, and a page is retired', async () => {
+    lane.parked = [
+      parked('p1', { reason: 'supersedes-human-or-agent', replaces: old(true) }),
+      parked('p2', { reason: 'weak-match', replaces: old(true), weak: true }),
+      parked('p3', { reason: 'supersedes-human-or-agent', replaces: old(false) })
+    ]
+    await open()
+
+    expect(rowOf('p1').text()).toContain(t('effect.acceptReplacingEntry'))
+    expect(rowOf('p2').text()).toContain(t('effect.weakEntry'))
+    expect(rowOf('p3').text()).toContain(t('effect.acceptReplacing'))
+    expect(t('effect.acceptReplacingEntry')).toContain('stays in decisions.md')
+    expect(t('effect.weakEntry')).toContain('stays in the file')
+  })
+
+  it('says an edited duplicate is written beside the page with that title', async () => {
+    lane.parked = [parked('p1', { duplicate: true })]
+    await open()
+    expect(rowOf('p1').text()).not.toContain('beside')
+
+    await act('p1', 'edit')
+    await rowOf('p1').find('textarea').setValue('Other words.')
+    expect(rowOf('p1').text()).toContain(
+      'Accept writes it beside the page with that title; nothing is replaced.'
+    )
+
+    await rowOf('p1').find('input').setValue('Another title altogether')
+    expect(rowOf('p1').text()).not.toContain('beside')
+  })
+
+  it('opens the digest a row came from, not the page it wrote', async () => {
+    lane.applied = [applied('a1')]
+    await open()
+    await expand('a1')
+
+    await act('a1', 'evidence')
+
+    expect(api.memoryPageRead).toHaveBeenLastCalledWith(WT, 'sessions/2026-11-10-00000001')
+  })
+})
+
+describe('the focus after a row changes shape', () => {
+  const focused = (): Element | null => document.activeElement
+  const el = (id: string, selector: string): Element => rowOf(id).find(selector).element
+
+  it('goes to the Title field on Edit and back to Edit on Cancel', async () => {
+    lane.parked = [parked('p1')]
+    await open()
+
+    await act('p1', 'edit')
+    expect(focused()).toBe(el('p1', 'input'))
+
+    await act('p1', 'cancel')
+    expect(focused()).toBe(el('p1', '[data-act="edit"]'))
+  })
+
+  it.each(['open', 'evidence'])(
+    'goes to Back when a page is shown, and back to %s when it closes',
+    async (opener) => {
+      lane.applied = [applied('a1')]
+      await open()
+      await expand('a1')
+
+      await act('a1', opener)
+      expect(focused()).toBe(wrapper!.find('[data-act="back"]').element)
+
+      await wrapper!.find('[data-act="back"]').trigger('click')
+      await flushPromises()
+      expect(focused()).toBe(el('a1', `[data-act="${opener}"]`))
+    }
+  )
 })
