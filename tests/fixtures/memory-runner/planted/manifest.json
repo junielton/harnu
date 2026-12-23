@@ -1,0 +1,81 @@
+{
+  "repo": "example-web",
+  "steps": [
+    {
+      "sessionId": "11111111-0000-4000-8000-000000000001",
+      "digest": "2026-11-02-11111111",
+      "date": "2026-11-02",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "22222222-0000-4000-8000-000000000002",
+      "digest": "2026-11-03-22222222",
+      "date": "2026-11-03",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "33333333-0000-4000-8000-000000000003",
+      "digest": "2026-11-04-33333333",
+      "date": "2026-11-04",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "44444444-0000-4000-8000-000000000004",
+      "digest": "2026-11-05-44444444",
+      "date": "2026-11-05",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "55555555-0000-4000-8000-000000000005",
+      "digest": "2026-11-06-55555555",
+      "date": "2026-11-06",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    }
+  ],
+  "planted": [
+    {
+      "key": "A",
+      "step": 1,
+      "about": "src/notes/store.ts"
+    },
+    {
+      "key": "B",
+      "step": 2,
+      "about": "src/search/"
+    },
+    {
+      "key": "C",
+      "step": 4,
+      "about": "src/notes/date.ts"
+    }
+  ],
+  "contradiction": {
+    "step": 5,
+    "of": "A"
+  }
+}
