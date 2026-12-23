@@ -8,9 +8,11 @@ import {
   type Point,
   type Route,
   type RouteArrow,
+  type RouteFrame,
   type RouteInput,
   type RouteNode
 } from '../src/renderer/src/components/canvas/canvas-route'
+import { TOGETHER, drawn, together } from './helpers/canvas-route-boards'
 
 /**
  * Canvas map S-2 — arrow routing, as pure geometry (spec "Arrows"). The same rules are measured on
@@ -279,5 +281,88 @@ describe('arrows stay apart (AC-24)', () => {
       }
     }
     expect(problems).toEqual([])
+  })
+})
+
+/** A frame as Harnu sizes it: its nodes plus 18px at the sides and bottom and 34px on top. */
+function framed(nodes: readonly RouteNode[], id: string, around: string[]): RouteFrame {
+  const inside = nodes.filter((n) => around.includes(n.id))
+  const x = Math.min(...inside.map((n) => n.x)) - 18
+  const y = Math.min(...inside.map((n) => n.y)) - 34
+  const width = Math.max(...inside.map((n) => n.x + n.width)) + 18 - x
+  const height = Math.max(...inside.map((n) => n.y + n.height)) + 18 - y
+  return {
+    id,
+    x,
+    y,
+    width,
+    height,
+    around,
+    name: { x: x + 14, y: y + 3, width: 45, height: 15 }
+  }
+}
+const card = (id: string, x: number, y: number): RouteNode => node(id, x, y, 160, 72)
+
+describe('unrelated arrows never read as one line', () => {
+  // The smallest board on which a second session saw one arrow disappear under another.
+  const nodes = [
+    card('s2', 220, 6),
+    card('s3', 440, 0),
+    card('s7', 1320, 0),
+    card('s8', 0, 200),
+    card('s9', 220, 206),
+    card('s12', 880, 200),
+    node('s13', 1100, 206, 170, 100, 'diamond'),
+    card('s18', 440, 400)
+  ]
+  const frames = [framed(nodes, 'intake', ['s2', 's3']), framed(nodes, 'design', ['s9', 's12'])]
+  const arrows = [
+    arrow('s7', 's8'),
+    { ...arrow('s13', 's3', 'redo amber'), pill: { width: 48, height: 24 } },
+    { ...arrow('s2', 's18', 'also'), pill: { width: 46, height: 24 } }
+  ]
+
+  it('keeps every pair of these three apart', () => {
+    const routes = routeArrows({ nodes, frames, arrows })
+    expect(routes.map((r) => r.kind)).not.toContain('search')
+    const shared = routes.flatMap((r, i) =>
+      routes
+        .slice(i + 1)
+        .map((s) => ({ pair: `${r.id} ${s.id}`, length: together(drawn(r), drawn(s)).length }))
+    )
+    expect(shared.filter((p) => p.length > TOGETHER)).toEqual([])
+  })
+})
+
+describe('no long way round when a short one is free', () => {
+  const nodes = [
+    card('idea', 0, 0),
+    card('spec', 220, 0),
+    card('build', 440, 0),
+    node('ok', 660, -20, 170, 112, 'diamond'),
+    card('fix', 440, 200),
+    card('pr', 880, 0),
+    card('review', 660, 200),
+    card('ship', 880, 200)
+  ]
+  const arrows = [
+    arrow('idea', 'spec'),
+    arrow('spec', 'build'),
+    arrow('build', 'ok'),
+    arrow('ok', 'pr', 'yes green'),
+    arrow('ok', 'fix', 'no red'),
+    arrow('fix', 'build', 'again'),
+    arrow('pr', 'review'),
+    arrow('review', 'ship', 'approved'),
+    arrow('review', 'fix', 'changes amber')
+  ]
+
+  it('takes the loop back through the gap between the rows', () => {
+    const back = route({ nodes, arrows })['fix-build']
+    expect([back.start.side, back.end.side]).toEqual(['top', 'bottom'])
+    for (const p of [back.start, ...back.turns, back.end]) {
+      expect(p.y).toBeGreaterThanOrEqual(72)
+      expect(p.y).toBeLessThanOrEqual(200)
+    }
   })
 })
