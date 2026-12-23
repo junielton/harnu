@@ -152,6 +152,20 @@ describe('buildHookSettingsBlob', () => {
   })
 })
 
+describe('the SessionStart of a fork', () => {
+  const SOURCE = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
+  const command = (opts: { role?: 'inject' | 'agent'; forkOf?: string }): string =>
+    String(buildHookSettingsBlob(PORT, TOKEN, opts).hooks.SessionStart[0].hooks[0].command)
+
+  it('names the source on the inject route, and nothing that is not a session id', () => {
+    expect(command({ role: 'inject', forkOf: SOURCE })).toContain(
+      `/SessionStart/inject/${SOURCE} ||`
+    )
+    expect(command({ role: 'inject', forkOf: 'x; rm -rf ~' })).toContain('/SessionStart/inject ||')
+    expect(command({ role: 'agent', forkOf: SOURCE })).toContain('/SessionStart/agent ||')
+  })
+})
+
 describe('injectHookSettings (merge with a user --settings)', () => {
   const blobJson = buildHookSettingsBlobJson(PORT, TOKEN)
   const parseAfterFlag = (args: string[]): string[] => {
