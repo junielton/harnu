@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -527,6 +528,42 @@ describe('I3: never twice', () => {
     const both = await Promise.all([engine.importSession(args), engine.importSession(args)])
     expect(both.sort()).toEqual(['busy', 'written'])
     expect(page(pages()[0]!).match(/> provenance:/g)).toHaveLength(1)
+  })
+})
+
+describe('I3: an imported session that is resumed later', () => {
+  it('gets a second page under the new day, the imported one untouched, and no third', async () => {
+    const path = transcript(sid(1), { at: MARCH, last: 'Where March ended.' })
+    await run()
+    const imported = join(sessionsDir(), '2026-03-04-aaaaaaa1.md')
+    const before = readFileSync(imported, 'utf8')
+    const beforeTime = statSync(imported).mtimeMs
+
+    // Resumed today: the same transcript grows, and the live path digests it.
+    const at = new Date(NOW - 60_000).toISOString()
+    const base = { cwd: repo, sessionId: sid(1), gitBranch: 'main', entrypoint: 'cli' }
+    const more = [
+      { ...base, type: 'user', timestamp: at, message: { role: 'user', content: 'Go on' } },
+      {
+        ...base,
+        type: 'assistant',
+        timestamp: at,
+        message: { id: 'm9', content: [{ type: 'text', text: 'Where today ended.' }] }
+      }
+    ]
+    appendFileSync(path, more.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    utimesSync(path, (NOW - 60_000) / 1000, (NOW - 60_000) / 1000)
+    await engine.digestNow(sid(1), 'ended')
+
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md', '2026-12-23-aaaaaaa1.md'])
+    expect(readFileSync(imported, 'utf8')).toBe(before)
+    expect(statSync(imported).mtimeMs).toBe(beforeTime)
+    expect(page('2026-12-23-aaaaaaa1.md')).toContain('Where today ended.')
+
+    // Hours later, so the session no longer counts as running.
+    const later = importer({ now: () => NOW + 86_400_000 })
+    await later.scan(repo)
+    expect(await later.state(repo)).toEqual({ phase: 'nothing', skipped: { 'has-digest': 1 } })
   })
 })
 
