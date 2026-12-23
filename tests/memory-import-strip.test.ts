@@ -8,6 +8,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import MemoryImportStrip from '../src/renderer/src/components/MemoryImportStrip.vue'
+import { useMemoryImportStore } from '../src/renderer/src/stores/memory-import'
 import type { MemoryImportState } from '../src/preload'
 
 const FOLDER = '/w/org-a/api-gateway'
@@ -56,6 +57,16 @@ async function push(state: MemoryImportState): Promise<void> {
 
 const announced = (): string => wrapper.find('[aria-live="polite"]').text()
 const focused = (): string => (document.activeElement as HTMLElement).textContent!.trim()
+
+describe('the import store', () => {
+  // A pane mounted over an api that answers nothing must not leave a rejection behind.
+  it('keeps what it has when the call answers nothing', async () => {
+    ;(window as unknown as { api: { memoryImport: () => Promise<undefined> } }).api.memoryImport =
+      async () => undefined
+    await expect(useMemoryImportStore().send(FOLDER, 'state')).resolves.toBeUndefined()
+    expect(useMemoryImportStore().peek(FOLDER)).toEqual({ phase: 'idle' })
+  })
+})
 
 describe('the import strip for a screen reader', () => {
   it('names its progress bar', async () => {
