@@ -174,7 +174,7 @@ watches: [src/main/watcher.ts, watcher]
 - **A retracted page** (one with a `retracted:` date) is left out of search and is never recalled, and whatever it had replaced counts again. The file stays.
 - `watches` works as it does for decisions: a new mission on those files or words gets the page back.
 
-A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them.
+A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them. If **Ask before agent actions** is on, the confirm shows the page's title, its evidence and its text before anything is written.
 
 ## Memory is context, not instructions
 
