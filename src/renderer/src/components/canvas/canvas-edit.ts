@@ -132,6 +132,25 @@ export function mintCanvasId(prefix: string, taken: ReadonlySet<string>): string
   }
 }
 
+/**
+ * The ids a new cell must not take on a live board: every cell, and every node a frame still
+ * names. A removed node stays in `props.around` until the next `draw_canvas` call, and a node
+ * minted with its id would be adopted into that frame.
+ */
+export function takenCellIds(
+  cells: readonly { id: string; getData: () => unknown }[]
+): Set<string> {
+  const taken = new Set<string>()
+  for (const cell of cells) {
+    taken.add(cell.id)
+    const data = cell.getData() as { props?: { around?: unknown } } | undefined
+    const around = data?.props?.around
+    if (!Array.isArray(around)) continue
+    for (const id of around) if (typeof id === 'string') taken.add(id)
+  }
+  return taken
+}
+
 /** Every id in `doc`, nodes and edges together — the set §4.3 requires to be
  *  unique across BOTH, and therefore the set an id must be minted against. */
 export function canvasIdSet(doc: {
