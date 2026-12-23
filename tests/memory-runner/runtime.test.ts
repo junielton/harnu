@@ -82,6 +82,8 @@ vi.mock('../../src/main/memory-runner/core', async (original) => {
   }
 })
 vi.mock('../../src/main/fleet-model', () => ({
+  // No transcripts root: the look on disk is origin.test.ts's.
+  fleetProjectsRoot: () => '/nonexistent/projects',
   getFleetFolders: async () => {
     if (fleet.failing) throw new Error('the fleet cannot be read')
     const change = fleet.onRead

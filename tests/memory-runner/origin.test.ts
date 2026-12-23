@@ -247,6 +247,13 @@ describe('a transcript the app does not list is still judged', () => {
     await heldBack()
   })
 
+  it.skipIf(AS_ROOT)('leaves a session out when a project folder cannot be entered', async () => {
+    fs.mkdirSync(path.join(projects, '-somebody-elses'))
+    unreadable(path.join(projects, '-somebody-elses'))
+    digest()
+    await heldBack()
+  })
+
   it.skipIf(AS_ROOT)('leaves a session out when the projects root cannot be listed', async () => {
     transcript(ID)
     digest()
