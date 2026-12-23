@@ -29,7 +29,7 @@ import {
 import { focusedSession, hostIdFor, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
 import { isViewTab } from './view-tab-layout'
-import { closePaneTab, markTabSeen, placeAgentSessionTab } from './pane-tab-sync'
+import { closePaneTab, markKey, markTabSeen, placeAgentSessionTab } from './pane-tab-sync'
 import { applyDrop, type DropTarget } from './tab-drop'
 import { focusHost, sessionInHost } from './session-host'
 import { focusRegion } from '../composables/useTerminalFocus'
@@ -385,7 +385,7 @@ export function jumpToAgentTab(folder: string, tabId: string): void {
   if (!tabs.layouts[folder]?.tabs[tabId]) return
   useSessionsStore().selectFolder(folder)
   focusTabOf(folder, tabId)
-  markTabSeen(tabId)
+  markTabSeen(markKey(folder, tabId))
 }
 
 /**

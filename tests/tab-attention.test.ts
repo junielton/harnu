@@ -8,7 +8,7 @@ import { createI18n } from 'vue-i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import TabStrip from '../src/renderer/src/components/TabStrip.vue'
 import * as paneSync from '../src/renderer/src/lib/pane-tab-sync'
-import { focusTab, openTab, openTabInNewGroup } from '../src/renderer/src/lib/tab-layout'
+import { focusTab, openTab, openTabInNewGroup, closeTab } from '../src/renderer/src/lib/tab-layout'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
@@ -107,6 +107,8 @@ const waiting = (): { value: ReadonlySet<string> } =>
   }
 
 const covered = ref(false)
+/** The folder the mounted strip shows: a strip stays mounted when the operator switches folders. */
+const shownFolder = ref(A)
 let wrapper: VueWrapper | null = null
 /** The operator's group and its session tab, and the group under test with the tab it shows. */
 let mine = ''
@@ -195,12 +197,12 @@ async function mountStrip(): Promise<void> {
   const Host = defineComponent({
     setup() {
       return () => {
-        const layout = tabs().layoutOf(A)
+        const layout = tabs().layoutOf(shownFolder.value)
         return h(TabStrip, {
-          group: layout.groups[group]!,
+          group: layout.groups[shownFolder.value === A ? group : layout.activeGroupId]!,
           tabs: layout.tabs,
           layout,
-          folder: A,
+          folder: shownFolder.value,
           active: false,
           covered: covered.value
         })
@@ -301,6 +303,7 @@ beforeEach(() => {
   widths.clear()
   observers.length = 0
   covered.value = false
+  shownFolder.value = A
   paneSync.unseenAgentTabs.value = new Set()
   const set = (paneSync as unknown as { shineWaiting?: { value: ReadonlySet<string> } })
     .shineWaiting
@@ -772,5 +775,59 @@ describe('a strip that is not on screen', () => {
     expect(hasFill(file)).toBe(false)
     expect(shine(file)).toBeNull()
     expect(waiting().value.has(file)).toBe(false)
+  })
+})
+
+describe('a session tab’s mark', () => {
+  const B = '/repo/b'
+
+  it('stays with its own folder', async () => {
+    await strip()
+    paneSync.placeAgentSessionTab(A, 's-c')
+    await settle()
+    const id = tabOfSession('s-c')
+    expect(hasFill(id)).toBe(true)
+
+    // Another folder whose layout mints the same tab ids, shown by the same mounted strip.
+    useSessionsStore().folders.push({
+      path: B,
+      alias: 'b',
+      expanded: true,
+      pinned: true,
+      sessions: ['s-x', 's-y', 's-z'].map((s) => ({ ...sessionRow(s), projectPath: B }))
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any)
+    await paneSync.ensurePanes(B)
+    for (const target of ['s-x', 's-y', 's-z']) {
+      tabs().update(B, (l) => openTab(l, { kind: 'session', target }))
+    }
+    expect(tabs().layoutOf(B).tabs[id]?.kind).toBe('session')
+    shownFolder.value = B
+    await settle()
+    expect(hasFill(id)).toBe(false)
+    expect(dot(id)).toBeNull()
+    expect(paneSync.unseenAgentTabList([B, A]).map((t) => [t.folder, t.tabId])).toEqual([[A, id]])
+
+    shownFolder.value = A
+    await settle()
+    expect(hasFill(id)).toBe(true)
+  })
+
+  it('goes when the tab is closed, so the next tab with that id starts clean', async () => {
+    await strip()
+    paneSync.placeAgentSessionTab(A, 's-c')
+    await settle()
+    const id = tabOfSession('s-c')
+    tabs().update(A, (l) => closeTab(l, id))
+    await settle()
+    expect(paneSync.unseenAgentTabList([A])).toEqual([])
+    expect(waiting().value.size).toBe(0)
+
+    tabs().update(A, (l) => openTab(l, { kind: 'session', target: 's-run' }, { groupId: group }))
+    tabs().update(A, (l) => focusTab(l, shownTab))
+    tabs().update(A, (l) => focusTab(l, tabOfSession('s-a')))
+    await settle()
+    expect(tabOfSession('s-run')).toBe(id)
+    expect(hasFill(id)).toBe(false)
   })
 })
