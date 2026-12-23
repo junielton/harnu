@@ -168,6 +168,23 @@ describe('memory_append confirm', () => {
     expect(prompt).toContain(`Replaces: ${old.id} "Old \\u{202e} rule" (${old.page})\n`)
   })
 
+  it.each(['decisions', 'pages/rule-x'])(
+    'does not say the frontmatter is never touched when %s replaces something',
+    async (page) => {
+      const old = await seed('decisions', `## Something ${page} replaces`)
+
+      const prompt = await promptFor({
+        ...(page === 'decisions' ? {} : typedArgs),
+        page,
+        entry: 'Body.',
+        supersedes: old.id
+      })
+
+      expect(prompt).not.toContain('never touched')
+      expect(prompt).toContain('Harnu stamps provenance.\n')
+    }
+  )
+
   it('says when the id it would replace is not in this memory', async () => {
     const prompt = await promptFor({
       page: 'decisions',
@@ -180,7 +197,7 @@ describe('memory_append confirm', () => {
 
   it('leaves the confirm of a decisions entry as it was', async () => {
     const prompt = await promptFor({ page: 'decisions', entry: 'Poll every minute.' })
-    expect(prompt).toContain('Action: append to the body.')
+    expect(prompt).toContain('Action: append to the body. Frontmatter/status is never touched;')
     expect(prompt).not.toContain('Title:')
     expect(prompt).not.toContain('Evidence')
     expect(prompt).not.toContain('Replaces:')
