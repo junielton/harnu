@@ -145,9 +145,11 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **What it sends.** Transcript excerpts and digests of that repository's sessions go to your model provider through your own `claude` CLI, with your login or your custom endpoint. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
 
-**When it runs.** One session at a time, across all your repositories: once an hour, and every couple of minutes while older sessions are still waiting. It waits while a session is working in the repository or was active in the last 10 minutes, and stops a run if one starts. On turn-on it also goes back over the last 30 days, but only for sessions that ended badly (a failed stop, no commits, unmet criteria, or a task dispatched again).
+**When it runs.** One session at a time, across all your repositories: once an hour, and every couple of minutes while older sessions are still waiting. It waits while a session is working in the repository or was active in the last 10 minutes, and stops a run if one starts. Blocking the folder for agents stops it too, the same way turning it off does: nothing is written from a run that was cut short. On turn-on it also goes back over the last 30 days, but only for sessions that ended badly (a failed stop, no commits, unmet criteria, or a task dispatched again).
 
 **Limits.** A repository can use up to 4 million tokens a day, and all repositories together 10 million. When a limit is reached, Harnu tells you once that day and carries on the next.
+
+**If its saved progress is damaged.** Harnu records how far it got, and what it spent today, in a file in its data folder. If that file cannot be understood, Harnu keeps a copy beside it, tells you once, and calls no model until the next day.
 
 **What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
 
