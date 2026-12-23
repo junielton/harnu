@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
-import { useMemoryStore } from '../src/renderer/src/stores/memory'
+import { pageProse, useMemoryStore } from '../src/renderer/src/stores/memory'
 import {
   installPaneTabs,
   lastSavedLayout,
@@ -146,5 +146,44 @@ describe('the injection state of a folder', () => {
     const store = useMemoryStore()
     expect(await store.loadInjection(WT)).toBeNull()
     expect(store.peekInjection(WT)).toBeNull()
+  })
+})
+
+describe('the text the pane hands to the renderer', () => {
+  const typed = [
+    '---',
+    'kind: handoff',
+    'schema: 1',
+    'generated: 2026-12-23T13:00:00Z',
+    'session: 11111111-1111-4111-8111-111111111111',
+    'branch: main',
+    'locale: en',
+    '---',
+    '',
+    '# Where we left off — main · 2026-12-23',
+    '',
+    '---',
+    '',
+    'A rule in the body stays.'
+  ].join('\n')
+
+  it('is a typed handoff without its frontmatter block', () => {
+    for (const page of [typed, typed.replace(/\n/g, '\r\n')]) {
+      const shown = pageProse(page)
+      expect(shown.startsWith('# Where we left off')).toBe(true)
+      expect(shown).not.toContain('schema:')
+      expect(shown).toContain('A rule in the body stays.')
+    }
+  })
+
+  it('is any other page as it was written', () => {
+    for (const page of [
+      '# Notes by hand\n\nschema: 1\n',
+      '---\ntitle: mine\n---\n\n# Mine\n',
+      '---\n\nkind: handoff\n',
+      ''
+    ]) {
+      expect(pageProse(page)).toBe(page)
+    }
   })
 })
