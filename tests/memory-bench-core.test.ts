@@ -355,6 +355,27 @@ describe('AC-4: the mirrors agree with the real memory_read and memory_query', (
     }
   })
 
+  it('the mirror counts no weekly rollup page as a session digest, as memory_read does not', async () => {
+    const dir = await fsp.mkdtemp(join(realTmpdir(), 'harnu-bench-rollup-'))
+    try {
+      await writeMemoryTree(dir, SMALL)
+      await fsp.writeFile(join(dir, 'index.md'), '# index\n')
+      await fsp.mkdir(join(dir, 'sessions'), { recursive: true })
+      await fsp.writeFile(join(dir, 'sessions', 'rollup-2026-W36.md'), '# Rollup 2026-W36\n')
+      const mem = fixtureMemory(dir)
+      expect(
+        memoryReadDefaultPayload({
+          hot: mem.hot,
+          decisions: mem.decisions,
+          names: mem.names,
+          cards: mem.cards
+        })
+      ).toBe(JSON.stringify(await readMemoryDefault(dir)))
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('an absent memory dir costs exactly the real "no memory yet" payload', async () => {
     expect(await readMemoryDefault(join(FX, 'no-such-memory'))).toBeNull()
     const real = Buffer.byteLength(
@@ -615,6 +636,35 @@ describe('memory-bench core', () => {
     expect(card.metrics.index_bytes).toBe(2)
     expect(card.metrics.digest_count).toBe(2)
     expect(card.metrics.digests_per_day).toBe(0.2)
+  })
+
+  it('counts a digest a rollup moved to archive/ as captured, and a session in both once', () => {
+    const card = computeScorecard({
+      ...base,
+      memory: memory({
+        names: {
+          root: [],
+          sessions: ['2026-10-01-both0001.md', 'rollup-2026-W36.md'],
+          archive: [
+            '2026-09-01-both0001.md',
+            '2026-09-01-gone0002.md',
+            '2026-09-02-gone0003-2.md',
+            'notes.md'
+          ]
+        }
+      }),
+      sessions: [
+        session('both0001-x'),
+        session('gone0002-x', { cwdExists: false }),
+        session('gone0003-x', { cwdExists: false }),
+        session('none0004-x', { cwdExists: false })
+      ]
+    })
+
+    expect(card.metrics.capture_sessions).toBe(4)
+    expect(card.metrics.captured_sessions).toBe(3)
+    expect(card.metrics.capture_coverage).toBe(0.75)
+    expect(card.metrics.orphan_loss).toBe(1 / 3)
   })
 
   it('metric orphan_loss: sessions of missing folders with no digest, by count and bytes', () => {

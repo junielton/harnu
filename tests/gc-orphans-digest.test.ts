@@ -327,6 +327,24 @@ describe('digestOrphans', () => {
     engine.close()
   })
 
+  it.each(['2026-09-07-a1000009', '2026-09-07-a1000009-2'])(
+    'counts a digest a weekly rollup moved to archive/%s as written',
+    async (name) => {
+      const archive = join(memoryDirFor(fx.repo), 'archive')
+      await fs.mkdir(archive, { recursive: true })
+      await fs.writeFile(join(archive, `${name}.md`), '# Rolled up\n')
+      const engine = engineOver()
+      const calls: string[] = []
+
+      const [out] = await digestOrphans([goneItem()], realDeps(engine, calls))
+
+      expect(calls).toEqual([])
+      expect(out!.digest).toEqual({ done: 1, total: 1, home: fx.repo })
+      expect(existsSync(join(memoryDirFor(fx.repo), 'sessions'))).toBe(false)
+      engine.close()
+    }
+  )
+
   it('digests at most 20 sessions per gather across all items, oldest first', async () => {
     const mk = (n: number, base: number): OrphanSessionFile[] =>
       Array.from({ length: n }, (_, i) => ({
