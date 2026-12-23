@@ -616,14 +616,16 @@ export async function appendMemoryEntry(input: {
 /**
  * Run `create` and mark `oldId` as replaced by `newId`, under the lock of the page that holds it:
  * a `> entry:` line on `decisions.md`, or a typed page's frontmatter. Returns what `create` did, or
- * null, having run nothing, when `oldId` is not live anywhere.
+ * null, having run nothing, when `oldId` is not live anywhere. A mark that fails runs `undo`, so the
+ * write that was reported as failed leaves nothing for a retry to duplicate.
  */
 async function createSuperseding<T>(
   memoryDir: string,
   oldId: string,
   newId: string,
   pages: readonly MemoryFile[],
-  create: () => Promise<T>
+  create: () => Promise<T>,
+  undo: (made: T) => Promise<void>
 ): Promise<T | null> {
   const retracted = retractedIds(pages)
   const targets = [
@@ -642,9 +644,14 @@ async function createSuperseding<T>(
     const done = await withPageFileLock(target.file, async () => {
       const marked = target.mark((await readMaybe(target.file)) ?? '')
       if (marked === null) return null
-      // The new page first: a failure after it leaves the old one live, never pointing nowhere.
+      // The new page first: a crash between the two leaves both live, never pointing nowhere.
       const out = await create()
-      await writeCardPage(target.file, marked)
+      try {
+        await writeCardPage(target.file, marked)
+      } catch (err) {
+        await undo(out).catch(() => {})
+        throw err
+      }
       return { out }
     })
     if (done) return done.out
@@ -713,8 +720,9 @@ async function writeTypedPage(
         }
       }
     }
+    const undo = (made: string): Promise<void> => fs.rm(path.join(dir, `${made}.md`))
     const name = input.supersedes
-      ? await createSuperseding(input.memoryDir, input.supersedes, id, pages, create)
+      ? await createSuperseding(input.memoryDir, input.supersedes, id, pages, create, undo)
       : await create()
     if (name === null) {
       return {
