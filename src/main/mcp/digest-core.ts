@@ -275,11 +275,15 @@ export const DIGEST_GATE: DigestGate = { minCommits: 1, minUserTurns: 3 }
 export type DigestTrigger = 'digest-ended' | 'digest-compact' | 'arm-idle' | 'cancel-idle' | 'none'
 
 /**
- * Maps one hook edge to the engine's action, in a fixed order: `PreCompact` digests whatever the
+ * Maps one hook edge to the engine's action, in a fixed order: `SessionStart` does nothing whatever
+ * the task state; `PreCompact` digests whatever the
  * task state; `SessionEnd` and a completed turn digest as ended; a working or waiting session
  * cancels the idle timer; an idle one arms it; anything else does nothing.
  */
 export function digestTriggerFor(edge: { event: string; taskState: string }): DigestTrigger {
+  // Opening, resuming, clearing or compacting a session is not work it did. Armed on an idle
+  // SessionStart, the long-idle timer rewrote the handoff with a session that was only reopened.
+  if (edge.event === 'SessionStart') return 'none'
   if (edge.event === 'PreCompact') return 'digest-compact'
   if (edge.event === 'SessionEnd') return 'digest-ended'
   if (edge.taskState === 'completed') return 'digest-ended'
