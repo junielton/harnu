@@ -978,6 +978,40 @@ describe('another provider: the closed call would not go there, so it does not r
     untouched(r)
   })
 
+  it.each<[string, (r: Repo) => void, string]>([
+    ['it is turned off', (r) => flags(r, { memoryConsolidation: false }), 'consolidation-off'],
+    ['agents are blocked', (r) => flags(r, { agentDenied: true }), 'blocked']
+  ])('asks the switch and the block last: %s during the provider check', async (_, change, why) => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    // The model list is read by the provider check: the change lands while that check runs.
+    runs.onRoute = () => {
+      fleet.onRead = () => {
+        fleet.onRead = null
+        change(r)
+      }
+    }
+
+    expect(await beat(r)).toMatchObject({ skipped: why })
+    untouched(r)
+  })
+
+  it('says nothing was sent when the last look throws, and gives the reserve back', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    runs.onRoute = () => {
+      fleet.failing = true
+    }
+
+    expect(await beat(r)).toMatchObject({ skipped: 'check-failed' })
+    fleet.failing = false
+    untouched(r)
+  })
+
   it('starts no process when a quit was asked for right before it would, and charges nothing', async () => {
     const r = await repo('example-web')
     await pin(r)
@@ -1428,5 +1462,64 @@ describe('which session and which repository a tick is about', () => {
     await turn(r, true)
 
     expect((await view(sibling)).enabled).toBe(true)
+  })
+})
+
+describe('a session another model answered', () => {
+  const transcriptOfSession = (n: number): string =>
+    path.join(root, 'transcripts', `${sessionId(n)}.jsonl`)
+  const answered = (n: number, model: string, text: string): void =>
+    fs.appendFileSync(
+      transcriptOfSession(n),
+      JSON.stringify({
+        type: 'assistant',
+        uuid: `a-${n}-${model}`,
+        message: { role: 'assistant', model, content: [{ type: 'text', text }] }
+      }) + '\n'
+    )
+
+  it('is never sent: it is done with, nothing is charged, and the next one goes', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    session(r, 2)
+    answered(1, 'qwen3-coder:30b', 'Kept on this machine.')
+    answered(1, 'claude-opus-5-6', 'Switched half way.')
+    answered(2, 'claude-opus-5-6', 'One file per note.')
+    digest(r, TODAY, 1)
+    const second = digest(r, TODAY, 2)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: second, otherModel: 1 })
+    expect(runs.spawned).toBe(1)
+    expect(calls()[0].stdin).not.toContain('Kept on this machine.')
+    expect(calls()[0].stdin).not.toContain(sessionId(1))
+    expect((await view(r)).pending).toBe(0)
+  })
+
+  it('does not hold the repository when it is the only one', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    answered(1, 'glm-4.6', 'Kept on this machine.')
+    digest(r, TODAY, 1)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
+    expect(runs.spawned).toBe(0)
+    expect(spent(r)).toBe(0)
+    expect((await view(r)).pending).toBe(0)
+  })
+
+  it('is seen in a worktree that has since been removed from beside the checkout', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1, HOUR, path.join(root, 'example-web-gone'))
+    answered(1, 'glm-4.6', 'Kept on this machine.')
+    digest(r, TODAY, 1)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
+    expect(runs.spawned).toBe(0)
   })
 })
