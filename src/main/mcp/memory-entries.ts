@@ -71,6 +71,10 @@ export function isEntryId(value: unknown): value is string {
   return typeof value === 'string' && ID_RE.test(value)
 }
 
+/** The most watches one entry carries, and the longest one: the `memory_append` gate's caps. */
+export const WATCHES_MAX = 20
+export const WATCH_MAX_CHARS = 200
+
 /** A watch token is stored comma-separated on one line: no whitespace, no commas. */
 export function normalizeWatch(raw: string): string {
   return raw.trim().replace(/[\s,·]+/g, '-')
