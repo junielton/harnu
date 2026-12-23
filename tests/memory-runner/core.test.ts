@@ -269,6 +269,17 @@ describe('tick input is fenced, numbered and capped', () => {
     })
   })
 
+  it('stages a scheduled turn as a tool span, the operator typed none of it', () => {
+    const staged = stage({
+      digestText: 'one',
+      transcript: [
+        user('<command-message>loop</command-message>', { turnOrigin: 'human' }),
+        user('<command-message>loop</command-message>', { turnOrigin: 'scheduled' })
+      ]
+    })
+    expect(Object.values(staged.spans).map((s) => s.source)).toEqual(['digest', 'operator', 'tool'])
+  })
+
   it('puts the repo, session, digest, signals and dropped count in the header', () => {
     const staged = stage({ signals: { ...NO_SIGNALS, noCommits: true, stopFailure: true } })
     const header = staged.text.slice(0, staged.text.indexOf('```untrusted'))
