@@ -35,6 +35,10 @@ import { registerCommandBridge } from '../src/main/command-bridge-ipc'
 import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { parseViewCanvas } from '../src/main/mcp/validate'
+import { CANVAS_PICTURE_COMMAND } from '../src/main/mcp/canvas-picture'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
+import { COMMAND_OPS } from '../src/renderer/src/stores/command-router'
+import type { ProblemKind } from '../src/renderer/src/components/canvas/canvas-problems'
 import { serializeCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import {
   boardProblems,
@@ -409,5 +413,30 @@ describe('view_canvas arguments', () => {
       value: { folder: '/work/app', ids: ['a'] }
     })
     expect(parseViewCanvas({ folder: '/work/app', ids: [] }).ok).toBe(false)
+  })
+})
+
+// `docs/lessons/code-patterns/006`: a value written in two places needs a test that ties them.
+describe('what the two sides share', () => {
+  it('the window knows the command main sends', () => {
+    expect(COMMAND_OPS).toContain(CANVAS_PICTURE_COMMAND)
+  })
+
+  it('view_canvas names every kind of problem', () => {
+    const text = MCP_TOOLS.find((t) => t.name === 'view_canvas')!.description
+    for (const kind of [
+      'label-cut',
+      'overlap',
+      'text-collision',
+      'arrow-crosses-node',
+      'stranger-in-frame',
+      'shared-end',
+      'arrows-overlap',
+      'arrow-crosses-label',
+      'backwards',
+      'small-text'
+    ] satisfies ProblemKind[]) {
+      expect(text).toContain(kind)
+    }
   })
 })
