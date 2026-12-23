@@ -363,6 +363,72 @@ describe('I2: what the next handoff quotes', () => {
   })
 })
 
+describe('a removed worktree’s recovered digest carries the session’s own stamp', () => {
+  const gone = (): string => join(repo, '.claude', 'worktrees', 'removed')
+
+  /** Cleanup's orphan pass over one old session of the removed worktree. */
+  const recover = (branch: string | null, path?: string): Promise<void> =>
+    engine.digestTranscriptInto({
+      sessionId: sid(1),
+      transcriptPath:
+        path ??
+        transcript(sid(1), {
+          folder: gone(),
+          branch: branch ?? 'HEAD',
+          at: MARCH,
+          last: 'An old conclusion.'
+        }),
+      folder: gone(),
+      memoryFolder: repo,
+      branch,
+      mtimeMs: Date.parse(MARCH) + 60_000
+    })
+
+  it('dates, stamps and times the page by the last activity, on its own branch', async () => {
+    await recover('feat/old')
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md'])
+    const text = page(pages()[0]!)
+    expect(text).toContain('· branch `feat/old` · recovered from a removed folder ·')
+    expect(text).toContain('at=2026-03-04')
+    expect(text).toContain('branch=feat/old')
+    expect(text).not.toContain('2026-12-23')
+    const mtime = statSync(join(sessionsDir(), pages()[0]!)).mtimeMs
+    expect(mtime).toBe(Date.parse(MARCH) + 60_000)
+  })
+
+  it.each([null, 'HEAD'])(
+    'stamps no branch, never the one checked out today, for a branch of %s',
+    async (branch) => {
+      await recover(branch)
+      const text = page(pages()[0]!)
+      expect(text).not.toContain('branch')
+    }
+  )
+
+  it('falls back to the transcript’s file time when no line says when', async () => {
+    const path = transcript(sid(1), { folder: gone() })
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/"timestamp":"[^"]*",/g, ''))
+    await recover('feat/old', path)
+    expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md'])
+  })
+
+  it('leaves what the handoff of a session on main says', async () => {
+    const write = createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => undefined
+    })
+    const hot = join(memoryDirFor(repo), 'hot.md')
+    await write(repo, sid(9))
+    const before = readFileSync(hot, 'utf8')
+    await recover('feat/old')
+    expect(pages()).toHaveLength(1)
+    await write(repo, sid(9))
+    expect(readFileSync(hot, 'utf8')).toBe(before)
+  })
+})
+
 describe('I3: never twice', () => {
   it('skips a session digested under any date, in sessions or in the archive', async () => {
     transcript(sid(1))
