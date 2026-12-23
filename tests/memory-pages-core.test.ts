@@ -8,6 +8,7 @@ import * as path from 'node:path'
 import { parseMemoryPage } from '../src/main/mcp/memory-core'
 import { mintEntryId } from '../src/main/mcp/memory-entries'
 import {
+  markPageSuperseded,
   parseTypedPage,
   pickPageName,
   renderTypedPage,
@@ -282,5 +283,38 @@ describe('typed page frontmatter round-trips and requires evidence', () => {
     expect(res).toMatchObject({ ok: false, error: 'BAD_ENTRY' })
     expect(await fs.readdir(dir)).toEqual([])
     if (!res.ok) expect(res.detail).not.toContain(TOKEN)
+  })
+})
+
+describe('a byte order mark at the start of a typed page', () => {
+  const page = (eol: string): string =>
+    '\ufeff' +
+    renderTypedPage(
+      {
+        id: 'e-1a2b3c4d',
+        kind: 'rule',
+        title: 'Never a bare git stash',
+        valid_from: '2026-11-04',
+        author: 'agent',
+        evidence: ['[[decisions]]']
+      },
+      'The stash stack is shared.\n'
+    ).replace(/\n/g, eol)
+
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n']
+  ])('is read past (%s)', (_name, eol) => {
+    expect(parseTypedPage(page(eol))?.fields.id).toBe('e-1a2b3c4d')
+  })
+
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n']
+  ])('stays in the file when only superseded_by is added (%s)', (_name, eol) => {
+    const marked = markPageSuperseded(page(eol), 'e-99999999', new Set())
+    expect(marked).not.toBeNull()
+    expect(marked!.startsWith('\ufeff---')).toBe(true)
+    expect(marked!.replace(`superseded_by: e-99999999${eol}`, '')).toBe(page(eol))
   })
 })
