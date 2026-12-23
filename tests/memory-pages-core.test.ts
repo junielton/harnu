@@ -9,6 +9,7 @@ import { parseMemoryPage } from '../src/main/mcp/memory-core'
 import { mintEntryId } from '../src/main/mcp/memory-entries'
 import { parseMemoryAppend } from '../src/main/mcp/validate'
 import {
+  markPageRetracted,
   markPageSuperseded,
   parseTypedPage,
   pickPageName,
@@ -317,6 +318,44 @@ describe('a byte order mark at the start of a typed page', () => {
     expect(marked).not.toBeNull()
     expect(marked!.startsWith('\ufeff---')).toBe(true)
     expect(marked!.replace(`superseded_by: e-99999999${eol}`, '')).toBe(page(eol))
+  })
+})
+
+describe('the one writer of retracted (memory U3 S-5, K1)', () => {
+  const page = (eol: string, over: Partial<TypedPageFields> = {}): string =>
+    renderTypedPage(
+      {
+        id: 'e-1a2b3c4d',
+        kind: 'rule',
+        title: 'Never a bare git stash',
+        valid_from: '2026-11-04',
+        author: 'worker',
+        evidence: ['[[decisions]]'],
+        proposal: 'p-2026-11-04-0001',
+        ...over
+      },
+      'The stash stack is shared.\n'
+    ).replace(/\n/g, eol)
+
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n']
+  ])('adds the key before proposal and changes no other line (%s)', (_name, eol) => {
+    const marked = markPageRetracted(page(eol), '2026-11-10')!
+    expect(marked).toContain(`retracted: 2026-11-10${eol}proposal: p-2026-11-04-0001`)
+    expect(marked.replace(`retracted: 2026-11-10${eol}`, '')).toBe(page(eol))
+    expect(parseTypedPage(marked)?.fields.retracted).toBe('2026-11-10')
+  })
+
+  it('keeps superseded_by above it', () => {
+    const marked = markPageRetracted(page('\n', { superseded_by: 'e-99999999' }), '2026-11-10')!
+    expect(marked).toContain('superseded_by: e-99999999\nretracted: 2026-11-10\n')
+  })
+
+  it('writes nothing on a page already retracted, or one that is not typed', () => {
+    expect(markPageRetracted(markPageRetracted(page('\n'), '2026-11-10')!, '2026-11-11')).toBeNull()
+    expect(markPageRetracted('# Decisions\n', '2026-11-10')).toBeNull()
+    expect(markPageRetracted(page('\n'), '2026-11-10\nauthor: human')).toBeNull()
   })
 })
 
