@@ -14,6 +14,8 @@ import {
   ArrowDownToLine,
   ArrowUp,
   ArrowUpToLine,
+  ChevronsRight,
+  Minus,
   Palette,
   Square,
   SquareRoundCorner
@@ -64,6 +66,8 @@ const TONE_SWATCH: Readonly<Record<string, string>> = {
   green: 'bg-green-soft border-green',
   amber: 'bg-warning-soft border-warning',
   red: 'bg-red-soft border-red',
+  blue: 'bg-blue-soft border-blue',
+  purple: 'bg-purple-soft border-purple',
   muted: 'bg-bg border-border'
 }
 
@@ -76,6 +80,8 @@ const TONE_LINE: Readonly<Record<string, string>> = {
   green: 'text-green',
   amber: 'text-warning',
   red: 'text-red',
+  blue: 'text-blue',
+  purple: 'text-purple',
   muted: 'text-text-3'
 }
 
@@ -89,6 +95,8 @@ const WIDTH: Readonly<Record<string, number>> = { thin: 1, regular: 1.5, bold: 2
 const SIZE_TEXT: Readonly<Record<string, string>> = { s: 'S', m: 'M', l: 'L', xl: 'XL' }
 
 const ALIGN_ICON = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const
+
+const MOTION_ICON = { none: Minus, flow: ChevronsRight } as const
 
 const LAYER_ICON = {
   back: ArrowDownToLine,
@@ -213,6 +221,11 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
             <component
               :is="ALIGN_ICON[value as keyof typeof ALIGN_ICON]"
               v-else-if="key === 'align'"
+              :size="16"
+            />
+            <component
+              :is="MOTION_ICON[value as keyof typeof MOTION_ICON]"
+              v-else-if="key === 'motion'"
               :size="16"
             />
             <span v-else-if="key === 'fontSize'" class="text-caption leading-none">{{

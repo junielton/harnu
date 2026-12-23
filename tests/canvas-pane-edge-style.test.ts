@@ -224,12 +224,12 @@ async function switchTheme(w: VueWrapper, vars: Record<string, string>): Promise
 
 // ── the panel for a selected arrow ──────────────────────────────────────────
 describe('DiagramPane arrow styles — the panel for a selected arrow (T536 U5)', () => {
-  it('an arrow alone shows Color (five options, line glyphs) and Stroke, and no Layers', async () => {
+  it('an arrow alone shows Color (seven options, line glyphs) and Stroke, and no Layers', async () => {
     const w = await mountPaneReady(BOARD)
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
     expect(layersShown(w)).toBe(false)
 
     const tones = w.findAll('[data-testid^="canvas-prop-tone-"]')
@@ -238,13 +238,15 @@ describe('DiagramPane arrow styles — the panel for a selected arrow (T536 U5)'
       'canvas-prop-tone-green',
       'canvas-prop-tone-amber',
       'canvas-prop-tone-red',
+      'canvas-prop-tone-blue',
+      'canvas-prop-tone-purple',
       'canvas-prop-tone-muted'
     ])
     expect(has(w, 'canvas-prop-tone-accent')).toBe(false)
     // Line glyphs, not the node swatches.
     expect(
       w.findAll('[data-testid="canvas-prop-group-tone"] [data-testid="canvas-prop-glyph"]')
-    ).toHaveLength(5)
+    ).toHaveLength(7)
     expect(has(w, 'canvas-prop-swatch')).toBe(false)
     expect(has(w, 'canvas-prop-strokeWidth-thin')).toBe(false)
     expect(has(w, 'canvas-prop-corners-sharp')).toBe(false)

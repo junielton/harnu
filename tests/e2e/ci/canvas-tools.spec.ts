@@ -989,13 +989,17 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         expect(await edgeDash(edgeId), 'a styled-by-tone arrow is solid').toBeNull()
 
         // A click on the middle of the arrow selects it, and the panel offers an arrow's
-        // groups only: tone and stroke, no Layers, and no accent tone.
+        // groups only: tone, stroke and motion, no Layers, and no accent tone.
         await clickEdge(edgeId)
         if (!(await option('tone', 'amber').isVisible()))
           await pane.getByTestId('canvas-properties-toggle').click()
         await expect(pane.getByTestId('canvas-prop-group-tone')).toBeVisible()
         await expect(pane.getByTestId('canvas-prop-group-stroke')).toBeVisible()
-        expect(await groupKeys(), 'an arrow takes tone and stroke only').toEqual(['stroke', 'tone'])
+        expect(await groupKeys(), 'an arrow takes tone, stroke and motion').toEqual([
+          'motion',
+          'stroke',
+          'tone'
+        ])
         await expect(pane.getByTestId('canvas-layers')).toHaveCount(0)
         await expect(option('tone', 'accent')).toHaveCount(0)
         await expect(option('tone', 'amber')).toHaveAttribute('aria-checked', 'true')

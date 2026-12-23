@@ -377,7 +377,7 @@ describe('DiagramPane properties panel — when it shows', () => {
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
     expect(layers(w)).toBe(false)
   })
 
