@@ -2498,7 +2498,7 @@
   },
   "bundledSkills": {
     "title": "Skills inclusas",
-    "hint": "Skills que o Harnu traz. Todas desligadas por padrão — ligue as que você quer que as sessões deste projeto possam usar. Uma skill ligada é copiada para a pasta do próprio Harnu e entregue à sessão; uma skill desligada nunca é copiada, então a sessão não consegue vê-la.",
+    "hint": "Skills que o Harnu traz. A maioria fica desligada até você ligar para as sessões que devem usá-las. Uma skill ligada é copiada para a pasta do próprio Harnu e entregue à sessão; uma skill desligada nunca é copiada, então a sessão não consegue vê-la.",
     "empty": "Nenhuma skill inclusa nesta build.",
     "on": "Ligada",
     "off": "Desligada",
