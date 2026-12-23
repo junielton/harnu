@@ -259,6 +259,7 @@ export type GitEvidence =
   | { kind: 'not-a-repo' }
   | { kind: 'unavailable' } // the folder is gone (orphan); S-5
   | { kind: 'branch-gone' } // an import: the session's branch no longer resolves
+  | { kind: 'not-found' } // an import: it ran git, and its branch holds no commit of its own
 
 /** Why a digest is being written; picks the header verb. */
 export type DigestReason = 'ended' | 'idle' | 'compact' | 'catch-up' | 'orphan' | 'import'
@@ -416,6 +417,11 @@ function evidenceContent(input: DigestRenderInput): string {
   } else if (git.kind === 'branch-gone') {
     // Not "none": nobody can say what the session committed.
     lines.push("_The session's branch is gone or unknown: no commits are claimed._")
+  } else if (git.kind === 'not-found') {
+    // A rebase, a squash or a reused branch name all look like this long after the session.
+    lines.push(
+      '_The session ran git, but no commit of its own is on its branch: none are claimed._'
+    )
   } else if (plan.evidence === 'no-commits') {
     lines.push('**Commits (0)** — none in this session')
     if (repo && repo.dirtyCount > 0) lines.push('', dirtyLine(repo.dirtyCount))

@@ -121,7 +121,10 @@ export async function writeDigest(
   })
   if (res.ok && imported) {
     const at = imported.at / 1000
-    await fs.utimes(join(loc.memoryDir, `${page}.md`), at, at)
+    // The page is written: a time that cannot be set is not a failed digest.
+    await fs.utimes(join(loc.memoryDir, `${page}.md`), at, at).catch((err) => {
+      console.warn('[memory-digest] page time not set', err)
+    })
   }
   return res
 }

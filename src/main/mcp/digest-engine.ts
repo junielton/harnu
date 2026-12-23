@@ -325,6 +325,20 @@ export function createDigestEngine(
     }
   }
 
+  /** The facts of the session's subagent transcripts. */
+  async function subagentFacts(id: string): Promise<TranscriptFacts[]> {
+    const out: TranscriptFacts[] = []
+    for (const path of (await deps.subagentTranscripts?.(id)) ?? []) {
+      out.push((await deps.readFacts(path)).facts)
+    }
+    return out
+  }
+
+  /** Whether the session, or a subagent of it, ran a git command that can change history. */
+  async function ranGit(id: string, facts: TranscriptFacts): Promise<boolean> {
+    return sessionWindows(facts, await subagentFacts(id), deps.now()).length > 0
+  }
+
   /**
    * Narrows `repo` evidence to the commits whose committer time falls inside one of the session's
    * git-call windows, its subagents' included (S-4, D-5). The rest are counted, not listed.
@@ -336,10 +350,7 @@ export function createDigestEngine(
     facts: TranscriptFacts
   ): Promise<{ git: GitEvidence; otherCommits: number }> {
     if (git.kind !== 'repo' || git.commits.length === 0) return { git, otherCommits: 0 }
-    const subagents: TranscriptFacts[] = []
-    for (const path of (await deps.subagentTranscripts?.(id)) ?? []) {
-      subagents.push((await deps.readFacts(path)).facts)
-    }
+    const subagents = await subagentFacts(id)
     const attributed = attributeEvidence(git, facts, sessionWindows(facts, subagents, deps.now()))
     let out = attributed.git
     if (attributed.narrowed && out.kind === 'repo' && out.commits.length > 0) {
@@ -571,6 +582,10 @@ export function createDigestEngine(
     }
     const own = await attribute(a.sessionId, dir, probed, facts)
     let git = own.git
+    // History may have been rewritten since: "none" is only true of a session that ran no git.
+    if (git.kind === 'repo' && git.commits.length === 0 && (await ranGit(a.sessionId, facts))) {
+      return { git: { kind: 'not-found' }, otherCommits: own.otherCommits }
+    }
     if (git.kind === 'repo' && git.commits.length > 0 && git.fileStats.length === 0) {
       const hashes = git.commits.map((c) => c.hash)
       const fileStats = deps.commitFileStats ? await deps.commitFileStats(dir, hashes) : []
