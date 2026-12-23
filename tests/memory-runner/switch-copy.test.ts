@@ -48,13 +48,19 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(text).toMatch(/transcript excerpts/i)
     expect(text).toMatch(/this repo's sessions/i)
     expect(text).toMatch(/model provider/i)
-    expect(text).toMatch(/`claude` CLI/)
+    expect(text).toMatch(/claude CLI/)
     expect(text).toMatch(/off until you turn it on/i)
     expect(text).toMatch(/turn it off/i)
 
     const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
-    expect(translated).toMatch(/`claude`/)
+    expect(translated).toMatch(/claude/)
     expect(translated).not.toBe(text)
+  })
+
+  it('writes the disclosure as plain text, with no markup the dialog would show as characters', () => {
+    for (const locale of [en, ptBR]) {
+      expect((locale.folderMenu as Menu).memoryConsolidationDisclosure).not.toContain('`')
+    }
   })
 
   it('words every reason a sweep can be skipped for, in both locales', () => {
