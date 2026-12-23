@@ -403,6 +403,14 @@ describe('tick input is fenced, numbered and capped', () => {
     expect(said(transcript).map(([source]) => source)).toEqual(['tool', 'tool', 'operator'])
   })
 
+  it('keeps what the operator did type, however it is worded or sent', () => {
+    const transcript = [
+      user('Another Claude session is stuck, look at it.', BY_HAND),
+      user('Typed in a client that runs on the SDK.', { ...BY_HAND, turnOrigin: 'sdk' })
+    ]
+    expect(said(transcript).map(([source]) => source)).toEqual(['operator', 'operator'])
+  })
+
   it('puts the repo, session, digest, signals and dropped count in the header', () => {
     const staged = stage({ signals: { ...NO_SIGNALS, noCommits: true, stopFailure: true } })
     const header = staged.text.slice(0, staged.text.indexOf('```untrusted'))
