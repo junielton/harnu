@@ -107,7 +107,7 @@ const waiting = (): { value: ReadonlySet<string> } =>
   }
 
 const covered = ref(false)
-/** The folder the mounted strip shows: a strip stays mounted when the operator switches folders. */
+/** The folder the mounted strip shows: one test gives the same strip another folder, whose tabs share ids. */
 const shownFolder = ref(A)
 let wrapper: VueWrapper | null = null
 /** The operator's group and its session tab, and the group under test with the tab it shows. */
@@ -584,6 +584,22 @@ describe('the tabs on screen', () => {
     await scrollTo(0)
     await agentOpensFile('room.md')
     expect(scroll).toBe(0)
+  })
+
+  it('keeps the shine of a tab that lands just before the first one in view', async () => {
+    width = 250
+    await strip({ after: 8 })
+    // The first tab in view starts at the list's left edge, so the new tab is drawn where that one was, and only the
+    // scroll that keeps the tabs still takes it out of view.
+    await scrollTo(100)
+    const file = await agentOpensFile()
+    expect(scroll).toBe(200)
+    expect(shine(file)).toBeNull()
+    expect(waiting().value.has(file)).toBe(true)
+    expect(end('left')).toBe('new')
+
+    await scrollTo(100)
+    expect(shine(file)).not.toBeNull()
   })
 })
 
