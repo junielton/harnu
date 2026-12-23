@@ -144,6 +144,7 @@ describe('view_canvas with no picture', () => {
     const none = await viewCanvas({}, wired({ window: 'none' }).bridge)
     expect(none.isError).toBe(true)
     expect(text(none)).toContain('NO_WINDOW')
+    expect(JSON.parse(text(none))).toMatchObject({ ok: false, error: 'NO_WINDOW' })
 
     // A window whose renderer has not announced itself yet.
     const early = await viewCanvas({}, wired({ window: 'up', ready: false }).bridge)
@@ -197,6 +198,7 @@ describe('view_canvas with no picture', () => {
     expect(missing.isError).toBe(true)
     const outside = await viewCanvas({ path: 'board.harnucanvas.json' }, bridge)
     expect(text(outside)).toContain('PATH_NOT_ALLOWED')
+    expect(JSON.parse(text(outside))).toMatchObject({ ok: false, error: 'PATH_NOT_ALLOWED' })
   })
 })
 
