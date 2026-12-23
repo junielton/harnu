@@ -613,4 +613,82 @@ test.describe('canvas boards: the session sees the board (canvas map S-4)', () =
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show())
     }
   })
+
+  test('draws a board whose texts hold characters XML refuses', async () => {
+    // Control characters, a coloured terminal line, two noncharacters and each half of an emoji.
+    const bad = ['\u0001', '\u000b', '\u001b[31m', '\ufffe', '\uffff', '\ud83d', '\ude00']
+    const rel = '.harnu/out/canvas/xml.harnucanvas.json'
+    const all = bad.join('x')
+    const drawn = await shown('draw_canvas', {
+      path: rel,
+      open: false,
+      ops: [
+        { op: 'add_node', shape: 'box', key: 'a', label: `build ${all} FAILED 😀 日本語` },
+        {
+          op: 'add_node',
+          shape: 'box',
+          key: 'b',
+          label: 'Ship',
+          props: { subtitle: `sub ${all}` }
+        },
+        {
+          op: 'add_node',
+          shape: 'harnu/mockup-card',
+          key: 'c',
+          label: 'card',
+          props: { title: `t ${all}`, subtitle: `s ${all}`, body: `b ${all}` }
+        },
+        { op: 'add_node', shape: 'frame', label: `phase ${all}`, props: { around: ['a', 'b'] } },
+        { op: 'add_edge', source: 'a', target: 'b', label: `then ${all}` }
+      ]
+    })
+    expect(drawn.body).not.toHaveProperty('pictureError')
+    expect(drawn.png).not.toBeNull()
+    keep('xml', drawn.png!)
+    // The file keeps what the session sent.
+    const saved = JSON.parse(readFileSync(join(folder, rel), 'utf8')) as {
+      nodes: { label?: string }[]
+    }
+    expect(saved.nodes.some((n) => n.label === `build ${all} FAILED 😀 日本語`)).toBe(true)
+  })
+
+  test('names a card whose text does not fit', async () => {
+    const card = (id: string, x: number, height: number, props: Record<string, unknown>) => ({
+      id,
+      x,
+      y: 0,
+      width: 240,
+      height,
+      shape: 'harnu/mockup-card',
+      label: id,
+      props
+    })
+    const rel = writeBoard(
+      'cards',
+      [
+        // Too short for its subtitle: the line is sliced.
+        card('sliced', 0, 44, { title: 'Checkout', subtitle: 'the payment step' }),
+        // Too short for its body: lines are dropped.
+        card('dropped', 280, 80, {
+          title: 'Checkout',
+          subtitle: 'the payment step',
+          body: 'one\ntwo\nthree\nfour\nfive'
+        }),
+        // Everything fits.
+        card('fits', 560, 120, {
+          title: 'Checkout',
+          subtitle: 'the payment step',
+          status: 'blocked',
+          body: 'Waits for the key.'
+        })
+      ],
+      []
+    )
+    const res = await shown('view_canvas', { path: rel })
+    keep('cards', res.png!)
+    expect(res.body.problems).toEqual([
+      { kind: 'label-cut', ids: ['sliced'] },
+      { kind: 'label-cut', ids: ['dropped'] }
+    ])
+  })
 })

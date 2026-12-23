@@ -2142,4 +2142,12 @@ describe('draw_canvas — canvas map S-4', () => {
     // And say when nothing was checked.
     expect(description).toMatch(/say that the drawing was not checked/i)
   })
+
+  it('offers no router beside telling the session not to give one', () => {
+    const tool = MCP_TOOLS.find((t) => t.op === 'draw_canvas')!
+    expect(tool.description).toMatch(/do not give arrows a `router`/i)
+    const ops = (tool.inputSchema as unknown as { shape: { ops: { description: string } } }).shape
+      .ops.description
+    expect(ops).not.toMatch(/router/i)
+  })
 })
