@@ -892,7 +892,7 @@
         "weak": "Substituir aposenta a página antiga. Manter as duas grava esta ao lado.",
         "acceptReplacingEntry": "Aceitar grava a página. A entrada substituída continua no decisions.md, marcada como substituída.",
         "weakEntry": "Substituir marca a entrada antiga como substituída; ela continua no arquivo. Manter as duas grava esta ao lado.",
-        "beside": "Aceitar grava esta ao lado da página com esse título; nada é substituído."
+        "beside": "Aceitar grava esta ao lado da página que já existe; nada é substituído."
       },
       "accept": "Aceitar",
       "replace": "Substituir",

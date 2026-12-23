@@ -31,6 +31,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A digest recovered from a removed worktree keeps its own date.** When Cleanup recovered an old session, the page was dated the day of the recovery and stamped with the branch your repo was on, so the handoff could quote months-old work as the last session on `main`. It now carries the session's last activity and its own branch, or none, and that branch is not listed as in flight. Pages already written stay as they are.
 - **The handoff no longer hides open work.** A mission step with one pull request merged and a follow-up still open can stay as the next action, with the open one named and without another step’s request; the step your session is linked to comes first. A second session's check still pending on a merged step is listed under open questions, in one row however many steps wait for one. A question carried over from an earlier session says how old it is, and a session whose latest digest entry is empty keeps its own earlier conclusion.
+- **Invisible text no longer reaches project memory through a title.** Harnu now removes Unicode "tag" characters, which show nothing on screen but can spell words, from text it quotes into `hot.md` and session digests.
 - **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
 
 ## 2026-12-22

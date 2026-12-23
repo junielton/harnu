@@ -892,7 +892,7 @@
         "weak": "Replace retires the old page. Keep both writes this one beside it.",
         "acceptReplacingEntry": "Accept writes the page. The entry it replaces stays in decisions.md, marked as replaced.",
         "weakEntry": "Replace marks the old entry as replaced; it stays in the file. Keep both writes this one beside it.",
-        "beside": "Accept writes it beside the page with that title; nothing is replaced."
+        "beside": "Accept writes it beside the page that already exists; nothing is replaced."
       },
       "accept": "Accept",
       "replace": "Replace",
