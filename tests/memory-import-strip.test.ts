@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryImportStrip from '../src/renderer/src/components/MemoryImportStrip.vue'
 import { useMemoryImportStore } from '../src/renderer/src/stores/memory-import'
 import type { MemoryImportState } from '../src/preload'
@@ -88,6 +89,17 @@ describe('the import strip against a double-click', () => {
   })
 })
 
+/** The singular form of a Brazilian sentence, as the locale file words it. */
+function ptOne(...path: string[]): string {
+  const found = path.reduce<unknown>(
+    (node, key) => (node as Record<string, unknown>)[key],
+    ptBR.memoryPane.import
+  )
+  return String(found)
+    .split(' | ')[0]!
+    .replace(/\{(count|total)\}/, '1')
+}
+
 describe('the import strip’s words', () => {
   const one: MemoryImportState = {
     phase: 'done',
@@ -105,15 +117,15 @@ describe('the import strip’s words', () => {
 
     i18n.global.locale.value = 'pt-BR'
     await push(one)
-    const pt = wrapper.text()
-    expect(pt).toContain('1 falhou.')
-    expect(pt).toContain('1 curta demais')
-    expect(pt).toContain('1 sendo registrada,')
-    expect(pt).toContain('1 rodando ou ativa nos últimos 5 minutos')
+    const strip = wrapper.text()
+    expect(strip).toContain(ptOne('failed'))
+    expect(strip).toContain(ptOne('skip', 'too-short'))
+    expect(strip).toContain(ptOne('skip', 'busy'))
+    expect(strip).toContain(ptOne('skip', 'running'))
     await push({ phase: 'running', done: 0, total: 1 })
-    expect(announced()).toBe('Gravando o digest de 1 sessão…')
+    expect(announced()).toBe(ptOne('writingStarted'))
     await push({ ...READY, beforeOn: 1 })
-    expect(wrapper.text()).toContain('1 rodou antes de os digests serem religados')
+    expect(wrapper.text()).toContain(ptOne('beforeOn'))
   })
 
   it('stops saying sessions lack a digest once all have one, and keeps the button', async () => {
