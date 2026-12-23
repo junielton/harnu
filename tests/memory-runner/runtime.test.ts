@@ -800,3 +800,53 @@ describe('the main process stays responsive', () => {
     expect(new Set(loop.checked).size).toBe(4)
   })
 })
+
+describe('a saved state that cannot be read back', () => {
+  const saved = (): string => path.join(env.userData, 'memory-runner', 'state.json')
+  const aside = (): string[] =>
+    fs.readdirSync(path.dirname(saved())).filter((f) => f.startsWith('state.json.unreadable-'))
+
+  it.each([
+    ['text that is not JSON', '{ "repos": { half'],
+    ['JSON that is not a state', 'null'],
+    ['a repository entry with its fields gone', '{"repos":{"/x":{}},"spentAll":{}}']
+  ])('keeps %s aside and calls no model until the next day', async (_, content) => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    fs.writeFileSync(saved(), content)
+
+    expect((await beat(r)).skipped).toBe('state-unreadable')
+    expect((await beat(r, HOUR + 5_000)).skipped).toBe('state-unreadable')
+    expect(calls()).toEqual([])
+    expect(aside()).toHaveLength(1)
+    expect(fs.readFileSync(path.join(path.dirname(saved()), aside()[0]), 'utf8')).toBe(content)
+    expect(notices.map((n) => n.title)).toEqual([
+      'Memory consolidation paused for today: its saved state could not be read'
+    ])
+
+    vi.setSystemTime(new Date(2026, 10, 11, 0, 5, 0).getTime())
+    expect((await beat(r)).status).toBe('ok')
+    expect(calls()).toHaveLength(1)
+  })
+
+  it.skipIf(process.getuid?.() === 0)(
+    'never writes over a state it was not allowed to read',
+    async () => {
+      const r = await repo('example-web')
+      await pin(r)
+      digest(r, TODAY, 1)
+      await turn(r, true)
+      const before = fs.readFileSync(saved(), 'utf8')
+      fs.chmodSync(saved(), 0o000)
+
+      await advance(5_000)
+      await settle()
+      fs.chmodSync(saved(), 0o600)
+
+      expect(calls()).toEqual([])
+      expect(fs.readFileSync(saved(), 'utf8')).toBe(before)
+    }
+  )
+})
