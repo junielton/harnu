@@ -325,8 +325,9 @@ describe('what the stager reads', () => {
       return JSON.stringify({ type: 'filler', pad: 'x'.repeat(bytes - empty.length) }) + '\n'
     }
     const size = (text: string): number => Buffer.byteLength(text)
-    // What is read of a transcript, from its end.
-    const tail = 32 * 1024 * 1024
+    // What is read of a transcript, from its end. It is parsed in one go on the app's main process,
+    // so it is no more than the cap needs: at most 19.6 MiB was needed on the measured transcripts.
+    const tail = 24 * 1024 * 1024
     // The window opens this many bytes into the cut line.
     const into = 4_001
     const fill = filler(tail + into - size(cutLine) - size(recent))
