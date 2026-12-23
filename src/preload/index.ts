@@ -36,6 +36,9 @@ import type {
 } from '../main/browser/state-types'
 import type { TerminalChipState } from '../main/terminal-registry'
 import type { CardView } from '../main/your-move/core'
+import type { MemoryImportAction, MemoryImportResult } from '../main/memory-import-ipc'
+import type { ImportState as MemoryImportState } from '../main/mcp/digest-import'
+export type { MemoryImportResult, MemoryImportState }
 import type {
   InspectNowResult,
   YourMoveExitResult,
@@ -2109,6 +2112,17 @@ const api = {
     ipcRenderer.invoke('memory:sessionDigests:get', { folder }),
   memorySessionDigestsSet: (folder: string, enabled: boolean): Promise<SessionDigestsResult> =>
     ipcRenderer.invoke('memory:sessionDigests:set', { folder, enabled }),
+  // The operator's import of digests for older sessions: count, run, stop; changes are pushed.
+  memoryImport: (folder: string, action: MemoryImportAction): Promise<MemoryImportResult> =>
+    ipcRenderer.invoke('memory:import', { folder, action }),
+  onMemoryImportChanged: (
+    cb: (change: { checkout: string; state: MemoryImportState }) => void
+  ): (() => void) => {
+    const listener = (_e: unknown, change: { checkout: string; state: MemoryImportState }): void =>
+      cb(change)
+    ipcRenderer.on('memory:import:changed', listener)
+    return () => ipcRenderer.removeListener('memory:import:changed', listener)
+  },
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),

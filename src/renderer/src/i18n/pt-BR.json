@@ -782,11 +782,48 @@
     "timelineEmpty": "Ainda sem digests de sessão — eles aparecem aqui conforme as sessões se encerram.",
     "openSession": "Abrir sessão",
     "sessionNotFound": "Essa sessão não está carregada.",
+    "import": {
+      "idle": "Sessões anteriores à captura não têm digest.",
+      "open": "Importar sessões antigas",
+      "counting": "Contando sessões…",
+      "ready": "{count} sessão para importar, de {from}. | {count} sessões para importar, de {from} a {to}.",
+      "local": "Nenhum modelo é chamado e nada é enviado para fora.",
+      "gone": "{count} rodou em uma pasta que foi removida. | {count} rodaram em pastas que foram removidas.",
+      "beforeOn": "{count} rodaram antes de os digests serem religados, inclusive as de quando estavam desligados.",
+      "run": "Importar",
+      "cancel": "Cancelar",
+      "writing": "Gravando {done} de {total}…",
+      "stop": "Parar",
+      "written": "{count} digest gravado. | {count} digests gravados.",
+      "failed": "{count} falharam.",
+      "leftOut": "Ficaram de fora: {list}.",
+      "skip": {
+        "has-digest": "{count} já com digest",
+        "running": "{count} rodando agora",
+        "too-short": "{count} curtas demais",
+        "off": "{count} com digests desligados",
+        "busy": "{count} sendo registradas agora"
+      },
+      "stopped": {
+        "operator": "Parado. O que foi gravado fica.",
+        "off": "Parado: os digests de sessão foram desligados.",
+        "switch-unreadable": "Parado: o arquivo da chave de digests não pode ser lido."
+      },
+      "nothing": "Nada para importar.",
+      "off": "Os digests de sessão estão desligados nesta pasta.",
+      "turnOn": "Ligar",
+      "error": {
+        "switch-unreadable": "O arquivo da chave de digests não pode ser lido, então nada é importado.",
+        "unsafe-root": "Esta pasta não guarda memória de projeto.",
+        "failed": "Não foi possível contar as sessões."
+      },
+      "close": "Fechar"
+    },
     "evidence": {
       "noCommits": "Sem commits",
       "noGit": "Sem git",
       "orphan": "Recuperado",
-      "noCommitsHint": "Escrito só a partir da conversa: a sessão não fez commits.",
+      "noCommitsHint": "Escrito só a partir da conversa: nenhum commit é atribuído à sessão.",
       "noGitHint": "Esta pasta não é um repositório git, então o digest não tem evidência de git.",
       "orphanHint": "Recuperado do transcript de uma pasta removida antes de o Cleanup poder mandá-lo para a lixeira."
     }

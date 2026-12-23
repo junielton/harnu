@@ -40,7 +40,10 @@ import {
   type CatchUpSession,
   type DigestEngine,
   type DigestEngineDeps,
-  type EngineSession
+  type EngineSession,
+  type ImportArgs,
+  type ImportOutcome,
+  type ImportStamp
 } from './mcp/digest-engine'
 import {
   commitFileStats,
@@ -90,25 +93,37 @@ async function resolveSession(sessionId: string): Promise<EngineSession | null> 
   return null
 }
 
-/** Write a digest page through the memory write path. */
-async function writeDigest(
+/**
+ * Write a digest page through the memory write path. An imported page is stamped with its
+ * session's own date and branch, and its file carries that time too: the handoff orders one
+ * day's pages by it.
+ */
+export async function writeDigest(
   folder: string,
   page: string,
   entry: string,
-  sessionId: string
+  sessionId: string,
+  imported?: ImportStamp
 ): Promise<{ ok: boolean; error?: string; detail?: string }> {
   const loc = await resolveMemoryLocation(folder)
-  return appendMemoryEntry({
+  const branch = imported ? imported.branch : loc.branch
+  const res = await appendMemoryEntry({
     memoryDir: loc.memoryDir,
     page,
     entry,
     author: 'agent',
     // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
-    ...(loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
+    ...(branch ? { branch: sanitizeQuoted(branch) } : {}),
     sessionId,
     ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
+    ...(imported ? { stampAt: imported.at } : {}),
     now: Date.now()
   })
+  if (res.ok && imported) {
+    const at = imported.at / 1000
+    await fs.utimes(join(loc.memoryDir, `${page}.md`), at, at)
+  }
+  return res
 }
 
 /**
@@ -117,13 +132,13 @@ async function writeDigest(
  * copies a legacy `.capy/` into `.harnu/` for the checkout), so asking about an unsafe root
  * such as the home directory never writes there.
  */
-async function memoryCheckout(folder: string): Promise<string> {
+export async function memoryCheckout(folder: string): Promise<string> {
   const meta = await probeGitMeta(folder)
   return resolveMemoryCheckout(folder, meta.repoId)
 }
 
 /** Whether the folder is still there; any answer but "it is missing" counts as there. */
-async function folderExists(folder: string): Promise<boolean> {
+export async function folderExists(folder: string): Promise<boolean> {
   try {
     await fs.stat(folder)
     return true
@@ -139,7 +154,7 @@ async function subagentTranscripts(sessionId: string): Promise<string[]> {
 }
 
 /** Whether the folder's memory dir already holds a digest of the session (the catch-up sweep). */
-async function hasDigest(folder: string, sessionId: string): Promise<boolean> {
+export async function hasDigest(folder: string, sessionId: string): Promise<boolean> {
   const loc = await resolveMemoryLocation(folder)
   return hasSessionDigest(loc.memoryDir, sessionId)
 }
@@ -312,6 +327,11 @@ export async function digestOrphanTranscript(
   args: Parameters<DigestEngine['digestTranscriptInto']>[0]
 ): Promise<void> {
   await engine?.digestTranscriptInto(args)
+}
+
+/** The operator's import of one older session; 'failed' while the engine is not registered. */
+export async function importOlderSession(args: ImportArgs): Promise<ImportOutcome> {
+  return (await engine?.importSession(args)) ?? 'failed'
 }
 
 /** Whether `home`'s memory already holds a digest of the session (S-5's orphan gather). */

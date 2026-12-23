@@ -1,0 +1,333 @@
+/**
+ * The operator's import of digests for the sessions from before capture: which sessions of a
+ * memory qualify, what the run would do, and the run itself, one session at a time, stoppable,
+ * only ever started by the operator. The page is built and written by the digest engine
+ * ({@link ./digest-engine}), through the same write door as a live digest.
+ */
+
+import { homedir } from 'node:os'
+import { promises as fs } from 'node:fs'
+import type { FolderEntry } from '../folder-model'
+import { probeGitMeta } from '../git-probe'
+import { ownerRepoFor } from '../gc/gc-orphan-digest'
+import { DIGEST_GATE, digestTargetAllowed } from './digest-core'
+import { LONG_IDLE_MS, type ImportArgs, type ImportOutcome } from './digest-engine'
+import { listDigestNames, readTranscriptFacts } from './digest-io'
+import { hasDigestFile } from './digest-state'
+import { formatMemoryDate, resolveMemoryCheckout } from './memory-core'
+import { resolveMemoryLocation } from './memory-store'
+
+/** A session of the fleet model, as the import reads it. */
+export interface ImportSession {
+  sessionId: string
+  transcriptPath: string
+  folder: string
+  branch: string | null
+  title: string
+  mtimeMs: number
+  sidechain: boolean
+}
+
+/** The fleet model's sessions. It already leaves out automation runs and helper calls. */
+export function importSessions(folders: readonly FolderEntry[]): ImportSession[] {
+  const out: ImportSession[] = []
+  for (const f of folders) {
+    for (const s of f.sessions) {
+      if (!s.fullPath || !s.projectPath || !Number.isFinite(s.fileMtime)) continue
+      out.push({
+        sessionId: s.sessionId,
+        transcriptPath: s.fullPath,
+        folder: s.projectPath,
+        branch: s.gitBranch || null,
+        title: s.summary || s.firstPrompt || '',
+        mtimeMs: s.fileMtime,
+        sidechain: !!s.isSidechain
+      })
+    }
+  }
+  return out
+}
+
+/** Why a session of this memory is not imported. */
+export type ImportSkip = 'has-digest' | 'running' | 'too-short' | 'off' | 'busy'
+
+export interface ImportCounts {
+  written: number
+  failed: number
+  skipped: Partial<Record<ImportSkip, number>>
+}
+
+/** Why a run ended before its last session. */
+export type ImportStop = 'operator' | 'off' | 'switch-unreadable'
+
+export type ImportState =
+  | { phase: 'idle' }
+  | { phase: 'scanning' }
+  | { phase: 'off' }
+  | { phase: 'nothing'; skipped: ImportCounts['skipped'] }
+  | {
+      phase: 'ready'
+      count: number
+      /** The dates of the oldest and newest session to import, `YYYY-MM-DD`. */
+      from: string
+      to: string
+      /** How many ran in a folder that is gone. */
+      gone: number
+      /** How many ran before the folder's digests were last turned back on. */
+      beforeOn: number
+      skipped: ImportCounts['skipped']
+    }
+  | { phase: 'running'; done: number; total: number }
+  | { phase: 'done'; total: number; counts: ImportCounts; stopped?: ImportStop }
+  | { phase: 'error'; reason: 'switch-unreadable' | 'unsafe-root' | 'failed' }
+
+export interface ImporterDeps {
+  sessions(): Promise<ImportSession[]>
+  /** The sessions with a running process now. */
+  liveIds(): Promise<ReadonlySet<string>>
+  /** The folder's digest switch; throws when the switch file cannot be read. */
+  setting(folder: string, ownerRepo?: string): Promise<{ enabled: boolean; since?: string }>
+  importSession(args: ImportArgs): Promise<ImportOutcome>
+  now(): number
+  /** Gives the rest of the app its turn between two sessions. */
+  turn(): Promise<void>
+}
+
+export interface DigestImporter {
+  /** Counts what an import of this memory would do. Writes nothing. */
+  scan(folder: string): Promise<void>
+  /** Runs the import last counted; resolves when it ends. */
+  start(folder: string): Promise<void>
+  /** Ends the run after the session being written. */
+  stop(folder: string): Promise<void>
+  /** Puts a finished or unstarted answer away. A count or a run in progress stays. */
+  dismiss(folder: string): Promise<void>
+  state(folder: string): Promise<ImportState>
+  onChange(listener: (checkout: string, state: ImportState) => void): () => void
+}
+
+interface Job {
+  state: ImportState
+  plan: ImportArgs[]
+  skipped: ImportCounts['skipped']
+  stop: boolean
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await fs.stat(path)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
+}
+
+/** The checkout whose memory serves `folder`, without touching the folder. */
+async function checkoutOf(folder: string): Promise<string> {
+  return resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId)
+}
+
+const add = (to: ImportCounts['skipped'], why: ImportSkip): void => {
+  to[why] = (to[why] ?? 0) + 1
+}
+
+export function createDigestImporter(deps: ImporterDeps): DigestImporter {
+  const jobs = new Map<string, Job>()
+  const listeners = new Set<(checkout: string, state: ImportState) => void>()
+
+  const jobOf = (checkout: string): Job => {
+    let job = jobs.get(checkout)
+    if (!job) {
+      job = { state: { phase: 'idle' }, plan: [], skipped: {}, stop: false }
+      jobs.set(checkout, job)
+    }
+    return job
+  }
+
+  const set = (checkout: string, state: ImportState): void => {
+    jobOf(checkout).state = state
+    for (const listener of listeners) listener(checkout, state)
+  }
+
+  /** The folder's switch, or why nothing may be imported. */
+  const gate = async (folder: string): Promise<'on' | 'off' | 'switch-unreadable'> => {
+    try {
+      return (await deps.setting(folder)).enabled ? 'on' : 'off'
+    } catch {
+      return 'switch-unreadable'
+    }
+  }
+
+  const isRunning = (
+    s: { sessionId: string; mtimeMs: number },
+    live: ReadonlySet<string>
+  ): boolean => live.has(s.sessionId) || deps.now() - s.mtimeMs < LONG_IDLE_MS
+
+  async function count(checkout: string): Promise<void> {
+    const job = jobOf(checkout)
+    const all = await deps.sessions()
+    const live = await deps.liveIds()
+
+    // One look per folder: many sessions share one.
+    const folders = new Map<string, Promise<{ gone: boolean; checkout: string | null }>>()
+    const known = new Set<string>([checkout])
+    const present = new Map<string, boolean>()
+    for (const folder of new Set(all.map((s) => s.folder))) {
+      const there = await exists(folder)
+      present.set(folder, there)
+      if (there) known.add(await checkoutOf(folder))
+    }
+    const place = (folder: string): Promise<{ gone: boolean; checkout: string | null }> => {
+      let found = folders.get(folder)
+      if (!found) {
+        found = (async () => {
+          if (present.get(folder)) return { gone: false, checkout: await checkoutOf(folder) }
+          const owner = await ownerRepoFor(folder, [...known], {
+            exists,
+            isCheckout: async (p) => !!(await probeGitMeta(p)).repoId
+          })
+          return { gone: true, checkout: owner ? await checkoutOf(owner) : null }
+        })()
+        folders.set(folder, found)
+      }
+      return found
+    }
+
+    // Listed once for the whole count; the engine asks again right before each write.
+    const digests = await listDigestNames((await resolveMemoryLocation(checkout)).memoryDir)
+    const plan: { args: ImportArgs; lastAt: number; beforeOn: boolean }[] = []
+    const skipped: ImportCounts['skipped'] = {}
+    const seen = new Set<string>()
+    for (const s of all) {
+      if (s.sidechain || seen.has(s.sessionId)) continue
+      const at = await place(s.folder)
+      if (at.checkout !== checkout) continue
+      seen.add(s.sessionId)
+      if (hasDigestFile(digests, s.sessionId)) {
+        add(skipped, 'has-digest')
+        continue
+      }
+      if (isRunning(s, live)) {
+        add(skipped, 'running')
+        continue
+      }
+      const setting = await deps.setting(s.folder, at.gone ? checkout : undefined)
+      if (!setting.enabled) {
+        add(skipped, 'off')
+        continue
+      }
+      const { facts } = await readTranscriptFacts(s.transcriptPath)
+      await deps.turn()
+      if (facts.userTurns < DIGEST_GATE.minUserTurns) {
+        add(skipped, 'too-short')
+        continue
+      }
+      const lastAt = Date.parse(facts.lastAt ?? '') || s.mtimeMs
+      plan.push({
+        args: {
+          sessionId: s.sessionId,
+          transcriptPath: s.transcriptPath,
+          folder: s.folder,
+          memoryFolder: checkout,
+          gone: at.gone,
+          branch: s.branch,
+          title: s.title,
+          mtimeMs: s.mtimeMs
+        },
+        lastAt,
+        beforeOn: !!setting.since && lastAt < Date.parse(setting.since)
+      })
+    }
+
+    // Oldest first, so a run that is stopped leaves a continuous history behind.
+    plan.sort((a, b) => a.lastAt - b.lastAt)
+    job.plan = plan.map((p) => p.args)
+    job.skipped = skipped
+    if (plan.length === 0) return set(checkout, { phase: 'nothing', skipped })
+    set(checkout, {
+      phase: 'ready',
+      count: plan.length,
+      from: formatMemoryDate(plan[0]!.lastAt),
+      to: formatMemoryDate(plan[plan.length - 1]!.lastAt),
+      gone: plan.filter((p) => p.args.gone).length,
+      beforeOn: plan.filter((p) => p.beforeOn).length,
+      skipped
+    })
+  }
+
+  async function scan(folder: string): Promise<void> {
+    const checkout = await checkoutOf(folder)
+    const phase = jobOf(checkout).state.phase
+    if (phase === 'scanning' || phase === 'running') return
+    if (!digestTargetAllowed(checkout, homedir())) {
+      return set(checkout, { phase: 'error', reason: 'unsafe-root' })
+    }
+    const switched = await gate(folder)
+    if (switched === 'off') return set(checkout, { phase: 'off' })
+    if (switched !== 'on') return set(checkout, { phase: 'error', reason: switched })
+    set(checkout, { phase: 'scanning' })
+    try {
+      await count(checkout)
+    } catch (err) {
+      console.error('[memory-digest] import count failed', err)
+      set(checkout, { phase: 'error', reason: 'failed' })
+    }
+  }
+
+  async function start(folder: string): Promise<void> {
+    const checkout = await checkoutOf(folder)
+    const job = jobOf(checkout)
+    if (job.state.phase !== 'ready') return
+    const { plan } = job
+    const total = plan.length
+    const counts: ImportCounts = { written: 0, failed: 0, skipped: { ...job.skipped } }
+    let stopped: ImportStop | undefined
+    job.stop = false
+    set(checkout, { phase: 'running', done: 0, total })
+
+    for (let i = 0; i < total; i++) {
+      if (i > 0) await deps.turn()
+      const switched = await gate(folder)
+      if (switched !== 'on') stopped = switched
+      else if (job.stop) stopped = 'operator'
+      if (stopped) break
+
+      const args = plan[i]!
+      let outcome: ImportOutcome | 'running'
+      try {
+        outcome = isRunning(args, await deps.liveIds()) ? 'running' : await deps.importSession(args)
+      } catch (err) {
+        console.error('[memory-digest] import failed', err)
+        outcome = 'failed'
+      }
+      if (outcome === 'written') counts.written++
+      else if (outcome === 'failed') counts.failed++
+      else add(counts.skipped, outcome)
+      set(checkout, { phase: 'running', done: i + 1, total })
+    }
+
+    job.plan = []
+    set(checkout, { phase: 'done', total, counts, ...(stopped ? { stopped } : {}) })
+  }
+
+  return {
+    scan,
+    start,
+    async stop(folder) {
+      const job = jobOf(await checkoutOf(folder))
+      job.stop = true
+    },
+    async dismiss(folder) {
+      const checkout = await checkoutOf(folder)
+      const { phase } = jobOf(checkout).state
+      if (phase !== 'scanning' && phase !== 'running') set(checkout, { phase: 'idle' })
+    },
+    async state(folder) {
+      return jobOf(await checkoutOf(folder)).state
+    },
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }
+  }
+}

@@ -6548,6 +6548,18 @@ shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `fold
   `allSessions`). **Graceful degradation:** with no matching live session, a `warning`
   toast (`memoryPane.sessionNotFound`) instead of navigating nowhere.
 
+**Import strip (`MemoryImportStrip.vue`, "Import older sessions").** A foot **below** the scroll body, on the
+**timeline** tab and on the empty-memory state: `border-t --border`, `--surface`, `padding 6px 8px`, so nothing in
+the list moves as it changes. One row, at least 24px: the sentences on the left (11px `--text-3`, one per line,
+wrapping) and `Button size="xs"` controls on the right, always labelled. Until pressed it is one line and one ghost
+button (**Import older sessions**). Then, in place: _counting_ (no button); _ready_ (count and date range, "No
+model is called and nothing is sent anywhere.", the removed-folder and before-turn-on counts when not zero, what is
+left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} of {total}…", **Stop** `ghost`,
+and under the row a 3px bar: `--surface-2` track, `--accent` fill, `role="progressbar"`); _done_ (why it stopped
+if it did, written, failed, left out; **Close** `ghost`); _nothing to import_ (**Close**); _digests off_ (**Turn
+on** `soft`, **Close**); _error_ (**Close**). `data-testid="memory-import"`, `data-phase`. Keys:
+`memoryPane.import.*`. The run lives in the main process: closing the pane does not stop it.
+
 **States.** `loading` (`memoryPane.loading`), `error` (read denied/failed →
 `memoryPane.error`, centered `--text-3`), and **memory empty** (`data.exists === false`
 → title + body `memoryPane.empty.*`, centered) — honest: a repo with no memory yet
