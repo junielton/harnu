@@ -108,6 +108,37 @@ describe('a sweep held by a folder that is not the one of the switch', () => {
   })
 })
 
+describe('what else the sweep line says', () => {
+  const at = new Date().toISOString()
+  async function line(lastReport: object): Promise<string> {
+    consolidation({ lastReport })
+    const wrapper = await pane()
+    await proposedTab(wrapper)[0].trigger('click')
+    await flushPromises()
+    const text = wrapper.find('[data-testid="memory-sweep-line"]').text()
+    wrapper.unmount()
+    return text
+  }
+
+  it.each([
+    [1, '1 session left out'],
+    [3, '3 sessions left out']
+  ])('counts the sessions another model answered: %i', async (otherModel, words) => {
+    const skipped = { kind: 'memory-sweep', at, skipped: 'nothing-new' }
+    const text = await line({ ...skipped, otherModel })
+    expect(text).toContain(en.memoryPane.sweep.skipped['nothing-new'])
+    expect(text).toContain(words)
+  })
+
+  it('says which folder has a settings file that cannot be read', async () => {
+    const report = { kind: 'memory-sweep', at, skipped: 'settings-unreadable' }
+    const text = await line({ ...report, folder: 'feat/search' })
+    expect(text).toContain('feat/search')
+    expect(text).toMatch(/cannot be read/)
+    expect(text).not.toMatch(/another provider/)
+  })
+})
+
 describe('the disclosure dialog of the folder menu', () => {
   const dialog = (): HTMLElement | null =>
     document.body.querySelector('[data-test="consolidation-disclosure"]')
