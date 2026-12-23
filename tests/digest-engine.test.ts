@@ -568,4 +568,22 @@ describe('through the task-state hub', () => {
       engine.close()
     }
   })
+
+  it('a resumed session left idle writes no digest and leaves the handoff alone', async () => {
+    const f = fakes()
+    const engine = createDigestEngine(f.deps)
+    const off = addTaskEventObserver(engine.onTaskEdge)
+    try {
+      ingest({ sessionId: 's15', event: 'SessionStart', ts: NOW, source: 'hook' }, () => null)
+      // Let every timer the event armed elapse, and the ones those arm in turn.
+      for (let round = 0; round < 3; round++) {
+        for (const handle of [...f.timers.keys()]) await f.fire(handle)
+      }
+      expect(f.deps.writeDigest).not.toHaveBeenCalled()
+      expect(f.deps.writeHandoff).not.toHaveBeenCalled()
+    } finally {
+      off()
+      engine.close()
+    }
+  })
 })
