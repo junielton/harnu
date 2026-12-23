@@ -837,6 +837,41 @@ describe('frames keep to themselves', () => {
     expect(node(doc, 'q2').x).toBe(880)
     expect(strangers(doc)).toEqual([])
   })
+
+  it('a frame follows another through a node no frame names', () => {
+    const doc = draw({
+      add: ['p1', 'p2', 'p3', 'mid', 'q1', 'q2'],
+      arrows: [
+        ['p1', 'p2'],
+        ['p2', 'p3'],
+        ['q1', 'q2'],
+        ['p1', 'mid'],
+        ['mid', 'q1']
+      ],
+      frames: { P: ['p1', 'p2', 'p3'], Q: ['q1', 'q2'] },
+      layout: 'rows'
+    })
+    // q1 would take p3's column; it starts in the column after it
+    expect(node(doc, 'q1').x).toBe(660)
+    expect(strangers(doc)).toEqual([])
+  })
+
+  // The verb runs in Electron's main process: a slow layout freezes the whole app.
+  it('a board full of frames is laid out without stalling', { timeout: 60_000 }, () => {
+    // 500 frames of 3 in one chain: 2000 nodes with their frames, the most a board holds
+    const ids = Array.from({ length: 1500 }, (_, i) => `c${i}`)
+    const start = board(
+      Object.fromEntries(ids.map((id) => [id, [0, 0] as [number, number]])),
+      ids.slice(1).map((id, i): Arrow => [ids[i], id]),
+      Object.fromEntries(
+        Array.from({ length: 500 }, (_, f) => [`F${f}`, ids.slice(f * 3, f * 3 + 3)])
+      )
+    )
+    const before = performance.now()
+    draw({ layout: 'rows' }, start)
+    // well under a second here; one walk per pair of frames took about 9 s
+    expect(performance.now() - before).toBeLessThan(4000)
+  })
 })
 
 // ── AC-19 ────────────────────────────────────────────────────────────────────
