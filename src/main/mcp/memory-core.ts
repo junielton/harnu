@@ -32,6 +32,7 @@
  *     views), all under {@link MEMORY_READ_MAX_BYTES}.
  */
 
+import { handoffPreview, isTypedHandoff, NOTES_MAX_CHARS } from './handoff-core'
 import * as path from 'node:path'
 import { dataDirAt } from '../data-dir'
 import { renderEntryMeta, type EntryMeta } from './memory-entries'
@@ -379,12 +380,6 @@ export function lintSecrets(text: string): { ok: true } | { ok: false; kind: str
   return kind === null ? { ok: true } : { ok: false, kind }
 }
 
-/** Count whitespace-delimited words (for the `hot.md` cap). */
-function wordCount(text: string): number {
-  const t = text.trim()
-  return t.length === 0 ? 0 : t.split(/\s+/).length
-}
-
 /**
  * Validate an entry against a resolved page: appendability, the per-entry char
  * cap, the `hot.md` word cap (replace pages), and the anti-secret lint. Pure —
@@ -402,11 +397,15 @@ export function validateEntry(parsed: ParsedMemoryPage, entry: string): EntryChe
   if (entry.length > MEMORY_ENTRY_MAX_CHARS) {
     return { ok: false, detail: `entry exceeds the ${MEMORY_ENTRY_MAX_CHARS}-char cap` }
   }
-  if (parsed.mode === 'replace' && wordCount(entry) > HOT_MAX_WORDS) {
+  // `hot.md` is derived; a session writes only its Notes block.
+  if (parsed.mode === 'replace' && entry.length > NOTES_MAX_CHARS) {
     return {
       ok: false,
-      detail: `hot.md is capped at ${HOT_MAX_WORDS} words — trim the snapshot (it is a 1s retrieval cue, not a log)`
+      detail: `hot.md is derived by Harnu: memory_append writes only its Notes block, at most ${NOTES_MAX_CHARS} characters`
     }
+  }
+  if (parsed.mode === 'replace' && entry.includes('harnu:notes:')) {
+    return { ok: false, detail: 'a note may not hold a `harnu:notes:` marker' }
   }
   const secret = lintSecrets(entry)
   if (!secret.ok) {
@@ -421,7 +420,7 @@ export function validateEntry(parsed: ParsedMemoryPage, entry: string): EntryChe
 // ---- Provenance (stamped server-side, never from args) ----------------------
 
 /** Who wrote a memory entry. Derived from the authenticated caller, NEVER from content. */
-export type MemoryAuthor = 'human' | 'agent'
+export type MemoryAuthor = 'human' | 'agent' | 'harnu'
 
 /** The canonical provenance stamped on every entry (§3.2). Values are EN. */
 export interface Provenance {
@@ -975,6 +974,8 @@ export const HOT_PREVIEW_MAX_LINES = 6
  * the chrome. Returns `''` when there is nothing but chrome.
  */
 export function extractHotPreview(hot: string, maxLines: number = HOT_PREVIEW_MAX_LINES): string {
+  // A derived page is read section by section: its first lines are headings and file rows.
+  if (isTypedHandoff(hot)) return handoffPreview(hot, maxLines)
   const { body } = splitFrontmatter(hot)
   const lines = body.split(/\r?\n/).map((l) => l.replace(/\s+$/, ''))
 
@@ -1084,7 +1085,7 @@ export function parseProvenanceLine(content: string): {
       const key = part.slice(0, eq).trim()
       const value = part.slice(eq + 1).trim()
       if (!value) continue
-      if (key === 'author') out.author = value === 'human' ? 'human' : 'agent'
+      if (key === 'author') out.author = value === 'human' || value === 'harnu' ? value : 'agent'
       else if (key === 'at') out.at = value
       else if (key === 'branch') out.branch = value
       else if (key === 'session') out.sessionId = value
