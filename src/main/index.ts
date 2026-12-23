@@ -224,6 +224,11 @@ import {
   type SessionRegistryWatcherHandle
 } from './session-registry-watch'
 import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from './memory-digest'
+import {
+  startMemoryRunner,
+  closeMemoryRunner,
+  setMemoryRunnerNoticeBridge
+} from './memory-runner/runtime'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
   registerOrchestratorGuard,
@@ -954,6 +959,8 @@ app.whenReady().then(async () => {
   // with the outcome recorded in the main-process log.
   // Fully main-side → survives renderer reloads.
   registerDigestEngine()
+  // Memory U3: the consolidation runner. It does nothing for a repository nobody turned it on for.
+  startMemoryRunner()
   // T109: Harnu-managed orchestrator guard — install/refresh the hook script into
   // userData, sweep armed.json entries orphaned by a crashed prior boot, and
   // disarm a session on the same in-main `SessionEnd` edge the digest engine
@@ -989,6 +996,7 @@ app.whenReady().then(async () => {
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
+  setMemoryRunnerNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.
   registerTerminalIpc(cmdBridge.bridge, isRendererUrl)
@@ -1600,6 +1608,7 @@ function stopServices(): void {
   void closeHookBridge()
   void closeCompanionHost()
   closeDigestEngine()
+  void closeMemoryRunner()
   void sessionRegistryWatcher?.close()
   void closeRoadmapWatcher()
   closeScreenDetect()
