@@ -788,6 +788,7 @@
       "error": "A sessão {session} não foi consolidada: a chamada falhou",
       "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
       "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
+      "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
       "skipped": {
         "nothing-new": "Nada novo para consolidar",
         "repo-working": "Aguardando: há uma sessão trabalhando aqui",

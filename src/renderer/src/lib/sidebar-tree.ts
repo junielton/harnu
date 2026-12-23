@@ -1,3 +1,4 @@
+import { checkoutLabel } from '../../../shared/checkout-label'
 import { displayAlias } from '../components/folder-alias'
 import { basename, dirname, isFolderGroup, type FolderGroup } from '../stores/folder-zones'
 import { splitWorktreeGroup, worktreeGroupCursorId } from './worktree-group'
@@ -117,9 +118,7 @@ export function railState(level: number): RailState | undefined {
   return ([undefined, 'working', 'failed', 'needs-input'] as const)[level]
 }
 
-export function checkoutLabel(folder: Folder): string {
-  return folder.gitBranch || folder.alias
-}
+export { checkoutLabel }
 
 export function treeHeaderCursor(folder: TreeFolder): SidebarCursor {
   return { kind: folder.git ? 'group' : 'folder', id: folder.key }

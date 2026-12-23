@@ -3,7 +3,8 @@
  * account, than the closed call. The call loads no settings file and no Startup option
  * (`policy.ts`), so where one of them names either, the call would send transcripts somewhere the
  * operator did not: it must not run. A variable in Harnu's own environment is used by the call, and
- * is no reason.
+ * is no reason. Neither are managed settings: an organization's settings apply to every session,
+ * the closed call's too (code.claude.com/docs/en/settings, "Settings precedence").
  *
  * Presence only: no value is kept, logged or shown.
  */
@@ -11,7 +12,9 @@
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { resolveClaudeBootArgs } from './seam'
+import type { FolderEntry } from '../folder-model'
+import { repoFolders } from './idle'
+import { checkoutLabel, claudeBootResolver, readUserProjects } from './seam'
 
 /**
  * The variables that, in the `env` of a settings file, choose another endpoint, provider or
@@ -99,35 +102,63 @@ function settingsArgs(args: readonly string[]): string[] {
   })
 }
 
-/** What a session started in `folder` would get from its Startup options. */
-async function startupNamesOne(folder: string): Promise<boolean> {
-  const { args, env } = await resolveClaudeBootArgs(folder, [])
+type ReadSettings = (file: string) => Promise<boolean>
+type Startup = Awaited<ReturnType<typeof claudeBootResolver>>
+
+/** Whether a session started in `folder` would get one, from its Startup options or its files. */
+async function folderNamesOne(
+  folder: string,
+  startup: Startup,
+  read: ReadSettings
+): Promise<boolean> {
+  const { args, env } = startup(folder)
   if (Object.keys(env).length > 0) return true
   for (const value of settingsArgs(args)) {
     const inline = value.trimStart().startsWith('{')
-    if (inline ? namesOne(value) : await fileNamesOne(path.resolve(folder, value))) return true
+    if (inline ? namesOne(value) : await read(path.resolve(folder, value))) return true
+  }
+  for (const name of ['settings.json', 'settings.local.json']) {
+    if (await read(path.join(folder, '.claude', name))) return true
   }
   return false
 }
 
-/** The user's, then those of each folder a session would start in. */
-function settingsFiles(folders: readonly string[]): string[] {
-  const user = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
-  return [
-    path.join(user, 'settings.json'),
-    ...folders.flatMap((folder) =>
-      ['settings.json', 'settings.local.json'].map((name) => path.join(folder, '.claude', name))
-    )
-  ]
+/** The name the sidebar row of `at` shows: the operator's own for it counts. */
+async function nameOf(at: string, listed: readonly FolderEntry[]): Promise<string> {
+  const folder = listed.find((f) => f.path === at)
+  const saved = (await readUserProjects()).projects.find((p) => p.path === at)
+  const alias = saved?.alias || folder?.alias || path.basename(at)
+  return checkoutLabel({ gitBranch: folder?.gitBranch, alias })
+}
+
+/** Where one was found: `folder` names it, when it is not the folder the switch is on. */
+export interface OtherProvider {
+  folder?: string
 }
 
 /**
- * Whether a session of the repository, started in its main checkout or in the folder the switch is
- * on, would use an endpoint, provider or credential the closed call does not.
+ * Whether a session of the repository would use an endpoint, provider or credential the closed call
+ * does not: the user's settings, then the folder the switch is on, then the main checkout and every
+ * worktree the fleet model lists. Each file is read once, however many folders share it.
  */
-export async function usesAnotherProvider(folder: string, checkout: string): Promise<boolean> {
-  const folders = [...new Set([checkout, folder])]
-  for (const at of folders) if (await startupNamesOne(at)) return true
-  for (const file of settingsFiles(folders)) if (await fileNamesOne(file)) return true
-  return false
+export async function usesAnotherProvider(
+  folder: string,
+  checkout: string
+): Promise<OtherProvider | null> {
+  const startup = await claudeBootResolver()
+  const files = new Map<string, Promise<boolean>>()
+  const read: ReadSettings = (file) => {
+    const known = files.get(file) ?? fileNamesOne(file)
+    files.set(file, known)
+    return known
+  }
+  const user = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
+  if (await read(path.join(user, 'settings.json'))) return {}
+  if (await folderNamesOne(folder, startup, read)) return {}
+  const listed = await repoFolders(checkout)
+  for (const at of new Set([checkout, ...listed.map((f) => f.path)])) {
+    if (at === folder) continue
+    if (await folderNamesOne(at, startup, read)) return { folder: await nameOf(at, listed) }
+  }
+  return null
 }
