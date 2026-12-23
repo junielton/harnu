@@ -9,7 +9,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import type { CardView } from '../../src/main/your-move/core'
 import WatchdogReviewDialog from '../../src/renderer/src/components/WatchdogReviewDialog.vue'
-import YourMoveCard from '../../src/renderer/src/components/YourMoveCard.vue'
+import YourMoveSession from '../../src/renderer/src/components/YourMoveSession.vue'
+import { groupBySession, shownSessions } from '../../src/renderer/src/lib/your-move-view'
 
 const q = (sel: string): HTMLElement | null => document.body.querySelector<HTMLElement>(sel)
 const mounted: VueWrapper[] = []
@@ -63,19 +64,27 @@ afterEach(() => {
 
 describe('watchdog review copy', () => {
   it('reads in the singular for one watchdog and the plural for more', () => {
-    const one = mount(YourMoveCard, {
-      props: { card: offerCard(1), expanded: false },
-      global: { plugins: [i18n] }
-    })
-    mounted.push(one)
+    // The ask is drawn on the panel's row; the card under it holds the why line and the buttons.
+    const rowOf = (n: number): VueWrapper => {
+      const w = mount(YourMoveSession, {
+        props: {
+          session: shownSessions(groupBySession([offerCard(n)]), [], false)[0],
+          open: false,
+          openCards: new Set<string>(),
+          page: 25,
+          tabKey: null,
+          heights: new Map<string, number>(),
+          receipts: new Map<string, string>()
+        },
+        global: { plugins: [i18n] }
+      })
+      mounted.push(w)
+      return w
+    }
+    const one = rowOf(1)
     expect(one.text()).toContain('1 old delivery watchdog is no longer needed')
     expect(one.text()).not.toContain('watchdogs are')
-    const two = mount(YourMoveCard, {
-      props: { card: offerCard(2), expanded: false },
-      global: { plugins: [i18n] }
-    })
-    mounted.push(two)
-    expect(two.text()).toContain('2 old delivery watchdogs are no longer needed')
+    expect(rowOf(2).text()).toContain('2 old delivery watchdogs are no longer needed')
   })
 
   it('the dialog intro says "This one" for one row and "These 2" for two', async () => {

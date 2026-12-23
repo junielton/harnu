@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * BUG-271: the Return here zone's cost must not grow with the number of open cards. With 2,000
- * open cards it renders one page, offers "more" for the rest, and a clock tick rewrites at most a
- * page of text nodes.
+ * open cards (here one per session, the worst case for rows) it renders one page of sessions,
+ * offers "more" for the rest, and a clock tick rewrites at most a page of text nodes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -11,7 +11,8 @@ import { nextTick } from 'vue'
 import { i18n } from '@renderer/i18n'
 import type { CardView } from '../../src/main/your-move/core'
 import SidebarReturnZone from '../../src/renderer/src/components/SidebarReturnZone.vue'
-import { QUEUE_PAGE } from '../../src/renderer/src/lib/your-move-view'
+import { SESSION_PAGE } from '../../src/renderer/src/lib/your-move-view'
+import { useLayoutStore } from '../../src/renderer/src/stores/layout'
 import { useYourMoveStore } from '../../src/renderer/src/stores/your-move'
 
 const OPEN = 2_000
@@ -79,25 +80,27 @@ const tick = async (): Promise<void> => {
   await nextTick()
 }
 
-const cardsIn = (w: VueWrapper): number => w.findAll('[data-testid="your-move-card"]').length
+const rowsIn = (w: VueWrapper): number => w.findAll('[data-ym-session]').length
 
 describe('Return here zone with a huge queue (BUG-271)', () => {
-  it('renders one page of cards and still counts every open card (AC-1)', async () => {
+  it('renders one page of sessions and still counts every one (AC-1)', async () => {
     const w = await mountZone()
-    expect(cardsIn(w)).toBe(QUEUE_PAGE)
+    expect(rowsIn(w)).toBe(SESSION_PAGE)
     expect(w.get('[data-testid="your-move-eyebrow"]').text()).toContain(String(OPEN))
+    // A closed row renders no card body.
+    expect(w.findAll('[data-testid="your-move-card"]')).toHaveLength(0)
     // Order is the queue's: oldest first.
-    expect(w.findAll('[data-testid="your-move-ask"]')[0].text()).toContain('(0)')
+    expect(w.findAll('[data-ym-ask]')[0].text()).toContain('(0)')
   })
 
   it('offers one "more" affordance that reveals the next page, never all at once (AC-1)', async () => {
     const w = await mountZone()
     const more = w.findAll('[data-testid="your-move-more"]')
     expect(more).toHaveLength(1)
-    expect(more[0].text()).toContain(String(QUEUE_PAGE))
-    expect(more[0].text()).toContain((OPEN - QUEUE_PAGE).toLocaleString('en-US'))
+    expect(more[0].text()).toContain(String(SESSION_PAGE))
+    expect(more[0].text()).toContain((OPEN - SESSION_PAGE).toLocaleString('en-US'))
     await more[0].trigger('click')
-    expect(cardsIn(w)).toBe(2 * QUEUE_PAGE)
+    expect(rowsIn(w)).toBe(2 * SESSION_PAGE)
     expect(w.findAll('[data-testid="your-move-more"]')).toHaveLength(1)
   })
 
@@ -107,7 +110,7 @@ describe('Return here zone with a huge queue (BUG-271)', () => {
       structuredClone(small)
     )
     const w = await mountZone()
-    expect(cardsIn(w)).toBe(3)
+    expect(rowsIn(w)).toBe(3)
     expect(w.findAll('[data-testid="your-move-more"]')).toHaveLength(0)
   })
 
@@ -115,33 +118,74 @@ describe('Return here zone with a huge queue (BUG-271)', () => {
     const w = await mountZone()
     const writes = await countWrites(w, tick)
     expect(useYourMoveStore().now).toBeGreaterThan(START)
-    expect(writes).toBeLessThanOrEqual(QUEUE_PAGE)
-    // Every clock here is hours old and none crosses a minute boundary: the tick writes nothing.
+    expect(writes).toBeLessThanOrEqual(SESSION_PAGE)
+    // Every age here is hours old and none crosses a minute boundary: the tick writes nothing.
     expect(writes).toBe(0)
   })
 
   it('with 2,000 cards filed seconds ago, a tick still writes at most a page (AC-2)', async () => {
     const fresh = Array.from({ length: OPEN }, (_, i) => ({
       ...card(i),
-      openedAt: START - 10_000 + i // 10 s old: seconds are shown and change on every tick
+      openedAt: START - 10_000 + i // 10 s old: the head's clock shows seconds and changes on every tick
     }))
     ;(window as unknown as { api: { yourMoveList: unknown } }).api.yourMoveList = vi.fn(async () =>
       structuredClone(fresh)
     )
     const w = await mountZone()
     const writes = await countWrites(w, tick)
-    // The counter sees real writes (the page's clocks changed)...
+    // The counter sees real writes (the head's clock changed)...
     expect(writes).toBeGreaterThan(0)
     // ...and only the rendered page pays for them.
-    expect(writes).toBeLessThanOrEqual(QUEUE_PAGE + 1)
+    expect(writes).toBeLessThanOrEqual(SESSION_PAGE + 1)
   })
 
-  it('a clock past its first minute does not change inside that minute (AC-2)', async () => {
+  it('a row age past its first minute does not change inside that minute (AC-2)', async () => {
     const w = await mountZone()
-    const clocks = (): string[] => w.findAll('[data-testid="your-move-clock"]').map((c) => c.text())
-    const before = clocks()
+    const ages = (): string[] => w.findAll('[data-ym-age]').map((c) => c.text())
+    const before = ages()
     vi.advanceTimersByTime(5_000)
     await nextTick()
-    expect(clocks()).toEqual(before)
+    expect(ages()).toEqual(before)
   })
+})
+
+/**
+ * Return here by session, AC-19: in modes Off and Observe the zone renders the legacy
+ * forgotten-session rows exactly as before the grouped panel. The snapshot was taken from the
+ * code before that change; a diff here is a change to the legacy rows.
+ */
+describe('legacy rows', () => {
+  const legacy = [
+    {
+      sessionId: 'sess-a',
+      summary: 'Rate limit middleware',
+      modified: new Date(START - 900_000).toISOString()
+    },
+    {
+      sessionId: 'sess-b',
+      summary: 'Hero section copy',
+      modified: new Date(START - 60_000).toISOString()
+    }
+  ]
+  for (const mode of ['off', 'observe'] as const) {
+    it(`mode ${mode} renders the forgotten-session rows as before`, async () => {
+      ;(window as unknown as { api: Record<string, unknown> }).api.yourMovePrefsGet = vi.fn(
+        async () => ({ mode })
+      )
+      const { useSessionsStore } = await import('../../src/renderer/src/stores/sessions')
+      const sessions = useSessionsStore()
+      Object.defineProperty(sessions, 'forgottenSessions', {
+        get: () => legacy,
+        configurable: true
+      })
+      ;(sessions as unknown as { folderAliasOf: (id: string) => string }).folderAliasOf = (id) =>
+        id === 'sess-a' ? 'api-gateway' : 'example-web'
+      useLayoutStore().returnHereOpen = true
+      const w = await mountZone()
+      expect(w.findAll('[data-testid="your-move-card"]')).toHaveLength(0)
+      // The head and the rows; comments and the live branch around them are free to change.
+      expect(w.get('[data-dock-head]').html()).toMatchSnapshot('head')
+      expect(w.get('[data-dock-body] > div').html()).toMatchSnapshot('rows')
+    })
+  }
 })

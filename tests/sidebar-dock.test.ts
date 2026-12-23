@@ -236,7 +236,8 @@ describe('the bottom dock', () => {
       )
     }
     expect(head(w, 'needs-you').text().replace(/\s+/g, ' ')).toBe('Needs you 1 11m')
-    expect(head(w, 'return-here').text().replace(/\s+/g, ' ')).toBe('Return here 2 25m')
+    // Return here in mode Live counts sessions (both cards are one session's), not cards.
+    expect(head(w, 'return-here').text().replace(/\s+/g, ' ')).toBe('Return here 1 25m')
 
     // The open bodies hold the confirm row and Your move cards.
     await head(w, 'needs-you').trigger('click')
@@ -247,7 +248,10 @@ describe('the bottom dock', () => {
 
     await head(w, 'return-here').trigger('click')
     const returns = w.get('[data-dock="return-here"] [data-dock-body]')
-    expect(returns.text()).toContain('Pick the cache backend m1')
+    // One row for the session, its oldest ask on the row; a lone session starts open, so the
+    // other card is the row under it.
+    expect(returns.findAll('[data-ym-session]')).toHaveLength(1)
+    expect(returns.get('[data-ym-ask]').text()).toBe('Pick the cache backend m1')
     expect(returns.text()).toContain('Pick the cache backend m2')
   })
 
