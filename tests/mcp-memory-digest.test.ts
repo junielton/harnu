@@ -317,6 +317,7 @@ describe('the handoff on digest edges', () => {
         writes.push({ sessionId, done })
         return done
       },
+      captureRefusal: async () => null,
       memoryCheckout: async (dir) => dir,
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),

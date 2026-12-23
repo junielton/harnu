@@ -6,7 +6,12 @@ import { useReaperStore } from '../stores/reaper'
 import { formatBytes } from './system-monitor-format'
 import { identText, identTitle } from './cleanup-ident'
 import { reasonLine } from './cleanup-row'
-import { groupOrphanTranscripts, orphanDigestState, splitByProof } from '../lib/gc-orphans'
+import {
+  groupOrphanTranscripts,
+  orphanDigestChip,
+  orphanDigestState,
+  splitByProof
+} from '../lib/gc-orphans'
 import { relativeTime } from '../composables/useRelativeTime'
 import CleanupTimeline from './CleanupTimeline.vue'
 import SweepConfirmDialog from './SweepConfirmDialog.vue'
@@ -255,11 +260,7 @@ function repoLabel(item: ReapItem): string {
               >{{
                 orphanDigestState(i).kind === 'digested'
                   ? t('cleanup.gc.orphans.digest.done')
-                  : t(
-                      'cleanup.gc.orphans.digest.partial',
-                      { n: orphanDigestState(i).missing },
-                      orphanDigestState(i).missing
-                    )
+                  : t(orphanDigestChip(i).key, { n: orphanDigestChip(i).n }, orphanDigestChip(i).n)
               }}</span
             >
           </span>
@@ -351,11 +352,7 @@ function repoLabel(item: ReapItem): string {
               >{{
                 orphanDigestState(i).kind === 'digested'
                   ? t('cleanup.gc.orphans.digest.done')
-                  : t(
-                      'cleanup.gc.orphans.digest.partial',
-                      { n: orphanDigestState(i).missing },
-                      orphanDigestState(i).missing
-                    )
+                  : t(orphanDigestChip(i).key, { n: orphanDigestChip(i).n }, orphanDigestChip(i).n)
               }}</span
             >
           </span>

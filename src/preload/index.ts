@@ -162,7 +162,8 @@ import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/work
 import type {
   HandoffInjectionResult,
   LastInjectionResult,
-  MemoryReadResult
+  MemoryReadResult,
+  SessionDigestsResult
 } from '../main/memory-ipc'
 import type {
   FolderMemoryLocationResult,
@@ -2102,6 +2103,11 @@ const api = {
     ipcRenderer.invoke('memory:handoffInjection:get', { folder }),
   memoryHandoffInjectionSet: (folder: string, enabled: boolean): Promise<HandoffInjectionResult> =>
     ipcRenderer.invoke('memory:handoffInjection:set', { folder, enabled }),
+  // The folder's switch for session digests (on by default).
+  memorySessionDigestsGet: (folder: string): Promise<SessionDigestsResult> =>
+    ipcRenderer.invoke('memory:sessionDigests:get', { folder }),
+  memorySessionDigestsSet: (folder: string, enabled: boolean): Promise<SessionDigestsResult> =>
+    ipcRenderer.invoke('memory:sessionDigests:set', { folder, enabled }),
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),
