@@ -95,8 +95,8 @@ async function resolveSession(sessionId: string): Promise<EngineSession | null> 
 
 /**
  * Write a digest page through the memory write path. A page written after its session (import,
- * orphan recovery) is stamped with that session's own date and branch, and its file carries that time too: the handoff orders one
- * day's pages by it.
+ * orphan recovery) is stamped with that session's own date and branch, and its file carries that
+ * time too: the handoff orders one day's pages by it.
  */
 export async function writeDigest(
   folder: string,
