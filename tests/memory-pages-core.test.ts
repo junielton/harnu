@@ -7,6 +7,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { parseMemoryPage } from '../src/main/mcp/memory-core'
 import { mintEntryId } from '../src/main/mcp/memory-entries'
+import { parseMemoryAppend } from '../src/main/mcp/validate'
 import {
   markPageSuperseded,
   parseTypedPage,
@@ -347,5 +348,32 @@ describe('the pages list and a typed page that does not parse', () => {
       { page: 'pages/rule-good', title: 'A rule that reads' },
       { page: 'pages/rule-no-author', title: 'rule-no-author', unreadable }
     ])
+  })
+})
+
+describe('the gate takes what the store takes', () => {
+  const args = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    folder: '/work/example-web',
+    page: 'pages/rule-x',
+    entry: 'Body.',
+    title: 'A title',
+    evidence: ['[[decisions]]'],
+    ...extra
+  })
+  const links = (n: number): string[] => Array.from({ length: n }, () => '[[decisions]]')
+
+  it.each([
+    ['a title of 120 characters', { title: 'x'.repeat(120) }],
+    ['120 characters inside spaces', { title: `  ${'x'.repeat(120)}  ` }],
+    ['five links', { evidence: links(5) }]
+  ])('accepts %s', (_name, extra) => {
+    expect(parseMemoryAppend(args(extra)).ok).toBe(true)
+  })
+
+  it.each([
+    ['a title of 121 characters', { title: 'x'.repeat(121) }],
+    ['six links', { evidence: links(6) }]
+  ])('refuses %s with BAD_ARGS, so nobody is asked to approve it', (_name, extra) => {
+    expect(parseMemoryAppend(args(extra))).toMatchObject({ ok: false, error: 'BAD_ARGS' })
   })
 })
