@@ -16,7 +16,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { HookTaskEvent } from '../detect/task-state-hub'
-import { parseDigestMeta } from '../mcp/memory-core'
 import { retractedIds } from '../mcp/memory-entries'
 import { markPageSuperseded, parseTypedPage } from '../mcp/memory-pages-core'
 import {
@@ -57,7 +56,7 @@ import {
   setUserProjectMemoryConsolidation,
   spawnChild
 } from './seam'
-import { listDigests, readLiveTargets, stageDigest } from './stage'
+import { listDigests, readLiveTargets, sessionOf, stageDigest } from './stage'
 
 /** How often the runner looks for a due repository. */
 const POLL_MS = 5_000
@@ -174,7 +173,7 @@ let notices: NoticeBridge | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let unobserve: (() => void) | null = null
 let polling: Promise<void> | null = null
-let running: { repo: string; done: Promise<void>; stop: () => void } | null = null
+let running: { repo: string; done: Promise<void>; stop: (why: StopReason) => void } | null = null
 /** Repository → when its next tick is due (epoch ms). */
 const due = new Map<string, number>()
 /** Digest file of before turn-on → whether it was left out, so no pass judges it a second time. */
@@ -202,8 +201,25 @@ function daysBefore(at: number, days: number): string {
   return localDate(d.getTime())
 }
 
+const dayAfter = (date: string): string => {
+  const [y, m, d] = date.split('-').map(Number)
+  return localDate(new Date(y, m - 1, d + 1).getTime())
+}
+
+/**
+ * Whether a count is today's. One dated tomorrow is too: the clock, or the time zone, went back a
+ * day, and that gives no fresh budget. A date further ahead was a wrong clock, and is not kept.
+ */
+const counts = (counted: Counted, date: string): boolean =>
+  counted.date === date || counted.date === dayAfter(date)
+
 const spentOn = (counted: Counted, date: string): number =>
-  counted.date === date ? counted.tokens : 0
+  counts(counted, date) ? counted.tokens : 0
+
+const charged = (counted: Counted, date: string, tokens: number): Counted => ({
+  date: counts(counted, date) ? counted.date : date,
+  tokens: spentOn(counted, date) + tokens
+})
 
 // ---- state -------------------------------------------------------------------
 
@@ -352,8 +368,8 @@ function boardOf(at: Location): () => Promise<Board> {
 }
 
 /** The retrospective signals of a digest's session (memory PRD T265). */
-function signalsOf(name: string, digestText: string, board: Board): TickSignals {
-  const sessionId = parseDigestMeta(name, digestText).sessionId ?? ''
+function signalsOf(digestText: string, board: Board): TickSignals {
+  const sessionId = sessionOf(digestText)
   return {
     stopFailure: failed.has(sessionId),
     noCommits:
@@ -385,7 +401,7 @@ async function isLeftOut(
   const text = await readOrNull(file)
   // One that could not be read is not remembered: it is left out of this pass only.
   if (text === null) return true
-  const left = !Object.values(signalsOf(name, text, await board())).some(Boolean)
+  const left = !Object.values(signalsOf(text, await board())).some(Boolean)
   judged.set(file, left)
   return left
 }
@@ -477,15 +493,32 @@ async function pausedSkip(
 
 // ---- the call ----------------------------------------------------------------
 
-type Ending = { how: 'exit' | 'timeout' | 'stopped' | 'no-start'; code: number; stdout: string }
+/** Why the operator's settings say no call may run for a folder, and nothing be written for it. */
+type Refusal = 'consolidation-off' | 'blocked'
+
+type StopReason = Refusal | 'repo-working' | 'repo-recently-active' | 'quit'
+
+async function refusal(folder: string): Promise<Refusal | null> {
+  if (!(await getUserProjectMemoryConsolidation(folder))) return 'consolidation-off'
+  const denied = (await readUserProjects()).projects.filter((p) => p.agentDenied).map((p) => p.path)
+  return isFolderDenied(folder, denied, os.homedir()) ? 'blocked' : null
+}
+
+interface Ending {
+  how: 'exit' | 'timeout' | 'stopped' | 'overflow' | 'no-start'
+  why?: StopReason
+  code: number
+  stdout: string
+}
+
+const NOT_STARTED: Ending = { how: 'no-start', code: 1, stdout: '' }
 
 /** One closed call in an empty directory, the staged input on its standard input. */
 async function closedCall(
-  binary: string,
-  checkout: string,
-  input: string,
-  onStop: (stop: () => void) => void
+  job: Job,
+  onStop: (stop: (why: StopReason) => void) => void
 ): Promise<Ending> {
+  const { checkout } = job.location
   const routing = await closedCallRouting(checkout)
   const cwd = closedCallDir(app.getPath('userData'))
   await fs.rm(cwd, { recursive: true, force: true })
@@ -493,38 +526,47 @@ async function closedCall(
 
   return new Promise((resolve) => {
     let stdout = ''
+    let printed = 0
     let settled = false
-    const child = spawnChild(binary, closedCallArgv(routing), {
+    const child = spawnChild(job.binary, closedCallArgv(routing), {
       cwd,
       env: closedCallEnv(process.env),
       stdio: ['pipe', 'pipe', 'pipe'],
       priority: os.constants.priority.PRIORITY_LOW
     })
-    const end = (how: Ending['how'], code = 1): void => {
+    const end = (how: Ending['how'], code = 1, why?: StopReason): void => {
       if (settled) return
       settled = true
       clearTimeout(limit)
       clearInterval(watch)
       if (how !== 'exit') child.kill('SIGKILL')
-      resolve({ how, code, stdout: how === 'exit' ? stdout : '' })
+      resolve({ how, why, code, stdout: how === 'exit' ? stdout : '' })
     }
     const limit = setTimeout(() => end('timeout'), CLOSED_CALL_TIMEOUT_MS)
+    // A look that fails says nothing: the next one is two seconds away.
     const watch = setInterval(() => {
-      void repoActivity(checkout, Date.now()).then((activity) => {
-        if (activity) end('stopped')
-      })
+      void refusal(job.repo)
+        .then(async (no) => no ?? (await repoActivity(checkout, Date.now())))
+        .then((why) => why && end('stopped', 1, why))
+        .catch(() => undefined)
     }, CANCEL_CHECK_MS)
     child.on('error', () => end('no-start'))
     child.on('close', (code: number | null) => end('exit', code ?? 1))
+    // Both streams are read so the process never blocks on a full pipe. One that goes on printing
+    // is not replying, and is stopped.
+    const heard = (chunk: { length: number }): boolean => {
+      printed += chunk.length
+      if (printed > MAX_REPLY_CHARS) end('overflow')
+      return !settled
+    }
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
-      if (stdout.length < MAX_REPLY_CHARS) stdout += chunk
+      if (heard(chunk)) stdout += chunk
     })
-    // The process is read to the end so it never blocks on a full pipe.
-    child.stderr?.on('data', () => undefined)
+    child.stderr?.on('data', heard)
     child.stdin?.on('error', () => undefined)
-    child.stdin?.end(input)
-    onStop(() => end('stopped'))
+    child.stdin?.end(job.staged.text)
+    onStop((why) => end('stopped', 1, why))
   })
 }
 
@@ -535,8 +577,14 @@ interface Tally {
   refused: number
 }
 
-/** Writes what may be written by itself, each proposal judged against one snapshot (AC-21). */
-async function apply(job: Job, raw: RawProposal[]): Promise<Tally> {
+/**
+ * Writes what may be written by itself, each proposal judged against one snapshot (AC-21). The
+ * switch and the block are read again before each write: `halted` says which one ended it.
+ */
+async function apply(
+  job: Job,
+  raw: RawProposal[]
+): Promise<{ tally: Tally; halted: Refusal | null }> {
   const tally: Tally = { proposed: raw.length, applied: 0, parked: 0, refused: 0 }
   const { memoryDir } = job.location
   const live = await readLiveTargets(memoryDir)
@@ -562,6 +610,8 @@ async function apply(job: Job, raw: RawProposal[]): Promise<Tally> {
       tally.parked++
       continue
     }
+    const halted = await refusal(job.repo)
+    if (halted) return { tally, halted }
     const now = Date.now()
     const today = localDate(now)
     const n = await updateState(memoryDir, (repo) => {
@@ -587,20 +637,22 @@ async function apply(job: Job, raw: RawProposal[]): Promise<Tally> {
     if (written.ok) tally.applied++
     else tally.refused++
   }
-  return tally
+  return { tally, halted: await refusal(job.repo) }
 }
 
 /** The call of one job, its charge, what it wrote and its report. Returns when the next is due. */
-async function tick(job: Job, onStop: (stop: () => void) => void): Promise<number> {
-  const { memoryDir, checkout } = job.location
+async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void): Promise<number> {
+  const { memoryDir } = job.location
   const started = localDate(Date.now())
   // Charged before the call, so a quit or a crash in the middle of it still counts.
   await updateState(memoryDir, (repo, all) => {
-    repo.spent = { date: started, tokens: spentOn(repo.spent, started) + RESERVE_TOKENS }
-    all.spentAll = { date: started, tokens: spentOn(all.spentAll, started) + RESERVE_TOKENS }
+    repo.spent = charged(repo.spent, started, RESERVE_TOKENS)
+    all.spentAll = charged(all.spentAll, started, RESERVE_TOKENS)
   })
 
-  const ended = await closedCall(job.binary, checkout, job.staged.text, onStop)
+  const ended = await closedCall(job, onStop).catch(() => NOT_STARTED)
+  // The app is quitting: the charge stays, and the report is still the last tick's.
+  if (ended.why === 'quit') return BEAT_MS
 
   const reply = parseReply(ended.stdout)
   const ok = ended.how === 'exit' && ended.code === 0 && reply.ok
@@ -611,20 +663,25 @@ async function tick(job: Job, onStop: (stop: () => void) => void): Promise<numbe
       : ended.how === 'stopped'
         ? 'stopped'
         : 'error'
-  const tally = ok
+  const none = { proposed: 0, applied: 0, parked: 0, refused: 0 }
+  const { tally, halted } = ok
     ? await apply(job, reply.proposals)
-    : { proposed: 0, applied: 0, parked: 0, refused: 0 }
+    : {
+        tally: none,
+        halted: ended.why === 'consolidation-off' || ended.why === 'blocked' ? ended.why : null
+      }
   // A process that never started spent nothing, and says nothing about the digest.
   const ran = ended.how !== 'no-start'
   const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
 
   await updateState(memoryDir, (repo, all) => {
-    const charge = (counted: Counted): Counted => ({
-      date: started,
-      tokens: spentOn(counted, started) - RESERVE_TOKENS + tokens
-    })
-    repo.spent = charge(repo.spent)
-    all.spentAll = charge(all.spentAll)
+    repo.spent = charged(repo.spent, started, tokens - RESERVE_TOKENS)
+    all.spentAll = charged(all.spentAll, started, tokens - RESERVE_TOKENS)
+    // Turned off or blocked: the digest waits, and the report says which of the two.
+    if (halted) {
+      repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: halted }
+      return
+    }
     if (ok) advance(repo, job.digest)
     else if (ran && status !== 'stopped') {
       const count = repo.failures?.digest === job.digest ? repo.failures.count + 1 : 1
@@ -651,13 +708,9 @@ async function tick(job: Job, onStop: (stop: () => void) => void): Promise<numbe
 
 /** Everything that comes before a call: the reasons not to make one, then the staged input. */
 async function prepare(folder: string, at: Location): Promise<Job | null> {
-  if (!(await getUserProjectMemoryConsolidation(folder))) {
-    await skip(at, 'consolidation-off')
-    return null
-  }
-  const denied = (await readUserProjects()).projects.filter((p) => p.agentDenied).map((p) => p.path)
-  if (isFolderDenied(folder, denied, os.homedir())) {
-    await skip(at, 'blocked')
+  const no = await refusal(folder)
+  if (no) {
+    await skip(at, no)
     return null
   }
   if ((await readState()).heldDate === localDate(Date.now())) {
@@ -679,7 +732,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   for (const name of pending) {
     const text = await readOrNull(digestFile(at, name))
     if (text !== null) {
-      next = { name, signals: signalsOf(name, text, await board()) }
+      next = { name, signals: signalsOf(text, await board()) }
       break
     }
     leave.push(name)
@@ -732,8 +785,8 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     })
     return null
   }
-  // Staging takes a while: someone may have come back.
-  const back = await repoActivity(at.checkout, Date.now())
+  // Staging takes a while: someone may have come back, or turned it off.
+  const back = (await refusal(folder)) ?? (await repoActivity(at.checkout, Date.now()))
   if (back) {
     await skip(at, back)
     return null
@@ -765,7 +818,12 @@ async function look(): Promise<void> {
   const repos = await enabledRepos()
   for (const repo of due.keys()) if (!repos.includes(repo)) due.delete(repo)
   const now = Date.now()
-  for (const repo of repos) if (!due.has(repo)) due.set(repo, now + FIRST_LOOK_MS)
+  for (const repo of repos) {
+    const at = due.get(repo)
+    if (at === undefined) due.set(repo, now + FIRST_LOOK_MS)
+    // Nothing is ever due further off than a beat, unless the clock went back.
+    else if (at - now > BEAT_MS) due.set(repo, now + BEAT_MS)
+  }
 
   const ready = repos.filter((r) => due.get(r)! <= now && r !== running?.repo)
   for (const repo of ready.sort((a, b) => due.get(a)! - due.get(b)!)) {
@@ -790,11 +848,11 @@ async function look(): Promise<void> {
 }
 
 function start(job: Job): void {
-  let stop = (): void => undefined
-  let stopped = false
+  let stop: ((why: StopReason) => void) | null = null
+  let asked: StopReason | null = null
   const done = tick(job, (end) => {
     stop = end
-    if (stopped) end()
+    if (asked) end(asked)
   })
     .catch((err) => {
       console.warn('[memory-runner] tick failed:', (err as Error).message)
@@ -808,9 +866,9 @@ function start(job: Job): void {
     repo: job.repo,
     done,
     // Asked for before the process exists, the stop is held until it does.
-    stop: () => {
-      stopped = true
-      stop()
+    stop: (why) => {
+      asked = why
+      stop?.(why)
     }
   }
 }
@@ -842,7 +900,7 @@ export async function closeMemoryRunner(): Promise<void> {
   timer = null
   unobserve?.()
   unobserve = null
-  running?.stop()
+  running?.stop('quit')
   await polling
   await running?.done
   await writes
@@ -865,14 +923,15 @@ export async function setMemoryConsolidation(folder: string, on: boolean): Promi
     for (const repo of repos) if (!due.has(repo)) due.set(repo, now)
   } else {
     for (const repo of due.keys()) if (!repos.includes(repo)) due.delete(repo)
-    if (running && !repos.includes(running.repo)) running.stop()
+    if (running && !repos.includes(running.repo)) running.stop('consolidation-off')
   }
   return getUserProjectMemoryConsolidation(folder)
 }
 
 export async function memoryConsolidationView(folder: string): Promise<ConsolidationView> {
-  const enabled = await getUserProjectMemoryConsolidation(folder)
   const at = await locate(folder)
+  // The switch is the repository's: a linked worktree, wherever it is, has no entry of its own.
+  const enabled = await getUserProjectMemoryConsolidation(at.checkout)
   const repo = (await readState()).repos[at.memoryDir]
   const pending = enabled
     ? (await sortDigests(at, repo ?? newRepoState(Date.now()), boardOf(at))).pending
