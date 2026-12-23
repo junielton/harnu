@@ -5,7 +5,8 @@ Where something can be, and what moves it. A state is an `ellipse`; a screen is 
 - The arrow label is the event that moves it ("pays", "closes"), on every arrow: without it the
   board only says that two states are related.
 - Draw the usual path first, so it reads straight. Returns are dashed.
-- "Cancel from anywhere" is one note in the title or a subtitle, not an arrow from every state.
+- "Cancel from anywhere" is one note in the title (an `ellipse` takes no subtitle), not an arrow
+  from every state.
 - `green` for the good final state, `red` for the failed one.
 
 ```json
