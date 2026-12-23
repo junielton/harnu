@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { promises as fsp } from 'node:fs'
 import {
   PROVIDER_ENV_NAMES,
   PROVIDER_SETTINGS_KEYS,
@@ -14,6 +15,8 @@ import { mkRealTmp } from '../helpers/tmp'
  */
 
 const env = vi.hoisted(() => ({ userData: '' }))
+const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
+vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
 vi.mock('electron', () => ({
   app: { getPath: () => env.userData },
   ipcMain: { handle: () => undefined, on: () => undefined },
@@ -79,7 +82,20 @@ const boot = (global: object, folder?: object): void =>
     folders: folder ? { [checkout]: folder } : {},
     endpoints: [endpoint]
   })
-const elsewhere = (): Promise<boolean> => usesAnotherProvider(checkout, checkout)
+const elsewhere = async (): Promise<boolean> =>
+  (await usesAnotherProvider(checkout, checkout)) !== null
+
+/** A linked worktree as the fleet model lists it, beside the main checkout. */
+function worktree(name: string, gitBranch?: string): string {
+  const at = path.join(root, name)
+  fs.mkdirSync(at, { recursive: true })
+  const repoId = path.join(checkout, '.git')
+  fleet.folders.push({ path: at, alias: name, gitBranch, repoId, sessions: [] })
+  return at
+}
+const inWorktree = (at: string): void =>
+  write(path.join(at, '.claude', 'settings.local.json'), { apiKeyHelper: 'x' })
+const found = (): Promise<unknown> => usesAnotherProvider(checkout, checkout)
 
 beforeEach(() => {
   root = mkRealTmp('harnu-runner-provider-')
@@ -88,6 +104,7 @@ beforeEach(() => {
   userDir = path.join(root, 'claude-config')
   fs.mkdirSync(checkout, { recursive: true })
   process.env.CLAUDE_CONFIG_DIR = userDir
+  fleet.folders = []
 })
 
 afterEach(() => {
@@ -174,5 +191,72 @@ describe('where it looks', () => {
 
     boot({ settings: 'not-there.json' })
     expect(await elsewhere()).toBe(false)
+  })
+})
+
+describe('every folder of the repository', () => {
+  it('counts a worktree, and names it by its branch as its sidebar row does', async () => {
+    inWorktree(worktree('example-web-search', 'feat/search'))
+    expect(await found()).toEqual({ folder: 'feat/search' })
+  })
+
+  it('names one with no branch by the name the operator gave it', async () => {
+    const at = worktree('example-web-old')
+    inWorktree(at)
+    write(path.join(env.userData, 'projects.json'), {
+      version: 1,
+      projects: [{ path: at, alias: 'Old search' }]
+    })
+    expect(await found()).toEqual({ folder: 'Old search' })
+  })
+
+  it('counts the Startup options of a worktree', async () => {
+    const at = worktree('example-web-search', 'feat/search')
+    boot({}, {})
+    write(path.join(env.userData, 'claude-boot.json'), {
+      version: 2,
+      global: {},
+      folders: { [at]: { provider: 'local' } },
+      endpoints: [endpoint]
+    })
+    expect(await found()).toEqual({ folder: 'feat/search' })
+  })
+
+  it('names no folder for what holds in the folder of the switch', async () => {
+    worktree('example-web-search', 'feat/search')
+    user({ apiKeyHelper: 'x' })
+    expect(await found()).toEqual({})
+    fs.rmSync(userDir, { recursive: true })
+    boot({ provider: 'local' })
+    expect(await found()).toEqual({})
+    boot({})
+    project({ apiKeyHelper: 'x' })
+    expect(await found()).toEqual({})
+  })
+
+  it('leaves the worktrees of another repository out', async () => {
+    const at = path.join(root, 'web-api-fix')
+    const repoId = path.join(root, 'web-api', '.git')
+    fleet.folders.push({ path: at, alias: 'web-api-fix', repoId, sessions: [] })
+    inWorktree(at)
+    expect(await found()).toBeNull()
+  })
+
+  it('reads the user settings and each config file once, however many worktrees', async () => {
+    for (let i = 0; i < 60; i++) worktree(`example-web-${i}`, `feat/${i}`)
+    inWorktree(path.join(root, 'example-web-59'))
+    user({})
+    boot({ settings: path.join(root, 'team.json') })
+    write(path.join(root, 'team.json'), {})
+    const read = vi.spyOn(fsp, 'readFile')
+
+    expect(await found()).toEqual({ folder: 'feat/59' })
+    const times = (name: string): number =>
+      read.mock.calls.filter(([file]) => String(file).endsWith(name)).length
+    expect(times(path.join('claude-config', 'settings.json'))).toBe(1)
+    expect(times('claude-boot.json')).toBe(1)
+    expect(times('team.json')).toBe(1)
+    expect(times('projects.json')).toBe(1)
+    read.mockRestore()
   })
 })

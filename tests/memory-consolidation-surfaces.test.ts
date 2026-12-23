@@ -87,6 +87,27 @@ describe('the Proposed tab of the memory pane', () => {
   })
 })
 
+describe('a sweep held by a folder that is not the one of the switch', () => {
+  it('says which folder', async () => {
+    consolidation({
+      lastReport: {
+        kind: 'memory-sweep',
+        at: new Date().toISOString(),
+        skipped: 'other-provider',
+        folder: 'feat/search'
+      }
+    })
+    const wrapper = await pane()
+    await proposedTab(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const line = wrapper.find('[data-testid="memory-sweep-line"]').text()
+    expect(line).toContain('feat/search')
+    expect(line).not.toContain(en.memoryPane.sweep.skipped['other-provider'])
+    wrapper.unmount()
+  })
+})
+
 describe('the disclosure dialog of the folder menu', () => {
   const dialog = (): HTMLElement | null =>
     document.body.querySelector('[data-test="consolidation-disclosure"]')
