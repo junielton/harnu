@@ -246,7 +246,8 @@ an id on the board, is `BAD_ARGS`. So a whole diagram is ONE call:
   with no arrow to the board goes underneath. Always send its arrow.
 - `layout: 'auto' | 'rows' | 'down'` places EVERY node again, the operator's included, and takes
   no op with `x` or `y` (`ops` may be left out). Use it to tidy a board, never on one the
-  operator arranged by hand unless they ask. The direction is kept in `meta.layout`.
+  operator arranged by hand unless they ask. The direction is kept in `meta.layout`. With no ops it runs every time you call it (a call with ops
+  that repeats within 10 minutes is answered from the first one, as for other writes).
 - The answer's `moved` lists ids that were on the board and moved, `overlaps` pairs of nodes that
   cover one another (empty when clean). With overlaps, fix them or run `layout`.
 
