@@ -530,7 +530,7 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
-    sessionStart: async (body) => (await sessionStartHandler?.(body)) ?? null
+    sessionStart: async (body, from) => (await sessionStartHandler?.(body, from)) ?? null
   })
   serverClose = started.close
   currentPort = started.port
