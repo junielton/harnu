@@ -15,7 +15,7 @@ import {
   renderProvenance,
   type DigestMeta
 } from '../mcp/memory-core'
-import { mintEntryId, normalizeWatch } from '../mcp/memory-entries'
+import { mintEntryId, normalizeWatch, WATCHES_MAX, WATCH_MAX_CHARS } from '../mcp/memory-entries'
 import {
   EVIDENCE_MAX,
   pickPageName,
@@ -113,6 +113,9 @@ export const CANDIDATES_MAX = 30
 const LINE_BREAKS = /\r\n?|[\v\f\u0085\u2028\u2029]/g
 
 const normalizeBreaks = (text: string): string => text.replace(LINE_BREAKS, '\n')
+
+/** What a reader does not see: ignorable code points and control characters, newline and tab aside. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}|(?![\n\t])\p{Cc}/gu
 
 /** The CLI expands `@path` into the file, even inside a fence: a space after every `@` stops it. */
 const noMentions = (text: string): string => text.replace(/@/g, '@ ')
@@ -252,13 +255,64 @@ function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
   return spans
 }
 
-/** The digest split on its `## ` headings; the text before the first one is the first section. */
+/** A turn nobody typed, at the start of any line. */
+const NOT_TYPED_LINE = new RegExp(WRITTEN_BY_SOMETHING_ELSE.source, 'm')
+
+/** A digest section's lines without the marks that quote, head or list them. */
+const unquoted = (section: string): string =>
+  normalizeBreaks(section).replace(/^[ \t]*(?:(?:[>#]|-(?=[ \t]))[ \t]*)+/gm, '')
+
+/**
+ * The digest split on its `## ` headings; the text before the first one is the title section.
+ *
+ * A section that can hold pasted text is staged as tool output, so it taints. `Left off` is the
+ * session's last prompt; so is `Recap` when the writer had no summary (then no `Left off` follows
+ * it); and the title falls back to that prompt. The CLI records the last prompt without the wrapper
+ * of a paste, so no marker is left to look for in these. Elsewhere a paste wrapper, or a quoted
+ * turn nobody typed, marks the section.
+ *
+ * A page holds one digest per write of the day, each with its own title, so each is judged on its
+ * own, and the title of a later one falls in the last section of the one before it.
+ */
 function digestSpans(digest: string): Span[] {
-  return normalizeBreaks(digest)
-    .split(/^(?=## )/m)
-    .map((section) => section.trim())
-    .filter(Boolean)
-    .map((section, i) => ({ id: `d${i + 1}`, source: 'digest', text: stagedText(section) }))
+  // On `\n` only, the break the writer quotes by: no other one in a prompt opens a section.
+  const pieces = digest.split(/(?<=\n)(?=##? )/)
+  const heads = pieces.map((piece) => piece.split('\n', 1)[0].trim())
+  const isTitle = (head: string): boolean => head.startsWith('# ')
+
+  const prompt = pieces.map(() => false)
+  for (let start = 0, end = 0; start < pieces.length; start = end) {
+    end = start + 1
+    while (end < pieces.length && !isTitle(heads[end])) end++
+    const own = heads.slice(start, end)
+    const leftOff = own.indexOf('## Left off')
+    own.forEach((head, i) => {
+      prompt[start + i] = head === '## Left off' || (head === '## Recap' && leftOff < i)
+    })
+    if (prompt.slice(start, end).includes(true)) prompt[start] = true
+  }
+
+  const sections: { text: string; pasted: boolean }[] = []
+  pieces.forEach((piece, i) => {
+    const pasted =
+      prompt[i] || piece.includes('<pasted_content') || NOT_TYPED_LINE.test(unquoted(piece))
+    const open = sections.at(-1)
+    if (open && !heads[i].startsWith('## ')) {
+      open.text += piece
+      open.pasted ||= pasted
+    } else {
+      sections.push({ text: piece, pasted })
+    }
+  })
+
+  return sections
+    .map((section) => ({ ...section, text: section.text.trim() }))
+    .filter((section) => section.text)
+    .map((section, i) => ({
+      id: `d${i + 1}`,
+      source: section.pasted ? 'tool' : 'digest',
+      text: stagedText(section.text)
+    }))
 }
 
 // ---- Candidate targets ----------------------------------------------------------
@@ -385,10 +439,7 @@ const TAINT_RUN = 40
 
 /** A text as overlap is measured: staged, without invisible characters, whitespace collapsed. */
 const comparable = (text: string): string =>
-  noMentions(text)
-    .replace(/\p{Cf}/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  normalizeBreaks(noMentions(text)).replace(INVISIBLE, '').replace(/\s+/g, ' ').trim()
 
 /** Whether one of `texts` shares a run of {@link TAINT_RUN} characters with any tool span. */
 function sharesToolText(texts: readonly string[], staged: StagedInput): boolean {
@@ -411,6 +462,13 @@ function sharesToolText(texts: readonly string[], staged: StagedInput): boolean 
  * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
  * here: it cites a tool span, or its title or body repeats one. A refusal never echoes the text.
  */
+/**
+ * A path or one word, as written: no space, no separator, nothing a reader does not see. A watch is
+ * stored and recalled like a title, so a sentence is not one.
+ */
+const isWatch = (watch: string): boolean =>
+  watch.length <= WATCH_MAX_CHARS && !/[\s,·]/.test(watch) && watch.search(INVISIBLE) === -1
+
 export function validateProposal(
   raw: RawProposal,
   staged: StagedInput
@@ -439,9 +497,13 @@ export function validateProposal(
   const asWritten = Array.isArray(given.watches)
     ? given.watches.filter((w): w is string => typeof w === 'string')
     : []
-  const watches = [...new Set(asWritten.map(normalizeWatch).filter(Boolean))]
-  // As written too: normalizing puts `-` for every space, which hides `password = …`.
-  for (const text of [title, body, asWritten.join('\n'), watches.join('\n')]) {
+  // What is not a watch is dropped, never a reason to refuse the proposal.
+  const watches = [...new Set(asWritten.map((w) => w.trim()).filter(isWatch))]
+    .map(normalizeWatch)
+    .filter(Boolean)
+    .slice(0, WATCHES_MAX)
+  // The watches as written, the dropped ones too: a secret anywhere refuses the proposal.
+  for (const text of [title, body, asWritten.join('\n')]) {
     const secret = lintSecrets(text)
     if (!secret.ok) return no('SECRET', `it looks like it holds a secret (${secret.kind})`)
   }
@@ -539,9 +601,7 @@ const RISKY: readonly RegExp[] = [
 
 /** Full-width and invisible characters must not spell past the patterns. */
 function isRisky(text: string): boolean {
-  const plain = normalizeBreaks(text)
-    .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '')
+  const plain = normalizeBreaks(text).normalize('NFKC').replace(INVISIBLE, '')
   return RISKY.some((pattern) => pattern.test(plain))
 }
 
@@ -594,6 +654,8 @@ export function simulateSweep(
   for (const { staged, raw } of steps) {
     const written: LiveTarget[] = []
     const replaced = new Set<string>()
+    // One snapshot per reply, so a proposal the reply makes twice is caught here.
+    const seen = new Set<string>()
     raw.forEach((proposal, index) => {
       const outcome = (
         result: SweepOutcome['result'],
@@ -606,8 +668,10 @@ export function simulateSweep(
       const checked = validateProposal(proposal, staged)
       if (!checked.ok) return outcome('refuse', checked.code)
       const p = checked.proposal
+      const twin = [p.kind, normalizedTitle(p.title), bodyHash(p.body)].join('\n')
       const match = matchSupersede(p, snapshot)
-      if (match && 'duplicate' in match) return outcome('refuse', 'DUPLICATE')
+      if (seen.has(twin) || (match && 'duplicate' in match)) return outcome('refuse', 'DUPLICATE')
+      seen.add(twin)
       const decided = applyDecision(p, match, ctx)
       const extra = match ? { targetId: match.target.id } : {}
       if (decided.decision === 'park') return outcome('park', decided.reason, extra)
