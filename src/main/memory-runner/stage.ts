@@ -24,12 +24,13 @@ import {
 import { getFleetFolders, readFrom } from './seam'
 
 /**
- * How much of a transcript is read, from its end. A transcript can be hundreds of MiB, and what is
- * read is parsed in one go in the app's main process: about 50 ms for 32 MiB. The input cap drops
- * the oldest spans first anyway: on 148 local transcripts long enough to reach it (2026-12-23), the
- * cap was reached at most 19.6 MiB from the end.
+ * How much of a transcript is read, from its end, one size after the other until the input is full.
+ * A transcript can be hundreds of MiB, and what is read is parsed in one go in the app's main
+ * process: 24 MiB of short turns holds it for about 200 ms. The first size fills the input of nearly
+ * every transcript. The last is the most ever read: on 148 local transcripts long enough to reach
+ * the cap (2026-12-23), it was reached at most 19.6 MiB from the end.
  */
-const TRANSCRIPT_TAIL_BYTES = 24 * 1024 * 1024
+const TRANSCRIPT_TAIL_BYTES = [2, 8, 24].map((mib) => mib * 1024 * 1024)
 
 const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+\.md$/
 
@@ -171,20 +172,33 @@ function inRepo(folder: { path: string; repoId?: string }, checkout: string): bo
   return (folder.path + path.sep).startsWith(checkout + path.sep)
 }
 
-/**
- * The end of the transcript of a session of this repository, in whole lines, or `[]` when there is
- * none to read.
- */
-async function transcriptOf(sessionId: string, checkout: string): Promise<TranscriptEntry[]> {
-  if (!sessionId) return []
+/** The transcript of a session of this repository, or null when there is none to read. */
+async function transcriptOf(sessionId: string, checkout: string): Promise<string | null> {
+  if (!sessionId) return null
   for (const folder of await getFleetFolders()) {
     if (!inRepo(folder, checkout)) continue
     const session = folder.sessions.find((s) => s.sessionId === sessionId)
     if (!session) continue
-    if (!(await isPlain(session.fullPath))) return []
-    return (await readFrom(session.fullPath, { tail: TRANSCRIPT_TAIL_BYTES })).lines
+    return (await isPlain(session.fullPath)) ? session.fullPath : null
   }
-  return []
+  return null
+}
+
+/**
+ * The input built from the end of a transcript, in whole lines. Once a span is left out, what comes
+ * before it would be left out too, so no more of the file is read.
+ */
+async function withTranscript(
+  file: string | null,
+  build: (transcript: TranscriptEntry[]) => StagedInput
+): Promise<StagedInput> {
+  if (!file) return build([])
+  for (let step = 0; ; step++) {
+    const tail = TRANSCRIPT_TAIL_BYTES[step]
+    const { lines, size } = await readFrom(file, { tail })
+    const input = build(lines)
+    if (input.dropped > 0 || size <= tail || step === TRANSCRIPT_TAIL_BYTES.length - 1) return input
+  }
 }
 
 /**
@@ -214,17 +228,19 @@ export async function stageDigest(i: {
   if (text === null) return null
   const checkout = resolveMemoryCheckout(i.checkout)
   const sessionId = sessionOf(text)
-  return {
-    sessionId,
-    input: buildTickInput({
+  const file = await transcriptOf(sessionId, checkout)
+  const candidates = await readLiveTargets(i.memoryDir)
+  const input = await withTranscript(file, (transcript) =>
+    buildTickInput({
       repo: path.basename(checkout),
       sessionId,
       digestPage: `sessions/${i.digest.slice(0, -3)}`,
       date,
       digestText: text,
-      transcript: await transcriptOf(sessionId, checkout),
+      transcript,
       signals: i.signals,
-      candidates: await readLiveTargets(i.memoryDir)
+      candidates
     })
-  }
+  )
+  return { sessionId, input }
 }
