@@ -1,4 +1,4 @@
-<!-- harnu-features v203 (2026-12-23) -->
+<!-- harnu-features v204 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -175,6 +175,11 @@ one carries `retracted`, one whose frontmatter does not parse carries `unreadabl
 `nextCursor` of the last answer as `cursor`, until `nextCursor` is `null`; a cursor from
 another view or filter is refused `BAD_CURSOR`; `status`, `limit` or `cursor` on any other page is
 `BAD_ARGS`. Any other `page` reads that page as before.
+With memory consolidation on for the repo, a week of digests more than 30 days old rolls up:
+`sessions/rollup-<year>-W<week>` lists them one per line, and the digests move, unchanged, to
+`archive/`. `page: 'sessions'` and `counts.sessions` cover only the digests still in `sessions/`
+(rollup pages are in neither), while `memory_read` of `sessions/<id>` still returns a moved digest
+and `memory_query` searches both places.
 `memory_query` to search it ("why did we choose X?");
 `memory_append` to record a dated decision (`page:decisions`) or to leave a note
 (`page:hot`). **`hot.md` is a typed handoff Harnu derives** (no model call): the branch, the
