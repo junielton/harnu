@@ -179,7 +179,8 @@ async function transcriptOf(sessionId: string, checkout: string): Promise<string
     if (!inRepo(folder, checkout)) continue
     const session = folder.sessions.find((s) => s.sessionId === sessionId)
     if (!session) continue
-    return (await isPlain(session.fullPath)) ? session.fullPath : null
+    // One that cannot even be looked at is as good as not there.
+    return (await isPlain(session.fullPath).catch(() => false)) ? session.fullPath : null
   }
   return null
 }
@@ -195,7 +196,10 @@ async function withTranscript(
   if (!file) return build([])
   for (let step = 0; ; step++) {
     const tail = TRANSCRIPT_TAIL_BYTES[step]
-    const { lines, size } = await readFrom(file, { tail })
+    const read = await readFrom(file, { tail }).catch(() => null)
+    // It cannot be opened: the digest is consolidated alone, and the queue goes on.
+    if (!read) return build([])
+    const { lines, size } = read
     const input = build(lines)
     if (input.dropped > 0 || size <= tail || step === TRANSCRIPT_TAIL_BYTES.length - 1) return input
   }

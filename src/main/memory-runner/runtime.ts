@@ -93,6 +93,7 @@ export type SkipReason =
   | 'blocked'
   | 'state-unreadable'
   | 'other-provider'
+  | 'check-failed'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
 
@@ -872,8 +873,9 @@ async function look(): Promise<void> {
 
   const ready = repos.filter((r) => due.get(r)! <= now && r !== running?.repo)
   for (const repo of ready.sort((a, b) => due.get(a)! - due.get(b)!)) {
+    let at: Location | null = null
     try {
-      const at = await locate(repo)
+      at = await locate(repo)
       if (running) {
         await skip(at, 'runner-busy')
         due.set(repo, Date.now() + DRAIN_MS)
@@ -888,6 +890,8 @@ async function look(): Promise<void> {
     } catch (err) {
       console.warn('[memory-runner] tick failed to start:', (err as Error).message)
       due.set(repo, Date.now() + BEAT_MS)
+      // The pane says so: a queue that stops in silence looks like one with nothing to do.
+      if (at) await skip(at, 'check-failed').catch(() => undefined)
     }
   }
 }
