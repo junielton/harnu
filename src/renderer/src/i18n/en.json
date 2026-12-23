@@ -881,14 +881,18 @@
         "rule": "A rule always waits: it changes what later sessions do.",
         "risky-body": "It holds a link, a command or a code block.",
         "supersedes-human-or-agent": "It would replace something a person or a session wrote.",
-        "weak-match": "The two share only one subject, so they may be about different things."
+        "weak-match": "The two share only one subject, so they may be about different things.",
+        "taken-back": "You took this back before."
       },
       "duplicate": "A page with this title and text already exists. Reject it, or edit it first.",
       "targetGone": "What it would have replaced is gone.",
       "effect": {
         "accept": "Accept writes the page.",
         "acceptReplacing": "Accept writes the page and retires the one it replaces.",
-        "weak": "Replace retires the old page. Keep both writes this one beside it."
+        "weak": "Replace retires the old page. Keep both writes this one beside it.",
+        "acceptReplacingEntry": "Accept writes the page. The entry it replaces stays in decisions.md, marked as replaced.",
+        "weakEntry": "Replace marks the old entry as replaced; it stays in the file. Keep both writes this one beside it.",
+        "beside": "Accept writes it beside the page with that title; nothing is replaced."
       },
       "accept": "Accept",
       "replace": "Replace",
@@ -911,7 +915,9 @@
         "REPLACED": "A newer page replaced this one. Revert that one first.",
         "SHARED_ID": "Two rows of the log in .harnu/memory/proposals/ have this id, so nothing was done. Give one of them another id in the file.",
         "BAD_ENTRY": "The text is empty, too long or holds a secret. Edit it and try again.",
-        "FAILED": "That didn't work. Try again."
+        "FAILED": "That didn't work. Try again.",
+        "OLD_CHANGED": "The old text changed since this row was read. Read it again before you accept.",
+        "FILE": "Harnu couldn't write {file} in this project's memory. Nothing was done."
       }
     }
   },

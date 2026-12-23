@@ -881,14 +881,18 @@
         "rule": "Uma regra sempre espera: ela muda o que as próximas sessões fazem.",
         "risky-body": "Contém um link, um comando ou um bloco de código.",
         "supersedes-human-or-agent": "Substituiria algo que uma pessoa ou uma sessão escreveu.",
-        "weak-match": "As duas têm só um assunto em comum, então podem tratar de coisas diferentes."
+        "weak-match": "As duas têm só um assunto em comum, então podem tratar de coisas diferentes.",
+        "taken-back": "Você já descartou isto antes."
       },
       "duplicate": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
       "targetGone": "O que ela substituiria não existe mais.",
       "effect": {
         "accept": "Aceitar grava a página.",
         "acceptReplacing": "Aceitar grava a página e aposenta a que ela substitui.",
-        "weak": "Substituir aposenta a página antiga. Manter as duas grava esta ao lado."
+        "weak": "Substituir aposenta a página antiga. Manter as duas grava esta ao lado.",
+        "acceptReplacingEntry": "Aceitar grava a página. A entrada substituída continua no decisions.md, marcada como substituída.",
+        "weakEntry": "Substituir marca a entrada antiga como substituída; ela continua no arquivo. Manter as duas grava esta ao lado.",
+        "beside": "Aceitar grava esta ao lado da página com esse título; nada é substituído."
       },
       "accept": "Aceitar",
       "replace": "Substituir",
@@ -911,7 +915,9 @@
         "REPLACED": "Uma página mais nova substituiu esta. Reverta aquela primeiro.",
         "SHARED_ID": "Duas linhas do log em .harnu/memory/proposals/ têm este id, então nada foi feito. Troque o id de uma delas no arquivo.",
         "BAD_ENTRY": "O texto está vazio, longo demais ou contém um segredo. Edite e tente de novo.",
-        "FAILED": "Não deu certo. Tente de novo."
+        "FAILED": "Não deu certo. Tente de novo.",
+        "OLD_CHANGED": "O texto antigo mudou depois que esta linha foi lida. Leia de novo antes de aceitar.",
+        "FILE": "O Harnu não conseguiu gravar {file} na memória deste projeto. Nada foi feito."
       }
     }
   },
