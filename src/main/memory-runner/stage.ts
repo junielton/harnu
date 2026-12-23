@@ -21,7 +21,7 @@ import {
   type StagedInput,
   type TickSignals
 } from './core'
-import { anotherModelAnswered } from './models'
+import { answeredElsewhere } from './models'
 import { getFleetFolders, readFrom } from './seam'
 
 /**
@@ -174,10 +174,10 @@ function inRepo(folder: { path: string; repoId?: string }, checkout: string): bo
 }
 
 /**
- * The transcript of a session of a folder that `from` takes, or null when there is none to read. A
- * bot home's is never read.
+ * Where the fleet model lists the transcript of a session, in a folder that `from` takes; null when
+ * it lists none. A bot home's is never read.
  */
-async function transcriptOf(
+async function listedTranscript(
   sessionId: string,
   from: (folder: { path: string; repoId?: string }) => boolean
 ): Promise<string | null> {
@@ -185,22 +185,28 @@ async function transcriptOf(
   for (const folder of await getFleetFolders()) {
     if (inBotHome(folder.path) || !from(folder)) continue
     const session = folder.sessions.find((s) => s.sessionId === sessionId)
-    if (!session) continue
-    // One that cannot even be looked at is as good as not there.
-    return (await isPlain(session.fullPath).catch(() => false)) ? session.fullPath : null
+    if (session) return session.fullPath
   }
   return null
 }
 
 /**
- * Whether a model that is not Anthropic's answered in this session, wherever it is listed: a
- * worktree removed from beside the checkout is no longer known as the repository's. This reads names
- * only, and can only hold a digest back. A transcript that is gone, or cannot be read, says nothing.
+ * Whether a session is left out: an answer in it was not given by Anthropic directly, or its
+ * transcript could not be read. It is looked for wherever it is listed: a worktree removed from
+ * beside the checkout is no longer known as the repository's, and this can only hold a digest back.
+ * A transcript that is not listed, or is gone, says nothing.
  */
-export async function answeredByAnotherModel(sessionId: string): Promise<boolean> {
-  const file = await transcriptOf(sessionId, () => true)
-  if (!file) return false
-  return anotherModelAnswered(file).catch(() => false)
+export async function isFromElsewhere(sessionId: string): Promise<boolean> {
+  try {
+    const file = await listedTranscript(sessionId, () => true)
+    if (!file) return false
+    await fs.lstat(file)
+    // A linked file is not read, so nobody can say who answered in it.
+    return !(await isPlain(file)) || (await answeredElsewhere(file))
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    return code !== 'ENOENT' && code !== 'ENOTDIR'
+  }
 }
 
 /**
@@ -250,7 +256,9 @@ export async function stageDigest(i: {
   if (text === null) return null
   const checkout = resolveMemoryCheckout(i.checkout)
   const sessionId = sessionOf(text)
-  const file = await transcriptOf(sessionId, (folder) => inRepo(folder, checkout))
+  const listed = await listedTranscript(sessionId, (folder) => inRepo(folder, checkout))
+  // One that cannot even be looked at is as good as not there: the digest is staged alone.
+  const file = listed && (await isPlain(listed).catch(() => false)) ? listed : null
   const candidates = await readLiveTargets(i.memoryDir)
   const input = await withTranscript(file, (transcript) =>
     buildTickInput({
