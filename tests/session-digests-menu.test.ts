@@ -109,6 +109,20 @@ describe('the Memory pane line', () => {
     expect(said).toContain(en.memoryPane.injection.none)
   })
 
+  // The sentence says what to click, so it must be readable in a narrow pane.
+  it('wraps while digests are off, and stays one line while they are on', async () => {
+    const classes = async (): Promise<string[]> => {
+      await line()
+      return wrapper!.get('[data-testid="memory-injection-line"]').classes()
+    }
+    expect(await classes()).toContain('truncate')
+    wrapper!.unmount()
+    enabled = false
+    const off = await classes()
+    expect(off).toContain('break-words')
+    expect(off).not.toContain('truncate')
+  })
+
   it('says nothing of it while they are on', async () => {
     expect(await line()).toBe(en.memoryPane.injection.none)
   })
