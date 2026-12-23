@@ -801,6 +801,7 @@ describe('a restart after each of the writes', () => {
   /** The new page has its one log line, and what it replaces is marked with it. */
   function whole(r: Repo, state: 'applied' | 'accepted', after: string): void {
     const [name, ...twins] = newPages(r)
+    expect(name, `${after}: the page is there`).toBeDefined()
     expect(twins, after).toEqual([])
     const content = page(r, name)
     const id = /^id: (.*)$/m.exec(content)![1]
