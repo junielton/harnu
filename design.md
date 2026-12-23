@@ -6552,7 +6552,7 @@ shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `fold
 **timeline** tab and on the empty-memory state: `border-t --border`, `--surface`, `padding 6px 8px`, so nothing in
 the list moves as it changes. One row, at least 24px: the sentences on the left (11px `--text-3`, one per line,
 wrapping) and `Button size="xs"` controls on the right, always labelled. Until pressed it is one line and one ghost
-button (**Import older sessions**). Then, in place: _counting_ (no button); _ready_ (count and date range, "No
+button (**Import older sessions**). Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "No
 model is called and nothing is sent anywhere.", the removed-folder and before-turn-on counts when not zero, what is
 left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} of {total}…", **Stop** `ghost`,
 and under the row a 3px bar: `--surface-2` track, `--accent` fill, `role="progressbar"`); _done_ (why it stopped

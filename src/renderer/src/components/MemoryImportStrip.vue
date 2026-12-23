@@ -50,7 +50,11 @@ const lines = computed<string[]>(() => {
       out.push(t('memoryPane.import.idle'))
       break
     case 'scanning':
-      out.push(t('memoryPane.import.counting'))
+      out.push(
+        s.total
+          ? t('memoryPane.import.countingOf', { done: s.done, total: s.total })
+          : t('memoryPane.import.counting')
+      )
       break
     case 'off':
       out.push(t('memoryPane.import.off'))
@@ -85,9 +89,11 @@ const lines = computed<string[]>(() => {
   return out.filter(Boolean)
 })
 
-const progress = computed<number | null>(() =>
-  state.value.phase === 'running' ? (state.value.done / state.value.total) * 100 : null
-)
+const progress = computed<number | null>(() => {
+  const s = state.value
+  if (s.phase !== 'running' && s.phase !== 'scanning') return null
+  return s.total ? (s.done / s.total) * 100 : null
+})
 
 const send = (action: 'scan' | 'start' | 'stop' | 'dismiss'): void =>
   void imports.send(props.folder, action)
@@ -123,7 +129,15 @@ async function turnOn(): Promise<void> {
       <Button v-else-if="state.phase === 'running'" size="xs" variant="ghost" @click="send('stop')">
         {{ $t('memoryPane.import.stop') }}
       </Button>
-      <template v-else-if="state.phase !== 'scanning'">
+      <Button
+        v-else-if="state.phase === 'scanning'"
+        size="xs"
+        variant="ghost"
+        @click="send('stop')"
+      >
+        {{ $t('memoryPane.import.cancel') }}
+      </Button>
+      <template v-else>
         <Button v-if="state.phase === 'off'" size="xs" variant="soft" @click="turnOn">
           {{ $t('memoryPane.import.turnOn') }}
         </Button>
