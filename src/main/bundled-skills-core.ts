@@ -14,7 +14,8 @@
  *  - {@link resolveSkillEnabled} — the tri-state cascade `folder ?? global ?? default`.
  *    The default is OFF (spec §4.2: a skill silently added to a session's catalog changes
  *    model behaviour without consent) except for the skills named in
- *    {@link SKILL_DEFAULTS}; today that is `walk` alone (guided walks, D-21).
+ *    {@link SKILL_DEFAULTS}; today those are `walk` (guided walks, D-21) and `canvas`
+ *    (canvas map S-5, D-3).
  *  - {@link insertPluginDirArg} — the argv step. An EMPTY enabled set emits NO
  *    `--plugin-dir` at all, so an install where the operator switched every default-on
  *    skill off spawns byte-identical argv to one with no skills.
@@ -46,11 +47,17 @@ export interface BundledSkill {
  * switch a default-on skill off; and the default reaches existing installs, because nothing is written
  * to `bundled-skills.json` for a key the operator never touched.
  *
- * `walk` is the one exception to "bundled skills are off until switched on" (guided walks, D-21): a plain
- * sentence like "walk me through what we just built" must open the panel walk in a session that never
- * switched anything on; otherwise the trigger degrades silently to a chat walk and nothing says why.
+ * Two skills are exceptions to "bundled skills are off until switched on":
+ * - `walk` (guided walks, D-21): a plain sentence like "walk me through what we just built" must open the
+ *   panel walk in a session that never switched anything on; otherwise the trigger degrades silently to a
+ *   chat walk and nothing says why.
+ * - `canvas` (canvas map S-5, D-3): a session draws without being asked for a skill, and an operator who
+ *   never opened Settings must get the well-drawn board, not the one drawn blind.
  */
-export const SKILL_DEFAULTS: Readonly<Record<string, boolean>> = Object.freeze({ walk: true })
+export const SKILL_DEFAULTS: Readonly<Record<string, boolean>> = Object.freeze({
+  walk: true,
+  canvas: true
+})
 
 /** Per-skill boolean map. A MISSING key means "not set" (inherit / default). */
 export type SkillFlags = Record<string, boolean | undefined>
