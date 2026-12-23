@@ -8,6 +8,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionsStore, type NeedsYouQuestion } from '../stores/sessions'
+import NeedsYouRow from './NeedsYouRow.vue'
 
 const props = defineProps<{ question: NeedsYouQuestion }>()
 
@@ -22,12 +23,12 @@ function openSession(): void {
 </script>
 
 <template>
-  <button
-    type="button"
+  <NeedsYouRow
     data-needs-you-question
     :data-needs-you-row="question.sessionId"
-    class="flex w-full items-start border-b border-border text-left transition hover:bg-surface-2"
-    style="gap: 10px; padding: 10px 16px"
+    :text="text"
+    text-attr="data-needs-you-question-text"
+    :sub="[question.folderAlias, question.sessionSummary].filter(Boolean).join(' · ')"
     :aria-label="
       t('approvalInbox.question.openAria', {
         session: question.sessionSummary || question.folderAlias,
@@ -35,27 +36,5 @@ function openSession(): void {
       })
     "
     @click="openSession"
-  >
-    <span
-      class="shrink-0 rounded-full bg-warning"
-      style="width: 7px; height: 7px; margin-top: 5px"
-    />
-    <span class="flex min-w-0 flex-1 flex-col" style="gap: 2px">
-      <span
-        data-needs-you-question-text
-        class="w-full whitespace-pre-wrap text-text [overflow-wrap:anywhere]"
-        style="font-size: 12.5px; line-height: 1.4"
-        >{{ text }}</span
-      >
-      <span
-        v-if="question.folderAlias || question.sessionSummary"
-        class="max-w-full line-clamp-2 text-text-4"
-        style="font-size: 11px; line-height: 1.4"
-      >
-        <template v-if="question.folderAlias">{{ question.folderAlias }}</template>
-        <template v-if="question.folderAlias && question.sessionSummary"> · </template>
-        <template v-if="question.sessionSummary">{{ question.sessionSummary }}</template>
-      </span>
-    </span>
-  </button>
+  />
 </template>
