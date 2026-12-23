@@ -192,6 +192,32 @@ describe('what the stager leaves out', () => {
     expect(reads.filter((p) => p.includes(`${path.sep}pages`))).toEqual([])
   })
 
+  it('nothing is read through a directory that leads out of the memory', async () => {
+    const other = path.join(root, 'api-gateway', '.harnu', 'memory')
+    write(path.join(other, 'sessions', DIGEST), digest('SENTINEL-OTHER-DIGEST'))
+    write(
+      path.join(other, 'pages', 'rule-of-another-repo.md'),
+      page(
+        ['id: e-dddddddd', 'kind: rule', 'valid_from: 2026-10-01', 'author: worker'],
+        'SENTINEL-OTHER-PAGE',
+        'A rule.'
+      )
+    )
+    for (const dir of ['sessions', 'pages']) {
+      fs.symlinkSync(path.join(other, dir), path.join(memoryDir, dir))
+    }
+
+    expect(await listDigests(memoryDir)).toEqual([])
+    expect(await readLiveTargets(memoryDir)).toEqual([])
+    expect(await stageDigest({ memoryDir, checkout, digest: DIGEST, signals: SIGNALS })).toBeNull()
+
+    // A memory that is itself reached through a link is read as usual.
+    const linked = path.join(root, 'linked-memory')
+    fs.symlinkSync(other, linked)
+    expect(await listDigests(linked)).toEqual([DIGEST])
+    expect((await readLiveTargets(linked)).map((t) => t.id)).toEqual(['e-dddddddd'])
+  })
+
   it('no @ mention survives staging', async () => {
     checkout = path.join(root, 'web@example')
     memoryDir = path.join(checkout, '.harnu', 'memory')
