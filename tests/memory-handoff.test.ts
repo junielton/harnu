@@ -4,7 +4,15 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { ghToken } from './helpers/secret-fixtures'
@@ -270,6 +278,99 @@ describe('the mission rung', () => {
     expect(ghCalls).toEqual([])
     expect(rows(hot(), 'Next action')[0]).toMatch(
       /^- Mission mnt-0a1b2c3d step stp-3: Still to do( |$)/
+    )
+  })
+})
+
+describe('the last session', () => {
+  const OTHER = '99999999-0000-4000-8000-000000000009'
+
+  /** A digest page as the digest writes it; `at` is when it was last written. */
+  function digest(
+    name: string,
+    entries: { branch: string; message?: string }[],
+    at = T0 - 2 * 3_600_000
+  ): void {
+    const sessions = join(memoryDir, 'sessions')
+    mkdirSync(sessions, { recursive: true })
+    const short = name.slice(11)
+    const page = entries.reduce(
+      (existing, e) =>
+        buildMemoryWrite({
+          existing,
+          entry: `# T\n\n_Session \`${short}\` \u00b7 ended \u00b7 auto-digest \u00b7 evidence: commits_\n\n## Left off\n\n> THE PROMPT${e.message ? `\n\n## Last message\n\n> ${e.message}` : ''}`,
+          provenance: {
+            author: 'agent',
+            at: name.slice(0, 10),
+            branch: e.branch,
+            sessionId: OTHER
+          },
+          mode: 'append'
+        }),
+      ''
+    )
+    const target = join(sessions, `${name}.md`)
+    writeFileSync(target, page)
+    utimesSync(target, new Date(at), new Date(at))
+  }
+
+  it('is borrowed from the same branch when the ending session concluded nothing', async () => {
+    git('checkout', '-q', '-b', 'feat/quiet')
+    digest('2026-12-23-aaaaaaaa', [{ branch: 'feat/quiet', message: 'The older one.' }], T0 - 5e7)
+    // Newer on disk, on this branch by its newest entry, and it sorts before the other by name.
+    digest('2026-12-23-0bbbbbbb', [
+      { branch: 'spike/parser' },
+      { branch: 'feat/quiet', message: 'The importer is done.' }
+    ])
+    const quoted = ['> The importer is done. ([[sessions/2026-12-23-0bbbbbbb]]) \u00b7 2 h ago']
+
+    // A session with no digest page at all.
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual(quoted)
+    expect(rows(hot(), 'Next action')).toEqual(['- "The importer is done."'])
+
+    // One whose own page holds neither a conclusion nor a question.
+    digest('2026-12-23-7d2ce4e5', [{ branch: 'feat/quiet' }])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual(quoted)
+
+    // Another branch does not borrow it.
+    git('checkout', '-q', '-b', 'feat/elsewhere')
+    await writer()(repo, SID)
+    expect(hot()).not.toContain('## Last session')
+    expect(rows(hot(), 'Next action')).toEqual(['- \u2014'])
+  })
+
+  it('reads the newest day of the ending session, with no age on its own quote', async () => {
+    git('checkout', '-q', '-b', 'feat/days')
+    digest('2026-12-22-7d2ce4e5', [{ branch: 'feat/days', message: 'Yesterday.' }])
+    digest('2026-12-23-7d2ce4e5', [{ branch: 'feat/days', message: 'Today.' }])
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Last session')).toEqual(['> Today. ([[sessions/2026-12-23-7d2ce4e5]])'])
+  })
+
+  it('ranks decisions by the files the branch touched', async () => {
+    git('checkout', '-q', '-b', 'feat/q')
+    commit('lib/zed/x.ts', 'export {}\n', 'feat: add x')
+    const entry = (existing: string, n: number, watches?: string[]): string =>
+      buildMemoryWrite({
+        existing,
+        entry: `Decision number ${n}`,
+        meta: {
+          id: `e-0000000${n}`,
+          validFrom: `2026-12-0${n}`,
+          ...(watches ? { watches } : {})
+        },
+        provenance: { author: 'agent', at: `2026-12-0${n}` },
+        mode: 'append'
+      })
+    let page = entry('', 1, ['lib/zed/'])
+    for (const n of [2, 3, 4, 5, 6, 7]) page = entry(page, n)
+    mkdirSync(memoryDir, { recursive: true })
+    writeFileSync(join(memoryDir, 'decisions.md'), page)
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Recent decisions')[0]).toBe(
+      '- e-00000001 \u00b7 Decision number 1 ([[decisions]])'
     )
   })
 })

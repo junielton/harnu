@@ -28,6 +28,7 @@ import {
   handoffNotes,
   isTypedHandoff,
   lastSessionFromDigest,
+  type LastSession,
   pickNext,
   rankDecisions,
   type HandoffBranch,
@@ -416,6 +417,44 @@ async function storeSnapshot(
   for (const old of stored.slice(SNAPSHOTS_KEPT)) await fs.rm(old.file, { force: true })
 }
 
+// ---- Last session -------------------------------------------------------------
+
+/** What one digest page concluded; undefined when it holds no conclusion and no question. */
+async function digestQuote(sessions: string, name: string): Promise<LastSession | undefined> {
+  const content = (await read(path.join(sessions, name))) ?? ''
+  return lastSessionFromDigest(content, `sessions/${name.replace(/\.md$/, '')}`)
+}
+
+/**
+ * For an ending session that concluded nothing: what the newest digest of the same branch did, by
+ * its day and then by when it was written, marked with its age. A page's branch is the one on its
+ * newest entry, the entry that is quoted.
+ */
+async function borrowedQuote(
+  sessions: string,
+  names: readonly string[],
+  sameBranch: (stamp: string | undefined) => boolean
+): Promise<LastSession | undefined> {
+  const dated = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      at: await fs.stat(path.join(sessions, name)).then(
+        (s) => s.mtimeMs,
+        () => 0
+      )
+    }))
+  )
+  dated.sort((a, b) => b.name.slice(0, 10).localeCompare(a.name.slice(0, 10)) || b.at - a.at)
+  for (const { name, at } of dated) {
+    const content = (await read(path.join(sessions, name))) ?? ''
+    const newest = content.slice(Math.max(0, content.lastIndexOf('\n> provenance:')))
+    if (!sameBranch(parseProvenanceLine(newest).branch)) continue
+    const quote = await digestQuote(sessions, name)
+    if (quote) return { ...quote, at: new Date(at).toISOString() }
+  }
+  return undefined
+}
+
 // ---- The write ----------------------------------------------------------------
 
 const pending = new Map<string, Promise<void>>()
@@ -466,12 +505,16 @@ async function derive(
   const sessions = path.join(memoryDir, 'sessions')
   const digests = (await listPages(sessions)).sort().reverse()
   const own = digests.find((n) => n.endsWith(`-${shortSessionId(sessionId)}.md`))
-  const lastSession = own
-    ? lastSessionFromDigest(
-        (await read(path.join(sessions, own))) ?? '',
-        `sessions/${own.replace(/\.md$/, '')}`
-      )
-    : undefined
+  // On a detached HEAD, or under a masked label two branches share, nothing is borrowed.
+  const sameBranch = (stamp: string | undefined): boolean =>
+    state ? !!raw && !!stamp && !label.includes('[redacted:') && clean(stamp) === label : !stamp
+  const lastSession =
+    (own ? await digestQuote(sessions, own) : undefined) ??
+    (await borrowedQuote(
+      sessions,
+      digests.slice(0, DIGESTS_SCANNED).filter((n) => n !== own),
+      sameBranch
+    ))
 
   const inFlight: HandoffInput['inFlight'] = cards
     .filter((c) => c.branch !== raw)
