@@ -319,7 +319,7 @@ describe('what the stager reads', () => {
     // Three bytes a character, so the window can start inside one.
     const cutLine = line('user', 'u-1', `CUT-BY-THE-WINDOW ${'€'.repeat(3_000)}`) + '\n'
     const oldest = line('user', 'u-0', 'OLDER-THAN-THE-WINDOW') + '\n'
-    const recent = line('user', 'u-2', 'keep one file per note · ação €') + '\n'
+    const recent = line('user', 'u-2', 'keep one file per note · € ≠ ✓') + '\n'
     const filler = (bytes: number): string => {
       const empty = JSON.stringify({ type: 'filler', pad: '' }) + '\n'
       return JSON.stringify({ type: 'filler', pad: 'x'.repeat(bytes - empty.length) }) + '\n'
@@ -342,7 +342,7 @@ describe('what the stager reads', () => {
     const { input } = await stage()
 
     expect(Object.values(input.spans).filter((s) => s.source !== 'digest')).toEqual([
-      { source: 'operator', text: 'keep one file per note · ação €' }
+      { source: 'operator', text: 'keep one file per note · € ≠ ✓' }
     ])
     expect(input.text).not.toContain('OLDER-THAN-THE-WINDOW')
     expect(input.text).not.toContain('CUT-BY-THE-WINDOW')
