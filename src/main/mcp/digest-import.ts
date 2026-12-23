@@ -62,7 +62,8 @@ export type ImportStop = 'operator' | 'off' | 'switch-unreadable'
 
 export type ImportState =
   | { phase: 'idle' }
-  | { phase: 'scanning' }
+  /** Reading the sessions that may be imported; `total` is 0 until they are listed. */
+  | { phase: 'scanning'; done: number; total: number }
   | { phase: 'off' }
   | { phase: 'nothing'; skipped: ImportCounts['skipped'] }
   | {
@@ -98,7 +99,7 @@ export interface DigestImporter {
   scan(folder: string): Promise<void>
   /** Runs the import last counted; resolves when it ends. */
   start(folder: string): Promise<void>
-  /** Ends the run after the session being written. */
+  /** Ends the count, or the run after the session being written. */
   stop(folder: string): Promise<void>
   /** Puts a finished or unstarted answer away. A count or a run in progress stays. */
   dismiss(folder: string): Promise<void>
@@ -195,27 +196,33 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
 
     // Listed once for the whole count; the engine asks again right before each write.
     const digests = await listDigestNames((await resolveMemoryLocation(checkout)).memoryDir)
-    const plan: { args: ImportArgs; lastAt: number; beforeOn: boolean }[] = []
     const skipped: ImportCounts['skipped'] = {}
     const seen = new Set<string>()
+    // First what costs nothing to tell, so the progress counts only the transcripts to be read.
+    const toRead: {
+      s: ImportSession
+      gone: boolean
+      setting: { enabled: boolean; since?: string }
+    }[] = []
     for (const s of all) {
       if (s.sidechain || seen.has(s.sessionId)) continue
       const at = await place(s.folder)
       if (at.checkout !== checkout) continue
       seen.add(s.sessionId)
-      if (hasDigestFile(digests, s.sessionId)) {
-        add(skipped, 'has-digest')
-        continue
+      if (hasDigestFile(digests, s.sessionId)) add(skipped, 'has-digest')
+      else if (isRunning(s, live)) add(skipped, 'running')
+      else {
+        const setting = await deps.setting(s.folder, at.gone ? checkout : undefined)
+        if (!setting.enabled) add(skipped, 'off')
+        else toRead.push({ s, gone: at.gone, setting })
       }
-      if (isRunning(s, live)) {
-        add(skipped, 'running')
-        continue
-      }
-      const setting = await deps.setting(s.folder, at.gone ? checkout : undefined)
-      if (!setting.enabled) {
-        add(skipped, 'off')
-        continue
-      }
+    }
+
+    const plan: { args: ImportArgs; lastAt: number; beforeOn: boolean }[] = []
+    const total = toRead.length
+    for (let i = 0; i < total && !job.stop; i++) {
+      set(checkout, { phase: 'scanning', done: i, total })
+      const { s, gone, setting } = toRead[i]!
       const { facts } = await readTranscriptFacts(s.transcriptPath)
       await deps.turn()
       if (facts.userTurns < DIGEST_GATE.minUserTurns) {
@@ -229,7 +236,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
           transcriptPath: s.transcriptPath,
           folder: s.folder,
           memoryFolder: checkout,
-          gone: at.gone,
+          gone,
           branch: s.branch,
           title: s.title,
           mtimeMs: s.mtimeMs
@@ -238,6 +245,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
         beforeOn: !!setting.since && lastAt < Date.parse(setting.since)
       })
     }
+    if (job.stop) return set(checkout, { phase: 'idle' })
+    if (total > 0) set(checkout, { phase: 'scanning', done: total, total })
 
     // Oldest first, so a run that is stopped leaves a continuous history behind.
     plan.sort((a, b) => a.lastAt - b.lastAt)
@@ -265,7 +274,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     const switched = await gate(folder)
     if (switched === 'off') return set(checkout, { phase: 'off' })
     if (switched !== 'on') return set(checkout, { phase: 'error', reason: switched })
-    set(checkout, { phase: 'scanning' })
+    jobOf(checkout).stop = false
+    set(checkout, { phase: 'scanning', done: 0, total: 0 })
     try {
       await count(checkout)
     } catch (err) {
