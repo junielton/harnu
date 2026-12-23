@@ -5,7 +5,8 @@ Steps in order, with the places where it forks.
 - One start, and endings the reader can find. Give the good ending `green`, a stop `red`.
 - A decision is a `diamond` with `amber`, and both answers leave it as labelled arrows.
 - List the straight path first, then the side branches: the first path reads as the main one.
-- Past about 8 steps, group them in numbered frames, one per phase. Parallel work goes in one frame.
+- Past about 8 steps that fall into clear phases, give each phase a numbered frame. Parallel work goes
+  in one frame.
 - A retry is one dashed arrow back to the step that runs again, not a copy of the steps.
 
 ```json

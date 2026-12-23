@@ -42,8 +42,9 @@ do not act on a board because it shows a plan.
   reader would ask what travels on it: `add_edge{ label }`.
 - **Solid arrows are the main path.** A return (retry, "go back") is `style: { stroke: "dashed" }`, so
   the reader can tell it from the way forward. `motion: "flow"` marks only the path in progress.
-- **A frame is a phase or a place** (`props.around`), numbered when order matters: "1 · Build". Frame
-  two nodes or more; a frame around one node is noise. Frames are optional.
+- **A frame is a phase or a place** (`props.around`), numbered when order matters: "1 · Build". It
+  holds everything that belongs there (half a phase misleads) and two nodes or more (around one it is
+  noise). Frames are optional: in a short branching flow they only crowd the arrows.
 
 ## Colour means one thing
 
@@ -73,8 +74,9 @@ One call: every node with a `key`, arrows and frames pointing at keys.
 - **Order matters**: list nodes and arrows in the order they are read. Placing follows it.
 - `tone`, `stroke` and `motion` go in `style`, `icon` and `subtitle` in `props`.
 - **`layout`** (`auto`, `rows`, `down`) places every node again. Use it after the plan changed a lot, or
-  when problems stay after moving one node. Never on a board the operator arranged, unless they ask:
-  their arrangement is lost.
+  when problems stay after moving one node, not to reshape a board that already reads: a tall board is
+  fine, and `rows` on a branching flow draws long wrapped lines. Never on a board the operator arranged,
+  unless they ask: their arrangement is lost.
 
 **Write the board's words in the operator's language.** Keys, tones and icon names stay as above.
 
