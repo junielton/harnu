@@ -1717,7 +1717,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_append',
     description:
-      "Append an entry to this project's Harnu memory BODY with server-stamped provenance. Use `page:decisions` to record a dated decision + why, or `page:hot` to REPLACE the Notes block of the handoff: at most 1,200 characters, free text, kept across regenerations. The rest of `hot.md` is derived by Harnu from git, the mission, cards and digests, and you cannot write it (a longer entry, or one holding `harnu:notes:`, is refused `BAD_ENTRY`). Body-append only — it never edits YAML frontmatter or a card's `status` (that is the roadmap-kanban path). Do NOT write secrets.",
+      "Write to this project's Harnu memory BODY. An appended entry gets server-stamped provenance; a note on `hot` carries none. Use `page:decisions` to record a dated decision + why, or `page:hot` to REPLACE the Notes block of the handoff: at most 1,200 characters, free text, kept across regenerations. The rest of `hot.md` is derived by Harnu from git, the mission, cards and digests, and you cannot write it (a longer entry, or one holding `harnu:notes:`, is refused `BAD_ENTRY`). Body-append only — it never edits YAML frontmatter or a card's `status` (that is the roadmap-kanban path). Do NOT write secrets.",
     inputSchema: z.object({
       folder: z
         .string()
