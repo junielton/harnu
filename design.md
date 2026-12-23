@@ -7485,9 +7485,10 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   Per REPO only, like auto-organize: a linked worktree has no entry and reads its
   repo's value. Turning it on opens the **disclosure**, a `Dialog` `size="sm"`
   confirm (title "Turn on memory consolidation", subtitle = folder basename)
-  whose body is one paragraph, `folderMenu.memoryConsolidationDisclosure`
-  (12.5px / 19px, `--text-2`): what is sent, that it goes to Anthropic, and that
-  another provider means it does not run. Its footer is Cancel (ghost, initial focus)
+  whose body is two paragraphs 8px apart, `folderMenu.memoryConsolidationDisclosure`
+  (what is sent, that it goes to Anthropic, and that another provider means it does
+  not run) and `folderMenu.memoryConsolidationRollupDisclosure` (what moves on disk)
+  (12.5px / 19px, `--text-2`). Its footer is Cancel (ghost, initial focus)
   and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off.
 
 - **Toggle "Ask before writing memory"** (icon `user-check`, memory U3), right after the
