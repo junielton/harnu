@@ -233,7 +233,7 @@ interface Row {
   spans: string[]
   reason?: string
   duplicate?: boolean
-  replaces: { id?: string; title: string } | null
+  replaces: { id?: string; title: string; seen?: string; entry?: boolean } | null
   weak?: boolean
   replacedBy?: { title: string } | null
   page?: string
@@ -250,13 +250,14 @@ async function lane(r: Repo): Promise<Lane> {
   return res.data
 }
 
-type Outcome = { ok: boolean; code?: string }
+type Outcome = { ok: boolean; code?: string; file?: string }
 
 const accept = (r: Repo, row: Row, edit?: { title: string; body: string }): Promise<Outcome> =>
   invoke('memory:proposals:accept', {
     folder: r.path,
     id: row.id,
     replaces: row.replaces?.id ?? null,
+    seen: row.replaces?.seen,
     edit
   })
 const reject = (r: Repo, row: Row): Promise<Outcome> =>
@@ -268,6 +269,7 @@ const keepBoth = (r: Repo, row: Row): Promise<Outcome> =>
     folder: r.path,
     id: row.id,
     replaces: row.replaces?.id ?? null,
+    seen: row.replaces?.seen,
     keepBoth: true
   })
 
@@ -731,6 +733,230 @@ describe('a weak replacement waits for the operator', () => {
 
     expect(pages(r)).toEqual(before)
     expect((await lane(r)).parked.map((x) => x.id)).toEqual([row.id])
+  })
+})
+
+// ---- what the operator takes back, and what they read before accepting ----------
+
+describe('what the operator took back does not return by itself', () => {
+  const CLAIM = 'One file per note'
+  const again = (r: Repo): Promise<TickReport> => consolidate(r, [proposal(CLAIM)])
+
+  it.each<[string, (r: Repo) => Promise<unknown>]>([
+    [
+      'rejected',
+      async (r) => {
+        await approval(r.path, true)
+        await again(r)
+        await reject(r, (await lane(r)).parked[0])
+        await approval(r.path, false)
+      }
+    ],
+    [
+      'reverted',
+      async (r) => {
+        await again(r)
+        await revert(r, (await lane(r)).applied[0])
+      }
+    ]
+  ])('waits, and says why, when it was %s', async (_, takeBack) => {
+    const r = await consolidating()
+    await takeBack(r)
+    const before = pages(r)
+
+    expect(await again(r)).toMatchObject({ applied: 0, parked: 1 })
+
+    expect((await lane(r)).parked[0]).toMatchObject({ title: CLAIM, reason: 'taken-back' })
+    expect(pages(r)).toEqual(before)
+  })
+
+  it('knows the title the operator gave it before reverting', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await again(r)
+    await accept(r, (await lane(r)).parked[0], { title: 'Notes are files', body: 'They are.' })
+    await revert(r, (await lane(r)).applied[0])
+    await approval(r.path, false)
+
+    await consolidate(r, [proposal('Notes are files')])
+
+    expect((await lane(r)).parked[0]).toMatchObject({ reason: 'taken-back' })
+  })
+
+  it('writes itself again once the operator accepted it after all', async () => {
+    const r = await consolidating()
+    await again(r)
+    await revert(r, (await lane(r)).applied[0])
+    await again(r)
+    await accept(r, (await lane(r)).parked[0])
+
+    await consolidate(r, [proposal(CLAIM, { body: 'Said with other words.' })])
+
+    // It now replaces a page the operator wrote, which is its own reason to wait.
+    expect((await lane(r)).parked[0]).toMatchObject({ reason: 'supersedes-human-or-agent' })
+  })
+})
+
+describe('a page whose applied line was lost', () => {
+  const dropApplied = (r: Repo): void => {
+    const kept = read(monthFile(r))
+      .split('\n')
+      .filter((l) => !l.includes('"state":"applied"'))
+    fs.writeFileSync(monthFile(r), kept.join('\n'))
+  }
+  const applied = (r: Repo): Line[] => log(r).filter((l) => l.state === 'applied')
+
+  it('can be reverted with consolidation off', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    dropApplied(r)
+    await turn(r, false)
+
+    const [row] = (await lane(r)).applied
+
+    expect(row).toMatchObject({ title: 'One file per note' })
+    expect(applied(r)).toEqual([expect.objectContaining({ actor: 'runner', id: row.id })])
+    expect(await revert(r, row)).toEqual({ ok: true })
+  })
+
+  it('is logged once when the lane is read while the runner writes it', async () => {
+    const r = await consolidating()
+    const writeFile = fs.promises.writeFile
+    let reading: Promise<unknown> | undefined
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args) => {
+      await writeFile(...args)
+      if (String(args[0]).includes('decision-one-file-per-note')) reading ??= lane(r)
+    })
+
+    await consolidate(r, [proposal('One file per note')])
+    await reading
+    await lane(r)
+
+    expect(applied(r)).toHaveLength(1)
+  })
+})
+
+describe('accept retires only the text the operator read', () => {
+  it('writes nothing when the old page changed, then takes the row as read again', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note', { watches: [STORE, 'notes'] })])
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One folder per note', { watches: [STORE, 'notes'] })])
+    const [row] = (await lane(r)).parked
+    const old = path.join(r.memoryDir, 'pages', 'decision-one-file-per-note.md')
+    fs.writeFileSync(old, read(old).replace('It was decided', 'By hand: it was decided'))
+    const before = pages(r)
+
+    expect(await accept(r, row)).toEqual({ ok: false, code: 'OLD_CHANGED' })
+
+    expect(pages(r)).toEqual(before)
+    expect(read(old)).not.toContain('superseded_by')
+    const [reread] = (await lane(r)).parked
+    expect(await accept(r, reread)).toEqual({ ok: true })
+  })
+})
+
+describe('invisible and direction characters', () => {
+  const HIDDEN =
+    /[\u00AD\u061C\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\u{E0000}-\u{E007F}\u0007]/u
+  const written = (r: Repo): string =>
+    [...pages(r).map((f) => page(r, f)), read(monthFile(r))].join('\n')
+
+  it('reach no page, no row and no log line, and an emoji stays whole', async () => {
+    const r = await consolidating()
+    const family = '\u{1F469}\u200D\u{1F4BB}'
+
+    await consolidate(r, [
+      proposal('Exports stay \u202Esmall\u202C \u200Btoday', {
+        body: `Said\u2066 by ${family}\u{E0041}\u0007.`,
+        watches: ['ex\u200Bport']
+      })
+    ])
+
+    const [row] = (await lane(r)).applied
+    expect(row.title).toBe('Exports stay small today')
+    expect(row.body).toContain(`Said by ${family}.`)
+    expect(written(r)).not.toMatch(HIDDEN)
+    expect(written(r)).toContain('export')
+  })
+
+  it('refuse a proposal that is left with no title', async () => {
+    const r = await consolidating()
+
+    expect(
+      await consolidate(r, [proposal('\u202E\u200B\u202C\u2066\u2069'.repeat(4))])
+    ).toMatchObject({
+      applied: 0,
+      parked: 0,
+      refused: 1
+    })
+    expect(log(r).at(-1)).toMatchObject({ state: 'refused', code: 'BAD_TITLE' })
+  })
+
+  it('are taken out of an edit too', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One file per note')])
+
+    await accept(r, (await lane(r)).parked[0], {
+      title: 'One \u202Efile',
+      body: 'Kept\u200B small.'
+    })
+
+    expect(written(r).split('"state":"edited"')[0]).not.toContain('\u202E')
+    expect(page(r, pages(r)[0])).toContain('Kept small.')
+  })
+})
+
+describe('a clock set back across a month', () => {
+  it('still lets a row be accepted and reverted', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One file per note')])
+    vi.setSystemTime(new Date(2026, 9, 30, 10, 0, 0))
+
+    expect(await accept(r, (await lane(r)).parked[0])).toEqual({ ok: true })
+    expect((await lane(r)).parked).toEqual([])
+    expect(await revert(r, (await lane(r)).applied[0])).toEqual({ ok: true })
+  })
+
+  it('says two rows share an id only when two rows do', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One file per note')])
+    const [row] = (await lane(r)).parked
+    const digestOf = log(r).find((l) => l.id === row.id)!.digest
+    // A line of this row that is read before its own `proposed` line.
+    write(
+      path.join(r.memoryDir, 'proposals', '2026-10.jsonl'),
+      JSON.stringify({
+        id: row.id,
+        at: '2026-10-30T10:00:00.000Z',
+        state: 'parked',
+        digest: digestOf
+      }) + '\n'
+    )
+
+    expect(await reject(r, row)).toEqual({ ok: true })
+  })
+})
+
+describe('a page that cannot be written', () => {
+  it.skipIf(process.platform === 'win32')('is named', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    const [row] = (await lane(r)).applied
+    const dir = path.join(r.memoryDir, 'pages')
+    fs.chmodSync(dir, 0o500)
+    try {
+      expect(await revert(r, row)).toEqual({
+        ok: false,
+        code: 'FAILED',
+        file: 'pages/decision-one-file-per-note.md'
+      })
+    } finally {
+      fs.chmodSync(dir, 0o700)
+    }
   })
 })
 
