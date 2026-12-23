@@ -6515,7 +6515,7 @@ choose “Write session digests” in Folder settings."** and then says what it 
 
 While the switch file cannot be read, capture is stopped for every folder, and the line says so instead: **"Session
 digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on
-everywhere, for sessions of the last 7 days too."** This line **wraps** (`break-words`, no `truncate`) and is `--warning`, because it holds what to do. A
+everywhere, also for sessions that already ran."** This line **wraps** (`break-words`, no `truncate`) and is `--warning`, because it holds what to do. A
 folder with no memory yet shows the same sentence under the empty state's body. A click on the folder menu's digest
 item then raises a sticky `warning` toast, **"Session digests are stopped"**, with the same sentence, and the item
 shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `folderMenu.sessionDigestsStopped`.

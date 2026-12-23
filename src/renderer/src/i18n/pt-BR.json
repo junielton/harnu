@@ -775,7 +775,7 @@
       "off": "A injeção está desligada nesta pasta: escolha “{item}” em {menu}.",
       "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
       "digestsOff": "Os digests de sessão estão desligados nesta pasta: escolha “{item}” em {menu}.",
-      "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para as sessões dos últimos 7 dias."
+      "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram."
     },
     "hotEmpty": "Ainda sem nota hot — é aqui que fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",

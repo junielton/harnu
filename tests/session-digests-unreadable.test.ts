@@ -63,9 +63,11 @@ const corrupt = (body = '{ not json'): void => writeFileSync(file, body)
 function expectTheReason(said: string): void {
   expect(said).toContain(file)
   expect(said).toContain('every folder')
-  // Removing the file also reaches back: the next catch-up digests the last 7 days.
+  // Removing the file also reaches back, and Cleanup has no age limit: no number is promised.
   expect(said).toContain('Fix the file if you can')
-  expect(said).toMatch(/removing it turns digests on everywhere, for sessions of the last 7 days/)
+  expect(said).toContain(
+    'removing it turns digests on everywhere, also for sessions that already ran.'
+  )
 }
 
 describe('a switch file that cannot be read', () => {
@@ -198,9 +200,10 @@ describe('the renderer while the file cannot be read', () => {
 
   const reason = (): string => en.memoryPane.injection.digestsUnreadable.replace('{file}', FILE)
 
-  it('says in both languages that removing the file reaches the last 7 days', () => {
+  it('says in both languages that removing the file reaches back, and promises no number', () => {
     expectTheReason(en.memoryPane.injection.digestsUnreadable.replace('{file}', file))
-    expect(ptBR.memoryPane.injection.digestsUnreadable).toMatch(/ 7 /)
+    expect(ptBR.memoryPane.injection.digestsUnreadable).not.toMatch(/\d/)
+    expect(en.memoryPane.injection.digestsUnreadable).not.toMatch(/\d/)
   })
 
   it('says so in the Memory pane line, whole', async () => {

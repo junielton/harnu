@@ -775,7 +775,7 @@
       "off": "Injection is off for this folder: choose “{item}” in {menu}.",
       "hooksOff": "Nothing is injected: per-session hooks are switched off.",
       "digestsOff": "Session digests are off for this folder: choose “{item}” in {menu}.",
-      "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, for sessions of the last 7 days too."
+      "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran."
     },
     "hotEmpty": "No hot note yet — this is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
