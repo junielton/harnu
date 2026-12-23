@@ -597,7 +597,14 @@ export function renderCanvasDocument(
   images: ResolvedImages = {}
 ): void {
   graph.clearCells()
-  graph.fromJSON(toX6Cells(doc, palette, images))
+  const json = toX6Cells(doc, palette, images)
+  // The arrows Harnu routes (next line) come in unrouted: a graph that draws as the cells arrive
+  // would run the library's search for each, several times over, and throw the result away.
+  for (const cell of json.cells) {
+    const data = cell.data as { router?: unknown } | undefined
+    if (cell.shape === 'edge' && data?.router === undefined) cell.router = { name: 'normal' }
+  }
+  graph.fromJSON(json)
   // Now and not on the next tick: a fit that follows has to see where the arrows go.
   routeRenderedCanvas(graph, doc, palette.fontSans)
 }
