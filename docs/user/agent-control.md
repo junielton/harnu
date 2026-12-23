@@ -35,7 +35,7 @@ If a session tells you it was refused, it hit #2 or #3 — those are the only th
 - Spawn a plain shell in a folder — see "Terminals a session opens" below
 - Pin an existing folder into your sidebar
 - Clean up a "ghost" folder — one whose directory is already gone but whose entry (and its now-broken session) still lingers in your sidebar
-- Write an entry to project memory (a decision, a session summary, or a refreshed "where we left off" note)
+- Write an entry to project memory (a decision, a session summary, or a new note on the "where we left off" page, which replaces only that page's Notes block: Harnu writes the rest)
 - Open a file — a report, a draft, a snippet, an image — in a read-only viewer pane inside Harnu, so it can hand you something to look at without you leaving the app. Sessions are told to use this for anything you'd want to **copy or keep** (a drafted message, a PR description, a config, a longer code snippet) instead of printing it into the terminal, where it scrolls away and is awkward to select. The pane has a copy button on every code block and a "Copy file" action for the whole file, so the handoff is one click. Conversation — explanations, answers, status — still stays in the terminal where it belongs
 - Post a short notice into your Activity history that any session's window can see — see "Session says" below
 - Write a guided walk for you — a list of things to check by hand, saved in Harnu — see "Guided walks" below
