@@ -1892,6 +1892,12 @@ describe('refuses a wrong look', () => {
     expect(refusal([{ ...box, shape: 'ellipse', props: { icon: 'bug' } }])).toBe('BAD_PROPS')
   })
 
+  it('leaves a subtitle on another shape that reads one as it was', () => {
+    // The text rule is a box's: the mockup card declared `subtitle` before boxes had one.
+    const doc = applied([{ ...box, shape: 'harnu/mockup-card', props: { subtitle: 7 } }])
+    expect(doc.nodes[0].props).toEqual({ subtitle: 7 })
+  })
+
   it('refuses a frame with no node, an unknown id, or a node two frames would hold', () => {
     const doc = applied(
       [{ op: 'add_node', shape: 'frame', props: { around: ['a'] } }],

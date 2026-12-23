@@ -402,7 +402,8 @@ function checkProps(
       `${at}: "icon" must be one of ${CANVAS_ICONS.join(', ')} — got ${JSON.stringify(props.icon)}`
     )
   }
-  if ('subtitle' in props && typeof props.subtitle !== 'string') {
+  // A box's rule only: other shapes declare a `subtitle` of their own.
+  if (spec.name === 'box' && 'subtitle' in props && typeof props.subtitle !== 'string') {
     return deny('BAD_PROPS', `${at}: "subtitle" must be a string`)
   }
   return { props }
