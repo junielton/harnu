@@ -16,18 +16,20 @@ On disk, it's just files:
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
 - **`sessions/`** — dated digests that Harnu writes for your sessions, one file per session and day (see [When a digest is written](#when-a-digest-is-written)).
 - **`archive/`** — older material that's been superseded but kept for reference.
+- **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file. The folder appears with the first one.
 
 Because it's plain markdown in your repo, you can read or edit any of it by hand in your normal editor — nothing about the format requires going through Harnu, and hand-editing or deleting a file never corrupts anything else.
 
 ## Reading memory in small pieces
 
-A session that asks for memory without naming a page gets a small answer, never more than 16 KB: the `hot.md` note, the cards in progress and the cards ready to start (up to 40 of each), and counts of everything else (cards by status, session digests, decisions, archive files). It never carries the index text or a list of every page. When a repo has more active cards than fit, the answer says so: `truncated` is true and `cardsOmitted` says how many were left out, ready cards first.
+A session that asks for memory without naming a page gets a small answer, never more than 16 KB: the `hot.md` note, the cards in progress and the cards ready to start (up to 40 of each), and counts of everything else (cards by status, session digests, decisions, archive files and typed pages). It never carries the index text or a list of every page. When a repo has more active cards than fit, the answer says so: `truncated` is true and `cardsOmitted` says how many were left out, ready cards first.
 
 Everything else is one call away, a page at a time:
 
 - **Cards.** The whole card list, ready first, then in progress, review, backlog and done, each with its id, title, status and page. A session can narrow it to one status.
 - **Sessions.** Every digest, newest first, with its date, title and, when the digest has it, the branch and session id.
 - **Learning.** Every Harnu Learn page (the mission, the path, the resources and one record per graded attempt), by name, so a Learning session can find its past records.
+- **Typed pages.** Every page under `pages/`, by name, each with its title and, when it was retracted, the date.
 
 Each page holds 50 rows unless the session asks for fewer or more (at most 200), ends early rather than pass the 16 KB limit, and hands back a cursor for the next page until the list is done. A cursor only works for the list and the filter it came from.
 
@@ -108,6 +110,30 @@ The pane itself doesn't have edit or save controls — it's a viewer. Writing ha
 ## Decisions that replace each other
 
 A decision a session records in `decisions.md` gets an id (`e-1a2b3c4d`) and a start date, shown on a small `> entry:` line above its provenance. When a later decision overrides it, the session names the old one, and Harnu marks the old entry `superseded_by` the new one. Nothing is deleted: searching memory for a phrase from the old decision shows the match together with the decision that replaced it, so nobody acts on the stale line. A decision can also say which files or topics it is about (`watches`); when a new mission is started on those files or with those words, the live decisions come back to the session in its reply. Entries written before this existed have no id and are simply never recalled.
+
+## Typed pages
+
+A typed page holds one thing worth keeping, in its own file: `.harnu/memory/pages/<kind>-<slug>.md`, where the kind is `decision`, `gotcha`, `rule` or `concept` and the rest of the name comes from the title. A short block at the top of the file says what it is, and the text follows:
+
+```yaml
+---
+id: e-1a2b3c4d
+kind: gotcha
+title: The watcher misses the first event after a rename
+valid_from: 2026-11-04
+author: agent
+evidence: ['[[sessions/2026-11-04-7d2ce4e5]]']
+watches: [src/main/watcher.ts, watcher]
+---
+```
+
+- **Every page cites its evidence:** one to five links to memory pages that show where it was learned. A session that writes a page without any is refused, as is one holding a secret.
+- **A page is never appended to or overwritten.** A second page with the same title gets `-2` at the end of its name.
+- **It can replace an older page or a line in `decisions.md`.** The old one gains `superseded_by` and nothing else in it changes. Searching memory shows the old match next to what replaced it.
+- **A retracted page** (one with a `retracted:` date) is left out of search and is never recalled, and whatever it had replaced counts again. The file stays.
+- `watches` works as it does for decisions: a new mission on those files or words gets the page back.
+
+A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them.
 
 ## Memory is context, not instructions
 

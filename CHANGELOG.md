@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-23
 
+### Added
+
+- **Typed pages in project memory.** A session can now write a decision, a gotcha, a rule or a concept as its own file under `.harnu/memory/pages/`, with links to where it was learned. Typed pages are searched, listed and counted in the memory index, and a newer one can replace an older page or a line in `decisions.md`.
+
 ### Fixed
 
 - **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
