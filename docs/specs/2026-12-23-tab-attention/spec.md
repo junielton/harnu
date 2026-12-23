@@ -195,6 +195,7 @@ All six are answered, and the text above follows the answers.
 
 ## Amendments · Deviations
 
-| date       | kind      | what changed                                                                                                                                | by           |
-| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| 2026-12-23 | amendment | S-1: the `files-may-touch` list is on one line, so the card planner reads all of it. No content changed; applied before the first dispatch. | orchestrator |
+| date       | kind      | what changed                                                                                                                                                                                                                  | by           |
+| ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 2026-12-23 | amendment | S-1: the `files-may-touch` list is on one line, so the card planner reads all of it. No content changed; applied before the first dispatch.                                                                                   | orchestrator |
+| 2026-12-23 | deviation | S-1 also touched `src/renderer/src/lib/tab-sync.ts` (one call and its import), outside `files-may-touch`: session tab ids repeat per folder, so their mark is keyed by folder and the jump to an agent's tab clears that key. | shipper      |
