@@ -479,17 +479,17 @@ function sharesToolText(texts: readonly string[], staged: StagedInput): boolean 
 }
 
 /**
- * Check one proposal of a reply against the input that was staged. The result is built field by
- * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
- * here: it cites a tool span, or its title or body repeats one. A refusal never echoes the text.
- */
-/**
  * A path or one word, as written: no space, no separator, nothing a reader does not see. A watch is
  * stored and recalled like a title, so a sentence is not one.
  */
 const isWatch = (watch: string): boolean =>
   watch.length <= WATCH_MAX_CHARS && !/[\s,·]/.test(watch) && watch.search(INVISIBLE) === -1
 
+/**
+ * Check one proposal of a reply against the input that was staged. The result is built field by
+ * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
+ * here: it cites a tool span, or its title or body repeats one. A refusal never echoes the text.
+ */
 export function validateProposal(
   raw: RawProposal,
   staged: StagedInput
