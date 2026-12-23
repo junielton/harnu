@@ -677,7 +677,7 @@ const digestPage = (name: string): string => `sessions/${name.slice(0, -3)}`
  * (AC-21). The switch and the block are read again before each: `halted` says which one ended it,
  * and what is left stays `proposed` for the next tick.
  */
-async function settle(
+async function settleProposals(
   folder: string,
   memoryDir: string,
   pending: Proposal[]
@@ -793,7 +793,7 @@ async function apply(
     lines.map((line, i) => ({ ...line, id: ids[i] }))
   )
   const mine = new Set(ids)
-  const done = await settle(
+  const done = await settleProposals(
     job.repo,
     memoryDir,
     (await unsettled(memoryDir)).filter((p) => mine.has(p.id))
@@ -849,21 +849,6 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   // A process that never started spent nothing, and says nothing about the digest.
   const ran = ended.how !== 'no-start'
   const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
-  // The second failure of a digest gives it up, and the log says so.
-  const failures = (await readState()).repos[memoryDir]?.failures
-  if (!ok && !halted && ran && status !== 'stopped' && failures?.digest === job.digest) {
-    const [id] = await mintIds(memoryDir, 1)
-    await appendLines(memoryDir, [
-      {
-        id,
-        actor: 'runner',
-        state: 'refused',
-        code: 'TICK_FAILED',
-        digest: digestPage(job.digest)
-      }
-    ])
-  }
-
   /** What this tick leaves behind it in the queue. */
   const settle = (repo: RepoState): void => {
     // Turned off or blocked: the digest waits.
@@ -876,7 +861,21 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
     }
   }
   // Read before the report is written: whoever reads it finds the runner about to be free.
-  const ahead = structuredClone((await readState()).repos[memoryDir])
+  const before = (await readState()).repos[memoryDir]
+  // The second failure of a digest gives it up, and the log says so.
+  if (!ok && !halted && ran && status !== 'stopped' && before?.failures?.digest === job.digest) {
+    const [id] = await mintIds(memoryDir, 1)
+    await appendLines(memoryDir, [
+      {
+        id,
+        actor: 'runner',
+        state: 'refused',
+        code: 'TICK_FAILED',
+        digest: digestPage(job.digest)
+      }
+    ])
+  }
+  const ahead = structuredClone(before)
   settle(ahead)
   const more =
     ran &&
@@ -935,7 +934,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
 
   await completeSupersedes(at.memoryDir)
   // What a quit, or a switch flipped in the middle of a tick, left half done: finished with no call.
-  const left = await settle(folder, at.memoryDir, await unsettled(at.memoryDir))
+  const left = await settleProposals(folder, at.memoryDir, await unsettled(at.memoryDir))
   if (left.halted) {
     await skip(at, left.halted)
     return null
