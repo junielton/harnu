@@ -222,3 +222,34 @@ export function parseTypedPage(content: string): TypedPage | null {
   if (rest[0] === '') rest.shift()
   return { fields, body: rest.join('\n'), titleLine, lines: lines.length }
 }
+
+/**
+ * Mark a typed page as replaced by `newId`: its `superseded_by` key is added, in its place in the
+ * key order, or rewritten when the successor it named was retracted. Returns the new content, or
+ * null when the page cannot be superseded: it is not a typed page, it is retracted, or it already
+ * has a live successor. No other line changes.
+ */
+export function markPageSuperseded(
+  content: string,
+  newId: string,
+  retracted: ReadonlySet<string>
+): string | null {
+  const page = parseTypedPage(content)
+  if (!page || page.fields.retracted || page.fields.id === newId) return null
+  const current = page.fields.superseded_by
+  if (current && !retracted.has(current)) return null
+
+  const lines = content.split('\n')
+  const end = frontmatterEnd(lines)
+  const line = `superseded_by: ${newId}${lines[0].endsWith('\r') ? '\r' : ''}`
+  const inFrontmatter = (re: RegExp): number =>
+    lines.findIndex((l, i) => i > 0 && i < end && re.test(l))
+  const own = inFrontmatter(/^superseded_by:/)
+  if (own !== -1) {
+    lines[own] = line
+  } else {
+    const later = inFrontmatter(/^(retracted|proposal|taint):/)
+    lines.splice(later === -1 ? end : later, 0, line)
+  }
+  return lines.join('\n')
+}
