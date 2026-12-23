@@ -14,6 +14,7 @@ import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { parseDigestMeta } from '../mcp/memory-core'
 import { retractedIds } from '../mcp/memory-entries'
@@ -492,6 +493,8 @@ async function apply(job: Job, raw: RawProposal[]): Promise<Tally> {
   const live = await readLiveTargets(memoryDir)
   const seen = new Set<string>()
   for (const [index, proposal] of raw.entries()) {
+    // Checking one is synchronous work over the whole staged input: typing gets a turn between two.
+    await nextTurn()
     const checked = index < PROPOSALS_MAX ? validateProposal(proposal, job.staged) : null
     if (!checked?.ok) {
       tally.refused++
