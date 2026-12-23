@@ -157,7 +157,7 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
 
-## What waits for you
+### What waits for you
 
 Harnu writes a finding by itself only when nothing about it asks for a second pair of eyes. These wait in the **Proposed** tab instead, each with one sentence saying why:
 
@@ -173,7 +173,7 @@ Harnu writes a finding by itself only when nothing about it asks for a second pa
 
 **Accept** writes the page under your name and retires the page it replaces, if there is one. **Edit** lets you change the title and text first. **Reject** writes nothing. Whenever the match is weak, whatever else the row waits for, Accept becomes **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected.
 
-**Applied** lists the last 50 that can be taken back. **Open page** shows the page; **Revert** marks it `retracted`, so it no longer comes up in search or recall, and whatever it had replaced comes back. No file is deleted. A page that a newer one replaced has no revert: the row names the newer one, and reverting that one comes first. Do not delete a page file by hand: that leaves the older one marked as replaced.
+**Applied** lists the last 50 that can be taken back. **Open page** shows the page; **Revert** adds a `retracted: YYYY-MM-DD` line to the block at its top, so it no longer comes up in search or recall, and whatever it had replaced comes back. You can add that line by hand too. No file is deleted. A page that a newer one replaced has no revert: the row names the newer one, and reverting that one comes first. Do not delete a page file by hand: that leaves the older one marked as replaced.
 
 **Ask before writing memory.** With consolidation on, the same **Agent access** menu has this switch, off by default. On, every proposal waits for you. **Write memory without asking** turns it off; what is already waiting stays until you answer it.
 
