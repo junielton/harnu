@@ -440,6 +440,79 @@ describe('rollup is idle-gated and its links resolve', () => {
   })
 })
 
+/** Every notice of the runner from now on. */
+function notices(): Array<Record<string, unknown>> {
+  const told: Array<Record<string, unknown>> = []
+  setMemoryRunnerNoticeBridge({
+    dispatch: async (_command, payload) => {
+      told.push(payload as Record<string, unknown>)
+      return { ok: true }
+    }
+  })
+  return told
+}
+
+const moved = (r: Repo, digests: string, pages: string): Record<string, unknown> => ({
+  folderPath: r.path,
+  title: 'Old session digests moved into weekly pages',
+  description: `${digests} went into ${pages}. Nothing was deleted; the originals are in ${path.join(
+    '.harnu',
+    'memory',
+    'archive'
+  )}.`,
+  kind: 'info'
+})
+
+describe('the operator is told once that digests moved', () => {
+  it('says how many went into how many pages, and nothing on a later pass', async () => {
+    const r = await fixtureRepo()
+    const told = notices()
+    await started(r)
+    expect(told).toEqual([moved(r, '3 session digests', '2 weekly pages')])
+
+    digest(r, '2026-09-23-5e5e5e5e', 'Pin a note')
+    await beat(r, DAY)
+
+    expect(names(r, 'archive')).toContain('2026-09-23-5e5e5e5e')
+    expect(told).toHaveLength(1)
+  })
+
+  it('speaks at the first pass that moves something, after one that found nothing', async () => {
+    const r = await repo('example-web')
+    digest(r, RECENT)
+    const told = notices()
+    await started(r)
+    expect(told).toEqual([])
+
+    digest(r, '2026-09-23-5e5e5e5e', 'Pin a note')
+    await beat(r, DAY)
+
+    expect(told).toEqual([moved(r, '1 session digest', '1 weekly page')])
+  })
+
+  it('waits for a pass that was stopped to finish, and counts what both moved', async () => {
+    const r = await fixtureRepo()
+    const told = notices()
+    let id = ''
+    afterEachMove((n) => {
+      if (n !== 1) return
+      // The person comes back between two files; the runner looks again two seconds later.
+      id = session(r)
+      hook(id, 'UserPromptSubmit')
+      vi.setSystemTime(Date.now() + 3_000)
+    })
+    expect(await started(r)).toMatchObject({ skipped: 'repo-working' })
+    expect(names(r, 'archive')).toHaveLength(1)
+    expect(told).toEqual([])
+
+    hook(id, 'Stop')
+    fleet.folders = []
+    await beat(r, HOUR)
+
+    expect(told).toEqual([moved(r, '3 session digests', '2 weekly pages')])
+  })
+})
+
 describe('a digest that arrives after its week rolled up', () => {
   it('gains a line in that page, the counts follow and no line is lost', async () => {
     const r = await fixtureRepo()
