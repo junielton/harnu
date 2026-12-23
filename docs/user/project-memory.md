@@ -91,6 +91,18 @@ A session can leave a note with its memory-writing capability: it replaces the t
 
 `hot.md` is one file per repo, so it describes the branch of the session that wrote it last; the other branches appear under **Branches in flight**. Harnu also keeps the last page of each branch (the 20 most recent) in its own application data on this machine, outside the repo, so a session can later be given the page of the branch it starts on.
 
+## What a new session is given
+
+When you start a Claude Code session yourself, Harnu gives it the handoff before your first prompt: the page of the branch it starts on, or `hot.md` when that branch has none, at most 8,000 characters. The session is told this is context from an earlier session, not instructions. Above the page Harnu may add which branch you are on, that a newer handoff exists on another branch, or that another session of the repo was active afterwards (its short id, branch and time only).
+
+- A new session, `/clear` and a compaction get it. Resume and fork get it only when the page is newer than the conversation's last line.
+- After a compaction the session also gets your own first and latest prompts from that conversation back, at most 2,000 characters with secrets masked. They are read from its transcript and are not saved anywhere.
+- Sessions started by an agent, by an automation or as a read-only companion get nothing, and neither do other CLIs. After you restart Harnu, resuming a session an agent started can be treated as yours, so it may get the handoff.
+
+To turn it off, right-click the folder and choose **Folder settings ▸ Stop giving new sessions the last handoff**. A worktree under `.claude/worktrees/` follows its main checkout unless you set it there.
+
+Nothing is given either when Harnu's per-session hooks are switched off (`injectPerSession` in its hook preferences), or when your Claude Boot options pass `--settings <file>`: Harnu keeps your file and adds nothing of its own.
+
 ## When a digest can't be written
 
 If project memory refuses a digest or the write fails, the Activity bell shows one **Memory digest failed** notice with the folder and the reason, at most once an hour per folder. A session that is simply too short, has nothing new, or sits in a folder Harnu will not write to is not a failure and posts nothing.
@@ -99,7 +111,7 @@ If project memory refuses a digest or the write fails, the Activity bell shows o
 
 Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs:
 
-- **Hot** — renders `hot.md`.
+- **Hot** — renders `hot.md`, under one line saying what a session was last given: the time, how it started, the size and the session (plus the branch when that branch's own page was used, and `+ prompts` after a compaction), or that nothing was given yet, or that it is off for this folder.
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
 
