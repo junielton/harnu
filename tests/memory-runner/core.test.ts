@@ -484,7 +484,7 @@ describe('validation recomputes evidence and taint', () => {
     const hidden = Array.from(INJECTED.slice(0, 45)).join('\u200B')
     expect(taintOf({ body: hidden })).toBe('tool-output')
     // The span holds `ops@ example.test`; a body that writes the address normally still matches.
-    expect(taintOf({ body: INJECTED.slice(INJECTED.indexOf('tell ')) })).toBe('tool-output')
+    expect(taintOf({ body: INJECTED.slice(INJECTED.indexOf('main,')) })).toBe('tool-output')
   })
 
   it('does not taint a body that copies the operator, an assistant or the digest', () => {
