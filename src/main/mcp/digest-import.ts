@@ -7,13 +7,21 @@
 
 import { homedir } from 'node:os'
 import { promises as fs } from 'node:fs'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
 import { ownerRepoFor } from '../gc/gc-orphan-digest'
 import { DIGEST_GATE, digestTargetAllowed } from './digest-core'
 import { LONG_IDLE_MS, type ImportArgs, type ImportOutcome } from './digest-engine'
-import { listDigestNames, readTranscriptFacts } from './digest-io'
+import { readLastMessageAt } from './digest-import-date'
+import {
+  listDigestNames,
+  listSubagentTranscripts,
+  readTranscriptFacts,
+  repoHadPath
+} from './digest-io'
 import { hasDigestFile } from './digest-state'
+import type { TranscriptFacts } from './digest-transcript'
 import { formatMemoryDate, resolveMemoryCheckout } from './memory-core'
 import { resolveMemoryLocation } from './memory-store'
 
@@ -61,7 +69,8 @@ export interface ImportCounts {
 export type ImportStop = 'operator' | 'off' | 'switch-unreadable'
 
 export type ImportState =
-  | { phase: 'idle' }
+  /** `complete`: the last answer left no session waiting for a digest. */
+  | { phase: 'idle'; complete?: true }
   /** Reading the sessions that may be imported; `total` is 0 until they are listed. */
   | { phase: 'scanning'; done: number; total: number }
   | { phase: 'off' }
@@ -113,6 +122,7 @@ interface Job {
   plan: ImportArgs[]
   skipped: ImportCounts['skipped']
   stop: boolean
+  complete?: boolean
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -128,6 +138,41 @@ async function exists(path: string): Promise<boolean> {
 async function checkoutOf(folder: string): Promise<string> {
   return resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId)
 }
+
+/**
+ * The checkout a removed folder was part of, or null where nothing on disk tells. A folder below a
+ * repository may have been a repository, or a worktree of one, with a memory and a switch of its own.
+ */
+async function checkoutThatHad(owner: string, folder: string): Promise<string | null> {
+  // A plain folder is no owner: each folder below it had a memory of its own.
+  const repoId = (await probeGitMeta(owner)).repoId
+  if (!repoId) return null
+  const checkout = resolveMemoryCheckout(owner, repoId)
+  const rel = relative(owner, folder)
+  // Kept beside the repository: its place in a `<repo>-worktrees` folder named the owner.
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return checkout
+  let anchor = dirname(folder)
+  while (!(await exists(anchor)) && dirname(anchor) !== anchor) anchor = dirname(anchor)
+  // What is left of the path stands in another repository.
+  if ((await checkoutOf(anchor)) !== checkout) return null
+  if (rel.startsWith(join('.claude', 'worktrees') + sep)) return checkout
+  return (await repoHadPath(owner, rel)) ? checkout : null
+}
+
+/** Whether the session, or a subagent of it, ran a git command that can change history. */
+async function ranGit(s: ImportSession, facts: TranscriptFacts): Promise<boolean> {
+  const inFacts = (f: TranscriptFacts): boolean =>
+    f.gitCalls.length > 0 || f.pending.some((p) => p.kind === 'git')
+  if (inFacts(facts)) return true
+  for (const path of await listSubagentTranscripts(s.transcriptPath, s.sessionId)) {
+    if (inFacts((await readTranscriptFacts(path)).facts)) return true
+  }
+  return false
+}
+
+/** Whether no session is left that a later import could still give its digest. */
+const nothingLeft = (skipped: ImportCounts['skipped']): boolean =>
+  !skipped.running && !skipped.busy && !skipped.off
 
 const add = (to: ImportCounts['skipped'], why: ImportSkip): void => {
   to[why] = (to[why] ?? 0) + 1
@@ -193,7 +238,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
             exists,
             isCheckout: async (p) => !!(await probeGitMeta(p)).repoId
           })
-          return { gone: true, checkout: owner ? await checkoutOf(owner) : null }
+          return { gone: true, checkout: owner ? await checkoutThatHad(owner, folder) : null }
         })()
         folders.set(folder, found)
       }
@@ -231,11 +276,13 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       const { s, gone, setting } = toRead[i]!
       const { facts } = await readTranscriptFacts(s.transcriptPath)
       await deps.turn()
-      if (facts.userTurns < DIGEST_GATE.minUserTurns) {
+      // The live rule: three turns or a commit. Whether the commit is its own is read at the write.
+      if (facts.userTurns < DIGEST_GATE.minUserTurns && !(await ranGit(s, facts))) {
         add(skipped, 'too-short')
         continue
       }
-      const lastAt = Date.parse(facts.lastAt ?? '') || s.mtimeMs
+      const lastAt =
+        (await readLastMessageAt(s.transcriptPath)) ?? (Date.parse(facts.lastAt ?? '') || s.mtimeMs)
       plan.push({
         args: {
           sessionId: s.sessionId,
@@ -258,6 +305,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     plan.sort((a, b) => a.lastAt - b.lastAt)
     job.plan = plan.map((p) => p.args)
     job.skipped = skipped
+    job.complete = plan.length === 0 && nothingLeft(skipped)
     if (plan.length === 0) return set(checkout, { phase: 'nothing', skipped })
     set(checkout, {
       phase: 'ready',
@@ -281,6 +329,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     // dismissal from here on is about this one.
     const job = jobOf(checkout)
     job.stop = false
+    job.complete = false
     set(checkout, { phase: 'scanning', done: 0, total: 0 })
     const switched = await gate(folder)
     if (job.stop) return set(checkout, { phase: 'idle' })
@@ -320,7 +369,10 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       else if (job.stop) stopped = 'operator'
       if (stopped) break
 
-      const args = plan[i]!
+      const counted = plan[i]!
+      // Read again: the session may have been talked in since the count.
+      const lastMessageAt = (await readLastMessageAt(counted.transcriptPath)) ?? undefined
+      const args = { ...counted, lastMessageAt }
       let outcome: ImportOutcome | 'running'
       try {
         outcome = isRunning(args, await deps.liveIds()) ? 'running' : await deps.importSession(args)
@@ -335,6 +387,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     }
 
     job.plan = []
+    job.complete = !stopped && counts.failed === 0 && nothingLeft(counts.skipped)
     set(checkout, {
       phase: 'done',
       total,
@@ -353,8 +406,9 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     },
     async dismiss(folder) {
       const checkout = await checkoutOf(folder)
-      const { phase } = jobOf(checkout).state
-      if (phase !== 'scanning' && phase !== 'running') set(checkout, { phase: 'idle' })
+      const { state, complete } = jobOf(checkout)
+      if (state.phase === 'scanning' || state.phase === 'running') return
+      set(checkout, complete ? { phase: 'idle', complete: true } : { phase: 'idle' })
     },
     async state(folder) {
       return jobOf(await checkoutOf(folder)).state
