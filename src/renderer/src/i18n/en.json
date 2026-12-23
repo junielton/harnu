@@ -846,7 +846,8 @@
         "consolidation-off": "Consolidation is off",
         "blocked": "Paused: agents are blocked in this folder",
         "state-unreadable": "Paused for today: the saved state of consolidation could not be read",
-        "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with."
+        "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with.",
+        "check-failed": "Not run: Harnu could not read what it needs from this repository"
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
     }
