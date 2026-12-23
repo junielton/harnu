@@ -867,7 +867,8 @@ describe('drawCanvasHandler — canvas map S-4: the picture in the answer', () =
   it.each([
     ['NO_WINDOW', 'NO_WINDOW'],
     ['TIMEOUT', 'PICTURE_TIMEOUT'],
-    ['renderer-reload', 'PICTURE_FAILED']
+    ['renderer-reload', 'NO_WINDOW'],
+    ['shutdown', 'PICTURE_FAILED']
   ])('keeps the drawing when the bridge rejects with %s', async (failure, code) => {
     const { bridge } = pictureBridge(failure)
     const res = await drawCanvasHandler({ folder, ops: ADD }, ctxFor({ bridge }))

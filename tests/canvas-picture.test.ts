@@ -442,7 +442,7 @@ describe('the scale of a picture', () => {
 describe('the picture code', () => {
   it('is loaded only when a picture is asked for', async () => {
     const app = await fs.readFile(path.resolve(__dirname, '../src/renderer/src/App.vue'), 'utf8')
-    expect(app).not.toMatch(/^import .*['"]\.\/lib\/canvas-picture['"]/m)
+    expect(app).not.toMatch(/^import (?!type ).*['"]\.\/lib\/canvas-picture['"]/m)
   })
 })
 

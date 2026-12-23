@@ -18,6 +18,22 @@ const CARD_TEXT = '[class^="canvas-mockup-card__"]:not([class*="__head"])'
 const CARD_CUT = '.canvas-mockup-card__title, .canvas-mockup-card__subtitle'
 const TEXT_IS_LOOSE = new Set(['text', 'image'])
 
+/**
+ * Whether a card's text does not fit it: a name ending in an ellipsis, or a card too short, which
+ * slices a line, drops body lines or lets a part run past its bottom edge.
+ */
+function cardCut(view: Element): boolean {
+  const card = view.querySelector('.canvas-mockup-card')
+  if (!card) return false
+  const floor = card.getBoundingClientRect().bottom
+  return [...card.querySelectorAll(CARD_TEXT)].some(
+    (el) =>
+      (el.matches(CARD_CUT) && el.scrollWidth > el.clientWidth) ||
+      el.scrollHeight > el.clientHeight + 1 ||
+      el.getBoundingClientRect().bottom > floor
+  )
+}
+
 const containerOf = (graph: Graph, id: string): Element | null => {
   const cell = graph.getCellById(id)
   return cell ? (graph.findViewByCell(cell)?.container ?? null) : null
@@ -67,10 +83,8 @@ export function measureBoard(graph: Graph, doc: CanvasDocument): BoardGeometry {
     }
     for (const el of view.querySelectorAll(CARD_TEXT)) add(node.id, el, false)
     const around = node.props?.around
-    // A cut label leaves its whole text in a `title` (`canvas-label.ts`); a card ends its own.
-    const cut =
-      view.hasAttribute('title') ||
-      [...view.querySelectorAll(CARD_CUT)].some((el) => el.scrollWidth > el.clientWidth)
+    // A cut label leaves its whole text in a `title` (`canvas-label.ts`); a card cuts its own.
+    const cut = view.hasAttribute('title') || cardCut(view)
     return {
       id: node.id,
       box: { x: box.x, y: box.y, width: box.width, height: box.height },

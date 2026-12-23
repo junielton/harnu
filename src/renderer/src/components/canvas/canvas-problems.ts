@@ -331,7 +331,8 @@ export function pictureFrame(area: RouteBox): PictureFrame {
     y: area.y - MARGIN,
     width,
     height,
-    scale,
+    // Rounded here, so the `scale` that is answered and `small-text` are one judgement.
+    scale: Math.round(scale * 100) / 100,
     pixels: {
       width: Math.max(1, Math.round(width * scale)),
       height: Math.max(1, Math.round(height * scale))

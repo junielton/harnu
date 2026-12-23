@@ -224,7 +224,8 @@ normally the only way the operator sees the board, so leave it on.
 written (an image block after the JSON), `picture: { width, height, scale }` (image pixels, and image
 pixels per board unit, at most 2) and `problems: [{ kind, ids }]`. Kinds: `label-cut`, `overlap`,
 `text-collision`, `arrow-crosses-node`, `stranger-in-frame`, `shared-end`, `arrows-overlap`,
-`arrow-crosses-label`, `backwards`, `small-text`. Look at the picture and the list; zoom with
+`arrow-crosses-label`, `backwards`, `small-text`. `label-cut` is also a card too small for its text
+(give it more height). Look at the picture and the list; zoom with
 `view_canvas` where the text is too small to read (likely under `scale` 0.7); fix the structure first
 (shorter names, fewer steps in a frame, a frame split in two, `layout` again) and place by hand only
 a single node, never so a row reads right to left; never delete an arrow or invent a step to clear a
@@ -241,8 +242,8 @@ is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `heig
 
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
 ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it
-assigned), `add_edge{source,target,label?,router?,style?}`, `update_node{id, any of
-x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,router,style}`,
+assigned), `add_edge{source,target,label?,style?}`, `update_node{id, any of
+x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,style}`,
 `remove_node{id}` — which CASCADES to every edge touching it — `remove_edge{id}`, and
 `clear{}`. If any op is invalid, NOTHING is written and the file is byte-identical to
 what it was: you never have to reason about how far a rejected batch got. Reference an

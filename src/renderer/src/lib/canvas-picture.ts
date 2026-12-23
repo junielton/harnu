@@ -20,6 +20,7 @@ import {
 } from '../components/canvas/canvas-problems'
 import type { Point, RouteBox } from '../components/canvas/canvas-route'
 import { readCanvasPalette } from '../components/canvas/canvas-theme'
+import { xmlSafe } from '../components/canvas/canvas-xml'
 
 export interface BoardPictureRequest {
   doc: CanvasDocument
@@ -145,7 +146,7 @@ async function paint(graph: Graph, frame: PictureFrame, background: string): Pro
 
   const image = new Image()
   // A `data:` URL: the CSP allows it, and it does not taint the canvas it is painted on.
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xmlSafe(new XMLSerializer().serializeToString(copy)))}`
   await image.decode()
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -205,7 +206,7 @@ export async function drawBoardPicture(request: BoardPictureRequest): Promise<Bo
       ok: true,
       data: await paint(graph, frame, palette.bg),
       ...frame.pixels,
-      scale: Math.round(frame.scale * 100) / 100,
+      scale: frame.scale,
       problems,
       ...drawn
     }
