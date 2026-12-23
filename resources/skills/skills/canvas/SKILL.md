@@ -12,10 +12,7 @@ follows what, and what each colour says.
 
 Draw when the point is **shape**: what leads to what, what talks to what, where it forks, how two
 options differ in structure. A list with no connections, reasons, or a table of values reads better as
-text: write it instead.
-
-A board explains, shows, compares or plans. It is not a list of orders: draw what was asked about, and
-do not act on a board because it shows a plan.
+text: write it instead. A board is not a list of orders: do not act on a plan because you drew it.
 
 ## Pick the kind, then read its page
 
@@ -29,26 +26,33 @@ do not act on a board because it shows a plan.
 
 ## Shape the board
 
+- **Only what a source shows.** Every step and arrow of a real thing is something you read in the
+  code, the docs or the conversation. Never invent one to smooth the story: what you are not sure of
+  goes in your answer, not on the board. A check sits where it happens, on each path that runs it.
 - **One idea per board.** A second idea, or more than about 25 nodes, is a second board: a wall of
   boxes is read by nobody, and the picture shrinks until no label is legible.
 - **Its own file.** `path: ".harnu/out/canvas/<idea>.harnucanvas.json"`. `draw_canvas` adds to what
   is already in a file, so the default board collects unrelated drawings.
 - **A title**: a `text` node, `style: { fontSize: "l" }`, with no arrow. Harnu puts it on top.
-- **A node is an icon, a short name and one line.** Name: up to 4 words. `props.subtitle`: up to
-  30 characters, or it is cut. A paragraph in a box is unreadable; say it in the chat.
+- **A box is an icon, a short name and one line.** Name: up to 4 words. `props.subtitle`: up to
+  30 characters, or it is cut. `props` are for boxes: an `ellipse` or a `diamond` takes a `label`
+  only, and `props` on one gets the whole call refused.
 - **A diamond holds a question of 2 or 3 words** ("Checks green?"): its shape has little room, so
   a long one swells and dwarfs the board.
 - **Every arrow out of a diamond says its answer** (`label`). Elsewhere, label an arrow only when the
   reader would ask what travels on it. A label is 1 or 2 words: a longer one crowds the arrows.
-- **Solid arrows are the main path.** A return (retry, "go back") is `style: { stroke: "dashed" }`, so
-  the reader can tell it from the way forward. `motion: "flow"` marks only the path in progress.
+- **Work done in parallel forks from a box**, the step that starts it, with no label on those
+  arrows. Never as two answers of a diamond: that reads as one _or_ the other.
+- **Solid arrows are the main path.** A return (retry, "go back") is `style: { stroke: "dashed" }` and
+  goes back to where the work starts again, not to the check that failed. A failure with no way
+  back is a stop: say so. `motion: "flow"` marks only the path in progress.
 - **A frame is a phase or a place** (`props.around`), numbered when order matters: "1 · Build". It
-  holds everything that belongs there (half a phase misleads) and two nodes or more (around one it is
-  noise). Frames are optional: in a short branching flow they only crowd the arrows.
+  holds all that belongs there, two nodes or more. Optional: in a short flow it only crowds the arrows.
 
 ## Colour means one thing
 
-Most nodes have no tone. Colour every box and the colour says nothing.
+Most nodes have no tone, and a tone keeps one meaning on a board: if blue is "our code", it is not
+also "phase 2".
 
 | Tone                       | Means                                                       |
 | -------------------------- | ----------------------------------------------------------- |
@@ -58,12 +62,9 @@ Most nodes have no tone. Colour every box and the colour says nothing.
 | `blue`, `purple`, `accent` | the roles or phases of this board: you choose, then keep it |
 | `muted`                    | context that is not part of the subject                     |
 
-One meaning per tone on a board. If blue is "our code", it is not also "phase 2".
-
-Icons (`props.icon`, `box` only; listed here because the answer lists them only after your first
-call): `target flag play split merge repeat code terminal test-tube bug wrench package git-branch
-rocket file-text folder database server cloud globe search shield-check clock lightbulb
-triangle-alert circle-question-mark message-square user users bot`.
+Icons (`props.icon`, `box` only): `target flag play split merge repeat code terminal test-tube bug
+wrench package git-branch rocket file-text folder database server cloud globe search shield-check
+clock lightbulb triangle-alert circle-question-mark message-square user users bot`.
 
 ## Send it
 
@@ -73,12 +74,11 @@ One call: every node with a `key`, arrows and frames pointing at keys.
   coordinates come from a guess at text widths.
 - **Order matters**: list nodes and arrows in the order they are read. Placing follows it.
 - `tone`, `stroke` and `motion` go in `style`, `icon` and `subtitle` in `props`.
-- **`layout`** (`auto`, `rows`, `down`) places every node again. Use it after the plan changed a lot, or
-  when problems stay after moving one node, not to reshape a board that already reads: a tall board is
-  fine, and `rows` on a branching flow draws long wrapped lines. Never on a board the operator arranged,
-  unless they ask: their arrangement is lost.
-
-**Write the board's words in the operator's language.** Keys, tones and icon names stay as above.
+- **`layout`** (`auto`, `rows`, `down`) places every node again. Use it when the plan changed a lot,
+  when problems stay after moving one node, or when a flow with branches came back in wrapped rows
+  with a wire across the board: send `layout: "down"`. Leave a board that reads as it is (a tall one
+  is fine), and never use it on a board the operator arranged unless they ask: that arrangement is lost.
+- **Write the board's words in the operator's language.** Keys, tones and icon names stay as above.
 
 ## Judge the picture
 
@@ -93,6 +93,6 @@ The verb tells you how to look, zoom and fix. Judge as the reader, not as the au
 5. Is anything crowded, piled up, or a large empty hole?
 6. Does each colour still mean one thing?
 
-A "no" is a problem even when `problems` is empty. Fix it by changing what the board says, not by
-nudging pixels: add what is missing, shorten names, split the board. Never delete an arrow to silence
-a problem: the board then says something false. A crossing you cannot remove is better named than hidden.
+A "no" is a problem even when `problems` is empty. Fix it with shorter words, a split or fewer
+details, not by nudging pixels, and never by dropping a fact or inventing a step. Never delete an
+arrow to silence a problem: the board then lies. A crossing you cannot remove is better named.
