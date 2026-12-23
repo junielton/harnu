@@ -9,6 +9,9 @@
  * the same type is not caught.
  */
 
+import { sanitizeSpawnEnv } from '../appimage-env'
+import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
+import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 
 type Exact<A, B> =
@@ -17,7 +20,46 @@ type Exact<A, B> =
 type IsNoiseEntry = (entry: TranscriptEntry | null | undefined) => boolean
 type IsChainParticipant = (entry: TranscriptEntry | null | undefined) => boolean
 
+type SanitizeSpawnEnv = (
+  input: Record<string, string | undefined>,
+  opts?: { execPath?: string }
+) => Record<string, string>
+type HeadlessArgv = (spec: HeadlessSpec) => string[]
+type HeadlessFlag = {
+  pluginDir: (dir: string) => string[]
+  strictMcpConfig: () => string[]
+  mcpConfig: (path: string) => string[]
+  settingSources: (sources: string) => string[]
+  noSessionPersistence: () => string[]
+  sessionId: (id: string) => string[]
+  outputFormat: (format: 'json') => string[]
+  disableSlashCommands: () => string[]
+  tools: (names: readonly string[]) => string[]
+  allowedTools: (rules: readonly string[]) => string[]
+  disallowedTools: (rules: readonly string[]) => string[]
+  permissionMode: (mode: 'bypassPermissions') => string[]
+  systemPrompt: (text: string) => string[]
+  systemPromptFile: (path: string) => string[]
+  appendSystemPrompt: (text: string) => string[]
+}
+type ResolveFolderRouting = (
+  folderPath: string,
+  kind: string | undefined
+) => Promise<ResolvedRouting>
+
+export const sanitizeSpawnEnvPinned: Exact<typeof sanitizeSpawnEnv, SanitizeSpawnEnv> = true
+export const headlessArgvPinned: Exact<typeof headlessArgv, HeadlessArgv> = true
+export const headlessFlagPinned: Exact<typeof headlessFlag, HeadlessFlag> = true
+export const resolveFolderRoutingPinned: Exact<typeof resolveFolderRouting, ResolveFolderRouting> =
+  true
 export const isNoiseEntryPinned: Exact<typeof isNoiseEntry, IsNoiseEntry> = true
 export const isChainParticipantPinned: Exact<typeof isChainParticipant, IsChainParticipant> = true
 
-export { isChainParticipant, isNoiseEntry }
+export {
+  headlessArgv,
+  headlessFlag,
+  isChainParticipant,
+  isNoiseEntry,
+  resolveFolderRouting,
+  sanitizeSpawnEnv
+}
