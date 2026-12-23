@@ -473,16 +473,15 @@ export function pendingHandoffWrite(memoryDir: string): Promise<void> | undefine
 const PARSE_SLICE = 200
 
 /**
- * The decisions of a memory, live or not: the entries of `decisions.md`, then the typed pages of
- * kind decision. `retracted` holds every retracted page, of any kind, since one of any kind may
+ * The decisions of a memory, live or not: the typed pages of kind decision, then the entries of
+ * `decisions.md`, since `rankDecisions` breaks a tie of dates for the later one. `retracted` holds every retracted page, of any kind, since one of any kind may
  * have replaced a decision.
  */
 async function decisionsOf(
   memoryDir: string
 ): Promise<{ entries: DecisionEntry[]; retracted: Set<string> }> {
-  const entries: DecisionEntry[] = parseEntries(
-    (await read(path.join(memoryDir, 'decisions.md'))) ?? ''
-  ).map((e) => ({ ...e, page: 'decisions' }))
+  const written = parseEntries((await read(path.join(memoryDir, 'decisions.md'))) ?? '')
+  const entries: DecisionEntry[] = []
   const retracted = new Set<string>()
   const pages = await readTypedPages(memoryDir)
   for (let i = 0; i < pages.length; i += PARSE_SLICE) {
@@ -497,7 +496,7 @@ async function decisionsOf(
       }
     }
   }
-  return { entries, retracted }
+  return { entries: [...entries, ...written.map((e) => ({ ...e, page: 'decisions' }))], retracted }
 }
 
 type MemoryLocation = Awaited<ReturnType<typeof resolveMemoryLocation>>

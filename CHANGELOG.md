@@ -20,6 +20,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Invisible text no longer reaches project memory through a title.** Harnu now removes Unicode "tag" characters, which show nothing on screen but can spell words, from text it quotes into `hot.md` and session digests.
+
 - **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
 
 ### Changed

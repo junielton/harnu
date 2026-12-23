@@ -6540,8 +6540,9 @@ counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
   that what it would have replaced is gone. What the operator rejected or reverted before
   says "You took this back before." Where the target is a line of `decisions.md`, the
   second sentence says the entry stays in the file, marked as replaced. A row whose page
-  exists has no second sentence until it is edited with the same title: then, that it is
-  written beside that page.
+  exists shows one sentence at a time: "edit it first" while the edited title and text are
+  still that page's, then, once they differ, that accepting writes it beside the existing
+  page.
 - **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`),
   never markdown or HTML, since a model wrote it from transcripts; then the **source
   digest** as a text button, or, when the file is gone, plain text saying it is missing.
