@@ -121,6 +121,33 @@ describe('the runner argv is closed and exact', () => {
     })
   })
 
+  it('carries nothing of a Claude Code session the app was started from', () => {
+    const session = {
+      CLAUDECODE: '1',
+      CLAUDE_EFFORT: 'high',
+      CLAUDE_PID: '4',
+      CLAUDE_CODE_SESSION_ID: 'x',
+      CLAUDE_CODE_SESSION_ATTENDED: '1',
+      CLAUDE_CODE_CHILD_SESSION: '1',
+      CLAUDE_CODE_CHILD_NOTES_DIR: '/x',
+      CLAUDE_CODE_MESSAGING_SOCKET: '/x.sock',
+      CLAUDE_CODE_MESSAGING_TOKEN: 'x',
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      CLAUDE_CODE_BRIDGE_SESSION_ID: 'x',
+      CLAUDE_CODE_SUBAGENT_MODEL: 'x',
+      CLAUDE_CODE_EXECPATH: '/x'
+    }
+    // What says which account and provider the CLI uses stays.
+    const own = {
+      CLAUDE_CONFIG_DIR: '/home/u/.claude',
+      CLAUDE_CODE_USE_BEDROCK: '1',
+      ANTHROPIC_BASE_URL: 'http://proxy.example.test'
+    }
+    const env = closedCallEnv({ ...session, ...own })
+    expect(Object.keys(session).filter((k) => k in env)).toEqual([])
+    expect(env).toMatchObject(own)
+  })
+
   it('strips what an AppImage put into the environment', () => {
     const env = closedCallEnv({
       APPDIR: '/tmp/.mount_HarnuX',
