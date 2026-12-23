@@ -784,6 +784,16 @@ describe('frames keep to themselves', () => {
     }
   })
 
+  it('a frame that would cross the row limit starts the next row whole', () => {
+    const { add, arrows } = chain('a', 7)
+    const doc = draw({ add, arrows, frames: { f: ['a4', 'a5', 'a6'] }, layout: 'rows' })
+    // columns of 160, 60 apart: a5 would end at 1260, so the row breaks before a4, not before a5
+    expect(rows(doc).map((row) => row.map((n) => n.id).sort())).toEqual([
+      ['a0', 'a1', 'a2', 'a3'],
+      ['a4', 'a5', 'a6']
+    ])
+  })
+
   it('a node outside the frames, in a column a lane crosses, goes 72 under the last lane', () => {
     const doc = draw({
       add: ['p0', 'p1', 'p2', 'x'],
@@ -934,6 +944,8 @@ describe('picks the direction', () => {
 
   it.each([
     ['rows', 4],
+    // 8 steps are the ones `auto` sends down
+    ['rows', 8],
     ['rows', 40],
     ['down', 4],
     ['down', 40]
@@ -1211,6 +1223,164 @@ describe('makes room and leaves the rest', () => {
     )
     // B is in the frame, so C's own edges count: 32 under C
     expect(node(doc, 'B')).toMatchObject({ x: 220, y: 84 })
+  })
+
+  describe('next to a folded frame', () => {
+    // 132 × 52, 60 apart: six columns end at 1092, so c6 and c7 fold to a line at 52 + 96 = 148
+    const folded = (): CanvasDocument => {
+      const { add, arrows } = chain('c', 8)
+      return draw({ add, arrows, frames: { f: add }, size: null, layout: 'rows' })
+    }
+
+    it('after its last node, a new node stands outside the whole frame', () => {
+      const before = folded()
+      expect(at(before).c7).toEqual([192, 148])
+      const doc = draw({ add: ['x'], arrows: [['c7', 'x']], size: null }, before)
+      // x = 1092, the widest line, + 60; level with c7
+      expect(at(doc)).toEqual({ ...at(before), x: [1152, 148] })
+      expect(strangers(doc)).toEqual([])
+    })
+
+    it('beside a node of its first line, a new node stands under the whole frame', () => {
+      const before = folded()
+      const doc = draw({ add: ['x'], arrows: [['c2', 'x']], size: null }, before)
+      // under c3 (x = 576); y = the second line's bottom, 200, + 72
+      expect(at(doc)).toEqual({ ...at(before), x: [576, 272] })
+      expect(strangers(doc)).toEqual([])
+    })
+  })
+
+  describe('a new node never covers another', () => {
+    it.each(['rows', 'down'] as const)('a wide branch on a `%s` board', (layout) => {
+      const before = draw({
+        add: ['a', 'b', 'c', 'd', 'e', 'g'],
+        arrows: [
+          ['a', 'b'],
+          ['a', 'c'],
+          ['b', 'd'],
+          ['b', 'e'],
+          ['c', 'g']
+        ],
+        size: null,
+        layout
+      })
+      // what must be long runs along the reading: wide on `rows`, tall on `down`
+      const long =
+        layout === 'rows'
+          ? 'a rather long label for the new step that needs two lines'
+          : 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight'
+      const doc = draw(
+        { add: [['new', { label: long }]], arrows: [['a', 'new']], size: null },
+        before
+      )
+      expect(overlapping(doc)).toEqual([])
+      // columns keep their centre
+      const along = (d: CanvasDocument, id: string): number =>
+        layout === 'down' ? cy(node(d, id)) : cx(node(d, id))
+      for (const [one, other] of [
+        ['b', 'c'],
+        ['d', 'e'],
+        ['e', 'g']
+      ]) {
+        expect(along(before, one)).toBe(along(before, other))
+        expect(Math.abs(along(doc, one) - along(doc, other))).toBeLessThan(1)
+      }
+    })
+  })
+
+  describe('moves only what the new node meets', () => {
+    const chainOff = {
+      add: ['X', 'Y'],
+      arrows: [
+        ['A', 'X'],
+        ['X', 'Y']
+      ] as Arrow[]
+    }
+
+    it('a side chain in free space leaves the row where it was', () => {
+      const before = board({ A: [0, 0], C: [220, 0], D: [440, 0] }, [
+        ['A', 'C'],
+        ['C', 'D']
+      ])
+      const doc = draw(chainOff, before)
+      // X goes 32 under C, Y after X: 32 from D is not closer than 32
+      expect(at(doc)).toEqual({ A: [0, 0], C: [220, 0], D: [440, 0], X: [220, 84], Y: [440, 84] })
+    })
+
+    it('the same on a `down` board', () => {
+      const before = board(
+        { A: [0, 0], C: [0, 100], D: [0, 200] },
+        [
+          ['A', 'C'],
+          ['C', 'D']
+        ],
+        {},
+        'down'
+      )
+      const doc = draw(chainOff, before)
+      expect(at(doc)).toEqual({ A: [0, 0], C: [0, 100], D: [0, 200], X: [192, 100], Y: [192, 200] })
+    })
+
+    it('a column it does not meet stays; one it meets takes its column mates', () => {
+      // D is wider than C and centred under it; B lands clear above D
+      const before = board({ A: [0, 0], C: [220, 0], D: [200, 100] }, [['A', 'C']])
+      before.nodes.find((n) => n.id === 'D')!.width = 200
+      const doc = draw(
+        {
+          before: [{ op: 'remove_edge', id: 'e-0' }],
+          add: ['B'],
+          arrows: [
+            ['A', 'B'],
+            ['B', 'C']
+          ]
+        },
+        before
+      )
+      // C moves 220 to clear B; D, 48 under B, goes with it and stays under C
+      expect(at(doc)).toEqual({ A: [0, 0], B: [220, 0], C: [440, 0], D: [420, 100] })
+    })
+
+    /** X lands at 220, 0 and is 52 high; a frame's outline starts 34 above its node. */
+    const underFrame = (y: number): CanvasDocument =>
+      draw(
+        { add: ['X'], arrows: [['A', 'X']] },
+        board({ A: [0, 0], D: [220, y] }, [], { f: ['D'] })
+      )
+
+    it('touching the outline of a frame counts as meeting it', () => {
+      // D starts 33 below X: the outline starts at 51, above X's bottom
+      expect(at(underFrame(85))).toEqual({ A: [0, 0], X: [220, 0], D: [440, 85] })
+    })
+
+    it('clear of the outline, the frame stays', () => {
+      // the outline starts at 53
+      expect(at(underFrame(87))).toEqual({ A: [0, 0], X: [220, 0], D: [220, 87] })
+    })
+  })
+
+  it('a new frame beside a node without one is 72 away, clear of it', () => {
+    const before = board({ A: [0, 0], B: [220, 0] }, [['A', 'B']])
+    const doc = draw(
+      {
+        add: ['p', 'q'],
+        arrows: [
+          ['A', 'p'],
+          ['p', 'q']
+        ],
+        frames: { f: ['p', 'q'] }
+      },
+      before
+    )
+    // 52 + 72
+    expect(at(doc)).toEqual({ A: [0, 0], B: [220, 0], p: [220, 124], q: [440, 124] })
+    expect(strangers(doc)).toEqual([])
+  })
+
+  it('on a `down` board, a new node outside its neighbour’s frame is 68 below it', () => {
+    const before = board({ A: [0, 0] }, [], { f: ['A'] }, 'down')
+    const doc = draw({ add: ['B'], arrows: [['A', 'B']] }, before)
+    // 52 + 68
+    expect(at(doc)).toEqual({ A: [0, 0], B: [0, 120] })
   })
 })
 
