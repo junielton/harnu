@@ -7040,9 +7040,10 @@ moves. It draws one of two ways: a soft curve between facing sides, or straight 
 turns rounded at 12px that go around the rows. A **row** is a group of nodes with no clear
 horizontal band of 84px or more running through it; `meta.layout: "down"` swaps x and y in every
 rule. In this order: no arrow passes inside a node that is not one of its ends, or over a frame's
-name (a node that holds both ends is a backdrop and is not in the way); no arrow runs along
-another, for more than 24px, unless both share an end and look the same (label, tone, stroke);
-and the cheapest line wins, where a longer one costs more. Where one side both receives and
+name (a node that holds both ends is a backdrop and is not in the way); then, **where there is
+room**, no arrow runs along another for more than 24px unless both share an end and look the same
+(label, tone, stroke), though on a crowded or hand-placed board two can still share a line; and
+the cheapest line wins, where a longer one costs more. Where one side both receives and
 sends, arrivals sit a third along it and departures two thirds. When every shape would cross a
 node or a frame name, the arrow is drawn by X6's search router with 8px turns.
 
@@ -7053,6 +7054,11 @@ node or a frame name, the arrow is drawn by X6's search router with 8px turns.
   its ends (`|dx| + |dy|`), at most 15; past that, 1 per further 10,000px, so the shorter of two
   long ways still wins.
 - **Curves** are measured from sampled points: a curve's slant middle can hide an arrow too.
+- **Fork.** An arrow that would otherwise run more than 600px longer than straight may share its
+  first stretch, up to 96px, with a sibling leaving the same side of the same node, when that way
+  is clear and cheaper. Never from a diamond.
+- **Beside a node.** With every line drawn, a straight run closer than 10px to a node that is not
+  its end moves to another lane (cost 3), when that hides no more arrows than before.
 
 The shapes, costs and other numbers are the spec's S-2 and its amendments
 (`docs/specs/2026-12-22-canvas-map/spec.md`).
