@@ -277,11 +277,15 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     if (!digestTargetAllowed(checkout, homedir())) {
       return set(checkout, { phase: 'error', reason: 'unsafe-root' })
     }
+    // The job is taken before the first wait, so a second count finds it taken, and a stop or a
+    // dismissal from here on is about this one.
+    const job = jobOf(checkout)
+    job.stop = false
+    set(checkout, { phase: 'scanning', done: 0, total: 0 })
     const switched = await gate(folder)
+    if (job.stop) return set(checkout, { phase: 'idle' })
     if (switched === 'off') return set(checkout, { phase: 'off' })
     if (switched !== 'on') return set(checkout, unreadable(switched.file))
-    jobOf(checkout).stop = false
-    set(checkout, { phase: 'scanning', done: 0, total: 0 })
     try {
       await count(checkout)
     } catch (err) {
