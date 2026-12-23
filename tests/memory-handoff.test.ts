@@ -326,6 +326,29 @@ describe('the sources', () => {
     expect(rows(hot(), 'Next action')).toEqual(['- Run the blind check (card PROJ-231)'])
   })
 
+  it('never reads a spec a card names outside the session folder', async () => {
+    git('checkout', '-q', '-b', 'feat/outside')
+    const row =
+      '## Open decisions\n\n| id | question | status |\n| -- | -- | -- |\n| D-1 | LEAKED | open |\n'
+    writeFileSync(join(tmp, 'outside.md'), row)
+    file('docs/inside.md', row.replace('LEAKED', 'Read me'))
+    mkdirSync(join(memoryDir, 'roadmap'), { recursive: true })
+    const card = (spec: string): void =>
+      writeFileSync(
+        join(memoryDir, 'roadmap', 'PROJ-231.md'),
+        `---\nid: PROJ-231\ntitle: T\nstatus: in-progress\nexecutedIn: feat/outside\nspec: ${spec}\n---\n`
+      )
+
+    for (const spec of ['../outside.md', join(tmp, 'outside.md')]) {
+      card(spec)
+      await writer()(repo, SID)
+      expect(hot(), spec).not.toContain('LEAKED')
+    }
+    card('docs/inside.md')
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Open questions')).toEqual(['- D-1 Read me (spec inside, open)'])
+  })
+
   it('omits the git sections outside a repository', async () => {
     const plain = join(tmp, 'plain')
     mkdirSync(plain)
