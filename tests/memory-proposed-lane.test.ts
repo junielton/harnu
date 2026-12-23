@@ -459,19 +459,32 @@ describe('what a row says before Accept', () => {
     expect(t('effect.weakEntry')).toContain('stays in the file')
   })
 
-  it('says an edited duplicate is written beside the page with that title', async () => {
+  it('says one thing at a time about a duplicate: edit it first, then that it goes beside', async () => {
+    const first = t('duplicate')
+    const beside = 'Accept writes it beside the page that already exists; nothing is replaced.'
     lane.parked = [parked('p1', { duplicate: true })]
     await open()
-    expect(rowOf('p1').text()).not.toContain('beside')
+    const says = (): boolean[] => [first, beside].map((s) => rowOf('p1').text().includes(s))
+    expect(says()).toEqual([true, false])
 
     await act('p1', 'edit')
-    await rowOf('p1').find('textarea').setValue('Other words.')
-    expect(rowOf('p1').text()).toContain(
-      'Accept writes it beside the page with that title; nothing is replaced.'
-    )
+    const input = rowOf('p1').find('input')
+    const textarea = rowOf('p1').find('textarea')
+    const title = (input.element as HTMLInputElement).value
+    const body = (textarea.element as HTMLTextAreaElement).value
+    expect(says()).toEqual([true, false])
 
-    await rowOf('p1').find('input').setValue('Another title altogether')
-    expect(rowOf('p1').text()).not.toContain('beside')
+    // What the main process takes for the same page is the same here.
+    await input.setValue(`  ${title.toUpperCase()}. `)
+    await textarea.setValue(`${body}\n\n> provenance: author=worker · at=2026-12-01`)
+    expect(says()).toEqual([true, false])
+
+    await textarea.setValue('Other words.')
+    expect(says()).toEqual([false, true])
+
+    await textarea.setValue(body)
+    await input.setValue('Another title altogether')
+    expect(says()).toEqual([false, true])
   })
 
   it('opens the digest a row came from, not the page it wrote', async () => {
