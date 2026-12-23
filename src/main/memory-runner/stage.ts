@@ -5,7 +5,7 @@
  *
  * A digest and a memory page are files any agent can edit, so neither is trusted to choose what is
  * read: a transcript is read only for a session of this repository, a linked file is skipped, and
- * nothing is read through a directory that leads into a bot home.
+ * nothing is read through a linked directory of the memory or from a bot home.
  */
 
 import { promises as fs } from 'node:fs'
@@ -38,27 +38,43 @@ const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException).code
 const inBotHome = (p: string): boolean =>
   (p + path.sep).includes(`${path.sep}.harnu${path.sep}bots${path.sep}`)
 
-/** Whether a path, its links resolved, lands in a bot home. Throws when it is missing. */
-const leadsToBotHome = async (p: string): Promise<boolean> => inBotHome(await fs.realpath(p))
-
 /** Whether there is a regular file here to read. A linked file is skipped. */
 async function isPlain(file: string): Promise<boolean> {
   try {
-    return (await fs.lstat(file)).isFile() && !(await leadsToBotHome(file))
+    return (await fs.lstat(file)).isFile() && !inBotHome(await fs.realpath(file))
   } catch (err) {
     if (isMissing(err)) return false
     throw err
   }
 }
 
-/** A regular file's text, or null. */
-const readPlain = async (file: string): Promise<string | null> =>
-  (await isPlain(file)) ? fs.readFile(file, 'utf8') : null
+/**
+ * Whether `p`, under the memory, is where its name says: no link on the way leads elsewhere, and
+ * it is not in a bot home. The memory itself may be reached through a link. Throws when missing.
+ */
+async function isOfMemory(memoryDir: string, p: string): Promise<boolean> {
+  const real = await fs.realpath(p)
+  const named = path.join(await fs.realpath(memoryDir), path.relative(memoryDir, p))
+  return real === named && !inBotHome(real)
+}
 
-/** The names of the regular files directly in `dir`, sorted; `[]` without the directory. */
-async function filesIn(dir: string): Promise<string[]> {
+/** The text of a regular file of the memory, or null. */
+async function readPage(memoryDir: string, file: string): Promise<string | null> {
   try {
-    if (await leadsToBotHome(dir)) return []
+    return (await isOfMemory(memoryDir, file)) && (await isPlain(file))
+      ? await fs.readFile(file, 'utf8')
+      : null
+  } catch (err) {
+    if (isMissing(err)) return null
+    throw err
+  }
+}
+
+/** The names of the regular files directly in a directory of the memory, sorted. */
+async function filesIn(memoryDir: string, sub: string): Promise<string[]> {
+  const dir = path.join(memoryDir, sub)
+  try {
+    if (!(await isOfMemory(memoryDir, dir))) return []
     const entries = await fs.readdir(dir, { withFileTypes: true })
     return entries
       .filter((e) => e.isFile())
@@ -72,7 +88,7 @@ async function filesIn(dir: string): Promise<string[]> {
 
 /** The session digests, oldest first (date, then id prefix). A rollup page is not one. */
 export async function listDigests(memoryDir: string): Promise<string[]> {
-  const names = await filesIn(path.join(memoryDir, 'sessions'))
+  const names = await filesIn(memoryDir, 'sessions')
   return names.filter((name) => DIGEST_FILE.test(name))
 }
 
@@ -87,7 +103,7 @@ export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> 
   const found: { target: LiveTarget; supersededBy?: string }[] = []
   const retracted = new Set<string>()
 
-  const decisions = (await readPlain(path.join(memoryDir, 'decisions.md'))) ?? ''
+  const decisions = (await readPage(memoryDir, path.join(memoryDir, 'decisions.md'))) ?? ''
   const lines = decisions.split(/\r?\n/)
   for (const entry of parseEntries(decisions)) {
     // `endLine` is the entry's own provenance stamp.
@@ -108,10 +124,10 @@ export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> 
   }
 
   const pages = path.join(memoryDir, 'pages')
-  for (const name of await filesIn(pages)) {
+  for (const name of await filesIn(memoryDir, 'pages')) {
     const stem = name.replace(/\.md$/, '')
     if (stem === name || !typedPageKind(stem)) continue
-    const page = parseTypedPage((await readPlain(path.join(pages, name))) ?? '')
+    const page = parseTypedPage((await readPage(memoryDir, path.join(pages, name))) ?? '')
     if (!page) continue
     const f = page.fields
     if (f.retracted) {
@@ -185,7 +201,7 @@ export async function stageDigest(i: {
 }): Promise<{ sessionId: string; input: StagedInput } | null> {
   const date = DIGEST_FILE.exec(i.digest)?.[1]
   if (!date) return null
-  const text = await readPlain(path.join(i.memoryDir, 'sessions', i.digest))
+  const text = await readPage(i.memoryDir, path.join(i.memoryDir, 'sessions', i.digest))
   if (text === null) return null
   const checkout = resolveMemoryCheckout(i.checkout)
   const sessionId = sessionOf(text)

@@ -71,13 +71,21 @@ export function closedCallArgv(routing: ResolvedRouting): string[] {
 }
 
 /**
- * The environment of one tick: the app's own, without what an AppImage or Harnu put in it, and with
- * CLAUDE.md files, auto memory and attachments off. Attachments off is what keeps an `@path` in a
- * transcript from being read into the prompt.
+ * Variables that are not the app's own: what Harnu sets, and what marks the shell of a Claude Code
+ * session the app was started from (its id and its messaging socket and token among them). What
+ * chooses the account, the provider or the config directory is not one of these.
+ */
+const NOT_THE_APPS =
+  /^(HARNU_|CAPY_|CLAUDECODE$|CLAUDE_EFFORT$|CLAUDE_PID$|CLAUDE_CODE_(SESSION|CHILD|MESSAGING|ENTRYPOINT|BRIDGE|SUBAGENT|EXECPATH))/
+
+/**
+ * The environment of one tick: the app's own, without what an AppImage, Harnu or a Claude Code
+ * session put in it, and with CLAUDE.md files, auto memory and attachments off. Attachments off is
+ * what keeps an `@path` in a transcript from being read into the prompt.
  */
 export function closedCallEnv(base: Record<string, string | undefined>): Record<string, string> {
   const env = sanitizeSpawnEnv(base)
-  for (const key of Object.keys(env)) if (/^(HARNU|CAPY)_/.test(key)) delete env[key]
+  for (const key of Object.keys(env)) if (NOT_THE_APPS.test(key)) delete env[key]
   return {
     ...env,
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
