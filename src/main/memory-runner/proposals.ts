@@ -17,7 +17,7 @@
 import { constants, promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { MemoryAuthor } from '../mcp/memory-core'
-import { retractedIds } from '../mcp/memory-entries'
+import { retractedIds, normalizeWatch } from '../mcp/memory-entries'
 import { parseTypedPage, type TypedPage, type TypedPageKind } from '../mcp/memory-pages-core'
 import {
   appendMemoryEntry,
@@ -32,6 +32,7 @@ import {
   bodyHash,
   evidenceLinks,
   matchSupersede,
+  normalizedTitle,
   type LiveTarget,
   type ParkReason,
   type Refusal,
@@ -159,6 +160,31 @@ export async function logProblem(memoryDir: string): Promise<string | null> {
   return null
 }
 
+/**
+ * A month is parsed once, and again only when its file changes on disk. The log grows for years
+ * and every count reads it; the copy is keyed by the file's stat, so the log stays the only truth.
+ */
+const months = new Map<string, { key: string; lines: ProposalLine[] }>()
+
+async function monthLines(file: string): Promise<ProposalLine[]> {
+  // Taken before the read: a change in between is seen by the next one.
+  const at = await fs.stat(file)
+  const key = `${at.ino}:${at.size}:${at.mtimeMs}:${at.ctimeMs}`
+  const held = months.get(file)
+  if (held?.key === key) return held.lines
+  const lines: ProposalLine[] = []
+  for (const line of (await fs.readFile(file, 'utf8')).split('\n')) {
+    try {
+      const read = JSON.parse(line) as ProposalLine
+      if (typeof read?.id === 'string' && typeof read.state === 'string') lines.push(read)
+    } catch {
+      // A blank or a cut line says nothing.
+    }
+  }
+  months.set(file, { key, lines })
+  return lines
+}
+
 async function readLines(memoryDir: string): Promise<ProposalLine[]> {
   const dir = logDir(memoryDir)
   const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException): string[] => {
@@ -167,17 +193,10 @@ async function readLines(memoryDir: string): Promise<ProposalLine[]> {
   })
   const out: ProposalLine[] = []
   for (const name of names.filter((n) => n.endsWith('.jsonl')).sort()) {
-    const text = await fs.readFile(path.join(dir, name), 'utf8').catch(() => {
+    const lines = await monthLines(path.join(dir, name)).catch(() => {
       throw new LogUnreadable(`proposals/${name}`)
     })
-    for (const line of text.split('\n')) {
-      try {
-        const read = JSON.parse(line) as ProposalLine
-        if (typeof read?.id === 'string' && typeof read.state === 'string') out.push(read)
-      } catch {
-        // A blank or a cut line says nothing.
-      }
-    }
+    for (const line of lines) out.push(line)
   }
   return out
 }
@@ -268,21 +287,33 @@ interface Page {
   parsed: TypedPage
 }
 
-async function typedPages(memoryDir: string): Promise<{
+/** Pages parsed before the event loop gets a turn: thousands in one pass would hold it. */
+const PARSE_SLICE = 200
+
+interface Pages {
   all: Page[]
   /** The id of a proposal → the page it was written as. */
   of: Map<string, Page>
   retracted: Set<string>
-}> {
+}
+
+async function typedPages(memoryDir: string): Promise<Pages> {
   const files = await readTypedPages(memoryDir)
-  const all = files.flatMap((f) => {
-    const parsed = parseTypedPage(f.content)
-    return parsed ? [{ name: f.page, parsed }] : []
-  })
+  const all: Page[] = []
+  const retracted = new Set<string>()
+  for (let i = 0; i < files.length; i += PARSE_SLICE) {
+    await new Promise<void>((turn) => setImmediate(turn))
+    const slice = files.slice(i, i + PARSE_SLICE)
+    for (const f of slice) {
+      const parsed = parseTypedPage(f.content)
+      if (parsed) all.push({ name: f.page, parsed })
+    }
+    for (const id of retractedIds(slice)) retracted.add(id)
+  }
   const of = new Map(
     all.flatMap((p) => (p.parsed.fields.proposal ? [[p.parsed.fields.proposal, p] as const] : []))
   )
-  return { all, of, retracted: retractedIds(files) }
+  return { all, of, retracted }
 }
 
 /** The id of a proposal → the page it was written as, live or not. */
@@ -301,15 +332,19 @@ const textOf = (body: string): string =>
 
 // ---- finishing what a restart cut -----------------------------------------------
 
-/** Logs what reached a page and never reached the log, and finishes the mark it left out. */
-async function reconcile(memoryDir: string): Promise<void> {
+/**
+ * Logs what reached a page and never reached the log, and finishes the mark it left out. Returns
+ * the pages it read when it changed nothing, so the caller does not read them all again.
+ */
+async function reconcile(memoryDir: string): Promise<Pages | undefined> {
   const known = [...(await readProposals(memoryDir)).values()].filter(
     (p) => p.state === 'parked' || WRITTEN.includes(p.state)
   )
   if (known.length === 0) return
-  const { of } = await typedPages(memoryDir)
+  const read = await typedPages(memoryDir)
+  let changed = false
   for (const p of known) {
-    const page = of.get(p.id)
+    const page = read.of.get(p.id)
     if (!page) continue
     const { fields } = page.parsed
     const about = {
@@ -319,6 +354,7 @@ async function reconcile(memoryDir: string): Promise<void> {
       page: page.name
     }
     if (p.state === 'parked') {
+      changed = true
       if (fields.supersedes) await finishSupersede(memoryDir, fields.supersedes, fields.id)
       const same =
         fields.title === p.content.title && bodyHash(page.parsed.body) === bodyHash(p.content.body!)
@@ -331,12 +367,40 @@ async function reconcile(memoryDir: string): Promise<void> {
         }
       ])
     } else if (fields.retracted) {
+      changed = true
       await appendLines(memoryDir, [{ ...about, state: 'reverted' }])
     }
   }
+  return changed ? undefined : read
 }
 
 // ---- what the lane shows ----------------------------------------------------------
+
+/**
+ * The live pages of one lane read, found by what a proposal can match them on, so that a long
+ * queue is not compared with every page for every row. `matchSupersede` answers the same.
+ */
+export function liveIndex(live: LiveTarget[]): (p: ValidProposal) => LiveTarget[] {
+  const by = new Map<string, LiveTarget[]>()
+  const add = (key: string, t: LiveTarget): void => {
+    const held = by.get(key)
+    if (held) held.push(t)
+    else by.set(key, [t])
+  }
+  for (const t of live) {
+    add(`${t.kind} id ${t.id}`, t)
+    add(`${t.kind} title ${normalizedTitle(t.title)}`, t)
+    for (const w of t.watches) add(`${t.kind} watch ${normalizeWatch(w)}`, t)
+  }
+  return (p) => {
+    const keys = [
+      `${p.kind} id ${p.supersedes}`,
+      `${p.kind} title ${normalizedTitle(p.title)}`,
+      ...(p.watches ?? []).map((w) => `${p.kind} watch ${normalizeWatch(w)}`)
+    ]
+    return [...new Set(keys.flatMap((key) => by.get(key) ?? []))]
+  }
+}
 
 /** Applied proposals the lane lists (the spec's last 50). */
 export const APPLIED_MAX = 50
@@ -397,10 +461,10 @@ export function listLane(memoryDir: string): Promise<Lane> {
   return locked(memoryDir, async () => {
     const unreadable = await logProblem(memoryDir)
     if (unreadable) return { parked: [], applied: [], unreadable }
-    await reconcile(memoryDir)
+    const read = await reconcile(memoryDir)
     const proposals = await readProposals(memoryDir)
-    const pages = await typedPages(memoryDir)
-    const live = await readLiveTargets(memoryDir)
+    const pages = read ?? (await typedPages(memoryDir))
+    const candidates = liveIndex(await readLiveTargets(memoryDir))
     const named = async (id: string): Promise<string> =>
       (await findMemoryEntry(memoryDir, id))?.title ?? id
     const about = async (
@@ -414,7 +478,8 @@ export function listLane(memoryDir: string): Promise<Lane> {
 
     const parked: LaneRow[] = []
     for (const p of [...proposals.values()].filter((x) => x.state === 'parked')) {
-      const match = matchSupersede(asProposal(p.content), live)
+      const proposal = asProposal(p.content)
+      const match = matchSupersede(proposal, candidates(proposal))
       const target = targetOf(match)
       parked.push({
         ...(await about(p)),
@@ -460,10 +525,10 @@ export function laneCounts(
     const none = { waiting: 0, applied: 0, since: 0, unreadable: null }
     const unreadable = await logProblem(memoryDir)
     if (unreadable) return { ...none, unreadable }
-    await reconcile(memoryDir)
+    const read = await reconcile(memoryDir)
     const proposals = [...(await readProposals(memoryDir)).values()]
     if (proposals.length === 0) return none
-    const { of } = await typedPages(memoryDir)
+    const { of } = read ?? (await typedPages(memoryDir))
     const parked = proposals.filter((p) => p.state === 'parked')
     return {
       unreadable: null,
