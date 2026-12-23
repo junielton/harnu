@@ -579,6 +579,8 @@ function weigh(
   const length = segments.reduce((sum, [a, b]) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0)
   const excess = length - Math.abs(end.x - start.x) - Math.abs(end.y - start.y)
   cost += Math.min(DETOUR_MOST, Math.floor(Math.max(0, excess) / DETOUR_PER))
+  // Past the cap the shorter line still wins a tie.
+  cost += Math.max(0, excess - DETOUR_MOST * DETOUR_PER) / 10_000
   cost += endAt === 0.75 ? 0.5 : endAt === 0.9 ? 1 : 0
   for (const lane of lines.values()) cost += 0.01 * lane
 
