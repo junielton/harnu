@@ -357,6 +357,19 @@ describe('no long way round when a short one is free', () => {
     arrow('review', 'fix', 'changes amber')
   ]
 
+  it('goes round the nearer end of a wide board when both ways are over the cap', () => {
+    // Two rows up: only the ways round the whole board, and both are far past 1500px too long.
+    const wide = [
+      card('a', 0, 0),
+      card('t', 2300, 0),
+      card('z', 4000, 0),
+      card('m', 0, 200),
+      card('s', 2300, 400)
+    ]
+    const back = route({ nodes: wide, arrows: [arrow('s', 't')] })['s-t']
+    expect(Math.max(...back.turns.map((p) => p.x))).toBeGreaterThan(4160)
+  })
+
   it('takes the loop back through the gap between the rows', () => {
     const back = route({ nodes, arrows })['fix-build']
     expect([back.start.side, back.end.side]).toEqual(['top', 'bottom'])
