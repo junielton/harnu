@@ -25,6 +25,16 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {} }
 }))
 
+/** The fleet model's folders, for the reads the answerer makes on its own; null reads for real. */
+const fleet = vi.hoisted(() => ({ folders: null as unknown[] | null }))
+vi.mock('../src/main/claude-reader', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/claude-reader')>()
+  return {
+    ...actual,
+    scanFolders: async () => (fleet.folders ?? (await actual.scanFolders())) as never
+  }
+})
+
 import {
   createHandoffWriter,
   pendingHandoffWrite,
@@ -35,6 +45,7 @@ import { branchKeyOf, NOTES_BEGIN, NOTES_END } from '../src/main/mcp/handoff-cor
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
 import { buildMemoryWrite, memoryDirFor, parseProvenanceLine } from '../src/main/mcp/memory-core'
 import { createGithubReader, type GithubReader } from '../src/main/automations/github-reader'
+import { probeGitMeta } from '../src/main/git-probe'
 import { createMissionRecord } from '../src/main/missions/record-store'
 import { lastPrsOf, usePrReaderForTest } from '../src/main/pr-stack'
 import {
@@ -1075,6 +1086,44 @@ describe('what a starting session is given', () => {
     )
     expect(context).toMatch(/^Another session .*: dddddddd, /m)
     expect(context).not.toContain('eeeeeeee')
+  })
+
+  it('a newer session is named only when it is of this repository', async () => {
+    givenPage('the work')
+    const { repoId } = await probeGitMeta(repo)
+    const session = (id: string, minutes: number, gitBranch: string): unknown => ({
+      sessionId: `${id}-0000-4000-8000-000000000000`,
+      modified: at(T0 + minutes * MINUTE),
+      gitBranch
+    })
+    // A folder above the repository that is no checkout, with a session of its own.
+    const above = { path: tmp, sessions: [session('dddddddd', 30, 'unrelated/branch')] }
+    const own = { path: repo, repoId, sessions: [session('eeeeeeee', 20, 'card/PROJ-9')] }
+    const linked = join(tmp, 'wt')
+    git('worktree', 'add', '-q', '-b', 'feat/linked', linked)
+
+    // Loaded ahead, so the session list answers inside its wait.
+    await import('../src/main/claude-reader')
+    const named = async (cwd: string, folders: unknown[]): Promise<string[]> => {
+      fleet.folders = folders
+      const inject = createSessionStartInjection()
+      const answer = await inject({ session_id: STARTING, cwd, source: 'startup' })
+      expect(answer?.context).toContain('the work')
+      return answer!.context.split('\n').filter((l) => l.startsWith('Another session'))
+    }
+    try {
+      // No session of the repository anywhere: the folder above it is another project.
+      expect(await named(repo, [above])).toEqual([])
+      expect(await named(linked, [above])).toEqual([])
+      // The linked worktree has no session yet, and its main checkout holds a newer one.
+      for (const cwd of [linked, repo]) {
+        const lines = await named(cwd, [above, own])
+        expect(lines).toHaveLength(1)
+        expect(lines[0]).toContain('eeeeeeee, branch card/PROJ-9')
+      }
+    } finally {
+      fleet.folders = null
+    }
   })
 
   it('injection waits for a handoff write in flight', async () => {
