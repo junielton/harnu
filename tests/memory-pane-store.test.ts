@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { pageProse, useMemoryStore } from '../src/renderer/src/stores/memory'
+import { NOTES_BEGIN, NOTES_END } from '../src/main/mcp/handoff-core'
 import {
   installPaneTabs,
   lastSavedLayout,
@@ -176,9 +177,24 @@ describe('the text the pane hands to the renderer', () => {
     }
   })
 
+  it('is a typed handoff without the two Notes marker lines', () => {
+    const provenance = '> provenance: author=harnu · at=2026-12-23'
+    const front = ['---', 'kind: handoff', 'schema: 1', '---', '', '## Notes', '']
+    for (const notes of [['Ship the search box first.', '', '- ask about paging'], []]) {
+      const page = [...front, NOTES_BEGIN, ...notes, NOTES_END, '', provenance].join('\n')
+      for (const written of [page, page.replace(/\n/g, '\r\n')]) {
+        const shown = pageProse(written).replace(/\r\n/g, '\n')
+        expect(shown).not.toContain(NOTES_BEGIN)
+        expect(shown).not.toContain(NOTES_END)
+        expect(shown).toBe(['## Notes', '', ...notes, '', provenance].join('\n'))
+      }
+    }
+  })
+
   it('is any other page as it was written', () => {
     for (const page of [
       '# Notes by hand\n\nschema: 1\n',
+      `## Notes\n\n${NOTES_BEGIN}\nby hand\n${NOTES_END}\n`,
       '---\ntitle: mine\n---\n\n# Mine\n',
       '---\n\nkind: handoff\n',
       ''
