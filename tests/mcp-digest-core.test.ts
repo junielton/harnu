@@ -216,6 +216,12 @@ describe('digestTriggerFor', () => {
     expect(digestTriggerFor({ event: 'Stop', taskState: 'stopped' })).toBe('none')
     expect(digestTriggerFor({ event: 'Stop', taskState: 'mystery' })).toBe('none')
   })
+
+  it('a SessionStart is not an edge: a session that was only opened did nothing', () => {
+    for (const taskState of ['working', 'idle', 'needs-input', 'completed']) {
+      expect(digestTriggerFor({ event: 'SessionStart', taskState })).toBe('none')
+    }
+  })
 })
 
 describe('planDigest', () => {
