@@ -402,3 +402,18 @@ describe('a watch that YAML would read as something other than a string', () => 
     expect(parseTypedPage(page)?.fields.watches).toEqual([...WATCHES, 'wake', 'src/main/pty.ts'])
   })
 })
+
+describe('the refusal of a page with too many segments', () => {
+  const detail = (page: string): string => {
+    const res = parseMemoryPage(page)
+    return res.ok ? '' : res.detail
+  }
+
+  it.each(['pages/rule/x', 'pages/rule/x/y'])('names the typed page shape for %s', (page) => {
+    expect(detail(page)).toContain('pages/<decision|gotcha|rule|concept>-<slug>')
+  })
+
+  it('says only what it said before for another directory', () => {
+    expect(detail('roadmap/a/b')).toBe('page has too many path segments')
+  })
+})
