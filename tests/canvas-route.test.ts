@@ -12,7 +12,7 @@ import {
   type RouteInput,
   type RouteNode
 } from '../src/renderer/src/components/canvas/canvas-route'
-import { TOGETHER, drawn, together } from './helpers/canvas-route-boards'
+import { TOGETHER, drawn, passesInside, together } from './helpers/canvas-route-boards'
 
 /**
  * Canvas map S-2 — arrow routing, as pure geometry (spec "Arrows"). The same rules are measured on
@@ -377,5 +377,124 @@ describe('no long way round when a short one is free', () => {
       expect(p.y).toBeGreaterThanOrEqual(72)
       expect(p.y).toBeLessThanOrEqual(200)
     }
+  })
+})
+
+/** A board as the second session wrote it: a label gives the arrow its pill and its look. */
+function labelled(source: string, target: string, label = '', tone = 'default'): RouteArrow {
+  return {
+    ...arrow(source, target, JSON.stringify([label, tone])),
+    ...(label ? { pill: { width: 22 + label.length * 7, height: 24 } } : {})
+  }
+}
+
+describe('two arrows leaving one side of a node start together', () => {
+  // The second session's fork and merge board: "redo" and "back" both leave the top of w4.
+  const small = (id: string, x: number, y: number): RouteNode => node(id, x, y, 132, 56)
+  const ask = (id: string, x: number, y: number): RouteNode => node(id, x, y, 160, 116, 'diamond')
+  const nodes = [
+    small('in', 0, 130),
+    ask('route', 200, 100),
+    small('a', 460, 0),
+    small('b', 460, 130),
+    small('c', 460, 260),
+    small('join', 700, 130),
+    ask('gate', 900, 100),
+    small('w1', 0, 460),
+    small('w2', 220, 460),
+    small('w3', 440, 460),
+    small('w4', 660, 460)
+  ]
+  const arrows = [
+    labelled('in', 'route'),
+    labelled('route', 'a', 'one'),
+    labelled('route', 'b', 'two'),
+    labelled('route', 'c', 'three'),
+    labelled('a', 'join'),
+    labelled('b', 'join'),
+    labelled('c', 'join'),
+    labelled('join', 'gate'),
+    labelled('gate', 'route', 'loop'),
+    labelled('gate', 'w1', 'wrap'),
+    labelled('w1', 'w2'),
+    labelled('w2', 'w3'),
+    labelled('w3', 'w4'),
+    labelled('w4', 'in', 'back'),
+    labelled('w4', 'join', 'redo'),
+    labelled('c', 'route', 'retry')
+  ]
+
+  it('goes straight up to a node above, not round the board', () => {
+    const redo = route({ nodes, arrows })['w4-join']
+    expect([redo.start.side, redo.end.side]).toEqual(['top', 'bottom'])
+  })
+})
+
+describe('an arrow does not hug a node that is not its end', () => {
+  // The 20-step board: three built at the same time, two decisions and the loops back.
+  const step = (id: string, col: number, y: number): RouteNode => node(id, col * 290, y, 210, 72)
+  const ask = (id: string, col: number, y: number): RouteNode =>
+    node(id, col * 290 + 30, y - 29, 150, 130, 'diamond')
+  const top = ['idea', 'spec', 'review'].map((id, col) => step(id, col, 0))
+  const low = ['pr', 'read', 'ci'].map((id, col) => step(id, col, 720))
+  const nodes = [
+    ...top,
+    ask('approved', 3, 0),
+    step('plan', 4, 0),
+    step('api', 0, 260),
+    step('ui', 0, 370),
+    step('data', 0, 480),
+    step('merge', 1, 370),
+    step('unit', 2, 370),
+    step('e2e', 3, 370),
+    ask('green', 4, 370),
+    step('fix', 4, 530),
+    ...low,
+    ask('ready', 3, 720),
+    step('land', 4, 720),
+    step('ship', 5, 720),
+    step('tell', 6, 720)
+  ]
+  const frames = [framed(nodes, 'build', ['api', 'ui', 'data'])]
+  const chain = (...ids: string[]): RouteArrow[] =>
+    ids.slice(1).map((id, i) => labelled(ids[i], id))
+  const arrows = [
+    ...chain('idea', 'spec', 'review', 'approved'),
+    labelled('approved', 'plan', 'yes', 'green'),
+    labelled('approved', 'spec', 'change it', 'red'),
+    labelled('plan', 'api'),
+    labelled('plan', 'ui'),
+    labelled('plan', 'data'),
+    labelled('api', 'merge'),
+    labelled('ui', 'merge'),
+    labelled('data', 'merge'),
+    ...chain('merge', 'unit', 'e2e', 'green'),
+    labelled('green', 'fix', 'no', 'red'),
+    labelled('fix', 'e2e', 'again', 'red'),
+    labelled('green', 'pr', 'yes', 'green'),
+    ...chain('pr', 'read', 'ci', 'ready'),
+    labelled('ready', 'land', 'yes', 'green'),
+    labelled('ready', 'pr', 'no', 'red'),
+    ...chain('land', 'ship', 'tell')
+  ]
+
+  it('keeps every straight run 10px or more off', () => {
+    const routes = routeArrows({ nodes, frames, arrows })
+    const by = new Map(arrows.map((a) => [a.id, a]))
+    const hugs = routes.flatMap((r) =>
+      nodes
+        .filter((n) => ![by.get(r.id)!.source, by.get(r.id)!.target].includes(n.id))
+        // `passesInside` allows 2px in, so 12px around is "closer than 10px".
+        .filter((n) =>
+          passesInside(straightRuns(r), {
+            x: n.x - 12,
+            y: n.y - 12,
+            width: n.width + 24,
+            height: n.height + 24
+          })
+        )
+        .map((n) => `${r.id} beside ${n.id}`)
+    )
+    expect(hugs).toEqual([])
   })
 })
