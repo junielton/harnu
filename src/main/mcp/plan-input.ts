@@ -192,7 +192,7 @@ const translateOpenFile: Translator = (args, gateFolder) => {
 }
 
 // T218 U5: the gate folder IS the catalog `folder` arg (like open_file/memory_*
-// — no resolution). `path`/`ops`/`images`/`open` pass through untouched so the
+// — no resolution). `path`/`ops`/`layout`/`images`/`open` pass through untouched so the
 // gate validator (parseDrawCanvas) does the full structural check, and the
 // per-op semantic rules stay with the pure applier that owns them.
 const translateDrawCanvas: Translator = (args, gateFolder) => {
@@ -201,6 +201,7 @@ const translateDrawCanvas: Translator = (args, gateFolder) => {
   const p = strField(args, 'path')
   if (p) input.path = p
   if (Array.isArray(args.ops)) input.ops = args.ops
+  if (args.layout !== undefined) input.layout = args.layout
   if (Array.isArray(args.images)) input.images = args.images
   if (typeof args.open === 'boolean') input.open = args.open
   return input
