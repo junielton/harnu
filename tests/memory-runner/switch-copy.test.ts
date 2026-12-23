@@ -155,6 +155,8 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(section).toMatch(/Amazon Bedrock or Google Vertex AI/i)
     expect(section).toMatch(/gateway that passes on Anthropic's own names and ids/i)
     expect(section).toMatch(/transcript that is gone/i)
+    expect(section).toMatch(/Microsoft Foundry or Claude Platform on AWS/i)
+    expect(section).toMatch(/may answer with the same names and ids/i)
     expect(section).toMatch(/titles of decisions and pages are sent whichever session wrote them/i)
     expect(section).not.toMatch(/model that is not Anthropic's/i)
     // Deleting the file is not the same: a page it had replaced stays replaced, with no successor.

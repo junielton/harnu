@@ -1040,32 +1040,18 @@ describe('another provider: the closed call would not go there, so it does not r
 describe('what cannot be read never stops the queue in silence', () => {
   const transcriptFile = (): string => path.join(root, 'transcripts', `${sessionId(1)}.jsonl`)
 
-  it.each<[string, () => void]>([
-    ['cannot be opened', () => fs.chmodSync(transcriptFile(), 0o000)],
-    [
-      'is a link',
-      () => {
-        fs.renameSync(transcriptFile(), `${transcriptFile()}.real`)
-        fs.symlinkSync(`${transcriptFile()}.real`, transcriptFile())
-      }
-    ],
-    [
-      'is a directory',
-      () => {
-        fs.rmSync(transcriptFile())
-        fs.mkdirSync(transcriptFile())
-      }
-    ]
-  ])('leaves out a session whose transcript %s', async (_, spoil) => {
+  // The fleet model is a fixed list in this file: what an unlisted file does is in origin.test.ts.
+  it('leaves out a listed session whose transcript cannot be opened', async () => {
     const r = await repo('example-web')
     await pin(r)
     session(r, 1)
-    spoil()
+    fs.chmodSync(transcriptFile(), 0o000)
     digest(r, TODAY, 1)
     await turn(r, true)
 
     expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
     expect(runs.spawned).toBe(0)
+    fs.chmodSync(transcriptFile(), 0o600)
   })
 
   it.each<[string, () => void]>([
