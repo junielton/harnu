@@ -54,7 +54,8 @@ import {
   readUserProjects,
   resolveClaudePath,
   setUserProjectMemoryConsolidation,
-  spawnChild
+  spawnChild,
+  rawRm
 } from './seam'
 import { listDigests, readLiveTargets, sessionOf, stageDigest } from './stage'
 
@@ -521,7 +522,7 @@ async function closedCall(
   const { checkout } = job.location
   const routing = await closedCallRouting(checkout)
   const cwd = closedCallDir(app.getPath('userData'))
-  await fs.rm(cwd, { recursive: true, force: true })
+  await rawRm(cwd, { recursive: true, force: true })
   await fs.mkdir(cwd, { recursive: true })
 
   return new Promise((resolve) => {
