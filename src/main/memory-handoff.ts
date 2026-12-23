@@ -261,7 +261,9 @@ async function specQuestions(
   if (!named || named === 'null') return []
   const file = path.resolve(folder, named)
   // A card is data: the path it names is read only inside the session's folder.
-  if (path.relative(folder, file).startsWith('..')) return []
+  // On Windows a path on another drive or a share stays absolute instead of starting with `..`.
+  const rel = path.relative(folder, file)
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return []
   const spec = await read(file)
   if (spec === null) return []
   const slug =
