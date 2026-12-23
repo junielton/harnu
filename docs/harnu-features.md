@@ -242,8 +242,9 @@ an id on the board, is `BAD_ARGS`. So a whole diagram is ONE call:
   fits, else top to bottom if that fits 1470 x 1470, else rows of 1200 px. Frames get lanes of
   their own and never cover a node they do not name.
 - On a board with nodes already, a new node is slotted in next to what its arrows join (after,
-  beside as a branch, or before) and only what is in the way moves; nothing else does. A new node
-  with no arrow to the board goes underneath. Always send its arrow.
+  beside as a branch, or before) and never covers one. Only what it meets moves, with its column
+  (a folded frame moves as one); in free space nothing moves. A new node with no arrow to the
+  board goes underneath. Always send its arrow.
 - `layout: 'auto' | 'rows' | 'down'` places EVERY node again, the operator's included, and takes
   no op with `x` or `y` (`ops` may be left out). Use it to tidy a board, never on one the
   operator arranged by hand unless they ask. The direction is kept in `meta.layout`. With no ops it runs every time you call it (a call with ops
@@ -279,7 +280,7 @@ file.
 
 **Icons, subtitles and frames make a board readable.** A `box` takes `props.subtitle` (one line
 under the name, cut with an ellipsis; leave the size out and Harnu makes room for it, a box you
-size yourself needs 62 px of height to show it) and `props.icon`, one of the names in the `icons` list of its catalog entry; anything else
+size yourself needs 57 px of height to show it) and `props.icon`, one of the names in the `icons` list of its catalog entry; anything else
 is `BAD_PROPS`. The icon sits left of the text on a box under 120 px high, above it from 120 px.
 `add_node{shape:'frame',label?,props:{around:[ids]},style?}` draws a named dashed frame around a
 phase: Harnu sizes it (18 px around the nodes, 34 px above) on every call, so `x`, `y`, `width`,
