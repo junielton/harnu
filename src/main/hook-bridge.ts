@@ -103,6 +103,21 @@ async function answerSessionStart(
   }
 }
 
+/** Both hook installs post a compaction; posts this close together are one edge. */
+const COMPACT_REPEAT_MS = 5_000
+
+/**
+ * Whether this `PreCompact` repeats one just seen. Each one the observers get writes the memory
+ * handoff at once, so the second install's copy stops here.
+ */
+function isRepeatedCompact(seen: Map<string, number>, key: string): boolean {
+  const now = Date.now()
+  for (const [other, at] of seen) if (now - at >= COMPACT_REPEAT_MS) seen.delete(other)
+  if (seen.has(key)) return true
+  seen.set(key, now)
+  return false
+}
+
 /**
  * Bind an `http` server to an ephemeral loopback port. On every
  * `POST /hook/<token>/<event>/<tag>` it validates the token, derives the
@@ -131,6 +146,7 @@ export function startHookServer(
     sessionStart?: SessionStartAnswerer
   } = {}
 ): Promise<StartedServer> {
+  const compacted = new Map<string, number>()
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
@@ -238,6 +254,11 @@ export function startHookServer(
         }
 
         const sessionId = String(body.session_id ?? body.sessionId ?? '')
+        const repeated =
+          event === 'PreCompact' &&
+          sessionId !== '' &&
+          isRepeatedCompact(compacted, `${sessionId}:${String(body.agent_id ?? '')}`)
+        if (repeated) return respond(200)
         // T5: the `gh pr create` fast path. Answered at once and kept out of the fleet fold
         // (a PostToolUse is not a state change); the card move runs after the answer.
         if (event === 'PostToolUse' && tag === 'pr_create') {
