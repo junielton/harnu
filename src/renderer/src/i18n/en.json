@@ -874,7 +874,7 @@
       "mayReplace": "May replace “{title}”",
       "replacedBy": "Replaced by “{title}”",
       "reason": {
-        "approval-on": "This project asks before writing memory.",
+        "approval-on": "It waits because this project asked before writing memory.",
         "tainted": "It quotes tool output, which can carry instructions from outside.",
         "rule": "A rule always waits: it changes what later sessions do.",
         "risky-body": "It holds a link, a command or a code block.",
@@ -882,6 +882,7 @@
         "weak-match": "The two share only one subject, so they may be about different things."
       },
       "duplicate": "A page with this title and text already exists. Reject it, or edit it first.",
+      "targetGone": "What it would have replaced is gone.",
       "effect": {
         "accept": "Accept writes the page.",
         "acceptReplacing": "Accept writes the page and retires the one it replaces.",
