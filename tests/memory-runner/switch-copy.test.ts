@@ -106,7 +106,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
   it('README lists consolidation as opt-in network activity', () => {
     const readme = file('README.md')
     const section = readme.slice(readme.indexOf('## Network activity'))
-    const optIn = section.slice(section.indexOf('**Opt-in**'))
+    const optIn = section.slice(section.indexOf('**Opt-in:**'))
     const row = optIn.split('\n').find((l) => /memory consolidation/i.test(l)) ?? ''
     expect(row).toMatch(/Anthropic.*custom endpoint/i)
     expect(row).toMatch(/`claude`/)
