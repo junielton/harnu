@@ -36,6 +36,10 @@ const PALETTE: CanvasPalette = {
   warningSoft: '#warningSoft',
   red: '#red',
   redSoft: '#redSoft',
+  blue: '#blue',
+  blueSoft: '#blueSoft',
+  purple: '#purple',
+  purpleSoft: '#purpleSoft',
   fontSans: 'TestSans'
 }
 
@@ -553,7 +557,7 @@ describe('toX6Node — node styles (T536 U3)', () => {
   it('REVIEW FOCUS 3: unknown values and a non-object style render exactly like no style', () => {
     for (const shape of ['box', 'ellipse', 'diamond', 'text', 'image']) {
       const plain = toX6Node(node({ shape, props: { src: 'assets/a.png' } }), PALETTE)
-      for (const style of [{ tone: 'purple', fontSize: 40 }, 'red', null, ['tone'], 7]) {
+      for (const style of [{ tone: 'pink', fontSize: 40 }, 'red', null, ['tone'], 7]) {
         const odd = toX6Node(
           node({ shape, props: { src: 'assets/a.png', style: style as never } }),
           PALETTE
@@ -688,7 +692,7 @@ describe('toX6Edge — arrow styles (T536 U5)', () => {
   // Review Focus 4: a file written by a newer Harnu, or by hand.
   it('renders what it cannot read as the default, and keeps the props verbatim in data', () => {
     const odd = [
-      { style: { tone: 'purple', stroke: 40 }, weight: 2 },
+      { style: { tone: 'pink', stroke: 40 }, weight: 2 },
       { style: 'red' },
       { style: { tone: 'accent' } },
       { style: ['tone', 'red'] },
@@ -702,18 +706,23 @@ describe('toX6Edge — arrow styles (T536 U5)', () => {
   })
 
   it('a known key still renders beside an unknown one', () => {
-    const line = lineOf({ ...edge, props: { style: { tone: 'purple', stroke: 'dashed' } } })
+    const line = lineOf({ ...edge, props: { style: { tone: 'pink', stroke: 'dashed' } } })
     expect(line.stroke).toBe(PALETTE.accent)
     expect(line.strokeDasharray).toBe('6 4')
   })
 
-  it('does not touch the label plate, router or connector', () => {
+  it('paints the pill in the arrow colour, and leaves router and connector alone', () => {
     const plain = toX6Edge({ ...edge, label: 'IPC' }, PALETTE)
     const styled = toX6Edge(
       { ...edge, label: 'IPC', props: { style: { tone: 'red', stroke: 'dotted' } } },
       PALETTE
     )
-    expect(styled.labels).toEqual(plain.labels)
+    const pill = (cell: typeof plain): unknown[] => {
+      const [label] = cell.labels as { attrs: Record<string, Record<string, unknown>> }[]
+      return [label.attrs.pill.stroke, label.attrs.text.fill]
+    }
+    expect(pill(plain)).toEqual([PALETTE.accent, PALETTE.accent])
+    expect(pill(styled)).toEqual([PALETTE.red, PALETTE.red])
     expect(styled.router).toEqual(plain.router)
     expect(styled.connector).toEqual(plain.connector)
   })
