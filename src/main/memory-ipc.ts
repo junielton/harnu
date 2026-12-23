@@ -8,7 +8,11 @@ import {
 } from './user-projects'
 import { scanFolders } from './claude-reader'
 import { lastInjection, type InjectionRecord } from './handoff-injection'
-import { sessionDigestSetting, setSessionDigests } from './session-digests'
+import {
+  SessionDigestsUnreadable,
+  sessionDigestSetting,
+  setSessionDigests
+} from './session-digests'
 import { readMemoryForFolder, resolveMemoryLocation, type MemoryPaneData } from './mcp/memory-store'
 
 /**
@@ -75,7 +79,9 @@ export type HandoffInjectionResult =
   { ok: true; enabled: boolean } | { ok: false; code: MemoryDenyCode }
 
 export type SessionDigestsResult =
-  { ok: true; enabled: boolean } | { ok: false; code: MemoryDenyCode }
+  | { ok: true; enabled: boolean }
+  | { ok: false; code: MemoryDenyCode }
+  | { ok: false; code: 'switch-unreadable'; file: string }
 
 /** The newest boot injection of this folder's memory (memory U2, F-6). */
 export async function readLastInjection(rawFolder: string): Promise<LastInjectionResult> {
@@ -103,11 +109,26 @@ export async function writeHandoffInjection(
   return { ok: true, enabled }
 }
 
+/** A switch file that cannot be read is an answer the menu and the pane can say, not a throw. */
+async function sayingUnreadable(
+  answer: () => Promise<SessionDigestsResult>
+): Promise<SessionDigestsResult> {
+  try {
+    return await answer()
+  } catch (err) {
+    if (!(err instanceof SessionDigestsUnreadable)) throw err
+    return { ok: false, code: 'switch-unreadable', file: err.file }
+  }
+}
+
 /** Whether the sessions of this folder leave a digest. */
 export async function readSessionDigests(rawFolder: string): Promise<SessionDigestsResult> {
   const at = await confine(rawFolder)
   if (!at.ok) return at
-  return { ok: true, enabled: (await sessionDigestSetting(at.folder)).enabled }
+  return sayingUnreadable(async () => ({
+    ok: true,
+    enabled: (await sessionDigestSetting(at.folder)).enabled
+  }))
 }
 
 export async function writeSessionDigests(
@@ -117,8 +138,10 @@ export async function writeSessionDigests(
   if (typeof enabled !== 'boolean') return { ok: false, code: 'invalid-path' }
   const at = await confine(rawFolder)
   if (!at.ok) return at
-  await setSessionDigests(at.folder, enabled)
-  return { ok: true, enabled }
+  return sayingUnreadable(async () => {
+    await setSessionDigests(at.folder, enabled)
+    return { ok: true, enabled }
+  })
 }
 
 export function registerMemoryReadHandlers(): void {
