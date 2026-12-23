@@ -538,7 +538,8 @@ const INJECTED_TURN = /^\[(?:Harnu ·|harnu-|capy-|Request interrupted)/
 /**
  * The prompts the user typed, in order, from transcript lines. A typed turn is a `user` entry the
  * CLI marks `origin.kind: 'human'` that is not meta, a subagent's, a compaction summary or a tool
- * result, and does not open with the marker of a turn Harnu injected.
+ * result, and does not open with the marker of a turn Harnu injected. A prompt typed while the
+ * session was working is instead a `queued_command` attachment with the same origin.
  */
 export function typedPrompts(jsonl: string): string[] {
   const out: string[] = []
@@ -551,15 +552,24 @@ export function typedPrompts(jsonl: string): string[] {
       isSidechain?: boolean
       isCompactSummary?: boolean
       message?: { content?: unknown }
+      attachment?: {
+        type?: string
+        commandMode?: string
+        origin?: { kind?: string }
+        prompt?: unknown
+      }
     }
     try {
       entry = JSON.parse(row)
     } catch {
       continue
     }
-    if (entry.type !== 'user' || entry.origin?.kind !== 'human') continue
+    const queued =
+      entry.attachment?.type === 'queued_command' && entry.attachment.commandMode === 'prompt'
+    if (!queued && entry.type !== 'user') continue
+    if ((queued ? entry.attachment?.origin : entry.origin)?.kind !== 'human') continue
     if (entry.isMeta || entry.isSidechain || entry.isCompactSummary) continue
-    const content = entry.message?.content
+    const content = queued ? entry.attachment?.prompt : entry.message?.content
     const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : []
     if (blocks.some((b) => b.type === 'tool_result')) continue
     const raw =
