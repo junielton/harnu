@@ -1266,30 +1266,30 @@ Each is checked by a session that did not build it.
 
 ## 10. Edge cases
 
-| Case                                                | Behaviour                                                                                                                               |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| A project folder is deleted or moved                | The automation is paused there, in Needs you: "{project} was not found" · Remove it here · Choose folder                                |
-| A worktree is cleaned up while its worker sleeps    | Cleanup treats a live worker as in use. If the folder is gone anyway: Stopped, with "Its folder is gone"                                |
-| The worker's branch is force-pushed by someone else | No wake by itself: the PR read does not say who pushed. A red check or conflict it causes wakes the worker, which fetches at every wake |
-| The PR is closed without merging                    | Finished, "Closed, not merged", neutral icon                                                                                            |
-| The PR is reopened later                            | Nothing. A finished worker stays finished; the PR can be handed off again                                                               |
-| Two workers for the same PR                         | The second is refused, and the form links to the first                                                                                  |
-| You type in the worker's session                    | It is your session too. The worker stays Working; your turn is not counted as a wake                                                    |
-| You archive or delete its session                   | Refused while the worker is not finished, with the way to End it                                                                        |
-| Harnu quits while a worker works                    | On boot: one wake, "Harnu was closed while you were working"                                                                            |
-| The usage limit is reached                          | Workers and automations wait until the reset time. One Needs-you row only if it is more than 5 hours away                               |
-| GitHub budget exhausted                             | Reads stop, the bottom caption says until when, nothing is marked as failed                                                             |
-| Laptop sleeps and wakes                             | The clock trigger uses wall time; missed times follow "if missed"                                                                       |
-| The computer's clock jumps back                     | A time that already ran today does not run again                                                                                        |
-| A repo without GitHub                               | PR triggers are disabled in the form with the reason                                                                                    |
-| Two GitHub accounts                                 | Reads use the account `gh` picks for that repo; "you" is that login                                                                     |
-| The trigger's file does not exist yet               | It is watched through its parent folder; creation counts as a change                                                                    |
-| 50 events at once (a bot updates 50 PRs)            | One run per PR key, 2 at once; over 20 pending in one automation: Needs you, "50 PRs at once. Run all, or only the newest 5?"           |
-| A prompt names a skill that is gone                 | The run starts and the row says "Skill not found: /name"                                                                                |
-| An automation is deleted during a run               | The dialog says one is running. Deleting stops it                                                                                       |
-| The operator turns the Control server off           | Workers keep waking; sessions cannot create new ones                                                                                    |
-| Very long names                                     | One line with an ellipsis, and the full name in the tooltip                                                                             |
-| A theme with a light background                     | Same tokens. Avatar and header tints are mixed from the theme's own colours                                                             |
+| Case                                                      | Behaviour                                                                                                                               |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A project folder is deleted or moved                      | The automation is paused there, in Needs you: "{project} was not found" · Remove it here · Choose folder                                |
+| A worktree is cleaned up while its worker sleeps          | Cleanup treats a live worker as in use. If the folder is gone anyway: Stopped, with "Its folder is gone"                                |
+| The worker's branch is force-pushed by someone else       | No wake by itself: the PR read does not say who pushed. A red check or conflict it causes wakes the worker, which fetches at every wake |
+| The PR is closed without merging                          | Finished, "Closed, not merged", neutral icon                                                                                            |
+| The PR is reopened later                                  | Nothing. A finished worker stays finished; the PR can be handed off again                                                               |
+| Two workers for the same PR                               | The second is refused, and the form links to the first                                                                                  |
+| You type in the worker's session                          | It is your session too. The worker stays Working; your turn is not counted as a wake                                                    |
+| You archive or delete its session                         | Refused while the worker is not finished, with the way to End it                                                                        |
+| Harnu quits while a worker works, or waits on your answer | On boot: one wake, "Harnu was closed while you were working"                                                                            |
+| The usage limit is reached                                | Workers and automations wait until the reset time. One Needs-you row only if it is more than 5 hours away                               |
+| GitHub budget exhausted                                   | Reads stop, the bottom caption says until when, nothing is marked as failed                                                             |
+| Laptop sleeps and wakes                                   | The clock trigger uses wall time; missed times follow "if missed"                                                                       |
+| The computer's clock jumps back                           | A time that already ran today does not run again                                                                                        |
+| A repo without GitHub                                     | PR triggers are disabled in the form with the reason                                                                                    |
+| Two GitHub accounts                                       | Reads use the account `gh` picks for that repo; "you" is that login                                                                     |
+| The trigger's file does not exist yet                     | It is watched through its parent folder; creation counts as a change                                                                    |
+| 50 events at once (a bot updates 50 PRs)                  | One run per PR key, 2 at once; over 20 pending in one automation: Needs you, "50 PRs at once. Run all, or only the newest 5?"           |
+| A prompt names a skill that is gone                       | The run starts and the row says "Skill not found: /name"                                                                                |
+| An automation is deleted during a run                     | The dialog says one is running. Deleting stops it                                                                                       |
+| The operator turns the Control server off                 | Workers keep waking; sessions cannot create new ones                                                                                    |
+| Very long names                                           | One line with an ellipsis, and the full name in the tooltip                                                                             |
+| A theme with a light background                           | Same tokens. Avatar and header tints are mixed from the theme's own colours                                                             |
 
 ## 11. Delivery
 
