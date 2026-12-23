@@ -403,10 +403,10 @@ describe('I4: which sessions', () => {
     live.add(sid(6))
     transcript(sid(7), { at: new Date(NOW - 120_000).toISOString() })
 
-    expect(await run()).toMatchObject({
-      total: 2,
-      counts: { written: 2, skipped: { running: 2 } }
-    })
+    const done = await run()
+    expect(done).toMatchObject({ total: 2 })
+    // Exactly: an automation run or a sidechain is not even counted as left out.
+    expect(done).toHaveProperty('counts', { written: 2, failed: 0, skipped: { running: 2 } })
     expect(pages()).toEqual(['2026-03-04-aaaaaaa1.md', '2026-03-04-aaaaaaa2.md'])
     expect(pages(other)).toEqual([])
   })
