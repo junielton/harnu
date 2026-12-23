@@ -229,6 +229,54 @@ describe('cross-page supersede and retracted successor', () => {
     expect(await recalled()).toEqual(['Wake on events'])
   })
 
+  /** What some Windows editors add when they save a file. */
+  async function addByteOrderMark(page: string, eol = '\n'): Promise<void> {
+    await fs.writeFile(file(page), '\ufeff' + (await read(page)).replace(/\n/g, eol))
+  }
+
+  it('a successor with a byte order mark is still named beside the entry it replaced', async () => {
+    const old = await append('## Poll every minute', WATCH)
+    if (!old.ok) throw new Error('setup')
+    const next = await typed('Wake on events', 'Poll only as a fallback.', {
+      supersedes: old.entryId,
+      ...WATCH
+    })
+
+    await addByteOrderMark(next.page)
+
+    const { matches } = await queryMemory(dir, 'poll every minute')
+    expect(matches[0]).toMatchObject({ supersededBy: { id: next.id, page: next.page } })
+    expect(await recalled()).toEqual(['Wake on events'])
+  })
+
+  it('a page with a byte order mark and CRLF can be superseded', async () => {
+    const old = await typed('Poll every minute', 'Because events are lost.', WATCH)
+    await addByteOrderMark(old.page, '\r\n')
+
+    const next = await typed('Wake on events', 'Events are reliable now.', {
+      supersedes: old.id,
+      ...WATCH
+    })
+
+    expect((await read(old.page)).startsWith('\ufeff---')).toBe(true)
+    expect(await recalled()).toEqual(['Wake on events'])
+    expect(parseTypedPage(await read(old.page))?.fields.superseded_by).toBe(next.id)
+  })
+
+  it('a retracted page with a byte order mark stays out of the query and of recall', async () => {
+    const old = await typed('Poll every minute', 'Because events are lost.', WATCH)
+    const next = await typed('Wake on events', 'Events are reliable now.', {
+      supersedes: old.id,
+      ...WATCH
+    })
+    await retract(next.page)
+
+    await addByteOrderMark(next.page)
+
+    expect((await queryMemory(dir, 'reliable')).matches).toEqual([])
+    expect(await recalled()).toEqual(['Poll every minute'])
+  })
+
   it('a typed page supersedes a typed page: one frontmatter key is added', async () => {
     const old = await typed('Poll every minute', 'Because events are lost.', WATCH)
     const before = await read(old.page)
