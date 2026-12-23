@@ -1,9 +1,14 @@
 import { ipcMain } from 'electron'
 import { resolve } from 'node:path'
 import { isPathAllowed } from './settings'
-import { readUserProjects } from './user-projects'
+import {
+  getUserProjectHandoffInjection,
+  readUserProjects,
+  setUserProjectHandoffInjection
+} from './user-projects'
 import { scanFolders } from './claude-reader'
-import { readMemoryForFolder, type MemoryPaneData } from './mcp/memory-store'
+import { lastInjection, type InjectionRecord } from './handoff-injection'
+import { readMemoryForFolder, resolveMemoryLocation, type MemoryPaneData } from './mcp/memory-store'
 
 /**
  * Confined project-memory reader for the renderer (T79 S3). The memory UI (the
@@ -38,6 +43,18 @@ async function knownRoots(): Promise<string[]> {
   return [...projectsFile.projects.map((p) => p.path), ...folders.map((f) => f.path)]
 }
 
+/** `rawFolder` as an absolute known folder, or the reason it is refused. */
+async function confine(
+  rawFolder: string
+): Promise<{ ok: true; folder: string } | { ok: false; code: MemoryDenyCode }> {
+  if (typeof rawFolder !== 'string' || rawFolder.length === 0) {
+    return { ok: false, code: 'invalid-path' }
+  }
+  const folder = resolve(rawFolder)
+  if (!isPathAllowed(folder, await knownRoots())) return { ok: false, code: 'outside-roots' }
+  return { ok: true, folder }
+}
+
 /**
  * Resolve + confine `rawFolder`, then read its repo memory. A relative input is
  * resolved with `path.resolve`; the FINAL absolute path is confined against the
@@ -45,13 +62,41 @@ async function knownRoots(): Promise<string[]> {
  * root passes).
  */
 export async function readMemory(rawFolder: string): Promise<MemoryReadResult> {
-  if (typeof rawFolder !== 'string' || rawFolder.length === 0) {
-    return { ok: false, code: 'invalid-path' }
-  }
-  const folder = resolve(rawFolder)
-  if (!isPathAllowed(folder, await knownRoots())) return { ok: false, code: 'outside-roots' }
-  const data = await readMemoryForFolder(folder)
-  return { ok: true, data }
+  const at = await confine(rawFolder)
+  if (!at.ok) return at
+  return { ok: true, data: await readMemoryForFolder(at.folder) }
+}
+
+export type LastInjectionResult =
+  { ok: true; last: InjectionRecord | null } | { ok: false; code: MemoryDenyCode }
+
+export type HandoffInjectionResult =
+  { ok: true; enabled: boolean } | { ok: false; code: MemoryDenyCode }
+
+/** The newest boot injection of this folder's memory (memory U2, F-6). */
+export async function readLastInjection(rawFolder: string): Promise<LastInjectionResult> {
+  const at = await confine(rawFolder)
+  if (!at.ok) return at
+  const { memoryDir } = await resolveMemoryLocation(at.folder)
+  return { ok: true, last: await lastInjection(memoryDir) }
+}
+
+/** Whether a session starting in this folder is given the handoff. */
+export async function readHandoffInjection(rawFolder: string): Promise<HandoffInjectionResult> {
+  const at = await confine(rawFolder)
+  if (!at.ok) return at
+  return { ok: true, enabled: await getUserProjectHandoffInjection(at.folder) }
+}
+
+export async function writeHandoffInjection(
+  rawFolder: string,
+  enabled: boolean
+): Promise<HandoffInjectionResult> {
+  if (typeof enabled !== 'boolean') return { ok: false, code: 'invalid-path' }
+  const at = await confine(rawFolder)
+  if (!at.ok) return at
+  await setUserProjectHandoffInjection(at.folder, enabled)
+  return { ok: true, enabled }
 }
 
 export function registerMemoryReadHandlers(): void {
@@ -59,4 +104,13 @@ export function registerMemoryReadHandlers(): void {
     const folder = args?.folder ?? ''
     return readMemory(folder)
   })
+  ipcMain.handle('memory:lastInjection', (_e, args: { folder: string }) =>
+    readLastInjection(args?.folder ?? '')
+  )
+  ipcMain.handle('memory:handoffInjection:get', (_e, args: { folder: string }) =>
+    readHandoffInjection(args?.folder ?? '')
+  )
+  ipcMain.handle('memory:handoffInjection:set', (_e, args: { folder: string; enabled: boolean }) =>
+    writeHandoffInjection(args?.folder ?? '', args?.enabled)
+  )
 }
