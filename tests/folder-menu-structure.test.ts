@@ -248,6 +248,7 @@ describe('folder menu grouping (T4)', () => {
       'boot',
       'project-memory',
       'handoff-injection',
+      'session-digests',
       'memory-location'
     ])
     const top = topLevel()

@@ -479,6 +479,7 @@ fleet-wide like the sidebar itself.
 | `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `history`                                | Give new sessions the last handoff (FolderMenu → Folder settings, memory U2)                                                                                                                                                                                           |
+| `scroll-text`                            | Write / Stop writing session digests (FolderMenu → Folder settings)                                                                                                                                                                                                    |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
 | `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
 | `arrow-up-right`                         | Open the source session of a digest (Memory pane timeline, T79)                                                                                                                                                                                                        |
@@ -6508,6 +6509,17 @@ the block also gave a compacted session its own prompts back. `{time}` is `HH:MM
 today. It is read with the memory itself, so it is there on the first paint and nothing moves; the reload button
 reads it again. No control of its own. Keys: `memoryPane.injection.*`.
 
+While the folder's session digests are off, the same line starts with **"Session digests are off for this folder:
+choose “Write session digests” in Folder settings."** and then says what it would have said. It **wraps**
+(`break-words`, no `truncate`), so the whole of it can be read in a narrow pane.
+
+While the switch file cannot be read, capture is stopped for every folder, and the line says so instead: **"Session
+digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on
+everywhere, also for sessions that already ran."** This line **wraps** (`break-words`, no `truncate`) and is `--warning`, because it holds what to do. A
+folder with no memory yet shows the same sentence under the empty state's body. A click on the folder menu's digest
+item then raises a sticky `warning` toast, **"Session digests are stopped"**, with the same sentence, and the item
+shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `folderMenu.sessionDigestsStopped`.
+
 **Body (scroll, `padding 14px 16px`).**
 
 - **hot / decisions:** the rendered prose of `hot.md` / `decisions.md` via
@@ -7145,7 +7157,8 @@ duplicates are named below). A new action goes in the menu whose job it is.
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
      control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
-     (Startup options…, Project memory, Give new sessions the last handoff, Store memory in…).
+     (Startup options…, Project memory, Give new sessions the last handoff, Stop writing session digests,
+     Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
   5. Tag (see "Sidebar colour tags").
   6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
@@ -7326,7 +7339,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
 - **Agent access ▸** (icon `bot`, T4) → the seven agent switches below, from Block agent control to Trusted dev
   hosts….
 - **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Give new sessions the last
-  handoff, Store memory in….
+  handoff, Stop writing session digests, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
   described above, beside All notes…. One row per
   mode in the registry (`SESSION_MODES`) — today only **Learning**
@@ -7348,6 +7361,11 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   memory U2), right under Project memory: whether a session the operator starts here is given the memory handoff
   at `SessionStart`. On by default; a folder with no value of its own follows its main checkout. A label pair like
   the other switches. Non-destructive.
+- Toggle **Write session digests / Stop writing session digests** (icon `scroll-text`), right under the handoff
+  switch: whether the sessions of this folder leave a digest in project memory. On by default, inherited like the
+  handoff switch. Besides the label pair, the row ends with its state, **On** or **Off** (10.5px `--text-4`,
+  `data-menu-state`): the label says what a click does, and a capture switch must also say what holds now. The word
+  is absent until the value is read, so nothing is claimed early. Non-destructive.
 - **Store memory in…** (icon `folder-cog`, with ellipsis → opens a dialog, T89) →
   the **per-project override** for the memory location, which wins over the global
   default (Settings → Memory). Opens `MemoryLocationDialog` (a `Dialog` variant,

@@ -773,7 +773,9 @@
       "prompts": " + prompts",
       "none": "Nada foi injetado ainda",
       "off": "A injeção está desligada nesta pasta: escolha “{item}” em {menu}.",
-      "hooksOff": "Nada é injetado: os hooks por sessão estão desligados."
+      "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
+      "digestsOff": "Os digests de sessão estão desligados nesta pasta: escolha “{item}” em {menu}.",
+      "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram."
     },
     "hotEmpty": "Ainda sem nota hot — é aqui que fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
@@ -834,6 +836,11 @@
     "projectMemory": "Memória do projeto…",
     "handoffInjectionOn": "Dar o último handoff às novas sessões",
     "handoffInjectionOff": "Parar de dar o último handoff às novas sessões",
+    "sessionDigestsOn": "Escrever digests de sessão",
+    "sessionDigestsOff": "Parar de escrever digests de sessão",
+    "sessionDigestsStopped": "Os digests de sessão estão parados",
+    "stateOn": "Ligado",
+    "stateOff": "Desligado",
     "memoryLocation": "Guardar memória em…",
     "newFolder": "Nova pasta…",
     "openSubfolder": "Abrir subpasta…",
@@ -3664,7 +3671,9 @@
         "memory": "inclui notas de memória",
         "digest": {
           "done": "Com digest",
-          "partial": "{n} sem digest"
+          "partial": "{n} sem digest",
+          "off": "{n} sem digest · digests desligados",
+          "beforeOn": "{n} sem digest · rodou com digests desligados"
         },
         "confirm": {
           "title": "Mover {n} pasta de transcrições para a lixeira? | Mover {n} pastas de transcrições para a lixeira?",
@@ -3677,6 +3686,8 @@
             "summary": "{n} sessão desta seleção ainda não tem digest. Ir para a lixeira perde o que ela fez. | {n} sessões desta seleção ainda não têm digest. Ir para a lixeira perde o que elas fizeram.",
             "retry": "Cancele para mantê-las: o Harnu tenta o digest de novo na próxima varredura.",
             "row": "{n} sem digest · os digests ficam em {home}",
+            "off": "{n} sem digest · os digests de sessão estão desligados para esta pasta",
+            "beforeOn": "{n} sem digest · rodaram com os digests de sessão desligados para esta pasta",
             "noHome": "Nenhum repositório foi encontrado para esta pasta, então não dá para escrever um digest.",
             "ack": "Mover para a lixeira sem digest"
           },

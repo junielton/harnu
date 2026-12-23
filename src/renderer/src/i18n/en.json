@@ -773,7 +773,9 @@
       "prompts": " + prompts",
       "none": "Not injected yet",
       "off": "Injection is off for this folder: choose “{item}” in {menu}.",
-      "hooksOff": "Nothing is injected: per-session hooks are switched off."
+      "hooksOff": "Nothing is injected: per-session hooks are switched off.",
+      "digestsOff": "Session digests are off for this folder: choose “{item}” in {menu}.",
+      "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran."
     },
     "hotEmpty": "No hot note yet — this is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
@@ -834,6 +836,11 @@
     "projectMemory": "Project memory…",
     "handoffInjectionOn": "Give new sessions the last handoff",
     "handoffInjectionOff": "Stop giving new sessions the last handoff",
+    "sessionDigestsOn": "Write session digests",
+    "sessionDigestsOff": "Stop writing session digests",
+    "sessionDigestsStopped": "Session digests are stopped",
+    "stateOn": "On",
+    "stateOff": "Off",
     "memoryLocation": "Store memory in…",
     "newFolder": "New folder…",
     "openSubfolder": "Open subfolder…",
@@ -3664,7 +3671,9 @@
         "memory": "includes memory notes",
         "digest": {
           "done": "Digested",
-          "partial": "{n} not digested"
+          "partial": "{n} not digested",
+          "off": "{n} not digested · digests off",
+          "beforeOn": "{n} not digested · ran with digests off"
         },
         "confirm": {
           "title": "Move {n} transcript folder to the trash? | Move {n} transcript folders to the trash?",
@@ -3677,6 +3686,8 @@
             "summary": "{n} session in this selection has no digest yet. Trashing it loses what it did. | {n} sessions in this selection have no digest yet. Trashing them loses what they did.",
             "retry": "Cancel to keep them: Harnu tries the digest again on the next scan.",
             "row": "{n} not digested · digests are kept in {home}",
+            "off": "{n} not digested · session digests are off for this folder",
+            "beforeOn": "{n} not digested · they ran while session digests were off for this folder",
             "noHome": "No repository was found for this folder, so no digest can be written.",
             "ack": "Trash without a digest"
           },

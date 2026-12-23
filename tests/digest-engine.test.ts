@@ -86,6 +86,7 @@ function fakes(over: Partial<DigestEngineDeps> = {}): {
     gatherGit: vi.fn(async () => git),
     writeDigest: vi.fn(async () => ({ ok: true })),
     writeHandoff: vi.fn(async () => undefined),
+    captureRefusal: async () => null,
     memoryCheckout: vi.fn(async (folder: string) => folder),
     now: vi.fn(() => NOW),
     setTimer: vi.fn((fn: () => void, ms: number) => {

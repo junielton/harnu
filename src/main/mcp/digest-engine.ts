@@ -11,6 +11,9 @@
  * digest saw is persisted ({@link DigestEngineOptions.state}, `saveState`), and a catch-up pass
  * digests the quiet sessions no hook reached ({@link DigestEngine.catchUp}).
  *
+ * A folder can switch its digests off. Every digest is written by one function, which asks
+ * {@link DigestEngineDeps.captureRefusal} right before the write.
+ *
  * Every I/O is injected ({@link DigestEngineDeps}), so the control flow is unit-tested with
  * fakes and the replay runs it with the real reader and git probe; `../memory-digest.ts`
  * supplies the live deps and subscribes it to the hook bridge.
@@ -31,6 +34,8 @@ import {
   shouldNotifyDigestFailure,
   type DigestFileStat,
   type DigestReason,
+  type DigestRefusal,
+  type DigestSource,
   type GitEvidence
 } from './digest-core'
 import type { TranscriptFacts } from './digest-transcript'
@@ -90,6 +95,8 @@ export interface DigestEngineDeps {
     entry: string,
     sessionId: string
   ): Promise<{ ok: boolean; error?: string; detail?: string }>
+  /** Why no digest of this session may be written (its folder's switch); null when it may. */
+  captureRefusal(source: DigestSource): Promise<DigestRefusal | null>
   /**
    * Derives and writes the folder's `hot.md` (memory U2). `after` is work to wait for first (the
    * digest of the same edge, which the page quotes); `trailing` marks a debounced write.
@@ -163,6 +170,8 @@ export interface DigestEngine {
 export interface OrphanDigestArgs {
   sessionId: string
   transcriptPath: string
+  /** The folder the session ran in (gone): its switch still decides. */
+  folder: string
   /** The owning repo: its memory receives the digest. */
   memoryFolder: string
   /** The transcript's `gitBranch`; read as a rev in the owning repo when it resolves. */
@@ -171,11 +180,14 @@ export interface OrphanDigestArgs {
 
 /**
  * Per-session state: the idle timer, where the last read stopped, what the last digest saw and
- * when it was written. Everything but the timer is persisted (S-4).
+ * when it was written. What is persisted (S-4) is `kept`, `last` and `lastDigestAt`.
  */
 interface SessionState {
   timer?: unknown
+  /** Where this run's last read stopped. Memory only: it may hold words no digest was written from. */
   scan?: { offset: number; facts: TranscriptFacts }
+  /** The read a written digest came from: the only one the state file may hold. */
+  kept?: { offset: number; facts: TranscriptFacts }
   last?: { head: string | null; userTurns: number }
   lastDigestAt?: number
 }
@@ -192,7 +204,7 @@ export function createDigestEngine(
 ): DigestEngine {
   const states = new Map<string, SessionState>()
   for (const [id, e] of Object.entries(opts.state?.sessions ?? {})) {
-    states.set(id, { scan: e.scan, last: e.last, lastDigestAt: e.lastDigestAt })
+    states.set(id, { scan: e.scan, kept: e.scan, last: e.last, lastDigestAt: e.lastDigestAt })
   }
   /** The digests running now, by session. */
   const inFlight = new Map<string, Promise<void>>()
@@ -208,8 +220,8 @@ export function createDigestEngine(
   const snapshot = (): DigestState => {
     const out = emptyDigestState()
     for (const [id, s] of states) {
-      if (s.last && s.scan && s.lastDigestAt !== undefined) {
-        out.sessions[id] = { lastDigestAt: s.lastDigestAt, last: s.last, scan: s.scan }
+      if (s.last && s.kept && s.lastDigestAt !== undefined) {
+        out.sessions[id] = { lastDigestAt: s.lastDigestAt, last: s.last, scan: s.kept }
       }
     }
     return pruneDigestState(out, deps.now())
@@ -227,15 +239,21 @@ export function createDigestEngine(
     }
   }
 
-  /** `writeDigest`, with a refusal or a throw turned into a notice. A throw still propagates. */
+  /**
+   * The one door to `writeDigest`: nothing for a session whose folder has digests off, read here
+   * so that a switch turned off while the digest was being built still holds. A refused write or a
+   * throw is turned into a notice, and a throw still propagates.
+   */
   async function writeDigestNoticing(
     folder: string,
     page: string,
     entry: string,
-    id: string
+    id: string,
+    source: DigestSource
   ): Promise<boolean> {
     let res: Awaited<ReturnType<DigestEngineDeps['writeDigest']>>
     try {
+      if (await deps.captureRefusal(source)) return false
       res = await deps.writeDigest(folder, page, entry, id)
     } catch (err) {
       notifyFailure(folder, err instanceof Error ? err.message : String(err))
@@ -354,9 +372,11 @@ export function createDigestEngine(
     })
 
     const digestPage = `sessions/${digestSlug(date, id)}`
-    if (!(await writeDigestNoticing(session.folder, digestPage, entry, id))) return
+    const source = { folder: session.folder, lastAt: facts.lastAt }
+    if (!(await writeDigestNoticing(session.folder, digestPage, entry, id, source))) return
 
     const head = git.kind === 'repo' ? git.head : null
+    st.kept = scan
     st.last = { head, userTurns: facts.userTurns }
     st.lastDigestAt = deps.now()
     deps.saveState?.(snapshot())
@@ -471,7 +491,11 @@ export function createDigestEngine(
       ...(otherCommits > 0 ? { otherCommits } : {})
     })
     // No `hot.md`: a removed folder's last prompt is not where the project stands now.
-    await writeDigestNoticing(a.memoryFolder, `sessions/${digestSlug(date, id)}`, entry, id)
+    await writeDigestNoticing(a.memoryFolder, `sessions/${digestSlug(date, id)}`, entry, id, {
+      folder: a.folder,
+      ownerRepo: a.memoryFolder,
+      lastAt: facts.lastAt
+    })
   }
 
   function digestTranscriptInto(a: OrphanDigestArgs): Promise<void> {
@@ -538,6 +562,16 @@ export function createDigestEngine(
             if (deps.folderExists && !(await deps.folderExists(s.folder))) return true
             const checkout = await deps.memoryCheckout(s.folder)
             if (!digestTargetAllowed(checkout, homedir())) return true
+            // A session the write would refuse does not take one of the pass's places. The
+            // file's time is never before the last activity, so this refuses no session early.
+            const lastAt = new Date(s.mtimeMs).toISOString()
+            try {
+              if (await deps.captureRefusal({ folder: s.folder, lastAt })) return true
+            } catch (err) {
+              // The switch cannot be read: it stops every session, so say it once and end the pass.
+              notifyFailure(s.folder, err instanceof Error ? err.message : String(err))
+              throw err
+            }
             return deps.hasDigest ? deps.hasDigest(s.folder, s.sessionId) : false
           },
           userTurns: async (s) => (await deps.readFacts(s.transcriptPath)).facts.userTurns

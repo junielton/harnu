@@ -64,7 +64,11 @@ async function load(force = false): Promise<void> {
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
   // Read together, so the marker is there on the first paint and nothing moves under it.
-  const [data] = await Promise.all([memory.load(folder, { force }), memory.loadInjection(folder)])
+  const [data] = await Promise.all([
+    memory.load(folder, { force }),
+    memory.loadInjection(folder),
+    memory.loadSessionDigests(folder)
+  ])
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
@@ -102,8 +106,33 @@ function injectedAt(iso: string): string {
   })
 }
 
-/** The one line above the hot note: what a starting session was last given, or why none is. */
+/** Why no folder gets a digest, while the switch file cannot be read. */
+const stoppedReason = computed<string>(() =>
+  memory.digestsUnreadable
+    ? t('memoryPane.injection.digestsUnreadable', { file: memory.digestsUnreadable })
+    : ''
+)
+
+const digestsOff = computed<boolean>(() => memory.peekSessionDigests(paneFolder.value) === false)
+
+/**
+ * The one line above the hot note: that session digests are stopped or off, when they are, then
+ * what a starting session was last given, or why none is.
+ */
 const injectionLine = computed<string>(() => {
+  const given = handoffLine.value
+  const off =
+    stoppedReason.value ||
+    (digestsOff.value
+      ? t('memoryPane.injection.digestsOff', {
+          item: t('folderMenu.sessionDigestsOn'),
+          menu: t('folderMenu.folderSettings')
+        })
+      : '')
+  return [off, given].filter(Boolean).join(' ')
+})
+
+const handoffLine = computed<string>(() => {
   const state = memory.peekInjection(paneFolder.value)
   if (!state) return ''
   // The item's and the submenu's own labels, so the line and the folder menu cannot drift.
@@ -283,13 +312,23 @@ useFocusRegion(props.pane.id, rootEl, {
         <div class="text-text-3" style="font-size: 11.5px; max-width: 280px; line-height: 1.5">
           {{ $t('memoryPane.empty.body') }}
         </div>
+        <div
+          v-if="stoppedReason"
+          class="break-words text-warning"
+          style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
+        >
+          {{ stoppedReason }}
+        </div>
       </div>
 
       <!-- hot / decisions: rendered markdown, or a per-tab empty note -->
       <template v-else-if="tab === 'hot' || tab === 'decisions'">
         <div
           v-if="tab === 'hot' && injectionLine"
-          class="truncate text-text-3"
+          :class="[
+            stoppedReason || digestsOff ? 'break-words' : 'truncate',
+            stoppedReason ? 'text-warning' : 'text-text-3'
+          ]"
           style="font-size: 11px; margin-bottom: 10px"
           :title="injectionLine"
           data-testid="memory-injection-line"

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { InjectionRecord, MemoryPaneData } from '../../../preload'
+import type { InjectionRecord, MemoryPaneData, SessionDigestsResult } from '../../../preload'
 
 /** What the pane and the folder menu show about boot injection (memory U2). */
 export interface HandoffInjectionState {
@@ -153,5 +153,55 @@ export const useMemoryStore = defineStore('memory', () => {
     })
   }
 
-  return { cache, peek, load, invalidate, peekInjection, loadInjection, setInjectionEnabled }
+  /** Folder path → whether its sessions leave a digest, as last read. */
+  const digestSwitches = ref<Map<string, boolean>>(new Map())
+  /** The switch file, while it cannot be read: capture is then stopped for every folder. */
+  const digestsUnreadable = ref<string | null>(null)
+
+  /** Keeps what an answer of the digest switch says; returns the folder's value, when it has one. */
+  function keepDigests(folder: string, res: SessionDigestsResult): boolean | null {
+    if (res.ok) {
+      digestsUnreadable.value = null
+      digestSwitches.value = new Map(digestSwitches.value).set(folder, res.enabled)
+      return res.enabled
+    }
+    if (res.code === 'switch-unreadable') {
+      digestsUnreadable.value = res.file
+      // No value read before may still be shown: none of them holds now.
+      digestSwitches.value = new Map()
+    }
+    return null
+  }
+
+  /** The last value read for `folder`, or `null`. */
+  function peekSessionDigests(folder: string): boolean | null {
+    return digestSwitches.value.get(folder) ?? null
+  }
+
+  async function loadSessionDigests(folder: string): Promise<boolean | null> {
+    if (!folder) return null
+    try {
+      return keepDigests(folder, await window.api.memorySessionDigestsGet(folder))
+    } catch {
+      return null
+    }
+  }
+
+  async function setSessionDigestsEnabled(folder: string, enabled: boolean): Promise<void> {
+    keepDigests(folder, await window.api.memorySessionDigestsSet(folder, enabled))
+  }
+
+  return {
+    cache,
+    peek,
+    load,
+    invalidate,
+    peekInjection,
+    loadInjection,
+    setInjectionEnabled,
+    peekSessionDigests,
+    digestsUnreadable,
+    loadSessionDigests,
+    setSessionDigestsEnabled
+  }
 })

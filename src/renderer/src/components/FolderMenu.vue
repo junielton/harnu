@@ -19,6 +19,7 @@ import {
   History,
   LayoutList,
   NotebookText,
+  ScrollText,
   KanbanSquare,
   PencilLine,
   Puzzle,
@@ -165,6 +166,8 @@ interface MenuItem {
    * from a builtin one (ADR-0002 §2.2).
    */
   badge?: { icon: typeof EyeOff; title: string }
+  /** A word at the end of a flyout row saying what holds now, beside a label that says the action. */
+  state?: string
   /** Absent when the row only opens a flyout (`children`). */
   onSelect?: (projectPath: string, keyboard: boolean) => void | Promise<void>
   /** A row that is always drawn but cannot run yet (or here): dimmed, no hover, `aria-disabled`. */
@@ -331,6 +334,31 @@ async function onToggleHandoffInjection(folderPath: string): Promise<void> {
   } catch {
     /* Swallow: the label simply won't flip — no destructive state to undo. */
   }
+}
+
+/**
+ * Whether the target folder's sessions leave a digest: default ON, inherited like the handoff switch
+ * and read through the memory store when the menu opens. Null until it is read.
+ */
+const sessionDigests = computed<boolean | null>(() => {
+  const path = menuState.value.projectPath
+  return path ? memory.peekSessionDigests(path) : null
+})
+
+async function onToggleSessionDigests(folderPath: string): Promise<void> {
+  try {
+    await memory.setSessionDigestsEnabled(folderPath, !(sessionDigests.value ?? true))
+  } catch {
+    /* Swallow: the label simply won't flip — no destructive state to undo. */
+  }
+  const file = memory.digestsUnreadable
+  if (file)
+    ui.pushToast({
+      kind: 'warning',
+      title: t('folderMenu.sessionDigestsStopped'),
+      description: t('memoryPane.injection.digestsUnreadable', { file }),
+      timeoutMs: 0
+    })
 }
 
 /** Toggle the `agentTerminalRead` flag for the target folder. Non-destructive. */
@@ -703,6 +731,18 @@ const entries = computed<MenuItem[]>(() => [
         onSelect: onToggleHandoffInjection
       },
       {
+        id: 'session-digests',
+        label:
+          sessionDigests.value === false
+            ? t('folderMenu.sessionDigestsOn')
+            : t('folderMenu.sessionDigestsOff'),
+        icon: ScrollText,
+        ...(sessionDigests.value === null
+          ? {}
+          : { state: sessionDigests.value ? t('folderMenu.stateOn') : t('folderMenu.stateOff') }),
+        onSelect: onToggleSessionDigests
+      },
+      {
         id: 'memory-location',
         label: t('folderMenu.memoryLocation'),
         icon: FolderCog,
@@ -1050,6 +1090,7 @@ watch(
       // Memory U2: the handoff switch is inherited, so it is read from main, not from the folder's record.
       const folder = menuState.value.projectPath
       if (folder) void memory.loadInjection(folder)
+      if (folder) void memory.loadSessionDigests(folder)
       // T87: probe for an existing WORKTREE.md, so Worktree ▸ shows Create only while there is none.
       // Git-only; harmless if it resolves after the menu closes (guarded inside).
       const gitPath = menuState.value.projectPath
@@ -1254,6 +1295,13 @@ onBeforeUnmount(() => {
                     class="text-text-3"
                   />
                 </span>
+                <span
+                  v-if="child.state"
+                  data-menu-state
+                  class="shrink-0 text-text-4"
+                  style="font-size: 10.5px"
+                  >{{ child.state }}</span
+                >
                 <span
                   v-if="shortcutFor(child.id)"
                   data-menu-shortcut
