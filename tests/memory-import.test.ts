@@ -818,6 +818,41 @@ describe('I8: the switch', () => {
     expect(pages()).toHaveLength(1)
   })
 
+  it('keeps and logs no word of a session whose folder is off, counted or refused', async () => {
+    const tree = join(repo, '.claude', 'worktrees', 'quiet')
+    git(repo, ['worktree', 'add', '-q', tree, '-b', 'feat/quiet'])
+    const words = 'zebraquartz'
+    transcript(sid(1))
+    transcript(sid(2), { folder: tree, branch: 'feat/quiet', first: words, last: `${words} done` })
+    const said: unknown[] = []
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args) => void said.push(args.map(String)))
+    )
+    const states: ImportState[] = []
+    try {
+      // Off when counted.
+      await setSessionDigests(tree, false)
+      const subject = importer()
+      subject.onChange((_, state) => states.push(state))
+      await run(subject)
+      // On when counted, off by the time it is written: refused at the write door.
+      rmSync(memoryDirFor(repo), { recursive: true, force: true })
+      await setSessionDigests(tree, true)
+      expect(await run(subject, repo, () => setSessionDigests(tree, false))).toMatchObject({
+        counts: { skipped: { off: 1 } }
+      })
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    const written = readdirSync(tmp, { recursive: true, encoding: 'utf8' })
+      .filter((f) => !f.startsWith('projects') && !f.includes('.git'))
+      .map((f) => join(tmp, f))
+      .filter((f) => statSync(f).isFile())
+      .filter((f) => readFileSync(f, 'utf8').includes(words))
+    expect(written).toEqual([])
+    expect(JSON.stringify([said, states])).not.toContain(words)
+  })
+
   it('leaves a live digest refused for a session from before the switch went back on', async () => {
     transcript(sid(1))
     await setSessionDigests(repo, false)
