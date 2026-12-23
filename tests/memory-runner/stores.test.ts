@@ -21,6 +21,8 @@ import { realTmpdir } from '../helpers/tmp'
 
 const reads = vi.hoisted(() => [] as string[])
 const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
+/** The size of each read of a transcript's end. */
+const tails = vi.hoisted(() => [] as number[])
 
 /** The module with every function that opens or lists a path writing that path down. */
 const recording = vi.hoisted(() => {
@@ -48,6 +50,16 @@ vi.mock('node:fs', async (original) => {
 vi.mock('node:fs/promises', async (original) => {
   const wrapped = recording(await original<typeof import('node:fs/promises')>())
   return { ...wrapped, default: wrapped }
+})
+vi.mock('../../src/main/your-move/transcript', async (original) => {
+  const real = await original<typeof import('../../src/main/your-move/transcript')>()
+  return {
+    ...real,
+    readFrom: (...args: Parameters<typeof real.readFrom>) => {
+      tails.push((args[1] as { tail: number }).tail)
+      return real.readFrom(...args)
+    }
+  }
 })
 vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
 
@@ -500,6 +512,35 @@ describe('what the stager reads', () => {
     fleet.folders = [folder(bots, SESSION, file)]
 
     expect((await stage()).input.text).not.toContain('SENTINEL')
+  })
+
+  it('reads no more of a transcript than fills the input, however short its turns are', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    const MiB = 1024 * 1024
+    const staged = async (lines: string[]): Promise<string> => {
+      const file = write(path.join(root, 'projects', `${SESSION}.jsonl`), lines.join('\n') + '\n')
+      fleet.folders = [folder(checkout, SESSION, file)]
+      tails.length = 0
+      return (await stage()).input.text
+    }
+
+    // 3 MiB of short turns: the last 2 MiB fill the 96,000 characters many times over.
+    await staged(
+      Array.from({ length: 24_000 }, (_, i) =>
+        line('user', `u-${i}`, `turn ${i} ${'y'.repeat(20)}`)
+      )
+    )
+    expect(tails).toEqual([2 * MiB])
+
+    // What fills a file but says nothing is read past, until something is left out or the end.
+    const silent = line('assistant', 'a', [{ type: 'thinking', thinking: 't'.repeat(100_000) }])
+    const text = await staged([
+      line('user', 'first', 'SENTINEL-OLDEST-TURN'),
+      ...Array.from({ length: 30 }, () => silent),
+      line('user', 'last', 'the newest turn')
+    ])
+    expect(tails).toEqual([2 * MiB, 8 * MiB])
+    expect(text).toContain('SENTINEL-OLDEST-TURN')
   })
 
   it('lists the digests in name order, rollups and other files left out', async () => {
