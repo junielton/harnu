@@ -36,7 +36,7 @@ export const useMemoryImportStore = defineStore('memory-import', () => {
     } catch {
       return
     }
-    if (!res.ok) return
+    if (!res?.ok) return
     const known = checkouts.value.get(folder) !== undefined
     checkouts.value = new Map(checkouts.value).set(folder, res.checkout)
     // A change pushed while this answer travelled is newer than it.
