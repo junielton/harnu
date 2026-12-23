@@ -1,0 +1,891 @@
+import * as fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearClaudePathCache } from '../../src/main/claude-cli'
+import { resetHubForTests } from '../../src/main/detect/task-state-hub'
+import { queryMemory, recallForScope, resolveMemoryLocation } from '../../src/main/mcp/memory-store'
+import { registerMemoryReadHandlers } from '../../src/main/memory-ipc'
+import {
+  applyDecision,
+  matchSupersede,
+  type LiveTarget,
+  type ValidProposal
+} from '../../src/main/memory-runner/core'
+import {
+  closeMemoryRunner,
+  startMemoryRunner,
+  type ConsolidationView,
+  type TickReport
+} from '../../src/main/memory-runner/runtime'
+import { readLiveTargets } from '../../src/main/memory-runner/stage'
+import { mkRealTmp } from '../helpers/tmp'
+
+/**
+ * Memory U3 S-5 — the proposal log, the approval switch and the operator's actions, driven through
+ * the real IPC with a fake clock and a fake `claude` that prints a scripted reply.
+ */
+
+const env = vi.hoisted(() => ({
+  userData: '',
+  handlers: new Map<string, (event: unknown, args: unknown) => unknown>(),
+  sent: [] as string[]
+}))
+vi.mock('electron', () => ({
+  app: { getPath: () => env.userData },
+  ipcMain: {
+    handle: (channel: string, fn: (event: unknown, args: unknown) => unknown) => {
+      env.handlers.set(channel, fn)
+    },
+    on: () => undefined
+  },
+  BrowserWindow: {
+    getAllWindows: () => [{ webContents: { send: (channel: string) => env.sent.push(channel) } }]
+  }
+}))
+vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => [] }))
+vi.mock('../../src/main/claude-reader', async (original) => ({
+  ...(await original<typeof import('../../src/main/claude-reader')>()),
+  scanFolders: async () => []
+}))
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const START = new Date(2026, 10, 10, 10, 0, 0).getTime()
+const TODAY = '2026-11-10'
+const STORE = 'src/notes/store.ts'
+
+const realDelay = setTimeout
+const realPath = process.env.PATH
+
+let root = ''
+let records = ''
+
+const write = (file: string, content: string): string => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, content)
+  return file
+}
+const read = (file: string): string => fs.readFileSync(file, 'utf8')
+
+async function until(cond: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    if (await cond()) return
+    await new Promise((done) => realDelay(done, 5))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+async function invoke<T>(channel: string, args: unknown): Promise<T> {
+  const handler = env.handlers.get(channel)
+  if (!handler) throw new Error(`no IPC handler for ${channel}`)
+  return (await handler({}, args)) as T
+}
+
+// ---- the fake claude ---------------------------------------------------------
+
+function fakeClaude(): void {
+  const bin = path.join(root, 'bin')
+  write(
+    path.join(bin, 'claude'),
+    `#!/usr/bin/env node
+const fs = require('fs')
+const path = require('path')
+const dir = ${JSON.stringify(records)}
+process.stdin.resume()
+process.stdin.on('end', () => {
+  fs.appendFileSync(path.join(dir, 'calls'), '.')
+  process.stdout.write(fs.readFileSync(path.join(dir, 'reply.json'), 'utf8'))
+})
+`
+  )
+  fs.chmodSync(path.join(bin, 'claude'), 0o755)
+  process.env.PATH = `${bin}${path.delimiter}${realPath}`
+  clearClaudePathCache()
+}
+
+const answer = (proposals: unknown[]): void => {
+  write(
+    path.join(records, 'reply.json'),
+    JSON.stringify({
+      type: 'result',
+      is_error: false,
+      result: JSON.stringify({ proposals }),
+      usage: { input_tokens: 1000, output_tokens: 0 },
+      total_cost_usd: 0.01
+    })
+  )
+}
+const fail = (): void => {
+  write(path.join(records, 'reply.json'), 'not a reply')
+}
+const calls = (): number => {
+  try {
+    return read(path.join(records, 'calls')).length
+  } catch {
+    return 0
+  }
+}
+
+const proposal = (title: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  kind: 'decision',
+  title,
+  body: `${title}. It was decided while the notes store was written.`,
+  evidence: ['d2'],
+  ...extra
+})
+
+// ---- repositories and digests ------------------------------------------------
+
+interface Repo {
+  path: string
+  memoryDir: string
+}
+
+async function repo(name: string): Promise<Repo> {
+  const at = path.join(root, name)
+  fs.mkdirSync(at, { recursive: true })
+  write(
+    path.join(env.userData, 'projects.json'),
+    JSON.stringify({ version: 1, projects: [{ path: at, alias: name }] })
+  )
+  return { path: at, memoryDir: (await resolveMemoryLocation(at)).memoryDir }
+}
+
+let digests = 0
+
+function digest(r: Repo, date = TODAY): string {
+  const n = ++digests
+  const name = `${date}-${String(n).padStart(8, '0')}.md`
+  write(
+    path.join(r.memoryDir, 'sessions', name),
+    `# Store notes on disk
+
+## Evidence
+
+**Commits (1)**
+
+- the notes store writes one file per note
+
+> provenance: author=harnu · at=${date} · branch=main · session=${String(n).padStart(8, '0')}-0000-4000-8000-000000000001
+`
+  )
+  return name
+}
+
+const turn = (r: Repo, on: boolean): Promise<unknown> =>
+  invoke('memory:consolidation:set', { folder: r.path, on })
+
+const approval = (folder: string, on: boolean): Promise<{ ok: boolean; on: boolean }> =>
+  invoke('memory:approval:set', { folder, on })
+
+async function view(r: Repo): Promise<ConsolidationView> {
+  const res = await invoke<{ ok: true; data: ConsolidationView }>('memory:consolidation:view', {
+    folder: r.path
+  })
+  return res.data
+}
+
+/** Moves to the runner's next look, `ms` from now, and returns what it reported for `r`. */
+async function beat(r: Repo, ms = 5_000): Promise<TickReport> {
+  const since = Date.now() + 1
+  vi.setSystemTime(Date.now() + ms - 5_000)
+  await vi.advanceTimersByTimeAsync(5_000)
+  await until(async () => {
+    const last = (await view(r)).lastReport
+    return !!last && Date.parse(last.at) >= since
+  }, 'a report')
+  return (await view(r)).lastReport as TickReport
+}
+
+/** One tick over one new digest, answered with these proposals. */
+async function consolidate(r: Repo, proposals: unknown[]): Promise<TickReport> {
+  digest(r)
+  answer(proposals)
+  return beat(r, HOUR)
+}
+
+/** A repository with consolidation on. */
+async function consolidating(name = 'example-web'): Promise<Repo> {
+  const r = await repo(name)
+  await turn(r, true)
+  return r
+}
+
+// ---- the lane and the files --------------------------------------------------
+
+interface Row {
+  id: string
+  title: string
+  body: string
+  kind: string
+  digest: string
+  digestMissing: boolean
+  spans: string[]
+  reason?: string
+  duplicate?: boolean
+  replaces: { id?: string; title: string } | null
+  replacedBy?: { title: string } | null
+  page?: string
+}
+
+interface Lane {
+  parked: Row[]
+  applied: Row[]
+}
+
+async function lane(r: Repo): Promise<Lane> {
+  const res = await invoke<{ ok: true; data: Lane }>('memory:proposals:list', { folder: r.path })
+  expect(res.ok).toBe(true)
+  return res.data
+}
+
+type Outcome = { ok: boolean; code?: string }
+
+const accept = (r: Repo, row: Row, edit?: { title: string; body: string }): Promise<Outcome> =>
+  invoke('memory:proposals:accept', {
+    folder: r.path,
+    id: row.id,
+    replaces: row.replaces?.id ?? null,
+    edit
+  })
+const reject = (r: Repo, row: Row): Promise<Outcome> =>
+  invoke('memory:proposals:reject', { folder: r.path, id: row.id })
+const revert = (r: Repo, row: Row): Promise<Outcome> =>
+  invoke('memory:proposals:revert', { folder: r.path, id: row.id })
+const keepBoth = (r: Repo, row: Row): Promise<Outcome> =>
+  invoke('memory:proposals:accept', {
+    folder: r.path,
+    id: row.id,
+    replaces: row.replaces?.id ?? null,
+    keepBoth: true
+  })
+
+type Line = Record<string, unknown> & { id: string; state: string }
+
+function log(r: Repo): Line[] {
+  const dir = path.join(r.memoryDir, 'proposals')
+  let names: string[]
+  try {
+    names = fs.readdirSync(dir).sort()
+  } catch {
+    return []
+  }
+  return names.flatMap((name) =>
+    read(path.join(dir, name))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Line)
+  )
+}
+
+const pages = (r: Repo): string[] => {
+  try {
+    return fs.readdirSync(path.join(r.memoryDir, 'pages')).sort()
+  } catch {
+    return []
+  }
+}
+const page = (r: Repo, name: string): string => read(path.join(r.memoryDir, 'pages', name))
+
+/** Every `.md` of the memory, so a test can say that no file was removed. */
+const files = (r: Repo): string[] =>
+  (fs.readdirSync(r.memoryDir, { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+
+beforeEach(() => {
+  root = mkRealTmp('harnu-proposals-')
+  records = path.join(root, 'records')
+  fs.mkdirSync(records)
+  env.userData = path.join(root, 'userData')
+  fs.mkdirSync(env.userData)
+  env.sent = []
+  digests = 0
+  fakeClaude()
+  answer([])
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+  })
+  vi.setSystemTime(START)
+  registerMemoryReadHandlers()
+  startMemoryRunner()
+})
+
+afterEach(async () => {
+  await closeMemoryRunner()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  resetHubForTests()
+  process.env.PATH = realPath
+  clearClaudePathCache()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+// ---- AC-22 -------------------------------------------------------------------
+
+describe('the proposal log is the durable audit trail', () => {
+  it('appends a line per state change, and a refused one holds no text', async () => {
+    const r = await consolidating()
+
+    const report = await consolidate(r, [
+      proposal('One file per note'),
+      proposal('Always restart after a schema edit', { kind: 'rule' }),
+      proposal('short', { body: 'the refused body text' }),
+      proposal('One file per note')
+    ])
+
+    expect(report).toMatchObject({ proposed: 4, applied: 1, parked: 1, refused: 2 })
+    expect(fs.readdirSync(path.join(r.memoryDir, 'proposals'))).toEqual(['2026-11.jsonl'])
+
+    const lines = log(r)
+    const ids = [1, 2, 3, 4].map((n) => `p-${TODAY}-000${n}`)
+    const of = (id: string): Line[] => lines.filter((l) => l.id === id)
+    expect(of(ids[0]).map((l) => l.state)).toEqual(['proposed', 'applied'])
+    expect(of(ids[1]).map((l) => l.state)).toEqual(['proposed', 'parked'])
+    expect(of(ids[2]).map((l) => l.state)).toEqual(['refused'])
+    expect(of(ids[3]).map((l) => l.state)).toEqual(['refused'])
+    for (const line of lines) {
+      expect(line.actor).toBe('runner')
+      expect(Date.parse(line.at as string)).toBeGreaterThanOrEqual(START)
+    }
+    expect(of(ids[0])[0]).toMatchObject({ spans: ['d2'], title: 'One file per note' })
+    expect(of(ids[0])[1]).toMatchObject({ page: 'pages/decision-one-file-per-note', spans: ['d2'] })
+    expect(of(ids[1])[1]).toMatchObject({
+      reason: 'rule',
+      title: 'Always restart after a schema edit'
+    })
+    expect(of(ids[1])[1].body).toContain('decided while')
+    expect(of(ids[2])[0]).toMatchObject({ code: 'BAD_TITLE' })
+    expect(of(ids[3])[0]).toMatchObject({ code: 'DUPLICATE' })
+    for (const line of [...of(ids[2]), ...of(ids[3])]) {
+      expect(line).not.toHaveProperty('title')
+      expect(line).not.toHaveProperty('body')
+    }
+    expect(JSON.stringify(lines)).not.toContain('the refused body text')
+
+    // The applied one is written as the runner's; the parked one is no page.
+    expect(pages(r)).toEqual(['decision-one-file-per-note.md'])
+    expect(page(r, 'decision-one-file-per-note.md')).toContain('author: worker\n')
+    expect(page(r, 'decision-one-file-per-note.md')).toContain(`proposal: ${ids[0]}\n`)
+
+    // The log is not memory: a search never returns a line of it.
+    expect((await queryMemory(r.memoryDir, 'restart after a schema edit')).matches).toEqual([])
+  })
+
+  it('logs a digest whose tick failed twice as refused, TICK_FAILED', async () => {
+    const r = await consolidating()
+    digest(r)
+    fail()
+
+    expect((await beat(r, HOUR)).status).toBe('error')
+    expect(log(r)).toEqual([])
+    expect((await beat(r, HOUR)).status).toBe('error')
+
+    expect(log(r)).toEqual([
+      expect.objectContaining({
+        id: `p-${TODAY}-0001`,
+        state: 'refused',
+        actor: 'runner',
+        code: 'TICK_FAILED'
+      })
+    ])
+  })
+})
+
+// ---- AC-23 -------------------------------------------------------------------
+
+describe('approval switch, accept, edit and reject', () => {
+  it('is off by default, is read by a worktree from its repository, and parks everything', async () => {
+    const r = await consolidating()
+    const worktree = path.join(r.path, '.claude', 'worktrees', 'wt')
+    fs.mkdirSync(worktree, { recursive: true })
+    expect((await view(r)).approval).toBe(false)
+
+    expect(await approval(worktree, true)).toEqual({ ok: true, on: true })
+    expect((await view(r)).approval).toBe(true)
+
+    expect(await consolidate(r, [proposal('One file per note')])).toMatchObject({
+      applied: 0,
+      parked: 1
+    })
+    expect(pages(r)).toEqual([])
+    expect((await lane(r)).parked).toMatchObject([
+      { title: 'One file per note', reason: 'approval-on', replaces: null, duplicate: false }
+    ])
+  })
+
+  it('writes an accepted page as the operator, the edited body when edited, nothing when rejected', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(r, [
+      proposal('One file per note'),
+      proposal('Dates are stored as UTC strings'),
+      proposal('Search runs in the browser')
+    ])
+    const [first, second, third] = (await lane(r)).parked
+    const before = log(r).length
+
+    expect(await accept(r, first)).toEqual({ ok: true })
+    expect(
+      await accept(r, second, {
+        title: 'Dates are stored in UTC',
+        body: 'The operator rewrote this body.'
+      })
+    ).toEqual({ ok: true })
+    expect(await reject(r, third)).toEqual({ ok: true })
+
+    expect(log(r).slice(before)).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        state: 'accepted',
+        actor: 'operator',
+        page: 'pages/decision-one-file-per-note'
+      }),
+      expect.objectContaining({
+        id: second.id,
+        state: 'edited',
+        actor: 'operator',
+        page: 'pages/decision-dates-are-stored-in-utc'
+      }),
+      expect.objectContaining({ id: third.id, state: 'rejected', actor: 'operator' })
+    ])
+    expect(pages(r)).toEqual([
+      'decision-dates-are-stored-in-utc.md',
+      'decision-one-file-per-note.md'
+    ])
+    const accepted = page(r, 'decision-one-file-per-note.md')
+    expect(accepted).toContain('author: human\n')
+    expect(accepted).toContain(`proposal: ${first.id}\n`)
+    expect(accepted).toContain("evidence: ['[[sessions/")
+    expect(page(r, 'decision-dates-are-stored-in-utc.md')).toContain(
+      'The operator rewrote this body.'
+    )
+    const after = await lane(r)
+    expect(after.parked).toEqual([])
+    expect(after.applied.map((a) => a.title).sort()).toEqual([
+      'Dates are stored in UTC',
+      'One file per note'
+    ])
+    // Answering a row a second time does nothing.
+    expect(await accept(r, third)).toEqual({ ok: false, code: 'GONE' })
+    expect(await reject(r, first)).toEqual({ ok: false, code: 'GONE' })
+    expect(log(r)).toHaveLength(before + 3)
+  })
+
+  it('says what accept replaces, and refuses when that changed since it was read', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note', { watches: [STORE, 'notes'] })])
+    await approval(r.path, true)
+    await consolidate(r, [proposal('All notes live in one database', { watches: [STORE] })])
+    const [row] = (await lane(r)).parked
+    expect(row.replaces).toMatchObject({ title: 'One file per note' })
+
+    const stale = { ...row, replaces: null }
+    expect(await accept(r, stale)).toEqual({ ok: false, code: 'CHANGED' })
+    expect(pages(r)).toHaveLength(1)
+
+    expect(await accept(r, row)).toEqual({ ok: true })
+    expect(page(r, 'decision-one-file-per-note.md')).toMatch(/superseded_by: e-[0-9a-f]{8}/)
+    expect(page(r, 'decision-all-notes-live-in-one-database.md')).toContain(
+      `supersedes: ${row.replaces!.id}\n`
+    )
+  })
+
+  it('marks a row whose page already exists, and refuses to write a twin of it', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(r, [proposal('One file per note')])
+    await approval(r.path, false)
+    await consolidate(r, [proposal('One file per note')])
+
+    const [row] = (await lane(r)).parked
+    expect(row.duplicate).toBe(true)
+    expect(await accept(r, row)).toEqual({ ok: false, code: 'DUPLICATE' })
+    expect(pages(r)).toHaveLength(1)
+    expect(await reject(r, row)).toEqual({ ok: true })
+  })
+})
+
+// ---- AC-24, K1, K2 -----------------------------------------------------------
+
+describe('revert retracts and restores the predecessor', () => {
+  const recalled = async (r: Repo): Promise<string[]> =>
+    (await recallForScope(r.memoryDir, { paths: [STORE], topics: [] })).map((h) => h.text)
+
+  /** A, then B replacing it, then (when asked) C replacing B. */
+  async function chain(r: Repo, length: 2 | 3): Promise<void> {
+    const titles = [
+      'One file per note',
+      'All notes live in one database',
+      'Notes live in the cloud'
+    ]
+    for (const title of titles.slice(0, length)) {
+      await consolidate(r, [proposal(title, { watches: [STORE, 'notes'] })])
+    }
+  }
+
+  it('sets retracted on the page, logs reverted, and deletes nothing', async () => {
+    const r = await consolidating()
+    await chain(r, 2)
+    const [b] = (await lane(r)).applied
+    expect(b).toMatchObject({
+      title: 'All notes live in one database',
+      replaces: { title: 'One file per note' }
+    })
+    const before = files(r)
+
+    expect(await revert(r, b)).toEqual({ ok: true })
+
+    expect(page(r, 'decision-all-notes-live-in-one-database.md')).toContain(`retracted: ${TODAY}\n`)
+    expect(files(r)).toEqual(before)
+    expect(log(r).at(-1)).toMatchObject({ id: b.id, state: 'reverted', actor: 'operator' })
+    expect((await queryMemory(r.memoryDir, 'one database')).matches).toEqual([])
+    expect(await recalled(r)).toEqual(['One file per note'])
+    expect((await readLiveTargets(r.memoryDir)).map((t) => t.title)).toEqual(['One file per note'])
+    expect((await lane(r)).applied.map((a) => a.title)).toEqual(['One file per note'])
+    expect(await revert(r, b)).toEqual({ ok: false, code: 'GONE' })
+  })
+
+  it('is offered for the live end of a chain only, and says what replaced the others', async () => {
+    const r = await consolidating()
+    await chain(r, 3)
+    const [c, b, a] = (await lane(r)).applied
+    expect([c.replacedBy, b.replacedBy?.title, a.replacedBy?.title]).toEqual([
+      null,
+      'Notes live in the cloud',
+      'All notes live in one database'
+    ])
+
+    expect(await revert(r, b)).toEqual({ ok: false, code: 'REPLACED' })
+    expect(page(r, 'decision-all-notes-live-in-one-database.md')).not.toContain('retracted:')
+    expect(await recalled(r)).toEqual(['Notes live in the cloud'])
+
+    expect(await revert(r, c)).toEqual({ ok: true })
+    expect(await recalled(r)).toEqual(['All notes live in one database'])
+    const [next] = (await lane(r)).applied
+    expect(next).toMatchObject({ id: b.id, replacedBy: null })
+    expect(await revert(r, next)).toEqual({ ok: true })
+    expect(await recalled(r)).toEqual(['One file per note'])
+  })
+
+  it('lists the last 50 applied, newest first', async () => {
+    const r = await consolidating()
+    for (let i = 0; i < 7; i++) {
+      await consolidate(
+        r,
+        Array.from({ length: 8 }, (_, n) => proposal(`Finding number ${i}-${n} of the notes`))
+      )
+    }
+    const { applied } = await lane(r)
+    expect(applied).toHaveLength(50)
+    expect(applied[0].title).toBe('Finding number 6-7 of the notes')
+  })
+})
+
+// ---- K3 ----------------------------------------------------------------------
+
+describe('a weak replacement waits for the operator', () => {
+  const held = (id: string, watches: string[], over: Partial<LiveTarget> = {}): LiveTarget => ({
+    id,
+    page: `pages/decision-${id}`,
+    title: `Unrelated ${id}`,
+    kind: 'decision',
+    bodyHash: id,
+    watches,
+    author: 'worker',
+    validFrom: '2026-11-01',
+    ...over
+  })
+  const p = (watches: string[], over: Partial<ValidProposal> = {}): ValidProposal => ({
+    kind: 'decision',
+    title: 'All notes live in one database',
+    body: 'One database holds every note.',
+    evidence: ['u1'],
+    watches,
+    ...over
+  })
+  const decide = (proposal: ValidProposal, live: LiveTarget[]): string =>
+    applyDecision(proposal, matchSupersede(proposal, live), { approvalOn: false }).reason
+
+  const old = held('e-00000001', ['export', STORE])
+  const other = held('e-00000002', [STORE], { validFrom: '2026-10-01' })
+
+  it.each([
+    ['one shared topic word', ['export'], [old], 'weak-match'],
+    ['one shared path that one live page has', [STORE], [old], 'clean'],
+    ['one shared path that two live pages have', [STORE], [old, other], 'weak-match']
+  ])('%s, named or not', (_, watches, live, reason) => {
+    expect(decide(p(watches), live)).toBe(reason)
+    expect(decide(p(watches, { supersedes: old.id }), live)).toBe(reason)
+    expect(matchSupersede(p(watches), live)).toMatchObject({ target: { id: old.id } })
+  })
+
+  it('applies two shared watches, and an equal title with one shared topic', () => {
+    expect(decide(p(['export', STORE]), [old, other])).toBe('clean')
+    expect(decide(p(['export'], { title: 'Unrelated e-00000001' }), [old])).toBe('clean')
+  })
+
+  it('does not count a page of another kind as a second holder of the path', () => {
+    const rule = held('e-00000003', [STORE], { kind: 'rule' })
+    expect(decide(p([STORE]), [old, rule])).toBe('clean')
+  })
+
+  it('keeps the park reason a proposal already had', () => {
+    const human = held('e-00000004', ['export'], { author: 'human' })
+    expect(decide(p(['export']), [human])).toBe('supersedes-human-or-agent')
+    expect(decide(p(['export'], { kind: 'rule' }), [{ ...old, kind: 'rule' }])).toBe('rule')
+  })
+
+  async function parkedWeak(): Promise<{ r: Repo; row: Row }> {
+    const r = await consolidating()
+    await consolidate(r, [proposal('Exports are written as CSV', { watches: ['export'] })])
+    expect(
+      await consolidate(r, [proposal('The export runs at night', { watches: ['export'] })])
+    ).toMatchObject({ applied: 0, parked: 1 })
+    const [row] = (await lane(r)).parked
+    expect(row).toMatchObject({
+      reason: 'weak-match',
+      replaces: { title: 'Exports are written as CSV' }
+    })
+    return { r, row }
+  }
+  const recalled = async (r: Repo): Promise<string[]> =>
+    (await recallForScope(r.memoryDir, { paths: [], topics: ['export'] })).map((h) => h.text).sort()
+
+  it('Replace writes the page and marks the old one', async () => {
+    const { r, row } = await parkedWeak()
+
+    expect(await accept(r, row)).toEqual({ ok: true })
+
+    expect(await recalled(r)).toEqual(['The export runs at night'])
+    expect(log(r).at(-1)).toMatchObject({
+      id: row.id,
+      state: 'accepted',
+      actor: 'operator',
+      replaced: row.replaces!.id
+    })
+  })
+
+  it('Keep both writes the page with no supersedes, and the old one stays live', async () => {
+    const { r, row } = await parkedWeak()
+
+    expect(await keepBoth(r, row)).toEqual({ ok: true })
+
+    expect(await recalled(r)).toEqual(['Exports are written as CSV', 'The export runs at night'])
+    expect(page(r, 'decision-the-export-runs-at-night.md')).not.toContain('supersedes:')
+    expect(page(r, 'decision-exports-are-written-as-csv.md')).not.toContain('superseded_by:')
+    expect(log(r).at(-1)).toMatchObject({ id: row.id, state: 'accepted', replaced: null })
+  })
+})
+
+// ---- the lane's reads (AC-25, K4, K5) ----------------------------------------
+
+describe('what the lane and Needs you read', () => {
+  it('counts what waits and what can be reverted, with consolidation off too', async () => {
+    const r = await consolidating()
+    expect(await view(r)).toMatchObject({ waiting: 0, applied: 0 })
+    await consolidate(r, [
+      proposal('One file per note'),
+      proposal('Always restart after a schema edit', { kind: 'rule' })
+    ])
+    await turn(r, false)
+
+    expect(await view(r)).toMatchObject({ enabled: false, waiting: 1, applied: 1 })
+    const waiting = await invoke<{ ok: true; data: { folder: string; count: number }[] }>(
+      'memory:proposals:waiting',
+      {}
+    )
+    expect(waiting.data).toEqual([expect.objectContaining({ folder: r.path, count: 1 })])
+    expect(env.sent).toContain('memory:proposals:changed')
+
+    const [row] = (await lane(r)).parked
+    await reject(r, row)
+    expect((await invoke<{ data: unknown[] }>('memory:proposals:waiting', {})).data).toEqual([])
+  })
+
+  it('shows a digest that is gone as missing, and one rolled into the archive as there', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    const [row] = (await lane(r)).applied
+    expect(row).toMatchObject({ digestMissing: false, spans: ['d2'] })
+    expect(row.digest).toMatch(/^sessions\/2026-11-10-/)
+    const name = `${row.digest.slice('sessions/'.length)}.md`
+    const at = path.join(r.memoryDir, 'sessions', name)
+    const readPage = (): Promise<{ ok: boolean; content?: string }> =>
+      invoke('memory:page:read', { folder: r.path, page: row.digest })
+
+    fs.mkdirSync(path.join(r.memoryDir, 'archive'), { recursive: true })
+    fs.renameSync(at, path.join(r.memoryDir, 'archive', name))
+    expect((await lane(r)).applied[0].digestMissing).toBe(false)
+    expect((await readPage()).content).toContain('# Store notes on disk')
+
+    fs.rmSync(path.join(r.memoryDir, 'archive', name))
+    expect((await lane(r)).applied[0].digestMissing).toBe(true)
+    expect(await readPage()).toMatchObject({ ok: false })
+  })
+
+  it('reads a typed page an applied row points at, and nothing outside the memory', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    const [row] = (await lane(r)).applied
+    const get = (target: string): Promise<{ ok: boolean; content?: string }> =>
+      invoke('memory:page:read', { folder: r.path, page: target })
+
+    expect((await get(row.page!)).content).toContain('title: One file per note')
+    for (const target of ['../projects', 'pages/../../x', '/etc/hostname', 'proposals/2026-11']) {
+      expect(await get(target)).toMatchObject({ ok: false })
+    }
+  })
+})
+
+// ---- K7: a restart after each write ------------------------------------------
+
+describe('a restart after each of the writes', () => {
+  const NEW = 'All notes live in one database'
+  const snapshots = (): string => path.join(root, 'snapshots')
+
+  /** Keeps a copy of the memory and the runner's state as they are after every write. */
+  function record(r: Repo): () => number {
+    let n = 0
+    const state = path.join(env.userData, 'memory-runner')
+    const take = (target: unknown): void => {
+      const file = String(target)
+      if (!file.startsWith(r.memoryDir) && !file.startsWith(state)) return
+      const at = path.join(snapshots(), String(n++))
+      fs.cpSync(r.memoryDir, path.join(at, 'memory'), { recursive: true })
+      fs.cpSync(state, path.join(at, 'state'), { recursive: true })
+    }
+    const writeFile = fs.promises.writeFile
+    const appendFile = fs.promises.appendFile
+    const rename = fs.promises.rename
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args) => {
+      await writeFile(...args)
+      take(args[0])
+    })
+    vi.spyOn(fs.promises, 'appendFile').mockImplementation(async (...args) => {
+      await appendFile(...args)
+      take(args[0])
+    })
+    vi.spyOn(fs.promises, 'rename').mockImplementation(async (...args) => {
+      await rename(...args)
+      take(args[1])
+    })
+    return () => n
+  }
+
+  /** Puts the disk back as it was after write `i`, and starts the app again. */
+  async function restart(r: Repo, i: number): Promise<void> {
+    await closeMemoryRunner()
+    const at = path.join(snapshots(), String(i))
+    for (const [from, to] of [
+      ['memory', r.memoryDir],
+      ['state', path.join(env.userData, 'memory-runner')]
+    ]) {
+      fs.rmSync(to, { recursive: true, force: true })
+      fs.cpSync(path.join(at, from), to, { recursive: true })
+    }
+    startMemoryRunner()
+    // The first look only dates the repository's next tick; it reads real files.
+    await vi.advanceTimersByTimeAsync(5_000)
+    await new Promise((done) => realDelay(done, 100))
+  }
+
+  const newPages = (r: Repo): string[] =>
+    pages(r).filter((p) => p !== 'decision-one-file-per-note.md')
+
+  /** The new page has its one log line, and what it replaces is marked with it. */
+  function whole(r: Repo, state: 'applied' | 'accepted', after: string): void {
+    const [name, ...twins] = newPages(r)
+    expect(twins, after).toEqual([])
+    const content = page(r, name)
+    const id = /^id: (.*)$/m.exec(content)![1]
+    const proposalId = /^proposal: (.*)$/m.exec(content)![1]
+    expect(
+      log(r).filter((l) => l.id === proposalId && l.state === state),
+      after
+    ).toHaveLength(1)
+    expect(page(r, 'decision-one-file-per-note.md'), after).toContain(`superseded_by: ${id}\n`)
+  }
+
+  it('of the runner: no page without its log line, no second twin', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note', { watches: [STORE, 'notes'] })])
+    digest(r)
+    answer([proposal(NEW, { watches: [STORE, 'notes'] })])
+    const count = record(r)
+    await beat(r, HOUR)
+    const writes = count()
+    vi.restoreAllMocks()
+    expect(writes).toBeGreaterThan(4)
+
+    for (let i = 0; i < writes; i++) {
+      await restart(r, i)
+      // A model asked again would word it another way, which is how a twin is born.
+      answer([proposal('Notes are kept in a single database', { watches: [STORE, 'notes'] })])
+      await beat(r, HOUR)
+      whole(r, 'applied', `after write ${i}`)
+    }
+  }, 120_000)
+
+  it('of an accept: the row stays, or the page is logged and the old one marked', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note', { watches: [STORE, 'notes'] })])
+    await approval(r.path, true)
+    await consolidate(r, [proposal(NEW, { watches: [STORE, 'notes'] })])
+    const [row] = (await lane(r)).parked
+    const count = record(r)
+    await accept(r, row)
+    const writes = count()
+    vi.restoreAllMocks()
+    expect(writes).toBeGreaterThan(2)
+
+    for (let i = 0; i < writes; i++) {
+      await restart(r, i)
+      const { parked, applied } = await lane(r)
+      if (newPages(r).length === 0) {
+        expect(
+          parked.map((p) => p.id),
+          `after write ${i}`
+        ).toEqual([row.id])
+      } else {
+        expect(parked, `after write ${i}`).toEqual([])
+        expect(applied[0].id).toBe(row.id)
+        whole(r, 'accepted', `after write ${i}`)
+      }
+    }
+  }, 120_000)
+
+  it('keeps what was not written yet when consolidation is turned off in the middle', async () => {
+    const r = await consolidating()
+    digest(r)
+    answer([proposal('One file per note'), proposal('Search runs in the browser')])
+    const projects = path.join(env.userData, 'projects.json')
+    const writeFile = fs.promises.writeFile
+    // The operator turns it off right after the first page is written.
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args) => {
+      await writeFile(...args)
+      if (String(args[0]).endsWith('decision-one-file-per-note.md')) {
+        fs.writeFileSync(
+          projects,
+          JSON.stringify({
+            version: 1,
+            projects: [{ path: r.path, alias: 'example-web', memoryConsolidation: false }]
+          })
+        )
+      }
+    })
+
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'consolidation-off' })
+    expect(pages(r)).toEqual(['decision-one-file-per-note.md'])
+    vi.restoreAllMocks()
+
+    await turn(r, true)
+    await beat(r, HOUR)
+    expect(pages(r)).toEqual([
+      'decision-one-file-per-note.md',
+      'decision-search-runs-in-the-browser.md'
+    ])
+    expect(calls()).toBe(1)
+  })
+})
