@@ -452,7 +452,6 @@ function checkProps(
 // ---- canvas map S-2: frames ------------------------------------------------
 
 export const CANVAS_FRAME_SHAPE = 'frame'
-/** Room around the framed nodes: at the sides and bottom, and on top for the name. */
 /** What a frame never takes from a caller: its box comes from its nodes. */
 const FRAME_FORBIDDEN = ['x', 'y', 'width', 'height', 'zIndex'] as const
 
