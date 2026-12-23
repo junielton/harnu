@@ -57,6 +57,23 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(translated).not.toBe(text)
   })
 
+  it('words every reason a sweep can be skipped for, in both locales', () => {
+    const reasons = [
+      'nothing-new',
+      'repo-working',
+      'repo-recently-active',
+      'runner-busy',
+      'daily-budget',
+      'global-budget',
+      'consolidation-off',
+      'blocked',
+      'state-unreadable'
+    ]
+    for (const locale of [en, ptBR]) {
+      expect(Object.keys(locale.memoryPane.sweep.skipped).sort()).toEqual([...reasons].sort())
+    }
+  })
+
   it('labels the menu entry in both locales, the turn-on one as a step that asks', () => {
     expect((en.folderMenu as Menu).memoryConsolidationOn).toBe('Turn on memory consolidation…')
     expect((en.folderMenu as Menu).memoryConsolidationOff).toBe('Turn off memory consolidation')
