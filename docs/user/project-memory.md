@@ -131,7 +131,7 @@ While it runs it shows how far it is, and **Stop** ends it after the session bei
 - **No model is called and nothing is sent anywhere.** It reads the transcripts and git on your machine, and masks secrets as any digest does.
 - **Which sessions.** Those of the folder and of its worktrees that share its memory, with at least three of your messages, not running now. Automation runs and Harnu's own helper calls are not sessions of yours and are left out. A session whose worktree was removed gets the removed-folder digest.
 - **The session's own date and branch.** The file name, the heading ("imported, last active 2026-03-04") and the provenance line carry the day of the session's last activity, so old sessions do not pile up on today. `hot.md` is not written, and the handoff does not quote imported digests.
-- **Commits.** Only the session's own, from its own time, on its own branch. Where that branch is gone, the digest says no commits are claimed.
+- **Commits.** Only the session's own, from its own time, on its own branch. Where that branch is gone, the digest says no commits are claimed. The same when the session ran `git` but its branch no longer holds a commit of its own (a rebase, a squash, a branch name used again, or work done on a branch it switched to): the digest does not say there were none.
 - **Never twice.** A session with a digest under any date, in `sessions/` or `archive/`, is skipped.
 - **The folder's switch.** With digests off for the folder, the pane says so and offers to turn them on; nothing is imported behind the switch, and turning them off during a run stops it.
 
