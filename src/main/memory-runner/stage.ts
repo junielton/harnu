@@ -21,7 +21,15 @@ import {
   type StagedInput,
   type TickSignals
 } from './core'
-import { getFleetFolders } from './seam'
+import { getFleetFolders, readFrom } from './seam'
+
+/**
+ * How much of a transcript is read, from its end. A transcript can be hundreds of MiB, and this
+ * runs in the app's main process. The input cap drops the oldest spans first anyway: on 148 local
+ * transcripts long enough to reach it (2026-12-23), the cap was reached at most 19.6 MiB from the
+ * end.
+ */
+const TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024
 
 const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+\.md$/
 
@@ -33,16 +41,19 @@ const inBotHome = (p: string): boolean =>
 /** Whether a path, its links resolved, lands in a bot home. Throws when it is missing. */
 const leadsToBotHome = async (p: string): Promise<boolean> => inBotHome(await fs.realpath(p))
 
-/** A regular file's text, or null. A linked file is skipped. */
-async function readPlain(file: string): Promise<string | null> {
+/** Whether there is a regular file here to read. A linked file is skipped. */
+async function isPlain(file: string): Promise<boolean> {
   try {
-    if (!(await fs.lstat(file)).isFile() || (await leadsToBotHome(file))) return null
-    return await fs.readFile(file, 'utf8')
+    return (await fs.lstat(file)).isFile() && !(await leadsToBotHome(file))
   } catch (err) {
-    if (isMissing(err)) return null
+    if (isMissing(err)) return false
     throw err
   }
 }
+
+/** A regular file's text, or null. */
+const readPlain = async (file: string): Promise<string | null> =>
+  (await isPlain(file)) ? fs.readFile(file, 'utf8') : null
 
 /** The names of the regular files directly in `dir`, sorted; `[]` without the directory. */
 async function filesIn(dir: string): Promise<string[]> {
@@ -135,21 +146,18 @@ function inRepo(folder: { path: string; repoId?: string }, checkout: string): bo
   return (folder.path + path.sep).startsWith(checkout + path.sep)
 }
 
-function entryOf(line: string): TranscriptEntry[] {
-  try {
-    return [JSON.parse(line) as TranscriptEntry]
-  } catch {
-    return []
-  }
-}
-
-/** The transcript of a session of this repository, or `[]` when there is none to read. */
+/**
+ * The end of the transcript of a session of this repository, in whole lines, or `[]` when there is
+ * none to read.
+ */
 async function transcriptOf(sessionId: string, checkout: string): Promise<TranscriptEntry[]> {
   if (!sessionId) return []
   for (const folder of await getFleetFolders()) {
     if (!inRepo(folder, checkout)) continue
     const session = folder.sessions.find((s) => s.sessionId === sessionId)
-    if (session) return ((await readPlain(session.fullPath)) ?? '').split('\n').flatMap(entryOf)
+    if (!session) continue
+    if (!(await isPlain(session.fullPath))) return []
+    return (await readFrom(session.fullPath, { tail: TRANSCRIPT_TAIL_BYTES })).lines
   }
   return []
 }
