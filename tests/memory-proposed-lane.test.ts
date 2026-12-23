@@ -1,0 +1,252 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import MemoryProposedLane from '../src/renderer/src/components/MemoryProposedLane.vue'
+import { i18n } from '@renderer/i18n'
+
+/**
+ * Memory U3 S-5 — the lane under the sweep line of the "Proposed" tab: what a row says, what it
+ * never does with a model's text, the way out of every refusal and where the focus lands.
+ */
+
+const WT = '/home/user/example-web'
+
+const row = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id,
+  title: `Title ${id}`,
+  body: `Body ${id}`,
+  kind: 'decision',
+  digest: 'sessions/2026-11-10-00000001',
+  digestMissing: false,
+  spans: ['d2'],
+  duplicate: false,
+  replaces: null,
+  replacedBy: null,
+  ...over
+})
+
+const parked = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
+  row(id, { reason: 'approval-on', ...over })
+const applied = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
+  row(id, { page: `pages/decision-${id}`, ...over })
+
+let lane: { parked: unknown[]; applied: unknown[] }
+let api: Record<string, ReturnType<typeof vi.fn>>
+let wrapper: VueWrapper | null = null
+
+/** Takes the row out of the lane, as main does when the operator answers it. */
+const answered = (key: 'parked' | 'applied', id: string): void => {
+  lane = { ...lane, [key]: (lane[key] as { id: string }[]).filter((r) => r.id !== id) }
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  i18n.global.locale.value = 'en'
+  lane = { parked: [], applied: [] }
+  api = {
+    memoryProposals: vi.fn(async () => ({ ok: true, data: lane })),
+    memoryProposalAccept: vi.fn(async (args: { id: string }) => {
+      answered('parked', args.id)
+      return { ok: true }
+    }),
+    memoryProposalReject: vi.fn(async (_: string, id: string) => {
+      answered('parked', id)
+      return { ok: true }
+    }),
+    memoryProposalRevert: vi.fn(async (_: string, id: string) => {
+      answered('applied', id)
+      return { ok: true }
+    }),
+    memoryPageRead: vi.fn(async (_: string, page: string) => ({
+      ok: true,
+      content: `---\nid: e-00000001\ntitle: x\n---\n\n# The page at ${page}`
+    })),
+    onMemoryProposalsChanged: vi.fn(() => () => undefined),
+    memoryConsolidationView: vi.fn(async () => ({ ok: false }))
+  }
+  ;(window as unknown as { api: unknown }).api = api
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+})
+
+async function open(): Promise<VueWrapper> {
+  wrapper = mount(MemoryProposedLane, {
+    props: { folder: WT },
+    global: { plugins: [i18n] },
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+const rowOf = (id: string): ReturnType<VueWrapper['find']> =>
+  wrapper!.find(`[data-proposal="${id}"]`)
+const act = async (id: string, action: string): Promise<void> => {
+  await rowOf(id).find(`[data-act="${action}"]`).trigger('click')
+  await flushPromises()
+}
+const expand = (id: string): Promise<void> => act(id, 'toggle')
+
+describe('a row', () => {
+  it('says the title, the kind and what it replaces, and shows body and evidence on demand', async () => {
+    lane.parked = [parked('p1', { replaces: { id: 'e-1', title: 'The old one' } })]
+    await open()
+
+    expect(rowOf('p1').text()).toContain('Title p1')
+    expect(rowOf('p1').text()).toContain('Decision')
+    expect(rowOf('p1').text()).toContain('The old one')
+    expect(rowOf('p1').text()).not.toContain('Body p1')
+
+    await expand('p1')
+
+    expect(rowOf('p1').text()).toContain('Body p1')
+    expect(rowOf('p1').find('[data-act="evidence"]').exists()).toBe(true)
+  })
+
+  it('renders the model’s text as text: no HTML, no link, no code block', async () => {
+    const body = '<img src=x onerror=alert(1)> [open](https://example.test) \n```\nrm -rf /\n```'
+    lane.parked = [parked('p1', { title: '<b>bold</b> [x](https://example.test)', body })]
+    await open()
+    await expand('p1')
+
+    const el = rowOf('p1').element
+    expect(el.querySelector('img, a, b, code, pre')).toBeNull()
+    expect(el.textContent).toContain('<b>bold</b> [x](https://example.test)')
+    expect(el.textContent).toContain('<img src=x onerror=alert(1)>')
+  })
+
+  it('says why a parked one waits and what accept will do; only a weak match can keep both', async () => {
+    const replaces = { id: 'e-1', title: 'The old one' }
+    lane.parked = [
+      parked('p1', { reason: 'rule' }),
+      parked('p2', { reason: 'weak-match', replaces })
+    ]
+    await open()
+
+    expect(rowOf('p1').text()).toContain(i18n.global.t('memoryPane.proposed.reason.rule'))
+    expect(rowOf('p1').find('[data-act="accept"]').exists()).toBe(true)
+    expect(rowOf('p1').find('[data-act="keep-both"]').exists()).toBe(false)
+    expect(rowOf('p2').text()).toContain('The old one')
+    expect(rowOf('p2').find('[data-act="replace"]').exists()).toBe(true)
+    expect(rowOf('p2').find('[data-act="keep-both"]').exists()).toBe(true)
+    expect(rowOf('p2').find('[data-act="accept"]').exists()).toBe(false)
+
+    await act('p2', 'keep-both')
+    expect(api.memoryProposalAccept).toHaveBeenLastCalledWith({
+      folder: WT,
+      id: 'p2',
+      replaces: 'e-1',
+      keepBoth: true
+    })
+  })
+
+  it('offers only reject for one whose page already exists', async () => {
+    lane.parked = [parked('p1', { duplicate: true })]
+    await open()
+
+    expect(rowOf('p1').find('[data-act="accept"]').exists()).toBe(false)
+    expect(rowOf('p1').find('[data-act="edit"]').exists()).toBe(true)
+    expect(rowOf('p1').find('[data-act="reject"]').exists()).toBe(true)
+  })
+
+  it('accepts the edited title and body', async () => {
+    lane.parked = [parked('p1')]
+    await open()
+    await act('p1', 'edit')
+
+    await rowOf('p1').find('input').setValue('A better title')
+    await rowOf('p1').find('textarea').setValue('A better body.')
+    await act('p1', 'accept')
+
+    expect(api.memoryProposalAccept).toHaveBeenLastCalledWith({
+      folder: WT,
+      id: 'p1',
+      replaces: null,
+      edit: { title: 'A better title', body: 'A better body.' }
+    })
+  })
+
+  it('offers no revert for a replaced one, and says which page replaced it', async () => {
+    lane.applied = [applied('p2'), applied('p1', { replacedBy: { title: 'Title p2' } })]
+    await open()
+
+    expect(rowOf('p2').find('[data-act="revert"]').exists()).toBe(true)
+    expect(rowOf('p1').find('[data-act="revert"]').exists()).toBe(false)
+    expect(rowOf('p1').text()).toContain('Title p2')
+  })
+
+  it('shows a digest that is gone as missing, never as something to click', async () => {
+    lane.applied = [applied('p1', { digestMissing: true })]
+    await open()
+    await expand('p1')
+
+    expect(rowOf('p1').find('[data-act="evidence"]').exists()).toBe(false)
+    expect(rowOf('p1').text()).toContain('2026-11-10-00000001')
+    expect(rowOf('p1').text()).toContain(i18n.global.t('memoryPane.proposed.digestMissing'))
+  })
+
+  it('opens its page without the frontmatter, and comes back to the row', async () => {
+    lane.applied = [applied('p1')]
+    await open()
+
+    await act('p1', 'open')
+
+    expect(api.memoryPageRead).toHaveBeenCalledWith(WT, 'pages/decision-p1')
+    const view = wrapper!.find('[data-testid="memory-page-view"]')
+    expect(view.text()).toContain('The page at pages/decision-p1')
+    expect(view.text()).not.toContain('e-00000001')
+
+    await view.find('[data-act="back"]').trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(rowOf('p1').find('[data-act="toggle"]').element)
+  })
+})
+
+describe('the focus and the refusals', () => {
+  const focused = (): string | null | undefined =>
+    document.activeElement?.closest('[data-proposal]')?.getAttribute('data-proposal')
+
+  it('lands on the next row after an accept, a reject and a revert', async () => {
+    lane = {
+      parked: [parked('p1'), parked('p2')],
+      applied: [applied('p3'), applied('p4'), applied('p5')]
+    }
+    await open()
+
+    await act('p1', 'accept')
+    expect(focused()).toBe('p2')
+    await act('p2', 'reject')
+    expect(focused()).toBe('p3')
+    await act('p4', 'revert')
+    expect(focused()).toBe('p5')
+    await act('p5', 'revert')
+    expect(focused()).toBe('p3')
+  })
+
+  it.each(['GONE', 'CHANGED', 'DUPLICATE', 'REPLACED', 'FAILED'])(
+    'says in words what a %s refusal means, and reads the lane again',
+    async (code) => {
+      lane.parked = [parked('p1')]
+      api.memoryProposalAccept.mockResolvedValueOnce({ ok: false, code })
+      await open()
+
+      await act('p1', 'accept')
+
+      expect(wrapper!.find('[role="status"]').text()).toBe(
+        i18n.global.t(`memoryPane.proposed.refused.${code}`)
+      )
+      expect(api.memoryProposals).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it('says nothing waits when both lists are empty', async () => {
+    await open()
+
+    expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.proposed.empty'))
+  })
+})
