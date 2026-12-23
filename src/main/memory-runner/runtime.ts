@@ -18,12 +18,23 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { retractedIds } from '../mcp/memory-entries'
 import { markPageSuperseded, parseTypedPage } from '../mcp/memory-pages-core'
-import { regenerateIndex, resolveMemoryLocation, withPageFileLock } from '../mcp/memory-store'
+import { parseDigestMeta, type DigestMeta } from '../mcp/memory-core'
+import {
+  archiveDigest,
+  archiveName,
+  readyArchive,
+  regenerateIndex,
+  resolveMemoryLocation,
+  updateRollupPage,
+  withPageFileLock
+} from '../mcp/memory-store'
 import {
   PROPOSALS_MAX,
   applyDecision,
   bodyHash,
   matchSupersede,
+  mergeRollup,
+  planRollup,
   validateProposal,
   type RawProposal,
   type StagedInput,
@@ -98,6 +109,8 @@ const BACKFILL_DAYS = 30
 const RESERVE_TOKENS = 500_000
 const REPO_DAILY_TOKENS = 4_000_000
 const GLOBAL_DAILY_TOKENS = 10_000_000
+/** The most digests one rollup pass moves; the rest move the next day. */
+export const ROLLUP_PASS_MAX = 5_000
 /** Past this much output, what a call prints is not a reply. */
 const MAX_REPLY_CHARS = 5_000_000
 
@@ -197,6 +210,15 @@ interface RepoState {
   heldDate?: string
   /** The sessions left out: not answered by Anthropic directly, or their transcript unreadable. */
   otherModel?: string[]
+  /** The day of the last rollup pass that finished: there is at most one a day. */
+  rolledUp?: string
+  /** Set from a pass's first write until the index is rebuilt. */
+  unindexed?: boolean
+  /**
+   * The size each consolidated digest had when it was read, until it rolls up. A larger one gained
+   * text nobody has read, and stays in `sessions/`.
+   */
+  consolidated?: Record<string, number>
 }
 
 interface RunnerState {
@@ -218,6 +240,7 @@ export interface NoticeBridge {
 interface Pending {
   name: string
   alone: boolean
+  bytes: number
   signals: TickSignals
 }
 
@@ -225,6 +248,8 @@ interface Job {
   repo: string
   location: Location
   digest: string
+  /** The digest's size as read for this call. */
+  bytes: number
   sessionId: string
   staged: StagedInput
   binary: string
@@ -239,6 +264,8 @@ let timer: ReturnType<typeof setInterval> | null = null
 let unobserve: (() => void) | null = null
 let polling: Promise<void> | null = null
 let running: { repo: string; done: Promise<void>; stop: (why: StopReason) => void } | null = null
+/** The rollup pass under way, so that turning its repository off stops it between two files. */
+let rolling: { repo: string; off: boolean } | null = null
 /** Repository → when its next tick is due (epoch ms). */
 const due = new Map<string, number>()
 /** Digest file of before turn-on → whether it was left out, so no pass judges it a second time. */
@@ -1001,8 +1028,11 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   const settle = (repo: RepoState): void => {
     // Turned off or blocked: the digest waits.
     if (halted) return
-    if (ok) advance(repo, job.digest)
-    else if (ran && status !== 'stopped') {
+    if (ok) {
+      advance(repo, job.digest)
+      // What was read, so that a rollup leaves a digest that grew after it.
+      repo.consolidated = { ...repo.consolidated, [job.digest]: job.bytes }
+    } else if (ran && status !== 'stopped') {
       const count = repo.failures?.digest === job.digest ? repo.failures.count + 1 : 1
       if (count >= 2) advance(repo, job.digest)
       else repo.failures = { digest: job.digest, count }
@@ -1054,6 +1084,106 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
     }
   })
   return more ? DRAIN_MS : BEAT_MS
+}
+
+// ---- weekly rollups ----------------------------------------------------------
+
+/** What a pass moves: each eligible week and its digests, oldest first, up to the bound. */
+async function rollupWeeks(
+  at: Location,
+  repo: RepoState
+): Promise<Array<{ week: string; stems: string[] }>> {
+  const metas = (await listDigests(at.memoryDir)).map((name) => parseDigestMeta(name, ''))
+  const weeks = planRollup(metas, {
+    today: localDate(Date.now()),
+    watermark: repo.lastDigest,
+    backfillFrom: repo.backfillFrom
+  })
+  const out: Array<{ week: string; stems: string[] }> = []
+  let room = ROLLUP_PASS_MAX
+  for (const { week, digests } of weeks) {
+    const stems = digests.map((page) => page.slice('sessions/'.length))
+    // Behind the watermark by name, yet written late on its date: it still waits for its call.
+    const waits = stems.some(
+      (stem) => stem.slice(0, 10) >= repo.backfillFrom && isPending(`${stem}.md`, repo)
+    )
+    if (waits || room === 0) continue
+    out.push({ week, stems: stems.slice(0, room) })
+    room -= out[out.length - 1].stems.length
+  }
+  return out
+}
+
+/**
+ * Folds old digests into their week's page and moves them to `archive/`, with no call. The page
+ * is written before its first move, so a pass that stops anywhere is finished by the next one.
+ * It answers why it stopped early, and null otherwise.
+ */
+async function rollUp(folder: string, at: Location): Promise<SkipReason | 'quit' | null> {
+  const before = (await readState()).repos[at.memoryDir]
+  const today = localDate(Date.now())
+  // As with the budgets, a clock set back a day still counts as the same day.
+  if (before.rolledUp === today || before.rolledUp === dayAfter(today)) return null
+
+  const pass = (rolling = { repo: folder, off: false })
+  let checked = Date.now()
+  /** Why the pass must stop before its next file. */
+  const halted = async (): Promise<SkipReason | 'quit' | null> => {
+    await nextTurn()
+    if (!timer) return 'quit'
+    if (pass.off) return 'consolidation-off'
+    if (Math.abs(Date.now() - checked) < CANCEL_CHECK_MS) return null
+    checked = Date.now()
+    return (await refusal(folder)) ?? (await repoActivity(at.checkout, Date.now()))
+  }
+
+  const gone: string[] = []
+  let stopped: SkipReason | 'quit' | null = null
+  try {
+    weeks: for (const { week, stems } of await rollupWeeks(at, before)) {
+      const found: Array<{ name: string; stem: string; as: string; meta: DigestMeta }> = []
+      for (const stem of stems) {
+        if ((stopped = await halted())) break weeks
+        const name = `${stem}.md`
+        const text = await readOrNull(digestFile(at, name))
+        // Grown since it was consolidated: what was added has not been read.
+        if (text === null || Buffer.byteLength(text) > (before.consolidated?.[name] ?? Infinity)) {
+          continue
+        }
+        const as = await archiveName(at.memoryDir, stem)
+        const meta = { ...parseDigestMeta(name, text), file: `sessions/${as}.md` }
+        found.push({ name, stem, as, meta })
+      }
+      if (found.length === 0) continue
+
+      await readyArchive(at.memoryDir)
+      await updateState(at.memoryDir, (repo) => {
+        repo.unindexed = true
+      })
+      const metas = found.map((d) => d.meta)
+      await updateRollupPage(at.memoryDir, week, (page) => mergeRollup(page, week, metas, today))
+      for (const { name, stem, as } of found) {
+        if ((stopped = await halted())) break weeks
+        await archiveDigest(at.memoryDir, stem, as)
+        gone.push(name)
+      }
+    }
+
+    if ((await readState()).repos[at.memoryDir].unindexed) {
+      await regenerateIndex(at.memoryDir, Date.now())
+    }
+    await updateState(at.memoryDir, (repo) => {
+      delete repo.unindexed
+      for (const name of gone) delete repo.consolidated?.[name]
+      if (!stopped) repo.rolledUp = today
+    })
+  } catch (err) {
+    // A pass that fails is tried again at the next look; it must not keep the ticks from running.
+    console.warn('[memory-runner] rollup failed:', (err as Error).message)
+  } finally {
+    rolling = null
+  }
+  return stopped
 }
 
 /** Everything that comes before a call: the reasons not to make one, then the staged input. */
@@ -1137,7 +1267,9 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
         break
       }
       if (origin === 'direct') {
-        next = { name, alone: gate === 'alone', signals: signalsOf(text, await board()) }
+        const bytes = Buffer.byteLength(text)
+        const signals = signalsOf(text, await board())
+        next = { name, bytes, alone: gate === 'alone', signals }
         break
       }
       elsewhere.push(session)
@@ -1156,6 +1288,12 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   }
   if (closed) {
     await skip(at, 'transcripts-unreadable', { folder: closed })
+    return null
+  }
+  // Old weeks fold into their page whether or not there is anything to call about.
+  const stopped = await rollUp(folder, at)
+  if (stopped) {
+    if (stopped !== 'quit') await skip(at, stopped)
     return null
   }
   if (switchDown) {
@@ -1218,6 +1356,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     repo: folder,
     location: at,
     digest: next.name,
+    bytes: next.bytes,
     sessionId: staged.sessionId,
     staged: staged.input,
     binary,
@@ -1352,6 +1491,7 @@ export async function setMemoryConsolidation(folder: string, on: boolean): Promi
   } else {
     for (const repo of due.keys()) if (!repos.includes(repo)) due.delete(repo)
     if (running && !repos.includes(running.repo)) running.stop('consolidation-off')
+    if (rolling && !repos.includes(rolling.repo)) rolling.off = true
   }
   return getUserProjectMemoryConsolidation(folder)
 }
