@@ -384,6 +384,12 @@ export function resolvePageFile(memoryDir: string, parsed: ParsedMemoryPage): st
 export type EntryCheck = { ok: true } | { ok: false; detail: string }
 
 /**
+ * The bearer Harnu mints for a session it spawns (`mcp/scope.ts`): `scp_<base64url>.<hex mac>`.
+ * Checked here and not in `secret-patterns.ts`, so a write is refused but not redacted.
+ */
+const SCOPED_BEARER = /scp_[A-Za-z0-9_-]{16,}\.[0-9a-f]{32,}/
+
+/**
  * Refuse an entry that carries an OBVIOUS secret (§7 — "simple lint for obvious
  * patterns before writing"). Reports the matched pattern KIND so the steer names
  * the class without echoing the credential; fail-closed (a match blocks). The
@@ -391,7 +397,7 @@ export type EntryCheck = { ok: true } | { ok: false; detail: string }
  * (S-1b): this path never redacts, it refuses.
  */
 export function lintSecrets(text: string): { ok: true } | { ok: false; kind: string } {
-  const kind = findSecret(text)
+  const kind = findSecret(text) ?? (SCOPED_BEARER.test(text) ? 'harnu-scoped-bearer' : null)
   return kind === null ? { ok: true } : { ok: false, kind }
 }
 
