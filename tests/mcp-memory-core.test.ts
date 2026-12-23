@@ -9,7 +9,6 @@ import {
   formatMemoryDate,
   grepMemory,
   hash8,
-  HOT_MAX_WORDS,
   lintSecrets,
   MEMORY_ENTRY_MAX_CHARS,
   memoryDirFor,
@@ -338,11 +337,11 @@ describe('validateEntry (caps + appendability + secrets)', () => {
     expect(validateEntry(page(), 'a'.repeat(MEMORY_ENTRY_MAX_CHARS + 1)).ok).toBe(false)
   })
 
-  it('refuses a hot (replace) snapshot over the word cap', () => {
-    const tooMany = Array.from({ length: HOT_MAX_WORDS + 1 }, (_, i) => `w${i}`).join(' ')
-    expect(validateEntry(page({ mode: 'replace' }), tooMany).ok).toBe(false)
-    const ok = Array.from({ length: HOT_MAX_WORDS }, (_, i) => `w${i}`).join(' ')
-    expect(validateEntry(page({ mode: 'replace' }), ok)).toEqual({ ok: true })
+  it('takes a hot (replace) entry as a note: 1,200 characters and no marker', () => {
+    const hot = page({ mode: 'replace' })
+    expect(validateEntry(hot, 'n'.repeat(1_200))).toEqual({ ok: true })
+    expect(validateEntry(hot, 'n'.repeat(1_201)).ok).toBe(false)
+    expect(validateEntry(hot, 'a <!-- harnu:notes:end --> b').ok).toBe(false)
   })
 
   it('refuses an entry that carries an obvious secret (naming the kind, not the value)', () => {

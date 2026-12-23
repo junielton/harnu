@@ -11,6 +11,7 @@
  * only does the effect.
  */
 
+import { notesPage, replaceNotes } from './handoff-core'
 import { promises as fs, type Dirent } from 'node:fs'
 import * as path from 'node:path'
 import { probeGitMeta } from '../git-probe'
@@ -32,6 +33,7 @@ import {
   buildMemoryIndex,
   buildMemoryReadAnswer,
   buildMemoryWrite,
+  renderProvenance,
   buildTimeline,
   cardListItem,
   decodeCursor,
@@ -141,7 +143,7 @@ async function writeIfAbsent(file: string, content: string): Promise<void> {
 
 const HOT_SEED =
   '# Harnu — hot (where we left off)\n' +
-  '> ≤500 words · 1s resume cue · edit by hand or via memory_append(page:hot) (replace).\n\n' +
+  '> Derived by Harnu · add a note with memory_append(page:hot).\n\n' +
   '_(memory just created — no state recorded yet)_\n'
 
 const DECISIONS_SEED =
@@ -500,13 +502,19 @@ export async function appendMemoryEntry(input: {
       }
     }
 
-    const content = buildMemoryWrite({
-      existing: previous,
-      entry: input.entry,
-      provenance,
-      mode: parsed.value.mode,
-      ...(meta ? { meta } : {})
-    })
+    // `hot.md` is derived: an append replaces the text between its Notes markers and nothing
+    // else. A page from before the handoff has none, and becomes a Notes-only page.
+    const content =
+      parsed.value.mode === 'replace'
+        ? (replaceNotes(previous, input.entry.trim()) ??
+          `${notesPage(input.entry.trim())}\n${renderProvenance(provenance)}\n`)
+        : buildMemoryWrite({
+            existing: previous,
+            entry: input.entry,
+            provenance,
+            mode: parsed.value.mode,
+            ...(meta ? { meta } : {})
+          })
 
     await mkdirDataDir(path.dirname(file))
     if (parsed.value.requireExists) await writeCardPage(file, content)
@@ -520,6 +528,30 @@ export async function appendMemoryEntry(input: {
       bytes: Buffer.byteLength(content),
       ...(meta ? { entryId: meta.id } : {})
     }
+  })
+}
+
+/**
+ * The handoff's own write of `hot.md`: the same page lock and index regeneration as
+ * {@link appendMemoryEntry}, without its per-entry caps. `build` sees the page on disk (null
+ * when there is none) inside the lock, so a note written meanwhile is not lost, and returns the
+ * new page, or null to leave it. Returns what was written.
+ */
+export async function writeHandoffPage(input: {
+  memoryDir: string
+  now: number
+  backlink?: { sourcePath: string }
+  build: (existing: string | null) => string | null
+}): Promise<string | null> {
+  const file = path.join(input.memoryDir, 'hot.md')
+  // Read before the scaffold, so a fresh memory is derived over no page rather than its seed.
+  await mkdirDataDir(path.join(input.memoryDir, 'sessions'))
+  return withPageFileLock(file, async () => {
+    const content = input.build(await readMaybe(file))
+    if (content === null) return null
+    await atomicWriteFile(file, content, 0o644)
+    await ensureScaffold(input.memoryDir, input.now, input.backlink)
+    return content
   })
 }
 

@@ -292,6 +292,7 @@ describe('the sources', () => {
     ])
     expect(rows(page, 'Open questions')).toEqual([
       '- Choose the label wording (mission mnt-0a1b2c3d)',
+      '- Mark done: The page is derived (mission mnt-0a1b2c3d)',
       '- D-2 Inject for agents? (spec 2026-11-04-thing, open)'
     ])
     expect(rows(page, 'Failed approaches')[0]).toBe(
