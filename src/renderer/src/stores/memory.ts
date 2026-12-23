@@ -23,6 +23,16 @@ export interface HandoffInjectionState {
  * button forces a bypass.
  */
 
+/**
+ * A page as the pane renders it: a typed handoff without its frontmatter block, which is machine
+ * data the title and the "Last injected" line already say; any other page as it was written.
+ */
+export function pageProse(page: string): string {
+  const block = /^---\r?\n(?:(?!---).*\r?\n)*---[ \t]*(?:\r?\n|$)/.exec(page)?.[0]
+  if (!block || !/^kind: handoff[ \t]*\r?$/m.test(block)) return page
+  return page.slice(block.length).replace(/^(?:\r?\n)+/, '')
+}
+
 /** How long a cached read stays fresh before the next `load` re-probes. */
 const TTL_MS = 15_000
 
