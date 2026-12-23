@@ -99,7 +99,7 @@ When you start a Claude Code session yourself, Harnu gives it the handoff before
 - After a compaction the session also gets your own first and latest prompts from that conversation back, at most 2,000 characters with secrets masked. They are read from its transcript and are not saved anywhere.
 - Sessions started by an agent, by an automation or as a read-only companion get nothing, and neither do other CLIs. After you restart Harnu, resuming a session an agent started can be treated as yours, so it may get the handoff.
 
-To turn it off, right-click the folder and choose **Folder settings ▸ Stop giving new sessions the last handoff**. A worktree under `.claude/worktrees/` follows its main checkout unless you set it there.
+To turn it off, right-click the folder and choose **Folder settings ▸ Stop giving new sessions the last handoff**. A folder's subfolders follow it, and a worktree under `.claude/worktrees/` follows its main checkout unless you set it there.
 
 Nothing is given either when Harnu's per-session hooks are switched off (`injectPerSession` in its hook preferences), or when your Claude Boot options pass `--settings <file>`: Harnu keeps your file and adds nothing of its own.
 
