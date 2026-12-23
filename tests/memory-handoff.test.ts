@@ -1,0 +1,418 @@
+/**
+ * The shell of the typed handoff (memory U2): real git, the real memory store, a real GitHub
+ * reader over a spied `gh` runner, and a throwaway `userData` for the per-branch snapshots.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+import { ghToken } from './helpers/secret-fixtures'
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir },
+  ipcMain: { handle: (): void => {} }
+}))
+
+import {
+  createHandoffWriter,
+  pendingHandoffWrite,
+  readBranchSnapshot,
+  type HandoffDeps
+} from '../src/main/memory-handoff'
+import { branchKeyOf, NOTES_BEGIN, NOTES_END } from '../src/main/mcp/handoff-core'
+import { appendMemoryEntry } from '../src/main/mcp/memory-store'
+import { buildMemoryWrite, memoryDirFor, parseProvenanceLine } from '../src/main/mcp/memory-core'
+import { createGithubReader, type GithubReader } from '../src/main/automations/github-reader'
+import { createMissionRecord } from '../src/main/missions/record-store'
+import { lastPrsOf, usePrReaderForTest } from '../src/main/pr-stack'
+
+const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+const T0 = Date.parse('2026-12-23T12:00:00.000Z')
+const MINUTE = 60_000
+
+const dirs: string[] = []
+let tmp: string
+let repo: string
+let memoryDir: string
+let clock: number
+let logs: string[]
+let ghCalls: string[][]
+let prItems: unknown[]
+let reader: GithubReader
+
+const git = (...args: string[]): string =>
+  execFileSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_DATE: '2026-12-23T11:00:00Z',
+      GIT_COMMITTER_DATE: '2026-12-23T11:00:00Z'
+    }
+  }).trim()
+
+function file(path: string, content: string): void {
+  mkdirSync(dirname(join(repo, path)), { recursive: true })
+  writeFileSync(join(repo, path), content)
+}
+
+function commit(path: string, content: string, subject: string): void {
+  file(path, content)
+  git('add', path)
+  git('commit', '-q', '-m', subject)
+}
+
+const hot = (): string => readFileSync(join(memoryDir, 'hot.md'), 'utf8')
+
+const writer = (over: Partial<HandoffDeps> = {}): ReturnType<typeof createHandoffWriter> =>
+  createHandoffWriter({
+    now: () => clock,
+    locale: () => 'en',
+    prs: lastPrsOf,
+    log: (m) => logs.push(m),
+    ...over
+  })
+
+const note = (entry: string): ReturnType<typeof appendMemoryEntry> =>
+  appendMemoryEntry({
+    memoryDir,
+    page: 'hot',
+    entry,
+    author: 'agent',
+    sessionId: SID,
+    now: clock
+  })
+
+/** The page's text with the Notes block taken out, and the Notes block. */
+function split(page: string): { outside: string; notes: string } {
+  const a = page.indexOf(NOTES_BEGIN) + NOTES_BEGIN.length
+  const b = page.lastIndexOf(NOTES_END)
+  return { outside: page.slice(0, a) + page.slice(b), notes: page.slice(a, b) }
+}
+
+/** The bullet lines under one heading. */
+function rows(page: string, heading: string): string[] {
+  const lines = page.split('\n')
+  const start = lines.indexOf(`## ${heading}`)
+  if (start === -1) return []
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex((l) => l.startsWith('## '))
+  return (end === -1 ? rest : rest.slice(0, end)).filter((l) => l !== '')
+}
+
+beforeEach(() => {
+  tmp = mkRealTmp('harnu-handoff-')
+  dirs.push(tmp)
+  userData.dir = join(tmp, 'userData')
+  repo = join(tmp, 'proj')
+  mkdirSync(repo, { recursive: true })
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.email', 'dev@example.test')
+  git('config', 'user.name', 'Dev')
+  git('config', 'commit.gpgsign', 'false')
+  commit('.gitignore', '.harnu/\n', 'chore: start')
+  memoryDir = memoryDirFor(repo)
+  clock = T0
+  logs = []
+  ghCalls = []
+  prItems = []
+  reader = createGithubReader({
+    runGh: async (args) => {
+      ghCalls.push(args)
+      return { stdout: JSON.stringify(prItems), stderr: '' }
+    },
+    now: () => clock,
+    throttle: () => 'normal',
+    readsPaused: () => false,
+    setTimeout: () => null,
+    clearTimeout: () => {}
+  })
+  usePrReaderForTest(reader)
+})
+
+afterEach(() => usePrReaderForTest(null))
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
+
+describe('the Notes block', () => {
+  it('notes survive regeneration and memory_append hot writes only notes', async () => {
+    git('checkout', '-q', '-b', 'feat/notes')
+    mkdirSync(memoryDir, { recursive: true })
+    writeFileSync(join(memoryDir, 'hot.md'), '# Old hand-written hot page\n\nOLD BODY\n')
+
+    // The first regeneration of a legacy page starts with empty Notes.
+    await writer()(repo, SID)
+    expect(hot()).toContain(`${NOTES_BEGIN}\n${NOTES_END}`)
+    expect(hot()).not.toContain('OLD BODY')
+
+    const text = 'Ask before renaming.\n\n  - the flag stays   on\n- and é stays'
+    const before = hot()
+    expect((await note(text)).ok).toBe(true)
+    expect(split(hot()).notes).toBe(`\n${text}\n`)
+    expect(split(hot()).outside).toBe(split(before).outside)
+
+    for (const bad of ['n'.repeat(1_201), `x\n${NOTES_END}`, 'harnu:notes: y']) {
+      const res = await note(bad)
+      expect(res).toMatchObject({ ok: false, error: 'BAD_ENTRY' })
+    }
+    expect((await note('n'.repeat(1_200))).ok).toBe(true)
+    expect((await note(text)).ok).toBe(true)
+
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    clock += 30 * MINUTE
+    await writer()(repo, SID)
+    expect(split(hot()).notes).toBe(`\n${text}\n`)
+    expect(hot()).toContain('src/a.ts')
+  })
+
+  it('takes notes on a legacy page before any regeneration, and keeps them', async () => {
+    mkdirSync(memoryDir, { recursive: true })
+    writeFileSync(join(memoryDir, 'hot.md'), 'OLD BODY\n')
+    expect((await note('keep me')).ok).toBe(true)
+    expect(split(hot()).notes).toBe('\nkeep me\n')
+    expect(hot()).toMatch(/^---\nkind: handoff\n/)
+    expect(hot()).not.toContain('OLD BODY')
+    await writer()(repo, SID)
+    expect(split(hot()).notes).toBe('\nkeep me\n')
+    expect(hot()).toContain('## Next action')
+  })
+})
+
+describe('the pull request', () => {
+  it('derivation reads the PR cache and never calls gh', async () => {
+    git('checkout', '-q', '-b', 'feat/pr')
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    prItems = [
+      {
+        number: 41,
+        headRefName: 'feat/pr',
+        baseRefName: 'main',
+        state: 'OPEN',
+        title: 'Add a',
+        statusCheckRollup: [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
+      }
+    ]
+    // One read by somebody else fills the cache; from here on the runner must stay quiet.
+    await reader.prs(repo)
+    ghCalls = []
+    clock += 2 * 3_600_000
+
+    await writer()(repo, SID)
+    expect(ghCalls).toEqual([])
+    expect(rows(hot(), 'Pull request')).toEqual(['#41 Add a — open · CI red (last known 12:00)'])
+    expect(rows(hot(), 'Next action')).toEqual(['- PR #41 Add a: CI red'])
+    expect(rows(hot(), 'Branch')[0]).toContain('`feat/pr` · base `main` · 1 commits ahead')
+    expect(rows(hot(), 'Branch')[0]).toContain('feat: add a (3 h ago) · 0 uncommitted files')
+    expect(parseProvenanceLine(hot())).toMatchObject({ author: 'harnu' })
+    expect(logs).toEqual(['[memory:handoff] hot.md derived — feat/pr (session 7d2ce4e5)'])
+  })
+})
+
+describe('the sources', () => {
+  it('reads the mission, the card, the spec, the digests and git', async () => {
+    commit('src/keep.ts', 'export const a = 1\n', 'feat: keep')
+    git('checkout', '-q', '-b', 'card/PROJ-231-thing')
+    commit('src/inject.ts', 'export const b = 1\n', 'feat: inject through argv')
+    git('revert', '--no-edit', 'HEAD')
+    file('src/new file.ts', 'x\n')
+    file('src/keep.ts', 'export const a = 2\n')
+    file(
+      'docs/specs/2026-11-04-thing/spec.md',
+      '# Spec\n\n## Open decisions\n\n| id | question | options | default | status |\n| -- | -- | -- | -- | -- |\n| D-1 | Keep the flag? | yes; no | yes | decided · chosen: yes |\n| D-2 | Inject for agents? | yes; no | no | open |\n\n## Amendments\n'
+    )
+    mkdirSync(join(memoryDir, 'roadmap'), { recursive: true })
+    mkdirSync(join(memoryDir, 'sessions'), { recursive: true })
+    const card = (id: string, branch: string, body: string): void =>
+      writeFileSync(
+        join(memoryDir, 'roadmap', `${id}.md`),
+        `---\nid: ${id}\ntitle: Title of ${id}\nstatus: in-progress\nexecutedIn: ${branch}\nspec: docs/specs/2026-11-04-thing/spec.md\n---\n\n${body}\n`
+      )
+    card('PROJ-231', 'card/PROJ-231-thing', '- [x] Done\n- [ ] Run the blind check\n- [ ] Later')
+    card('PROJ-232', 'card/PROJ-232-other', 'nothing')
+    const digest = (short: string, branch: string, message: string): void =>
+      writeFileSync(
+        join(memoryDir, 'sessions', `2026-12-23-${short}.md`),
+        buildMemoryWrite({
+          existing: '',
+          entry: `# T\n\n_Session \`${short}\` · ended · auto-digest · evidence: commits_\n\n## Left off\n\n> THE PROMPT\n\n## Last message\n\n> ${message}`,
+          provenance: { author: 'agent', at: '2026-12-23', branch, sessionId: SID },
+          mode: 'append'
+        })
+      )
+    digest('7d2ce4e5', 'card/PROJ-231-thing', 'The revert is in.')
+    digest('aaaaaaaa', 'spike/parser', 'Other work.')
+    writeFileSync(
+      join(memoryDir, 'decisions.md'),
+      buildMemoryWrite({
+        existing: '',
+        entry: 'Handoff is derived boot state',
+        meta: { id: 'e-1a2b3c4d', validFrom: '2026-12-01', watches: ['src/'] },
+        provenance: { author: 'agent', at: '2026-12-01' },
+        mode: 'append'
+      })
+    )
+    const made = await createMissionRecord(
+      repo,
+      {
+        schemaVersion: 4,
+        id: 'mnt-0a1b2c3d',
+        title: 'Handoff',
+        doneWhen: 'The handoff is read at boot',
+        status: 'open',
+        milestones: [],
+        steps: [
+          {
+            id: 'stp-1',
+            title: 'Write the derivation',
+            acs: [{ id: 'ac-1', text: 'The page is derived', by: 'operator' }],
+            links: [],
+            blockers: [
+              {
+                id: 'blk-1',
+                reason: 'The label wording needs the operator',
+                ask: 'Choose the label wording',
+                owner: 'operator'
+              }
+            ]
+          }
+        ],
+        sessions: [{ id: SID, role: 'leads', from: '2026-12-23T10:00:00Z', to: null }],
+        links: [],
+        blockers: []
+      },
+      '### 2026-12-23T10:00:00Z · surprise · stp-1\nThe compaction hook is not in the spawn blob\n',
+      'handoff'
+    )
+    expect(made.ok).toBe(true)
+
+    await writer()(repo, SID)
+    const page = hot()
+    expect(rows(page, 'Next action')).toEqual([
+      '- Mission mnt-0a1b2c3d step stp-1: Write the derivation · you: Choose the label wording'
+    ])
+    expect(rows(page, 'Open questions')).toEqual([
+      '- Choose the label wording (mission mnt-0a1b2c3d)',
+      '- D-2 Inject for agents? (spec 2026-11-04-thing, open)'
+    ])
+    expect(rows(page, 'Failed approaches')[0]).toBe(
+      '- The compaction hook is not in the spawn blob (stp-1)'
+    )
+    expect(rows(page, 'Failed approaches')[1]).toMatch(
+      /^- Reverted `[0-9a-f]{7,}` feat: inject through argv$/
+    )
+    expect(rows(page, 'Last session')).toEqual([
+      '> The revert is in. ([[sessions/2026-12-23-7d2ce4e5]])'
+    ])
+    expect(rows(page, 'Recent decisions')).toEqual([
+      '- e-1a2b3c4d · Handoff is derived boot state ([[decisions]])'
+    ])
+    expect(rows(page, 'Branches in flight')).toEqual([
+      '- card/PROJ-232-other — PROJ-232 Title of PROJ-232',
+      '- spike/parser'
+    ])
+    expect(rows(page, 'Files touched').sort()).toEqual(
+      [
+        '- docs/specs/2026-11-04-thing/spec.md (+0 −0)',
+        '- src/keep.ts (+1 −1)',
+        '- src/new file.ts (+0 −0)'
+      ].sort()
+    )
+    expect(page).not.toContain('THE PROMPT')
+
+    // With no mission the card's first unchecked line is next.
+    rmSync(join(repo, '.harnu', 'missions-v4'), { recursive: true, force: true })
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Next action')).toEqual(['- Run the blind check (card PROJ-231)'])
+  })
+
+  it('omits the git sections outside a repository', async () => {
+    const plain = join(tmp, 'plain')
+    mkdirSync(plain)
+    await writer()(plain, SID)
+    const page = readFileSync(join(memoryDirFor(plain), 'hot.md'), 'utf8')
+    expect(page).toContain('## Next action')
+    expect(page).not.toContain('## Branch\n')
+    expect(page).not.toContain('## Files touched')
+    expect(readBranchSnapshot(memoryDirFor(plain), '_')).toBe(page)
+  })
+})
+
+describe('a trailing write', () => {
+  it('is skipped when the page would not change, and waited for while in flight', async () => {
+    git('checkout', '-q', '-b', 'feat/same')
+    const write = writer()
+    await write(repo, SID, { trailing: true })
+    const first = hot()
+    clock += 10 * MINUTE
+    logs = []
+    await write(repo, SID, { trailing: true })
+    expect(hot()).toBe(first)
+    expect(logs).toEqual([])
+    await write(repo, SID)
+    expect(hot()).not.toBe(first)
+
+    let release!: () => void
+    const after = new Promise<void>((r) => (release = r))
+    commit('src/a.ts', 'export {}\n', 'feat: add a')
+    const running = write(repo, SID, { after })
+    await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
+    expect(hot()).not.toContain('feat: add a')
+    release()
+    await pendingHandoffWrite(memoryDir)
+    expect(hot()).toContain('feat: add a')
+    await running
+    expect(pendingHandoffWrite(memoryDir)).toBeUndefined()
+  })
+})
+
+describe('per-branch snapshots', () => {
+  const snapshots = (): string[] => {
+    const root = join(userData.dir, 'handoff-snapshots')
+    if (!existsSync(root)) return []
+    return readdirSync(root).flatMap((k) => readdirSync(join(root, k)).map((n) => join(root, k, n)))
+  }
+
+  it('one handoff snapshot per branch', async () => {
+    // Two branches whose names differ only in the secret: their masked labels are equal.
+    const tokens = [ghToken(), `${ghToken().slice(0, -1)}Z`]
+    const branches = tokens.map((t) => `fix/${t}`)
+    const write = writer()
+    for (const b of branches) {
+      git('checkout', '-q', '-b', b, 'main')
+      commit(`src/${clock}.ts`, 'export {}\n', 'fix: rotate')
+      await write(repo, SID)
+      clock += MINUTE
+    }
+    const stored = snapshots()
+    expect(stored).toHaveLength(2)
+    for (const path of stored) {
+      for (const token of tokens) {
+        expect(path).not.toContain(token)
+        expect(readFileSync(path, 'utf8')).not.toContain(token)
+      }
+      expect(readFileSync(path, 'utf8')).toContain('branch: fix/[redacted:github-token]')
+      expect(path.endsWith('.md')).toBe(true)
+    }
+    const [first, second] = branches.map((b) => readBranchSnapshot(memoryDir, branchKeyOf(b)))
+    expect(first).toBeDefined()
+    expect(second).toBe(hot())
+    expect(first).not.toBe(second)
+    expect(readBranchSnapshot(memoryDir, '../../x')).toBeUndefined()
+
+    // A detached HEAD has no branch: key `_`.
+    git('checkout', '-q', '--detach')
+    await write(repo, SID)
+    expect(readBranchSnapshot(memoryDir, '_')).toBe(hot())
+
+    // The newest 20 stay: the first branch written is the first to go.
+    for (let i = 0; i < 18; i++) {
+      clock += MINUTE
+      git('checkout', '-q', '-b', `feat/n${i}`, 'main')
+      await write(repo, SID)
+    }
+    expect(snapshots()).toHaveLength(20)
+    expect(readBranchSnapshot(memoryDir, branchKeyOf(branches[0]))).toBeUndefined()
+    expect(readBranchSnapshot(memoryDir, branchKeyOf(branches[1]))).toBeDefined()
+    expect(snapshots().filter((p) => !p.endsWith('.md'))).toEqual([])
+  }, 60_000)
+})
