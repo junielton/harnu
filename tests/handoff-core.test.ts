@@ -7,6 +7,7 @@ import {
   branchWords,
   deriveHandoff,
   handoffLabelsFor,
+  lastConclusionFromDigest,
   lastSessionFromDigest,
   pickBootPage,
   pickNext,
@@ -530,6 +531,17 @@ describe('last session', () => {
     expect(section(deriveHandoff(empty({ lastSession })), 'Last session')).toEqual([
       `> The parser is done. ([[${PAGE}]]) · 2 h ago`
     ])
+  })
+
+  it('quotes the newest entry that concluded, past one that only asks', () => {
+    const entry = (heading: string, said: string): string =>
+      `_Session \`7d2ce4e5\` · ended · auto-digest · evidence: commits_\n\n## ${heading}\n\n> ${said}`
+    const page = [
+      entry('Last message', 'The first.'),
+      entry('Last message', 'The second.'),
+      entry('Open questions', '- Keep it?')
+    ].join('\n\n')
+    expect(lastConclusionFromDigest(page, PAGE)?.conclusion).toBe('The second.')
   })
 
   it('a borrowed question carries its age, with or without a conclusion', () => {
