@@ -143,6 +143,8 @@ async function load(force = false): Promise<void> {
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
   void memory.loadConsolidation(folder)
+  // The lane reads itself when it appears; the header's reload reads it again.
+  if (force) void memory.loadLane(folder)
   const data = await memory.load(folder, { force })
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
@@ -313,23 +315,25 @@ useFocusRegion(props.pane.id, rootEl, {
       <!-- Loading / error / empty-memory states -->
       <!-- Memory U3: the sweep line, the first row of the "Proposed" tab. Shown whether or not the
            repository has memory files yet: the sweep is what writes them. -->
-      <div
-        v-if="tab === 'proposed'"
-        class="flex flex-wrap items-baseline justify-between rounded-sm border border-border bg-surface"
-        style="gap: 12px; padding: 7px 8px"
-        data-testid="memory-sweep-line"
-      >
-        <span class="min-w-0 text-text-2" style="font-size: 12px" :title="sweepAt">{{
-          sweepText
-        }}</span>
-        <span
-          v-if="waitingDays !== null"
-          class="shrink-0 whitespace-nowrap tabular-nums text-text-4"
-          style="font-size: 10.5px"
-          data-testid="memory-sweep-waiting"
-          >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
+      <template v-if="tab === 'proposed'">
+        <div
+          class="flex flex-wrap items-baseline justify-between rounded-sm border border-border bg-surface"
+          style="gap: 12px; padding: 7px 8px"
+          data-testid="memory-sweep-line"
         >
-      </div>
+          <span class="min-w-0 text-text-2" style="font-size: 12px" :title="sweepAt">{{
+            sweepText
+          }}</span>
+          <span
+            v-if="waitingDays !== null"
+            class="shrink-0 whitespace-nowrap tabular-nums text-text-4"
+            style="font-size: 10.5px"
+            data-testid="memory-sweep-waiting"
+            >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
+          >
+        </div>
+        <MemoryProposedLane :folder="paneFolder" />
+      </template>
 
       <div v-else-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.loading') }}
