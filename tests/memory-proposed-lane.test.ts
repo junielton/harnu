@@ -23,6 +23,7 @@ const row = (id: string, over: Record<string, unknown> = {}): Record<string, unk
   digestMissing: false,
   spans: ['d2'],
   duplicate: false,
+  weak: false,
   replaces: null,
   replacedBy: null,
   ...over
@@ -33,7 +34,7 @@ const parked = (id: string, over: Record<string, unknown> = {}): Record<string, 
 const applied = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
   row(id, { page: `pages/decision-${id}`, ...over })
 
-let lane: { parked: unknown[]; applied: unknown[] }
+let lane: { parked: unknown[]; applied: unknown[]; unreadable?: string }
 let api: Record<string, ReturnType<typeof vi.fn>>
 let wrapper: VueWrapper | null = null
 
@@ -125,7 +126,7 @@ describe('a row', () => {
     const replaces = { id: 'e-1', title: 'The old one' }
     lane.parked = [
       parked('p1', { reason: 'rule' }),
-      parked('p2', { reason: 'weak-match', replaces })
+      parked('p2', { reason: 'weak-match', replaces, weak: true })
     ]
     await open()
 
@@ -144,6 +145,52 @@ describe('a row', () => {
       replaces: 'e-1',
       keepBoth: true
     })
+  })
+
+  it('offers Replace and Keep both for any weak match, and says why it waits and why it is weak', async () => {
+    const replaces = { id: 'e-1', title: 'The old one' }
+    lane.parked = [
+      parked('p1', { reason: 'rule', replaces, weak: true }),
+      parked('p2', { reason: 'rule', replaces })
+    ]
+    await open()
+    const weak = i18n.global.t('memoryPane.proposed.reason.weak-match')
+
+    expect(rowOf('p1').text()).toContain(i18n.global.t('memoryPane.proposed.reason.rule'))
+    expect(rowOf('p1').text()).toContain(weak)
+    expect(rowOf('p1').text()).toContain(i18n.global.t('memoryPane.proposed.effect.weak'))
+    expect(rowOf('p1').text()).toContain(
+      i18n.global.t('memoryPane.proposed.mayReplace', { title: 'The old one' })
+    )
+    expect(rowOf('p1').find('[data-act="replace"]').exists()).toBe(true)
+    expect(rowOf('p1').find('[data-act="keep-both"]').exists()).toBe(true)
+    expect(rowOf('p1').find('[data-act="accept"]').exists()).toBe(false)
+    expect(rowOf('p2').text()).not.toContain(weak)
+    expect(rowOf('p2').find('[data-act="accept"]').exists()).toBe(true)
+    expect(rowOf('p2').find('[data-act="keep-both"]').exists()).toBe(false)
+  })
+
+  it('says the page it would have replaced is gone, instead of a reason about it', async () => {
+    lane.parked = [parked('p1', { reason: 'supersedes-human-or-agent' })]
+    await open()
+
+    expect(rowOf('p1').text()).toContain(i18n.global.t('memoryPane.proposed.targetGone'))
+    expect(rowOf('p1').text()).not.toContain(
+      i18n.global.t('memoryPane.proposed.reason.supersedes-human-or-agent')
+    )
+  })
+
+  it('keeps an edit in progress when another row is answered', async () => {
+    lane.parked = [parked('p1'), parked('p2')]
+    await open()
+    await act('p1', 'edit')
+    await rowOf('p1').find('textarea').setValue('Half a sentence')
+
+    await act('p2', 'reject')
+
+    expect((rowOf('p1').find('textarea').element as HTMLTextAreaElement).value).toBe(
+      'Half a sentence'
+    )
   })
 
   it('offers only reject for one whose page already exists', async () => {
@@ -246,6 +293,14 @@ describe('the focus and the refusals', () => {
     }
   )
 
+  it('names the file it cannot read instead of saying nothing waits', async () => {
+    lane.unreadable = 'proposals/2026-10.jsonl'
+    await open()
+
+    expect(wrapper!.text()).toContain('proposals/2026-10.jsonl')
+    expect(wrapper!.text()).not.toContain(i18n.global.t('memoryPane.proposed.empty'))
+  })
+
   it('says nothing waits when both lists are empty', async () => {
     await open()
 
@@ -275,5 +330,65 @@ describe('the pane’s Proposed tab', () => {
 
     expect(wrapper.find('[data-testid="memory-sweep-line"]').exists()).toBe(true)
     expect(rowOf('p1').exists()).toBe(true)
+  })
+
+  async function pane(view: () => Record<string, unknown>): Promise<VueWrapper> {
+    Object.assign(api, {
+      memoryRead: vi.fn(async () => ({ ok: true, data: { exists: false } })),
+      memoryConsolidationView: vi.fn(async () => ({
+        ok: true,
+        data: {
+          enabled: false,
+          approval: false,
+          waiting: 0,
+          applied: 0,
+          pending: 0,
+          ...view()
+        }
+      }))
+    })
+    wrapper = mount(MemoryPane, {
+      props: { pane: { id: 'h1', type: 'memory', folder: WT }, worktreePath: WT } as never,
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await flushPromises()
+    useMemoryStore().proposedAsked = WT
+    await flushPromises()
+    return wrapper
+  }
+
+  it.each([
+    ['en', '1 waiting for you'],
+    ['pt-BR', '1 esperando você']
+  ])('counts a parked proposal in the lane’s words (%s)', async (locale, words) => {
+    i18n.global.locale.value = locale as 'en'
+    const report = {
+      kind: 'memory-sweep',
+      at: '2026-11-10T10:00:00.000Z',
+      sessionId: '00000001-0000-4000-8000-000000000001',
+      digest: '2026-11-10-00000001.md',
+      status: 'ok',
+      proposed: 2,
+      applied: 1,
+      parked: 1,
+      refused: 0,
+      tokens: 0,
+      costUsd: 0,
+      watermark: null
+    }
+    await pane(() => ({ enabled: true, lastReport: report }))
+
+    expect(wrapper!.find('[data-testid="memory-sweep-line"]').text()).toContain(words)
+  })
+
+  it('keeps the focus in the pane when answering the last row takes the tab away', async () => {
+    lane.parked = [parked('p1')]
+    await pane(() => ({ waiting: lane.parked.length }))
+
+    await act('p1', 'reject')
+
+    expect(wrapper!.find('[data-testid="memory-sweep-line"]').exists()).toBe(false)
+    expect(wrapper!.element.contains(document.activeElement)).toBe(true)
   })
 })

@@ -258,6 +258,7 @@ describe('visibility of the Proposed tab', () => {
     ['no tab: consolidation off, nothing waiting, nothing to revert', off, false],
     ['a tab: consolidation on', { ...off, enabled: true }, true],
     ['a tab: off, with a parked proposal', { ...off, waiting: 1 }, true],
+    ['a tab: off, with a log that cannot be read', { ...off, unreadable: 'proposals' }, true],
     ['a tab: off, with only applied proposals', { ...off, applied: 3 }, true]
   ])('%s', async (_, data, shows) => {
     view.mockResolvedValue({ ok: true, data })
