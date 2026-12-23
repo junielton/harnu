@@ -148,6 +148,41 @@ describe('the runner argv is closed and exact', () => {
     expect(env).toMatchObject(own)
   })
 
+  it('strips what would add a tool, a plugin, a prompt or a header to the request', () => {
+    const adds = Object.fromEntries(
+      [
+        'CLAUDE_CODE_EXTRA_BODY',
+        'ANTHROPIC_BETAS',
+        'CLAUDE_CODE_SIMPLE',
+        'CLAUDE_CODE_PLUGIN_DIRS',
+        'CLAUDE_CODE_PLUGIN_SEED_DIR',
+        'CLAUDE_CODE_SYNC_SKILLS',
+        'CLAUDE_CODE_SYNC_PLUGIN_INSTALL',
+        'CLAUDE_CODE_ENABLE_CFC',
+        'CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR',
+        'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE',
+        'CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS',
+        'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS',
+        'CLAUDE_CODE_GATEWAY_HINT_HEADERS',
+        'CLAUDE_CODE_PROPAGATE_TRACEPARENT',
+        'CLAUDE_CODE_WARN_DISK_FREE_GIB',
+        'CLAUDE_CODE_WARN_MEMORY_FREE_GIB'
+      ].map((name) => [name, '1'])
+    )
+    // What chooses the account, the provider or the config directory stays.
+    const own = {
+      ANTHROPIC_API_KEY: 'key',
+      ANTHROPIC_AUTH_TOKEN: 'token',
+      ANTHROPIC_BASE_URL: 'http://proxy.example.test',
+      ANTHROPIC_CUSTOM_HEADERS: 'X-Tenant: example',
+      CLAUDE_CODE_USE_VERTEX: '1',
+      CLAUDE_CONFIG_DIR: '/home/u/.claude'
+    }
+    const env = closedCallEnv({ ...adds, ...own })
+    expect(Object.keys(adds).filter((k) => k in env)).toEqual([])
+    expect(env).toMatchObject(own)
+  })
+
   it('strips what an AppImage put into the environment', () => {
     const env = closedCallEnv({
       APPDIR: '/tmp/.mount_HarnuX',
