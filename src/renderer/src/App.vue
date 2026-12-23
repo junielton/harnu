@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArchiveRestore } from '@lucide/vue'
 import Sidebar from './components/Sidebar.vue'
+import RightSidebar from './components/RightSidebar.vue'
+import ResizeDivider from './components/ui/ResizeDivider.vue'
 import TerminalPane from './components/TerminalPane.vue'
 import TabWindowStrip from './components/TabWindowStrip.vue'
 import MissionDropdown from './components/MissionDropdown.vue'
@@ -208,32 +210,6 @@ watch(
  */
 const { terminalFocused } = useTerminalFocus()
 
-// ── Sidebar resize handle (issue #8) ──────────────────────────────────────
-// Mirrors the helper-pane divider mold (onMainDivider* above) but drives an
-// absolute pixel width persisted globally in `layout` rather than a per-
-// worktree ratio. The store clamps to [200, 480] (design.md §4), so we forward
-// the raw `clientX` delta without bounds-checking here.
-let sidebarDragStart: { startX: number; startWidth: number } | null = null
-
-function onSidebarDividerMouseDown(ev: MouseEvent): void {
-  ev.preventDefault()
-  sidebarDragStart = { startX: ev.clientX, startWidth: layout.sidebarWidth }
-  document.addEventListener('mousemove', onSidebarDividerMouseMove)
-  document.addEventListener('mouseup', onSidebarDividerMouseUp)
-}
-
-function onSidebarDividerMouseMove(ev: MouseEvent): void {
-  if (!sidebarDragStart) return
-  const deltaX = ev.clientX - sidebarDragStart.startX
-  layout.setSidebarWidth(sidebarDragStart.startWidth + deltaX)
-}
-
-function onSidebarDividerMouseUp(): void {
-  sidebarDragStart = null
-  document.removeEventListener('mousemove', onSidebarDividerMouseMove)
-  document.removeEventListener('mouseup', onSidebarDividerMouseUp)
-}
-
 // BUG-257: not while the folder model is still loading — a cold boot is "loading", not "empty".
 const showOnboarding = computed(
   () => sessions.folders.length === 0 && !sessions.foldersLoading && !sessions.foldersScanFailed
@@ -351,6 +327,19 @@ const expandedToWindow = computed(
   () => tabsForeground.value && !!tabsFolder.value && !!tabs.expandedGroupOf(tabsFolder.value)
 )
 const sidebarHidden = computed(() => layout.sidebarCollapsed || expandedToWindow.value)
+// The right sidebar (design.md §6 "Right sidebar") belongs to the folder on screen: with none, it is hidden and its
+// toggle does nothing. An expanded group hides it like the left one.
+const rightSidebarOpen = computed(() => !!tabsFolder.value && !layout.rightSidebarCollapsed)
+const rightSidebarShown = computed(() => rightSidebarOpen.value && !expandedToWindow.value)
+// Created the first time it is shown, then kept: what it holds survives a collapse.
+const rightSidebarMounted = ref(false)
+watch(
+  rightSidebarShown,
+  (shown) => {
+    if (shown) rightSidebarMounted.value = true
+  },
+  { immediate: true }
+)
 
 // A gesture that opens the dock (design.md §6 "Bottom dock") has to show the sidebar: an
 // expand-to-window hides it without collapsing it, so leave that view too.
@@ -367,7 +356,8 @@ watch(
   [
     expandedToWindow,
     () => (tabsFolder.value ? tabs.maximizedGroupOf(tabsFolder.value) : null),
-    () => layout.sidebarCollapsed
+    () => layout.sidebarCollapsed,
+    () => layout.rightSidebarCollapsed
   ],
   () => void layout.beginLayoutMotion(),
   { flush: 'pre' }
@@ -787,6 +777,15 @@ useShortcuts(
       // accelerator, exactly like `session.new` / `app.search`.
       keys: kb('view.toggleSidebar'),
       handler: () => layout.toggleSidebar()
+    },
+    {
+      // The right sidebar (design.md §6 "Right sidebar"). ⌘⌥B / Ctrl+Alt+B, menu-owned like ⌘B. With no folder on
+      // screen there is no right sidebar, so the chord changes nothing.
+      id: 'view.toggleRightSidebar',
+      scope: 'global',
+      keys: kb('view.toggleRightSidebar'),
+      enabled: () => tabsFolder.value !== null,
+      handler: () => layout.toggleRightSidebar()
     },
     {
       // Session navigation history (docs/specs/2026-10-06-session-nav-history.md
@@ -1812,20 +1811,16 @@ onUnmounted(() => {
         on screen) + ⌘B / Ctrl+B. The sidebar toolbar hides it.
       -->
       <Sidebar data-lm :class="{ 'lm-collapse-w': sidebarHidden }" :inert="sidebarHidden" />
-      <div
+      <ResizeDivider
         v-if="!layout.sidebarCollapsed"
+        side="left"
+        :width="layout.sidebarWidth"
+        :label="$t('sidebar.resize')"
         data-lm
-        class="flex shrink-0 cursor-col-resize items-center justify-center"
         :class="{ 'lm-collapse-w': sidebarHidden }"
-        data-float-divider
-        role="separator"
-        aria-orientation="vertical"
-        :aria-label="$t('sidebar.resize')"
-        @mousedown="onSidebarDividerMouseDown"
-        @dblclick="layout.resetSidebarWidth()"
-      >
-        <div aria-hidden="true" />
-      </div>
+        @resize="layout.setSidebarWidth"
+        @reset="layout.resetSidebarWidth"
+      />
       <main class="flex min-w-0 flex-1 flex-col" data-main>
         <div class="relative flex min-h-0 flex-1">
           <!--
@@ -1932,6 +1927,25 @@ onUnmounted(() => {
           </div>
         </div>
       </main>
+      <!-- The right sidebar and its divider, hidden the same ways as the left pair. -->
+      <ResizeDivider
+        v-if="rightSidebarOpen"
+        side="right"
+        :width="layout.rightSidebarWidth"
+        :label="$t('rightSidebar.resize')"
+        data-lm
+        :class="{ 'lm-collapse-w': !rightSidebarShown }"
+        @resize="layout.setRightSidebarWidth"
+        @reset="layout.resetRightSidebarWidth"
+      />
+      <!-- `appear` starts it collapsed, so its first showing grows like every later one. -->
+      <Transition v-if="rightSidebarMounted" appear appear-from-class="lm-collapse-w">
+        <RightSidebar
+          data-lm
+          :class="{ 'lm-collapse-w': !rightSidebarShown }"
+          :inert="!rightSidebarShown"
+        />
+      </Transition>
     </div>
 
     <StatusFooter />

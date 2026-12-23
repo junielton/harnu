@@ -36,6 +36,7 @@ export type ShortcutActionId =
   | 'app.search'
   | 'inbox.toggle'
   | 'view.toggleSidebar'
+  | 'view.toggleRightSidebar'
   | 'project.switch'
   | 'folder.add'
   | 'notes.openToday'
@@ -314,6 +315,8 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('app.search', 'app', 'Cmd+K', { ...MENU, palette: false }),
   def('inbox.toggle', 'views', 'Cmd+Shift+A', { paletteFeatured: true }),
   def('view.toggleSidebar', 'views', 'Cmd+B', MENU),
+  // Shielded (T486 §7.4) as well as menu-backed: it works while a terminal holds focus.
+  def('view.toggleRightSidebar', 'views', 'Cmd+Alt+B', { ...MENU, shield: true }),
   def('project.switch', 'app', 'Cmd+Shift+P', { ...MENU, palette: false }),
   def('folder.add', 'folders', 'Cmd+O', { ...MENU, paletteFeatured: true }),
   // Quick notes: today's note, and the picker of every note of the repo. Both act on the

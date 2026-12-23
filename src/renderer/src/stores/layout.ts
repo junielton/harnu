@@ -15,6 +15,8 @@ import {
 
 const STORAGE_KEY = 'om2tab.sidebarWidth'
 const SIDEBAR_COLLAPSED_KEY = 'om2tab.sidebarCollapsed'
+const RIGHT_WIDTH_KEY = 'om2tab.rightSidebarWidth'
+const RIGHT_COLLAPSED_KEY = 'om2tab.rightSidebarCollapsed'
 const ATTENTION_OPEN_KEY = 'om2tab.attentionOpen'
 // The Fleet panel's order and state filter keep the keys of the removed Fleet rail, so the choice the
 // operator made there still applies (tabs shell spec, "The Fleet").
@@ -28,8 +30,17 @@ export const SIDEBAR_WIDTH_MIN = 200
 export const SIDEBAR_WIDTH_DEFAULT = 268
 export const SIDEBAR_WIDTH_MAX = 480
 
+// The right sidebar has its own range (design.md §4 and §6 "Right sidebar").
+export const RIGHT_SIDEBAR_WIDTH_MIN = 200
+export const RIGHT_SIDEBAR_WIDTH_DEFAULT = 280
+export const RIGHT_SIDEBAR_WIDTH_MAX = 560
+
 function clampWidth(w: number): number {
   return Math.max(SIDEBAR_WIDTH_MIN, Math.min(SIDEBAR_WIDTH_MAX, w))
+}
+
+function clampRightWidth(w: number): number {
+  return Math.max(RIGHT_SIDEBAR_WIDTH_MIN, Math.min(RIGHT_SIDEBAR_WIDTH_MAX, w))
 }
 
 // `persistedRef` codec for a boolean: absent → the declared default, and only the
@@ -170,8 +181,9 @@ function prefersReducedMotion(): boolean {
 
 /**
  * Global layout state persisted to `localStorage` — mirrors the theme store's
- * anatomy. The sidebar is single across the app, so its width is a global
- * preference (not per-project/worktree). Persisted under `om2tab.sidebarWidth`.
+ * anatomy. Each sidebar is single across the app, so its width is a global
+ * preference (not per-project/worktree). Persisted under `om2tab.sidebarWidth`
+ * and `om2tab.rightSidebarWidth`.
  */
 export const useLayoutStore = defineStore('layout', () => {
   // persistedRef owns the localStorage mirror; the clamping deserializer keeps
@@ -186,6 +198,18 @@ export const useLayoutStore = defineStore('layout', () => {
   // Collapse state (design.md §6 — Colapsar sidebars). Defaults OFF and persists globally, alongside
   // `sidebarWidth`: hides the left folder/session sidebar.
   const sidebarCollapsed = persistedRef<boolean>(SIDEBAR_COLLAPSED_KEY, false, BOOL_CODEC)
+
+  // The right sidebar (design.md §6 "Right sidebar"). Unlike the left one it starts collapsed.
+  const rightSidebarWidth = persistedRef<number>(RIGHT_WIDTH_KEY, RIGHT_SIDEBAR_WIDTH_DEFAULT, {
+    serialize: String,
+    deserialize: (raw) => clampRightWidth(Number(raw)),
+    validate: Number.isFinite
+  })
+  const rightSidebarCollapsed = persistedRef<boolean>(RIGHT_COLLAPSED_KEY, true, {
+    serialize: String,
+    // Only a stored boolean moves it off the default: a corrupt value stays collapsed.
+    deserialize: (raw): boolean => raw !== 'false'
+  })
 
   // The bottom dock (design.md §6 "Bottom dock"). Both sections start folded and are never
   // opened by the app: only the operator's own gestures set these, and an emptied section folds
@@ -241,6 +265,22 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function setSidebarCollapsed(v: boolean): void {
     sidebarCollapsed.value = v
+  }
+
+  function setRightSidebarWidth(w: number): void {
+    rightSidebarWidth.value = clampRightWidth(w)
+  }
+
+  function resetRightSidebarWidth(): void {
+    rightSidebarWidth.value = RIGHT_SIDEBAR_WIDTH_DEFAULT
+  }
+
+  function toggleRightSidebar(): void {
+    rightSidebarCollapsed.value = !rightSidebarCollapsed.value
+  }
+
+  function setRightSidebarCollapsed(v: boolean): void {
+    rightSidebarCollapsed.value = v
   }
 
   /**
@@ -333,6 +373,12 @@ export const useLayoutStore = defineStore('layout', () => {
     sidebarCollapsed,
     toggleSidebar,
     setSidebarCollapsed,
+    rightSidebarWidth,
+    setRightSidebarWidth,
+    resetRightSidebarWidth,
+    rightSidebarCollapsed,
+    toggleRightSidebar,
+    setRightSidebarCollapsed,
     needsYouOpen,
     needsYouReveal,
     revealInNeedsYou,
