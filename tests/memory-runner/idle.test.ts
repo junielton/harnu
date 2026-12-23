@@ -36,7 +36,11 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: { getAllWindows: () => [] }
 }))
-vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
+vi.mock('../../src/main/fleet-model', () => ({
+  // No transcripts root: the look on disk is origin.test.ts's.
+  fleetProjectsRoot: () => '/nonexistent/projects',
+  getFleetFolders: async () => fleet.folders
+}))
 vi.mock('../../src/main/claude-reader', async (original) => ({
   ...(await original<typeof import('../../src/main/claude-reader')>()),
   scanFolders: async () => []
