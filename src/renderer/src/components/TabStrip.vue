@@ -48,6 +48,7 @@ import { headerTitle } from '../lib/browser-pane'
 import { isPaneTab } from '../lib/pane-tabs'
 import { isViewTab } from '../lib/view-tab-layout'
 import {
+  markKey,
   pinPreviewTab,
   shineWaiting,
   takeShine,
@@ -205,8 +206,12 @@ function terminalIndex(s: Session): number {
 
 /** A session keeps its own glyph: only the plain idle dot, or a shell's icon, gives way to the new tab's dot. */
 function withDot(view: TabView): TabView {
-  return { ...view, newDot: view.unseen && (view.dot === null || view.dot === 'idle') }
+  const unseen = isUnseen(view.id)
+  return { ...view, unseen, newDot: unseen && (view.dot === null || view.dot === 'idle') }
 }
+
+/** Whether an agent's tab of this strip is still unseen. */
+const isUnseen = (id: string): boolean => unseenAgentTabs.value.has(markKey(props.folder, id))
 
 const views = computed<TabView[]>(() =>
   props.group.tabOrder.map((id) => {
@@ -220,7 +225,7 @@ const views = computed<TabView[]>(() =>
       glyph: null,
       kind: 'session',
       chip: null,
-      unseen: unseenAgentTabs.value.has(id),
+      unseen: false,
       newDot: false,
       renamable: false,
       mission: false,
@@ -353,9 +358,8 @@ const reducedMotion = (): boolean =>
 function attend(): void {
   const list = listEl.value
   if (!list) return
-  const unseen = unseenAgentTabs.value
   const boxes = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')]
-    .filter((el) => unseen.has(el.dataset.tabId!) && el.dataset.tabId !== props.group.activeTabId)
+    .filter((el) => isUnseen(el.dataset.tabId!) && el.dataset.tabId !== props.group.activeTabId)
     .map((el) => boxOf(list, el))
   const seen = tabAttention(list, boxes)
   if (seen.left !== ends.value.left || seen.right !== ends.value.right) {
@@ -371,7 +375,9 @@ function attend(): void {
       : []
   )
   if (onScreen) {
-    for (const id of seen.inView) if (takeShine(id) && !reducedMotion()) next.add(id)
+    for (const id of seen.inView) {
+      if (takeShine(markKey(props.folder, id)) && !reducedMotion()) next.add(id)
+    }
   }
   if (next.size !== shining.value.size || [...next].some((id) => !shining.value.has(id))) {
     shining.value = next
@@ -395,6 +401,12 @@ watch(
   scheduleAttend
 )
 
+// The strip stays mounted across folders, whose session tabs share ids: a shine never carries over.
+watch(
+  () => props.folder,
+  () => (shining.value = new Set())
+)
+
 function endShine(id: string): void {
   const next = new Set(shining.value)
   next.delete(id)
@@ -407,10 +419,11 @@ function endShine(id: string): void {
  * difference goes to `scrollLeft` once it is drawn.
  */
 watch(
-  () => [...props.group.tabOrder],
-  (order, before) => {
+  () => ({ folder: props.folder, order: [...props.group.tabOrder] }),
+  ({ folder, order }, was) => {
     const list = listEl.value
-    if (!list || list.scrollWidth <= list.clientWidth) return
+    const before = was.order
+    if (!list || folder !== was.folder || list.scrollWidth <= list.clientWidth) return
     const added = order.filter((id) => !before.includes(id))
     if (added.length === 0 || added.includes(props.group.activeTabId ?? '')) return
     const anchor = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')].find(
