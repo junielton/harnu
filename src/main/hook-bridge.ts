@@ -33,6 +33,7 @@ import {
 } from './detect/task-state-hub'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
 import type { SessionStartAnswerer } from './handoff-injection'
+import { isBareSessionUuid } from '../shared/session-id'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
 export {
@@ -77,12 +78,13 @@ export const SESSION_START_BUDGET_MS = 1_000
 async function answerSessionStart(
   answerer: SessionStartAnswerer,
   body: Record<string, unknown>,
+  forkOf: string | undefined,
   respond: (code: number, body?: string) => void
 ): Promise<void> {
   let timer: NodeJS.Timeout | undefined
   try {
     const answer = await Promise.race([
-      answerer(body),
+      answerer(body, forkOf && isBareSessionUuid(forkOf) ? { forkOf } : {}),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), SESSION_START_BUDGET_MS)
       })
@@ -153,7 +155,7 @@ export function startHookServer(
         res.writeHead(code, { 'content-type': 'application/json' })
         res.end(body)
       }
-      const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag]
+      const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag, forkOf?]
       // Missions v4 S-38: the steward is gone, but a session started before the upgrade may still run
       // the hooks it installed. They are answered with nothing (no steward route is served any more).
       const isRetiredRoute = parts[0] === 'steward' // ['steward', token, route]
@@ -324,7 +326,7 @@ export function startHookServer(
           })
         // The start is recorded above whatever happens to the injection below.
         if (!isStart || tag !== START_INJECT_TAG || !opts.sessionStart) return respond(200)
-        void answerSessionStart(opts.sessionStart, body, respond)
+        void answerSessionStart(opts.sessionStart, body, parts[4], respond)
       })
       req.on('error', () => respond(400))
     })
