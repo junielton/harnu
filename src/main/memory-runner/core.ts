@@ -151,7 +151,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
  * transcripts), some of which carry what a page wrote. It is staged as tool output.
  */
 const WRITTEN_BY_SOMETHING_ELSE =
-  /^\s*(?:<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|task-notification|teammate-message)\b|\[(?:harnu|capy)-[a-z-]+\])/
+  /^\s*(?:<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|task-notification|teammate-message)\b|Another Claude session\b|\[(?:harnu|capy)-[a-z-]+\])/
 
 /**
  * A multi-line paste as the CLI records it, inside a turn the operator otherwise typed. Harnu
@@ -177,10 +177,11 @@ function userParts(text: string, typed: boolean): [source: 'operator' | 'tool', 
 
 /**
  * Whether the CLI records the entry as typed by the operator (older lines record nothing). A
- * scheduled turn carries no `origin`, and its prompt was stored earlier, often by the model itself.
+ * scheduled turn and a prompt a program sent carry no `origin` either, and nobody typed them: the
+ * first was stored earlier, often by the model itself.
  */
 function fromOperator(entry: Obj): boolean {
-  if (entry.turnOrigin === 'scheduled') return false
+  if (entry.turnOrigin === 'scheduled' || entry.turnOrigin === 'sdk') return false
   const origin = entry.origin
   if (origin === undefined || origin === null) return true
   return isObj(origin) && origin.kind === 'human'
