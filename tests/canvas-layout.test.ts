@@ -210,6 +210,34 @@ function backwards(doc: CanvasDocument, down = false): string[] {
     .map((e) => `${e.source}->${e.target}`)
 }
 
+/**
+ * Lines of a folded frame: a frame folds inside its lane, so when frames share columns an arrow
+ * from one lane to another's next line points back, like any line break. Returns the arrows of
+ * `backwards` that are not of that kind.
+ */
+function backwardsOutsideFolds(doc: CanvasDocument, down: boolean): string[] {
+  const linesOf = (around: string[]): string[][] => {
+    const own = { ...doc, nodes: doc.nodes.filter((n) => around.includes(n.id)) }
+    return rows(own).map((line) => line.map((n) => n.id))
+  }
+  const folded = down
+    ? []
+    : framesOf(doc)
+        .map((f) => linesOf(f.around))
+        .filter((lines) => lines.length > 1)
+  return backwards(doc, down).filter((arrow) => {
+    const [s, t] = arrow.split('->')
+    const row = rows(doc, down).find((line) => line.some((n) => n.id === s))!
+    const acrossFold = folded.some((lines) =>
+      lines.flat().some((id) => row.some((n) => n.id === id))
+    )
+    const sameLine = folded.some((lines) =>
+      lines.some((line) => line.includes(s) && line.includes(t))
+    )
+    return sameLine || !acrossFold
+  })
+}
+
 /** `a0 → a1 → … a{n-1}` */
 const chain = (prefix: string, n: number): { add: string[]; arrows: Arrow[] } => {
   const add = Array.from({ length: n }, (_, i) => `${prefix}${i}`)
@@ -1243,7 +1271,8 @@ describe('many random flows', () => {
       const down = doc.meta.layout === 'down'
       for (const p of overlapping(doc)) wrong.push(`seed ${seed} (${layout}): overlap ${p}`)
       for (const s of strangers(doc)) wrong.push(`seed ${seed} (${layout}): ${s}`)
-      for (const a of backwards(doc, down)) wrong.push(`seed ${seed} (${layout}): backwards ${a}`)
+      for (const a of backwardsOutsideFolds(doc, down))
+        wrong.push(`seed ${seed} (${layout}): backwards ${a}`)
     }
     expect(wrong).toEqual([])
   })
