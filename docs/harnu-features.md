@@ -1,4 +1,4 @@
-<!-- harnu-features v190 (2026-12-22) -->
+<!-- harnu-features v191 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -252,9 +252,22 @@ assigned) and `opened`. An unknown shape is refused `UNKNOWN_SHAPE` listing the 
 set, so one call teaches you the vocabulary: `box`, `ellipse` (states, start/end
 points), `diamond` (decisions in a flow), `text`, `image`, `harnu/mockup-card`.
 `ellipse` and `diamond` take no `props`, and `update_node` can't change a node's
-`shape`. `props` are validated against the shape's
+`shape`. Box, ellipse and diamond labels wrap inside the shape and end in an ellipsis when they do not fit. `props` are validated against the shape's
 declared keys: a key the shape does not read is `BAD_PROPS`, not silent junk in the
 file.
+
+**Icons, subtitles and frames make a board readable.** A `box` takes `props.subtitle` (one line
+under the name, cut with an ellipsis; give the box a height of 72 so it fits, a 56 px box shows the
+name only) and `props.icon`, one of the names in the `icons` list of its catalog entry; anything else
+is `BAD_PROPS`. The icon sits left of the text on a box under 120 px high, above it from 120 px.
+`add_node{shape:'frame',label?,props:{around:[ids]},style?}` draws a named dashed frame around a
+phase: Harnu sizes it (18 px around the nodes, 34 px above) on every call, so `x`, `y`, `width`,
+`height` or `zIndex` on it is `BAD_ARGS`. `around` needs one node or more, a node sits in one frame
+only, and an arrow to or from a frame is `BAD_ARGS`. A frame's only style is `tone`.
+
+**Leave `router` out: Harnu routes the arrows** around other nodes and frame names, and picks a spot
+for each label. Arrows between steps on one line are soft curves; rows count as separate only with a
+clear band of 84 px or more between them, so leave that much between rows.
 
 **Style a node or an arrow with `style`, never inside `props`.** Each catalog entry's `style` lists
 the style keys that shape takes, each with its allowed values (`box` takes `tone`,
@@ -266,9 +279,11 @@ never styled, and keys you do not name stay as they were, the operator's include
 `update_node` with only `style` is a valid change, a `props` replace never touches the
 style, and a `style` inside `props` is refused `BAD_PROPS`.
 
-Arrows take `style` on `add_edge` / `update_edge`, with the same merge rules: `tone` (`default`,
-`green`, `amber`, `red`, `muted` — no `accent`, because an arrow's default already is the accent)
-and `stroke` (`solid`, `dashed`, `dotted`). The ACK's `edgeStyle` lists them. `update_edge` with only
+Node tones include `blue` and `purple`. Arrows take `style` on `add_edge` / `update_edge`, with the
+same merge rules: `tone` (`default`, `green`, `amber`, `red`, `blue`, `purple`, `muted` — no `accent`,
+because an arrow's default already is the accent), `stroke` (`solid`, `dashed`, `dotted`) and `motion`
+(`none`, `flow`). Use `flow`, moving dashes, only for the path in progress; after the first 8 in the
+file the rest stand still. The ACK's `edgeStyle` lists them. `update_edge` with only
 `style` is a valid change, and other edge props are kept. Harnu 0.3.46 and earlier drops all of an arrow's extra
 data (its style and any other `props` keys) on any write, both a pane Save and a session's `draw_canvas`
 there; shapes, node styles, text, labels, routes and ids survive. So do not rely on arrow styles on a
