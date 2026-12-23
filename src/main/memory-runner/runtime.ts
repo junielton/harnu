@@ -675,19 +675,34 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   const ran = ended.how !== 'no-start'
   const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
 
-  await updateState(memoryDir, (repo, all) => {
-    repo.spent = charged(repo.spent, started, tokens - RESERVE_TOKENS)
-    all.spentAll = charged(all.spentAll, started, tokens - RESERVE_TOKENS)
-    // Turned off or blocked: the digest waits, and the report says which of the two.
-    if (halted) {
-      repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: halted }
-      return
-    }
+  /** What this tick leaves behind it in the queue. */
+  const settle = (repo: RepoState): void => {
+    // Turned off or blocked: the digest waits.
+    if (halted) return
     if (ok) advance(repo, job.digest)
     else if (ran && status !== 'stopped') {
       const count = repo.failures?.digest === job.digest ? repo.failures.count + 1 : 1
       if (count >= 2) advance(repo, job.digest)
       else repo.failures = { digest: job.digest, count }
+    }
+  }
+  // Read before the report is written: whoever reads it finds the runner about to be free.
+  const ahead = structuredClone((await readState()).repos[memoryDir])
+  settle(ahead)
+  const more =
+    ran &&
+    (await sortDigests(job.location, ahead, boardOf(job.location))
+      .then(({ pending }) => pending.length > 0)
+      .catch(() => false))
+
+  await updateState(memoryDir, (repo, all) => {
+    repo.spent = charged(repo.spent, started, tokens - RESERVE_TOKENS)
+    all.spentAll = charged(all.spentAll, started, tokens - RESERVE_TOKENS)
+    settle(repo)
+    // The report of a halted tick says which of the two halted it.
+    if (halted) {
+      repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: halted }
+      return
     }
     repo.lastReport = {
       kind: 'memory-sweep',
@@ -701,10 +716,7 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
       watermark: repo.lastDigest
     }
   })
-  if (!ran) return BEAT_MS
-  const repo = (await readState()).repos[memoryDir]
-  const { pending } = await sortDigests(job.location, repo, boardOf(job.location))
-  return pending.length > 0 ? DRAIN_MS : BEAT_MS
+  return more ? DRAIN_MS : BEAT_MS
 }
 
 /** Everything that comes before a call: the reasons not to make one, then the staged input. */
