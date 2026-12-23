@@ -293,6 +293,57 @@ describe('I1: the action says what it would do, then says what it did', () => {
   })
 })
 
+describe('one count at a time', () => {
+  const sessions = async (): ReturnType<ImporterDeps['sessions']> =>
+    importSessions(await scanFoldersUncached({ rootDir: projects, fullScrape: true }))
+
+  it('starts one count when asked for twice at once', async () => {
+    transcript(sid(1))
+    let counts = 0
+    const subject = importer({
+      sessions: async () => {
+        counts++
+        return sessions()
+      }
+    })
+    await Promise.all([subject.scan(repo), subject.scan(repo)])
+    expect(counts).toBe(1)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1 })
+  })
+
+  /** An importer whose switch is slow: `during` runs while the count reads it. */
+  const slowSwitch = (during: (subject: DigestImporter) => Promise<void>): DigestImporter => {
+    let asked = false
+    const subject: DigestImporter = importer({
+      setting: async (folder, ownerRepo) => {
+        if (!asked) {
+          asked = true
+          await during(subject)
+        }
+        return sessionDigestSetting(folder, ownerRepo)
+      }
+    })
+    return subject
+  }
+
+  it('ends a count stopped while its switch is being read', async () => {
+    transcript(sid(1))
+    const subject = slowSwitch((s) => s.stop(repo))
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+  })
+
+  it('keeps a count dismissed while its switch is being read', async () => {
+    transcript(sid(1))
+    const seen: string[] = []
+    const subject = slowSwitch((s) => s.dismiss(repo))
+    subject.onChange((_, state) => seen.push(state.phase))
+    await subject.scan(repo)
+    expect(seen).not.toContain('idle')
+    expect(await subject.state(repo)).toMatchObject({ phase: 'ready' })
+  })
+})
+
 describe('I1: putting the answer away', () => {
   it('goes back to the one line once dismissed', async () => {
     transcript(sid(1))
