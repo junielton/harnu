@@ -248,6 +248,8 @@ A few consequences worth knowing:
 
 Ask a session for a picture — an architecture map, a flow, a plan in boxes, a mockup — and it draws it here instead of into the transcript. What lands on the board is **editable**: move a box, rename it, wire two together, delete the ones that are wrong, then Save. The full agent-side story is in [Agent control](agent-control.md#drawing-on-a-canvas); what matters at this end is what you will see.
 
+**Placing.** A session sends what the boxes are and what connects them, and Harnu sizes and places them. A short flow reads left to right in one row; a longer one goes top to bottom; a very long one wraps into rows, like lines of text. The steps of a framed phase stay together. When a session later adds a step to a board you already have, Harnu puts it next to the step it connects to and moves only what is in the way, so your arrangement stays. A session can also lay the whole board out again, which does move your boxes; ask for it when you want a tidy-up.
+
 **Shapes.** A session can draw boxes, ellipses and diamonds (a flow's decisions are natural diamonds), plus frames, text labels, cards and images. They are the same shapes the toolbar gives you, so anything it draws can be moved, resized and renamed like something you drew yourself.
 
 **Screenshots and generated images.** A session can put a PNG or SVG it produced onto the board as an image node. The bytes are copied into `assets/` next to the canvas exactly like one you paste yourself, and the board keeps only the short pointer — so a board full of screenshots is still a small, fast file.
@@ -316,7 +318,8 @@ The pane refuses rather than guessing, and says which of these it is:
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
 - **Icons and subtitles are set by sessions only.** Renaming a box by hand keeps both.
-- **You cannot draw a frame by hand**, and nothing places the shapes for you.
+- **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
+- **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.
 - **You cannot rename an arrow.** Arrow labels can only be written into the file by hand. This is deliberate for now: it keeps Harnu's reading of a label and the drawing library's copy of it from ever disagreeing, which is the bug that would have an agent tell you an arrow says something it no longer says.
 - **Unused images are never cleaned up.** Delete an image node, or paste one and never save, and its file stays in `assets/`. Under `.harnu/out/canvas/` — the default board — that folder is gitignored, so it costs you nothing but disk. Under `docs/canvas/` it is **not**: that is a tracked path, so its `assets/` is tracked too, and stale binaries there will follow you into a commit unless you delete them.
