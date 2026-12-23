@@ -428,7 +428,7 @@ describe('the dot', () => {
     expect(hiddenText(ids[0]!)).toBe('')
   })
 
-  it('keeps a session’s own state', async () => {
+  it("keeps a session's own state", async () => {
     const unmanaged = 'codex'
     await boot()
     vi.spyOn(useSessionsStore(), 'unmanagedClientOf').mockImplementation((id) =>
