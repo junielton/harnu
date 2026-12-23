@@ -788,6 +788,8 @@
       "error": "Session {session} was not consolidated: the call failed",
       "timeout": "Session {session} was not consolidated: the call took too long",
       "stopped": "Stopped on session {session}: someone started working here",
+      "otherModel": "{n} session left out: a model that is not Anthropic's answered in it | {n} sessions left out: a model that is not Anthropic's answered in them",
+      "settingsUnreadableIn": "Not run: a Claude settings file in the folder “{folder}” cannot be read. Fix it, and consolidation runs again.",
       "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
       "skipped": {
         "nothing-new": "Nothing new to consolidate",
@@ -800,6 +802,7 @@
         "blocked": "Paused: agents are blocked in this folder",
         "state-unreadable": "Paused for today: the saved state of consolidation could not be read",
         "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with.",
+        "settings-unreadable": "Not run: a Claude settings file cannot be read. Fix it, and consolidation runs again.",
         "check-failed": "Not run: Harnu could not read what it needs from this repository"
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"

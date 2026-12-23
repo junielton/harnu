@@ -62,12 +62,18 @@ watch(tabs, (next) => {
 })
 
 /** The last beat in words: what a tick did, how it ended, or why it did not run. */
-const sweepText = computed<string>(() => {
+/** The reasons that name the worktree they were found in. */
+const IN_FOLDER: Record<string, string> = {
+  'other-provider': 'memoryPane.sweep.otherProviderIn',
+  'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn'
+}
+
+const runText = computed<string>(() => {
   const report = consolidation.value?.lastReport
   if (!report) return t('memoryPane.sweep.never')
   if ('skipped' in report) {
     return report.folder
-      ? t('memoryPane.sweep.otherProviderIn', { folder: report.folder })
+      ? t(IN_FOLDER[report.skipped], { folder: report.folder })
       : t(`memoryPane.sweep.skipped.${report.skipped}`)
   }
   const session = report.sessionId.slice(0, 8)
@@ -80,6 +86,12 @@ const sweepText = computed<string>(() => {
     parked: report.parked,
     refused: report.refused
   })
+})
+
+/** The sweep line: the last run, then the sessions another model answered, when there are any. */
+const sweepText = computed<string>(() => {
+  const left = consolidation.value?.lastReport?.otherModel
+  return left ? `${runText.value} · ${t('memoryPane.sweep.otherModel', left)}` : runText.value
 })
 const sweepAt = computed<string | undefined>(() => {
   const report = consolidation.value?.lastReport
