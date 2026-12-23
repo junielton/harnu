@@ -547,3 +547,24 @@ describe('the board is parsed once however many records ask', () => {
     expect(spies.parse).toHaveBeenCalledTimes(board.length)
   })
 })
+
+describe('merged beats open for every reader but the handoff', () => {
+  it('reads a step with a merged and an open pull request as merged', async () => {
+    const rec = record([
+      {
+        links: [
+          { kind: 'pr', ref: '41' },
+          { kind: 'pr', ref: '43' }
+        ]
+      }
+    ])
+    const d = deps({
+      findPrs: async () =>
+        emptyJoin({
+          numbers: { 41: pr({ number: 41, state: 'MERGED' }), 43: pr({ number: 43 }) }
+        })
+    })
+
+    expect((await gatherStepInputs(ROOT, rec, d))['stp-1'].pr).toBe('merged')
+  })
+})
