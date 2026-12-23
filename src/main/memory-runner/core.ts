@@ -10,9 +10,10 @@
 
 import { createHash } from 'node:crypto'
 import { lintSecrets, MEMORY_ENTRY_MAX_CHARS } from '../mcp/memory-core'
-import { normalizeWatch } from '../mcp/memory-entries'
+import { mintEntryId, normalizeWatch } from '../mcp/memory-entries'
 import {
   EVIDENCE_MAX,
+  pickPageName,
   TYPED_PAGE_KINDS,
   TYPED_TITLE_MAX,
   type TypedPageKind
@@ -81,6 +82,19 @@ export type Refusal =
   | 'DUPLICATE'
   | 'PROPOSAL_LIMIT'
 
+export interface SweepOutcome {
+  digestPage: string
+  proposal: RawProposal
+  result: 'auto' | 'park' | 'refuse'
+  reason: ParkReason | Refusal | 'clean'
+  /** What it replaces (or would, once accepted). */
+  targetId?: string
+  /** The id of the page an `auto` outcome writes. */
+  newId?: string
+}
+
+/** Most proposals of one reply that are considered. */
+export const PROPOSALS_MAX = 8
 /** Most characters of one staged input, header and digest included. */
 export const TICK_INPUT_MAX_CHARS = 96_000
 /** Most characters of one tool span. */
@@ -505,4 +519,67 @@ export function applyDecision(
     return park('supersedes-human-or-agent')
   }
   return { decision: 'auto', reason: 'clean' }
+}
+
+/** The links a page is written with: its digest. The span ids stay in the proposal log. */
+export function evidenceLinks(_p: ValidProposal, digestPage: string): string[] {
+  return [`[[${digestPage}]]`]
+}
+
+/**
+ * Several ticks in a row, in memory: each step's proposals are decided against one snapshot of the
+ * live targets, and what applied by itself is live, in place of what it replaced, for the next step.
+ */
+export function simulateSweep(
+  steps: { staged: StagedInput; raw: RawProposal[] }[],
+  live: LiveTarget[],
+  ctx: { approvalOn: boolean }
+): SweepOutcome[] {
+  const outcomes: SweepOutcome[] = []
+  // Ids and file names stay taken after a supersede: nothing is ever removed.
+  const ids = new Set(live.map((t) => t.id))
+  const names = new Set(live.map((t) => t.page.replace(/^pages\//, '')))
+  let snapshot = [...live]
+
+  for (const { staged, raw } of steps) {
+    const written: LiveTarget[] = []
+    const replaced = new Set<string>()
+    raw.forEach((proposal, index) => {
+      const outcome = (
+        result: SweepOutcome['result'],
+        reason: SweepOutcome['reason'],
+        extra: Pick<SweepOutcome, 'targetId' | 'newId'> = {}
+      ): void => {
+        outcomes.push({ digestPage: staged.digestPage, proposal, result, reason, ...extra })
+      }
+      if (index >= PROPOSALS_MAX) return outcome('refuse', 'PROPOSAL_LIMIT')
+      const checked = validateProposal(proposal, staged)
+      if (!checked.ok) return outcome('refuse', checked.code)
+      const p = checked.proposal
+      const match = matchSupersede(p, snapshot)
+      if (match && 'duplicate' in match) return outcome('refuse', 'DUPLICATE')
+      const decided = applyDecision(p, match, ctx)
+      const extra = match ? { targetId: match.target.id } : {}
+      if (decided.decision === 'park') return outcome('park', decided.reason, extra)
+
+      const id = mintEntryId(`${p.title}\n${p.body}`, staged.date, ids)
+      const name = pickPageName(p.kind, p.title, names)
+      ids.add(id)
+      names.add(name)
+      if (match) replaced.add(match.target.id)
+      written.push({
+        id,
+        page: `pages/${name}`,
+        kind: p.kind,
+        title: p.title,
+        watches: p.watches ?? [],
+        author: 'worker',
+        validFrom: staged.date,
+        bodyHash: bodyHash(p.body)
+      })
+      outcome('auto', decided.reason, { ...extra, newId: id })
+    })
+    snapshot = [...snapshot.filter((t) => !replaced.has(t.id)), ...written]
+  }
+  return outcomes
 }

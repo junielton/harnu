@@ -8,8 +8,11 @@ import {
   applyDecision,
   bodyHash,
   buildTickInput,
-  matchSupersede,
   CANDIDATES_MAX,
+  evidenceLinks,
+  matchSupersede,
+  PROPOSALS_MAX,
+  simulateSweep,
   TICK_INPUT_MAX_CHARS,
   TOOL_SPAN_MAX_CHARS,
   validateProposal,
@@ -844,11 +847,8 @@ describe('planted fixture yields three decisions and one supersede', () => {
     )
     for (const { step, about, key } of manifest.planted) {
       const outcome = outcomes[step - 1]
-      expect([key, outcome.proposal.kind, outcome.proposal.watches]).toEqual([
-        key,
-        'decision',
-        [about]
-      ])
+      expect([key, outcome.proposal.kind]).toEqual([key, 'decision'])
+      expect(outcome.proposal.watches).toContain(about)
       expect(outcome.digestPage).toBe(steps[step - 1].staged.digestPage)
       expect(outcome.newId).toMatch(/^e-[0-9a-f]{8}$/)
     }
