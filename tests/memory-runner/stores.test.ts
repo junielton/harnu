@@ -157,6 +157,33 @@ describe('what the stager leaves out', () => {
     )
   })
 
+  it('nothing is read through a directory that leads into a bot home', async () => {
+    const home = path.join(checkout, '.harnu', 'bots', 'scout', 'memory')
+    write(
+      path.join(home, 'decisions.md'),
+      decision('SENTINEL-BOT-DECISION', 'e-bbbbbbbb · valid_from=2026-10-01')
+    )
+    write(path.join(home, 'sessions', DIGEST), digest('SENTINEL-BOT-DIGEST'))
+    write(
+      path.join(home, 'pages', 'rule-of-the-bot.md'),
+      page(
+        ['id: e-dddddddd', 'kind: rule', 'valid_from: 2026-10-01', 'author: worker'],
+        'SENTINEL-BOT-PAGE',
+        'A rule.'
+      )
+    )
+    for (const dir of ['sessions', 'pages']) {
+      fs.symlinkSync(path.join(home, dir), path.join(memoryDir, dir))
+    }
+    reads.length = 0
+
+    expect(await listDigests(memoryDir)).toEqual([])
+    expect(await readLiveTargets(memoryDir)).toEqual([])
+    expect(await stageDigest({ memoryDir, checkout, digest: DIGEST, signals: SIGNALS })).toBeNull()
+    // Only `decisions.md` is opened, and this memory has none.
+    expect(reads.filter((p) => p.includes(`${path.sep}pages`))).toEqual([])
+  })
+
   it('no @ mention survives staging', async () => {
     checkout = path.join(root, 'web@example')
     memoryDir = path.join(checkout, '.harnu', 'memory')
