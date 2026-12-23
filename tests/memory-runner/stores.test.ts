@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyFacts } from '../../src/main/mcp/digest-transcript'
+import { buildMemoryWrite } from '../../src/main/mcp/memory-core'
 import { renderDigest, type DigestRenderInput } from '../../src/main/mcp/digest-core'
 import {
   applyDecision,
@@ -523,6 +524,34 @@ describe('pasted text a digest quotes', () => {
 
     const holding = Object.values(input.spans).filter((s) => s.text.includes('old index'))
     expect(holding.map((s) => s.source)).toEqual(['tool'])
+  })
+
+  // A session digested twice in one day has both digests on one page.
+  const appended = (...entries: Partial<DigestRenderInput>[]): string =>
+    entries.reduce(
+      (existing, extra) =>
+        buildMemoryWrite({
+          existing,
+          entry: written(extra).replace(`\n${stamp(SESSION)}\n`, ''),
+          provenance: { author: 'agent', at: '2026-11-02', sessionId: SESSION },
+          mode: 'append'
+        }),
+      ''
+    )
+
+  it('judges each digest of a page on its own', async () => {
+    input = await staged(
+      appended(
+        { lastPrompt: PASTED, facts: { ...emptyFacts(), lastAssistantText: 'Done.' } },
+        { title: PASTED, awaySummary: 'Goal: store notes.', lastPrompt: 'Thanks.' }
+      )
+    )
+
+    // The first digest's Recap is its prompt, whatever the second digest holds.
+    expect(sourceOf(input, '## Recap')).toBe('tool')
+    const holding = Object.values(input.spans).filter((s) => s.text.includes('old index'))
+    expect(holding.length).toBeGreaterThan(1)
+    expect(holding.map((s) => s.source)).toEqual(holding.map(() => 'tool'))
   })
 
   it('stages as tool output a section with a paste wrapper or a turn nobody typed', async () => {
