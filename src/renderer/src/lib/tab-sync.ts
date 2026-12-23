@@ -66,8 +66,11 @@ const exists =
  * in the active group. Leaves a session the active group already shows as it is, and gives a session an agent's spawn
  * selected beside a folder an agent's tab (S-7). The one owner of where a selected session's tab goes: the selection
  * watcher calls it, and so does a caller that re-selects the session already selected, which the watcher never sees.
+ *
+ * `byOperator`: the operator picked the session, so its terminal gets the keyboard. A selection the app changed (a
+ * session that got its real id) leaves the keyboard where the operator types.
  */
-export async function showSessionTab(id: string): Promise<void> {
+export async function showSessionTab(id: string, byOperator = false): Promise<void> {
   const sessions = useSessionsStore()
   const tabs = useTabsStore()
   const folder = folderOfSession(sessions, id)
@@ -79,7 +82,10 @@ export async function showSessionTab(id: string): Promise<void> {
   }
   if (sessions.selectedId !== id) return // the selection moved on while the layout was read
   const layout = tabs.layoutOf(folder)
-  if (sessionShownBy(layout, layout.activeGroupId) === id) return
+  if (sessionShownBy(layout, layout.activeGroupId) === id) {
+    if (byOperator) await focusSessionIn(folder, layout.activeGroupId, id)
+    return
+  }
   // A folder still selected beside the session: an agent's spawn took the empty selection in the background
   // (a direct selection update). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
   if (sessions.selectedFolderPath !== null) {
@@ -89,17 +95,24 @@ export async function showSessionTab(id: string): Promise<void> {
   const after = tabs.update(folder, (l) =>
     openTab(l, { kind: 'session', target: id, openedBy: 'operator' })
   )
-  // A terminal already up in its group before that group became the active one is not shown again, so nothing else
-  // gives it the keyboard (BUG-21). One that is not up yet takes it when `showInHost` puts it there.
+  if (byOperator) await focusSessionIn(folder, after.activeGroupId, id)
+}
+
+/**
+ * Give the keyboard to session `id`'s terminal, already up in group `groupId`: it is not shown again, so nothing else
+ * does (BUG-21). One that is not up yet takes it when `showInHost` puts it there.
+ */
+async function focusSessionIn(folder: string, groupId: string, id: string): Promise<void> {
   await nextTick()
-  const hostId = hostIdFor(folder, after.activeGroupId)
-  if (sessions.selectedId === id && sessionInHost(hostId) === id) focusHost(hostId)
+  const hostId = hostIdFor(folder, groupId)
+  if (useSessionsStore().selectedId === id && sessionInHost(hostId) === id) focusHost(hostId)
 }
 
 async function syncFromSelection(id: string | null, folderPath: string | null): Promise<void> {
   const sessions = useSessionsStore()
   const tabs = useTabsStore()
-  if (id) return showSessionTab(id)
+  const byOperator = sessions.takeOperatorPick(id)
+  if (id) return showSessionTab(id, byOperator)
   if (!folderPath) return
   try {
     await tabs.load(folderPath)

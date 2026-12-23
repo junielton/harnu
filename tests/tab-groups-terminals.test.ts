@@ -187,6 +187,9 @@ vi.setConfig({ testTimeout: 30_000 })
 
 const settle = (ms = 5): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+/** The migrate handlers the last `boot` registered (the session host's), to rename a session as the store does. */
+const migrateHandlers: Array<(fromId: string, toId: string) => void> = []
+
 async function boot() {
   const { createPinia, setActivePinia } = await import('pinia')
   const pinia = createPinia()
@@ -201,6 +204,12 @@ async function boot() {
   const sync = await import('../src/renderer/src/lib/tab-sync')
   const TabLayout = (await import('../src/renderer/src/components/TabLayout.vue')).default
   const sessions = useSessionsStore()
+  migrateHandlers.length = 0
+  const register = sessions.registerMigrateHandler
+  sessions.registerMigrateHandler = (fn) => {
+    migrateHandlers.push(fn)
+    return register(fn)
+  }
   for (const [folder, ids] of Object.entries(SESSIONS)) {
     sessions.folders.push({
       path: folder,
@@ -1147,6 +1156,57 @@ describe('clicking a session in another folder', () => {
     await settle(60)
     expect(env.sessions.selectedId).toBe('b2')
     expect(hasKeyboard('b2')).toBe(true)
+    env.wrapper.unmount()
+  })
+
+  const groupOf = (env: Env, id: string): string => {
+    const layout = env.tabs.layoutOf(B)
+    return Object.values(layout.groups).find(
+      (g) => env.groupsLib.sessionShownBy(layout, g.id) === id
+    )!.id
+  }
+
+  it('gives it the keyboard when the active group already shows it but another session is selected', async () => {
+    const env = await setUp(true)
+    env.sessions.select('b2')
+    await settle(60)
+    // A press on the strip of b1's group: that group is the active one, and b2 stays selected.
+    env.sync.focusGroupOf(B, groupOf(env, 'b1'))
+    await settle(20)
+    expect(env.sessions.selectedId).toBe('b2')
+    env.sessions.select('b1')
+    await settle(60)
+    expect(env.sessions.selectedId).toBe('b1')
+    expect(hasKeyboard('b1')).toBe(true)
+    env.wrapper.unmount()
+  })
+
+  it('a session that gets its real id leaves the keyboard in the other group', async () => {
+    const env = await setUp(true)
+    const { sessions, tabs, layoutLib } = env
+    const { retargetSessionTab } = await import('../src/renderer/src/lib/pane-tabs')
+    sessions.select('b1')
+    await settle(60)
+    // The operator types in a file that sits in the other group, and b1 stays the selected session.
+    const other = groupOf(env, 'b2')
+    tabs.update(B, (l) =>
+      layoutLib.openTab(layoutLib.focusGroup(l, other), { kind: 'file', target: `${B}/notes.md` })
+    )
+    await settle(30)
+    const field = document.createElement('input')
+    document.querySelector(`[data-dsqa-part="tab-group"][data-group-id="${other}"]`)!.append(field)
+    field.focus()
+    await settle(20)
+    expect(sessions.selectedId).toBe('b1')
+
+    // The rename as the store does it: the row, the selection, then the migrate handlers.
+    sessions.findSessionById('b1')!.sessionId = 'real'
+    sessions.selectedId = 'real'
+    for (const migrate of migrateHandlers) migrate('b1', 'real')
+    tabs.update(B, (l) => retargetSessionTab(l, 'b1', 'real'))
+    await settle(60)
+    expect(sessions.selectedId).toBe('real')
+    expect(document.activeElement).toBe(field)
     env.wrapper.unmount()
   })
 })
