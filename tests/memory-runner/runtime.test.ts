@@ -748,7 +748,15 @@ describe('a pass reads the board once, not once per digest', () => {
     await turn(r, true)
     const reads = countReads(r)
 
-    expect(await beat(r)).toMatchObject({ status: 'ok', digest: '2026-11-01-55555555.md' })
+    // The tick alone: asking the view here would be a second pass of its own.
+    await advance(5_000)
+    await until(() => !!state().repos[r.memoryDir]?.lastReport, 'the report')
+    await settle()
+
+    expect(state().repos[r.memoryDir].lastReport).toMatchObject({
+      status: 'ok',
+      digest: '2026-11-01-55555555.md'
+    })
     expect(calls()[0].stdin).toContain('repeatDispatch=true')
     expect(reads.cards()).toBe(5)
   })
