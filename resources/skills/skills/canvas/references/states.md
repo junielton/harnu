@@ -25,7 +25,7 @@ Where something can be, and what moves it. A state is an `ellipse`; a screen is 
     "label": "Solved",
     "style": { "tone": "green" }
   },
-  { "op": "add_edge", "source": "new", "target": "open", "label": "someone takes it" },
+  { "op": "add_edge", "source": "new", "target": "open", "label": "picked up" },
   { "op": "add_edge", "source": "open", "target": "done", "label": "fix confirmed" },
   {
     "op": "add_edge",
