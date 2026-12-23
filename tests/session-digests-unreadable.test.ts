@@ -11,6 +11,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import { mkRealTmp } from './helpers/tmp'
 
 const userData = vi.hoisted(() => ({ dir: '' }))
@@ -62,8 +63,9 @@ const corrupt = (body = '{ not json'): void => writeFileSync(file, body)
 function expectTheReason(said: string): void {
   expect(said).toContain(file)
   expect(said).toContain('every folder')
-  expect(said).toContain('remove it')
-  expect(said).toContain('on everywhere')
+  // Removing the file also reaches back: the next catch-up digests the last 7 days.
+  expect(said).toContain('Fix the file if you can')
+  expect(said).toMatch(/removing it turns digests on everywhere, for sessions of the last 7 days/)
 }
 
 describe('a switch file that cannot be read', () => {
@@ -195,6 +197,12 @@ describe('the renderer while the file cannot be read', () => {
   }
 
   const reason = (): string => en.memoryPane.injection.digestsUnreadable.replace('{file}', FILE)
+
+  it('says in both languages that removing the file reaches the last 7 days', () => {
+    expectTheReason(en.memoryPane.injection.digestsUnreadable.replace('{file}', file))
+    expect(ptBR.memoryPane.injection.digestsUnreadable).toContain('últimos 7 dias')
+    expect(ptBR.memoryPane.injection.digestsUnreadable).toContain('Corrija o arquivo se puder')
+  })
 
   it('says so in the Memory pane line, whole', async () => {
     const line = (await pane()).get('[data-testid="memory-injection-line"]')
