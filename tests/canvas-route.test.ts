@@ -443,6 +443,40 @@ describe('two arrows leaving one side of a node start together', () => {
     expect(drawn(also).some(([p, q]) => passesInside([[p, q]], phase))).toBe(false)
   })
 
+  /** How far two arrows of the board run as one line, with `w4` moved or reshaped. */
+  const shared = (w4: Partial<RouteNode>): number => {
+    const moved = nodes.map((n) => (n.id === 'w4' ? { ...n, ...w4 } : n))
+    const drawnBy = route({ nodes: moved, arrows })
+    return together(drawn(drawnBy['w4-in']), drawn(drawnBy['w4-join'])).length
+  }
+
+  it('never forgives a diamond: its "redo" goes round rather than under its "back"', () => {
+    expect(shared({ shape: 'diamond', y: 430, width: 160, height: 116 })).toBeLessThanOrEqual(
+      TOGETHER
+    )
+  })
+
+  it('forgives no more than 96px of a shared start', () => {
+    // Lower in its row, "w4" would share 142px with its sibling on the way straight up.
+    expect(shared({ y: 540 })).toBeLessThanOrEqual(96)
+  })
+
+  it('forgives nothing to an arrow that would not go round the board', () => {
+    // "no" and "yes" leave one box. Keeping "yes" apart costs a short way, so it keeps apart.
+    const tall = [
+      node('from', 0, 0, 132, 88),
+      node('mid', 0, 200, 180, 88),
+      node('near', 780, 400, 132, 72),
+      node('far', 260, 1000, 160, 56)
+    ]
+    const drawnBy = route({
+      nodes: tall,
+      arrows: [labelled('from', 'near', 'no', 'red'), labelled('from', 'far', 'yes', 'green')]
+    })
+    const both = together(drawn(drawnBy['from-near']), drawn(drawnBy['from-far']))
+    expect(both.length).toBeLessThanOrEqual(TOGETHER)
+  })
+
   it('goes straight up to a node above, not round the board', () => {
     const redo = route({ nodes, arrows })['w4-join']
     expect([redo.start.side, redo.end.side]).toEqual(['top', 'bottom'])
