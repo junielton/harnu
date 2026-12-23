@@ -151,7 +151,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
  * transcripts), some of which carry what a page wrote. It is staged as tool output.
  */
 const WRITTEN_BY_SOMETHING_ELSE =
-  /^\s*(?:<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|task-notification|teammate-message)\b|Another Claude session\b|\[(?:harnu|capy)-[a-z-]+\])/
+  /^\s*(?:<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|task-notification|teammate-message)\b|Another Claude session sent a message\b|\[(?:harnu|capy)-[a-z-]+\])/
 
 /**
  * A multi-line paste as the CLI records it, inside a turn the operator otherwise typed. Harnu
@@ -181,9 +181,9 @@ function userParts(text: string, typed: boolean): [source: 'operator' | 'tool', 
  * first was stored earlier, often by the model itself.
  */
 function fromOperator(entry: Obj): boolean {
-  if (entry.turnOrigin === 'scheduled' || entry.turnOrigin === 'sdk') return false
+  if (entry.turnOrigin === 'scheduled') return false
   const origin = entry.origin
-  if (origin === undefined || origin === null) return true
+  if (origin === undefined || origin === null) return entry.turnOrigin !== 'sdk'
   return isObj(origin) && origin.kind === 'human'
 }
 
@@ -221,8 +221,9 @@ function resultText(content: unknown): string {
 
 /**
  * The transcript as spans, in order: operator text, assistant text and tool results of the chain,
- * and the messages queued mid-turn. `tool_use` inputs and thinking are never staged. A subagent's lines, the CLI's own injections and
- * compact summaries say nothing anyone said, but their tool results are still tool output.
+ * and the messages queued mid-turn. `tool_use` inputs and thinking are never staged. A subagent's
+ * lines, the CLI's own injections and compact summaries say nothing anyone said, but their tool
+ * results are still tool output.
  */
 function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
   const spans: Span[] = []
