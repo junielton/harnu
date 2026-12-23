@@ -29,6 +29,7 @@ import { useHelpersStore } from './helpers'
 import { useNotificationsStore } from './notifications'
 import { useUiStore } from './ui'
 import { makeCommandRouter, type CommandRouterActions, type UserTurnResult } from './command-router'
+import { drawBoardPicture } from '../lib/canvas-picture'
 import { sessionTitle } from '../lib/session-label'
 import { speech } from '../lib/speech'
 import { livePtyIdOf } from '../lib/live-pty-resolver'
@@ -273,6 +274,7 @@ export function buildDispatchActions(): CommandRouterActions {
     // construction — the queue's runner in `TerminalPane` boots detached and
     // never touches `selectedId`.
     wakeSession: (sessionId) => sessions.enqueueSessionWake(sessionId),
+    drawCanvasPicture: (request) => drawBoardPicture(request),
     // T238 `speak`: the voice engine + where the operator's attention is. The
     // ROUTER decides (focus rule, mute, engine off) — this only reports state and
     // hands over an utterance that already passed. Deliberately nowhere near
