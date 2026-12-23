@@ -68,7 +68,11 @@ watch(tabs, (next) => {
 const sweepText = computed<string>(() => {
   const report = consolidation.value?.lastReport
   if (!report) return t('memoryPane.sweep.never')
-  if ('skipped' in report) return t(`memoryPane.sweep.skipped.${report.skipped}`)
+  if ('skipped' in report) {
+    return report.folder
+      ? t('memoryPane.sweep.otherProviderIn', { folder: report.folder })
+      : t(`memoryPane.sweep.skipped.${report.skipped}`)
+  }
   const session = report.sessionId.slice(0, 8)
   if (report.status !== 'ok') return t(`memoryPane.sweep.${report.status}`, { session })
   const key = report.refused > 0 ? 'okRefused' : 'ok'
