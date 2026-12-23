@@ -947,7 +947,7 @@
     "memoryConsolidationOn": "Ativar consolidação de memória…",
     "memoryConsolidationOff": "Desativar consolidação de memória",
     "memoryConsolidationTitle": "Ativar consolidação de memória",
-    "memoryConsolidationDisclosure": "O Harnu vai enviar trechos de transcript e resumos das sessões deste repo ao provedor de modelo configurado, pelo seu CLI `claude`, para gravar na memória do projeto o que elas decidiram. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
+    "memoryConsolidationDisclosure": "O Harnu vai enviar trechos de transcript e resumos das sessões deste repo ao provedor de modelo configurado, pelo seu CLI claude, para gravar na memória do projeto o que elas decidiram. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
     "memoryConsolidationConfirm": "Ativar"
   },
   "memoryLocation": {

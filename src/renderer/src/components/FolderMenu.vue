@@ -299,9 +299,7 @@ const isMemoryConsolidationOn = computed<boolean>(() => {
   return path ? sessions.memoryConsolidationPaths.has(path) : false
 })
 
-/**
- * Whether the menu's target folder currently has "new sessions start as
- * Orchestrator" ON in the target folder. Non-destructive. */
+/** Block (or unblock) agents in the target folder. Non-destructive. */
 async function onToggleAgent(folderPath: string): Promise<void> {
   try {
     await sessions.setFolderAgentDenied(folderPath, !sessions.agentDeniedPaths.has(folderPath))
