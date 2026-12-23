@@ -6,6 +6,14 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { parseMemoryPage } from '../src/main/mcp/memory-core'
+import { mintEntryId } from '../src/main/mcp/memory-entries'
+import {
+  parseTypedPage,
+  pickPageName,
+  renderTypedPage,
+  slugForTitle,
+  type TypedPageFields
+} from '../src/main/mcp/memory-pages-core'
 import { appendMemoryEntry, readMemoryPage } from '../src/main/mcp/memory-store'
 import { realTmpdir } from './helpers/tmp'
 
@@ -66,5 +74,203 @@ describe('page gate accepts pages/<kind>-<slug> only', () => {
       })
       expect(res).toMatchObject({ ok: false, error: 'BAD_PAGE' })
     }
+  })
+})
+
+const LINK = '[[sessions/2026-11-04-7d2ce4e5]]'
+const TITLE = 'Typed pages live under pages/ with a kind prefix'
+
+const FULL: TypedPageFields = {
+  id: 'e-1a2b3c4d',
+  kind: 'decision',
+  title: TITLE,
+  valid_from: '2026-11-04',
+  author: 'worker',
+  evidence: [LINK, '[[pages/rule-never-bare-git-stash]]'],
+  watches: ['src/main/mcp/memory-store.ts', 'memory'],
+  supersedes: 'e-0f0f0f0f',
+  superseded_by: 'e-2b2b2b2b',
+  retracted: '2026-11-05',
+  proposal: 'p-2026-11-04-0001',
+  taint: 'tool-output'
+}
+
+const KEYS = Object.keys(FULL)
+
+async function writeTyped(extra: Record<string, unknown> = {}) {
+  return appendMemoryEntry({
+    memoryDir: dir,
+    page: 'pages/decision-typed-pages',
+    entry: 'Because the page gate takes two segments.',
+    title: TITLE,
+    evidence: [LINK],
+    author: 'agent',
+    now: NOW,
+    ...extra
+  })
+}
+
+const readPageFile = (page: string): Promise<string> =>
+  fs.readFile(path.join(dir, `${page}.md`), 'utf8')
+
+describe('typed page frontmatter round-trips and requires evidence', () => {
+  it('yields the same fields in the same key order', () => {
+    const text = renderTypedPage(
+      FULL,
+      'Body line.\n\n> provenance: author=worker · at=2026-11-04\n'
+    )
+    const parsed = parseTypedPage(text)
+    expect(parsed?.fields).toEqual(FULL)
+    expect(Object.keys(parsed!.fields)).toEqual(KEYS)
+    expect(parsed!.body).toBe('Body line.\n\n> provenance: author=worker · at=2026-11-04\n')
+    const written = text.split('\n---\n')[0].split('\n').slice(1)
+    expect(written.map((l) => l.split(':')[0])).toEqual(KEYS)
+    expect(written).toContain(`evidence: ['${LINK}', '[[pages/rule-never-bare-git-stash]]']`)
+    expect(written).toContain('watches: [src/main/mcp/memory-store.ts, memory]')
+    expect(written).toContain(`title: ${TITLE}`)
+  })
+
+  it('leaves out the optional keys a page does not have', () => {
+    const { id, kind, title, valid_from, author, evidence } = FULL
+    const bare = { id, kind, title, valid_from, author, evidence }
+    const parsed = parseTypedPage(renderTypedPage(bare, 'x\n'))
+    expect(parsed?.fields).toEqual(bare)
+    expect(Object.keys(parsed!.fields)).toEqual(Object.keys(bare))
+  })
+
+  it.each([
+    'Use: a colon',
+    'A # that is not a comment',
+    '"Quoted" title',
+    "It's quoted",
+    '[bracketed] start',
+    'true',
+    '2026',
+    'ends with a colon:',
+    'back\\slash and "quote": both'
+  ])('round-trips the title %s', (title) => {
+    const parsed = parseTypedPage(renderTypedPage({ ...FULL, title }, 'x\n'))
+    expect(parsed?.fields.title).toBe(title)
+  })
+
+  it('round-trips watches that a flow list would otherwise break', () => {
+    const watches = ['app/[id]/page.tsx', "it's", '@scope/pkg/', 'memory']
+    const parsed = parseTypedPage(renderTypedPage({ ...FULL, watches }, 'x\n'))
+    expect(parsed?.fields.watches).toEqual(watches)
+  })
+
+  it('reads the block lists and quotes an editor rewrites frontmatter into', () => {
+    const text = [
+      '---',
+      'id: e-1a2b3c4d',
+      'kind: rule',
+      'title: "Never bare git stash"',
+      'valid_from: 2026-11-04',
+      'author: human',
+      'evidence:',
+      `  - "${LINK}"`,
+      'watches:',
+      '  - src/main/',
+      '---',
+      '',
+      'Body'
+    ].join('\r\n')
+    expect(parseTypedPage(text)?.fields).toMatchObject({
+      title: 'Never bare git stash',
+      evidence: [LINK],
+      watches: ['src/main/']
+    })
+  })
+
+  it('is not a typed page without the frontmatter it needs', () => {
+    expect(parseTypedPage('# A note\n')).toBeNull()
+    expect(parseTypedPage('---\nkind: opinion\n---\n')).toBeNull()
+  })
+
+  it('slugs a title: lowercased, folded to dashes, trimmed, cut to 60', () => {
+    expect(slugForTitle('  Never `git stash` -- ever!  ')).toBe('never-git-stash-ever')
+    expect(slugForTitle('Decisão é única')).toBe('decisao-e-unica')
+    expect(slugForTitle('x'.repeat(59) + ' tail')).toBe('x'.repeat(59))
+    expect(slugForTitle('y'.repeat(80))).toBe('y'.repeat(60))
+    expect(slugForTitle('!!!')).toBe('untitled')
+  })
+
+  it('gives a taken slug -2, then -3', () => {
+    const taken = new Set(['rule-a-b'])
+    expect(pickPageName('rule', 'A b', taken)).toBe('rule-a-b-2')
+    taken.add('rule-a-b-2')
+    expect(pickPageName('rule', 'A b', taken)).toBe('rule-a-b-3')
+    expect(pickPageName('gotcha', 'A b', taken)).toBe('gotcha-a-b')
+  })
+
+  it('the store writes the page under its title slug, with its id and provenance', async () => {
+    const res = await writeTyped({ watches: ['src/main/mcp/', ' two words '] })
+    const page = `pages/decision-${slugForTitle(TITLE)}`
+    const id = mintEntryId(`${TITLE}\nBecause the page gate takes two segments.`, '2026-11-04')
+    expect(res).toMatchObject({ ok: true, page, file: `${page}.md`, entryId: id })
+    const text = await readPageFile(page)
+    expect(parseTypedPage(text)?.fields).toEqual({
+      id,
+      kind: 'decision',
+      title: TITLE,
+      valid_from: '2026-11-04',
+      author: 'agent',
+      evidence: [LINK],
+      watches: ['src/main/mcp/', 'two-words']
+    })
+    expect(text).toMatch(
+      /\n---\n\nBecause the page gate takes two segments\.\n\n> provenance: author=agent · at=2026-11-04\n$/
+    )
+  })
+
+  it('a second page of the same title is a new file, never an overwrite', async () => {
+    const first = await writeTyped()
+    const before = await readPageFile((first as { page: string }).page)
+    const second = await writeTyped()
+    expect(second).toMatchObject({ ok: true, page: `pages/decision-${slugForTitle(TITLE)}-2` })
+    expect((second as { entryId: string }).entryId).not.toBe((first as { entryId: string }).entryId)
+    expect(await readPageFile((first as { page: string }).page)).toBe(before)
+  })
+
+  it('keeps the date, proposal and taint consolidation gives a page', async () => {
+    const res = await writeTyped({
+      validFrom: '2026-11-01',
+      proposal: 'p-2026-11-04-0001',
+      taint: 'tool-output'
+    })
+    if (!res.ok) throw new Error(res.detail)
+    expect(res.entryId).toBe(
+      mintEntryId(`${TITLE}\nBecause the page gate takes two segments.`, '2026-11-01')
+    )
+    expect(parseTypedPage(await readPageFile(res.page))?.fields).toMatchObject({
+      valid_from: '2026-11-01',
+      proposal: 'p-2026-11-04-0001',
+      taint: 'tool-output'
+    })
+  })
+
+  // A token shape, assembled here so no credential-shaped literal is committed.
+  const TOKEN = 'ghp_' + 'a'.repeat(36)
+
+  it.each([
+    ['no evidence', { evidence: undefined }],
+    ['empty evidence', { evidence: [] }],
+    ['six links', { evidence: Array.from({ length: 6 }, () => LINK) }],
+    ['a bare page id', { evidence: ['sessions/2026-11-04-7d2ce4e5'] }],
+    ['a label form', { evidence: ['[[sessions/x|label]]'] }],
+    ['a .md suffix', { evidence: ['[[sessions/x.md]]'] }],
+    ['a page the gate refuses', { evidence: [LINK, '[[pages/opinion-x]]'] }],
+    ['no title', { title: undefined }],
+    ['a two-line title', { title: 'one\ntwo' }],
+    ['an over-long title', { title: 'x'.repeat(121) }],
+    ['a secret in the title', { title: `Use ${TOKEN}` }],
+    ['a secret in the body', { entry: `Use ${TOKEN}` }],
+    ['a secret in a watch', { watches: [TOKEN] }],
+    ['a date that is not one', { validFrom: '2026-11-01\nauthor: human' }]
+  ])('refuses %s with BAD_ENTRY and writes nothing', async (_name, extra) => {
+    const res = await writeTyped(extra)
+    expect(res).toMatchObject({ ok: false, error: 'BAD_ENTRY' })
+    expect(await fs.readdir(dir)).toEqual([])
+    if (!res.ok) expect(res.detail).not.toContain(TOKEN)
   })
 })
