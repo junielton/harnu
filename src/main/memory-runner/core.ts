@@ -15,7 +15,7 @@ import {
   renderProvenance,
   type DigestMeta
 } from '../mcp/memory-core'
-import { mintEntryId, normalizeWatch } from '../mcp/memory-entries'
+import { mintEntryId, normalizeWatch, WATCHES_MAX, WATCH_MAX_CHARS } from '../mcp/memory-entries'
 import {
   EVIDENCE_MAX,
   pickPageName,
@@ -462,6 +462,13 @@ function sharesToolText(texts: readonly string[], staged: StagedInput): boolean 
  * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
  * here: it cites a tool span, or its title or body repeats one. A refusal never echoes the text.
  */
+/**
+ * A path or one word, as written: no space, no separator, nothing a reader does not see. A watch is
+ * stored and recalled like a title, so a sentence is not one.
+ */
+const isWatch = (watch: string): boolean =>
+  watch.length <= WATCH_MAX_CHARS && !/[\s,·]/.test(watch) && watch.search(INVISIBLE) === -1
+
 export function validateProposal(
   raw: RawProposal,
   staged: StagedInput
@@ -490,9 +497,13 @@ export function validateProposal(
   const asWritten = Array.isArray(given.watches)
     ? given.watches.filter((w): w is string => typeof w === 'string')
     : []
-  const watches = [...new Set(asWritten.map(normalizeWatch).filter(Boolean))]
-  // As written too: normalizing puts `-` for every space, which hides `password = …`.
-  for (const text of [title, body, asWritten.join('\n'), watches.join('\n')]) {
+  // What is not a watch is dropped, never a reason to refuse the proposal.
+  const watches = [...new Set(asWritten.map((w) => w.trim()).filter(isWatch))]
+    .map(normalizeWatch)
+    .filter(Boolean)
+    .slice(0, WATCHES_MAX)
+  // The watches as written, the dropped ones too: a secret anywhere refuses the proposal.
+  for (const text of [title, body, asWritten.join('\n')]) {
     const secret = lintSecrets(text)
     if (!secret.ok) return no('SECRET', `it looks like it holds a secret (${secret.kind})`)
   }
