@@ -796,7 +796,8 @@
         "daily-budget": "Paused for today: this repository's daily budget is reached",
         "global-budget": "Paused for today: the daily budget of all repositories is reached",
         "consolidation-off": "Consolidation is off",
-        "blocked": "Paused: agents are blocked in this folder"
+        "blocked": "Paused: agents are blocked in this folder",
+        "state-unreadable": "Paused for today: the saved state of consolidation could not be read"
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
     }
