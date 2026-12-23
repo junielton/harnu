@@ -220,6 +220,19 @@ describe('next action', () => {
       { ...all, mission: undefined, card: undefined, pr: pr('green') },
       'uncommitted',
       '2 uncommitted files'
+    ],
+    // A PR that is no longer open has no checks left to act on.
+    [
+      'merged PR with red CI',
+      { ...all, mission: undefined, card: undefined, pr: { ...pr('red')!, state: 'merged' } },
+      'uncommitted',
+      '2 uncommitted files'
+    ],
+    [
+      'closed PR with running CI',
+      { ...all, mission: undefined, card: undefined, pr: { ...pr('running')!, state: 'closed' } },
+      'uncommitted',
+      '2 uncommitted files'
     ]
   ]
 
