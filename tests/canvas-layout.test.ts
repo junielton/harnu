@@ -1258,6 +1258,28 @@ describe('makes room and leaves the rest', () => {
       expect(at(doc)).toEqual({ ...at(before), x: [576, 272] })
       expect(strangers(doc)).toEqual([])
     })
+
+    it('a taller node on the second line keeps the 96 between the lines', () => {
+      const before = folded()
+      const doc = draw(
+        { add: [['x', { label: 'x', width: 132, height: 80 }]], arrows: [['c7', 'x']], size: null },
+        before
+      )
+      // centred on c7 it would start at 134, 82 under the first line: the second line moves 14
+      expect(at(doc)).toEqual({ ...at(before), c6: [0, 162], c7: [192, 162], x: [1152, 148] })
+      expect(rows(doc)).toHaveLength(2)
+      expect(strangers(doc)).toEqual([])
+    })
+
+    it('a node on the line beside the frame’s first is not one to go beside', () => {
+      // f is folded by hand: f1 on one line, f2 on the next; q stands 72 above f1 and f2 → q
+      const before = board({ f1: [0, 0], f2: [0, 148], q: [400, -124] }, [['f2', 'q']], {
+        f: ['f1', 'f2']
+      })
+      const doc = draw({ add: ['x'], arrows: [['f2', 'x']] }, before)
+      // after f2: 160 + 60, level with it
+      expect(at(doc)).toEqual({ ...at(before), x: [220, 148] })
+    })
   })
 
   describe('a new node never covers another', () => {
