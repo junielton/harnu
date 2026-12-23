@@ -613,7 +613,7 @@ const getApprovalHandler: Handler = async (args) => {
   const out: ApprovalStatusResult = { status: rec.status }
   if (rec.result !== undefined) out.result = rec.result
   if (rec.reason !== undefined) out.reason = rec.reason
-  return textResult(out)
+  return { content: [...textResult(out).content, ...(rec.beside ?? [])] }
 }
 
 const memoryReadHandler: Handler = async (args) => {
