@@ -114,6 +114,12 @@ describe('reduceTaskState', () => {
     })
   })
 
+  it('a SessionStart after a compaction keeps the state, so a busy session is not shown idle', () => {
+    for (const s of ALL) expect(reduceTaskState(s, ev('SessionStart', 'compact'))).toBe(s)
+    for (const source of ['startup', 'clear', 'resume', 'fork'])
+      expect(reduceTaskState('working', ev('SessionStart', source))).toBe('idle')
+  })
+
   it('unknown events leave the state unchanged', () => {
     expect(reduceTaskState('working', ev('SomethingBrandNew'))).toBe('working')
     expect(reduceTaskState('needs-input', ev('Notification', 'mystery_prompt'))).toBe('needs-input')
