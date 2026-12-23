@@ -16,7 +16,11 @@ import { mkRealTmp } from '../helpers/tmp'
 
 const env = vi.hoisted(() => ({ userData: '' }))
 const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
-vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
+vi.mock('../../src/main/fleet-model', () => ({
+  // No transcripts root: the look on disk is origin.test.ts's.
+  fleetProjectsRoot: () => '/nonexistent/projects',
+  getFleetFolders: async () => fleet.folders
+}))
 vi.mock('electron', () => ({
   app: { getPath: () => env.userData },
   ipcMain: { handle: () => undefined, on: () => undefined },
