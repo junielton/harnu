@@ -44,7 +44,8 @@ import {
   Unlink,
   Code2,
   FolderOpen,
-  Plus
+  Plus,
+  UserCheck
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
@@ -297,6 +298,12 @@ const isAgentDenied = computed<boolean>(() => {
 const isMemoryConsolidationOn = computed<boolean>(() => {
   const path = menuState.value.projectPath
   return path ? sessions.memoryConsolidationPaths.has(path) : false
+})
+
+/** Memory U3: whether the repository asks before writing memory (default OFF). */
+const isMemoryApprovalOn = computed<boolean>(() => {
+  const path = menuState.value.projectPath
+  return path ? sessions.memoryApprovalPaths.has(path) : false
 })
 
 /** Block (or unblock) agents in the target folder. Non-destructive. */
@@ -582,6 +589,19 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
             : t('folderMenu.memoryConsolidationOn'),
           icon: Brain,
           onSelect: folderActions.run.toggleMemoryConsolidation
+        } satisfies MenuItem
+      ]
+    : []),
+  // Only where something is consolidated: there is nothing to approve otherwise.
+  ...(shows('toggleMemoryApproval') && isMemoryConsolidationOn.value
+    ? [
+        {
+          id: 'memory-approval',
+          label: isMemoryApprovalOn.value
+            ? t('folderMenu.memoryApprovalOff')
+            : t('folderMenu.memoryApprovalOn'),
+          icon: UserCheck,
+          onSelect: folderActions.run.toggleMemoryApproval
         } satisfies MenuItem
       ]
     : []),

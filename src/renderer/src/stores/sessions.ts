@@ -34,6 +34,7 @@ import {
   type ShelvedSource
 } from '../lib/shelved-sidebar'
 import { useGcStore } from './gc'
+import { useMemoryStore } from './memory'
 import { persistedRef, persistedSet } from './persisted'
 import { useColourTagsStore } from './colour-tags'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
@@ -1467,6 +1468,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    * mirrored from every `memory:consolidation:set` response.
    */
   const memoryConsolidationPaths = ref<Set<string>>(new Set())
+  /** Repositories that ask before writing memory (`memoryApproval`, default OFF). */
+  const memoryApprovalPaths = ref<Set<string>>(new Set())
   /** The folder whose turn-on disclosure is open, or null. */
   const consolidationPrompt = ref<string | null>(null)
 
@@ -2331,7 +2334,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   /** "Needs you" total: parked MCP confirms and open questions, the rows
    *  of the dock's Needs you section (BUG-2: Needs you owns every session that waits on you). */
   const inboxCount = computed<number>(
-    () => parkedConfirmCount.value + needsYouQuestionList.value.length
+    () =>
+      parkedConfirmCount.value + needsYouQuestionList.value.length + useMemoryStore().waiting.length
   )
 
   /**
@@ -4972,6 +4976,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     else consolidationPrompt.value = path
   }
 
+  /** The approval switch flips at once, both ways: asking first only ever writes less. */
+  async function toggleMemoryApproval(path: string): Promise<void> {
+    const res = await window.api.memoryApprovalSet(path, !memoryApprovalPaths.value.has(path))
+    if (!res.ok) return
+    const next = new Set(memoryApprovalPaths.value)
+    if (res.on) next.add(path)
+    else next.delete(path)
+    memoryApprovalPaths.value = next
+  }
+
   async function confirmMemoryConsolidation(): Promise<void> {
     const path = consolidationPrompt.value
     consolidationPrompt.value = null
@@ -6027,6 +6041,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     )
     memoryConsolidationPaths.value = new Set(
       userProjects.filter((p) => p.memoryConsolidation).map((p) => p.path)
+    )
+    memoryApprovalPaths.value = new Set(
+      userProjects.filter((p) => p.memoryApproval).map((p) => p.path)
     )
     // Refresh the orchestrator-role mirror (T98) from the durable main-process
     // truth (`armed.json`), so a restart never visually demotes a still-armed
@@ -7517,8 +7534,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     aliasFromBranchPaths,
     autoOrganizeOffPaths,
     memoryConsolidationPaths,
+    memoryApprovalPaths,
     consolidationPrompt,
     toggleMemoryConsolidation,
+    toggleMemoryApproval,
     confirmMemoryConsolidation,
     cancelMemoryConsolidation,
     orchestratorSessionIds,

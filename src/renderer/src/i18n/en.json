@@ -858,6 +858,57 @@
         "check-failed": "Not run: Harnu could not read what it needs from this repository"
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
+    },
+    "proposed": {
+      "waiting": "Waiting for you",
+      "applied": "Applied",
+      "empty": "Nothing waits and nothing can be reverted.",
+      "kind": {
+        "decision": "Decision",
+        "gotcha": "Gotcha",
+        "rule": "Rule",
+        "concept": "Concept"
+      },
+      "replaces": "Replaces “{title}”",
+      "wouldReplace": "Would replace “{title}”",
+      "mayReplace": "May replace “{title}”",
+      "replacedBy": "Replaced by “{title}”",
+      "reason": {
+        "approval-on": "This project asks before writing memory.",
+        "tainted": "It quotes tool output, which can carry instructions from outside.",
+        "rule": "A rule always waits: it changes what later sessions do.",
+        "risky-body": "It holds a link, a command or a code block.",
+        "supersedes-human-or-agent": "It would replace something a person or a session wrote.",
+        "weak-match": "The two share only one subject, so they may be about different things."
+      },
+      "duplicate": "A page with this title and text already exists. Reject it, or edit it first.",
+      "effect": {
+        "accept": "Accept writes the page.",
+        "acceptReplacing": "Accept writes the page and retires the one it replaces.",
+        "weak": "Replace retires the old page. Keep both writes this one beside it."
+      },
+      "accept": "Accept",
+      "replace": "Replace",
+      "keepBoth": "Keep both",
+      "edit": "Edit",
+      "reject": "Reject",
+      "cancel": "Cancel",
+      "revert": "Revert",
+      "openPage": "Open page",
+      "back": "Back to proposals",
+      "titleLabel": "Title",
+      "bodyLabel": "Text",
+      "source": "Source digest {name}",
+      "digestMissing": "the file is missing",
+      "pageGone": "That page could not be read.",
+      "refused": {
+        "GONE": "That proposal was already answered.",
+        "CHANGED": "What it would replace has changed. Read the row again.",
+        "DUPLICATE": "A page with this title and text already exists. Reject it, or edit it first.",
+        "REPLACED": "A newer page replaced this one. Revert that one first.",
+        "BAD_ENTRY": "The text is empty, too long or holds a secret. Edit it and try again.",
+        "FAILED": "That didn't work. Try again."
+      }
     }
   },
   "explorerPane": {
@@ -956,6 +1007,8 @@
     "openFolder": "Open folder",
     "memoryConsolidationOn": "Turn on memory consolidation…",
     "memoryConsolidationOff": "Turn off memory consolidation",
+    "memoryApprovalOn": "Ask before writing memory",
+    "memoryApprovalOff": "Write memory without asking",
     "memoryConsolidationTitle": "Turn on memory consolidation",
     "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and digests of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, open this menu again and choose Turn off memory consolidation.",
     "memoryConsolidationConfirm": "Turn on"
@@ -2525,6 +2578,10 @@
     "question": {
       "fallback": "Needs your input",
       "openAria": "Open {session}: {question}"
+    },
+    "memory": {
+      "text": "{count} memory proposal waits for you | {count} memory proposals wait for you",
+      "open": "Open the memory proposals of {alias}"
     }
   },
   "activityBell": {

@@ -406,16 +406,20 @@ export function listLane(memoryDir: string): Promise<Lane> {
   })
 }
 
-/** What waits for the operator, and what they can still take back. */
-export function laneCounts(memoryDir: string): Promise<{ waiting: number; applied: number }> {
+/** What waits for the operator (`since`: the oldest of it), and what they can still take back. */
+export function laneCounts(
+  memoryDir: string
+): Promise<{ waiting: number; applied: number; since: number }> {
   return locked(memoryDir, async () => {
     await reconcile(memoryDir)
     const proposals = [...(await readProposals(memoryDir)).values()]
-    if (proposals.length === 0) return { waiting: 0, applied: 0 }
+    if (proposals.length === 0) return { waiting: 0, applied: 0, since: 0 }
     const { of } = await typedPages(memoryDir)
+    const parked = proposals.filter((p) => p.state === 'parked')
     return {
-      waiting: proposals.filter((p) => p.state === 'parked').length,
-      applied: written(proposals, of).length
+      waiting: parked.length,
+      applied: written(proposals, of).length,
+      since: parked.length ? Math.min(...parked.map((p) => Date.parse(p.content.at))) : 0
     }
   })
 }

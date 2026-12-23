@@ -858,6 +858,57 @@
         "check-failed": "Não rodou: o Harnu não conseguiu ler o que precisa deste repositório"
       },
       "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
+    },
+    "proposed": {
+      "waiting": "Esperando você",
+      "applied": "Aplicadas",
+      "empty": "Nada esperando e nada para reverter.",
+      "kind": {
+        "decision": "Decisão",
+        "gotcha": "Gotcha",
+        "rule": "Regra",
+        "concept": "Conceito"
+      },
+      "replaces": "Substitui “{title}”",
+      "wouldReplace": "Substituiria “{title}”",
+      "mayReplace": "Pode substituir “{title}”",
+      "replacedBy": "Substituída por “{title}”",
+      "reason": {
+        "approval-on": "Este projeto pergunta antes de gravar na memória.",
+        "tainted": "Cita saída de ferramenta, que pode trazer instruções de fora.",
+        "rule": "Uma regra sempre espera: ela muda o que as próximas sessões fazem.",
+        "risky-body": "Contém um link, um comando ou um bloco de código.",
+        "supersedes-human-or-agent": "Substituiria algo que uma pessoa ou uma sessão escreveu.",
+        "weak-match": "As duas têm só um assunto em comum, então podem tratar de coisas diferentes."
+      },
+      "duplicate": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
+      "effect": {
+        "accept": "Aceitar grava a página.",
+        "acceptReplacing": "Aceitar grava a página e aposenta a que ela substitui.",
+        "weak": "Substituir aposenta a página antiga. Manter as duas grava esta ao lado."
+      },
+      "accept": "Aceitar",
+      "replace": "Substituir",
+      "keepBoth": "Manter as duas",
+      "edit": "Editar",
+      "reject": "Rejeitar",
+      "cancel": "Cancelar",
+      "revert": "Reverter",
+      "openPage": "Abrir página",
+      "back": "Voltar às propostas",
+      "titleLabel": "Título",
+      "bodyLabel": "Texto",
+      "source": "Digest de origem {name}",
+      "digestMissing": "o arquivo não existe mais",
+      "pageGone": "Não foi possível ler essa página.",
+      "refused": {
+        "GONE": "Essa proposta já foi respondida.",
+        "CHANGED": "O que ela substituiria mudou. Leia a linha de novo.",
+        "DUPLICATE": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
+        "REPLACED": "Uma página mais nova substituiu esta. Reverta aquela primeiro.",
+        "BAD_ENTRY": "O texto está vazio, longo demais ou contém um segredo. Edite e tente de novo.",
+        "FAILED": "Não deu certo. Tente de novo."
+      }
     }
   },
   "explorerPane": {
@@ -956,6 +1007,8 @@
     "openFolder": "Abrir pasta",
     "memoryConsolidationOn": "Ativar consolidação de memória…",
     "memoryConsolidationOff": "Desativar consolidação de memória",
+    "memoryApprovalOn": "Perguntar antes de gravar na memória",
+    "memoryApprovalOff": "Gravar na memória sem perguntar",
     "memoryConsolidationTitle": "Ativar consolidação de memória",
     "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
     "memoryConsolidationConfirm": "Ativar"
@@ -2525,6 +2578,10 @@
     "question": {
       "fallback": "Precisa da sua resposta",
       "openAria": "Abrir {session}: {question}"
+    },
+    "memory": {
+      "text": "{count} proposta de memória espera você | {count} propostas de memória esperam você",
+      "open": "Abrir as propostas de memória de {alias}"
     }
   },
   "activityBell": {
