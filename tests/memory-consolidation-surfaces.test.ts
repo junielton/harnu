@@ -128,6 +128,8 @@ describe('what else the sweep line says', () => {
     const text = await line({ ...skipped, otherModel })
     expect(text).toContain(en.memoryPane.sweep.skipped['nothing-new'])
     expect(text).toContain(words)
+    expect(text).toMatch(/answered by Anthropic directly/)
+    expect(text).toMatch(/could not be read/)
   })
 
   it('says which folder has a settings file that cannot be read', async () => {

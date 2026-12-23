@@ -1038,18 +1038,55 @@ describe('another provider: the closed call would not go there, so it does not r
 })
 
 describe('what cannot be read never stops the queue in silence', () => {
-  it('treats a transcript that cannot be opened as one that is not there', async () => {
+  const transcriptFile = (): string => path.join(root, 'transcripts', `${sessionId(1)}.jsonl`)
+
+  it.each<[string, () => void]>([
+    ['cannot be opened', () => fs.chmodSync(transcriptFile(), 0o000)],
+    [
+      'is a link',
+      () => {
+        fs.renameSync(transcriptFile(), `${transcriptFile()}.real`)
+        fs.symlinkSync(`${transcriptFile()}.real`, transcriptFile())
+      }
+    ],
+    [
+      'is a directory',
+      () => {
+        fs.rmSync(transcriptFile())
+        fs.mkdirSync(transcriptFile())
+      }
+    ]
+  ])('leaves out a session whose transcript %s', async (_, spoil) => {
     const r = await repo('example-web')
     await pin(r)
     session(r, 1)
-    const transcript = path.join(root, 'transcripts', `${sessionId(1)}.jsonl`)
-    fs.chmodSync(transcript, 0o000)
+    spoil()
+    digest(r, TODAY, 1)
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
+    expect(runs.spawned).toBe(0)
+  })
+
+  it.each<[string, () => void]>([
+    ['was removed', () => fs.rmSync(transcriptFile())],
+    [
+      'sat in a folder that is now a file',
+      () => {
+        fs.rmSync(path.dirname(transcriptFile()), { recursive: true })
+        fs.writeFileSync(path.dirname(transcriptFile()), '')
+      }
+    ]
+  ])('consolidates the digest alone when the transcript %s', async (_, remove) => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    remove()
     const name = digest(r, TODAY, 1)
     await turn(r, true)
 
     expect(await beat(r)).toMatchObject({ status: 'ok', digest: name })
     expect(calls()[0].stdin).not.toContain('Keep one file per note.')
-    fs.chmodSync(transcript, 0o600)
   })
 
   it('leaves a report when the tick cannot be prepared, and charges nothing', async () => {
@@ -1478,15 +1515,31 @@ describe('which session and which repository a tick is about', () => {
 describe('a session another model answered', () => {
   const transcriptOfSession = (n: number): string =>
     path.join(root, 'transcripts', `${sessionId(n)}.jsonl`)
-  const answered = (n: number, model: string, text: string): void =>
+  const answered = (n: number, model: string, text: string, id = 'msg_01AbCdEf'): void =>
     fs.appendFileSync(
       transcriptOfSession(n),
       JSON.stringify({
         type: 'assistant',
         uuid: `a-${n}-${model}`,
-        message: { role: 'assistant', model, content: [{ type: 'text', text }] }
+        message: { id, role: 'assistant', model, content: [{ type: 'text', text }] }
       }) + '\n'
     )
+
+  it.each(['bdrk', 'vrtx'])(
+    'is never sent when msg_%s_ answered under a plain name',
+    async (at) => {
+      const r = await repo('example-web')
+      await pin(r)
+      session(r, 1)
+      const id = `msg_${at}_01Fake000000000000000000`
+      answered(1, 'claude-sonnet-4-5-20250929', 'pong', id)
+      digest(r, TODAY, 1)
+      await turn(r, true)
+
+      expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
+      expect(runs.spawned).toBe(0)
+    }
+  )
 
   it('is never sent: it is done with, nothing is charged, and the next one goes', async () => {
     const r = await repo('example-web')
