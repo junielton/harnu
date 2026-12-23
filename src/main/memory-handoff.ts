@@ -8,6 +8,10 @@
  * newest {@link SNAPSHOTS_KEPT} per memory, so a session starting on a branch can be given that
  * branch's page. A snapshot is named by a hash of the branch: the raw name is stored nowhere.
  *
+ * A digest quotes a session's conversation, so none is quoted from a session whose folder has
+ * session digests off (`./session-digests`). The rest of the page comes from git, mission and
+ * board facts and is written all the same.
+ *
  * Every copied value is sanitized (control characters out, secrets masked) before the core sees
  * it, and a row that still trips the secrets check is left out.
  */
@@ -54,6 +58,7 @@ import type { MissionLink, MissionV4, StepV4 } from './missions/model'
 import { listMissionRecords } from './missions/record-store'
 import { deriveStepResults, waitingListV4 } from './missions/waiting'
 import type { PrEntry } from './pr-stack-core'
+import { sessionDigestSetting } from './session-digests'
 import { runFile } from './spawn-runner'
 
 export interface HandoffDeps {
@@ -62,6 +67,11 @@ export interface HandoffDeps {
   /** The repo's last-known PRs, whatever their state, without asking GitHub. */
   prs: (folder: string) => Promise<{ prs: PrEntry[]; at: number } | null>
   log: (message: string) => void
+  /**
+   * The folder a session ran in, when the fleet model knows it: a quote borrowed from a sibling
+   * worktree follows that folder's switch. Absent or unknown: the folder the handoff is written for.
+   */
+  folderOfSession?: (sessionId: string) => Promise<string | undefined>
 }
 
 export interface HandoffWriteOptions {
@@ -468,12 +478,14 @@ async function ownQuote(sessions: string, name: string): Promise<LastSession | u
 /**
  * For an ending session that concluded nothing: what the newest digest of the same branch did, by
  * its day and then by when it was written, marked with its age. A page's branch is the one on its
- * newest entry, the entry that is quoted.
+ * newest entry, the entry that is quoted. `quotable` rules out a session whose words may not be
+ * repeated.
  */
 async function borrowedQuote(
   sessions: string,
   names: readonly string[],
-  sameBranch: (stamp: string | undefined) => boolean
+  sameBranch: (stamp: string | undefined) => boolean,
+  quotable: (sessionId: string | undefined) => Promise<boolean>
 ): Promise<LastSession | undefined> {
   const dated = await Promise.all(
     names.map(async (name) => ({
@@ -488,9 +500,12 @@ async function borrowedQuote(
   for (const { name, at } of dated) {
     const content = (await read(path.join(sessions, name))) ?? ''
     const newest = content.slice(Math.max(0, content.lastIndexOf('\n> provenance:')))
-    if (!sameBranch(parseProvenanceLine(newest).branch)) continue
+    const stamp = parseProvenanceLine(newest)
+    if (!sameBranch(stamp.branch)) continue
     const quote = await digestQuote(sessions, name)
-    if (quote) return { ...quote, at: new Date(at).toISOString() }
+    if (quote && (await quotable(stamp.sessionId))) {
+      return { ...quote, at: new Date(at).toISOString() }
+    }
   }
   return undefined
 }
@@ -550,12 +565,22 @@ async function derive(
   // On a detached HEAD, or under a masked label two branches share, nothing is borrowed.
   const sameBranch = (stamp: string | undefined): boolean =>
     state ? !!raw && !!stamp && !label.includes('[redacted:') && clean(stamp) === label : !stamp
+  // A switch that cannot be read quotes nothing.
+  const quotable = async (id: string | undefined): Promise<boolean> => {
+    try {
+      const at = (id ? await deps.folderOfSession?.(id) : undefined) ?? folder
+      return (await sessionDigestSetting(at)).enabled
+    } catch {
+      return false
+    }
+  }
   const lastSession =
-    (own ? await ownQuote(sessions, own) : undefined) ??
+    (own && (await quotable(sessionId)) ? await ownQuote(sessions, own) : undefined) ??
     (await borrowedQuote(
       sessions,
       digests.slice(0, DIGESTS_SCANNED).filter((n) => n !== own),
-      sameBranch
+      sameBranch,
+      quotable
     ))
 
   const inFlight: HandoffInput['inFlight'] = cards

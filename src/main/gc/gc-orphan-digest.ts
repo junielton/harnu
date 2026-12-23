@@ -7,7 +7,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { DIGEST_GATE } from '../mcp/digest-core'
+import { DIGEST_GATE, type DigestRefusal, type DigestSource } from '../mcp/digest-core'
 import { readTranscriptFacts } from '../mcp/digest-io'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 
@@ -99,13 +99,19 @@ export interface OrphanDigestDeps {
   repoPaths: readonly string[]
   probe: OwnerProbe
   sessionsOf(item: OrphanTranscriptItem): Promise<OrphanSessionFile[]>
-  inspect(file: OrphanSessionFile): Promise<{ userTurns: number; gitBranch: string | null }>
+  inspect(file: OrphanSessionFile): Promise<SessionInfo>
   /** Whether the session already has a digest in `home`'s memory. */
   hasDigest(home: string, sessionId: string): Promise<boolean>
+  /**
+   * Why a session gets no digest (its folder's switch), so that the gather asks for none and can
+   * say so. The digest write refuses on its own either way.
+   */
+  refusal?(source: DigestSource): Promise<DigestRefusal | null>
   /** Digests one session into `memoryFolder`'s memory. Absent: the gather only counts. */
   digest?(args: {
     sessionId: string
     transcriptPath: string
+    folder: string
     memoryFolder: string
     branch: string | null
   }): Promise<void>
@@ -113,6 +119,14 @@ export interface OrphanDigestDeps {
   minUserTurns?: number
   /** Default {@link ORPHAN_DIGEST_PER_GATHER}. */
   maxPerGather?: number
+}
+
+/** What the gather reads of one transcript. */
+export interface SessionInfo {
+  userTurns: number
+  gitBranch: string | null
+  /** The session's last activity; absent or null when the transcript does not say. */
+  lastAt?: string | null
 }
 
 interface Pending {
@@ -139,7 +153,8 @@ export async function digestOrphans(
     item,
     home: null as string | null,
     total: 0,
-    done: 0
+    done: 0,
+    refused: undefined as { why: DigestRefusal; sessions: number } | undefined
   }))
   const pending: Pending[] = []
 
@@ -154,7 +169,7 @@ export async function digestOrphans(
       continue
     }
     for (const file of files) {
-      let info: { userTurns: number; gitBranch: string | null }
+      let info: SessionInfo
       try {
         info = await deps.inspect(file)
       } catch {
@@ -163,7 +178,14 @@ export async function digestOrphans(
       if (info.userTurns < min) continue
       row.total++
       if (!row.home) continue
-      if (await yes(() => deps.hasDigest(row.home!, file.sessionId))) row.done++
+      if (await yes(() => deps.hasDigest(row.home!, file.sessionId))) {
+        row.done++
+        continue
+      }
+      const why = await deps
+        .refusal?.({ folder: row.item.folder, ownerRepo: row.home, lastAt: info.lastAt ?? null })
+        .catch(() => null)
+      if (why) row.refused = { why, sessions: (row.refused?.sessions ?? 0) + 1 }
       else pending.push({ row: i, file, branch: info.gitBranch, home: row.home })
     }
   }
@@ -177,6 +199,7 @@ export async function digestOrphans(
         await deps.digest({
           sessionId: p.file.sessionId,
           transcriptPath: p.file.transcriptPath,
+          folder: rows[p.row]!.item.folder,
           memoryFolder: p.home,
           branch: p.branch
         })
@@ -190,7 +213,12 @@ export async function digestOrphans(
 
   return rows.map((r) => ({
     ...r.item,
-    digest: { done: r.done, total: r.total, home: r.home }
+    digest: {
+      done: r.done,
+      total: r.total,
+      home: r.home,
+      ...(r.refused ? { refused: r.refused } : {})
+    }
   }))
 }
 
@@ -234,17 +262,15 @@ export function gitBranchFromHead(head: string): string | null {
   return null
 }
 
-const inspected = new Map<string, { userTurns: number; gitBranch: string | null }>()
+const inspected = new Map<string, SessionInfo>()
 const INSPECTED_MAX = 2_000
 
 /**
- * The real inspector: a transcript's user turns (a full read with the digest reader) and its
- * `gitBranch`. A transcript is frozen once its folder is gone, so the answer is kept for as long as
+ * The real inspector: a transcript's user turns and last activity (a full read with the digest
+ * reader) and its `gitBranch`. A transcript is frozen once its folder is gone, so the answer is kept for as long as
  * the file is the same one (path and modification time): Cleanup gathers often.
  */
-export async function inspectOrphanTranscript(
-  file: OrphanSessionFile
-): Promise<{ userTurns: number; gitBranch: string | null }> {
+export async function inspectOrphanTranscript(file: OrphanSessionFile): Promise<SessionInfo> {
   const key = `${file.transcriptPath}\0${file.mtimeMs}`
   const known = inspected.get(key)
   if (known) return known
@@ -261,7 +287,7 @@ export async function inspectOrphanTranscript(
   } finally {
     await fh?.close().catch(() => undefined)
   }
-  const answer = { userTurns: facts.userTurns, gitBranch }
+  const answer = { userTurns: facts.userTurns, gitBranch, lastAt: facts.lastAt }
   if (inspected.size >= INSPECTED_MAX) inspected.clear()
   inspected.set(key, answer)
   return answer

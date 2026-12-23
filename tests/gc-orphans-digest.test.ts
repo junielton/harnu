@@ -75,6 +75,7 @@ function engineOver(): DigestEngine {
         now: REPLAY
       }),
     writeHandoff: async (folder) => void hotCalls.push(folder),
+    captureRefusal: async () => null,
     memoryCheckout: async (folder) =>
       resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId),
     subagentTranscripts: async (sid) => listSubagentTranscripts(fx.transcriptOf(sid), sid),
@@ -159,6 +160,7 @@ describe('ownerRepoFor', () => {
     expect(await ownerRepoFor(fx.gone, [fx.repo], realDeps(engineOver()).probe)).toBe(fx.repo)
     const engine = engineOver()
     await engine.digestTranscriptInto({
+      folder: fx.gone,
       sessionId: id('a1000009'),
       transcriptPath: fx.transcriptOf(id('a1000009')),
       memoryFolder: fx.repo,
@@ -212,6 +214,7 @@ describe('digestTranscriptInto', () => {
       },
       writeDigest: async () => ({ ok: true }),
       writeHandoff: async () => undefined,
+      captureRefusal: async () => null,
       memoryCheckout: async () => fx.repo,
       now: () => REPLAY,
       setTimer: () => undefined,
@@ -227,6 +230,7 @@ describe('digestTranscriptInto', () => {
   it('writes nothing for a transcript below the gate', async () => {
     const engine = engineOver()
     await engine.digestTranscriptInto({
+      folder: fx.gone,
       ...args('feature-x'),
       sessionId: id('a100000a'),
       transcriptPath: fx.transcriptOf(id('a100000a'))
@@ -263,6 +267,7 @@ describe('a digest never recreates a removed folder', () => {
         })
       },
       writeHandoff: async (folder) => void writes.push(folder),
+      captureRefusal: async () => null,
       memoryCheckout: async (folder) => folder,
       folderExists: async (folder) => existsSync(folder),
       hasDigest: async () => false,
@@ -397,6 +402,7 @@ describe('the orphan digest redacts secrets (S-1b, AC-R7)', () => {
     )
     const engine = engineOver()
     await engine.digestTranscriptInto({
+      folder: fx.gone,
       sessionId: sid,
       transcriptPath,
       memoryFolder: fx.repo,

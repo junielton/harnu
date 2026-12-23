@@ -8,6 +8,7 @@ import { mkRealTmp } from './helpers/tmp'
 const userData = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({
   app: { getPath: () => userData.dir },
+  BrowserWindow: { getAllWindows: (): never[] => [] },
   ipcMain: { handle: (): void => {} }
 }))
 // The known folders are the pinned ones here; this machine's own session index is not read.
