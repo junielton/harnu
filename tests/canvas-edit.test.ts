@@ -26,6 +26,7 @@ import {
   MIN_DRAWN_NODE_SIZE,
   buildCanvasDocumentFromCells,
   canvasIdSet,
+  takenCellIds,
   duplicateOperatorNode,
   isDrawGesture,
   mintCanvasId,
@@ -1480,5 +1481,16 @@ describe('restyleCanvasEdge — arrow styles (T536 U5)', () => {
     // The view container carries data-cell-id too, so the box is picked by its own class.
     expect(g.container.querySelector('.x6-widget-selection-box[data-cell-id="e-1"]')).not.toBeNull()
     g.dispose()
+  })
+})
+
+describe('takenCellIds', () => {
+  it('keeps the id of a removed node a frame still names, so a new node is not adopted', () => {
+    const cells = [
+      { id: 'f-1', data: { kind: 'frame', props: { around: ['n-1', 'n-2'] } } },
+      { id: 'n-2', data: { kind: 'box' } }
+    ]
+    const taken = takenCellIds(cells.map((c) => ({ id: c.id, getData: () => c.data })))
+    expect(mintCanvasId('n', taken)).toBe('n-3')
   })
 })

@@ -44,6 +44,7 @@ import {
   strokeSamples
 } from './canvas/canvas-erase'
 import {
+  takenCellIds,
   buildCanvasDocumentFromCells,
   duplicateOperatorNode,
   imageNodeSize,
@@ -386,8 +387,7 @@ function refreshHistoryFlags(): void {
 /** Every id currently in play — what a new element must be minted against. */
 function takenIds(): Set<string> {
   const g = graph.value
-  if (!g) return new Set()
-  return new Set(g.getCells().map((c) => c.id))
+  return g ? takenCellIds(g.getCells()) : new Set()
 }
 
 // ── Tool modes (T536 U1, spec §4.3, §5) ───────────────────────────────────
