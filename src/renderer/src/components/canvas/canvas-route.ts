@@ -67,8 +67,13 @@ const LANES = [0, 1, 2, 3, 4, 5]
 const LANE_STEP = 18
 const OVER = 44
 const UNDER = 30
-/** A lane never comes closer than this to the next row. */
-const ROW_CLEARANCE = 20
+/** A lane stays this far from the rows on both sides of its gap. */
+const ROW_CLEARANCE = 16
+/**
+ * The lanes of a row gap, in steps away from the line's own row: the third goes back towards it,
+ * so the narrow gap between two rows still holds four.
+ */
+const GAP_LANES = [0, 1, -1, 2, 3, 4]
 const SIDE_LANE = 16
 /** A curve also serves a target on another row that starts at most this far ahead. */
 const CURVE_REACH = 260
@@ -76,7 +81,14 @@ const CURVE_REACH = 260
 const INSIDE = 2
 const SHARED_APART = 16
 const SHARED_GAP = 24
-const SEARCH_AT = 100
+/** Two runs side by side for longer than this read as one line: one of the arrows is hidden. */
+const HIDDEN_AT = 24
+const CROSSING_COST = 100
+const SHARED_COST = 10
+const HIDDEN_COST = 20
+/** One more point of cost for each this much an arrow goes beyond its ends' distance. */
+const DETOUR_PER = 100
+const DETOUR_MOST = 15
 const PILL_SPOTS = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85]
 const CURVE_SAMPLES = 40
 
@@ -84,6 +96,22 @@ const right = (b: RouteBox): number => b.x + b.width
 const bottom = (b: RouteBox): number => b.y + b.height
 const midX = (b: RouteBox): number => b.x + b.width / 2
 const midY = (b: RouteBox): number => b.y + b.height / 2
+/** Is there more than `by` between the two boxes, along either axis? */
+const clear = (a: RouteBox, b: RouteBox, by: number): boolean =>
+  a.x > right(b) + by || b.x > right(a) + by || a.y > bottom(b) + by || b.y > bottom(a) + by
+const boundsOf = (points: readonly Point[]): RouteBox => {
+  let left = Infinity
+  let top = Infinity
+  let far = -Infinity
+  let low = -Infinity
+  for (const p of points) {
+    left = Math.min(left, p.x)
+    top = Math.min(top, p.y)
+    far = Math.max(far, p.x)
+    low = Math.max(low, p.y)
+  }
+  return { x: left, y: top, width: far - left, height: low - top }
+}
 const contains = (outer: RouteBox, inner: RouteBox): boolean =>
   outer.x <= inner.x &&
   outer.y <= inner.y &&
@@ -119,15 +147,17 @@ export function rowsOf(nodes: readonly RouteNode[]): Map<string, number> {
 
 // ── The shapes of each case ───────────────────────────────────────────────────
 
-/** The lanes lane `k` runs in. */
+/** Where each lane line runs. Every line has a lane of its own, 0 to 5. */
 interface Lanes {
   over(row: number): number
   under(row: number): number
   left(node: RouteNode): number
   right(node: RouteNode): number
-  L: number
-  R: number
+  L(): number
+  R(): number
 }
+/** The lane of the line named `line`. */
+type LaneOf = (line: string) => number
 
 interface Shape {
   from: Side
@@ -193,14 +223,14 @@ function shapesFor(source: RouteNode, target: RouteNode, rs: number, rt: number)
         { x: l.left(target), y: t.y }
       ]),
       path('right', 'top', (s, t, l) => [
-        { x: l.R, y: s.y },
-        { x: l.R, y: l.over(rt) },
+        { x: l.R(), y: s.y },
+        { x: l.R(), y: l.over(rt) },
         { x: t.x, y: l.over(rt) }
       ]),
       path('bottom', 'top', (s, t, l) => [
         { x: s.x, y: l.under(rs) },
-        { x: l.L, y: l.under(rs) },
-        { x: l.L, y: l.over(rt) },
+        { x: l.L(), y: l.under(rs) },
+        { x: l.L(), y: l.over(rt) },
         { x: t.x, y: l.over(rt) }
       ])
     )
@@ -219,14 +249,14 @@ function shapesFor(source: RouteNode, target: RouteNode, rs: number, rt: number)
     shapes.push(
       path('bottom', 'top', (s, t, l) => [
         { x: s.x, y: l.under(rs) },
-        { x: l[edge], y: l.under(rs) },
-        { x: l[edge], y: l.over(rt) },
+        { x: l[edge](), y: l.under(rs) },
+        { x: l[edge](), y: l.over(rt) },
         { x: t.x, y: l.over(rt) }
       ]),
       path('top', 'bottom', (s, t, l) => [
         { x: s.x, y: l.over(rs) },
-        { x: l[edge], y: l.over(rs) },
-        { x: l[edge], y: l.under(rt) },
+        { x: l[edge](), y: l.over(rs) },
+        { x: l[edge](), y: l.under(rt) },
         { x: t.x, y: l.under(rt) }
       ])
     )
@@ -288,19 +318,59 @@ function enters([a, b]: Segment, box: RouteBox, by = 0): boolean {
   return from < to
 }
 
-/** Parallel, closer than 16px, and overlapping or within 24px end to end. */
-function sharesRun(a: Segment, b: Segment): boolean {
+/**
+ * How far two parallel runs closer than 16px overlap, negative for the gap between their ends;
+ * `null` when they are not side by side.
+ */
+function besideBy(a: Segment, b: Segment): number | null {
   for (const axis of ['x', 'y'] as const) {
     const cross = axis === 'x' ? 'y' : 'x'
     const along = (s: Segment): boolean => Math.abs(s[0][cross] - s[1][cross]) < 0.5
     if (!along(a) || !along(b)) continue
-    if (Math.abs(a[0][cross] - b[0][cross]) >= SHARED_APART) return false
-    const overlap =
+    if (Math.abs(a[0][cross] - b[0][cross]) >= SHARED_APART) return null
+    return (
       Math.min(Math.max(a[0][axis], a[1][axis]), Math.max(b[0][axis], b[1][axis])) -
       Math.max(Math.min(a[0][axis], a[1][axis]), Math.min(b[0][axis], b[1][axis]))
-    return overlap > -SHARED_GAP
+    )
   }
-  return false
+  return null
+}
+
+/** Fewer, longer pieces of a sampled curve: enough to see what runs beside it, much cheaper. */
+const coarse = (points: readonly Point[]): Segment[] =>
+  segmentsOf(points.filter((_, i) => i % 4 === 0))
+
+/** Are the two segments within a line's width of each other's extent? */
+const near = ([p, q]: Segment, [r, s]: Segment): boolean =>
+  Math.min(r.x, s.x) - Math.max(p.x, q.x) < SHARED_APART &&
+  Math.min(p.x, q.x) - Math.max(r.x, s.x) < SHARED_APART &&
+  Math.min(r.y, s.y) - Math.max(p.y, q.y) < SHARED_APART &&
+  Math.min(p.y, q.y) - Math.max(r.y, s.y) < SHARED_APART
+
+/** How much of `a` runs on one line with `b`, at any angle: a curve is many short segments. */
+function sideBySide(a: readonly Segment[], b: readonly Segment[]): number {
+  let total = 0
+  for (const mine of a) {
+    const [p, q] = mine
+    const size = Math.hypot(q.x - p.x, q.y - p.y)
+    if (size === 0) continue
+    const ux = (q.x - p.x) / size
+    const uy = (q.y - p.y) / size
+    let beside = 0
+    for (const other of b) {
+      if (!near(mine, other)) continue
+      const [r, s] = other
+      const theirs = Math.hypot(s.x - r.x, s.y - r.y)
+      if (Math.abs(ux * (s.y - r.y) - uy * (s.x - r.x)) > 0.1 * theirs) continue
+      const off = Math.abs(ux * ((r.y + s.y) / 2 - p.y) - uy * ((r.x + s.x) / 2 - p.x))
+      if (off >= SHARED_APART) continue
+      const from = (r.x - p.x) * ux + (r.y - p.y) * uy
+      const to = (s.x - p.x) * ux + (s.y - p.y) * uy
+      beside += Math.max(0, Math.min(size, Math.max(from, to)) - Math.max(0, Math.min(from, to)))
+    }
+    total += Math.min(size, beside)
+  }
+  return total
 }
 
 // ── Choosing ──────────────────────────────────────────────────────────────────
@@ -313,21 +383,37 @@ interface Placed {
   turns: Point[]
   runs: Segment[]
   points: Point[]
+  /** The line in few pieces, to measure what runs beside it. */
+  pieces: Segment[]
+  /** The box round the line: nothing clear of it needs a closer look. */
+  bounds: RouteBox
+  /** Nodes and frame names the line passes inside. */
+  crossed: number
+  /** Arrows it runs along for long enough to hide one of the two. */
+  hidden: number
   cost: number
 }
+
+/** Never cross a node or a frame name; then never hide another arrow; then the cheapest. */
+const better = (a: Placed, b: Placed): boolean =>
+  a.crossed !== b.crossed
+    ? a.crossed < b.crossed
+    : a.hidden !== b.hidden
+      ? a.hidden < b.hidden
+      : a.cost < b.cost
 
 interface Board {
   nodes: ReadonlyMap<string, RouteNode>
   frames: readonly RouteFrame[]
   rows: Map<string, number>
-  lanes: Lanes[]
+  lanes(laneOf: LaneOf): Lanes
 }
 
 function lanesOf(
   nodes: readonly RouteNode[],
   frames: readonly RouteFrame[],
   rows: Map<string, number>
-): Lanes[] {
+): Board['lanes'] {
   const tops: number[] = []
   const bottoms: number[] = []
   for (const node of nodes) {
@@ -335,45 +421,88 @@ function lanesOf(
     tops[row] = Math.min(tops[row] ?? Infinity, node.y)
     bottoms[row] = Math.max(bottoms[row] ?? -Infinity, bottom(node))
   }
-  const frameOf = (node: RouteNode): RouteFrame | undefined =>
-    frames.find((f) => f.around.includes(node.id))
+  const frameOf = new Map(frames.flatMap((f) => f.around.map((id) => [id, f] as const)))
   // The outer lanes go round frames too, an emptied one included: it keeps its last size.
   const everything = [...nodes, ...frames.filter((f) => f.width > 0)]
   const leftmost = Math.min(...everything.map((b) => b.x))
   const rightmost = Math.max(...everything.map(right))
-  return LANES.map((k) => {
-    const out = k * LANE_STEP
+  // Between the clearances of the two rows of a gap, the far one first.
+  const within = (at: number, low: number, high: number): number =>
+    Math.min(Math.max(at, low), high)
+  return (laneOf) => {
+    const out = (line: string): number => laneOf(line) * LANE_STEP
+    const off = (line: string): number => GAP_LANES[laneOf(line)] * LANE_STEP
     return {
       over: (row) =>
-        Math.max(tops[row] - OVER - out, (bottoms[row - 1] ?? -Infinity) + ROW_CLEARANCE),
+        within(
+          tops[row] - OVER - off(`over ${row}`),
+          (bottoms[row - 1] ?? -Infinity) + ROW_CLEARANCE,
+          tops[row] - ROW_CLEARANCE
+        ),
       under: (row) =>
-        Math.min(bottoms[row] + UNDER + out, (tops[row + 1] ?? Infinity) - ROW_CLEARANCE),
-      left: (node) => Math.min(node.x, frameOf(node)?.x ?? node.x) - SIDE_LANE - out,
+        within(
+          bottoms[row] + UNDER + off(`under ${row}`),
+          bottoms[row] + ROW_CLEARANCE,
+          (tops[row + 1] ?? Infinity) - ROW_CLEARANCE
+        ),
+      left: (node) =>
+        Math.min(node.x, frameOf.get(node.id)?.x ?? node.x) - SIDE_LANE - out(`left ${node.id}`),
       right: (node) => {
-        const frame = frameOf(node)
-        return Math.max(right(node), frame ? right(frame) : right(node)) + SIDE_LANE + out
+        const frame = frameOf.get(node.id)
+        const edge = Math.max(right(node), frame ? right(frame) : right(node))
+        return edge + SIDE_LANE + out(`right ${node.id}`)
       },
-      L: leftmost - SIDE_LANE - out,
-      R: rightmost + SIDE_LANE + out
+      L: () => leftmost - SIDE_LANE - out('L'),
+      R: () => rightmost + SIDE_LANE + out('R')
     }
-  })
+  }
+}
+
+/** What a candidate of `arrow` is measured against: the arrows placed before it. */
+interface Against {
+  board: Board
+  arrow: RouteArrow
+  placed: readonly Placed[]
+  /** Those it must not ride along: not the same arrow to the eye. */
+  unlike: readonly Placed[]
+  /** The first pass, where every end is still in the middle of its side. */
+  endsNotSplit: boolean
+}
+
+function against(
+  board: Board,
+  arrow: RouteArrow,
+  placed: readonly Placed[],
+  endsNotSplit: boolean
+): Against {
+  const unlike = placed.filter(
+    (p) =>
+      p.arrow.look !== arrow.look ||
+      (p.arrow.source !== arrow.source && p.arrow.target !== arrow.target)
+  )
+  return { board, arrow, placed, unlike, endsNotSplit }
 }
 
 /** Draw one candidate and add up what is wrong with it. */
 function weigh(
-  board: Board,
-  arrow: RouteArrow,
+  { board, arrow, placed, unlike, endsNotSplit }: Against,
   shape: Shape,
-  lane: number,
+  laneOf: LaneOf,
   startAt: number,
-  endAt: number,
-  placed: readonly Placed[]
+  endAt: number
 ): Placed {
   const source = board.nodes.get(arrow.source)!
   const target = board.nodes.get(arrow.target)!
   const start: RouteEnd = { side: shape.from, ...sidePoint(source, shape.from, startAt) }
   const end: RouteEnd = { side: shape.to, ...sidePoint(target, shape.to, endAt) }
-  const turns = shape.turns ? shape.turns(start, end, board.lanes[lane]) : []
+  // The lanes the turns ask for, each once.
+  const lines = new Map<string, number>()
+  const lanes = board.lanes((line) => {
+    const lane = laneOf(line)
+    lines.set(line, lane)
+    return lane
+  })
+  const turns = shape.turns ? shape.turns(start, end, lanes) : []
   const kind: Route['kind'] = shape.turns ? 'path' : 'curve'
   const points = shape.turns
     ? [start, ...turns, end]
@@ -381,27 +510,59 @@ function weigh(
   const segments = segmentsOf(points)
   const runs = straightRuns({ kind, start, end, turns })
 
-  const passes = (box: RouteBox): boolean => segments.some((s) => enters(s, box, INSIDE))
+  const bounds = boundsOf(points)
+  const passes = (box: RouteBox): boolean =>
+    !clear(bounds, box, 0) && segments.some((s) => enters(s, box, INSIDE))
+  let crossed = 0
   let cost = 0
   for (const node of board.nodes.values()) {
     if (node === source || node === target) continue
     // A node holding both ends is a backdrop: there is no way around it.
     if (contains(node, source) && contains(node, target)) continue
-    if (passes(node)) cost += SEARCH_AT
+    if (passes(node)) crossed++
   }
   for (const frame of board.frames) {
-    if (frame.name && passes(frame.name)) cost += SEARCH_AT
+    if (frame.name && passes(frame.name)) crossed++
     const own = frame.around.includes(source.id) || frame.around.includes(target.id)
     if (!own && passes(frame)) cost += kind === 'curve' ? 40 : 4
   }
-  const unlike = placed.filter(
-    (p) =>
-      p.arrow.look !== arrow.look ||
-      (p.arrow.source !== arrow.source && p.arrow.target !== arrow.target)
-  )
-  for (const run of runs) {
-    cost += 10 * unlike.filter((p) => p.runs.some((other) => sharesRun(run, other))).length
+  cost += crossed * CROSSING_COST
+
+  // An arrival and a departure on one side of a node are split before they are drawn.
+  const stubsIn = (p: Placed): [Segment, Segment][] => {
+    const out: [Segment, Segment][] = []
+    if (p.arrow.target === arrow.source && p.end.side === shape.from && runs.length > 0) {
+      out.push([runs[0], p.runs[p.runs.length - 1]])
+    }
+    if (p.arrow.source === arrow.target && p.start.side === shape.to && runs.length > 0) {
+      out.push([runs[runs.length - 1], p.runs[0]])
+    }
+    return out
   }
+  const pieces = kind === 'curve' ? coarse(points) : segments
+  let hidden = 0
+  for (const other of unlike) {
+    if (clear(bounds, other.bounds, SHARED_GAP)) continue
+    const split = endsNotSplit ? stubsIn(other) : []
+    let most = 0
+    for (const run of runs) {
+      let longest = -Infinity
+      for (const theirs of other.runs) {
+        if (split.some(([mine, his]) => mine === run && his === theirs)) continue
+        longest = Math.max(longest, besideBy(run, theirs) ?? -Infinity)
+      }
+      most = Math.max(most, longest)
+      if (longest > -SHARED_GAP) cost += SHARED_COST
+    }
+    // Straight runs say nothing of the slant middle of a curve: there the samples are measured.
+    const curved = kind === 'curve' || other.kind === 'curve'
+    const together = curved && split.length === 0 ? sideBySide(pieces, other.pieces) : most
+    if (together > HIDDEN_AT) {
+      cost += HIDDEN_COST
+      hidden++
+    }
+  }
+
   if (kind !== 'curve' && shape.from !== 'right' && target.x - right(source) >= 36) cost += 6
   const otherLookLeaves = placed.some(
     (p) =>
@@ -415,14 +576,74 @@ function weigh(
         (p.arrow.source === arrow.target && p.start.side === shape.to)
     ).length
   }
+  const length = segments.reduce((sum, [a, b]) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0)
+  const excess = length - Math.abs(end.x - start.x) - Math.abs(end.y - start.y)
+  cost += Math.min(DETOUR_MOST, Math.floor(Math.max(0, excess) / DETOUR_PER))
   cost += endAt === 0.75 ? 0.5 : endAt === 0.9 ? 1 : 0
-  cost += 0.01 * lane
+  for (const lane of lines.values()) cost += 0.01 * lane
 
-  return { arrow, kind, start, end, turns, runs, points, cost }
+  return { arrow, kind, start, end, turns, runs, points, pieces, bounds, crossed, hidden, cost }
+}
+
+/**
+ * The cheapest lanes for one shape: the best single lane for all of its lines, then line by line
+ * from start to end, twice, each time with the others held.
+ */
+function inLanes(on: Against, shape: Shape, startAt: number, endAt: number): Placed {
+  const lines: string[] = []
+  // Clamped lanes of a narrow gap often draw the same line: that one is weighed once.
+  const drawn = new Set<string>()
+  const source = on.board.nodes.get(on.arrow.source)!
+  const target = on.board.nodes.get(on.arrow.target)!
+  const start: RouteEnd = { side: shape.from, ...sidePoint(source, shape.from, startAt) }
+  const end: RouteEnd = { side: shape.to, ...sidePoint(target, shape.to, endAt) }
+  const seen = (laneOf: LaneOf): boolean => {
+    if (!shape.turns) return false
+    const key = shape
+      .turns(start, end, on.board.lanes(laneOf))
+      .map((p) => `${p.x},${p.y}`)
+      .join(' ')
+    if (drawn.has(key)) return true
+    drawn.add(key)
+    return false
+  }
+  let best: Placed | undefined
+  let single = 0
+  for (const lane of shape.turns ? LANES : [0]) {
+    const laneOf: LaneOf = (line) => {
+      if (!lines.includes(line)) lines.push(line)
+      return lane
+    }
+    if (seen(laneOf)) continue
+    const next = weigh(on, shape, laneOf, startAt, endAt)
+    if (!best || better(next, best)) {
+      best = next
+      single = lane
+    }
+  }
+  // One line has nothing to add to the single lane, and a clean line nothing to gain.
+  if (lines.length < 2 || (best!.crossed === 0 && best!.hidden === 0)) return best!
+  const chosen = new Map(lines.map((line) => [line, single]))
+  for (let pass = 0; pass < 2; pass++) {
+    for (const line of lines) {
+      let keep = chosen.get(line)!
+      for (const lane of LANES) {
+        const laneOf: LaneOf = (name) => (name === line ? lane : chosen.get(name)!)
+        if (seen(laneOf)) continue
+        const next = weigh(on, shape, laneOf, startAt, endAt)
+        if (better(next, best!)) {
+          best = next
+          keep = lane
+        }
+      }
+      chosen.set(line, keep)
+    }
+  }
+  return best!
 }
 
 const cheapest = (candidates: Placed[]): Placed =>
-  candidates.reduce((best, next) => (next.cost < best.cost ? next : best))
+  candidates.reduce((best, next) => (better(next, best) ? next : best))
 
 /** Arrows in file order, those back to an earlier node of the same row last. */
 function routingOrder(board: Board, arrows: readonly RouteArrow[]): RouteArrow[] {
@@ -448,12 +669,11 @@ function routeRows(input: RouteInput): Route[] {
   for (const arrow of order) {
     const source = nodes.get(arrow.source)!
     const target = nodes.get(arrow.target)!
+    const on = against(board, arrow, first, true)
     let best: { shape: Shape; placed: Placed } | undefined
     for (const shape of shapesFor(source, target, rows.get(source.id)!, rows.get(target.id)!)) {
-      for (const lane of shape.turns ? LANES : [0]) {
-        const placed = weigh(board, arrow, shape, lane, 0.5, 0.5, first)
-        if (!best || placed.cost < best.placed.cost) best = { shape, placed }
-      }
+      const placed = inLanes(on, shape, 0.5, 0.5)
+      if (!best || better(placed, best.placed)) best = { shape, placed }
     }
     first.push(best!.placed)
     shapes.set(arrow.id, best!.shape)
@@ -469,15 +689,16 @@ function routeRows(input: RouteInput): Route[] {
     const shape = shapes.get(arrow.id)!
     const startAt = both(arrow.source, shape.from) ? 2 / 3 : 0.5
     const endAt = both(arrow.target, shape.to) ? 1 / 3 : 0.5
-    const candidates: Placed[] = []
-    for (const lane of shape.turns ? LANES : [0]) {
-      for (const at of [endAt, 0.75, 0.9]) {
-        candidates.push(weigh(board, arrow, shape, lane, startAt, at, final))
-      }
+    const on = against(board, arrow, final, false)
+    let best = inLanes(on, shape, startAt, endAt)
+    // Another end costs a little: it is only worth a look when something is in the way here.
+    if (best.crossed > 0 || best.hidden > 0 || best.cost >= SHARED_COST) {
+      best = cheapest([best, inLanes(on, shape, startAt, 0.75), inLanes(on, shape, startAt, 0.9)])
     }
-    const best = cheapest(candidates)
     final.push(
-      best.cost >= SEARCH_AT ? { ...best, kind: 'search', turns: [], runs: [], points: [] } : best
+      best.crossed > 0
+        ? { ...best, kind: 'search', turns: [], runs: [], points: [], pieces: [] }
+        : best
     )
   }
 
