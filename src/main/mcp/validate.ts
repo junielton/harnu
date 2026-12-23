@@ -35,6 +35,7 @@ import {
   parseMemoryPage,
   validateEntry
 } from './memory-core'
+import { EVIDENCE_MAX, TYPED_TITLE_MAX } from './memory-pages-core'
 import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-ops'
 import { isDayList } from '../automations/times-core'
 import { isProjectPath } from '../automations/events-core'
@@ -436,9 +437,16 @@ const MemoryAppendSchema = z.object({
     .string()
     .regex(/^mnt-[0-9a-f]{8}$/, 'mission is a mission id like mnt-1a2b3c4d')
     .optional(),
-  // Typed pages. The store checks how many links there are and what each one is (`BAD_ENTRY`).
-  title: z.string().max(500).optional(),
-  evidence: z.array(z.string().max(300)).max(20).optional()
+  // Typed pages. The store's limits apply here too, so the operator is never asked to approve a
+  // write that must fail; what each link is, the store checks (`BAD_ENTRY`).
+  title: z
+    .string()
+    .refine(
+      (t) => t.trim().length <= TYPED_TITLE_MAX,
+      `a title is at most ${TYPED_TITLE_MAX} characters`
+    )
+    .optional(),
+  evidence: z.array(z.string().max(300)).max(EVIDENCE_MAX).optional()
 })
 
 /**
