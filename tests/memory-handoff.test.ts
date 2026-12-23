@@ -905,6 +905,88 @@ describe('what a starting session is given', () => {
     })
   })
 
+  // A compaction alone appends hundreds of kilobytes of summary and re-attached files, so on a
+  // real conversation the last read holds no prompt at all.
+  it('compact reads further back when an end of the transcript holds no prompt', async () => {
+    givenPage('the work')
+    const filler = JSON.stringify({
+      type: 'assistant',
+      message: { role: 'assistant', content: 'ASSISTANT-WORDS '.repeat(100) }
+    })
+    const fill = (): string[] => Array.from({ length: 200 }, () => filler)
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        ...fill(),
+        // One line longer than a whole read: a pasted screenshot.
+        typed([
+          { type: 'image', source: { data: 'A'.repeat(200_000) } },
+          { type: 'text', text: 'FIRST-PROMPT with a screenshot' }
+        ]),
+        ...fill(),
+        ...fill(),
+        ...fill(),
+        ...fill(),
+        typed('LATEST-PROMPT é ship it'),
+        ...fill(),
+        typed('SUMMARY-WORDS', { isCompactSummary: true }),
+        ...fill(),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    const block = context.slice(context.indexOf('<harnu-session-prompts>'))
+    expect(block).toContain('First:\n- FIRST-PROMPT with a screenshot')
+    expect(block).toContain('Latest:\n- LATEST-PROMPT é ship it')
+    for (const dropped of ['SUMMARY-WORDS', 'ASSISTANT-WORDS'])
+      expect(context).not.toContain(dropped)
+
+    // Every prompt at the start, then only the session's own work: they are the latest too.
+    writeFileSync(
+      path,
+      [
+        typed('ONLY-FIRST'),
+        typed('ONLY-SECOND ' + 'z'.repeat(900)),
+        typed('ONLY-THIRD'),
+        ...fill(),
+        ''
+      ].join('\n')
+    )
+    const again = await boot('compact', {}, path)
+    expect(again).toContain('First:\n- ONLY-FIRST')
+    expect(again).toMatch(/Latest:\n(- .*\n)*- ONLY-THIRD/)
+    expect(again.match(/ONLY-THIRD/g)).toHaveLength(1)
+  })
+
+  it('compact counts a prompt typed while the session was working', async () => {
+    givenPage('the work')
+    const queued = (prompt: unknown, kind = 'human'): string =>
+      JSON.stringify({
+        type: 'attachment',
+        attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind }, prompt }
+      })
+    const path = join(tmp, `${STARTING}.jsonl`)
+    writeFileSync(
+      path,
+      [
+        typed('FIRST-PROMPT'),
+        queued('QUEUED-PROMPT and rename it too'),
+        queued([{ type: 'text', text: 'QUEUED-WITH-IMAGE' }]),
+        queued('PEER-WORDS', 'peer'),
+        queued('[harnu-comment] pane — INJECTED-WORDS'),
+        ''
+      ].join('\n')
+    )
+
+    const context = await boot('compact', {}, path)
+    expect(context).toContain('- QUEUED-PROMPT and rename it too')
+    expect(context).toContain('- QUEUED-WITH-IMAGE')
+    expect(context).not.toContain('PEER-WORDS')
+    expect(context).not.toContain('INJECTED-WORDS')
+  })
+
   it('a newer session is named in one line', async () => {
     givenPage('the work')
     const lines = async (sessions: RepoSession[]): Promise<string[]> =>
