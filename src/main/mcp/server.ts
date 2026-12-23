@@ -728,10 +728,13 @@ async function buildConfirmDisclosure(
       const watches = Array.isArray(args.watches) ? args.watches.map(String) : []
       if (watches.length > 0) named.push(`Watches: ${watches.map(escapeForConfirm).join(', ')}`)
       const fields = named.length > 0 ? `${named.join('\n')}\n\n` : ''
+      // A write that replaces something does touch the older one (it gains `superseded_by`).
+      const stamp =
+        page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'
+      const promise = replaced ? `${stamp}.` : `Frontmatter/status is never touched; ${stamp}.`
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
-        `Action: ${mode}. Frontmatter/status is never touched; ` +
-        `${page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'}.\n\n` +
+        `Action: ${mode}. ${promise}\n\n` +
         fields +
         `Entry:\n\n${entry}`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
