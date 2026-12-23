@@ -4,7 +4,7 @@ import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
-import { useMemoryStore } from '../stores/memory'
+import { pageProse, useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
@@ -86,7 +86,7 @@ const data = computed<MemoryPaneData | null>(() =>
 const activePageContent = computed<string | null>(() => {
   const d = data.value
   if (!d) return null
-  if (tab.value === 'hot') return d.hot
+  if (tab.value === 'hot') return d.hot && pageProse(d.hot)
   if (tab.value === 'decisions') return d.decisions
   return null
 })
