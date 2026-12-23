@@ -191,7 +191,7 @@ describe('the engine state of a folder that goes off', () => {
   }
 
   /** The real reader over real files, so what is saved is what was really read. */
-  async function digestedWhileOn(state?: DigestState) {
+  async function digestedWhileOn() {
     for (const id of ['on-said', 'on-other'])
       for (let i = 0; i < 3; i++) say(id, ON_WORDS, `2026-12-23T10:0${i}:00.000Z`)
     const saved: DigestState[] = []
