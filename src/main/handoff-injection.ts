@@ -70,7 +70,16 @@ export interface BootAnswer {
   delivered: () => void
 }
 
-export type SessionStartAnswerer = (body: Record<string, unknown>) => Promise<BootAnswer | null>
+/** What Harnu knows about a start that the hook body does not say. */
+export interface StartOrigin {
+  /** The session a fork copied, from the fork's own hook URL. */
+  forkOf?: string
+}
+
+export type SessionStartAnswerer = (
+  body: Record<string, unknown>,
+  from?: StartOrigin
+) => Promise<BootAnswer | null>
 
 // ---- The record -------------------------------------------------------------
 
@@ -224,6 +233,9 @@ async function fleetSessions(folder: string, checkout?: string): Promise<NewerSe
   )
 }
 
+/** The session that wrote a page, from its front matter. */
+const writerOf = (page: string): string | undefined => /^session: (\S+)$/m.exec(page)?.[1]
+
 /** The newest session active after the page was written, other than the one starting. */
 function newerThan(
   sessions: NewerSession[],
@@ -231,7 +243,7 @@ function newerThan(
   page: string,
   starting: string
 ): NewerSession | undefined {
-  const writer = /^session: (\S+)$/m.exec(page)?.[1]
+  const writer = writerOf(page)
   const since = Date.parse(generated)
   return sessions
     .filter(
@@ -259,7 +271,7 @@ export function createSessionStartInjection(
   over: Partial<InjectionDeps> = {}
 ): SessionStartAnswerer {
   const deps = { ...defaults, ...over }
-  return async (body) => {
+  return async (body, from) => {
     const text = (value: unknown): string => (typeof value === 'string' ? value : '')
     const source = text(body.source)
     const cwd = text(body.cwd)
@@ -289,8 +301,17 @@ export function createSessionStartInjection(
 
     // A resumed or forked conversation already holds whatever was written before its last line.
     if (source === 'resume' || source === 'fork') {
-      const last = transcript ? await lastLineTime(transcript) : null
-      if (last && !(Date.parse(generated) > Date.parse(last))) return null
+      // The conversation this one carries: its own, or the one a fork copied. A fork's own file is
+      // not written yet when it starts, so the source's stands for it.
+      const held = source === 'fork' && from?.forkOf ? from.forkOf : sessionId
+      const file =
+        held === sessionId || !transcript
+          ? transcript
+          : path.join(path.dirname(transcript), `${held}.jsonl`)
+      const last = file ? await lastLineTime(file) : null
+      // Its own page says nothing it does not hold, however late the page was written.
+      if (last && (writerOf(picked.page) === held || !(Date.parse(generated) > Date.parse(last))))
+        return null
     }
 
     const sessions = await within(deps.sessions(cwd, loc.checkout), SESSIONS_WAIT_MS, null)
