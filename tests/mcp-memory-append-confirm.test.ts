@@ -34,6 +34,7 @@ import { handleToolCall, registerMcpServer } from '../src/main/mcp/server'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { createConfirmCore, type ConfirmCore, type ConfirmWire } from '../src/main/mcp/confirm-core'
 import { writeMcpAsk } from '../src/main/mcp/prefs'
+import { appendMemoryEntry, resolveMemoryLocation } from '../src/main/mcp/memory-store'
 import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
 import { realTmpdir } from './helpers/tmp'
 
@@ -106,10 +107,83 @@ describe('memory_append confirm', () => {
     expect(prompt.match(/^Entry:$/gm)).toHaveLength(1)
   })
 
+  /** Write to the repo's memory for real, so the confirm has something to name. */
+  async function seed(page: string, entry: string, extra: Record<string, unknown> = {}) {
+    const { memoryDir } = await resolveMemoryLocation(h.repo)
+    const res = await appendMemoryEntry({
+      memoryDir,
+      page,
+      entry,
+      author: 'agent',
+      now: Date.parse('2026-11-04T10:00:00Z'),
+      ...extra
+    })
+    if (!res.ok) throw new Error(`${res.error}: ${res.detail}`)
+    return { id: res.entryId!, page: res.page }
+  }
+
+  const typedArgs = {
+    page: 'pages/rule-x',
+    title: 'Wake on events',
+    evidence: ['[[decisions]]'],
+    entry: 'Poll only as a fallback.'
+  }
+
+  it('names the decisions entry a typed page replaces, and the watches', async () => {
+    const old = await seed('decisions', '## Poll every minute')
+
+    const prompt = await promptFor({
+      ...typedArgs,
+      supersedes: old.id,
+      watches: ['src/main/pty.ts', 'wake']
+    })
+
+    expect(prompt).toContain(`Replaces: ${old.id} "Poll every minute" (decisions)\n`)
+    expect(prompt).toContain('Watches: src/main/pty.ts, wake\n')
+  })
+
+  it('says the same for a decisions write', async () => {
+    const old = await seed('decisions', '## Retry three times')
+
+    const prompt = await promptFor({
+      page: 'decisions',
+      entry: 'Retry once.',
+      supersedes: old.id,
+      watches: ['retry']
+    })
+
+    expect(prompt).toContain(`Replaces: ${old.id} "Retry three times" (decisions)\n`)
+    expect(prompt).toContain('Watches: retry\n')
+    expect(prompt).toContain('Entry:\n\nRetry once.')
+  })
+
+  it('names the typed page it replaces, its title spelled out', async () => {
+    const old = await seed('pages/rule-x', 'Body.', {
+      title: 'Old \u202e rule',
+      evidence: ['[[decisions]]']
+    })
+
+    const prompt = await promptFor({ ...typedArgs, supersedes: old.id })
+
+    expect(prompt).toContain(`Replaces: ${old.id} "Old \\u{202e} rule" (${old.page})\n`)
+  })
+
+  it('says when the id it would replace is not in this memory', async () => {
+    const prompt = await promptFor({
+      page: 'decisions',
+      entry: 'Body.',
+      supersedes: 'e-00000000'
+    })
+
+    expect(prompt).toContain('Replaces: e-00000000 (not found in this memory)\n')
+  })
+
   it('leaves the confirm of a decisions entry as it was', async () => {
     const prompt = await promptFor({ page: 'decisions', entry: 'Poll every minute.' })
     expect(prompt).toContain('Action: append to the body.')
     expect(prompt).not.toContain('Title:')
     expect(prompt).not.toContain('Evidence')
+    expect(prompt).not.toContain('Replaces:')
+    expect(prompt).not.toContain('Watches:')
   })
 })
