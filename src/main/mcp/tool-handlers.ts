@@ -623,10 +623,10 @@ const memoryReadHandler: Handler = async (args) => {
   const folder = strField(args, 'folder') ?? ''
   const { memoryDir } = await resolveMemoryLocation(folder)
   const page = strField(args, 'page')
-  // U2: `cards`, `sessions` and `learning` are reserved list views, handled before the page gate
-  // (they never collide with a page file: the gate accepts only hot | decisions | index at the
-  // root, and a `learning/<name>` page always has its directory prefix).
-  if (page === 'cards' || page === 'sessions' || page === 'learning') {
+  // U2: `cards`, `sessions`, `learning` and `pages` are reserved list views, handled before the
+  // page gate (they never collide with a page file: the gate accepts only hot | decisions | index
+  // at the root, and a `learning/<name>` or `pages/<name>` page has its directory prefix).
+  if (page === 'cards' || page === 'sessions' || page === 'learning' || page === 'pages') {
     const limit = typeof args.limit === 'number' ? args.limit : undefined
     const list = await readMemoryList(memoryDir, {
       view: page,
@@ -2032,6 +2032,9 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
     ...(strField(args, 'supersedes') ? { supersedes: strField(args, 'supersedes') } : {}),
     ...(Array.isArray(args.watches) ? { watches: args.watches.map(String) } : {}),
     ...(strField(args, 'mission') ? { mission: strField(args, 'mission') } : {}),
+    // Memory U3: a typed page's title and evidence.
+    ...(strField(args, 'title') ? { title: strField(args, 'title') } : {}),
+    ...(Array.isArray(args.evidence) ? { evidence: args.evidence.map(String) } : {}),
     now: Date.now()
   })
   if (!res.ok) return errorResult(`${res.error}: ${res.detail}`)
