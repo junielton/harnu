@@ -10,7 +10,11 @@ const ipc = vi.hoisted(() => ({
 vi.mock('electron', async () => {
   const os = await import('node:os')
   return {
-    app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+    app: {
+      getPath: (): string => realTmpdir(),
+      isPackaged: false,
+      getAppPath: () => process.cwd()
+    },
     dialog: {},
     shell: {},
     BrowserWindow: class {},
