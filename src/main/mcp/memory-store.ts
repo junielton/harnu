@@ -442,6 +442,8 @@ export async function appendMemoryEntry(input: {
   branch?: string
   sessionId?: string
   now: number
+  /** The date the entry's stamp carries, when it is not the day it is written (an import). */
+  stampAt?: number
   /** Central storage (T89): seed `where.md` pointing back at this source project. */
   backlink?: { sourcePath: string }
   /** Campaign ch.6: the mission this entry is recorded for — stamped into `provenance.mission`. */
@@ -473,7 +475,10 @@ export async function appendMemoryEntry(input: {
       }
     }
 
-    const provenance: Provenance = { author: input.author, at: formatMemoryDate(input.now) }
+    const provenance: Provenance = {
+      author: input.author,
+      at: formatMemoryDate(input.stampAt ?? input.now)
+    }
     if (input.branch) provenance.branch = input.branch
     if (input.sessionId) provenance.sessionId = input.sessionId
     if (input.mission) provenance.mission = input.mission

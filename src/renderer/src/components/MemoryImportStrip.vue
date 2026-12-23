@@ -1,0 +1,147 @@
+<script setup lang="ts">
+import { computed, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import Button from './ui/Button.vue'
+import { useMemoryImportStore } from '../stores/memory-import'
+import { useMemoryStore } from '../stores/memory'
+import type { MemoryImportState } from '../../../preload'
+
+/**
+ * The foot of the Memory pane (design.md §6 — Memory pane, "Import older sessions"): one line and
+ * one button until it is pressed, then what the import would do, its progress and its result.
+ * Below the scroll body, so nothing in the list moves as it changes.
+ */
+const props = defineProps<{ folder: string }>()
+const emit = defineEmits<{ imported: [] }>()
+
+const { t } = useI18n()
+const imports = useMemoryImportStore()
+const memory = useMemoryStore()
+
+const state = computed<MemoryImportState>(() => imports.peek(props.folder) ?? { phase: 'idle' })
+
+onMounted(() => void imports.send(props.folder, 'state'))
+watch(
+  () => props.folder,
+  (folder) => void imports.send(folder, 'state')
+)
+// The pages are on disk by the end of a run: the timeline above has to show them.
+watch(
+  () => state.value.phase,
+  (phase, before) => {
+    if (phase === 'done' && before === 'running') emit('imported')
+  }
+)
+
+/** The sessions left out, each reason with its count. */
+function leftOut(skipped: Extract<MemoryImportState, { phase: 'nothing' }>['skipped']): string {
+  const list = Object.entries(skipped)
+    .map(([why, count]) => t(`memoryPane.import.skip.${why}`, { count }))
+    .join(', ')
+  return list ? t('memoryPane.import.leftOut', { list }) : ''
+}
+
+/** The sentences of the current state, one per line. */
+const lines = computed<string[]>(() => {
+  const s = state.value
+  const out: string[] = []
+  switch (s.phase) {
+    case 'idle':
+      out.push(t('memoryPane.import.idle'))
+      break
+    case 'scanning':
+      out.push(t('memoryPane.import.counting'))
+      break
+    case 'off':
+      out.push(t('memoryPane.import.off'))
+      break
+    case 'nothing':
+      out.push(t('memoryPane.import.nothing'), leftOut(s.skipped))
+      break
+    case 'ready':
+      out.push(
+        t('memoryPane.import.ready', { count: s.count, from: s.from, to: s.to }, s.count),
+        t('memoryPane.import.local'),
+        s.gone ? t('memoryPane.import.gone', { count: s.gone }, s.gone) : '',
+        s.beforeOn ? t('memoryPane.import.beforeOn', { count: s.beforeOn }) : '',
+        leftOut(s.skipped)
+      )
+      break
+    case 'running':
+      out.push(t('memoryPane.import.writing', { done: s.done, total: s.total }))
+      break
+    case 'done':
+      out.push(
+        s.stopped ? t(`memoryPane.import.stopped.${s.stopped}`) : '',
+        t('memoryPane.import.written', { count: s.counts.written }, s.counts.written),
+        s.counts.failed ? t('memoryPane.import.failed', { count: s.counts.failed }) : '',
+        leftOut(s.counts.skipped)
+      )
+      break
+    case 'error':
+      out.push(t(`memoryPane.import.error.${s.reason}`))
+      break
+  }
+  return out.filter(Boolean)
+})
+
+const progress = computed<number | null>(() =>
+  state.value.phase === 'running' ? (state.value.done / state.value.total) * 100 : null
+)
+
+const send = (action: 'scan' | 'start' | 'stop' | 'dismiss'): void =>
+  void imports.send(props.folder, action)
+
+async function turnOn(): Promise<void> {
+  await memory.setSessionDigestsEnabled(props.folder, true)
+  send('scan')
+}
+</script>
+
+<template>
+  <div
+    class="shrink-0 border-t border-border bg-surface"
+    style="padding: 6px 8px"
+    data-testid="memory-import"
+    :data-phase="state.phase"
+  >
+    <div class="flex items-center" style="gap: 8px; min-height: 24px">
+      <div class="min-w-0 flex-1 text-text-3" style="font-size: 11px; line-height: 1.45">
+        <div v-for="line in lines" :key="line">{{ line }}</div>
+      </div>
+      <Button v-if="state.phase === 'idle'" size="xs" variant="ghost" @click="send('scan')">
+        {{ $t('memoryPane.import.open') }}
+      </Button>
+      <template v-else-if="state.phase === 'ready'">
+        <Button size="xs" variant="primary" @click="send('start')">
+          {{ $t('memoryPane.import.run') }}
+        </Button>
+        <Button size="xs" variant="ghost" @click="send('dismiss')">
+          {{ $t('memoryPane.import.cancel') }}
+        </Button>
+      </template>
+      <Button v-else-if="state.phase === 'running'" size="xs" variant="ghost" @click="send('stop')">
+        {{ $t('memoryPane.import.stop') }}
+      </Button>
+      <template v-else-if="state.phase !== 'scanning'">
+        <Button v-if="state.phase === 'off'" size="xs" variant="soft" @click="turnOn">
+          {{ $t('memoryPane.import.turnOn') }}
+        </Button>
+        <Button size="xs" variant="ghost" @click="send('dismiss')">
+          {{ $t('memoryPane.import.close') }}
+        </Button>
+      </template>
+    </div>
+    <div
+      v-if="progress !== null"
+      class="overflow-hidden rounded-xs bg-surface-2"
+      style="height: 3px; margin-top: 4px"
+      role="progressbar"
+      :aria-valuenow="Math.round(progress)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <div class="h-full bg-accent" :style="{ width: `${progress}%` }" />
+    </div>
+  </div>
+</template>

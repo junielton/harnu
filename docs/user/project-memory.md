@@ -53,7 +53,7 @@ While they are off:
 
 The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file if you can; removing it turns digests on everywhere, for sessions of the last 7 days too. Cleanup can also digest older sessions of removed worktrees once the file is gone.
 
-Turning digests back on does not go back for the sessions that ran while they were off: a session is digested only if it was active after that moment. A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
+Turning digests back on does not go back by itself for the sessions that ran while they were off: on its own, Harnu digests a session only if it was active after that moment. You can still ask for them with [Import older sessions](#importing-older-sessions). A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
 
 ## What a digest records
 
@@ -121,6 +121,19 @@ Nothing is given either when Harnu's per-session hooks are switched off (`inject
 ## When a digest can't be written
 
 If project memory refuses a digest or the write fails, the Activity bell shows one **Memory digest failed** notice with the folder and the reason, at most once an hour per folder. A session that is simply too short, has nothing new, or sits in a folder Harnu will not write to is not a failure and posts nothing.
+
+## Importing older sessions
+
+Harnu digests sessions as they end, and looks back 7 days for the ones it missed. For anything older, open the Memory pane on the **Timeline** tab (or on a folder that has no memory yet) and press **Import older sessions**. Nothing is written yet: the line at the foot of the pane says how many sessions would be digested, from which dates, how many ran in a folder that is gone or while digests may have been off, and what is left out and why. **Import** starts it; **Cancel** puts it away.
+
+While it runs it shows how far it is, and **Stop** ends it after the session being written. What was written stays, and running it again picks up the rest. It ends with the count of digests written, left out and failed. Closing the pane does not stop it; quitting Harnu does.
+
+- **No model is called and nothing is sent anywhere.** It reads the transcripts and git on your machine, and masks secrets as any digest does.
+- **Which sessions.** Those of the folder and of its worktrees that share its memory, with at least three of your messages, not running now. Automation runs and Harnu's own helper calls are not sessions of yours and are left out. A session whose worktree was removed gets the removed-folder digest.
+- **The session's own date and branch.** The file name, the heading ("imported, last active 2026-03-04") and the provenance line carry the day of the session's last activity, so old sessions do not pile up on today. `hot.md` is not written, and the handoff does not quote imported digests.
+- **Commits.** Only the session's own, from its own time, on its own branch. Where that branch is gone, the digest says no commits are claimed.
+- **Never twice.** A session with a digest under any date, in `sessions/` or `archive/`, is skipped.
+- **The folder's switch.** With digests off for the folder, the pane says so and offers to turn them on; nothing is imported behind the switch, and turning them off during a run stops it.
 
 ## The memory pane
 
