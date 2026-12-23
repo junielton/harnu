@@ -798,6 +798,14 @@ describe('drawCanvasHandler — canvas map S-3: Harnu places the nodes', () => {
     expect(onDisk.meta.layout).toBe('down')
   })
 
+  // A handler receives the caller's own arguments, so an omitted `ops` is not there at all.
+  it('takes `layout` when `ops` is left out altogether', async () => {
+    const res = await drawCanvasHandler({ folder, layout: 'rows' }, ctxFor())
+    expect(res.isError).toBeFalsy()
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    expect(onDisk.meta.layout).toBe('rows')
+  })
+
   it('refuses `layout` together with a position and writes nothing', async () => {
     const before = readFileSync(canvasPath)
     const res = await drawCanvasHandler(
