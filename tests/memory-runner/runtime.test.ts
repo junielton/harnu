@@ -197,7 +197,7 @@ async function turn(r: Repo, on: boolean): Promise<void> {
 
 async function pin(...repos: Repo[]): Promise<void> {
   write(
-    path.join(env.userData, 'user-projects.json'),
+    path.join(env.userData, 'projects.json'),
     JSON.stringify({
       version: 1,
       projects: repos.map((r) => ({ path: r.path, alias: path.basename(r.path) }))
@@ -265,10 +265,15 @@ async function reported(r: Repo, since: number): Promise<TickReport> {
   return (await report(r)) as TickReport
 }
 
-/** Moves to the runner's next look and returns what it reported for `r`. */
+/**
+ * Moves to the runner's next look, `ms` from now, and returns what it reported for `r`. A long
+ * wait only moves the clock: firing every timer of it would time a call out before its process,
+ * which runs in real time, could answer.
+ */
 async function beat(r: Repo, ms = 5_000): Promise<TickReport> {
   const since = Date.now() + 1
-  await advance(ms)
+  vi.setSystemTime(Date.now() + ms - 5_000)
+  await advance(5_000)
   return reported(r, since)
 }
 
@@ -652,14 +657,16 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
     await pin(r)
     digest(r, TODAY, 1)
     digest(r, TODAY, 2)
-    answer(reply([proposal('One file per note')]))
+    // A proposal replaces the page it names only when both are about the same thing.
+    const about = { watches: ['notes-store'] }
+    answer(reply([proposal('One file per note', about)]))
     await turn(r, true)
     await beat(r)
     const old = pages(r)[0]
     const oldFile = path.join(r.memoryDir, 'pages', old)
     const oldId = /^id: (e-[0-9a-f]+)/m.exec(fs.readFileSync(oldFile, 'utf8'))?.[1] as string
 
-    const replacing = proposal('One folder per note', { supersedes: oldId })
+    const replacing = proposal('One folder per note', { ...about, supersedes: oldId })
     answer(reply([replacing]))
     await beat(r, 2 * MINUTE + 5_000)
     expect(pages(r)).toHaveLength(2)

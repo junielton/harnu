@@ -32,6 +32,7 @@ export type FolderAction =
   | 'worktreeMd'
   | 'askAgentWorktreeMd'
   | 'toggleAutoOrganize'
+  | 'toggleMemoryConsolidation'
   | 'toggleOrchestratorDefault'
   | 'toggleHidden'
   | 'removeWorktree'
@@ -53,8 +54,8 @@ export interface FolderActionContext {
  * The Folder menu's visibility rule for one action — the single place it is
  * written. New worktree and the WORKTREE.md pair only make sense in a git repo;
  * Remove worktree only on a linked worktree (never the main checkout); a linked
- * worktree inherits auto-organize from its main checkout, so it never offers
- * it. The older / archived peeks show only when there is something to reveal.
+ * worktree inherits auto-organize and memory consolidation from its main
+ * checkout, so it never offers them. The older / archived peeks show only when there is something to reveal.
  */
 export function folderActionVisible(action: FolderAction, ctx: FolderActionContext): boolean {
   switch (action) {
@@ -65,6 +66,7 @@ export function folderActionVisible(action: FolderAction, ctx: FolderActionConte
     case 'removeWorktree':
       return ctx.linkedWorktree
     case 'toggleAutoOrganize':
+    case 'toggleMemoryConsolidation':
       return !ctx.linkedWorktree
     case 'toggleOlder':
       return ctx.olderCount > 0
@@ -268,6 +270,7 @@ export function useFolderMenuActions(): FolderMenuActions {
     askAgentWorktreeMd,
     toggleAutoOrganize: (p) =>
       void flip(() => sessions.setFolderAutoOrganize(p, !sessions.isFolderAutoOrganizeOn(p))),
+    toggleMemoryConsolidation: (p) => void flip(() => sessions.toggleMemoryConsolidation(p)),
     toggleOrchestratorDefault: (p) =>
       void flip(() =>
         sessions.setFolderOrchestratorDefault(p, !sessions.orchestratorDefaultPaths.has(p))
