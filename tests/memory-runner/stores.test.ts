@@ -299,16 +299,16 @@ describe('what the stager reads', () => {
     }
     const size = (text: string): number => Buffer.byteLength(text)
     // What is read of a transcript, from its end.
-    const window = 32 * 1024 * 1024
+    const tail = 32 * 1024 * 1024
     // The window opens this many bytes into the cut line.
     const into = 4_001
-    const fill = filler(window + into - size(cutLine) - size(recent))
+    const fill = filler(tail + into - size(cutLine) - size(recent))
     const file = write(
       path.join(root, 'projects', `${SESSION}.jsonl`),
       oldest + cutLine + fill + recent
     )
     const bytes = fs.readFileSync(file)
-    const opensAt = bytes.length - window
+    const opensAt = bytes.length - tail
     expect(bytes[opensAt] & 0xc0).toBe(0x80)
     fleet.folders = [folder(checkout, SESSION, file)]
 
