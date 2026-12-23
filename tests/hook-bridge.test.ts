@@ -599,3 +599,36 @@ describe('SessionStart boot injection', () => {
     expect(Date.now() - began).toBeLessThan(2_000)
   })
 })
+
+describe('a PreCompact posted by two installs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // Memory U2 S-3: the global install and the per-session settings both post it, and each post
+  // that reaches the observers writes the handoff at once.
+  it('reaches the observers once', async () => {
+    let now = Date.parse('2026-12-23T12:00:00.000Z')
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const seen: string[] = []
+    const server = await startHookServer((ev) => seen.push(`${ev.event}:${ev.sessionId}`), 'tok')
+    const compact = (session: string): Promise<{ status: number; text: string }> =>
+      post(server.port, '/hook/tok/PreCompact/_', { session_id: session })
+    try {
+      const both = await Promise.all([compact('one'), compact('one')])
+      expect(both.map((r) => [r.status, r.text])).toEqual([
+        [200, '{}'],
+        [200, '{}']
+      ])
+      expect(seen).toEqual(['PreCompact:one'])
+      await compact('two')
+      expect(seen).toEqual(['PreCompact:one', 'PreCompact:two'])
+      // A later compaction of the same session is its own edge.
+      now += 6_000
+      await compact('one')
+      expect(seen).toEqual(['PreCompact:one', 'PreCompact:two', 'PreCompact:one'])
+    } finally {
+      await server.close()
+    }
+  })
+})
