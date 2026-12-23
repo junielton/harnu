@@ -430,7 +430,7 @@ describe('what the stager reads', () => {
       watches: ['src/a.ts', 'notes'],
       author: 'human',
       validFrom: '2026-10-01',
-      bodyHash: bodyHash('## Live entry\n\nWhy it holds.')
+      bodyHash: bodyHash('Why it holds.')
     })
     expect(live.find((t) => t.id === 'e-33333333')).toEqual({
       id: 'e-33333333',
@@ -442,6 +442,53 @@ describe('what the stager reads', () => {
       validFrom: '2026-10-05',
       bodyHash: bodyHash('The trap.')
     })
+  })
+
+  it('knows an exact repeat of an entry by its body, or by its title when it has no body', async () => {
+    write(
+      path.join(memoryDir, 'decisions.md'),
+      [
+        decision(
+          '## Keep notes as files\n\nOne file per note.',
+          'e-aaaaaaaa · valid_from=2026-10-01'
+        ),
+        decision('## Only a heading', 'e-bbbbbbbb · valid_from=2026-10-02')
+      ].join('\n')
+    )
+
+    expect((await readLiveTargets(memoryDir)).map((t) => t.bodyHash)).toEqual([
+      bodyHash('One file per note.'),
+      bodyHash('## Only a heading')
+    ])
+  })
+
+  it('reads no transcript that is a link, or that sits in a bot home behind a linked directory', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    const spans = async (file: string): Promise<string> => {
+      fleet.folders = [folder(checkout, SESSION, file)]
+      return (await stage()).input.text
+    }
+
+    const elsewhere = transcript(path.join(root, 'elsewhere', 'a.jsonl'), 'SENTINEL-LINKED-FILE')
+    const link = path.join(root, 'projects', `${SESSION}.jsonl`)
+    fs.mkdirSync(path.dirname(link), { recursive: true })
+    fs.symlinkSync(elsewhere, link)
+    expect(await spans(link)).not.toContain('SENTINEL')
+
+    const bots = path.join(checkout, '.harnu', 'bots', 'scout', 'journal')
+    transcript(path.join(bots, 'b.jsonl'), 'SENTINEL-BOT-HOME')
+    fs.symlinkSync(bots, path.join(root, 'linked-journal'))
+    expect(await spans(path.join(root, 'linked-journal', 'b.jsonl'))).not.toContain('SENTINEL')
+  })
+
+  it('reads no transcript of a session that ran in a bot home, wherever its transcript is', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    const bots = path.join(checkout, '.harnu', 'bots', 'scout')
+    fs.mkdirSync(bots, { recursive: true })
+    const file = transcript(path.join(root, 'projects', `${SESSION}.jsonl`), 'SENTINEL-BOT-SESSION')
+    fleet.folders = [folder(bots, SESSION, file)]
+
+    expect((await stage()).input.text).not.toContain('SENTINEL')
   })
 
   it('lists the digests in name order, rollups and other files left out', async () => {

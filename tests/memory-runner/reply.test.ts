@@ -103,6 +103,7 @@ describe('proposals are parsed, refused and never written', () => {
   it('fails the tick on an error result or one that does not parse, and still says what it cost', () => {
     const failed = [
       envelope('Credit balance is too low', { is_error: true }),
+      envelope(JSON.stringify({ proposals: [proposal(1)] }), { is_error: true }),
       envelope('No JSON here.'),
       envelope('{"proposals": [}'),
       envelope('{"pages": []}'),
