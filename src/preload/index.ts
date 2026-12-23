@@ -163,6 +163,8 @@ import type { CanvasReadResult } from '../main/canvas-read'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
 import type {
+  ConsolidationSetResult,
+  ConsolidationViewResult,
   HandoffInjectionResult,
   LastInjectionResult,
   MemoryReadResult,
@@ -379,6 +381,7 @@ export type {
 export type { MemoryReadResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
 export type { SessionDigestsResult } from '../main/memory-ipc'
+export type { ConsolidationView, TickReport } from '../main/memory-runner/runtime'
 export type { MemoryPaneData } from '../main/mcp/memory-store'
 export type { DigestMeta } from '../main/mcp/memory-core'
 // T89 configurable memory location: the config union + the IPC envelopes the
@@ -2123,6 +2126,11 @@ const api = {
     ipcRenderer.on('memory:import:changed', listener)
     return () => ipcRenderer.removeListener('memory:import:changed', listener)
   },
+  // Memory U3: a repo's consolidation switch (off by default) and what its last sweep did.
+  memoryConsolidationSet: (folder: string, on: boolean): Promise<ConsolidationSetResult> =>
+    ipcRenderer.invoke('memory:consolidation:set', { folder, on }),
+  memoryConsolidationView: (folder: string): Promise<ConsolidationViewResult> =>
+    ipcRenderer.invoke('memory:consolidation:view', { folder }),
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),

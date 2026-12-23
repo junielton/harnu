@@ -1,8 +1,19 @@
 <script setup lang="ts">
 import TagMenuRow from './TagMenuRow.vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
+import Dialog from './ui/Dialog.vue'
+import Button from './ui/Button.vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  watch,
+  useId,
+  type ComponentPublicInstance
+} from 'vue'
 import {
   Bot,
+  Brain,
   Recycle,
   RotateCcw,
   ChevronRight,
@@ -83,6 +94,7 @@ const modes = useModesStore()
 const { t } = useI18n()
 // T486 §3.4: the items' functions, shared with their keybindings (AC-37).
 const folderActions = useFolderMenuActions()
+const consolidationBodyId = `memory-consolidation-body-${useId()}`
 // Tabs shell S-10: Open in editor and Open folder act on this menu's folder.
 const outside = useFolderActions()
 const editorButton = useEditorButton()
@@ -278,7 +290,18 @@ const isAgentDenied = computed<boolean>(() => {
   return path ? sessions.agentDeniedPaths.has(path) : false
 })
 
-/** Block (or unblock) agents in the target folder. Non-destructive. */
+/**
+ * Memory U3: whether the target repository's memory consolidation is ON (default OFF). Per REPO,
+ * like auto-organize: a linked worktree has no entry and reads its repository's value.
+ */
+const isMemoryConsolidationOn = computed<boolean>(() => {
+  const path = menuState.value.projectPath
+  return path ? sessions.memoryConsolidationPaths.has(path) : false
+})
+
+/**
+ * Whether the menu's target folder currently has "new sessions start as
+ * Orchestrator" ON in the target folder. Non-destructive. */
 async function onToggleAgent(folderPath: string): Promise<void> {
   try {
     await sessions.setFolderAgentDenied(folderPath, !sessions.agentDeniedPaths.has(folderPath))
@@ -548,6 +571,19 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
             : t('folderMenu.autoOrganizeOn'),
           icon: LayoutList,
           onSelect: folderActions.run.toggleAutoOrganize
+        } satisfies MenuItem
+      ]
+    : []),
+  // Memory U3: per-repo. Turning it on opens the disclosure below, never flips at once.
+  ...(shows('toggleMemoryConsolidation')
+    ? [
+        {
+          id: 'memory-consolidation',
+          label: isMemoryConsolidationOn.value
+            ? t('folderMenu.memoryConsolidationOff')
+            : t('folderMenu.memoryConsolidationOn'),
+          icon: Brain,
+          onSelect: folderActions.run.toggleMemoryConsolidation
         } satisfies MenuItem
       ]
     : []),
@@ -1353,4 +1389,37 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </Teleport>
+  <!-- Memory U3: what turning consolidation on sends, said before the switch flips. -->
+  <Dialog
+    :open="sessions.consolidationPrompt !== null"
+    size="sm"
+    :title="$t('folderMenu.memoryConsolidationTitle')"
+    :subtitle="sessions.consolidationPrompt ? folderLabel(sessions.consolidationPrompt) : ''"
+    :describedby="consolidationBodyId"
+    initial-focus="[data-test='consolidation-cancel']"
+    data-test="consolidation-disclosure"
+    @close="sessions.cancelMemoryConsolidation()"
+  >
+    <p :id="consolidationBodyId" class="text-text-2" style="font-size: 12.5px; line-height: 19px">
+      {{ $t('folderMenu.memoryConsolidationDisclosure') }}
+    </p>
+    <template #footer>
+      <Button
+        variant="ghost"
+        size="sm"
+        data-test="consolidation-cancel"
+        @click="sessions.cancelMemoryConsolidation()"
+      >
+        {{ $t('actions.cancel') }}
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        data-test="consolidation-confirm"
+        @click="sessions.confirmMemoryConsolidation()"
+      >
+        {{ $t('folderMenu.memoryConsolidationConfirm') }}
+      </Button>
+    </template>
+  </Dialog>
 </template>

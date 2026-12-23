@@ -14,6 +14,11 @@ import {
   setSessionDigests
 } from './session-digests'
 import { readMemoryForFolder, resolveMemoryLocation, type MemoryPaneData } from './mcp/memory-store'
+import {
+  memoryConsolidationView,
+  setMemoryConsolidation,
+  type ConsolidationView
+} from './memory-runner/runtime'
 
 /**
  * Confined project-memory reader for the renderer (T79 S3). The memory UI (the
@@ -144,12 +149,33 @@ export async function writeSessionDigests(
   })
 }
 
+export type ConsolidationSetResult =
+  { ok: true; enabled: boolean } | { ok: false; code: MemoryDenyCode }
+export type ConsolidationViewResult =
+  { ok: true; data: ConsolidationView } | { ok: false; code: MemoryDenyCode }
+
 export function registerMemoryReadHandlers(): void {
   ipcMain.handle('memory:sessionDigests:get', (_e, args: { folder: string }) =>
     readSessionDigests(args?.folder ?? '')
   )
   ipcMain.handle('memory:sessionDigests:set', (_e, args: { folder: string; enabled: boolean }) =>
     writeSessionDigests(args?.folder ?? '', args?.enabled)
+  )
+  ipcMain.handle(
+    'memory:consolidation:set',
+    async (_e, args: { folder: string; on: boolean }): Promise<ConsolidationSetResult> => {
+      const at = await confine(args?.folder)
+      if (!at.ok) return at
+      return { ok: true, enabled: await setMemoryConsolidation(at.folder, args.on === true) }
+    }
+  )
+  ipcMain.handle(
+    'memory:consolidation:view',
+    async (_e, args: { folder: string }): Promise<ConsolidationViewResult> => {
+      const at = await confine(args?.folder)
+      if (!at.ok) return at
+      return { ok: true, data: await memoryConsolidationView(at.folder) }
+    }
   )
   ipcMain.handle('memory:read', (_e, args: { folder: string }): Promise<MemoryReadResult> => {
     const folder = args?.folder ?? ''
