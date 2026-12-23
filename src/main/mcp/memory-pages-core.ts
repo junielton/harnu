@@ -102,7 +102,12 @@ function scalar(value: string): string {
     !/: |\s#|:$|\s$|[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) &&
     !/^(true|false|null|yes|no|on|off|~)$/i.test(value) &&
     !/^[+.]?\d[\d_.:eE+-]*$/.test(value)
-  return plain ? value : JSON.stringify(value)
+  if (plain) return value
+  // JSON leaves U+2028/U+2029 as they are, and the parser's `.` stops at them: escape them too.
+  return JSON.stringify(value).replace(
+    /[\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16)}`
+  )
 }
 
 const singleQuoted = (value: string): string => `'${value.replace(/'/g, "''")}'`
