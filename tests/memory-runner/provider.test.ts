@@ -194,7 +194,32 @@ describe('where it looks', () => {
   })
 })
 
+describe('a settings file that says nothing', () => {
+  it.each([
+    ['is empty', ''],
+    ['is blank', ' \n\t\n'],
+    ['is a byte order mark', '\uFEFF']
+  ])('is no settings when it %s', async (_, text) => {
+    user(text)
+    project(text)
+    project(text, 'settings.local.json')
+    expect(await elsewhere()).toBe(false)
+  })
+
+  it('is told apart from another provider when it does not parse', async () => {
+    project('{ not json')
+    expect(await found()).toEqual({ unreadable: true })
+  })
+})
+
 describe('every folder of the repository', () => {
+  it('counts the main checkout when the switch is on a worktree outside it', async () => {
+    const outside = path.join(root, 'example-web-side')
+    fs.mkdirSync(outside, { recursive: true })
+    project({ apiKeyHelper: 'x' })
+    expect(await usesAnotherProvider(outside, checkout)).toEqual({ folder: 'example-web' })
+  })
+
   it('counts a worktree, and names it by its branch as its sidebar row does', async () => {
     inWorktree(worktree('example-web-search', 'feat/search'))
     expect(await found()).toEqual({ folder: 'feat/search' })
