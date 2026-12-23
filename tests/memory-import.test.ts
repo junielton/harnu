@@ -574,7 +574,11 @@ describe('I8: the switch', () => {
     writeFileSync(join(userData.dir, 'session-digests.json'), '{ not json')
     const subject = importer()
     await subject.scan(repo)
-    expect(await subject.state(repo)).toEqual({ phase: 'error', reason: 'switch-unreadable' })
+    expect(await subject.state(repo)).toEqual({
+      phase: 'error',
+      reason: 'switch-unreadable',
+      file: join(userData.dir, 'session-digests.json')
+    })
     await subject.start(repo)
     expect(pages()).toEqual([])
   })
@@ -588,6 +592,7 @@ describe('I8: the switch', () => {
     }
     expect(await run(importer(), repo, garble)).toMatchObject({
       stopped: 'switch-unreadable',
+      file,
       counts: { written: 1 }
     })
     expect(pages()).toHaveLength(1)

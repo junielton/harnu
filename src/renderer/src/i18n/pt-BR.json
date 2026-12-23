@@ -807,14 +807,12 @@
       },
       "stopped": {
         "operator": "Parado. O que foi gravado fica.",
-        "off": "Parado: os digests de sessão foram desligados.",
-        "switch-unreadable": "Parado: o arquivo da chave de digests não pode ser lido."
+        "off": "Parado: os digests de sessão foram desligados."
       },
       "nothing": "Nada para importar.",
       "off": "Os digests de sessão estão desligados nesta pasta.",
       "turnOn": "Ligar",
       "error": {
-        "switch-unreadable": "O arquivo da chave de digests não pode ser lido, então nada é importado.",
         "unsafe-root": "Esta pasta não guarda memória de projeto.",
         "failed": "Não foi possível contar as sessões."
       },

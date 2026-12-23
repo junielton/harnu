@@ -807,14 +807,12 @@
       },
       "stopped": {
         "operator": "Stopped. What was written stays.",
-        "off": "Stopped: session digests were turned off.",
-        "switch-unreadable": "Stopped: the digest switch file can't be read."
+        "off": "Stopped: session digests were turned off."
       },
       "nothing": "Nothing to import.",
       "off": "Session digests are off for this folder.",
       "turnOn": "Turn on",
       "error": {
-        "switch-unreadable": "The digest switch file can't be read, so nothing is imported.",
         "unsafe-root": "This folder keeps no project memory.",
         "failed": "Couldn't count the sessions."
       },
