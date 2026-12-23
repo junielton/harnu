@@ -869,7 +869,8 @@ describe('invisible and direction characters', () => {
     await consolidate(r, [
       proposal('Exports stay \u202Esmall\u202C \u200Btoday', {
         body: `Said\u2066 by ${family}\u{E0041}\u0007.`,
-        watches: ['ex\u200Bport']
+        // A watch with one is no watch: it is dropped, and the clean one stays.
+        watches: ['ex\u200Bport', 'export']
       })
     ])
 
