@@ -6,6 +6,7 @@ import { i18n } from '@renderer/i18n'
 import SidebarNeedsYou from '../src/renderer/src/components/SidebarNeedsYou.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
 import { useLayoutStore } from '../src/renderer/src/stores/layout'
+import { useMemoryStore } from '../src/renderer/src/stores/memory'
 import type { TaskState } from '../src/preload'
 
 /**
@@ -78,6 +79,26 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   document.body.innerHTML = ''
+})
+
+describe('memory proposals in Needs you', () => {
+  it('a repository with something waiting is a row that opens its Proposed tab', async () => {
+    ;(window as unknown as { api: Record<string, unknown> }).api.memoryProposalsWaiting = vi.fn(
+      async () => ({
+        ok: true,
+        data: [{ folder: FOLDER, alias: 'api-gateway', count: 2, since: Date.now() - MINUTE }]
+      })
+    )
+    seed([])
+    const w = await mountSection()
+
+    const row = w.get('[data-needs-you-memory]')
+    expect(row.text()).toContain('api-gateway')
+
+    await row.trigger('click')
+
+    expect(useMemoryStore().proposedAsked).toBe(FOLDER)
+  })
 })
 
 describe('questions in Needs you', () => {
