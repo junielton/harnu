@@ -698,6 +698,9 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
 
     expect(await view(r)).toEqual({
       enabled: true,
+      approval: false,
+      waiting: 1,
+      applied: 1,
       lastReport: done,
       oldestPending: TODAY,
       pending: 1
@@ -762,7 +765,7 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
     digest(r, TODAY, 1)
     digest(r, TODAY, 2)
     // A proposal replaces the page it names only when both are about the same thing.
-    const about = { watches: ['notes-store'] }
+    const about = { watches: ['src/notes/store.ts'] }
     answer(reply([proposal('One file per note', about)]))
     await turn(r, true)
     await beat(r)
