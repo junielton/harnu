@@ -567,15 +567,15 @@ describe('pickBootPage', () => {
     })
 
   it('boot picks the snapshot of the starting branch', () => {
-    const mine = page('card/PROJ-231-read', '2026-12-23T15:00:00Z', 'SNAPSHOT-BODY')
-    const theirs = page('card/PROJ-232-other', '2026-12-23T16:00:00Z', 'HOT-BODY')
+    const mine = page('card/PROJ-231-read', '2026-12-23T15:00:00Z', 'MINE-BODY')
+    const theirs = page('card/PROJ-232-other', '2026-12-23T16:00:00Z', 'OTHER-BODY')
 
     // A snapshot of the starting branch wins, and a newer page of another branch is only named.
     const picked = pickBootPage({ snapshot: mine, hot: theirs })
     expect(picked?.fromSnapshot).toBe(true)
     const block = render(picked)
-    expect(block).toContain('SNAPSHOT-BODY')
-    expect(block).not.toContain('HOT-BODY')
+    expect(block).toContain('MINE-BODY')
+    expect(block).not.toContain('OTHER-BODY')
     const header = block.slice(0, block.indexOf('<harnu-handoff>'))
     expect(header).toContain('card/PROJ-232-other')
     expect(header).toContain('2026-12-23 16:00 UTC')
@@ -585,9 +585,9 @@ describe('pickBootPage', () => {
     expect(fallback).toEqual({ page: theirs, fromSnapshot: false })
 
     // Nothing is named when hot.md is older, or is this branch's own.
-    const older = page('card/PROJ-232-other', '2026-12-23T14:00:00Z', 'HOT-BODY')
+    const older = page('card/PROJ-232-other', '2026-12-23T14:00:00Z', 'OTHER-BODY')
     expect(pickBootPage({ snapshot: mine, hot: older })?.newer).toBeUndefined()
-    const same = page('card/PROJ-231-read', '2026-12-23T16:00:00Z', 'HOT-BODY')
+    const same = page('card/PROJ-231-read', '2026-12-23T16:00:00Z', 'OTHER-BODY')
     expect(pickBootPage({ snapshot: mine, hot: same })?.newer).toBeUndefined()
 
     expect(pickBootPage({})).toBeNull()
