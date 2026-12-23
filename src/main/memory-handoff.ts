@@ -39,6 +39,7 @@ import {
 } from './mcp/handoff-core'
 import {
   formatMemoryDate,
+  isDigestName,
   parseCardMeta,
   parseProvenanceLine,
   renderProvenance,
@@ -538,7 +539,7 @@ async function derive(
   const mission = await missionView(folder, sessionId, raw, found?.number, known?.prs ?? [])
 
   const sessions = path.join(memoryDir, 'sessions')
-  const digests = (await listPages(sessions)).sort().reverse()
+  const digests = (await listPages(sessions)).filter(isDigestName).sort().reverse()
   const own = digests.find((n) => n.endsWith(`-${shortSessionId(sessionId)}.md`))
   // On a detached HEAD, or under a masked label two branches share, nothing is borrowed.
   const sameBranch = (stamp: string | undefined): boolean =>
