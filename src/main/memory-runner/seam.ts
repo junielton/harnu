@@ -15,7 +15,7 @@ import { claudeBootResolver, type ClaudeBootSpawn } from '../claude-config'
 import { resolveClaudePath } from '../claude-cli'
 import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
 import { addTaskEventObserver, getTaskState, type HookTaskEvent } from '../detect/task-state-hub'
-import { getFleetFolders } from '../fleet-model'
+import { fleetProjectsRoot, getFleetFolders } from '../fleet-model'
 import type { FolderEntry } from '../folder-model'
 import type { TaskState } from '../hook-state'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -72,6 +72,7 @@ type ResolveFolderRouting = (
 
 type ReadFrom = (path: string, offset: number | { tail: number }) => Promise<ReadResult>
 type GetFleetFolders = () => Promise<FolderEntry[]>
+type FleetProjectsRoot = () => string
 type GetTaskState = (sessionId: string) => TaskState | undefined
 type ResolveClaudePath = () => Promise<string | null>
 type SpawnChild = (file: string, args: readonly string[], opts?: SpawnChildOptions) => SpawnedChild
@@ -107,6 +108,7 @@ export const setUserProjectMemoryConsolidationPinned: Exact<
   typeof setUserProjectMemoryConsolidation,
   SetConsolidation
 > = true
+export const fleetProjectsRootPinned: Exact<typeof fleetProjectsRoot, FleetProjectsRoot> = true
 export const getFleetFoldersPinned: Exact<typeof getFleetFolders, GetFleetFolders> = true
 export const getTaskStatePinned: Exact<typeof getTaskState, GetTaskState> = true
 export const resolveClaudePathPinned: Exact<typeof resolveClaudePath, ResolveClaudePath> = true
@@ -126,6 +128,7 @@ export {
   atomicWriteFile,
   checkoutLabel,
   claudeBootResolver,
+  fleetProjectsRoot,
   getFleetFolders,
   getTaskState,
   getUserProjectMemoryConsolidation,

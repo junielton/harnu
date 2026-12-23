@@ -22,7 +22,7 @@ import {
   type TickSignals
 } from './core'
 import { answeredElsewhere } from './models'
-import { getFleetFolders, readFrom } from './seam'
+import { fleetProjectsRoot, getFleetFolders, readFrom } from './seam'
 
 /**
  * How much of a transcript is read, from its end, one size after the other until the input is full.
@@ -190,22 +190,58 @@ async function listedTranscript(
   return null
 }
 
-/**
- * Whether a session is left out: an answer in it was not given by Anthropic directly, or its
- * transcript could not be read. It is looked for wherever it is listed: a worktree removed from
- * beside the checkout is no longer known as the repository's, and this can only hold a digest back.
- * A transcript that is not listed, or is gone, says nothing.
- */
-export async function isFromElsewhere(sessionId: string): Promise<boolean> {
+/** The shape of a session id: an id comes from a page, and only one of this shape names a file. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** How the CLI names the project folder of a directory under `.harnu/bots/`. */
+const BOT_SLUG = '--harnu-bots-'
+
+const isGone = (err: unknown): boolean =>
+  isMissing(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR'
+
+/** The project folders under the transcripts root; null when nobody could look. */
+async function projectFolders(): Promise<string[] | null> {
+  const root = fleetProjectsRoot()
   try {
-    const file = await listedTranscript(sessionId, () => true)
-    if (!file) return false
-    await fs.lstat(file)
-    // A linked file is not read, so nobody can say who answered in it.
-    return !(await isPlain(file)) || (await answeredElsewhere(file))
+    return (await fs.readdir(root)).map((name) => path.join(root, name))
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    return code !== 'ENOENT' && code !== 'ENOTDIR'
+    return isGone(err) ? [] : null
+  }
+}
+
+/** Whether this file, when there is one, holds its session back. */
+async function holdsBack(file: string): Promise<boolean> {
+  try {
+    await fs.lstat(file)
+    // A link, a directory or a bot home's is not read, so nobody can say who answered in it.
+    if (path.basename(path.dirname(file)).includes(BOT_SLUG) || !(await isPlain(file))) return true
+    return await answeredElsewhere(file)
+  } catch (err) {
+    return !isGone(err)
+  }
+}
+
+/**
+ * A check, for one tick, of whether a session is left out: an answer in it was not given by
+ * Anthropic directly, or a transcript of it could not be read. The fleet model lists no file it
+ * cannot open, no link and no `claude -p` session, so every `<session id>.jsonl` under the
+ * transcripts root is judged, and the file it does list. A session with no file anywhere says
+ * nothing. This reads to hold a digest back, never to stage one. The root is listed once.
+ */
+export function originCheck(): (sessionId: string) => Promise<boolean> {
+  let folders: Promise<string[] | null> | undefined
+  return async (sessionId) => {
+    const listed = await listedTranscript(sessionId, () => true)
+    const files = new Set(listed ? [listed] : [])
+    if (SESSION_ID.test(sessionId)) {
+      const found = await (folders ??= projectFolders())
+      if (!found) return true
+      for (const folder of found) files.add(path.join(folder, `${sessionId}.jsonl`))
+    }
+    for (const file of files) {
+      if (await holdsBack(file)) return true
+    }
+    return false
   }
 }
 
