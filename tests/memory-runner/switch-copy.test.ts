@@ -47,13 +47,22 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     const text = (en.folderMenu as Menu).memoryConsolidationDisclosure
     expect(text).toMatch(/transcript excerpts/i)
     expect(text).toMatch(/this repo's sessions/i)
-    expect(text).toMatch(/model provider/i)
+    // The call loads no settings file: it goes to Anthropic, or where Harnu's own environment says.
+    expect(text).toMatch(/to Anthropic/)
+    expect(text).toMatch(/own environment/i)
+    expect(text).not.toMatch(/your configured model provider/i)
+    expect(text).toMatch(/folder's name/i)
+    expect(text).toMatch(/titles of its existing decisions and pages/i)
+    expect(text).toMatch(/another provider, endpoint or key, it does not run/i)
     expect(text).toMatch(/claude CLI/)
     expect(text).toMatch(/off until you turn it on/i)
     expect(text).toMatch(/turn it off/i)
 
     const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
     expect(translated).toMatch(/claude/)
+    expect(translated).toMatch(/à Anthropic/)
+    expect(translated).toMatch(/nome da pasta/i)
+    expect(translated).toMatch(/não roda/i)
     expect(translated).not.toBe(text)
   })
 
@@ -127,12 +136,27 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(menu).toContain('sessions.cancelMemoryConsolidation()')
   })
 
+  it('says the same in the user guide, and takes a page back by retracting it only', () => {
+    const guide = file('docs/user/project-memory.md')
+    const from = guide.indexOf('## Memory consolidation')
+    const section = guide.slice(from, guide.indexOf('\n## ', from + 3))
+    expect(section).toMatch(/to Anthropic/)
+    expect(section).toMatch(/does not run/i)
+    expect(section).not.toMatch(/your custom endpoint|your model provider/i)
+    expect(section).toMatch(/folder's name/i)
+    expect(section).toMatch(/retracted: YYYY-MM-DD/)
+    // Deleting the file is not the same: a page it had replaced stays replaced, with no successor.
+    expect(section).not.toMatch(/delete the file or/i)
+  })
+
   it('README lists consolidation as opt-in network activity', () => {
     const readme = file('README.md')
     const section = readme.slice(readme.indexOf('## Network activity'))
     const optIn = section.slice(section.indexOf('**Opt-in:**'))
     const row = optIn.split('\n').find((l) => /memory consolidation/i.test(l)) ?? ''
-    expect(row).toMatch(/Anthropic.*custom endpoint/i)
+    expect(row).not.toMatch(/or your custom endpoint/i)
+    expect(row).toMatch(/folder's name.*titles/i)
+    expect(row).toMatch(/does not run.*another provider/i)
     expect(row).toMatch(/`claude`/)
     expect(row).toMatch(/transcript excerpts and digests/i)
     expect(row).toMatch(/only for a repo where you turned (it|consolidation) on/i)
