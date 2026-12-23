@@ -145,6 +145,9 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(section).not.toMatch(/your custom endpoint|your model provider/i)
     expect(section).toMatch(/folder's name/i)
     expect(section).toMatch(/retracted: YYYY-MM-DD/)
+    expect(section).toMatch(/organization's managed settings set/i)
+    expect(section).toMatch(/any of its worktrees/i)
+    expect(section).toMatch(/worktree that has been removed since is treated like any other/i)
     // Deleting the file is not the same: a page it had replaced stays replaced, with no successor.
     expect(section).not.toMatch(/delete the file or/i)
   })
@@ -157,6 +160,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(row).not.toMatch(/or your custom endpoint/i)
     expect(row).toMatch(/folder's name.*titles/i)
     expect(row).toMatch(/does not run.*another provider/i)
+    expect(row).toMatch(/organization's managed settings set/i)
     expect(row).toMatch(/`claude`/)
     expect(row).toMatch(/transcript excerpts and digests/i)
     expect(row).toMatch(/only for a repo where you turned (it|consolidation) on/i)
