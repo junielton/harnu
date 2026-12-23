@@ -58,7 +58,7 @@ import {
   spawnChild,
   rawRm
 } from './seam'
-import { listDigests, readLiveTargets, sessionOf, stageDigest, isFromElsewhere } from './stage'
+import { listDigests, readLiveTargets, sessionOf, stageDigest, originCheck } from './stage'
 
 /** How often the runner looks for a due repository. */
 const POLL_MS = 5_000
@@ -827,6 +827,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const { pending, leave } = await sortDigests(at, before, board)
   let next: Pending | undefined
   const elsewhere: string[] = []
+  const isFromElsewhere = originCheck()
   for (const name of pending) {
     const text = await readOrNull(digestFile(at, name))
     if (text !== null) {
