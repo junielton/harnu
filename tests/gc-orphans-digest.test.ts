@@ -342,6 +342,7 @@ describe('digestOrphans', () => {
     const files: Record<string, OrphanSessionFile[]> = { A: mk(15, 0), B: mk(10, 100) }
     const made = new Set<string>()
     const order: string[] = []
+    const times: number[] = []
     const deps: OrphanDigestDeps = {
       repoPaths: ['/r'],
       probe: { exists: async () => true, isCheckout: async () => true },
@@ -349,6 +350,7 @@ describe('digestOrphans', () => {
       inspect: async () => ({ userTurns: 3, gitBranch: null }),
       hasDigest: async (_h, sid) => made.has(sid),
       digest: async (a) => {
+        times.push(a.mtimeMs)
         order.push(a.sessionId)
         made.add(a.sessionId)
       }
@@ -363,6 +365,8 @@ describe('digestOrphans', () => {
     expect(order).toHaveLength(20)
     const all = [...files.A!, ...files.B!].sort((a, b) => a.mtimeMs - b.mtimeMs)
     expect(order).toEqual(all.slice(0, 20).map((f) => f.sessionId))
+    // The transcript's time goes with it: it dates a page no line of the transcript does.
+    expect(times).toEqual(all.slice(0, 20).map((f) => f.mtimeMs))
     const done = out.map((o) => o.digest!.done)
     expect(done.reduce((a, b) => a + b, 0)).toBe(20)
     expect(out.map((o) => o.digest!.total)).toEqual([15, 10])
