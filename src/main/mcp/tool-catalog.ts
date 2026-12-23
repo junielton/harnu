@@ -1733,7 +1733,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .string()
         .min(1)
         .describe(
-          'Markdown to append (or, for hot, the full new snapshot). Provenance is stamped by Harnu.'
+          'Markdown to append (or, for hot, the new Notes text). Harnu stamps provenance on appends.'
         ),
       supersedes: z
         .string()

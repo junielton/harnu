@@ -3,7 +3,7 @@
 **Date:** 2026-08-02
 **Card:** `T195-consolidate-on-precompact-auto-inject-a-typed-handoff-at`
 **ADR:** [`docs/adr/0008-handoff-is-derived-boot-state.md`](../adr/0008-handoff-is-derived-boot-state.md)
-**Status:** design draft — not implemented
+**Status:** superseded by [`docs/specs/2026-11-04-memory-u2-read-handoff/spec.md`](2026-11-04-memory-u2-read-handoff/spec.md); this draft was not built as written (memory U1 took the `PreCompact` trigger)
 **Prior art:** [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory)
 
 ## What is already true (do not rebuild it)

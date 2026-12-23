@@ -28,6 +28,23 @@ describe('HARNU_MCP_INSTRUCTIONS_BODY content sanity', () => {
     expect(HARNU_MCP_INSTRUCTIONS_BODY).toMatch(/memory_read[^]*FIRST/)
   })
 
+  it('instructions name the boot handoff and the tiered read', () => {
+    const body = HARNU_MCP_INSTRUCTIONS_BODY.replace(/\s+/g, ' ')
+    // The boot context carries where work stopped; `memory_read` is how a session
+    // without it finds out, not the only way.
+    expect(body).toContain('<harnu-handoff>')
+    expect(body).toMatch(/already (be )?in your context/i)
+    expect(body).not.toMatch(/FIRST when you start in a repo/i)
+    expect(body).toMatch(/Without that block[^.]*memory_read[^.]*FIRST/)
+    // The tiers: the bounded default answer, then the paginated views.
+    expect(body).toMatch(/bounded/i)
+    for (const view of ["page: 'cards'", "'sessions'", "'learning'"]) {
+      expect(body, `missing ${view}`).toContain(view)
+    }
+    // A session writes the Notes block of `hot`, never the whole page.
+    expect(body).toMatch(/Notes block/)
+  })
+
   it('tells the agent that mutations do NOT ask — the free-by-default posture', () => {
     // The blob is the ONLY self-awareness channel for a session Harnu did not spawn,
     // so a stale "every mutation asks the operator" here would make agents park work

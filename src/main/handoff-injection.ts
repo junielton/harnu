@@ -366,7 +366,7 @@ export function createSessionStartInjection(
     const hotFile = path.join(loc.memoryDir, 'hot.md')
     let hot: string | undefined
     try {
-      hot = await fs.readFile(hotFile, 'utf8')
+      hot = (await fs.readFile(hotFile, 'utf8')).replace(/^\uFEFF/, '')
     } catch (err) {
       if (!isMissing(err)) throw err
     }
