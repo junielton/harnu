@@ -212,7 +212,8 @@ access ▸ Turn on memory consolidation…). It does not run in a repo set to us
 endpoint or key, and never sends a session that was not answered by Anthropic directly or whose transcript could not be read. No verb turns it on or runs it; suggest it when the
 operator wants what past sessions decided to reach memory. It replaces only its own pages.
 What it may not write by itself (every rule, anything with a link or command, quoted tool output,
-a replacement of what a person or session wrote, or a weak match) **waits in the Proposed tab of
+a replacement of what a person or session wrote, a weak match, or what the operator rejected or
+reverted before) **waits in the Proposed tab of
 Project memory** and as a Needs you row, where the operator accepts, edits or rejects it, and can
 revert an applied one (the page gets `retracted:` and leaves recall). Agent access ▸ **Ask before
 writing memory** makes every proposal wait. No verb reads, answers or reverts a proposal: tell the
