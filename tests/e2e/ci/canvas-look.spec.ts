@@ -314,8 +314,12 @@ test.describe('canvas boards: the look (canvas map S-2)', () => {
 
   test.afterAll(async () => {
     await app?.close()
-    if (userData) rmSync(userData, { recursive: true, force: true })
-    if (folder) rmSync(folder, { recursive: true, force: true })
+    // The app's `claude -p /usage` probe can outlive it and write into the profile while it is
+    // being removed, so the removal is retried until nothing lands in between.
+    await expect(() => {
+      if (userData) rmSync(userData, { recursive: true, force: true })
+      if (folder) rmSync(folder, { recursive: true, force: true })
+    }).toPass({ timeout: 20_000 })
   })
 
   test('a board draws its look in the default and the light theme', async () => {
