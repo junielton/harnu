@@ -8,6 +8,7 @@ import { useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import MemoryProposedLane from './MemoryProposedLane.vue'
 import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
@@ -50,16 +51,30 @@ const folderName = computed<string>(() => basename(paneFolder.value))
 type Tab = 'hot' | 'decisions' | 'timeline' | 'proposed'
 const tab = ref<Tab>('hot')
 
-/** Memory U3: the "Proposed" tab exists only where consolidation is on, and comes last. */
+/**
+ * Memory U3: the "Proposed" tab comes last. It exists where consolidation is on, and wherever a
+ * proposal still waits or can be reverted.
+ */
 const consolidation = computed(() => memory.consolidation(paneFolder.value))
 const tabs = computed<Tab[]>(() =>
-  consolidation.value?.enabled
+  memory.showsProposed(paneFolder.value)
     ? ['hot', 'decisions', 'timeline', 'proposed']
     : ['hot', 'decisions', 'timeline']
 )
 watch(tabs, (next) => {
   if (!next.includes(tab.value)) tab.value = 'hot'
 })
+
+// "Needs you" asks this folder's pane for the tab, whether the pane is new or already open.
+watch(
+  () => memory.proposedAsked,
+  (asked) => {
+    if (!asked || asked !== paneFolder.value) return
+    memory.proposedAsked = null
+    selectTab('proposed')
+  },
+  { immediate: true }
+)
 
 /** The last beat in words: what a tick did, how it ended, or why it did not run. */
 /** The reasons that name where they were found: a worktree, or a folder that cannot be opened. */

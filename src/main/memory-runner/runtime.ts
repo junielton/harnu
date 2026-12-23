@@ -1186,10 +1186,12 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
     : []
   const otherModel = repo?.otherModel?.length
   const last = repo?.lastReport ?? null
+  const { waiting, applied } = await laneCounts(at.memoryDir)
   return {
     enabled,
     approval: await getUserProjectMemoryApproval(at.checkout),
-    ...(await laneCounts(at.memoryDir)),
+    waiting,
+    applied,
     lastReport: last && otherModel ? { ...last, otherModel } : last,
     oldestPending: pending[0]?.slice(0, 10) ?? null,
     pending: pending.length
