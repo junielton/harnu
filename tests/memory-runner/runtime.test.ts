@@ -995,6 +995,34 @@ describe('what cannot be read never stops the queue in silence', () => {
   })
 })
 
+describe('one entry of the saved state that holds no state', () => {
+  it('drops that entry only, keeps a copy, and calls nothing for that repository today', async () => {
+    const good = await repo('example-web')
+    const bad = await repo('web-api')
+    await pin(good, bad)
+    await turn(good, true)
+    await turn(bad, true)
+    const file = path.join(env.userData, 'memory-runner', 'state.json')
+    const stored = state()
+    const kept = { date: TODAY, tokens: 123 }
+    stored.repos[good.memoryDir] = { ...stored.repos[good.memoryDir], spent: kept }
+    delete stored.repos[bad.memoryDir].done
+    fs.writeFileSync(file, JSON.stringify(stored))
+    digest(good, TODAY, 1)
+    digest(bad, TODAY, 2)
+
+    expect((await view(good)).lastReport).toBeNull()
+    expect(state().repos[good.memoryDir].spent).toEqual(kept)
+    const aside = fs.readdirSync(path.dirname(file)).filter((f) => f.includes('.unreadable-'))
+    expect(aside).toHaveLength(1)
+
+    await advance(5_000)
+    await until(async () => !!(await report(bad)) && calls().length === 1, 'both looks')
+    expect(await report(bad)).toMatchObject({ skipped: 'state-unreadable' })
+    expect(calls()[0].stdin).toContain('repo: example-web')
+  })
+})
+
 describe('the report is the last thing a tick does', () => {
   afterEach(() => void vi.restoreAllMocks())
 
