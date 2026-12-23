@@ -2209,7 +2209,8 @@ const viewCanvasHandler: Handler = async (args, ctx) => {
 
   const picture = await requestCanvasPicture(ctx.bridge, target.path, read.doc, ids)
   if (!picture.ok) {
-    return canvasRefused(picture.code, CANVAS_PICTURE_ERRORS[picture.code])
+    const why = picture.reason ? `: ${picture.reason}` : ''
+    return canvasRefused(picture.code, CANVAS_PICTURE_ERRORS[picture.code] + why)
   }
   return resultWithPicture(
     { ok: true, path: target.path, ...picture.size, problems: picture.problems },

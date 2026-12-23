@@ -26,7 +26,8 @@ export type CanvasPicture =
       size: { width: number; height: number; scale: number }
       problems: unknown[]
     }
-  | { ok: false; code: CanvasPictureCode }
+  /** `reason`: what the window said went wrong, when it said anything. */
+  | { ok: false; code: CanvasPictureCode; reason?: string }
 
 /** The picture of `doc`, the board saved at `path`, zoomed on `ids` when given. */
 export async function requestCanvasPicture(
@@ -50,7 +51,7 @@ export async function requestCanvasPicture(
     if (code === 'NO_WINDOW' || code === 'renderer-reload') return { ok: false, code: 'NO_WINDOW' }
     return { ok: false, code: code === 'TIMEOUT' ? 'PICTURE_TIMEOUT' : 'PICTURE_FAILED' }
   }
-  const { ok, data, width, height, scale, problems } = asRecord(answer)
+  const { ok, data, width, height, scale, problems, error } = asRecord(answer)
   if (
     ok !== true ||
     typeof data !== 'string' ||
@@ -59,7 +60,8 @@ export async function requestCanvasPicture(
     typeof scale !== 'number' ||
     !Array.isArray(problems)
   ) {
-    return { ok: false, code: 'PICTURE_FAILED' }
+    const reason = typeof error === 'string' ? error : undefined
+    return { ok: false, code: 'PICTURE_FAILED', ...(reason ? { reason } : {}) }
   }
   return { ok: true, data, size: { width, height, scale }, problems }
 }
