@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **A new session starts knowing where the work stands.** A Claude Code session you start yourself is now given the handoff of its branch before your first prompt, and after a compaction it also gets your own earlier prompts from that conversation back (not saved anywhere). The Memory pane says what was last given (and shows the page without its technical header), and **Folder settings ▸ Stop giving new sessions the last handoff** turns it off per folder. Sessions an agent or an automation starts get nothing.
+- **A new session starts knowing where the work stands.** A Claude Code session you start yourself is now given the handoff of its branch before your first prompt, and after a compaction it also gets your own earlier prompts from that conversation back (not saved anywhere). The Memory pane says what was last given (and shows the page without its technical header and markers), and **Folder settings ▸ Stop giving new sessions the last handoff** turns it off per folder. Sessions an agent or an automation starts get nothing.
 
 ### Changed
 

@@ -6510,8 +6510,9 @@ reads it again. No control of its own. Keys: `memoryPane.injection.*`.
 **Body (scroll, `padding 14px 16px`).**
 
 - **hot / decisions:** the rendered prose of `hot.md` / `decisions.md` via
-  `MarkdownRenderer` (a typed handoff on the hot tab is shown without its frontmatter block, which is
-  machine data; any other page as written); missing page → an empty note per tab (`memoryPane.hotEmpty` /
+  `MarkdownRenderer` (a typed handoff on the hot tab is shown without its frontmatter block and its
+  two Notes marker lines, which are machine data; the text between the markers and the provenance line
+  stay; any other page as written); missing page → an empty note per tab (`memoryPane.hotEmpty` /
   `memoryPane.decisionsEmpty`, `--text-3` 12px).
 - **timeline** (default view of the digests, §4.2): the `sessions/` list, **most recent
   on top** (`buildTimeline`, pure). Each row: **date** (`YYYY-MM-DD`, mono
