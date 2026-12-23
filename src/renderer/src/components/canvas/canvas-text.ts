@@ -153,3 +153,125 @@ export function wrapLabel(
   lines[maxLines - 1] = ellipsize(lines[maxLines - 1], width, measure)
   return { lines, truncated: true }
 }
+
+// ── An arrow label's pill (canvas map S-2) ────────────────────────────────────
+
+export const PILL_FONT_SIZE = 11
+export const PILL_HEIGHT = 24
+/** A pill is this much wider than its text. */
+export const PILL_PADDING = 22
+
+/** A fully round pill around a text `textWidth` wide, centred on 0,0. */
+export function pillPath(textWidth: number): string {
+  const r = PILL_HEIGHT / 2
+  const half = Math.max(r, Math.round(textWidth + PILL_PADDING) / 2)
+  const x = half - r
+  return `M ${-x} ${-r} H ${x} A ${r} ${r} 0 0 1 ${x} ${r} H ${-x} A ${r} ${r} 0 0 1 ${-x} ${-r} Z`
+}
+
+// ── A frame's name (canvas map S-2) ───────────────────────────────────────────
+
+/** A frame's name: its size and weight, its left edge, and where its centre sits. */
+export const FRAME_NAME_SIZE = 11
+export const FRAME_NAME_X = 14
+export const FRAME_NAME_Y = 10
+/** What a frame's width loses to the room either side of its name. */
+export const FRAME_NAME_INSET = 2 * FRAME_NAME_X
+
+// ── A box with an icon or a subtitle (canvas map S-2) ─────────────────────────
+
+/** The subtitle's size; its line height is the label's. */
+export const SUB_FONT_SIZE = 11
+export const ICON_SIZE = 24
+/** From this height the icon sits on top of the text instead of beside it. */
+export const TALL_BOX = 120
+/** A side icon's distance from the left edge, and the text's from the icon. */
+const ICON_GAP = 12
+/** A top icon's distance from the top edge, and where the text area starts below it. */
+const ICON_TOP = 14
+const TEXT_BELOW_ICON = 46
+
+export type BoxAlign = 'left' | 'center' | 'right'
+
+/** What a part of a box with an icon or a subtitle needs to place itself. */
+export interface BoxPart {
+  part: 'name' | 'sub' | 'icon'
+  icon: boolean
+  subtitle: string
+  align?: BoxAlign
+}
+
+export interface BoxContent {
+  width: number
+  height: number
+  label: string
+  fontSize: number
+  icon: boolean
+  /** `''` for none. */
+  subtitle: string
+  /** The node's `align`, when the file sets one. */
+  align: BoxAlign | undefined
+  measure: (text: string) => number
+  measureSub: (text: string) => number
+}
+
+export interface BoxLayout {
+  anchor: 'start' | 'middle' | 'end'
+  /** `y` is the centre of the block of lines. */
+  name: { lines: string[]; x: number; y: number }
+  /** `null` without a subtitle, or when the name needs the only line. */
+  sub: { text: string; x: number; y: number } | null
+  /** The icon's top-left corner. */
+  icon: { x: number; y: number } | null
+  /** The name or the subtitle is cut or not drawn, so the tooltip carries both. */
+  truncated: boolean
+}
+
+/**
+ * Where a box's icon, name and subtitle go. The name and the subtitle are centred together in
+ * the text area; when it is short the name loses lines first, and when only one line fits, the
+ * name keeps it.
+ */
+export function boxLayout(box: BoxContent): BoxLayout {
+  const { width, height, label, fontSize, subtitle } = box
+  const beside = box.icon && height < TALL_BOX
+  const left = beside ? ICON_GAP + ICON_SIZE + ICON_GAP : BOX_PADDING
+  const top = box.icon && !beside ? TEXT_BELOW_ICON : BOX_PADDING
+  const areaWidth = Math.max(0, width - left - BOX_PADDING)
+  const areaHeight = Math.max(0, height - top - BOX_PADDING)
+
+  // `center` is the default and so never in the file: beside an icon the default is left.
+  const align: BoxAlign = box.align ?? (beside ? 'left' : 'center')
+  const x = align === 'left' ? left : align === 'right' ? left + areaWidth : left + areaWidth / 2
+
+  const nameLine = fontSize * LABEL_LINE_HEIGHT
+  const subLine = SUB_FONT_SIZE * LABEL_LINE_HEIGHT
+  const hasSub = subtitle !== ''
+  const drawSub = hasSub && (label === '' || areaHeight + 0.01 >= nameLine + subLine)
+  const name =
+    label === ''
+      ? { lines: [], truncated: false }
+      : wrapLabel(
+          label,
+          areaWidth,
+          maxLinesFor(areaHeight - (drawSub ? subLine : 0), fontSize),
+          box.measure
+        )
+  // A subtitle is one line: its own breaks become spaces.
+  const oneLine = subtitle.replace(/\s*[\r\n]+\s*/g, ' ')
+  const sub = drawSub ? wrapLabel(oneLine, areaWidth, 1, box.measureSub) : null
+
+  const nameHeight = name.lines.length * nameLine
+  const start = top + (areaHeight - nameHeight - (sub ? subLine : 0)) / 2
+  return {
+    anchor: align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle',
+    name: { lines: name.lines, x, y: start + nameHeight / 2 },
+    sub: sub ? { text: sub.lines[0], x, y: start + nameHeight + subLine / 2 } : null,
+    icon: !box.icon
+      ? null
+      : beside
+        ? { x: ICON_GAP, y: (height - ICON_SIZE) / 2 }
+        : { x: (width - ICON_SIZE) / 2, y: ICON_TOP },
+    truncated: name.truncated || (hasSub && (sub === null || sub.truncated))
+  }
+}

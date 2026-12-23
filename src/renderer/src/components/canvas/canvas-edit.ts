@@ -5,7 +5,7 @@ import type {
   CanvasNode,
   CanvasOrigin
 } from '../../../../main/canvas-core'
-import { DEFAULT_NODE_SIZE, DEFAULT_SIZE_BY_SHAPE } from './canvas-cells'
+import { DEFAULT_NODE_SIZE, DEFAULT_SIZE_BY_SHAPE, FRAME_SHAPE } from './canvas-cells'
 import { CANVAS_LOAD_Z, liveStackOrder, savedZIndexes } from './canvas-layers'
 
 /**
@@ -417,9 +417,14 @@ function stackNodes(
     for (const node of nodes) node.zIndex = cellZ(nodeCells.get(node.id)!)
     return
   }
-  const live = [...nodeCells].map(([id, cell]) => ({ id, z: cellZ(cell) }))
-  const ranks = savedZIndexes(nodes, liveStackOrder(live))
-  if (ranks) for (const node of nodes) node.zIndex = ranks.get(node.id)
+  // A frame is not part of the stack: it never takes a rank, and never a zIndex.
+  const ranked = nodes.filter((n) => n.shape !== FRAME_SHAPE)
+  const ids = new Set(ranked.map((n) => n.id))
+  const live = [...nodeCells]
+    .filter(([id]) => ids.has(id))
+    .map(([id, cell]) => ({ id, z: cellZ(cell) }))
+  const ranks = savedZIndexes(ranked, liveStackOrder(live))
+  if (ranks) for (const node of ranked) node.zIndex = ranks.get(node.id)
 }
 
 /**
@@ -485,6 +490,8 @@ export function buildCanvasDocumentFromCells(
   }
 
   stackNodes(nodes, nodeCells, stack)
+  // Frames come first in the file, also one brought back by undo after a Save.
+  nodes.sort((a, b) => Number(b.shape === FRAME_SHAPE) - Number(a.shape === FRAME_SHAPE))
 
   const extras: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(base)) {

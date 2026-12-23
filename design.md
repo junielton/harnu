@@ -6960,10 +6960,10 @@ Which shapes take which keys: `box` all seven; `ellipse` and `diamond` all but `
 `harnu/mockup-card` none; an unknown kind none (it keeps the dashed fallback and ignores
 any style).
 
-**Arrow styles (T536 U5).** An arrow carries an optional `style` of two keys, written to the
+**Arrow styles (T536 U5).** An arrow carries an optional `style` of three keys, written to the
 file as the spelling in the first column, in the edge's `props.style` (never a new
 top-level edge key). A key that is absent renders as its default, so a board drawn before U5
-looks exactly as it did. No new colour: every tone is an existing token. Width stays 1.5px.
+looks exactly as it did. Width stays 1.5px, except for `motion: flow` (2.5px, "Board look").
 
 | Key      | Values (file spelling)                                  | Default   | Renders as                                         |
 | -------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
@@ -7118,7 +7118,7 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
 the node itself, `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
 cancels). Drag from a node's **port** — four 4px `--accent`-ringed dots on `--bg`,
 hidden until the pointer is on that node, and never present on a bare `text`
-annotation — to draw a bound Manhattan edge. `Delete`/`Backspace` removes the selection,
+annotation — to draw a bound edge, routed as "Arrow routing". `Delete`/`Backspace` removes the selection,
 `⌘/Ctrl-Z` / `⌘/Ctrl-Shift-Z` undo and redo, `⌘/Ctrl-D` duplicates, `⌘/Ctrl-A` selects
 all, `⌘/Ctrl-S` saves, `Esc` clears the selection. Every shortcut is gated on the focus
 being inside **this** pane, because several canvases can be open at once.
