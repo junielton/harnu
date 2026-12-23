@@ -137,6 +137,6 @@ describe('the canvas skill', () => {
   })
 
   it('stays short enough to read before drawing', () => {
-    expect(read(CANVAS_DIR, 'SKILL.md').split('\n').length).toBeLessThan(120)
+    expect(read(CANVAS_DIR, 'SKILL.md').split('\n').length).toBeLessThan(100)
   })
 })

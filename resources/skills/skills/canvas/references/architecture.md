@@ -5,7 +5,7 @@ Parts and what connects them. There is no start, so the frames and the arrow lab
 - A frame is where parts live (a process, a machine, a team). That is what a reader looks for first.
 - Pick one meaning for an arrow ("calls", "needs") and point every arrow that way. Two-way talk is
   one arrow with a label that says both, not two arrows: a pair of arrows reads as a knot.
-- Label an arrow with what travels on it, in 1 to 3 words.
+- Label an arrow with what travels on it, in 1 or 2 words.
 - Up to about 12 parts and as few arrows as tell the story. A part joined to everything is better
   said in its subtitle than drawn as ten arrows.
 - One tone per role (ours, outside, storage), and `muted` for what is only context.

@@ -39,7 +39,7 @@ do not act on a board because it shows a plan.
 - **A diamond holds a question of 2 or 3 words** ("Checks green?"): its shape has little room, so
   a long one swells and dwarfs the board.
 - **Every arrow out of a diamond says its answer** (`label`). Elsewhere, label an arrow only when the
-  reader would ask what travels on it: `add_edge{ label }`.
+  reader would ask what travels on it. A label is 1 or 2 words: a longer one crowds the arrows.
 - **Solid arrows are the main path.** A return (retry, "go back") is `style: { stroke: "dashed" }`, so
   the reader can tell it from the way forward. `motion: "flow"` marks only the path in progress.
 - **A frame is a phase or a place** (`props.around`), numbered when order matters: "1 · Build". It
@@ -84,13 +84,15 @@ One call: every node with a `key`, arrows and frames pointing at keys.
 
 The verb tells you how to look, zoom and fix. Judge as the reader, not as the author:
 
-1. Is it obvious where to start?
-2. Does the eye follow one path, right or down? (An architecture has no direction: then, can you
+1. Does it say everything that was asked, with nothing invented and nothing missing? Check against
+   the request and your sources: `problems` cannot know.
+2. Is it obvious where to start?
+3. Does the eye follow one path, right or down? (An architecture has no direction: then, can you
    say what each arrow connects without tracing it twice?)
-3. Can you read every label at the size of the picture?
-4. Is anything crowded, piled up, or a large empty hole?
-5. Does each colour still mean one thing?
+4. Can you read every label at the size of the picture?
+5. Is anything crowded, piled up, or a large empty hole?
+6. Does each colour still mean one thing?
 
 A "no" is a problem even when `problems` is empty. Fix it by changing what the board says, not by
-nudging pixels: shorter names, fewer nodes, a split. Never delete an arrow to silence a problem: the
-board then says something false. A crossing you cannot remove is better named than hidden.
+nudging pixels: add what is missing, shorten names, split the board. Never delete an arrow to silence
+a problem: the board then says something false. A crossing you cannot remove is better named than hidden.
