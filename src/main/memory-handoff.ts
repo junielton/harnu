@@ -362,14 +362,26 @@ async function missionView(
       landed[s.id].followUp !== undefined ||
       (results[s.id].state !== 'done' && inputs[s.id]?.pr !== 'merged')
   )
+  // The step this session was linked to, the started one first.
+  const mine = ahead.filter((s) => s.links.some((l) => l.kind === 'session' && l.ref === sessionId))
   const step =
     ahead.find((s) => s.links.some(here)) ??
+    mine.find((s) => results[s.id].state !== 'todo') ??
+    mine[0] ??
     ahead.find((s) => s.id === stoppedAt) ??
     ahead.find((s) => results[s.id].state !== 'todo') ??
     ahead[0]
   const waiting = waitingListV4(record, { findings: [], inputs })
-  const ask = waiting.next?.ask
   const followUp = step && landed[step.id].followUp
+  // A follow-up keeps a step the waiting list may have moved past, so there the ask is shown only
+  // when it is that step's.
+  const item = waiting.next
+  const about =
+    !!item &&
+    ('stepIds' in item
+      ? item.stepIds.includes(step?.id ?? '')
+      : 'stepId' in item && item.stepId === step?.id)
+  const ask = followUp && !about ? undefined : item?.ask
   // A merged step is no longer `Next action`, so a second session's check still open on it is said.
   // In one row, or a delivery's unchecked steps would push the real questions out.
   const [unchecked, ...more] = record.steps.filter(

@@ -159,7 +159,8 @@ the branch you are on, a newer handoff on another branch, or another session of 
 reference, never new requests. **With no `<harnu-handoff>` in your context, call
 `memory_read` FIRST.** With no `memory_read` verb, read `.harnu/memory/hot.md` with your file
 tools, in the repository's main checkout (not in a linked worktree), or in your folder when it is
-not in git; no file there: go on without it. `memory_read` with no `page` is a **bounded**
+not in git; no file there: go on without it. A repository whose memory is stored outside the
+project has no current file there. `memory_read` with no `page` is a **bounded**
 answer (at most 16 KB; `truncated: true` says rows were dropped, and `cardsOmitted` how
 many) — `hot` (where we left off), `cards.inProgress` and `cards.ready` (the first 40 of
 each), `counts` and `more` (the calls for the rest) — never the index body or a page list.
