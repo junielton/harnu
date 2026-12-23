@@ -694,7 +694,7 @@ async function buildConfirmDisclosure(
       // operator must see; provenance is stamped by Harnu, not the agent).
       const page = strField(args, 'page') ?? '(unnamed)'
       const entry = strField(args, 'entry') ?? ''
-      const mode = page === 'hot' ? 'REPLACE the hot snapshot' : 'append to the body'
+      const mode = page === 'hot' ? "REPLACE the handoff's Notes block" : 'append to the body'
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
         `Action: ${mode}. Frontmatter/status is never touched; Harnu stamps provenance.\n\n` +
