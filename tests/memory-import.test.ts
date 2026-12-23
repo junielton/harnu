@@ -28,6 +28,7 @@ vi.mock('electron', () => ({
 }))
 
 import { scanFoldersUncached } from '../src/main/claude-reader'
+import type { DigestState } from '../src/main/mcp/digest-state'
 import { digestRefusal, sessionDigestSetting, setSessionDigests } from '../src/main/session-digests'
 import { createDigestEngine, type DigestEngine } from '../src/main/mcp/digest-engine'
 import {
@@ -86,7 +87,11 @@ const git = (dir: string, args: string[], at?: string): string =>
 const commit = (dir: string, subject: string, at: string): void =>
   void git(dir, ['commit', '-q', '--allow-empty', '-m', subject], at)
 
+/** What the engine handed to the state file, one entry per write. */
+let saved: DigestState[]
+
 beforeEach(() => {
+  saved = []
   tmp = mkRealTmp('digest-import-')
   userData.dir = join(tmp, 'userData')
   repo = join(tmp, 'proj')
@@ -114,6 +119,7 @@ beforeEach(() => {
     subagentTranscripts: async (id) => listSubagentTranscripts(transcripts.get(id)!, id),
     commitFileStats,
     hasDigest,
+    saveState: (state) => void saved.push(state),
     now: () => NOW,
     setTimer: () => 0,
     clearTimer: () => undefined
@@ -742,6 +748,50 @@ describe('I6: commits of the session’s own time', () => {
     await run(importer(), notes)
     const text = readFileSync(join(sessionsDir(notes), pages(notes)[0]!), 'utf8')
     expect(text).toContain('evidence: no-git')
+  })
+})
+
+describe('the digest state file', () => {
+  it('gets nothing from an import: only a live digest keeps a scan there', async () => {
+    transcript(sid(1))
+    await run()
+    expect(pages()).toHaveLength(1)
+    expect(saved).toEqual([])
+
+    transcript(sid(2), { at: '2026-04-09T10:00:00.000Z' })
+    await engine.digestNow(sid(2), 'ended')
+    expect(Object.keys(saved.at(-1)!.sessions)).toEqual([sid(2)])
+  })
+})
+
+describe('a removed worktree’s switch, for a session started below its root', () => {
+  const tree = (): string => join(repo, '.claude', 'worktrees', 'quiet')
+
+  /** One old session of a folder inside a worktree that is gone now. */
+  function removedBelow(): void {
+    git(repo, ['worktree', 'add', '-q', tree(), '-b', 'feat/quiet'])
+    const below = join(tree(), 'packages', 'api')
+    mkdirSync(below, { recursive: true })
+    transcript(sid(1), { folder: below, branch: 'feat/quiet' })
+    rmSync(tree(), { recursive: true, force: true })
+    git(repo, ['worktree', 'prune'])
+  }
+
+  it('leaves the session out of the count', async () => {
+    removedBelow()
+    await setSessionDigests(tree(), false)
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'nothing', skipped: { off: 1 } })
+  })
+
+  it('refuses its page when the value turns off after the count', async () => {
+    removedBelow()
+    // An older session of the repository, written first: the switch turns off after it.
+    transcript(sid(2), { at: '2026-02-01T10:00:00.000Z' })
+    const result = await run(importer(), repo, () => setSessionDigests(tree(), false))
+    expect(result).toMatchObject({ counts: { written: 1, skipped: { off: 1 } } })
+    expect(pages()).toEqual(['2026-02-01-aaaaaaa2.md'])
   })
 })
 
