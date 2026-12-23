@@ -27,6 +27,7 @@ import {
   registerHookBridge,
   startHookServer,
   setRunToolHandler,
+  setSessionStartHandler,
   type BridgeEvent
 } from '../src/main/hook-bridge'
 import { readUserProjects } from '../src/main/user-projects'
@@ -67,6 +68,30 @@ function post(
     req.end()
   })
 }
+
+it('hands the registered SessionStart handler the source a fork copied', async () => {
+  userDataDir = mkdtempSync(join(realTmpdir(), 'hook-fork-source-'))
+  const source = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
+  const seen: unknown[] = []
+  setSessionStartHandler(async (_body, from) => {
+    seen.push(from)
+    return null
+  })
+  try {
+    await registerHookBridge(() => null)
+    const endpoint = getHookBridgeEndpoint()!
+    await post(endpoint.port, `/hook/${endpoint.token}/SessionStart/inject/${source}`, {
+      session_id: 'a-fork',
+      cwd: userDataDir,
+      source: 'fork'
+    })
+    expect(seen).toEqual([{ forkOf: source }])
+  } finally {
+    setSessionStartHandler(null)
+    await closeHookBridge()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
 
 it('boots with legacy interceptor preferences and only observes native permission requests', async () => {
   userDataDir = mkdtempSync(join(realTmpdir(), 'hook-observer-upgrade-'))
