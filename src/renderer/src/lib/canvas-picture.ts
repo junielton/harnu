@@ -135,6 +135,8 @@ async function paint(graph: Graph, frame: PictureFrame, background: string): Pro
   copy.setAttribute('width', String(width))
   copy.setAttribute('height', String(height))
   copy.setAttribute('viewBox', `${frame.x} ${frame.y} ${frame.width} ${frame.height}`)
+  // Fill every pixel: the sides are rounded to whole ones, so the two ratios differ by a hair.
+  copy.setAttribute('preserveAspectRatio', 'none')
   const back = document.createElementNS(SVG_NS, 'rect')
   for (const key of ['x', 'y', 'width', 'height'] as const)
     back.setAttribute(key, String(frame[key]))

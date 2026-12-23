@@ -372,9 +372,30 @@ test.describe('canvas boards: the session sees the board (canvas map S-4)', () =
     await expect(page.getByTestId('diagram-pane')).toHaveCount(0)
     const viewed = await shown('view_canvas', { path: rel })
     keep('match', viewed.png!)
+    // Opaque to its edges: rounding to whole pixels leaves no see-through row.
+    const edge = await page.evaluate(async (data) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${data}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const paint = canvas.getContext('2d')!
+      paint.drawImage(image, 0, 0)
+      const { data: rgba } = paint.getImageData(0, 0, image.width, image.height)
+      let lowest = 255
+      for (let y = 0; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) {
+          const rim = x === 0 || y === 0 || x === image.width - 1 || y === image.height - 1
+          if (rim) lowest = Math.min(lowest, rgba[(y * image.width + x) * 4 + 3])
+        }
+      }
+      return lowest
+    }, viewed.png!)
+    expect(edge, 'the lowest alpha on the rim').toBe(255)
     const off = await offScreenDrawing(join(folder, rel))
 
-    await mcp.call('open_file', { folder, path: rel })
+    await mcp.call('open_file', { folder, path: join(folder, rel) })
     await page.getByText(basename(folder), { exact: true }).first().click()
     await expect(page.getByTestId('diagram-pane')).toBeVisible({ timeout: STARTUP_TIMEOUT })
     await expect(page.locator('[data-testid="diagram-pane"] g.x6-node')).toHaveCount(7)
