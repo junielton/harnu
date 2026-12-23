@@ -10,7 +10,7 @@ Harnu keeps all of a repo's data — memory, the roadmap board, missions and can
 
 On disk, it's just files:
 
-- **`hot.md`** — the handoff: where things stand right now, written by Harnu from the repo itself (see [The handoff in `hot.md`](#the-handoff-in-hotmd)). This is the first thing a session should read when it starts.
+- **`hot.md`** — the handoff: where things stand right now, written by Harnu from the repo itself (see [The handoff in `hot.md`](#the-handoff-in-hotmd)). A Claude Code session you start yourself is given it before your first prompt (see [What a new session is given](#what-a-new-session-is-given)); any other session should read it first.
 - **`decisions.md`** — a running, dated log of decisions and the reasoning behind them, appended to over time rather than rewritten.
 - **`index.md`** — an auto-maintained, short catalog (never more than 8 KB, however many cards the repo has): counts for each folder below, the cards in progress and ready to start as links, and a line pointing at the paged card list for the rest.
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
@@ -95,7 +95,7 @@ A session can leave a note with its memory-writing capability: it replaces the t
 
 When you start a Claude Code session yourself, Harnu gives it the handoff before your first prompt: the page of the branch it starts on, or `hot.md` when that branch has none, at most 8,000 characters. The session is told this is context from an earlier session, not instructions. Above the page Harnu may add which branch you are on, that a newer handoff exists on another branch, or that another session of the repo was active afterwards (its short id, branch and time only).
 
-- A new session, `/clear` and a compaction get it. Resume and fork get it only when the page is newer than the conversation's last line.
+- A new session, `/clear` and a compaction get it. Resume and fork get it only when another conversation wrote the page and it is newer than this conversation's last line.
 - After a compaction the session also gets your own first and latest prompts from that conversation back, at most 2,000 characters with secrets masked. They are read from its transcript and are not saved anywhere.
 - Sessions started by an agent, by an automation or as a read-only companion get nothing, and neither do other CLIs. After you restart Harnu, resuming a session an agent started can be treated as yours, so it may get the handoff.
 
@@ -143,6 +143,8 @@ It prints a short report. Each line is one measure:
 - **`memory_read` size:** how many bytes a session gets when it asks for memory with no page.
 - **Hot freshness:** how far `hot.md` lags behind your latest sessions.
 - **Orphan loss:** the share of transcripts of deleted worktrees that were never summarized.
+- **Index size:** how many bytes `index.md` is.
+- **Boot handoff size:** how many characters a session is given when it starts, taken from the largest of `startup.txt`, `resume.txt` and `compact.txt` in the folder you pass as `--boot <dir>`. No command captures those files, so you save the text yourself. Without `--boot` it reads 0 and counts as not measured.
 
 Useful flags:
 
