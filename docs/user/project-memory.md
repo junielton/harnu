@@ -40,6 +40,19 @@ Harnu writes the session digests in `sessions/` on its own, from the hooks it al
 - **Sessions no hook reached are caught up.** A minute after Harnu starts, and every 30 minutes after that, it digests the sessions of the last 7 days that ran while Harnu was closed, after a crash, or with the hook bridge off: at least three of your messages, quiet for 5 minutes, no digest yet, at most 10 at a time, oldest first.
 - **Where it goes.** A digest lands in the memory of the folder the session ran in: `.harnu/memory/` there, or your central memory folder when the folder's memory settings say so. Harnu never writes a digest into your home folder, the root of the disk, or anything inside `~/.claude` or `~/.harnu`: a session started there is skipped. A session whose folder no longer exists is never written back into it (see "Removed worktrees" below).
 
+## Turning digests off for a folder
+
+Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. A folder's subfolders follow it, a worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it.
+
+While they are off:
+
+- No digest is written for the folder's sessions, whatever would have written it: the end of a session, a compaction, 5 idle minutes, the catch-up of sessions no hook reached, or Cleanup recovering a removed worktree. A switch turned off while a digest is being built stops that one too.
+- Digests, notes and cards you already have are not touched, and a session can still write memory notes.
+- `hot.md` is still written, from git, mission and board facts. It does not quote what those sessions said: no **Last session**, and no question or next action taken from their digests.
+- The Memory pane says so above the hot note.
+
+Turning digests back on does not go back for the sessions that ran while they were off: a session is digested only if it was active after that moment. A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
+
 ## What a digest records
 
 Everything is read from the session's transcript and from git, with no model involved. A digest holds:
