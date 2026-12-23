@@ -11,6 +11,8 @@
 
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { headlessArgv, headlessFlag, type HeadlessSpec } from '../claude-headless'
+import { getFleetFolders } from '../fleet-model'
+import type { FolderEntry } from '../folder-model'
 import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 
@@ -47,6 +49,9 @@ type ResolveFolderRouting = (
   kind: string | undefined
 ) => Promise<ResolvedRouting>
 
+type GetFleetFolders = () => Promise<FolderEntry[]>
+
+export const getFleetFoldersPinned: Exact<typeof getFleetFolders, GetFleetFolders> = true
 export const sanitizeSpawnEnvPinned: Exact<typeof sanitizeSpawnEnv, SanitizeSpawnEnv> = true
 export const headlessArgvPinned: Exact<typeof headlessArgv, HeadlessArgv> = true
 export const headlessFlagPinned: Exact<typeof headlessFlag, HeadlessFlag> = true
@@ -56,6 +61,7 @@ export const isNoiseEntryPinned: Exact<typeof isNoiseEntry, IsNoiseEntry> = true
 export const isChainParticipantPinned: Exact<typeof isChainParticipant, IsChainParticipant> = true
 
 export {
+  getFleetFolders,
   headlessArgv,
   headlessFlag,
   isChainParticipant,
