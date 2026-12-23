@@ -1418,9 +1418,14 @@ onBeforeUnmount(() => {
     data-test="consolidation-disclosure"
     @close="sessions.cancelMemoryConsolidation()"
   >
-    <p :id="consolidationBodyId" class="text-text-2" style="font-size: 12.5px; line-height: 19px">
-      {{ $t('folderMenu.memoryConsolidationDisclosure') }}
-    </p>
+    <div
+      :id="consolidationBodyId"
+      class="flex flex-col gap-2 text-text-2"
+      style="font-size: 12.5px; line-height: 19px"
+    >
+      <p>{{ $t('folderMenu.memoryConsolidationDisclosure') }}</p>
+      <p>{{ $t('folderMenu.memoryConsolidationRollupDisclosure') }}</p>
+    </div>
     <template #footer>
       <Button
         variant="ghost"
