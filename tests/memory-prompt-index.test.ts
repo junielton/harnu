@@ -35,6 +35,9 @@ import {
   setSessionDigests,
   SESSION_DIGESTS_FILE
 } from '../src/main/session-digests'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
 
 const T0 = Date.parse('2026-12-20T10:00:00.000Z')
 /** The time of the `n`th minute after {@link T0}. */
