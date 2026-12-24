@@ -109,9 +109,9 @@ function transcript(id: string, over: Written = {}): string {
 }
 const BEDROCK = { entrypoint: 'sdk-cli', messageId: 'msg_bdrk_01Fake000000000000000000' }
 
-function digest(id = ID): void {
+function digest(id = ID, date = TODAY): void {
   write(
-    path.join(memoryDir, 'sessions', `${TODAY}-${id.slice(0, 8)}.md`),
+    path.join(memoryDir, 'sessions', `${date}-${id.slice(0, 8)}.md`),
     `# Store notes on disk
 
 ## Evidence
@@ -120,7 +120,7 @@ function digest(id = ID): void {
 
 - the notes store writes one file per note
 
-> provenance: author=harnu · at=${TODAY} · branch=main · session=${id}
+> provenance: author=harnu · at=${date} · branch=main · session=${id}
 `
   )
 }
@@ -322,6 +322,25 @@ describe('nobody could look: nothing is marked done and the next tick asks again
       pending: 2
     })
     expect(fs.existsSync(sent)).toBe(false)
+  })
+
+  // The watermark is a date and a name: passing a later digest would pass the one that waits too.
+  it.skipIf(AS_ROOT)('stops at that digest, so a session behind it marks nothing', async () => {
+    const dir = closedFolder()
+    digest(ID)
+    digest(OTHER_ID, '2026-11-11')
+    transcript(OTHER_ID, BEDROCK)
+
+    const held = await look()
+    expect(held).toMatchObject({ lastReport: { skipped: CLOSED }, pending: 2 })
+    expect(held.lastReport).not.toHaveProperty('otherModel')
+
+    fs.chmodSync(dir, 0o700)
+    expect((await nextTick()).lastReport).toMatchObject({ status: 'ok', sessionId: ID })
+    expect(await nextTick()).toMatchObject({
+      lastReport: { skipped: 'nothing-new', otherModel: 1 },
+      pending: 0
+    })
   })
 
   it.skipIf(AS_ROOT)('writes the folder from the home directory, as a shell takes it', async () => {
