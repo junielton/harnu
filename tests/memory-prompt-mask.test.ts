@@ -18,6 +18,8 @@ const KNOWN = J('gh', 'p_', V, V)
 const KEY_ID = J('AK', 'IA', 'Z7QX9K2LMVB8TN6R')
 /** What is left of a value after the shared list masked its start. */
 const TAIL = 'Tail9q'
+/** A second value, for two in one run. */
+const W = J('Kq7', 'mLp2Xc9', 'vR4tB8', 'nH6')
 const HOST = 'host.example.invalid'
 
 /** [what is typed, what must not stay, what must] */
@@ -95,6 +97,23 @@ const MASKED: [string, string, string][] = [
   [`redis://u:${KNOWN}@${TAIL}@${HOST}`, TAIL, `@${HOST}`],
   [`https://${KNOWN}_${TAIL}@${HOST}/r.git`, TAIL, `@${HOST}/r.git`],
   [`https://Head9q_${KNOWN}@${HOST}/r.git`, 'Head9q', `@${HOST}/r.git`],
+  // A URL password that holds a `#` or a `?`.
+  [`postgres://bob:Head9q#${TAIL}@${HOST}/db`, TAIL, `@${HOST}/db`],
+  [`postgres://bob:ab?${V}@${HOST}/db`, V, `@${HOST}/db`],
+  [`postgres://bob:#${V}@${HOST}/db`, V, `@${HOST}/db`],
+  // Two URLs in one run: each is read, and the first keeps its host.
+  [`https://${V}@one.${HOST},https://${W}@two.${HOST}`, W, `@two.${HOST}`],
+  [
+    `mirrors=https://${V}@one.${HOST}/r.git;https://${W}@two.${HOST}/r.git`,
+    W,
+    `@one.${HOST}/r.git`
+  ],
+  [`redis://:${V}@one.${HOST},redis://:${W}@two.${HOST}`, W, `@one.${HOST}`],
+  [`redis://:${V}@one.${HOST},redis://:${W}@two.${HOST}`, V, `@two.${HOST}`],
+  [`postgres://u:${V}/x@one.${HOST},postgres://u:${W}/y@two.${HOST}`, V, `@one.${HOST}`],
+  [`https://${V}@one.${HOST},postgres://u:ab#${W}@two.${HOST}`, W, `@two.${HOST}`],
+  // A comma and a scheme inside a password do not cut it.
+  [`postgres://bob:${V},x://y/z@${HOST}`, V, `@${HOST}`],
   // A URL password with no user, and two more commands that take one.
   [`redis://:${V}@${HOST}:6379`, V, `@${HOST}:6379`],
   [`redis://:ab/${V}@${HOST}`, V, `@${HOST}`],
@@ -171,7 +190,13 @@ const UNTOUCHED = [
   `sshpass -f pw.txt ssh -p 2222 ${HOST}`,
   `sshpass -e ssh -p 2222 deploy@${HOST}`,
   `postgres://u:[redacted:url-password]@${HOST}:5432/x?by=ana@b`,
-  'open http://:3000/health'
+  'open http://:3000/health',
+  `http://${HOST}:3000/users/@me`,
+  `http://${HOST}:443?email=ana@b.com`,
+  'http://localhost:3000/#/@me',
+  `http://${HOST}:8080#at=a@b`,
+  `http://${HOST}:8080?at=a@b`,
+  `https://one.${HOST},https://two.${HOST}/@me`
 ]
 
 /** `unit` repeated to `size`. */
@@ -268,7 +293,19 @@ describe('the prompt mask', () => {
     ],
     [
       'a URL',
-      [fill('x://a:1/@'), after('x://', 'a'), fill('://'), fill('a://:'), after('a://u:', '[')]
+      [
+        fill('x://a:1/@'),
+        after('x://', 'a'),
+        fill('://'),
+        fill('a://:'),
+        after('a://u:', '['),
+        fill('x://abcdefgh@h,'),
+        fill('a://:p@h;'),
+        fill('a://u:p#@h,'),
+        fill('a://u:p,'),
+        fill(',x://'),
+        after('a://u:p#@h', ',x')
+      ]
     ],
     ['curl -u', [after('-u', ' '), fill(' -u a'), after('curl -u a:', '"'), after('-u ', 'a')]],
     [
