@@ -123,18 +123,27 @@ describe('what else the sweep line says', () => {
     return text
   }
 
+  // The pt-BR words are read from their locale file, which is where Portuguese lives.
   it.each([
-    ['en', /cannot open the folder “~\/transcripts\/x”.*waits until it can/],
-    ['pt-BR', /não consegue abrir a pasta “~\/transcripts\/x”.*aguarda até conseguir/]
-  ] as const)('says which folder Harnu cannot open, in %s', async (locale, words) => {
+    ['en', en],
+    ['pt-BR', ptBR]
+  ] as const)('says which folder Harnu cannot open, in %s', async (locale, messages) => {
     i18n.global.locale.value = locale
     try {
       const report = { kind: 'memory-sweep', at, skipped: 'transcripts-unreadable' }
       const text = await line({ ...report, folder: '~/transcripts/x' }, locale)
-      expect(text).toMatch(words)
+      const words = messages.memoryPane.sweep.transcriptsUnreadableIn
+      expect(words).toContain('{folder}')
+      expect(text).toContain(words.replace('{folder}', '~/transcripts/x'))
     } finally {
       i18n.global.locale.value = 'en'
     }
+  })
+
+  it('says in English that consolidation waits for the folder', () => {
+    const words = en.memoryPane.sweep.transcriptsUnreadableIn
+    expect(words).toMatch(/cannot open the folder.*waits until it can/)
+    expect(ptBR.memoryPane.sweep.transcriptsUnreadableIn).not.toBe(words)
   })
 
   it.each([
