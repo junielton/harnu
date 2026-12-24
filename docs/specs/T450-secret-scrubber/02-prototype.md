@@ -693,6 +693,8 @@ Known after PR review, kept as run (W1 fixes each, `00-spec.md` §16.4):
   qualifier (`00-spec.md` §6.2).
 - One failure count serves all three hooks, so the success of the deny row's `session.append` resets
   it and `tool.call` failures never trip the breaker. W1 counts per hook (`00-spec.md` §9.2).
+- When the `tool.call` hook fails before `next`, `.catch` returns a bare `next(e)`, so the output is
+  stored unscrubbed. W1 withholds it (`00-spec.md` §9.2).
 
 ### 2.5 `claude plugin validate .` (2.1.296)
 
