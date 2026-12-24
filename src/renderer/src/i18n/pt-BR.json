@@ -269,6 +269,8 @@
     "viewMode": "Pré-visualizar",
     "save": "Salvar (⌘S)",
     "saved": "Salvo",
+    "readOnly": "Somente leitura",
+    "readOnlyHint": "Esta página fica fora das suas pastas, então abre apenas para leitura.",
     "copyFile": "Copiar arquivo",
     "copyFailed": "Não foi possível copiar para a área de transferência.",
     "unsaved": {
@@ -762,6 +764,7 @@
       "hot": "hot",
       "decisions": "decisões",
       "timeline": "timeline",
+      "graph": "grafo",
       "proposed": "Propostas"
     },
     "empty": {
@@ -869,6 +872,31 @@
         "FAILED": "Não deu certo. Tente de novo.",
         "OLD_CHANGED": "O texto antigo mudou depois que esta linha foi lida. Leia de novo antes de aceitar.",
         "FILE": "O Harnu não conseguiu gravar {file} na memória deste projeto. Nada foi feito."
+      }
+    },
+    "graph": {
+      "loading": "Desenhando o grafo…",
+      "error": "Não foi possível ler o grafo da memória.",
+      "empty": {
+        "title": "Nenhum link para desenhar",
+        "body": "Nenhuma página da memória aponta para outra ainda. Um link é escrito [[nome-da-pagina]]."
+      },
+      "truncated": "Mostrando {shown} de {total} páginas com link, as mais ligadas primeiro.",
+      "pageGone": "Essa página não existe mais",
+      "kind": {
+        "decisions": "Decisões",
+        "decision": "Decisão",
+        "gotcha": "Armadilha",
+        "rule": "Regra",
+        "concept": "Conceito",
+        "global-rule": "Regra global",
+        "global-gotcha": "Armadilha global",
+        "hot": "Onde você parou",
+        "card": "Card",
+        "session": "Sessão",
+        "archive": "Arquivo",
+        "learning": "Lição",
+        "page": "Página"
       }
     }
   },
