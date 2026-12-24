@@ -790,6 +790,62 @@ describe('start_worker, after review', () => {
     expect(other.outcome, JSON.stringify(other)).toBe('settled')
   })
 
+  it('claims its own finish on a converted mission too, whichever id of the step is used', async () => {
+    await engine({ window: false })
+    const mission = await call('mission_create', {
+      folder: repo,
+      title: 'Export the report',
+      doneWhen: 'The export is merged',
+      sessionId: SID,
+      steps: [
+        { title: 'Add the exporter', criteria: [{ text: 'It writes valid CSV' }] },
+        { title: 'Document it', criteria: [{ text: 'The README says how' }] }
+      ]
+    })
+    const missionId = mission.id as string
+    // As a conversion leaves it: `stp-1` was `stp-9` in the mission it came from.
+    const converted = await writeMission(
+      repo,
+      missionId,
+      { kind: 'harnu' },
+      'operator',
+      (record, log) => ({
+        record: {
+          ...record,
+          legacyV3: { stepIds: [{ mission: 'm-old', step: 'stp-9', id: 'stp-1' }] },
+          sessions: appendWorked(record.sessions, WORKER_SID, new Date().toISOString())
+        },
+        log
+      })
+    )
+    expect(converted.ok, JSON.stringify(converted)).toBe(true)
+    const got = await call('mission_get', { folder: repo, missionId, sessionId: SID })
+    const steps = got.steps as Array<{ id: string; criteria: Array<{ id: string }> }>
+    const settled = async (finishStep: string, step: string): Promise<unknown> => {
+      const ack = await call('start_worker', {
+        folder: repo,
+        goal: `Finish ${finishStep}, called ${step}`,
+        finish: { kind: 'step', missionId, stepId: finishStep }
+      })
+      const real = step === 'stp-9' ? 'stp-1' : step
+      const out = await call(
+        'mission_settle_ac',
+        {
+          folder: repo,
+          missionId,
+          stepId: step,
+          criterionId: steps.find((s) => s.id === real)!.criteria[0]!.id,
+          evidence: `Ran it for ${finishStep} as ${step}`
+        },
+        workerCaller(ack.workerId as string)
+      )
+      return out.outcome ?? out
+    }
+    expect(await settled('stp-9', 'stp-1')).toBe('claimed')
+    expect(await settled('stp-1', 'stp-9')).toBe('claimed')
+    expect(await settled('stp-9', 'stp-2')).toBe('settled')
+  })
+
   it('lets an observe run list workers, in its own folder, and start nothing', () => {
     expect(SCOPED_VERBS.observer).toContain('list_workers')
     expect(SCOPED_VERBS.observer).not.toContain('start_worker')
