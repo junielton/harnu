@@ -12,11 +12,11 @@ Nothing carries over from one run to the next. An automation has no memory of it
 
 ## Opening it
 
-The footer pill on the right says **Automations** when nothing is happening, **{n} running** in green while runs are in progress, and **{n} need you** in amber when something needs you (that one wins over running). Click it from any state to open the screen, and click it again to close it. The shortcut is listed under **Toggle Automations** in Settings → Keyboard Shortcuts. The × in the header, Esc, or selecting a session in the sidebar closes it too.
+The footer pill on the right says **Automations** when nothing is happening, **{n} running** in green while runs are in progress, **{n} working** in green while a [worker](#workers) is working (that one wins over running), and **{n} need you** in amber when something needs you (that one wins over both). Click it from any state to open the screen, and click it again to close it. The shortcut is listed under **Toggle Automations** in Settings → Keyboard Shortcuts. The × in the header, Esc, or selecting a session in the sidebar closes it too.
 
-The header has the screen's name, a short summary ("2 running · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are two sections, each shown only when it has something in it: **Needs you**, then **Automations**. The line at the bottom reminds you that these run on the clock.
+The header has the screen's name, a short summary ("2 running · 1 working · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are up to three sections: **Needs you**, shown only when it has a row, then **Workers**, then **Automations**. The line at the bottom reminds you that these run on the clock. **Find** looks through the workers' goals and projects too.
 
-**The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each card header and each automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
+**The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each worker card, card header and automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
 
 ### Needs you
 
@@ -31,6 +31,13 @@ One row per problem, even when the problem touches several projects or automatio
 | Network or service errors for 24 hours | Open · **Try again**               |
 | A usage limit that resets in over 5 h  | Open · **Try again**               |
 | Old entries that could not be moved    | Show file · **Remove**             |
+| A worker asks a question               | Open · **Answer**                  |
+| A worker waits for your approval       | Open · **Review**                  |
+| A worker reached its limit             | Open · **Give it 5 more wakes**    |
+| A worker stopped                       | Open · **Try again**               |
+| A worker says its goal is met          | Not yet · **Yes, end it**          |
+
+For a worker's row, **Open** shows the worker's page, and **Answer** and **Review** open its session, where you give the answer. Each of these rows is also one card in Your move, and clearing either clears both.
 
 There is no dismiss button: a row leaves by itself when its cause is gone. A new row is read out once by a screen reader.
 
@@ -64,6 +71,18 @@ The header gets a **‹ Automations** crumb to go back, and the actions **Run no
 - **In {n} projects** lists each project with its runs this week, or **Paused**.
 
 Clicking a project's card header opens that **project**: its automations in one card, what happened there in the last 7 days, and **New here**, which opens the dialog with that project already filled in. Going back returns you to where you were.
+
+## Workers
+
+A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that works toward a goal, sleeps between events and goes away when the goal is met. A session hands one off; there is no button on this screen to start one yet.
+
+**The cards.** Each worker has a card with its goal, its project and branch, its state (**Asleep**, **Working**, **Needs you**, **Stopped**), how far it is, what it is waiting for, how often it woke and who started it. The progress line depends on what ends the job: for a pull request it reads **Opened · Checks · Review · Merged**, and it can go back a step when a check turns red. Cards that need you come first, then stopped, working and asleep ones; they keep their places while your pointer is over them. Past six cards, **Show all** opens the rest.
+
+**Finished this week.** A job that finishes stays among the cards for a few seconds, then moves to this fold under them, with how it ended ("Merged · 2 wakes", "Closed, not merged · 3 wakes").
+
+**A worker's page.** Click a card to open it. The strip at the top says what is going on and offers the one thing to do: **Stop** while it works, **Answer in session**, **Give it 5 more wakes**, **Try again**, or **Open #412** once it is done. A question's ready answers are listed there, but you answer in the session. Below are its progress, **What happened**, **The deal** (what ends it, what wakes it, when it gives up, what it may do) and **Its session**, with how much of its context is used. The header has **Open session**, **Wake now** (while it sleeps) and **End it**, which asks first. Ending a worker changes nothing on GitHub or in git, and its session stays.
+
+A project's page lists its workers above its automations, with the jobs finished in the last 90 days, and its card on the main screen says how many are in progress.
 
 ## Creating an automation
 

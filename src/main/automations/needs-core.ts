@@ -22,15 +22,24 @@
  *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
+ *
+ * Automations P6 S-7 adds one row per worker cause (PRD §5.4): `worker-question:<id>`,
+ * `worker-approval:<id>`, `worker-limit:<id>`, `worker-stopped:<id>` and `worker-confirm:<id>`. A
+ * question and a permission prompt are answered in the worker's session, so their buttons are the
+ * window's own; the others plan an operation of the worker engine.
  */
 
+import { APPROVAL_TEXT, PLAN_TEXT, QUESTION_TEXT } from '../../shared/worker-texts'
 import {
+  FAILURE_STREAK_LIMIT,
   SIGN_IN_COMMAND,
   TRANSIENT_NOTICE_AFTER_MS,
   USAGE_LIMIT_ROW_AFTER_MS,
   type SignInService
 } from '../scheduler-failure-core'
 import { answerManyEvents } from './engine-core'
+import { currentSession } from './jobs-core'
+import type { WorkerJob } from './jobs-types'
 import type { Automation, FolderState } from './types'
 
 export type NeedsKind =
@@ -42,8 +51,16 @@ export type NeedsKind =
   | 'usage-limit'
   | 'unmigrated'
   | 'many-events'
+  | 'worker-question'
+  | 'worker-approval'
+  | 'worker-limit'
+  | 'worker-stopped'
+  | 'worker-confirm'
 export type NeedsTone = 'red' | 'amber'
-/** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
+/**
+ * A row's buttons. `open`, `review`, `answer` and `reviewPrompt` are the window's own; main acts on
+ * the others.
+ */
 export type NeedsAction =
   | 'open'
   | 'copyCommand'
@@ -56,6 +73,11 @@ export type NeedsAction =
   | 'removeUnmigrated'
   | 'runAll'
   | 'onlyNewest'
+  | 'answer'
+  | 'reviewPrompt'
+  | 'extend'
+  | 'confirmNo'
+  | 'confirmYes'
 
 /** One automation a row stops, with the projects it stops it in. */
 export interface NeedsSubject {
@@ -89,8 +111,13 @@ export interface NeedsRow {
   lastOf?: string[]
   /** Usage-limit only: epoch-ms the limit resets, the latest of the pauses it holds. */
   resetAt?: number
-  /** Unmigrated only: the projects the entries name, sorted; a Your move card's label. */
+  /**
+   * Unmigrated: the projects the entries name, sorted. A worker row: its folder. A Your move card's
+   * label.
+   */
   cardFolders?: string[]
+  /** Worker rows only. `subjects` is empty on them. */
+  worker?: { id: string; goal: string; folder: string; sessionId?: string }
 }
 
 /** The entries kept in `unmigrated` that Needs you owes a row for (retired stewards left out). */
@@ -112,6 +139,8 @@ export interface NeedsInput<A extends Automation = Automation> {
   automations: readonly A[]
   watchdogs?: WatchdogNeed | null
   unmigrated?: UnmigratedNeed | null
+  /** The workers as `workers.json` holds them. */
+  workers?: readonly WorkerJob[]
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
   now?: number
 }
@@ -131,6 +160,7 @@ export type NeedsPlan<A extends Automation = Automation> =
   | { keepWatchdogs: true }
   | { showFile: true }
   | { removeUnmigrated: true }
+  | { worker: { id: string; op: 'extend' | 'tryAgain' | 'confirm'; yes?: boolean } }
   | { error: 'ROW_NOT_FOUND' | 'NOT_AN_ACTION' | 'BAD_FOLDER' }
 
 const SERVICE_NAME: Readonly<Record<SignInService, string>> = { gh: 'GitHub', claude: 'Claude' }
@@ -161,7 +191,18 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
-  'automations.update.row': '{n} old delivery watchdogs are no longer needed'
+  'automations.update.row': '{n} old delivery watchdogs are no longer needed',
+  'automations.needs.workerQuestion': '{text}',
+  'automations.needs.workerPlan': 'It has a plan waiting for your approval',
+  'automations.needs.workerAsked': 'It is waiting for your answer to a question',
+  'automations.needs.workerApproval': 'A permission prompt is waiting in its session',
+  'automations.needs.workerLimit': 'Used its {n} wakes, #{pr} is still open',
+  'automations.needs.workerLimitNoPr': 'Used its {n} wakes and the goal is not met',
+  'automations.needs.workerDays': 'Ran for {n} days, #{pr} is still open',
+  'automations.needs.workerDaysNoPr': 'Ran for {n} days and the goal is not met',
+  'automations.needs.workerStopped': 'Stopped after {n} failures in a row',
+  'automations.needs.workerFolderGone': 'Its folder is gone',
+  'automations.needs.workerConfirm': 'Is it done? {text}'
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -231,6 +272,85 @@ function add(
 }
 
 const subjectsOf = (b: Bucket): NeedsSubject[] => [...b.subjects.values()].sort(bySubject)
+
+/** When its cause began: the last line of What happened that says so. */
+function causeAt(job: WorkerJob, kind: WorkerJob['events'][number]['kind']): number {
+  return job.events.findLast((e) => e.kind === kind)?.at ?? job.startedAt
+}
+
+/** A worker's question in Harnu's words, or in the session's own. */
+function questionCopy(asked: string): Pick<NeedsRow, 'text' | 'ask'> {
+  if (asked === PLAN_TEXT) return text('automations.needs.workerPlan', {})
+  if (asked === QUESTION_TEXT) return text('automations.needs.workerAsked', {})
+  if (asked === APPROVAL_TEXT) return text('automations.needs.workerApproval', {})
+  return text('automations.needs.workerQuestion', { text: asked })
+}
+
+/** The one row a worker owes, or none. */
+function workerRow(job: WorkerJob): NeedsRow | null {
+  const sessionId = currentSession(job)?.id
+  const row = (
+    kind: NeedsKind,
+    since: number,
+    actions: NeedsAction[],
+    copy: Pick<NeedsRow, 'text' | 'ask'>
+  ): NeedsRow => ({
+    id: `${kind}:${job.id}`,
+    kind,
+    tone: kind === 'worker-stopped' ? 'red' : 'amber',
+    since,
+    subjects: [],
+    actions,
+    ...copy,
+    cardFolders: [job.folder],
+    worker: {
+      id: job.id,
+      goal: job.goal,
+      folder: job.folder,
+      ...(sessionId ? { sessionId } : {})
+    }
+  })
+  if (job.state === 'stopped') {
+    return row(
+      'worker-stopped',
+      causeAt(job, 'stopped'),
+      ['open', 'tryAgain'],
+      job.stoppedWhy === 'folder-gone'
+        ? text('automations.needs.workerFolderGone', {})
+        : text('automations.needs.workerStopped', { n: String(FAILURE_STREAK_LIMIT) })
+    )
+  }
+  const ask = job.state === 'needs-you' ? job.ask : undefined
+  if (!ask) return null
+  if (ask.kind === 'question') {
+    return row('worker-question', causeAt(job, 'asked'), ['open', 'answer'], questionCopy(ask.text))
+  }
+  if (ask.kind === 'approval') {
+    return row(
+      'worker-approval',
+      causeAt(job, 'asked'),
+      ['open', 'reviewPrompt'],
+      text('automations.needs.workerApproval', {})
+    )
+  }
+  if (ask.kind === 'confirm') {
+    return row(
+      'worker-confirm',
+      causeAt(job, 'confirm'),
+      ['confirmNo', 'confirmYes'],
+      text('automations.needs.workerConfirm', { text: ask.text })
+    )
+  }
+  const days = ask.text === 'days'
+  const n = String(days ? job.limits.days : job.wakeCount)
+  const base = days ? 'automations.needs.workerDays' : 'automations.needs.workerLimit'
+  return row(
+    'worker-limit',
+    causeAt(job, 'limit'),
+    ['open', 'extend'],
+    job.pr ? text(base, { n, pr: String(job.pr.number) }) : text(`${base}NoPr`, { n })
+  )
+}
 
 /** The rows, red before amber, then oldest first. */
 export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[] {
@@ -423,6 +543,10 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
           : fill(ENGLISH['automations.update.row'], { n })
     })
   }
+  for (const job of input.workers ?? []) {
+    const row = workerRow(job)
+    if (row) rows.push(row)
+  }
   return rows.sort(
     (x, y) => TONE_RANK[x.tone] - TONE_RANK[y.tone] || x.since - y.since || x.id.localeCompare(y.id)
   )
@@ -506,6 +630,15 @@ export function planNeedsAct<A extends Automation>(
       return next === a ? [] : [next]
     })
   })
+  if (row.worker) {
+    const id = row.worker.id
+    if (req.action === 'extend') return { worker: { id, op: 'extend' } }
+    if (req.action === 'tryAgain') return { worker: { id, op: 'tryAgain' } }
+    if (req.action === 'confirmYes' || req.action === 'confirmNo') {
+      return { worker: { id, op: 'confirm', yes: req.action === 'confirmYes' } }
+    }
+    return { error: 'NOT_AN_ACTION' }
+  }
   switch (req.action) {
     case 'tryAgain':
       return { tryAgain: row.subjects.map((s) => s.automationId) }

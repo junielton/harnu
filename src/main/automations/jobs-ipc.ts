@@ -40,6 +40,7 @@ import { readUserProjects } from '../user-projects'
 import { readFrom } from '../your-move/transcript'
 import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
+import { refreshNeeds, setWorkerNeeds } from './ipc'
 import { currentSession } from './jobs-core'
 import { chooseSession, readFolderChanges } from './jobs-folder'
 import {
@@ -103,6 +104,13 @@ export interface WorkerView extends Pick<
   queued: number
   /** A wake is on its way to its session: show it as working. */
   starting: boolean
+  /** A message to another session has no answer yet. */
+  talking: boolean
+  /** When anything last happened to it: the screen's "latest activity". */
+  activeAt: number
+  /** Its last wake: when, and the wake line (ids and enum words). */
+  wokeAt?: number
+  wokeLine?: string
 }
 
 export interface WorkerDetailView extends WorkerView {
@@ -135,6 +143,7 @@ export type WorkerAnswer =
 
 export function workerView(job: WorkerJob): WorkerView {
   const sessionId = currentSession(job)?.id
+  const woke = job.events.findLast((e) => e.kind === 'woke')
   return structuredClone({
     id: job.id,
     goal: job.goal,
@@ -158,7 +167,10 @@ export function workerView(job: WorkerJob): WorkerView {
     contextPercent: job.contextPercent,
     ...(sessionId ? { sessionId } : {}),
     queued: job.queue.length,
-    starting: job.sending !== undefined
+    starting: job.sending !== undefined,
+    talking: job.talk !== undefined,
+    activeAt: job.events.at(-1)?.at ?? job.startedAt,
+    ...(woke ? { wokeAt: woke.at, wokeLine: woke.text } : {})
   })
 }
 
@@ -472,6 +484,7 @@ export function registerWorkers(
 
     let timer: ReturnType<typeof setTimeout> | null = null
     cleanups.push(
+      eng.onChange(() => refreshNeeds()),
       eng.onChange(() => {
         timer ??= setTimeout(() => {
           timer = null
@@ -554,6 +567,23 @@ export function registerWorkers(
     return eng
   })
   opened.catch((err) => console.error('[workers] could not start:', err))
+
+  // Needs you reads the same jobs. It waits for the store, so a boot never closes a row's card
+  // only to file it again.
+  setWorkerNeeds({
+    list: async () => (await opened).list(),
+    async act(id, op, yes) {
+      const eng = await opened
+      const out =
+        op === 'extend'
+          ? await eng.extend(id)
+          : op === 'tryAgain'
+            ? await eng.tryAgain(id)
+            : await eng.confirm(id, yes === true)
+      return out.ok ? undefined : out.code
+    }
+  })
+  cleanups.push(() => setWorkerNeeds(null))
 
   const list = (eng: JobEngine): WorkersList => ({
     workers: eng.list().map(workerView),

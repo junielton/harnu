@@ -45,6 +45,7 @@ import {
 } from './needs-core'
 import type { StoredAutomation } from './store'
 import type { Run as AutomationRun } from './types'
+import type { WorkerJob } from './jobs-types'
 import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
 import { stillNamed } from './skills-core'
 import { msUntilLocalMidnight, type DaySummary } from './day-counts'
@@ -333,6 +334,13 @@ export interface WatchdogNeeds {
   keep(): Promise<void>
 }
 
+/** The workers behind Needs you (Automations P6). `jobs-ipc.ts` supplies them once it is up. */
+export interface WorkerNeeds {
+  list(): Promise<readonly WorkerJob[]>
+  /** Resolves to the engine's refusal code, or nothing when it did it. */
+  act(id: string, op: 'extend' | 'tryAgain' | 'confirm', yes?: boolean): Promise<string | void>
+}
+
 /** What `automations:needsAct` answers. `command` is the one Copy command copied. */
 export type NeedsActResult = { ok: true; command?: string } | { ok: false; error: string }
 
@@ -347,7 +355,12 @@ const NEEDS_ACTIONS: readonly NeedsAction[] = [
   'showFile',
   'removeUnmigrated',
   'runAll',
-  'onlyNewest'
+  'onlyNewest',
+  'answer',
+  'reviewPrompt',
+  'extend',
+  'confirmNo',
+  'confirmYes'
 ]
 
 let watchdogNeeds: WatchdogNeeds | null = null
@@ -359,6 +372,14 @@ let needsWake: ReturnType<typeof setTimeout> | null = null
 let needsPublished: string | null = null
 /** What the window was last sent. It reads the rows when it opens, so it starts with none. */
 let needsSent = '[]'
+
+let workerNeeds: WorkerNeeds | null = null
+
+/** `jobs-ipc.ts` hands over the workers; the rows follow at once. */
+export function setWorkerNeeds(w: WorkerNeeds | null): void {
+  workerNeeds = w
+  refreshNeeds()
+}
 
 /** `scheduler-ipc.ts` hands over the offer; the rows follow at once. */
 export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
@@ -372,7 +393,8 @@ async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: numbe
   const owed = await unmigratedNeed()
   // The old file's time orders the row; read only when there is a row to order.
   const unmigrated = owed ? { ...owed, since: await oldFileTime() } : null
-  return { automations, watchdogs, unmigrated, now: Date.now() }
+  const workers = workerNeeds ? await workerNeeds.list().catch(() => []) : []
+  return { automations, watchdogs, unmigrated, workers, now: Date.now() }
 }
 
 /**
@@ -492,6 +514,10 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
       } else if (gone && req.action === 'removeHere') {
         for (const id of written) dropAutomationDays(id, gone)
       }
+    } else if ('worker' in plan) {
+      const { id, op, yes } = plan.worker
+      const refused = await workerNeeds?.act(id, op, yes)
+      if (refused) out = { ok: false, error: refused }
     } else if ('showFile' in plan) {
       shell.showItemInFolder(oldEntriesFile())
     } else if ('removeUnmigrated' in plan) {
