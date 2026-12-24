@@ -35,7 +35,8 @@ const TITLE_EXTRA = 4
 /** Signs memory notes are full of that neither form nor folding changes: not worth a look. */
 export const SIGNS_AS_THEY_ARE = '·–—‘’“”•←↑→↓⇒✓✗'
 const NOT_ASCII = new RegExp(`[^\\p{ASCII}${SIGNS_AS_THEY_ARE}]+`, 'gu')
-const MARKS = /\p{M}+/gu
+/** The accents of Latin, Greek and Cyrillic. Other marks (a voicing mark, a vowel sign) stay. */
+const ACCENTS = /[\u0300-\u036f]+/g
 const folded = new Map<string, string>()
 
 /** Accents folded and both Unicode forms made one; the case stays, for the parts of `keepPages`. */
@@ -43,7 +44,7 @@ function fold(text: string): string {
   return text.replace(NOT_ASCII, (run) => {
     let known = folded.get(run)
     if (known === undefined) {
-      known = run.normalize('NFKD').replace(MARKS, '')
+      known = run.normalize('NFKD').replace(ACCENTS, '').normalize('NFC')
       if (run.length <= 8 && folded.size < 10_000) folded.set(run, known)
     }
     return known
@@ -51,18 +52,35 @@ function fold(text: string): string {
 }
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
-/** 0 not asked yet, 1 part of a word, 2 not part of one. */
-const charClass = new Uint8Array(65_536)
+const MARK = /\p{M}/u
+/** What a character is to a word: a letter or digit, a mark on the one before it, or neither. */
+const BASE = 1
+const ON_A_BASE = 2
+const APART = 3
+/** By code unit; 0 is not asked yet. */
+const classes = new Uint8Array(65_536)
 
-function inWord(code: number): boolean {
-  let known = charClass[code]
-  if (!known) {
-    // Half of a pair (an astral letter or a sign) stays inside its word.
-    const half = code >= 0xd800 && code <= 0xdfff
-    known = half || LETTER_OR_DIGIT.test(String.fromCharCode(code)) ? 1 : 2
-    charClass[code] = known
+function classify(char: string): number {
+  return LETTER_OR_DIGIT.test(char) ? BASE : MARK.test(char) ? ON_A_BASE : APART
+}
+
+/** By code point, so a pair is one character: an astral letter is a letter, an emoji is not. */
+function classOf(point: number): number {
+  if (point > 0xffff) return classify(String.fromCodePoint(point))
+  return (classes[point] ||= classify(String.fromCharCode(point)))
+}
+
+/** Whether the character ending at `end` is part of a word: a mark is what it sits on. */
+function wordBefore(text: string, end: number): boolean {
+  for (let i = end - 1; i >= 0; i--) {
+    let point = text.charCodeAt(i)
+    if (point >= 0xdc00 && point <= 0xdfff && i > 0 && text.codePointAt(i - 1)! > 0xffff) {
+      point = text.codePointAt(--i)!
+    }
+    const kind = classOf(point)
+    if (kind !== ON_A_BASE) return kind === BASE
   }
-  return known === 1
+  return false
 }
 
 /**
@@ -78,9 +96,17 @@ function scanWords(
   const upper = (i: number): boolean => cased.charCodeAt(i) !== lower.charCodeAt(i)
   let start = -1
   for (let i = 0; i <= lower.length; i++) {
-    const code = i < lower.length ? lower.charCodeAt(i) : 0
-    if (i < lower.length && inWord(code)) {
+    let code = i < lower.length ? lower.charCodeAt(i) : 0
+    let width = 1
+    if (code >= 0xd800 && code <= 0xdbff) {
+      code = lower.codePointAt(i)!
+      if (code > 0xffff) width = 2
+    }
+    const kind = i < lower.length ? classOf(code) : APART
+    // A mark goes on with a word and never starts one.
+    if (kind === BASE || (kind === ON_A_BASE && start >= 0)) {
       if (start < 0) start = i
+      i += width - 1
       continue
     }
     if (start >= 0) {
@@ -97,6 +123,7 @@ function scanWords(
       start = -1
     }
     if (code === 10) line?.()
+    i += width - 1
   }
 }
 
@@ -166,8 +193,8 @@ function countWhole(text: string, whole: string): number {
   let count = 0
   for (let at = text.indexOf(whole); at >= 0; at = text.indexOf(whole, at + 1)) {
     const end = at + whole.length
-    if (at > 0 && inWord(text.charCodeAt(at - 1))) continue
-    if (end < text.length && inWord(text.charCodeAt(end))) continue
+    if (wordBefore(text, at)) continue
+    if (end < text.length && classOf(text.codePointAt(end)!) !== APART) continue
     count++
   }
   return count
