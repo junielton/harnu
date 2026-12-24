@@ -3,9 +3,9 @@
  * transcript is one, how it is masked and cut, how a repository's index is written down, and which
  * prompts a query finds. `prompt-index.ts` reads the files.
  *
- * Every prompt is masked ({@link sanitizeQuoted}) as a whole before anything cuts it, so no cut can
- * leave half a key that no pattern recognizes. A new secret pattern needs a new
- * {@link PROMPT_INDEX_SCHEMA}: what is already on disk was masked with the old ones.
+ * Every prompt is masked ({@link sanitizeQuoted}, then `prompt-mask-core.ts`) as a whole before
+ * anything cuts it, so no cut can leave half a key that no pattern recognizes. A new pattern or rule
+ * needs a new {@link PROMPT_INDEX_SCHEMA}: what is already on disk was masked with the old ones.
  */
 
 import { isChainParticipant, isNoiseEntry } from '../transcript-truth'
@@ -20,9 +20,10 @@ import {
   type Obj
 } from './memory-typed-core'
 import { PAGES_PER_PAUSE, queryWords, wordSearch } from './memory-words-core'
+import { maskPrompt } from './prompt-mask-core'
 import { sanitizeQuoted } from './secret-patterns'
 
-export const PROMPT_INDEX_SCHEMA = 2
+export const PROMPT_INDEX_SCHEMA = 3
 /** The most characters kept of one prompt. */
 export const PROMPT_MAX_CHARS = 2_000
 /** The most prompts kept of one session, the newest. */
@@ -100,6 +101,9 @@ const PASTE_TAG = /<\/?pasted_content\b/g
 
 const pasteTags = (text: string): number => text.match(PASTE_TAG)?.length ?? 0
 
+/** Both masks, the shared list and the prompts' own. Before any cut. */
+const masking = (text: string): string => maskPrompt(sanitizeQuoted(text))
+
 /** The masked text a person typed in one record, or null when it holds none. */
 export function typedText(entry: Obj): string | null {
   const queued = queuedMessage(entry)
@@ -115,7 +119,7 @@ export function typedText(entry: Obj): string | null {
     .join('\n')
     .trim()
   if (!written || WRAPPERS.some((prefix) => written.startsWith(prefix))) return null
-  const masked = sanitizeQuoted(written)
+  const masked = masking(written)
   // A mask that ran over a paste's tag would leave pasted text reading as typed.
   if (pasteTags(masked) !== pasteTags(written)) return null
   const own = userParts(masked, true)
@@ -340,11 +344,11 @@ function around(text: string, line: number, query: string): string {
 
 /** One found prompt as the answer gives it. */
 export function quotePrompt(found: FoundPrompt, query: string): PromptHit {
-  const quoted = around(sanitizeQuoted(found.prompt.text), found.line, query)
+  const quoted = around(masking(found.prompt.text), found.line, query)
   return {
     sessionId: found.session.sessionId,
     at: found.prompt.at,
-    text: cutText(sanitizeQuoted(quoted), ANSWER_TEXT_MAX),
+    text: cutText(masking(quoted), ANSWER_TEXT_MAX),
     ...(found.missing ? { missing: found.missing } : {})
   }
 }

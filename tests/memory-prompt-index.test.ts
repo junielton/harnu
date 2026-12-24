@@ -27,6 +27,7 @@ import {
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
+import { PROMPT_MAX_CHARS } from '../src/main/mcp/prompt-index-core'
 import { findSecret } from '../src/main/mcp/secret-patterns'
 import {
   digestRefusal,
@@ -441,6 +442,15 @@ describe('AC-P2 — secrets are masked before anything is kept', () => {
         expect(text.includes(secret.slice(0, Math.floor(secret.length / 2)))).toBe(false)
       }
     }
+  })
+
+  it('masks what only the prompts’ own mask knows, on disk too and before the cut', async () => {
+    const value = ['Zq9', 'xLm2Ra7vT4bN8kW3'].join('')
+    const pad = 'zebra '.repeat(400).slice(0, PROMPT_MAX_CHARS - 'DB_PASS='.length - 6)
+    await session(repo, [typed(`walrus DB_PASS=${value}`, 1), typed(`${pad}DB_PASS=${value}`, 2)])
+    const text = (await ask('walrus')).prompts![0].text
+    expect(text).toBe('walrus DB_PASS=[redacted:credential]')
+    expect(await onDisk()).not.toContain(value.slice(0, 5))
   })
 
   it('writes the file 0600, in the settings folder and never under .harnu', async () => {
