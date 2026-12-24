@@ -13,7 +13,7 @@
  */
 
 import { app } from 'electron'
-import { promises as fs, type Dirent } from 'node:fs'
+import { promises as fs, realpathSync, type Dirent } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -98,13 +98,15 @@ export function sandboxLine(
   return { key: 'noSandboxLinux', params: { command: command ?? 'bubblewrap, socat' } }
 }
 
+/** {@link sandboxLine} in English. */
+export function sandboxText(line: ReturnType<typeof sandboxLine>): string | undefined {
+  return line && fill(SANDBOX_ENGLISH[line.key], line.params)
+}
+
 /** What the operator, or the calling session, reads. */
 export function refusalText(r: BotRefusal): string {
-  const more = r.sandbox && sandboxLine(r.sandbox.why, r.sandbox.command)
-  return [
-    fill(ENGLISH[r.key], r.params),
-    ...(more ? [fill(SANDBOX_ENGLISH[more.key], more.params)] : [])
-  ].join('\n')
+  const more = r.sandbox && sandboxText(sandboxLine(r.sandbox.why, r.sandbox.command))
+  return [fill(ENGLISH[r.key], r.params), ...(more ? [more] : [])].join('\n')
 }
 
 const CODES: Record<BotRefusalKey, string> = {
@@ -477,6 +479,10 @@ function hooksOf(json: string | null): Record<string, unknown> | null {
   return hooks ?? null
 }
 
+/** Whether the sandbox can start; a check that itself fails says no. */
+export const sandboxNow = (): Promise<SandboxCheck> =>
+  checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
+
 /** Whether a session of this column can start with the sandbox as it is. */
 const needsSandbox = (column: BotColumn): boolean =>
   hasShell(column) || process.platform === 'win32'
@@ -498,7 +504,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   let column: BotColumn =
     start.kind === 'child' ? 'child' : start.kind === 'talk' ? 'talk' : (start.mode ?? 'read-only')
   if (needsSandbox(column)) {
-    const sandbox = await checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
+    const sandbox = await sandboxNow()
     if (!sandbox.ok) {
       if (column !== 'talk' || sandbox.why === 'windows') {
         return {
@@ -654,17 +660,24 @@ export function terminalArgv(input: {
 
 // ---- A child on its way ------------------------------------------------------------------------
 
-/** Why a bot's child cannot start now, or null. Asked before anything is dispatched. */
-export async function childRefusal(botId: string): Promise<BotRefusal | null> {
+/** Why no session of `botId` can start now, whatever it may do, or null. */
+export async function botRefusal(botId: string): Promise<BotRefusal | null> {
   const store = await storeNow()
   if (!store) return refuse('storeUnread')
   const bot = store.bots.find((b) => b.id === botId)
   if (!bot) return refuse('gone')
   const found = await readBotHome(bot)
-  if (!found.ok) return refuse(found.error, { bot: bot.name, path: found.path })
-  const sandbox = await checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
+  return found.ok ? null : refuse(found.error, { bot: bot.name, path: found.path })
+}
+
+/** Why a bot's child cannot start now, or null. Asked before anything is dispatched. */
+export async function childRefusal(botId: string): Promise<BotRefusal | null> {
+  const no = await botRefusal(botId)
+  if (no) return no
+  const sandbox = await sandboxNow()
   if (sandbox.ok) return null
-  return { ...refuse('noSandbox', { bot: bot.name, routine: bot.name }), sandbox }
+  const name = (await storeNow())?.bots.find((b) => b.id === botId)?.name ?? ''
+  return { ...refuse('noSandbox', { bot: name, routine: name }), sandbox }
 }
 
 /** What waits for a spawn: a bot's child, told apart by its folder (`create_session`) or its prompt (a card). */
@@ -673,6 +686,15 @@ export interface ChildNote {
   folder?: string
   prompt?: string
   parent?: string
+}
+
+/** One spelling for one folder, however it was reached: a note missed is a child with no gate. */
+function sameFolder(p: string): string {
+  try {
+    return realpathSync.native(p)
+  } catch {
+    return path.resolve(p)
+  }
 }
 
 let waiting: ChildNote[] = []
@@ -688,7 +710,7 @@ export function noteBotChild(note: ChildNote): {
 } {
   const own: ChildNote = {
     ...note,
-    ...(note.folder !== undefined ? { folder: path.resolve(note.folder) } : {}),
+    ...(note.folder !== undefined ? { folder: sameFolder(note.folder) } : {}),
     ...(note.prompt !== undefined ? { prompt: note.prompt.trim() } : {})
   }
   waiting = waiting.filter((n) =>
@@ -722,10 +744,9 @@ export function takeBotChild(spawn: {
   const mine = spawn.sessionKey === undefined ? undefined : bound.get(spawn.sessionKey)
   if (mine) return mine
   const prompt = spawn.prompt?.trim()
+  const cwd = sameFolder(spawn.cwd)
   const found = waiting.find((n) =>
-    n.prompt !== undefined
-      ? n.prompt === prompt
-      : spawn.agentControlled && n.folder === path.resolve(spawn.cwd)
+    n.prompt !== undefined ? n.prompt === prompt : spawn.agentControlled && n.folder === cwd
   )
   if (!found) return undefined
   waiting = waiting.filter((n) => n !== found)

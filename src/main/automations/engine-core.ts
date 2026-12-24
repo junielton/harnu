@@ -15,7 +15,7 @@
  */
 
 import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
-import { pauseGate } from '../scheduler-failure-core'
+import { holdsRuns, pauseGate } from '../scheduler-failure-core'
 import {
   evaluateConditions,
   needsPeople,
@@ -219,6 +219,13 @@ export function settleEdit(
     perFolder[f] = withoutPause(perFolder[f])
     changed = true
   }
+  // Read only needs no sandbox; back to Make changes, the next check says.
+  if (prev && prev.mode !== next.mode) {
+    for (const f of next.folders.filter((f) => perFolder[f]?.paused?.why === 'no-sandbox')) {
+      perFolder[f] = withoutPause(perFolder[f])
+      changed = true
+    }
+  }
   const timesOf = (a: StoredAutomation | undefined): string =>
     JSON.stringify(a?.triggers.filter((t) => t.kind === 'times') ?? [])
   if (next.enabled && next.triggers.some((t) => t.kind === 'times')) {
@@ -420,7 +427,7 @@ function matchesIn(
     runnableOf(a) &&
     ev.folder === folder &&
     a.folders.includes(folder) &&
-    !state?.paused &&
+    !holdsRuns(state?.paused) &&
     a.triggers.some((t) => triggerMatches(t, ev) && trusted(a, t))
   )
 }
@@ -659,7 +666,7 @@ export function plan(
         // Only a beat says a folder is gone: at boot or on waking a drive may still be mounting.
         // A pause only someone can lift stays: the folder coming back must not lift it.
         const says = state.reason === 'beat' && a.enabled
-        if (says && (!prev.paused || prev.paused.why === 'transient')) {
+        if (says && (!holdsRuns(prev.paused) || prev.paused.why === 'transient')) {
           out.gone.push(project)
           entry.state = { ...prev, paused: { why: 'folder-gone', since: now } }
         }
@@ -720,7 +727,7 @@ export function plan(
       }
 
       // A project that runs on boot is not checked again by If missed, so one boot starts one run.
-      if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
+      if (state.reason === 'boot' && a.enabled && a.runOnBoot && !holdsRuns(entry.state.paused)) {
         const owed = owedTime(a, entry.state, now, tz)
         entry.state = { ...withoutPending(entry.state), lastRunAt: now }
         if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true, owed })

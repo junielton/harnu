@@ -24,6 +24,7 @@
  */
 
 import * as path from 'node:path'
+import { holdsRuns } from '../scheduler-failure-core'
 import { issueOpenedEvents, prDiffEvents, wantedGithub, type AutomationEvent } from './events-core'
 import { confirmHint } from './github-confirm'
 import {
@@ -347,7 +348,7 @@ function notificationOns(
   for (const a of automations) {
     if (!a.enabled) continue
     for (const folder of a.folders) {
-      if (a.perFolder[folder]?.paused) continue
+      if (holdsRuns(a.perFolder[folder]?.paused)) continue
       for (const t of a.triggers) {
         if (t.kind !== 'pr' || (t.on !== 'review-requested' && t.on !== 'reply')) continue
         const ons = out.get(folder) ?? new Set<HintOn>()

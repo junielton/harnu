@@ -84,6 +84,8 @@ const question = (row: NeedsRow): string => questionOf(row, t as Translate)
 function source(row: NeedsRow): string {
   if (row.kind === 'watchdogs') return t('automations.update.why')
   if (row.kind === 'unmigrated') return t('automations.needs.unmigratedWhy')
+  // Automations P8: what to install, or why the sandbox does not start.
+  if (row.note) return t(row.note.key, row.note.params)
   const n = new Set(row.subjects.flatMap((s) => s.folders)).size
   const ago = sinceAgo(row.since, now.value.getTime(), t as Translate)
   return t('automations.needs.source', { n, ago }, n)
