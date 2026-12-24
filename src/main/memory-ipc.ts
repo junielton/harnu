@@ -9,9 +9,11 @@ import {
 import { scanFolders } from './claude-reader'
 import {
   readMemoryForFolder,
+  readMemoryGraph,
   digestPagesOf,
   readMemoryPage,
   resolveMemoryLocation,
+  type MemoryGraph,
   type MemoryPaneData
 } from './mcp/memory-store'
 import {
@@ -95,6 +97,8 @@ async function confine(raw: string): Promise<{ folder: string } | { code: Memory
 export type ApprovalSetResult = { ok: true; on: boolean } | { ok: false; code: MemoryDenyCode }
 export type ProposalsResult = { ok: true; data: Lane } | { ok: false; code: MemoryDenyCode }
 export type ProposalActionResult = ActionResult | { ok: false; code: MemoryDenyCode }
+export type MemoryGraphResult =
+  { ok: true; data: MemoryGraph } | { ok: false; error: MemoryDenyCode | 'read-failed' }
 export type MemoryPageResult = { ok: true; content: string } | { ok: false }
 
 /** A repository with proposals waiting: one "Needs you" row. */
@@ -148,6 +152,20 @@ function onMemory<A extends { folder: string }, T>(
 }
 
 export function registerMemoryReadHandlers(): void {
+  ipcMain.handle(
+    'memory:graph',
+    async (_e, args: { folder: string; rebuild?: boolean }): Promise<MemoryGraphResult> => {
+      const at = await confine(args?.folder)
+      if ('code' in at) return { ok: false, error: at.code }
+      try {
+        const { memoryDir } = await resolveMemoryLocation(at.folder)
+        const rebuild = args.rebuild === true
+        return { ok: true, data: await readMemoryGraph(memoryDir, { now: Date.now(), rebuild }) }
+      } catch {
+        return { ok: false, error: 'read-failed' }
+      }
+    }
+  )
   onProposalsChanged(() => {
     for (const win of BrowserWindow.getAllWindows()) {
       win.webContents.send('memory:proposals:changed')
