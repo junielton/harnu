@@ -226,13 +226,52 @@ const mysqlPassword: Rule = function* (text) {
   }
 }
 
-// ---- "the password is X" -------------------------------------------------------
+// ---- A value, or a word of the sentence -----------------------------------------
 
-const PHRASE = /(?<![\p{L}\p{N}_])(?:password|passwd|passphrase|senha)[ \t]+(?:is|é|e)[ \t]+/giu
 /** A digit, or a sign inside the word: not a plain word, so likely the value itself. */
 const NOT_A_WORD = /\p{N}|[^\p{L}\p{N}'’-]/u
 const EDGES = /^["'`([{]+|["'`)\]}.,;:!?…]+$/g
 
+// ---- `--password X` ------------------------------------------------------------
+
+const FLAG = /(?<![\p{L}\p{N}_-])--([\p{L}\p{N}][\p{L}\p{N}_.-]{0,78})[ \t]+/gu
+const FLAG_QUOTE = /\\?["']/y
+/** Unquoted, these start another flag, a shell variable, a substitution or an operator. */
+const NOT_A_VALUE = /^(?:[-$`<>|&;()#]|%\w+%|\\$)/
+/** Inside double quotes the shell still reads these; inside single quotes they are the value. */
+const EXPANDED = /^(?:\$\(|\$\{|\$[A-Za-z_]\w*$|`|%\w+%$)/
+
+/** A flag whose name says secret, a space, its value. Unquoted, a plain word is a sentence's. */
+const flagValues: Rule = function* (text) {
+  const re = new RegExp(FLAG)
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    if (!isSecretName(m[1], '')) continue
+    let start = re.lastIndex
+    const quote = at(FLAG_QUOTE, text, start)?.[0]
+    const closing = quote ? closingQuote(text, start + quote.length, quote) : -1
+    let value: string
+    if (quote && closing >= 0) {
+      start += quote.length
+      value = text.slice(start, closing)
+      re.lastIndex = closing
+      if (quote.endsWith('"') && EXPANDED.test(value)) continue
+    } else {
+      start += quote?.length ?? 0
+      const run = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
+      re.lastIndex = start + run.length
+      // A quote at its end closes what the whole command sits in.
+      value = run.replace(/["'`]+$/, '')
+      const core = value.replace(EDGES, '')
+      if (NOT_A_VALUE.test(value) || !NOT_A_WORD.test(core) || !/[\p{L}\p{N}]/u.test(core)) continue
+    }
+    if (value && !isMask(value)) yield [start, start + value.length]
+  }
+}
+
+// ---- "the password is X" -------------------------------------------------------
+
+const PHRASE = /(?<![\p{L}\p{N}_])(?:password|passwd|passphrase|senha)[ \t]+(?:is|é|e)[ \t]+/giu
 const phrases: Rule = function* (text) {
   for (const m of text.matchAll(PHRASE)) {
     const from = m.index + m[0].length
@@ -295,6 +334,7 @@ const RULES: readonly Rule[] = [
   curlUser,
   mysqlPassword,
   assignments,
+  flagValues,
   phrases
 ]
 
