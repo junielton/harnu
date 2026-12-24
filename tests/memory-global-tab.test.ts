@@ -31,6 +31,7 @@ const pending = (id: string, over: Record<string, unknown> = {}): Record<string,
   originLabel: 'example-web',
   proposedBy: 'agent',
   proposedAt: '2026-12-02T10:00:00.000Z',
+  version: `v-${id}`,
   ...over
 })
 
@@ -163,7 +164,8 @@ describe('a proposal that waits', () => {
     await open()
     await act('p-aaaaaaaa', 'accept')
 
-    expect(api.memoryGlobalAccept).toHaveBeenCalledWith('p-aaaaaaaa')
+    // The version of what was on screen goes back with the answer.
+    expect(api.memoryGlobalAccept).toHaveBeenCalledWith('p-aaaaaaaa', 'v-p-aaaaaaaa')
     expect(rowOf('p-aaaaaaaa').exists()).toBe(false)
     expect(toasts()).toMatchObject([
       {
