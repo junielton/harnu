@@ -1,0 +1,317 @@
+/**
+ * The prompt index's own second mask, pure (ADR-0001): shapes a person types that
+ * `secret-patterns.ts` does not know. It runs after `sanitizeQuoted` and before any cut.
+ *
+ * It is apart from the shared list on purpose. There a false hit refuses a memory write; here it
+ * costs one masked word in a quote, so these rules are far wider. It knows common shapes, not
+ * every secret.
+ *
+ * Each rule masks the value and keeps what names it. No mask is masked again (idempotent), and no
+ * rule rescans a long run (linear time).
+ */
+
+import { findSecret, redactionMarker } from './secret-patterns'
+
+const MASK = redactionMarker('credential')
+
+/**
+ * In a URL's user position the mask holds no `:`: the shared list would read `[redacted:…]@` there
+ * as a user and a password, and mask it again when the answer passes through it.
+ */
+const USER_MASK = '[redacted]'
+
+/** A region to mask, `[start, end)`, and what to put there when not {@link MASK}. */
+type Span = [start: number, end: number, mask?: string]
+/** The regions one rule finds, in order and not overlapping. */
+type Rule = (text: string) => Iterable<Span>
+
+/** The tag of a paste: a mask never runs over one, or pasted text would read as typed. */
+const PASTE_TAG = /<\/?pasted_content\b/
+
+/** `value` is already a mask, so there is nothing to do. */
+const isMask = (value: string): boolean => /^\\?["']?\[redacted:[a-z-]+\]/.test(value)
+
+/** The match of a sticky `re` at `at`. */
+function at(re: RegExp, text: string, index: number): RegExpExecArray | null {
+  re.lastIndex = index
+  return re.exec(text)
+}
+
+// ---- A name, then `=` or `:` ---------------------------------------------------
+
+/** Whole parts of a name that say its value is a secret. */
+const NAME_PARTS = new Set(
+  'pass pwd sshpass apikey appkey accesskey privatekey credential credentials auth senha senhas'.split(
+    ' '
+  )
+)
+/** Endings that say it however the name is glued: `PGPASSWORD`, `authtoken`. */
+const NAME_ENDINGS = /(?:password|passwords|passwd|passphrase|secret|secrets|token|tokens|apikey)$/
+const PAIRS = new Set(['apikey', 'appkey', 'accesskey', 'privatekey'])
+/** Where one part of a name ends: a sign, or a change of case (`apiKey`, `APIToken`). */
+const PART = /[_.-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/
+
+function isSecretName(name: string, before: string): boolean {
+  const parts = name
+    .split(PART)
+    .filter(Boolean)
+    .map((part) => part.toLowerCase())
+  // "API key", written apart.
+  if (parts[0] === 'key' && /\b(?:api|app|access|private)[ \t]+$/i.test(before)) return true
+  return parts.some(
+    (part, i) =>
+      NAME_PARTS.has(part) || NAME_ENDINGS.test(part) || PAIRS.has(part + (parts[i + 1] ?? ''))
+  )
+}
+
+const ASSIGNMENT =
+  /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{2,80})(\\?["'`])?[ \t]*(=>|:=|=(?![=>])|:(?![:=]))[ \t]*/gu
+const QUOTE = /\\?["'`]/y
+/** The most a quoted value is searched for its closing quote. */
+const QUOTED_MAX = 2_000
+/** `PWD=/home/x` is a folder. */
+const FOLDER_VALUE = /^(?:[/~.]|[A-Za-z]:\\)/
+
+/** The end of the value that opens with `quote` at `from`, or -1 when its line never closes it. */
+function closingQuote(text: string, from: number, quote: string): number {
+  const window = text.slice(from, from + QUOTED_MAX)
+  const newline = window.indexOf('\n')
+  const line = newline < 0 ? window : window.slice(0, newline)
+  for (let i = line.indexOf(quote); i >= 0; i = line.indexOf(quote, i + 1)) {
+    let slashes = 0
+    while (line[i - 1 - slashes] === '\\') slashes++
+    // `\"` closes a `\"`, and is inside a `"`.
+    if (quote.length > 1 || slashes % 2 === 0) return from + i
+  }
+  return -1
+}
+
+const assignments: Rule = function* (text) {
+  const re = new RegExp(ASSIGNMENT)
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    const [whole, name, nameQuote, separator] = m
+    // `=>` is an entry of a table only after a quoted name; elsewhere it is an arrow.
+    if (separator === '=>' && !nameQuote) continue
+    if (!isSecretName(name, text.slice(Math.max(0, m.index - 12), m.index))) continue
+    let start = m.index + whole.length
+    const quote = at(QUOTE, text, start)?.[0]
+    let end = -1
+    if (quote) {
+      start += quote.length
+      end = closingQuote(text, start, quote)
+    }
+    if (end < 0) {
+      // Inside quotes the value ends at the closing one; in a query, at the next field.
+      const around = text[m.index - 1]
+      const stop =
+        around === '?' || around === '&'
+          ? /[^\s&#"'`<>]*/y
+          : around === '"' || around === "'" || around === '`'
+            ? new RegExp(`(?:(?!${around}|</?pasted_content)\\S)*`, 'y')
+            : /(?:(?!<\/?pasted_content)\S)*/y
+      end = start + at(stop, text, start)![0].length
+    }
+    re.lastIndex = Math.max(end, re.lastIndex)
+    const value = text.slice(start, end)
+    if (!value || isMask(value)) continue
+    if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(value)) continue
+    yield [start, end]
+  }
+}
+
+// ---- `Authorization:` ----------------------------------------------------------
+
+const AUTHORIZATION =
+  /(?<!\p{L})(?:proxy-)?authorization(?:\\?["'`])?[ \t]*(?:=>|=(?![=>])|:(?![:=]))[ \t]*(?:\\?["'`])?/giu
+const WORD = /[^\s"'`\\,;<>]+/y
+const NEXT_WORD = /[ \t]+([^\s"'`\\,;<>]+)/y
+const SCHEME = /^(?:basic|bearer|token|digest|apikey|api-key|oauth|key|jwt|negotiate|ntlm|hmac)$/i
+/** Long enough and not a plain word. */
+const CREDENTIAL_LIKE = /^(?=.{8})(?=.*(?:\p{N}|[^\p{L}\p{N}'’.-]))/u
+
+const authorization: Rule = function* (text) {
+  const re = new RegExp(AUTHORIZATION)
+  while (re.exec(text) !== null) {
+    let start = re.lastIndex
+    let word = at(WORD, text, start)?.[0]
+    if (!word) continue
+    const next = at(NEXT_WORD, text, start + word.length)
+    // Any scheme: the credential is the word after it.
+    if (next && (SCHEME.test(word) || CREDENTIAL_LIKE.test(next[1]))) {
+      start += word.length + next[0].length - next[1].length
+      word = next[1]
+    }
+    re.lastIndex = start + word.length
+    if (!isMask(word)) yield [start, start + word.length]
+  }
+}
+
+// ---- A URL's user and password -------------------------------------------------
+
+/** One run with no space, quote or bracket: a URL is inside one. */
+const RUN = /[^\s"'`<>\\]+/g
+/** A token alone as the user. Short ones (`git@`) are names. */
+const LONE_USER = /[^\s:/?#@"'`<>\\[\]]{8,}(?=@)/y
+const USER = /[^\s:/?#@[\]]{0,256}:/y
+const PORT = /\d+(?:[/?#]|$)/y
+
+/** `https://<token>@host`, and a password that holds a `/`, which the shared rule leaves. */
+const urlCredentials: Rule = function* (text) {
+  for (const run of text.matchAll(RUN)) {
+    const word = run[0]
+    if (!word.includes('://')) continue
+    const lastAt = word.lastIndexOf('@')
+    for (let i = word.indexOf('://'); i >= 0 && i + 3 < lastAt; i = word.indexOf('://', i + 3)) {
+      const lone = at(LONE_USER, word, i + 3)
+      if (lone) {
+        yield [run.index + i + 3, run.index + i + 3 + lone[0].length, USER_MASK]
+        break
+      }
+      const user = at(USER, word, i + 3)
+      if (!user) continue
+      const from = i + 3 + user[0].length
+      // A number there is a port, and what follows it a path: `host:3000/users/@me`.
+      if (at(PORT, word, from) || word[from] === '/' || isMask(word.slice(from, from + 40)))
+        continue
+      const slash = word.indexOf('/', from)
+      if (slash < 0 || slash >= lastAt) continue
+      yield [run.index + from, run.index + lastAt]
+      break
+    }
+  }
+}
+
+// ---- Command lines -------------------------------------------------------------
+
+/** `-u user:password`, `--user`, also among other short flags (`-su`). */
+const CURL_USER =
+  /(?<!\S)(?:--user|-[A-Za-z]{0,5}u)[ \t=]*(["']?)([A-Za-z0-9_][\w.@\\-]{0,127}):([^\s"']+)/g
+
+const curlUser: Rule = function* (text) {
+  for (const m of text.matchAll(CURL_USER)) {
+    const [whole, , user, password] = m
+    // `1000:1000` is a user and group id.
+    if ((/^\d+$/.test(user) && /^\d+$/.test(password)) || isMask(password)) continue
+    const end = m.index + whole.length
+    yield [end - password.length, end]
+  }
+}
+
+const MYSQL = /\b(?:mysql(?:dump|admin|import)?|mariadb(?:-dump)?)\b/
+
+/** `mysql -p<password>`, with nothing between the flag and it. */
+const mysqlPassword: Rule = function* (text) {
+  let from = 0
+  for (const line of text.split('\n')) {
+    const command = MYSQL.exec(line)
+    if (command) {
+      const flag = /(?<=\s)-p(?=\S)/g
+      flag.lastIndex = command.index
+      while (flag.exec(line) !== null) {
+        let start = flag.lastIndex
+        const quote = at(QUOTE, line, start)?.[0]
+        let end = -1
+        if (quote) {
+          start += quote.length
+          end = closingQuote(line, start, quote)
+        }
+        if (end < 0) end = start + at(/\S*/y, line, start)![0].length
+        flag.lastIndex = Math.max(end, flag.lastIndex)
+        const value = line.slice(start, end)
+        if (value && !isMask(value)) yield [from + start, from + end]
+      }
+    }
+    from += line.length + 1
+  }
+}
+
+// ---- "the password is X" -------------------------------------------------------
+
+const PHRASE = /(?<![\p{L}\p{N}_])(?:password|passwd|passphrase|senha)[ \t]+(?:is|é|e)[ \t]+/giu
+/** A digit, or a sign inside the word: not a plain word, so likely the value itself. */
+const NOT_A_WORD = /\p{N}|[^\p{L}\p{N}'’-]/u
+const EDGES = /^["'`([{]+|["'`)\]}.,;:!?…]+$/g
+
+const phrases: Rule = function* (text) {
+  for (const m of text.matchAll(PHRASE)) {
+    const from = m.index + m[0].length
+    const value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, from)![0]
+    if (isMask(value) || !NOT_A_WORD.test(value.replace(EDGES, ''))) continue
+    yield [from, from + value.length]
+  }
+}
+
+// ---- A token cut in two --------------------------------------------------------
+
+/** How the tokens of the shared list start. */
+const TOKEN_START = new RegExp(
+  String.raw`(?<![A-Za-z])(sk-(?:ant-(?:api\d\d-)?|proj-)?|[rs]k_(?:live|test)_|github_pat_|gh[pousr]_|glpat-|npm_|pypi-|xox[baprs]-|AIza|A[KS]IA|eyJ)`,
+  'g'
+)
+const TOKEN_REST = /[A-Za-z0-9_.-]*/y
+/** One line break or one space, then what may be the rest of the token. */
+const SECOND_HALF = /(\r?\n| )([A-Za-z0-9_.-]+)/y
+/** Fewer characters after the start than this is the prefix being talked about. */
+const HEAD_MIN = 6
+
+/** A token one line break or one space cut: the two parts joined have a shape of the shared list. */
+const splitToken: Rule = function* (text) {
+  const re = new RegExp(TOKEN_START)
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    const rest = at(TOKEN_REST, text, re.lastIndex)![0]
+    const end = m.index + m[0].length + rest.length
+    re.lastIndex = end
+    const half = at(SECOND_HALF, text, end)
+    if (!half || rest.length < HEAD_MIN || !/\d/.test(rest + half[2])) continue
+    const head = text.slice(m.index, end)
+    if (findSecret(head) || !findSecret(head + half[2])) continue
+    yield [m.index, end + half[0].length]
+    re.lastIndex = end + half[0].length
+  }
+}
+
+/** A token long enough to be masked before the cut, whose rest is still there. */
+const CUT_AFTER_MASK =
+  /(\[redacted:(?:anthropic-key|openai-project-key|openai-key|stripe-key|github-fine-grained-token|github-token|gitlab-token|pypi-token|slack-token|jwt|bearer-token)\](?:\r?\n| ))([A-Za-z0-9_.-]{16,})/g
+
+const restAfterMask: Rule = function* (text) {
+  for (const m of text.matchAll(CUT_AFTER_MASK)) {
+    const [, mask, rest] = m
+    if (!/\d/.test(rest) || !/[A-Za-z]/.test(rest)) continue
+    yield [m.index + mask.length, m.index + mask.length + rest.length]
+  }
+}
+
+// ---------------------------------------------------------------------------------
+
+/** Cut tokens first: another rule could mask one half and leave the other. */
+const RULES: readonly Rule[] = [
+  splitToken,
+  restAfterMask,
+  authorization,
+  urlCredentials,
+  curlUser,
+  mysqlPassword,
+  assignments,
+  phrases
+]
+
+function apply(text: string, rule: Rule): string {
+  let out = ''
+  let last = 0
+  for (const [start, end, mask = MASK] of rule(text)) {
+    const tag = text.slice(start, end).search(PASTE_TAG)
+    const to = tag < 0 ? end : start + tag
+    if (to <= start) continue
+    out += text.slice(last, start) + mask
+    last = to
+  }
+  return last ? out + text.slice(last) : text
+}
+
+/** `text` with the values of the shapes above masked. Call it after `sanitizeQuoted`. */
+export function maskPrompt(text: string): string {
+  return RULES.reduce(apply, text)
+}
