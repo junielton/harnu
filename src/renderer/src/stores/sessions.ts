@@ -518,7 +518,12 @@ export interface Folder extends Omit<FolderEntry, 'sessions'> {
 }
 
 /** A folder's sidebar rows, with what its "Show {n} workers" row says. */
-type FolderRows = SessionRows<Session> & { workerCount: number; workersOpen: boolean }
+type FolderRows = SessionRows<Session> & {
+  workerCount: number
+  workersOpen: boolean
+  /** How many of `rows` come before the fold. */
+  foldAt: number
+}
 
 /** Result of {@link dispatchCardSession} (BUG-40 §3.2) — a named reason on failure. */
 export type DispatchCardSessionResult =
@@ -2504,6 +2509,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     return s.toLowerCase().includes(q.toLowerCase())
   }
 
+  function sessionMatches(s: Session, q: string): boolean {
+    return (
+      matchesFilter(s.summary, q) ||
+      matchesFilter(s.firstPrompt, q) ||
+      // BUG-78: also the name the row shows (Haiku title, fork label, teammate).
+      matchesFilter(sessionTitle(s, allSessions.value, i18n.global.t), q)
+    )
+  }
+
   /** Build the zone-classification context fresh from current state. */
   function buildClassifyCtx(): ClassifyCtx {
     return {
@@ -2576,13 +2590,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       if (matchesFilter(f.alias, q)) return true
       if (f.gitBranch && matchesFilter(f.gitBranch, q)) return true
       if (matchesFilter(f.path, q)) return true
-      for (const s of f.sessions) {
-        if (matchesFilter(s.summary, q)) return true
-        if (matchesFilter(s.firstPrompt, q)) return true
-        // BUG-78: also the name the row shows (Haiku title, fork label, teammate).
-        if (matchesFilter(sessionTitle(s, allSessions.value, i18n.global.t), q)) return true
-      }
-      return false
+      return f.sessions.some((s) => sessionMatches(s, q))
     })
     // A query that matches only a shelved worktree still needs its repo group to show it: borrow the
     // repo's main worktree (else its first folder) as the host, so the match is not silently lost.
@@ -2669,32 +2677,47 @@ export const useSessionsStore = defineStore('sessions', () => {
   // recomputes that folder alone. The tree and the header ring read only
   // primitives from these, so a transcript append that changes no verdict wakes
   // neither.
+  /** A worker session listed in the fold; an archived one follows the archived reveal instead. */
+  function isFoldedWorker(sessionId: string): boolean {
+    return isWorkerSession(sessionId) && !archivedIds.value.has(sessionId)
+  }
+
   /**
    * The folder's rows. Worker sessions come last, and only when the folder's "Show {n} workers" is
-   * open; the selected one is drawn either way, so an open session never loses its row.
+   * open. One is drawn either way when it, or a teammate of it, is selected (an open session never
+   * loses its row) or matches the text filter.
    */
   function buildFolderRows(folder: Folder): FolderRows {
-    const all = sessionsForDisplay(folder)
-    const workers = all.filter((s) => isWorkerSession(s.sessionId))
-    const workersOpen = revealedWorkerPaths.value.has(folder.path)
     const built = buildSessionRows(
-      all.filter((s) => !isWorkerSession(s.sessionId)),
-      teammateLeadCandidates(folder).filter((s) => !isWorkerSession(s.sessionId)),
+      sessionsForDisplay(folder),
+      teammateLeadCandidates(folder),
       selectedId.value
     )
-    const shown = workersOpen ? workers : workers.filter((s) => s.sessionId === selectedId.value)
+    const workers = built.rows.filter((r) => isFoldedWorker(r.session.sessionId))
+    const others = built.rows.filter((r) => !isFoldedWorker(r.session.sessionId))
+    const workersOpen = revealedWorkerPaths.value.has(folder.path)
+    const query = filterQuery.value.trim()
+    const wanted = (s: Session): boolean =>
+      s.sessionId === selectedId.value || (!!query && sessionMatches(s, query))
+    const shown = workersOpen
+      ? workers
+      : workers.filter(
+          ({ session }) =>
+            wanted(session) || !!built.teammatesByLeader.get(session.sessionId)?.some(wanted)
+        )
     return {
-      ...built,
-      rows: [...built.rows, ...shown.map((session) => ({ session }))],
+      rows: [...others, ...shown],
+      teammatesByLeader: built.teammatesByLeader,
       workerCount: workers.length,
-      workersOpen
+      workersOpen,
+      foldAt: others.length
     }
   }
   const folderRows = createKeyedComputeds<FolderRows>((path) => {
     const folder = findFolderByPath(path)
     return folder
       ? buildFolderRows(folder)
-      : { rows: [], teammatesByLeader: new Map(), workerCount: 0, workersOpen: false }
+      : { rows: [], teammatesByLeader: new Map(), workerCount: 0, workersOpen: false, foldAt: 0 }
   })
 
   function sidebarSessionRows(folder: Folder): FolderRows {
@@ -2722,7 +2745,9 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Which states a checkout's sessions are in, as the `STATE_*` bits of
    * `lib/worktree-group.ts`: working (stuck included), failed, needs input.
    * Only sessions the tree can list count, so the ring never points at a row
-   * that is not there; the age filter already keeps every live one. A folder
+   * that is not there; the age filter already keeps every live one. Folded worker
+   * sessions count on purpose: the ring says one needs the user although the fold
+   * stays closed (design.md §6 "Worker rows (sidebar)"). A folder
    * terminal counts only for the state its own row shows (an idle shell is not
    * "working").
    */
@@ -3510,7 +3535,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // Archived sessions are pulled out of the normal flow entirely — shown
       // only when the folder's archived peek is open, regardless of age.
       if (archivedIds.value.has(s.sessionId)) return archivedRevealed
-      return keepSession(s, ctx)
+      // A worker session never ages out: its fold lists it whatever its age.
+      return isWorkerSession(s.sessionId) || keepSession(s, ctx)
     })
     return sortSessions(visible, sessionSort.value)
   }
@@ -3548,7 +3574,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     // "older" — they live in their own sub-group, not the age-filtered list.
     return folder.sessions.reduce(
       (n, s) =>
-        s.isShellTerminal || archivedIds.value.has(s.sessionId) || keepSession(s, ctx) ? n : n + 1,
+        s.isShellTerminal ||
+        archivedIds.value.has(s.sessionId) ||
+        isWorkerSession(s.sessionId) ||
+        keepSession(s, ctx)
+          ? n
+          : n + 1,
       0
     )
   }

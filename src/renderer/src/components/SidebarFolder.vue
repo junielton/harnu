@@ -155,15 +155,10 @@ const displayRows = computed(() =>
   sessionRows.value.rows.map(({ session }) => ({ session, mission: missionOf(session) }))
 )
 
-/** Where "Show {n} workers" sits: before the first worker row, else after the last row. */
-const workersFoldAt = computed(() => {
-  const at = displayRows.value.findIndex((r) => sessions.isWorkerSession(r.session.sessionId))
-  return at < 0 ? displayRows.value.length : at
-})
 /** The rows drawn, with the fold in its place: `null` is the fold. */
 const rowsWithFold = computed(() => {
   const rows: ((typeof displayRows.value)[number] | null)[] = [...displayRows.value]
-  if (sessionRows.value.workerCount > 0) rows.splice(workersFoldAt.value, 0, null)
+  if (sessionRows.value.workerCount > 0) rows.splice(sessionRows.value.foldAt, 0, null)
   return rows
 })
 
