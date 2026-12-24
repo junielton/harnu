@@ -311,3 +311,19 @@ describe('memoryGraphView', () => {
     expect(group.bottom).toBeLessThanOrEqual(view.y + half.y)
   })
 })
+
+describe('the size of a large picture', () => {
+  it("fits the shape of this repository whole at the canvas's smallest zoom, in a default pane", () => {
+    // 36 small clusters and 30 pairs: the pane is 998 x 657, the fit padding 40, the floor 20%.
+    const doc = buildMemoryGraphDocument(
+      grouped([...Array.from({ length: 36 }, () => 7), ...Array.from({ length: 30 }, () => 2)])
+    )
+    const right = Math.max(...doc.nodes.map((n) => n.x + n.width!))
+    const bottom = Math.max(...doc.nodes.map((n) => n.y + n.height!))
+    const left = Math.min(...doc.nodes.map((n) => n.x))
+    const top = Math.min(...doc.nodes.map((n) => n.y))
+
+    expect((right - left) * 0.2).toBeLessThanOrEqual(998 - 80)
+    expect((bottom - top) * 0.2).toBeLessThanOrEqual(657 - 80)
+  })
+})
