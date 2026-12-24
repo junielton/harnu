@@ -211,9 +211,14 @@ describe('the names a repository forbids', () => {
 
 describe('mail addresses and hosts of an inside network', () => {
   it('refuses them', () => {
-    refusedEach('email', ['Write to jane@vandelay.io.', 'Ask j.doe+x@mail.vandelay.co.uk.'])
+    refusedEach('email', [
+      'Write to jane@vandelay.io.',
+      'Write to jane@vandelay.example.',
+      'Ask j.doe+x@mail.vandelay.co.uk.'
+    ])
     refusedEach('internal-host', [
       'Query jenkins.vandelay.corp first.',
+      'Query jenkins.example-corp.internal first.',
       'The db is db-prod.zorblat.internal:5432.',
       'Open http://grafana.lan/d/1.',
       'Use printer.zorblat.local.',
