@@ -677,3 +677,14 @@ describe('U4 S-5 delta 3 — only letters, digits and their marks make a word', 
     expect(missingOf(answer)).toEqual({ 'pages/rule-k': undefined })
   })
 })
+
+describe('U4 S-5 delta 3 — no empty answer while pages hold words', () => {
+  it('lists the pages with one word when no page has two of a long question', async () => {
+    await write({
+      'pages/rule-a': '# A\n\nThe harpsichord lives here.\n',
+      'pages/rule-b': '# B\n\nA drift was seen.\n'
+    })
+    const answer = await queryMemory(dir, 'harpsichord tuning drift schedule')
+    expect(ids(answer.pages).sort()).toEqual(['pages/rule-a', 'pages/rule-b'])
+  })
+})
