@@ -40,8 +40,7 @@ export const SMUGGLED: [name: string, written: string, seen: string][] = [
 ]
 
 /** Anything the samples are made of, the two selectors an emoji may carry aside. */
-export const HIDDEN_SELECTOR =
-  /[\uFE00-\uFE0D\u{E0100}-\u{E01EF}\u200C\u200D\u180B-\u180D\u180F\u17B4\u17B5]/u
+export const HIDDEN_SELECTOR = /(?![\uFE0E\uFE0F])\p{Default_Ignorable_Code_Point}/u
 
 /** What is written with joiners and selectors, and has to stay whole. */
 export const WHOLE: [name: string, text: string][] = [
