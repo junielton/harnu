@@ -3,8 +3,10 @@
  * which words of a query count, which pages and lines hold them, and how much each page weighs.
  * `memory-rank-core` orders what this finds.
  *
- * A word is a run of Unicode letters and digits, lower case, accents folded. An identifier is
- * found whole and in parts. The query as written (the old rule) stays as one way to match, so
+ * A word is a run of Unicode letters and digits, lower case, accents folded. A word written in one
+ * run with capitals (`keepPages`) is one word of a query, held by a line with it or with all its
+ * parts; a page that writes it also has each part. An identifier joined by signs counts by its
+ * parts. The query as written (the old rule) stays as one way to match, so
  * nothing the old search found is lost.
  */
 
@@ -103,6 +105,8 @@ interface QueryWords {
   keys: string[]
   /** The same words as the query wrote them, lower case. */
   shown: string[]
+  /** For a word written in one run with capitals, its parts: a line with them all holds it. */
+  parts: (string[] | undefined)[]
   /** Identifiers written whole (`electron-vite`, `keeppages`): they weigh, and are not counted. */
   wholes: string[]
 }
@@ -111,30 +115,50 @@ const IDENTIFIER = /[\p{L}\p{M}\p{N}]+(?:[-_./\\:]+[\p{L}\p{M}\p{N}]+)*/gu
 const JOINERS = /[-_./\\:]+/
 const CONTRACTION = /(?<=\p{L})['’](?:s|t|re|ve|ll|d|m)(?!\p{L})/giu
 
+interface Word {
+  key: string
+  shown: string
+  parts?: string[]
+}
+
+/** The words of one run of letters and digits: one, however capitals cut it. */
+function runWords(run: string): Word[] {
+  const cased = fold(run)
+  const lower = cased.toLowerCase()
+  const cut: { at: number; key: string; parts?: string[] }[] = []
+  scanWords(cased, lower, (start, end, whole) => {
+    const key = lower.slice(start, end)
+    if (!whole) return void cut.push({ at: start, key })
+    const first = cut.findIndex((word) => word.at >= start)
+    const parts = cut.splice(first).map((word) => word.key)
+    cut.push({ at: start, key, parts })
+  })
+  // As the query wrote it, accents and all; a run the folding cut in two shows its folded pieces.
+  const written = run.replaceAll('İ', 'i').toLowerCase()
+  return cut.map(({ key, parts }) => ({ key, shown: cut.length === 1 ? written : key, parts }))
+}
+
 export function queryWords(query: string): QueryWords {
-  const words = new Map<string, string>()
+  const words = new Map<string, Word>()
   const wholes = new Set<string>()
   for (const [chunk] of query.normalize('NFC').replace(CONTRACTION, '').matchAll(IDENTIFIER)) {
-    const parts: string[] = []
-    for (const run of chunk.split(JOINERS)) {
-      const cased = run.normalize('NFC')
-      scanWords(cased, cased.toLowerCase(), (start, end, whole) => {
-        if (whole) wholes.add(fold(cased).toLowerCase())
-        else parts.push(cased.slice(start, end))
-      })
-    }
-    if (parts.length > 1 && JOINERS.test(chunk)) wholes.add(fold(chunk).toLowerCase())
-    for (const part of parts) {
+    const runs = chunk.split(JOINERS).flatMap(runWords)
+    if (runs.length > 1 && JOINERS.test(chunk)) wholes.add(fold(chunk).toLowerCase())
+    for (const word of runs) {
       // A lone letter inside an identifier (`e.g`) is no word of its own.
-      if (parts.length > 1 && /^\p{L}$/u.test(part)) continue
-      const key = fold(part).toLowerCase()
-      if (key && !words.has(key)) words.set(key, part.toLowerCase())
+      if (runs.length > 1 && /^\p{L}$/u.test(word.key)) continue
+      if (!words.has(word.key)) words.set(word.key, word)
     }
   }
   const all = [...words.keys()]
   const counted = all.filter((key) => !COMMON_WORDS.has(key))
   const keys = (counted.length ? counted : all).slice(0, QUERY_WORDS_MAX)
-  return { keys, shown: keys.map((key) => words.get(key)!), wholes: [...wholes] }
+  return {
+    keys,
+    shown: keys.map((key) => words.get(key)!.shown),
+    parts: keys.map((key) => words.get(key)!.parts),
+    wholes: [...wholes]
+  }
 }
 
 /** How many times `whole` stands in `text` with no letter or digit at either side. */
@@ -207,15 +231,57 @@ export interface Outline {
 }
 
 export function wordSearch(query: string): WordSearch {
-  const { keys, shown, wholes } = queryWords(query)
+  const { keys, shown, parts, wholes } = queryWords(query)
   const terms = new Map(keys.map((key, at) => [key, at]))
-  // A word of the page is cut out and looked up only when a query word starts as it does.
-  const starts = new Set(keys.map((key) => key.charCodeAt(0)))
+  // The words written with capitals, which a line also holds by all their parts.
+  const split = parts.flatMap((of, at) => (of ? [{ at, of }] : []))
+  const pieces = new Set(split.flatMap(({ of }) => of))
+  // A word of the page is cut out and looked up only when a query word or part starts as it does.
+  const starts = new Set([...keys, ...pieces].map((word) => word.charCodeAt(0)))
   const substring = substringMatcher(query)
   const scans: Scan[] = []
   const df = new Array<number>(keys.length + wholes.length).fill(0)
   let pages = 0
   let totalLength = 0
+
+  /** Count the words of `text` into `count`, and give each line that holds some its mask. */
+  const tally = (
+    cased: string,
+    lower: string,
+    count: number[],
+    lines: Map<number, number>
+  ): void => {
+    let line = 1
+    /** The parts seen on this line. */
+    const seen = new Set<string>()
+    const hold = (at: number): void => {
+      count[at]++
+      lines.set(line, (lines.get(line) ?? 0) | (1 << at))
+    }
+    const close = (): void => {
+      for (const { at, of } of split) {
+        if ((lines.get(line) ?? 0) & (1 << at)) continue
+        if (of.every((part) => seen.has(part))) hold(at)
+      }
+      seen.clear()
+    }
+    scanWords(
+      cased,
+      lower,
+      (start, end) => {
+        if (!starts.has(lower.charCodeAt(start))) return
+        const word = lower.slice(start, end)
+        if (pieces.has(word)) seen.add(word)
+        const at = terms.get(word)
+        if (at !== undefined) hold(at)
+      },
+      () => {
+        if (seen.size) close()
+        line++
+      }
+    )
+    if (seen.size) close()
+  }
 
   const read = (file: MemoryFile): void => {
     const cased = fold(file.content)
@@ -231,24 +297,13 @@ export function wordSearch(query: string): WordSearch {
     }
     // A page that holds no word of the query, even inside a longer one, is not cut into words.
     const holds = (word: string): boolean => lower.includes(word)
-    if (!keys.some(holds) && !wholes.some(holds)) {
+    const has = (word: string, at: number): boolean => holds(word) || !!parts[at]?.every(holds)
+    if (!keys.some(has) && !wholes.some(holds)) {
       count(scan)
       return
     }
-    let line = 1
-    scanWords(
-      cased,
-      lower,
-      (start, end) => {
-        if (!starts.has(lower.charCodeAt(start))) return
-        const at = terms.get(lower.slice(start, end))
-        if (at === undefined) return
-        scan.count[at]++
-        scan.held |= 1 << at
-        scan.lines.set(line, (scan.lines.get(line) ?? 0) | (1 << at))
-      },
-      () => line++
-    )
+    tally(cased, lower, scan.count, scan.lines)
+    for (const mask of scan.lines.values()) scan.held |= mask
     wholes.forEach((whole, at) => {
       scan.count[keys.length + at] = countWhole(lower, whole)
     })
@@ -269,10 +324,7 @@ export function wordSearch(query: string): WordSearch {
     const inTitle = new Array<number>(df.length).fill(0)
     const cased = fold(title)
     const lower = cased.toLowerCase()
-    scanWords(cased, lower, (start, end) => {
-      const at = terms.get(lower.slice(start, end))
-      if (at !== undefined) inTitle[at]++
-    })
+    tally(cased, lower, inTitle, new Map())
     wholes.forEach((whole, at) => {
       inTitle[keys.length + at] = countWhole(lower, whole)
     })
