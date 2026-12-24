@@ -200,7 +200,7 @@ async function monthLines(file: string): Promise<ProposalLine[]> {
   return lines
 }
 
-async function readLines(memoryDir: string): Promise<ProposalLine[]> {
+export async function readLines(memoryDir: string): Promise<ProposalLine[]> {
   const dir = logDir(memoryDir)
   const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException): string[] => {
     if (err.code === 'ENOENT') return []

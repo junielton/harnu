@@ -45,6 +45,7 @@
     "eval:mission": "vite-node scripts/eval/mission-behavior/run.mjs --",
     "eval:bakeoff": "vite-node scripts/eval/bakeoff/run.mjs --",
     "memory:bench": "node scripts/memory-bench.mjs",
+    "memory:eval": "node scripts/memory-runner-eval.mjs",
     "start": "electron-vite preview",
     "dev:browser": "bash scripts/dev/browser-preview.sh up",
     "dev": "electron-vite dev -- --remote-debugging-port=9222 --disable-gpu",
