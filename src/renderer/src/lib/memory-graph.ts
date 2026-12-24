@@ -29,6 +29,29 @@ const NODE_HEIGHT = 32
 const CHAR_WIDTH = 7
 const NODE_PADDING = 24
 const NODE_MIN_WIDTH = 64
+/** How far the glyphs may run past `CHAR_WIDTH` a character before the box grows. */
+const WIDTH_SLACK = NODE_PADDING / 2
+/**
+ * What a 12px glyph takes, by kind, at the widest of the interface fonts' faces; the first that
+ * matches counts. Anything else is narrow text.
+ */
+const GLYPH_WIDTHS: [RegExp, number][] = [
+  // Marks and joiners sit on the glyph before them.
+  [/[\p{M}\u200D]/u, 0],
+  [/\s/u, 4],
+  [/\p{Extended_Pictographic}/u, 16],
+  // East Asian wide and fullwidth: CJK, kana, Hangul.
+  [
+    /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/u,
+    12.5
+  ],
+  [/[\u{20000}-\u{3FFFD}]/u, 12.5],
+  [/[W@…]/u, 12],
+  [/[Mm%]/u, 11.5],
+  [/[wOQGD]/u, 9.5],
+  [/[\p{Lu}0-9]/u, 7.5]
+]
+const NARROW_WIDTH = 6
 
 /** The force layout: how many passes, and how much work (pairs weighed) between two yields. */
 const ITERATIONS = 200
@@ -68,6 +91,21 @@ export function memoryGraphLabel(title: string): string {
 }
 
 const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * The width of a box for `label`: `CHAR_WIDTH` a character, which ordinary text stays within, or
+ * what the glyphs take when they are wide ones.
+ */
+function boxWidth(label: string): number {
+  const chars = [...label]
+  const plain = chars.length * CHAR_WIDTH
+  const glyphs = chars.reduce(
+    (sum, char) => sum + (GLYPH_WIDTHS.find(([kind]) => kind.test(char))?.[1] ?? NARROW_WIDTH),
+    0
+  )
+  const text = glyphs > plain + WIDTH_SLACK ? Math.ceil(glyphs) : plain
+  return Math.max(NODE_MIN_WIDTH, text + NODE_PADDING)
+}
 
 interface Body {
   id: string
@@ -353,10 +391,7 @@ function* build(data: MemoryGraphData): Generator<void, CanvasDocument> {
   const bodies: Body[] = data.nodes
     .map((node) => ({
       id: node.id,
-      w: Math.max(
-        NODE_MIN_WIDTH,
-        [...memoryGraphLabel(node.title)].length * CHAR_WIDTH + NODE_PADDING
-      ),
+      w: boxWidth(memoryGraphLabel(node.title)),
       x: 0,
       y: 0
     }))
