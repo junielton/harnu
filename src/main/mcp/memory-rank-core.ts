@@ -14,7 +14,7 @@ import {
   type MemoryFile,
   type MemoryMatch
 } from './memory-core'
-import { neighbours, type LinkIndex } from './memory-links-core'
+import { neighbours, type LinkIndex, type PageEntry } from './memory-links-core'
 
 export const QUERY_LIMIT_DEFAULT = 10
 export const QUERY_LIMIT_MAX = 20
@@ -151,16 +151,34 @@ function clipTitle(title: string): string {
     : chars.slice(0, READ_TITLE_MAX_CHARS - 1).join('') + '…'
 }
 
-/** The one line that stands for a page a link added: its first `# ` heading, else line 1. */
-function titleMatch(page: string, content: string): MemoryMatch {
-  const lines = content.split(/\r?\n/)
-  // A `# ` line in the frontmatter is a comment, not a heading.
-  const body = splitFrontmatter(content).frontmatter.split('\n').length - 1
-  const heading = lines.findIndex((l, i) => i >= body && l.startsWith('# '))
-  const at = Math.max(heading, 0)
+/**
+ * The one line that stands for a page a link added: its first `# ` heading, among the headings the
+ * link parser found (a comment in a code fence is not one); else its frontmatter title, at the line
+ * that holds it; else the first line of its body that is not blank.
+ */
+function titleMatch(page: string, content: string, entry: PageEntry): MemoryMatch {
+  const text = content.replace(/^\uFEFF/, '')
+  const lines = text.split(/\r?\n/)
   // A line matches itself, so the matcher trims and cuts it as it does a hit.
-  const shown = grepMemory([{ page, content: lines[at] }], lines[at]).matches[0]?.text ?? ''
-  return { page, line: at + 1, text: shown }
+  const at = (line: number): MemoryMatch => ({
+    page,
+    line,
+    text: grepMemory([{ page, content: lines[line - 1] }], lines[line - 1]).matches[0]?.text ?? ''
+  })
+
+  const heading = entry.headings.find((line) => lines[line - 1]?.startsWith('# '))
+  if (heading) return at(heading)
+
+  const { frontmatter, body } = splitFrontmatter(text)
+  const titled = frontmatter.split('\n').findIndex((line) => line.startsWith('title:'))
+  // A title that is only the page id is no title of its own.
+  if (titled >= 0 && entry.title !== page) {
+    return { page, line: titled + 1, text: clipTitle(entry.title) }
+  }
+
+  const bodyLines = body.split(/\r?\n/)
+  const first = bodyLines.findIndex((line) => line.trim())
+  return first >= 0 ? at(lines.length - bodyLines.length + first + 1) : { page, line: 1, text: '' }
 }
 
 /**
@@ -222,7 +240,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
   let returned = 0
   for (const { page, via, from } of pages) {
     if (via === 'link') {
-      const line = titleMatch(page, input.contentOf(page) ?? '')
+      const line = titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])
       matches.push({ ...line, via, from, scope: 'repo' })
       continue
     }
