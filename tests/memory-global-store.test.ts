@@ -605,6 +605,7 @@ describe('the verbs', () => {
       })
     const hot =
       '---\nkind: handoff\nschema: 1\ngenerated: 2026-12-23T12:00:00Z\n---\n\nWHERE-WE-LEFT-OFF\n'
+    await fs.mkdir(repo.memoryDir, { recursive: true })
     await fs.writeFile(path.join(repo.memoryDir, 'hot.md'), hot)
     const bare = await makeRepo('code/bare')
 
