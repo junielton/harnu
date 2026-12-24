@@ -1,8 +1,10 @@
 /**
  * Boot injection of the memory handoff (memory U2, spec F-5): what a `SessionStart` of the
- * operator's own session is given as context, and the record of what was given (F-6).
+ * operator's own session is given as context, and the record of what was given (F-6). After the
+ * handoff, or alone where there is none, come the titles of the global memory (memory U4).
  *
- * Everything that decides what the text says lives in `mcp/handoff-core.ts`; this file reads the
+ * Everything that decides what the text says lives in `mcp/handoff-core.ts` and, for the global
+ * block, `mcp/memory-global-core.ts`; this file reads the
  * switch, the branch, the pages, the other sessions and the transcript. It runs inside the Hook
  * Bridge's one-second budget, on a session that is waiting to start: every wait here has its own
  * shorter limit, and any failure gives the session nothing.
@@ -22,6 +24,8 @@ import {
   type NewerSession,
   type SessionPrompts
 } from './mcp/handoff-core'
+import { buildGlobalHandoffBlock } from './mcp/memory-global-core'
+import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { sanitizeQuoted } from './mcp/secret-patterns'
 import { pendingHandoffWrite, readBranchSnapshot } from './memory-handoff'
@@ -62,6 +66,8 @@ export interface InjectionDeps {
   snapshot: (memoryDir: string, branchKey: string) => string | undefined
   /** The sessions of the folder's repository, from what the main process holds. */
   sessions: (folder: string) => Promise<NewerSession[]>
+  /** The titles of the global memory as one block, or nothing to say. */
+  globalBlock: () => Promise<string>
   now: () => number
 }
 
@@ -332,18 +338,113 @@ function newerThan(
 
 // ---- The answer -------------------------------------------------------------
 
+const readGlobalBlock = async (): Promise<string> =>
+  buildGlobalHandoffBlock(newestFirst(await readGlobalPages(globalRoot())))
+
 const defaults: InjectionDeps = {
   enabled: getUserProjectHandoffInjection,
   locate: resolveMemoryLocation,
   pendingWrite: pendingHandoffWrite,
   snapshot: readBranchSnapshot,
   sessions: fleetSessions,
+  globalBlock: readGlobalBlock,
   now: Date.now
+}
+
+/** What one start asked, as the answerer read it off the hook body. */
+interface Start {
+  source: string
+  cwd: string
+  sessionId: string
+  transcript: string
+  forkOf?: string
+  /** When the start asked, the zero every wait is measured from. */
+  asked: number
+}
+
+/** The handoff a start is given and what the record says of it, or null for none. */
+async function handoffFor(
+  deps: InjectionDeps,
+  { source, cwd, sessionId, transcript, forkOf, asked }: Start
+): Promise<{
+  context: string
+  memoryDir: string
+  page: Pick<InjectionRecord, 'branch' | 'snapshot' | 'promptChars'>
+} | null> {
+  const loc = await deps.locate(cwd)
+  const writing = deps.pendingWrite(loc.memoryDir)
+  if (writing) await within(writing, Math.max(0, asked + PENDING_UNTIL_MS - Date.now()), undefined)
+
+  const hotFile = path.join(loc.memoryDir, 'hot.md')
+  let hot: string | undefined
+  try {
+    hot = (await fs.readFile(hotFile, 'utf8')).replace(/^\uFEFF/, '')
+  } catch (err) {
+    if (!isMissing(err)) throw err
+  }
+  const snapshot = loc.branch ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch)) : undefined
+  const picked = pickBootPage({ hot, snapshot })
+  if (!picked) return null
+
+  // A page from before the handoff carries no time of its own: the file's stands in.
+  const derived = handoffGenerated(picked.page)
+  const modified = derived ? undefined : (await fs.stat(hotFile)).mtime.toISOString()
+  const generated = derived ?? modified!
+
+  // A resumed or forked conversation already holds whatever was written before its last line.
+  if (source === 'resume' || source === 'fork') {
+    // The conversation this one carries: its own, or the one a fork copied. A fork's own file is
+    // not written yet when it starts, so the source's stands for it.
+    const held = source === 'fork' && forkOf ? forkOf : sessionId
+    const file =
+      held === sessionId || !transcript
+        ? transcript
+        : path.join(path.dirname(transcript), `${held}.jsonl`)
+    const last = file ? await lastLineTime(file) : null
+    // Its own page says nothing it does not hold, however late the page was written.
+    if (last && (writerOf(picked.page) === held || !(Date.parse(generated) > Date.parse(last))))
+      return null
+  }
+
+  const sessionsWait = Math.min(SESSIONS_WAIT_MS, asked + SESSIONS_UNTIL_MS - Date.now())
+  const sessions = await within(deps.sessions(cwd), Math.max(0, sessionsWait), null)
+  const others =
+    sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
+
+  const context = renderBootBlock({
+    sessionId,
+    source,
+    cwd,
+    // "You are on" belongs to `hot.md`: a snapshot is of this branch already.
+    ...(!picked.fromSnapshot && loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
+    hot: picked.page,
+    modified,
+    newer: picked.newer,
+    session: newerThan(others, generated, picked.page, sessionId),
+    ...(source === 'compact' && transcript
+      ? {
+          prompts: await promptsOf(
+            transcript,
+            Math.max(Date.now() + SEARCH_MIN_MS, asked + SEARCH_UNTIL_MS)
+          )
+        }
+      : {})
+  })
+  if (!context) return null
+
+  const branch = pageBranch(picked.page)
+  const fence = '</harnu-handoff>'
+  const promptChars = context.slice(context.lastIndexOf(fence) + fence.length).trim().length
+  return {
+    context,
+    memoryDir: loc.memoryDir,
+    page: { ...(branch ? { branch } : {}), snapshot: picked.fromSnapshot, promptChars }
+  }
 }
 
 /**
  * The answerer of an operator session's `SessionStart`. Null means the session is given nothing:
- * the switch is off, there is no memory, or the session already holds what the page says.
+ * the switch is off, or there is neither a handoff to give nor a global page to name.
  */
 export function createSessionStartInjection(
   over: Partial<InjectionDeps> = {}
@@ -358,82 +459,28 @@ export function createSessionStartInjection(
     const transcript = text(body.transcript_path)
     if (!SOURCES.has(source) || !cwd || !(await deps.enabled(cwd))) return null
 
-    const loc = await deps.locate(cwd)
-    const writing = deps.pendingWrite(loc.memoryDir)
-    if (writing)
-      await within(writing, Math.max(0, asked + PENDING_UNTIL_MS - Date.now()), undefined)
+    // Read beside the handoff and waited for no longer than the start's own reads, so a slow or
+    // broken global memory holds nothing back. A resumed or forked conversation was told already.
+    const block =
+      source === 'resume' || source === 'fork'
+        ? ''
+        : within(deps.globalBlock(), Math.max(0, asked + SESSIONS_UNTIL_MS - Date.now()), '')
+    const start = { source, cwd, sessionId, transcript, forkOf: from?.forkOf, asked }
+    const handoff = await handoffFor(deps, start)
+    const global = await block
+    // Not recorded: the record is of the handoff, which this start was not given.
+    if (!handoff) return global ? { context: global, delivered: () => {} } : null
 
-    const hotFile = path.join(loc.memoryDir, 'hot.md')
-    let hot: string | undefined
-    try {
-      hot = (await fs.readFile(hotFile, 'utf8')).replace(/^\uFEFF/, '')
-    } catch (err) {
-      if (!isMissing(err)) throw err
-    }
-    const snapshot = loc.branch ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch)) : undefined
-    const picked = pickBootPage({ hot, snapshot })
-    if (!picked) return null
-
-    // A page from before the handoff carries no time of its own: the file's stands in.
-    const derived = handoffGenerated(picked.page)
-    const modified = derived ? undefined : (await fs.stat(hotFile)).mtime.toISOString()
-    const generated = derived ?? modified!
-
-    // A resumed or forked conversation already holds whatever was written before its last line.
-    if (source === 'resume' || source === 'fork') {
-      // The conversation this one carries: its own, or the one a fork copied. A fork's own file is
-      // not written yet when it starts, so the source's stands for it.
-      const held = source === 'fork' && from?.forkOf ? from.forkOf : sessionId
-      const file =
-        held === sessionId || !transcript
-          ? transcript
-          : path.join(path.dirname(transcript), `${held}.jsonl`)
-      const last = file ? await lastLineTime(file) : null
-      // Its own page says nothing it does not hold, however late the page was written.
-      if (last && (writerOf(picked.page) === held || !(Date.parse(generated) > Date.parse(last))))
-        return null
-    }
-
-    const sessionsWait = Math.min(SESSIONS_WAIT_MS, asked + SESSIONS_UNTIL_MS - Date.now())
-    const sessions = await within(deps.sessions(cwd), Math.max(0, sessionsWait), null)
-    const others =
-      sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
-
-    const context = renderBootBlock({
-      sessionId,
-      source,
-      cwd,
-      // "You are on" belongs to `hot.md`: a snapshot is of this branch already.
-      ...(!picked.fromSnapshot && loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
-      hot: picked.page,
-      modified,
-      newer: picked.newer,
-      session: newerThan(others, generated, picked.page, sessionId),
-      ...(source === 'compact' && transcript
-        ? {
-            prompts: await promptsOf(
-              transcript,
-              Math.max(Date.now() + SEARCH_MIN_MS, asked + SEARCH_UNTIL_MS)
-            )
-          }
-        : {})
-    })
-    if (!context) return null
-
-    const branch = pageBranch(picked.page)
-    const fence = '</harnu-handoff>'
-    const promptChars = context.slice(context.lastIndexOf(fence) + fence.length).trim().length
+    const context = global ? `${handoff.context}\n\n${global}` : handoff.context
     return {
       context,
       delivered: () =>
-        record(loc.memoryDir, {
+        record(handoff.memoryDir, {
           at: new Date(deps.now()).toISOString(),
           sessionId,
           source,
           chars: context.length,
-          ...(branch ? { branch } : {}),
-          snapshot: picked.fromSnapshot,
-          promptChars
+          ...handoff.page
         })
     }
   }
