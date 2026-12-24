@@ -7,6 +7,7 @@
  * Everything is written for a `rows` board. A `down` board is the same board mirrored over the
  * diagonal: the input is transposed, routed, and the answer transposed back.
  */
+import { ROW_BAND } from '../../../../main/canvas-layout'
 
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 export type Layout = 'rows' | 'down'
@@ -61,8 +62,6 @@ export interface Route {
   labelAt: number
 }
 
-/** A clear horizontal band this high separates two rows. */
-const ROW_GAP = 84
 const LANES = [0, 1, 2, 3, 4, 5]
 const LANE_STEP = 18
 const OVER = 44
@@ -154,7 +153,7 @@ export function rowsOf(nodes: readonly RouteNode[]): Map<string, number> {
   let row = 0
   let end = -Infinity
   for (const node of [...nodes].sort((a, b) => a.y - b.y)) {
-    if (out.size > 0 && node.y - end >= ROW_GAP) row++
+    if (out.size > 0 && node.y - end >= ROW_BAND) row++
     end = Math.max(end, bottom(node))
     out.set(node.id, row)
   }
