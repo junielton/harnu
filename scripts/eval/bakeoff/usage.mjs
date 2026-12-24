@@ -7,8 +7,10 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { priceUsage } from './prices.mjs'
 
 const SUB_AGENT_TOOLS = new Set(['Task', 'Agent'])
+export const TOKEN_FIELDS = ['input', 'cacheWrite', 'cacheRead', 'output']
 
 function jsonLines(path) {
   const records = []
@@ -46,11 +48,14 @@ function transcriptFiles(dir) {
  * Sum one role directory (`transcripts/<role>/`), sub-agent transcripts included.
  *
  * @param {string} dir
- * @returns {{ input: number, cacheWrite: number, cacheRead: number, output: number, total: number }}
+ * @param {boolean} [estimateCost]
  */
-export function sumUsage(dir) {
+export function sumUsage(dir, estimateCost = false) {
   const sum = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, total: 0 }
   const seen = new Set()
+  let usd = 0
+  let costError = null
+  const assumptions = new Set()
   for (const file of transcriptFiles(dir)) {
     for (const record of jsonLines(file)) {
       if (record.type !== 'assistant' || !record.message?.usage) continue
@@ -60,14 +65,31 @@ export function sumUsage(dir) {
         seen.add(id)
       }
       const u = record.message.usage
-      sum.input += u.input_tokens ?? 0
-      sum.cacheWrite += u.cache_creation_input_tokens ?? 0
-      sum.cacheRead += u.cache_read_input_tokens ?? 0
-      sum.output += u.output_tokens ?? 0
+      const tokens = {
+        input: u.input_tokens ?? 0,
+        cacheWrite:
+          u.cache_creation_input_tokens ??
+          (u.cache_creation?.ephemeral_5m_input_tokens ?? 0) +
+            (u.cache_creation?.ephemeral_1h_input_tokens ?? 0),
+        cacheRead: u.cache_read_input_tokens ?? 0,
+        output: u.output_tokens ?? 0
+      }
+      for (const field of TOKEN_FIELDS) sum[field] += tokens[field]
+      if (estimateCost) {
+        const cost = priceUsage(record.message.model, u, tokens)
+        if ('code' in cost) {
+          if (costError === null || cost.code === 'UNKNOWN_PRICE') costError = cost
+        } else {
+          usd += cost.usd
+          for (const assumption of cost.assumptions) assumptions.add(assumption)
+        }
+      }
     }
   }
   sum.total = sum.input + sum.cacheWrite + sum.cacheRead + sum.output
-  return sum
+  return estimateCost
+    ? { ...sum, cost: costError ?? { usd, assumptions: [...assumptions].sort() } }
+    : sum
 }
 
 /**

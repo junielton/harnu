@@ -3,7 +3,7 @@
  * `harnu-spec` only. "The acceptance rule" and "Freshness" in
  * `docs/specs/2026-11-07-bakeoff-harness/spec.md` are the contract, with its 2026-12-02 amendment:
  * a candidate round that declared a goal when it started is accepted on that goal and no regression.
- * A `control` goal (2026-12-09 amendment) is judged against a contestant of the same round: tokens
+ * A `control` goal (2026-12-09 amendments) is judged against a contestant of the same round: cost or tokens
  * as a ratio to its mean, a floor on every run's pass rate, and each no-regression measure as the
  * gap to that contestant, so a judge that drifted between the two rounds cancels out.
  *
@@ -13,7 +13,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { privateRoundDir, repoRoundDir } from './paths.mjs'
+import { privateRoundDir, repoRoundDir, unitsRoot } from './paths.mjs'
+import { missingCostUsage } from './prices.mjs'
+import { methodCost } from './usage-rollup.mjs'
 
 const HARNU_SPEC = 'harnu-spec'
 const FLOOR_POINTS = 2
@@ -33,11 +35,13 @@ const NO_REGRESSION = [
 ]
 /** The goal named `tokens`; it has no floor of its own, only the two rounds' spreads. */
 const TOKENS = { key: 'tokensTotal', higher: false, floor: 0 }
+const COST = 'costUsd'
+const ratioKey = (goal) => (goal.metric === 'cost' ? COST : TOKENS.key)
 const GOAL_KINDS = new Set(['tokens', 'record', 'control'])
 /** Pass rates are doubles: a gain of exactly the tolerance can land a hair to either side of it. */
 const EPSILON_POINTS = 1e-9
 const MAX_ACCEPTED_USES = 3
-/** A relative slack for the token ratio: a mean can land a hair above the limit it equals. */
+/** A relative slack for the ratio: a mean can land a hair above the limit it equals. */
 const EPSILON_RATIO = 1e-9
 const COMPARED_MODELS = ['contestant', 'operator', 'judge']
 
@@ -75,22 +79,41 @@ function firstDifference(base, cand) {
   return null
 }
 
-const MEASURE_KEYS = ['hiddenPassRate', ...NO_REGRESSION.slice(1).map((m) => m.key), TOKENS.key]
+const MEASURE_KEYS = [
+  'hiddenPassRate',
+  ...NO_REGRESSION.slice(1).map((m) => m.key),
+  TOKENS.key,
+  COST
+]
+
+function completeCost(row, repeats) {
+  const isCost = (value) => Number.isFinite(value) && value >= 0
+  return isCost(row?.mean) &&
+    Array.isArray(row.values) &&
+    row.values.length === repeats &&
+    row.values.every(isCost)
+    ? row.mean
+    : null
+}
 
 /**
  * One problem: its hidden pass rate on top, every compared measure under `measures`, the
  * candidate's own per-run pass rates under `runs`, and the control contestant's means under
  * `control` (null where the round has none).
  */
-function problemOf(id, hash, pick, pickControl) {
+function problemOf(id, hash, pick, pickControl, repeats) {
   const measures = Object.fromEntries(
     MEASURE_KEYS.map((key) => {
       const found = pick(key)
-      return [key, { mean: found?.mean ?? null, spread: found?.spread ?? null }]
+      const mean = key === COST ? completeCost(found, repeats) : (found?.mean ?? null)
+      return [key, { mean, spread: found?.spread ?? null }]
     })
   )
   const control = Object.fromEntries(
-    MEASURE_KEYS.map((key) => [key, { mean: pickControl(key)?.mean ?? null }])
+    MEASURE_KEYS.map((key) => {
+      const found = pickControl(key)
+      return [key, { mean: key === COST ? completeCost(found, repeats) : (found?.mean ?? null) }]
+    })
   )
   const runs = pick('hiddenPassRate')?.values
   return {
@@ -120,7 +143,8 @@ function devProblems(roundDir, round, controlId) {
       problem.id,
       problem.contentHash,
       (key) => rows[key].get(problem.id),
-      (key) => controlRows[key].get(problem.id)
+      (key) => controlRows[key].get(problem.id),
+      round.repeats
     )
   )
 }
@@ -137,7 +161,8 @@ function holdoutProblems(roots, round, controlId) {
       problem.id,
       problem.contentHash,
       (key) => measures?.[key],
-      (key) => control?.[key]
+      (key) => control?.[key],
+      round.repeats
     )
   })
 }
@@ -214,11 +239,11 @@ function measureOf(pairs, { key, higher, floor }, against = null) {
 }
 
 /**
- * The token goal of a control goal: the candidate's tokensTotal mean at most `ratio` times the
+ * The candidate's mean at most `ratio` times the
  * control's, both in the candidate round. No control mean above 0 cannot be a ratio, so it misses.
  */
 function ratioOf(pairs, goal) {
-  const { key } = TOKENS
+  const key = ratioKey(goal)
   const missing = pairs.filter(
     ({ cand }) => cand.measures[key].mean === null || cand.control[key].mean === null
   ).length
@@ -229,6 +254,27 @@ function ratioOf(pairs, goal) {
   const ratio = control > 0 ? candidate / control : null
   const ok = ratio !== null && candidate <= goal.ratio * control * (1 + EPSILON_RATIO)
   return { ...base, missing: 0, candidate, controlMean: control, ratio, ok }
+}
+
+/** Recover missing cost means for the candidate round's shared problems without rewriting reports. */
+function fillCostMeans(pairs, root, repeats, controlId) {
+  for (const { cand } of pairs) {
+    for (const [id, measure] of [
+      [HARNU_SPEC, cand.measures[COST]],
+      [controlId, cand.control[COST]]
+    ]) {
+      if (measure.mean !== null) continue
+      const costs = []
+      for (let repeat = 1; repeat <= repeats; repeat++) {
+        const cost = methodCost(join(root, cand.id, id, `r${repeat}`))
+        if (isCoded(cost)) return cost
+        if (!Number.isFinite(cost.usd)) return missingCostUsage()
+        costs.push(cost.usd)
+      }
+      measure.mean = mean(costs)
+    }
+  }
+  return null
 }
 
 /** The broken-build floor: no single candidate run below `minPassRate`, on every shared problem. */
@@ -262,25 +308,25 @@ function goalVerdict(pairs, goal, isHoldout) {
 
 /**
  * The control goal: every no-regression measure as the gap to the control, compared with the same
- * gap in the baseline round. On dev the goal is the token ratio and the broken-build floor; on the
+ * gap in the baseline round. On dev the goal is the ratio and the broken-build floor; on the
  * holdout both join the measures, and nothing is met: the dev comparison already met the goal, and
  * the floor is a quality floor, so it must hold on the holdout too.
  */
 function controlVerdict(pairs, goal, isHoldout) {
   const measures = NO_REGRESSION.map((m) => measureOf(pairs, m, goal.control))
-  const tokens = ratioOf(pairs, goal)
+  const ratio = ratioOf(pairs, goal)
   const lowestRun = lowestRunOf(pairs, goal)
   if (isHoldout) {
-    measures.push(tokens, lowestRun)
+    measures.push(ratio, lowestRun)
     const accepted = measures.every((m) => m.ok)
     return { verdict: accepted ? 'accepted' : 'rejected', measures, goal: { ...goal, met: null } }
   }
-  const met = tokens.ok && lowestRun.ok
+  const met = ratio.ok && lowestRun.ok
   const accepted = measures.every((m) => m.ok) && met
   return {
     verdict: accepted ? 'accepted' : 'rejected',
     measures,
-    goal: { ...goal, met, tokens, lowestRun }
+    goal: { ...goal, met, [goal.metric ?? 'tokens']: ratio, lowestRun }
   }
 }
 
@@ -290,6 +336,7 @@ function validControlGoal(goal) {
   return (
     typeof goal.control === 'string' &&
     goal.control !== HARNU_SPEC &&
+    (goal.metric === undefined || goal.metric === 'cost') &&
     Number.isFinite(goal.ratio) &&
     goal.ratio > 0 &&
     Number.isFinite(goal.minPassRate)
@@ -378,6 +425,11 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
   if (pairs.length === 0) {
     return coded('NO_SHARED_PROBLEMS', 'The rounds share no problem with the same content.')
   }
+  if (goal?.kind === 'control' && goal.metric === 'cost') {
+    const root = unitsRoot(roots, cand.split, candidateRoundId)
+    const refused = fillCostMeans(pairs, root, cand.repeats, controlId)
+    if (refused !== null) return refused
+  }
   const shared = pairs.map((pair) => pair.base.hash).sort()
   if (goal !== null) {
     return { ...fields, gain: null, spread: null, shared, ...goalVerdict(pairs, goal, isHoldout) }
@@ -445,15 +497,17 @@ const ratioText = (m) => (m.ratio === null ? 'n/a' : fixed2(m.ratio))
 
 function controlGoalLines(goal) {
   const head = `goal control ${goal.control}:`
-  if (goal.tokens === undefined) {
-    return [`${head} on the holdout, the tokensTotal ratio and the lowest run above must hold\n`]
+  const key = ratioKey(goal)
+  const ratioMeasure = goal[goal.metric ?? 'tokens']
+  if (ratioMeasure === undefined) {
+    return [`${head} on the holdout, the ${key} ratio and the lowest run above must hold\n`]
   }
-  const { tokens, lowestRun } = goal
+  const { lowestRun } = goal
   const state = (ok) => (ok ? 'met' : 'missed')
   const ratio =
-    tokens.missing > 0
-      ? `${head} tokensTotal ${missingOn(tokens)}, missed\n`
-      : `${head} tokensTotal ratio ${ratioText(tokens)} limit ${fixed2(goal.ratio)} ${state(tokens.ok)}\n`
+    ratioMeasure.missing > 0
+      ? `${head} ${key} ${missingOn(ratioMeasure)}, missed\n`
+      : `${head} ${key} ratio ${ratioText(ratioMeasure)} limit ${fixed2(goal.ratio)} ${state(ratioMeasure.ok)}\n`
   const lowest =
     lowestRun.missing > 0
       ? `${head} lowest run ${missingOn(lowestRun)}, missed\n`
@@ -495,14 +549,14 @@ function printResult(result, ctx) {
   stdout.write(`verdict: ${result.verdict}\n`)
 }
 
-/** What a control goal saw: the token ratio and the lowest run, as plain numbers. */
+/** What a control goal saw: the ratio and the lowest run, as plain numbers. */
 function observedOf(result) {
   const { goal } = result
-  const tokens = goal.tokens ?? result.measures.find((m) => m.kind === 'ratio')
+  const ratio = goal[goal.metric ?? 'tokens'] ?? result.measures.find((m) => m.kind === 'ratio')
   const lowestRun = goal.lowestRun ?? result.measures.find((m) => m.kind === 'floor')
   const seen = {
     control: goal.control,
-    tokensRatio: tokens.missing > 0 ? null : tokens.ratio,
+    [goal.metric === 'cost' ? 'costRatio' : 'tokensRatio']: ratio.missing > 0 ? null : ratio.ratio,
     lowestRunPassRate: lowestRun.missing > 0 ? null : lowestRun.lowest
   }
   return goal.met === null ? seen : { ...seen, met: goal.met }
@@ -534,7 +588,7 @@ export function compareCommand(args, ctx) {
     baselineSkillSha: result.baselineSkillSha,
     candidateSkillSha: result.candidateSkillSha,
     ...(result.declaredGoal === null ? {} : { goal: result.declaredGoal }),
-    ...(result.declaredGoal?.kind === 'control' ? { observed: observedOf(result) } : {})
+    ...(result.goal?.kind === 'control' ? { observed: observedOf(result) } : {})
   })
   printResult(result, ctx)
   if (result.split === 'holdout' && result.verdict === 'accepted') {
