@@ -367,31 +367,51 @@ async function filesOf(folder: string): Promise<string[]> {
  * counts wherever a listed one holds it, as it does when written from inside a package. One written
  * from `/` counts only as the end of a file, since a route looks the same.
  */
+interface WantedPath {
+  asked: string
+  parts: string[]
+  fileOnly: boolean
+  anywhere: boolean
+}
+
 async function ownPathsOf(
   folders: readonly string[],
   paths: readonly string[]
 ): Promise<Set<string>> {
   const out = new Set<string>()
   if (paths.length === 0) return out
-  const wanted = new Map<string, { asked: string; parts: string[]; fileOnly: boolean }[]>()
+  // `/…` names a file by its whole name; `../name` is one name, looked for anywhere (`pathsOf`).
+  const wanted = new Map<string, WantedPath[]>()
   for (const asked of paths) {
+    const anywhere = asked.startsWith('../')
     const fileOnly = asked.startsWith('/')
-    const parts = (fileOnly ? asked.slice(1) : asked).split('/')
+    const parts = asked.slice(anywhere ? 3 : fileOnly ? 1 : 0).split('/')
     const last = parts[parts.length - 1]
     const same = wanted.get(last) ?? []
-    same.push({ asked, parts, fileOnly })
+    same.push({ asked, parts, fileOnly, anywhere })
     wanted.set(last, same)
   }
   for (const folder of folders) {
     for (const name of await filesOf(folder)) {
       // git ends an untracked repository inside this one with a `/`.
-      const parts = foldedName(name.replace(/\/$/, '')).split('/')
+      const parts = foldedName(name.replace(/\/$/, '')).toLowerCase().split('/')
+      // A folder with an index file is imported by the folder's name.
+      const indexed = !name.endsWith('/') && /^index\./.test(parts[parts.length - 1])
       for (let at = 0; at < parts.length; at++) {
-        for (const want of wanted.get(parts[at]) ?? []) {
-          const start = at - want.parts.length + 1
-          if (start < 0 || (want.parts.length === 1 && start > 0)) continue
-          if (want.fileOnly && (at < parts.length - 1 || name.endsWith('/'))) continue
-          if (want.parts.every((part, i) => parts[start + i] === part)) out.add(want.asked)
+        const isFile = at === parts.length - 1 && !name.endsWith('/')
+        // A file is also named without its extension; the memory's pages are linked, not imported.
+        const dot = isFile && parts[0] !== '.harnu' ? parts[at].lastIndexOf('.') : -1
+        for (const said of dot > 0 ? [parts[at], parts[at].slice(0, dot)] : [parts[at]]) {
+          for (const want of wanted.get(said) ?? []) {
+            const start = at - want.parts.length + 1
+            const single = want.parts.length === 1
+            if (start < 0 || (single && start > 0 && !want.anywhere)) continue
+            if (want.anywhere && !isFile && !(indexed && at === parts.length - 2)) continue
+            if (want.fileOnly && (!isFile || said !== parts[at])) continue
+            if (want.parts.slice(0, -1).every((part, i) => parts[start + i] === part)) {
+              out.add(want.asked)
+            }
+          }
         }
       }
     }
