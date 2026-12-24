@@ -53,12 +53,14 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** Git's answer, or null where it gave none. */
+const TOO_LONG = Symbol('more output than is read at once')
+
+/** Git's answer; null where it gave none. */
 async function git(
   cwd: string,
   args: string[],
   maxBuffer = GIT_MAX_BUFFER
-): Promise<string | null> {
+): Promise<string | null | typeof TOO_LONG> {
   try {
     const { stdout } = await runFile('git', ['-C', cwd, ...args], {
       timeout: GIT_TIMEOUT_MS,
@@ -66,8 +68,10 @@ async function git(
       maxBuffer
     })
     return stdout
-  } catch {
-    return null
+  } catch (err) {
+    return (err as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+      ? TOO_LONG
+      : null
   }
 }
 
@@ -138,7 +142,7 @@ async function candidatesFor(folder: string): Promise<Candidate[]> {
 /** The worktrees git still lists below `root`. */
 async function worktreesBelow(root: string): Promise<string[] | null> {
   const listed = await git(root, ['worktree', 'list', '--porcelain'])
-  if (listed === null) return null
+  if (typeof listed !== 'string') return null
   return listed
     .split(/\r?\n/)
     .filter((line) => line.startsWith('worktree '))
@@ -147,14 +151,15 @@ async function worktreesBelow(root: string): Promise<string[] | null> {
 }
 
 /**
- * Which of `rels` had files of `root` under them at any time, in one walk of its history. A
- * submodule is only a link, with nothing under it.
+ * Which of `rels` had files of `root` under them at any time, in one walk of its history, merge
+ * commits included: what `git subtree add` brings is in no other. A submodule is only a link, with
+ * nothing under it.
  */
 async function pathsInHistory(
   root: string,
   rels: string[],
   maxOutput: number
-): Promise<Set<string> | null> {
+): Promise<Set<string> | null | typeof TOO_LONG> {
   const found = new Set<string>()
   for (let i = 0; i < rels.length; i += PATHS_PER_LOOK) {
     const specs = rels.slice(i, i + PATHS_PER_LOOK).map((rel) => `:(literal)${rel}`)
@@ -164,6 +169,7 @@ async function pathsInHistory(
         'log',
         '--all',
         '--full-history',
+        '-m',
         '--no-renames',
         '--diff-filter=A',
         '--format=',
@@ -174,7 +180,7 @@ async function pathsInHistory(
       ],
       maxOutput
     )
-    if (out === null) return null
+    if (typeof out !== 'string') return out
     for (const path of out.split('\0')) {
       const parts = path.replace(/^\n+/, '').split('/')
       for (let n = parts.length - 1; n > 0; n--) found.add(parts.slice(0, n).join('/'))
@@ -183,42 +189,55 @@ async function pathsInHistory(
   return found
 }
 
+/** The same question about one path, answered in one line however much is under it. */
+async function hasHistory(root: string, rel: string): Promise<boolean | null> {
+  const name = rel.replace(/[*?[\]\\]/g, '\\$&')
+  const out = await git(root, ['log', '--all', '-1', '--format=%H', '--', `:(glob)${name}/**`])
+  return typeof out === 'string' ? !!out.trim() : null
+}
+
 const relInGit = (root: string, folder: string): string =>
   relative(root, folder).split(sep).join('/')
 
-/** Which of the paths under each root git has had; null for a root it did not answer for. */
+/** Whether git has had each folder under each root; null where it did not say. */
 async function askRoots(
   wanted: Map<string, string[]>,
   cancelled: () => boolean,
   maxOutput: number
-): Promise<Map<string, Set<string> | null>> {
-  const had = new Map<string, Set<string> | null>()
+): Promise<Map<string, Map<string, boolean | null>>> {
+  const answers = new Map<string, Map<string, boolean | null>>()
   for (const [root, folders] of wanted) {
+    const answer = new Map<string, boolean | null>()
+    answers.set(root, answer)
     const trees = await worktreesBelow(root)
     if (cancelled()) break
     if (!trees) {
-      had.set(root, null)
+      for (const folder of folders) answer.set(folder, null)
       continue
     }
-    const listed = (folder: string): boolean =>
-      trees.some((tree) => folder === tree || folder.startsWith(tree + sep))
-    const rest = folders.filter((folder) => !listed(resolve(folder)))
-    const history = rest.length
-      ? await pathsInHistory(
-          root,
-          rest.map((folder) => relInGit(root, folder)),
-          maxOutput
-        )
-      : new Set<string>()
-    if (!history) had.set(root, null)
-    else {
-      for (const folder of folders) {
-        if (listed(resolve(folder))) history.add(relInGit(root, folder))
+    const rest: string[] = []
+    for (const folder of folders) {
+      const at = resolve(folder)
+      if (trees.some((tree) => at === tree || at.startsWith(tree + sep))) answer.set(folder, true)
+      else rest.push(folder)
+    }
+    if (!rest.length) continue
+    const history = await pathsInHistory(
+      root,
+      rest.map((folder) => relInGit(root, folder)),
+      maxOutput
+    )
+    for (const folder of rest) {
+      if (history !== TOO_LONG) {
+        answer.set(folder, history ? history.has(relInGit(root, folder)) : null)
+        continue
       }
-      had.set(root, history)
+      // One heavy folder must not decide for the others: each is asked about on its own.
+      if (cancelled()) break
+      answer.set(folder, await hasHistory(root, relInGit(root, folder)))
     }
   }
-  return had
+  return answers
 }
 
 export async function ownersOfRemovedFolders(
@@ -242,16 +261,16 @@ export async function ownersOfRemovedFolders(
     }
   }
 
-  const had = await askRoots(wanted, cancelled, maxOutput)
+  const answers = await askRoots(wanted, cancelled, maxOutput)
   if (cancelled()) return owners
 
   for (const [folder, candidates] of open) {
     const silent: string[] = []
     let owner: string | null = null
     for (const c of candidates) {
-      const history = c.proof === 'history' ? had.get(c.root) : null
-      if (c.proof === 'silent' || (c.proof === 'history' && !history)) silent.push(c.checkout)
-      else if (c.proof === 'placed' || history?.has(relInGit(c.root, folder))) {
+      const had = c.proof === 'history' ? (answers.get(c.root)?.get(folder) ?? null) : null
+      if (c.proof === 'silent' || (c.proof === 'history' && had === null)) silent.push(c.checkout)
+      else if (c.proof === 'placed' || had) {
         owner = c.checkout
         break
       }
