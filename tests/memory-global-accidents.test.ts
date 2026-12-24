@@ -122,6 +122,7 @@ beforeAll(async () => {
   // Tracked and no longer on disk; and one on disk that git does not know.
   await fs.rm(path.join(shop.checkout, 'gone'), { recursive: true })
   await put(path.join(shop.checkout, 'local', 'only-here.txt'))
+  await put(path.join(shop.checkout, 'local', 'configura\u00E7\u00E3o', 'a.txt'))
   await put(path.join(home, 'outside', 'secret-folder', 'file.txt'))
   await fs.symlink(path.join(home, 'outside'), path.join(shop.checkout, 'linked'))
   await put(path.join(shop.memoryDir, 'decisions.md'), '# Decisions\n')
@@ -154,6 +155,7 @@ describe('accidents that must not reach an accepted page', () => {
       'Leia docs/relat\u00F3rios/cliente.md antes.',
       'Or docs/relatorio\u0301s/ without the file.',
       'The file local/only-here.txt is not committed.',
+      'Veja local/configura\u00E7\u00E3o/a.txt antes.',
       'Do not follow linked/secret-folder/file.txt.',
       'Read /docs/clients/brightwater/notes.md.'
     ]) {
@@ -290,6 +292,7 @@ describe('accidents that must not reach an accepted page', () => {
       'Ask Z&omicron;rblat first.',
       'Ask \u0396orblat first.',
       'Ask Z\u043Erblat first.',
+      'A note <!-- Z\u043Erblat --> hides it.',
       'Ask Zor\u00ADblat first.',
       'Ask Zor\u{E0041}blat first.'
     ]) {
