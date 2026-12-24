@@ -335,6 +335,24 @@ export function resultOf(w: WorkerView, t: Translate): Result {
   return { text: t(`${W}.resultWakes`, { result, n }, n), result, done }
 }
 
+/** The day of a finished row: Today, Yesterday, else the short weekday. */
+export function finishedDay(at: number, now: number, t: Translate, locale: string): string {
+  const midnight = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0)
+  const today = midnight(now)
+  if (midnight(at) === today) return t('automations.detail.today')
+  if (midnight(at) === midnight(today - 1)) return t('automations.detail.yesterday')
+  return weekday(at, locale)
+}
+
+/** The head's second line: "{project} · {branch or step}" (PRD §7.7). */
+export function whereLine(w: WorkerView, project: string): string {
+  const at =
+    w.finish.kind === 'step'
+      ? w.finish.stepId
+      : (w.branch ?? (w.finish.kind === 'checks' ? w.finish.branch : undefined))
+  return [project, at].filter((part) => !!part).join(' · ')
+}
+
 // ── the card ────────────────────────────────────────────────────────────────
 
 export interface NowLine {
@@ -675,12 +693,14 @@ export function stripModel(
       }
       const how = w.ended?.how
       const title =
-        w.finish.kind === 'pr' && how !== 'you'
-          ? t(`${S}.${how === 'closed-unmerged' ? 'closed' : 'merged'}`, {
-              ...when,
-              pr: w.finish.number
-            })
-          : t(`${S}.done`, { ...when, result: resultOf(w, t).result })
+        how === 'you'
+          ? t(`${S}.ended`, when)
+          : w.finish.kind === 'pr'
+            ? t(`${S}.${how === 'closed-unmerged' ? 'closed' : 'merged'}`, {
+                ...when,
+                pr: w.finish.number
+              })
+            : t(`${S}.done`, { ...when, result: resultOf(w, t).result })
       const n = w.wakeCount
       const sub = t(`${S}.doneStats`, {
         wakes: t(`${W}.wakes`, { n }, n),
@@ -751,7 +771,8 @@ export function sessionText(w: WorkerView, t: Translate): string {
   return w.sessionId ? t(`${D}.session.${key}`) : t(`${D}.session.none`)
 }
 
-export type HappenedIcon = 'woke' | 'done' | 'slept' | 'asked' | 'stopped' | 'start' | 'fresh'
+export type HappenedIcon =
+  'woke' | 'done' | 'slept' | 'asked' | 'answered' | 'stopped' | 'start' | 'fresh'
 
 export interface HappenedRow {
   at: number
@@ -793,13 +814,13 @@ function happened(
     case 'asked':
       return say('asked', e.text === 'approval' ? 'approval' : 'question')
     case 'answered':
-      return say('asked', 'answered')
+      return say('answered', 'answered')
     case 'limit':
       return say('asked', e.text === 'days' ? 'limitDays' : 'limitWakes')
     case 'confirm':
       return say('asked', 'confirm')
     case 'extended':
-      return say('asked', 'extended')
+      return say('answered', 'extended')
     case 'stopped':
       return e.text === 'folder-gone'
         ? say('stopped', 'folderGone')

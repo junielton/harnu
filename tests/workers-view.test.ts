@@ -21,6 +21,7 @@ import {
   dealModel,
   detailState,
   filterWorkers,
+  finishedDay,
   finishedSince,
   folderWorkers,
   footerPill,
@@ -35,6 +36,7 @@ import {
   stripModel,
   WEEK_MS,
   whyOf,
+  whereLine,
   workingCount,
   type Translate
 } from '../src/renderer/src/lib/workers-view'
@@ -710,5 +712,73 @@ describe('projects with workers', () => {
       'A worker on #412 · Woke: a check failed'
     )
     w.unmount()
+  })
+})
+
+// ── Words and marks as drawn (PRD §5.2, §7.7, §7.12) ─────────────────────────────────────────
+
+describe('as drawn', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+
+  it('says "Ended by you" for a job you ended', () => {
+    const ended = finished('a', NOW, { ended: { at: NOW, how: 'you' }, wakeCount: 2 })
+    expect(resultOf(ended, t).text).toBe('Ended by you · 2 wakes')
+    expect(stripModel(ended, [], NOW, t, 'en')!.title).toMatch(/^Finished\. Ended by you on /)
+  })
+
+  it('names the day of a finished row Today, Yesterday or the weekday', () => {
+    expect(finishedDay(NOW - HOUR, NOW, t, 'en')).toBe('Today')
+    expect(finishedDay(NOW - DAY, NOW, t, 'en')).toBe('Yesterday')
+    expect(finishedDay(NOW - 3 * DAY, NOW, t, 'en')).toMatch(/^\w{3}$/)
+  })
+
+  it('heads a card with the project and its branch, or its mission step', () => {
+    expect(whereLine(worker('a'), 'Portal')).toBe('Portal · feature/login-form')
+    const step = worker('b', { finish: { kind: 'step', missionId: 'mnt-1', stepId: 'stp-3' } })
+    expect(whereLine(step, 'Portal')).toBe('Portal · stp-3')
+    const checks = worker('c', {
+      branch: undefined,
+      finish: { kind: 'checks', repo: 'o/r', branch: 'main', times: 2 }
+    })
+    expect(whereLine(checks, 'Portal')).toBe('Portal · main')
+  })
+
+  it('tells what it asked from what you answered', () => {
+    const days = happenedDays(
+      worker('a'),
+      events([
+        [NOW - 2 * MIN, 'asked', 'question'],
+        [NOW - MIN, 'answered', '']
+      ]),
+      { now: NOW, t, locale: 'en', startedBy: null }
+    )
+    expect(days.flatMap((d) => d.rows.map((r) => r.icon))).toEqual(['answered', 'asked', 'start'])
+  })
+
+  it('draws ready answers as text that cannot be pressed, cut with their full text on hover', async () => {
+    const long = 'Split the form into two pull requests and ask sam to review each one'
+    const w = await mountView([
+      worker('one', {
+        state: 'needs-you',
+        ask: { kind: 'question', text: 'Split it?', options: [long], at: NOW }
+      })
+    ])
+    useAutomationsStore().open('worker', 'one')
+    await settle()
+    const answer = w.get('[data-dsqa-part="ready-answer"]')
+    expect(answer.element.tagName).toBe('SPAN')
+    expect(answer.attributes('title')).toBe(long)
+    expect(answer.classes().join(' ')).not.toMatch(/bg-|rounded|border/)
+    expect(answer.get('span').classes()).toContain('truncate')
+    w.unmount()
+  })
+
+  it('writes the source line of a worker’s Needs you row', () => {
+    expect(
+      t('automations.needs.workerSource', { goal: 'Ship it', project: 'portal', ago: '2h ago' })
+    ).toBe('Worker “Ship it” in portal · 2h ago')
   })
 })

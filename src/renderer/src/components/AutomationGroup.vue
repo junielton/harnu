@@ -80,7 +80,7 @@ const barsLabels = computed(() =>
       <span
         v-if="workerCount"
         data-dsqa-part="worker-chip"
-        class="inline-flex h-5 flex-none items-center gap-[5px] rounded-[var(--radius-sm)] bg-surface-2 px-[7px] text-[11px] leading-4 whitespace-nowrap text-text-2"
+        class="inline-flex h-5 flex-none items-center gap-[5px] rounded-[var(--radius-sm)] bg-surface px-[7px] text-[11px] leading-4 whitespace-nowrap text-text-2"
       >
         <Target :size="11" :stroke-width="1.7" aria-hidden="true" />{{
           $t('automations.workers.chip', { n: workerCount }, workerCount ?? 0)

@@ -159,7 +159,8 @@ const HAPPENED: Record<HappenedIcon, { icon: typeof Zap; ink: string }> = {
   woke: { icon: Zap, ink: 'text-warning' },
   done: { icon: Check, ink: 'text-green' },
   slept: { icon: Moon, ink: 'text-text-3' },
-  asked: { icon: Hand, ink: 'text-text-3' },
+  asked: { icon: Hand, ink: 'text-warning' },
+  answered: { icon: Hand, ink: 'text-text-3' },
   stopped: { icon: X, ink: 'text-red' },
   start: { icon: CornerDownRight, ink: 'text-text-3' },
   fresh: { icon: RefreshCw, ink: 'text-text-3' }
@@ -205,9 +206,12 @@ const HAPPENED: Record<HappenedIcon, { icon: typeof Zap; ink: string }> = {
             v-for="answer in strip.chips"
             :key="answer"
             data-dsqa-part="ready-answer"
-            class="inline-flex h-5 max-w-full items-center truncate rounded-[var(--radius-sm)] bg-surface-2 px-[7px] text-[11px] leading-4 text-text-2"
-            >{{ answer }}</span
+            :title="answer"
+            class="inline-flex max-w-full min-w-0 text-[11px] leading-4 text-text-2"
           >
+            “<span class="min-w-0 truncate">{{ answer }}</span
+            >”
+          </span>
         </span>
       </span>
       <span class="flex flex-none items-center gap-1.5">
