@@ -15,6 +15,7 @@
 import * as path from 'node:path'
 import { lintSecrets, splitFrontmatter } from './memory-core'
 import { stripControlChars } from './secret-patterns'
+import { isCountable, isOrdinaryName } from './memory-global-words'
 
 export type GlobalKind = 'rule' | 'gotcha'
 export type GlobalDir = 'rules' | 'gotchas'
@@ -66,6 +67,34 @@ const ENTITIES = new Map<string, string>([
   ['rlm', '\u200F'],
   ['ZeroWidthSpace', '\u200B'],
   ['NoBreak', '\u2060'],
+  ['ApplyFunction', '\u2061'],
+  ['af', '\u2061'],
+  ['InvisibleTimes', '\u2062'],
+  ['it', '\u2062'],
+  ['InvisibleComma', '\u2063'],
+  ['ic', '\u2063'],
+  ['hyphen', '\u2010'],
+  ['dash', '\u2010'],
+  ...Object.entries({
+    period: '.',
+    sol: '/',
+    bsol: '\\',
+    colon: ':',
+    semi: ';',
+    comma: ',',
+    lowbar: '_',
+    commat: '@',
+    num: '#',
+    quest: '?',
+    excl: '!',
+    equals: '=',
+    plus: '+',
+    ast: '*',
+    lpar: '(',
+    rpar: ')',
+    lsqb: '[',
+    rsqb: ']'
+  }),
   ...GREEK_NAMES.flatMap((name, i): [string, string][] => {
     const lower: [string, string] = [name, String.fromCodePoint(0x3b1 + i)]
     // There is no capital final sigma.
@@ -119,27 +148,6 @@ const camelSplit = (text: string): string =>
 
 // ---- Deny terms -------------------------------------------------------------
 
-/** Words that name no one. One on its own is never a deny term; inside a longer name it stays. */
-const GENERIC_WORDS = new Set(
-  (
-    'admin agency api apis app apps backend bitbucket claude client clients cloud code common ' +
-    'company config consulting core dashboard data demo desktop development digital docs ' +
-    'documents downloads example frontend gateway git github gitlab global group home host ' +
-    'hosting hub infra internal lab labs lib libs local main media mirror misc mobile node ' +
-    'official online package packages personal stack ' +
-    'platform playground portal private project projects repo repos repositories repository ' +
-    'sandbox server service services shared shop site sites software solutions source sources ' +
-    'src store studio studios stuff systems team teams tech technologies temp template ' +
-    'templates test tests tool tools trunk user users utils volumes work works workspace ' +
-    'workspaces worktree worktrees web www ' +
-    // Technologies and the everyday words repositories are named with.
-    'angular backup bash browser build cache cli customer database debug deploy docker electron ' +
-    'eslint express flutter images jest kotlin laravel linux monorepo mysql native nginx next ' +
-    'node nuxt plugin postgres python react redis runner rust script shell swift tailwind ' +
-    'testing typescript vite vitest vue webpack windows'
-  ).split(' ')
-)
-
 /** Host labels that say where code is kept, not whose it is. */
 const GENERIC_HOST_LABELS = new Set(
   (
@@ -149,7 +157,7 @@ const GENERIC_HOST_LABELS = new Set(
 )
 
 /** The shortest name taken from a remote or a folder; a denylist line has no floor. */
-const TERM_MIN = 4
+const TERM_MIN = 3
 
 const longEnough = (term: string): boolean => [...term].length >= TERM_MIN
 
@@ -166,7 +174,7 @@ function remoteNames(url: string): { host: string; segments: string[] } {
   const segmentsOf = (p: string): string[] =>
     p
       .split(/[/\\]+/)
-      .map((s) => s.replace(/\.git$/i, ''))
+      .map((s) => s.replace(/\.(?:git|bundle)$/i, ''))
       .filter((s) => s !== '' && s !== '~' && s !== '.' && s !== '..')
   const schemed = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)(.*)$/.exec(clean)
   if (schemed && schemed[1].toLowerCase() !== 'file') {
@@ -177,14 +185,15 @@ function remoteNames(url: string): { host: string; segments: string[] } {
   // `[user@]host:path`; a single letter before the colon is a Windows drive.
   const scp = schemed ? null : /^(?:[^@/\\]+@)?([^/\\:]{2,}):(.*)$/.exec(clean)
   if (scp) return { host: scp[1], segments: segmentsOf(scp[2]) }
-  // A path on this machine: only the repository's own name is one.
-  return { host: '', segments: segmentsOf(clean).slice(-1) }
+  // A path on this machine: the repository's own name and the folder that holds it.
+  return { host: '', segments: segmentsOf(schemed ? schemed[3] : clean).slice(-2) }
 }
 
 /**
  * The words a page from this repository must not say: the checkout's name, the folders above it,
  * each org and repo of every remote, the labels of a host of its own, the words each of those is
- * made of, and every line of the private denylist.
+ * made of, and every line of the private denylist. A name of ordinary words alone is left out,
+ * unless the denylist has it.
  */
 export function denyTermsFor(input: {
   checkout: string
@@ -193,25 +202,24 @@ export function denyTermsFor(input: {
   denylist: readonly string[]
 }): string[] {
   const terms = new Set<string>()
+  const add = (value: string): void => {
+    if (longEnough(value) && !isOrdinaryName(seen(value))) terms.add(value)
+  }
   const name = (value: string): void => {
-    if (longEnough(value) && !GENERIC_WORDS.has(value.toLowerCase())) terms.add(value)
-    for (const part of camelSplit(value).split(/[-_.\s]+/)) {
-      if (longEnough(part) && !GENERIC_WORDS.has(part.toLowerCase())) terms.add(part)
-    }
+    add(value)
+    for (const part of camelSplit(value).split(/[-_.\s]+/)) add(part)
   }
 
   name(path.basename(input.checkout))
   const under = path.relative(input.home, path.dirname(input.checkout))
   const above = under.startsWith('..') ? path.dirname(input.checkout) : under
-  for (const folder of above.split(/[/\\]+/)) {
-    if (folder && !GENERIC_WORDS.has(folder.toLowerCase())) name(folder)
-  }
+  for (const folder of above.split(/[/\\]+/)) name(folder)
 
   for (const url of input.remotes) {
     const { host, segments } = remoteNames(url)
-    for (const segment of segments) if (segment !== '_git') name(segment)
+    for (const segment of segments) name(segment)
     for (const label of host.split('.')) {
-      if (!GENERIC_HOST_LABELS.has(label.toLowerCase()) && !/^\d+$/.test(label)) name(label)
+      if (!GENERIC_HOST_LABELS.has(label.toLowerCase())) name(label)
     }
   }
 
@@ -246,7 +254,9 @@ export const PRIVACY_KINDS = [
   'repo-path',
   'remote-url',
   'repo-link',
-  'denylist'
+  'denylist',
+  'email',
+  'internal-host'
 ] as const
 export type PrivacyKind = (typeof PRIVACY_KINDS)[number]
 
@@ -267,62 +277,110 @@ export interface PrivacyContext {
 }
 
 // Full paths. A path is one only where a path can begin: not inside `src/app/x`, not after `$(pwd)`.
+// Each pattern takes the whole path, so a long run of them is read once. The path is refused when
+// one of its segments holds a word that is not ordinary.
+
+/** What a path goes on with. */
+const MORE = '[^\\s"\'`()<>\\[\\]{},;:|=]'
 const ROOTS =
   'app|workspaces?|srv|opt|var|mnt|media|data|home|Users|root|Volumes|private|builds|code|repo|' +
   'projects?|tmp|usr/src'
+const from = (start: string): RegExp => new RegExp(`${start}(${MORE}*)`, 'g')
+
 /** A folder where projects live with something in it, or `/etc` below its first level. */
-const ROOTED = new RegExp(
-  String.raw`(?<![\w.~)}-])\/{1,3}(?:(?:${ROOTS})\/[^\s/"'\`)\]]|etc\/[^\s/]+\/[^\s/])`,
-  'g'
+const ROOTED = from(
+  String.raw`(?<![\w.~)}-])\/{1,3}(?=(?:(?:${ROOTS})\/[^\s/]|etc\/[^\s/]+\/[^\s/]))`
 )
-/** Places every machine has, by their whole path. They name no one. */
-const SYSTEM_PLACES = new Set(
-  (
-    '/var/run /var/run/docker.sock /var/log /var/log/syslog /var/lib /var/lib/docker ' +
-    '/var/lib/mysql /var/lib/postgresql/data /var/tmp /etc/apt/sources.list ' +
-    '/etc/docker/daemon.json /etc/nginx/nginx.conf /etc/ssh/sshd_config'
-  ).split(' ')
-)
-const DRIVE = /(?<![A-Za-z])[A-Za-z]:[\\/]/
-const SHARE = /(?<![\\\w])\\\\[\w.-]{2,}\\[\w.$-]{2,}/
-const FILE_URL = /file:\/\//i
-/** A path under the home folder whose first name does not start with a dot. */
-const UNDER_HOME =
-  /(?:(?<![\w.-])~|\$HOME|\$\{HOME\}|%USERPROFILE%)[/\\]+(?!\.[^./\\\s])[^\s"'`)\]/\\]/
+const DRIVE = from(String.raw`(?<![A-Za-z])[A-Za-z]:[\\/]`)
+const SHARE = from(String.raw`(?<![\\\w])\\\\(?=[\w.$-]{2,}\\[\w.$-])`)
+const FILE_URL = from(String.raw`[Ff][Ii][Ll][Ee]:\/\/\/?(?:[A-Za-z]:)?`)
+const UNDER_HOME = from(String.raw`(?:(?<![\w.-])~|\$HOME|\$\{HOME\}|%USERPROFILE%)[/\\]+`)
+
+const segmentsOf = (path: string): string[] => path.split(/[/\\]+/).filter(Boolean)
+const namesSomeone = (segments: readonly string[]): boolean =>
+  segments.some((segment) => !isOrdinaryName(segment))
 
 function hasFullPath(view: string): boolean {
-  if (DRIVE.test(view) || SHARE.test(view) || FILE_URL.test(view) || UNDER_HOME.test(view)) {
-    return true
+  for (const pattern of [ROOTED, DRIVE, SHARE, FILE_URL]) {
+    for (const m of view.matchAll(pattern)) if (namesSomeone(segmentsOf(m[1]))) return true
   }
-  for (const m of view.matchAll(ROOTED)) {
-    // A system place is short; a longer path is not one of them.
-    const place = /^\/+([^\s"'`()<>[\]{},;:|]*)/.exec(view.slice(m.index, m.index + 64))
-    if (!SYSTEM_PLACES.has(`/${trimmed(place?.[1] ?? '', './')}`)) return true
+  for (const m of view.matchAll(UNDER_HOME)) {
+    const segments = segmentsOf(m[1])
+    // A dot folder or file of the home folder is where tools keep their own settings.
+    const dotted = /^\.[^.]/.test(segments[0] ?? '')
+    if (!dotted && namesSomeone(segments)) return true
   }
   return false
 }
 
 // Ids.
 
-/** Names with a number that are a standard's, not a tracker's. */
-const STANDARDS = new Set(
-  (
-    'AES ANSI BCP CP CSS CVE CWE DES ECMA ES FIPS GHSA HTML HTTP IEC IEEE IPV ISO JSR NIST PCI ' +
-    'PEP RFC RSA SHA SOC STD TLS USB UTF WCAG'
-  ).split(' ')
-)
-const TRACKER_KEY = /(?<![A-Za-z0-9])([A-Z]{2,6})-[0-9]{2,6}(?![0-9])/g
+const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
+/** A word of two to six letters, a dash and a number: what a ticket key looks like. */
+const KEY_SHAPE = /(?<![A-Za-z0-9])([A-Za-z]{2,6})-([0-9]{2,})/g
 const CARD_ID = /(?<![A-Za-z0-9])(?:T|BUG-)[0-9]{2,5}(?![0-9A-Za-z])/
 /** What a card id looks like in any case. It is one only when the repository has the card. */
 const ANY_ID = /(?<![A-Za-z0-9])(?:[A-Za-z]{2,6}-[0-9]{1,6}|[Tt][0-9]{1,5})(?![A-Za-z0-9])/g
 const WORKSPACE_DIR = /Workspace[/\\-][A-Za-z0-9_.-]+/
 
+/** Two digits are a key in capitals; in any other case it takes three. */
 function hasTrackerKey(text: string): boolean {
-  for (const m of text.matchAll(TRACKER_KEY)) if (!STANDARDS.has(m[1].toUpperCase())) return true
+  for (const m of text.replace(UUID, ' ').matchAll(KEY_SHAPE)) {
+    const [whole, word, number] = m
+    if (isCountable(word)) continue
+    if (word === word.toUpperCase()) return true
+    const next = text[m.index + whole.length] ?? ''
+    if (number.length >= 3 && !/[A-Za-z]/.test(next)) return true
+  }
+  return false
+}
+
+/**
+ * The file name is the title in lower case, so two digits there are a key only when the title
+ * writes the word in capitals: `ZOR 14`, not `Node 22`.
+ */
+function hasCapitalKey(slug: string, title: string): boolean {
+  const written = seen(title)
+  for (const m of slug.matchAll(/(?<![a-z0-9])([a-z]{2,6})-[0-9]{2}(?![0-9a-z])/g)) {
+    if (isCountable(m[1])) continue
+    const word = m[1].toUpperCase()
+    if (new RegExp(`(?<![A-Za-z0-9])${word}(?![A-Za-z0-9])`).test(written)) return true
+  }
   return false
 }
 
 const idsIn = (view: string): string[] => [...view.matchAll(ANY_ID)].map((m) => m[0].toLowerCase())
+
+// Mail addresses and hosts of an inside network.
+
+const EMAIL = /(?<![\w.+-])([\w.+-]{1,64})@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})(?![\w-])/g
+const INSIDE_HOST =
+  /(?<![\w.-])((?:[A-Za-z0-9-]+\.)+)(internal|local|corp|lan|intranet)(?![\w-]|\.[A-Za-z0-9])/gi
+/** Endings of a file name or a unit name, not of a mail domain: `icon@2x.png`, `getty@tty1.service`. */
+const NOT_A_DOMAIN = /\.(?:png|jpe?g|gif|svg|webp|service|socket|timer|mount)$/i
+const CODE_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'])
+
+function hasEmail(view: string): boolean {
+  for (const [, user, domain] of view.matchAll(EMAIL)) {
+    const host = domain.toLowerCase()
+    const labels = host.split('.')
+    if (labels.includes('example') || NOT_A_DOMAIN.test(host)) continue
+    if (/^(?:internal|local|corp|lan|intranet)$/.test(labels[labels.length - 1])) continue
+    // `git@github.com` is how a forge is logged in to, not a person.
+    if (user.toLowerCase() === 'git' && CODE_HOSTS.has(host)) continue
+    return true
+  }
+  return false
+}
+
+function hasInsideHost(view: string): boolean {
+  for (const [, labels] of view.matchAll(INSIDE_HOST)) {
+    const names = labels.split('.').filter(Boolean)
+    if (names.includes('example')) continue
+    if (namesSomeone(names)) return true
+  }
+  return false
+}
 
 // Tokens: what a path or an address is read from.
 
@@ -342,14 +400,16 @@ const SHAPED_HOST =
   /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^/@]*@)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(\/.*)?$/i
 const SCP_REPO = /^[\w.-]+@[\w.-]+:.*\.git$/i
 const PUBLIC_FORGE =
-  /^(?:(?:www|ssh)\.)?(?:github\.com|raw\.githubusercontent\.com|gitlab\.com|bitbucket\.org|codeberg\.org|dev\.azure\.com|git\.sr\.ht|gitee\.com|sourceforge\.net)$/
-/** Manuals on a host with `git` in its name. */
+  /^(?:(?:www|ssh)\.)?(?:github\.com|gist\.github\.com|api\.github\.com|raw\.githubusercontent\.com|gitlab\.com|bitbucket\.org|codeberg\.org|dev\.azure\.com|git\.sr\.ht|gitee\.com|sourceforge\.net)$|^[\w-]+\.visualstudio\.com$/
+/** A host of one's own that says it serves repositories. */
+const FORGE_LABEL = /^(?:git|gitlab|gitea|forgejo|gogs|bitbucket|gerrit|codeberg)$/
+/** Manuals on such a host, or on a public one. */
 const MANUALS = new Set(
   'git-scm.com docs.github.com docs.gitlab.com cli.github.com github.blog'.split(' ')
 )
 /** First parts of a public host's path that are no one's account. */
 const NOT_AN_OWNER = new Set(['features', 'settings'])
-const FORGE_PATH = /\.git(?:\/|$)|\/-\/|\/(?:blob|tree|pull|merge_requests)\//
+const FORGE_PATH = /\.git(?:\/|$)|\/-\/|\/_git\/|\/(?:blob|tree|pull|merge_requests)\//
 const GIT_REMOTE = /git@[\w.-]+:[\w.-]+\/[\w.-]+/i
 
 function isRepoAddress(token: string): boolean {
@@ -364,21 +424,11 @@ function isRepoAddress(token: string): boolean {
   if (MANUALS.has(host)) return false
   if (PUBLIC_FORGE.test(host)) return segments.length >= 2 && !NOT_AN_OWNER.has(segments[0])
   if (FORGE_PATH.test(path.split(/[?#]/)[0])) return true
-  return segments.length >= 2 && host.split('.').some((label) => label.startsWith('git'))
+  return segments.length >= 2 && host.split('.').some((label) => FORGE_LABEL.test(label))
 }
 
 // Paths of the source repository.
 
-/** Places nearly every repository has. They pass when nothing follows them. */
-const CONVENTIONAL = new Set(
-  (
-    '.claude .git .git/hooks .github .github/workflows .harnu .harnu/memory ' +
-    '.harnu/private-denylist.txt .husky .vscode app apps bin build config database ' +
-    'database/migrations dist docs lib migrations node_modules node_modules/.bin out packages ' +
-    'public resources scripts src src/components src/lib src/main src/preload src/renderer ' +
-    'src/test storage storage/logs test tests vendor vendor/bin'
-  ).split(' ')
-)
 /** A path from the root of the machine that no repository is meant by. */
 const SYSTEM_ROOT = /^\/(?:bin|dev|etc|proc|sys|tmp|usr|var)(?:\/|$)/
 /** `:12`, `:12:3`, `:12-20` or `#L12` after a file name. */
@@ -413,7 +463,7 @@ function pathOf(token: string): string | null {
   const rooted = path.startsWith('/')
   if (rooted && SYSTEM_ROOT.test(path)) return null
   const local = inside(path)
-  if (local === null || CONVENTIONAL.has(local)) return null
+  if (local === null || !namesSomeone(segmentsOf(local))) return null
   return rooted ? `/${local}` : local
 }
 
@@ -488,7 +538,7 @@ function viewsOf(text: string): { plain: string; shown: string; all: string[] } 
   const plain = seen(text)
   const shown = seen(rendered(plain))
   const read = unmarked(shown)
-  return { plain, shown, all: [...new Set([plain, unmarked(plain), read, latin(read)])] }
+  return { plain, shown, all: [...new Set([plain, unmarked(plain), shown, read, latin(read)])] }
 }
 
 export interface PageText {
@@ -533,6 +583,8 @@ export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKi
     if (hasFullPath(view)) found.add('absolute-path')
     if (hasTrackerKey(view)) found.add('tracker-key')
     if (CARD_ID.test(view)) found.add('card-id')
+    if (hasEmail(view)) found.add('email')
+    if (hasInsideHost(view)) found.add('internal-host')
     for (const id of idsIn(view)) {
       if (ctx.cardIds.has(id)) found.add(/^(?:t|bug-)\d+$/.test(id) ? 'card-id' : 'tracker-key')
     }
@@ -559,15 +611,32 @@ export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKi
   return PRIVACY_KINDS.filter((k) => found.has(k))
 }
 
-/** {@link checkGlobalPrivacy} over everything of a page that would be written. */
+export type PrivacyField = 'title' | 'file name' | 'text' | 'note'
+
+/** {@link checkGlobalPrivacy} over everything of a page that would be written, field by field. */
+export function locatePrivacy(
+  page: PageText,
+  ctx: PrivacyContext
+): { kinds: PrivacyKind[]; where: PrivacyField[] } {
+  const found = new Set<PrivacyKind>()
+  const where: PrivacyField[] = []
+  const fields: [PrivacyField, string][] = [
+    ['title', page.title],
+    ['file name', page.slug],
+    ['text', page.body],
+    ['note', page.note ?? '']
+  ]
+  for (const [field, text] of fields) {
+    const kinds = checkGlobalPrivacy(text, ctx)
+    if (field === 'file name' && hasCapitalKey(page.slug, page.title)) kinds.push('tracker-key')
+    if (kinds.length > 0) where.push(field)
+    for (const kind of kinds) found.add(kind)
+  }
+  return { kinds: PRIVACY_KINDS.filter((k) => found.has(k)), where }
+}
+
 export function checkPagePrivacy(page: PageText, ctx: PrivacyContext): PrivacyKind[] {
-  const found = new Set<PrivacyKind>([
-    ...checkGlobalPrivacy(page.title, ctx),
-    ...checkGlobalPrivacy(page.slug, ctx),
-    ...checkGlobalPrivacy(page.body, ctx),
-    ...checkGlobalPrivacy(page.note ?? '', ctx)
-  ])
-  return PRIVACY_KINDS.filter((k) => found.has(k))
+  return locatePrivacy(page, ctx).kinds
 }
 
 // ---- Page ids -----------------------------------------------------------------
@@ -654,6 +723,8 @@ export interface PendingFields extends GlobalFields {
   proposedBy: 'agent' | 'worker'
   proposedAt: string
   note?: string
+  /** Set when the source page quotes a tool's output; the accepted page never carries it. */
+  taint?: 'tool-output'
 }
 
 export interface AcceptedFields extends GlobalFields {
@@ -688,7 +759,8 @@ export function buildPendingPage(f: PendingFields, body: string): string {
       `slug: ${f.slug}`,
       `proposed_by: ${f.proposedBy}`,
       `proposed_at: ${f.proposedAt}`,
-      ...(f.note ? [`note: ${JSON.stringify(f.note)}`] : [])
+      ...(f.note ? [`note: ${JSON.stringify(f.note)}`] : []),
+      ...(f.taint ? [`taint: ${f.taint}`] : [])
     ],
     body
   )
@@ -743,6 +815,7 @@ export function readPendingPage(content: string): (PendingFields & { body: strin
     proposedBy,
     proposedAt: file.fields.proposed_at ?? '',
     ...(note ? { note } : {}),
+    ...(file.fields.taint === 'tool-output' ? { taint: 'tool-output' as const } : {}),
     body: file.body
   }
 }

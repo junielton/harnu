@@ -71,7 +71,7 @@ describe('checkGlobalPrivacy', () => {
       ['repo-link', 'see [[pages/rule-money]]'],
       ['repo-link', 'see [[decisions]]'],
       ['denylist', 'the acme checkout'],
-      ['denylist', 'the web-api repo'],
+      ['denylist', 'the acme-labs repo'],
       ['denylist', 'the billing totals'],
       ['denylist', 'ask projectalpha'],
       ['denylist', 'ask projectgamma'],

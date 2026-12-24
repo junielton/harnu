@@ -511,17 +511,16 @@ describe('a repository named after the technology it holds', () => {
       denylist
     })
 
-  it('forbids its whole name, not the name of the technology', () => {
-    for (const [name, words] of [
-      ['electron-shell', ['electron', 'shell']],
-      ['docker-images', ['docker', 'images']],
-      ['postgres-backup', ['postgres', 'backup']],
-      ['react-dashboard', ['react']],
-      ['node-runner', ['node', 'runner']],
-      ['customer-portal-monorepo', ['customer', 'monorepo']]
-    ] as const) {
-      expect(terms(name), name).toContain(name)
-      for (const word of words) expect(terms(name), word).not.toContain(word)
+  it('forbids nothing, its name being ordinary words only', () => {
+    for (const name of [
+      'electron-shell',
+      'docker-images',
+      'postgres-backup',
+      'react-dashboard',
+      'node-runner',
+      'customer-portal-monorepo'
+    ]) {
+      expect(terms(name), name).toEqual(['northwind-traders', 'northwind', 'traders'])
     }
   })
 
