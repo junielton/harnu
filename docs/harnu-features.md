@@ -609,12 +609,14 @@ newer Harnu. A row with `ownerBot` is a routine of a **bot**, the one with that 
 
 **If you are a bot** (your prompt says so and names your notes folder), your verbs are a closed list and
 reach only the repository you work in. A `folder` you leave out is your own. `BOT_VERB_NOT_ALLOWED` names
-the verbs you have; `SCOPE_FOLDER` means the folder, file, session, pane or terminal is outside your
-repository; `BOT_NOT_ITS_CHILD` means `message_session` reaches only sessions you started. Your `bot.md` and
+the verbs you have; `SCOPE_FOLDER` means the file, session, pane or terminal is outside your repository, or
+the `folder` is not the top of it or of one of its worktrees (a subfolder is refused);
+`BOT_LINKED_PLACE` means a link stands where Harnu would read or write for you, so ask the operator; `BOT_NOT_ITS_CHILD` means `message_session` reaches only sessions you started. Your `bot.md` and
 your routines are the operator's: every way to write them is refused, so do not look for one. Write a
 suggestion in `proposals/`, or ask with `your_move`. A session you start, and a card you wrote that starts
 without the operator's confirm, gets the same protection and no Harnu verbs, and a worktree you cut runs no setup, no seed and no git hook, so install what
-you need yourself. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
+you need yourself. Harnu runs no git in a repository you make inside your project (a clone, a submodule, a
+`git init`): it shows no status or diff there. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
 `BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_STORE_UNREAD`, `BOT_GONE`.
 
 **Many events at once.** Over 20 queued event runs in one project raise ONE Needs you row per
@@ -1425,8 +1427,10 @@ gates — the watcher trusts whatever the file says. Always use
 `assets/` and embeds `![screenshot
 1](../assets/<file>)`. Sources: `~/.claude/image-cache/`, an exact pasted-image file
 `<os.tmpdir()>/claude-<uid>/<slug>/<uuid>/images/<n>.png` (nothing else in that tmp tree),
-or inside the repo folder. Images only (png/jpg/jpeg/gif/webp/bmp/svg/ico), ≤2 MB each, max
-6 per call. Use it instead of describing a screenshot in prose.
+or inside the repo folder, and a plain file there (a link that leads outside, or a file with a second
+hard link, is refused). Images only (png/jpg/jpeg/gif/webp/bmp/svg/ico), ≤2 MB each, max
+6 per call. `title`, `spec`, `parent`, `priority` and each of `deps` are
+one line, the middle three at most 500 characters (`BAD_ARGS`). Use it instead of describing a screenshot in prose.
 **Replace a card's whole body** with `update_card`'s `replaceBody: "<new markdown>"`
 (frontmatter untouched; drops everything else, including prior appends — read first).
 Prefer `appendBody` for a note.
