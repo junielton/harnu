@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Copy, Info } from 'lucide-vue-next'
+import { Check, Copy, Info } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import Dialog from './ui/Dialog.vue'
 import { POOL_ADVICE_SNIPPET } from '../lib/docker-card-view'

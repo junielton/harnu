@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Network, Pause, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Network, Pause, Trash2 } from '@lucide/vue'
 import { ageParts } from '../lib/docker-card-format'
 import { groupDetail, groupTitle } from '../lib/docker-card-copy'
 import type { ActionGroup, ActionRow } from '../lib/docker-card-view'

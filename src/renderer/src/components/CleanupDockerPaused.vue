@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Copy } from 'lucide-vue-next'
+import { Check, Copy } from '@lucide/vue'
 import { pausedRows } from '../lib/docker-card-view'
 import { ageParts } from '../lib/docker-card-format'
 import { useUiStore } from '../stores/ui'

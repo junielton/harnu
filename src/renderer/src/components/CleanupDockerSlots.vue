@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Info } from 'lucide-vue-next'
+import { Info } from '@lucide/vue'
 import type { SlotsState } from '../lib/docker-card-view'
 
 /**

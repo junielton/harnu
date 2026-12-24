@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Container, EyeOff, Info, Recycle, Trash2 } from 'lucide-vue-next'
+import { Container, EyeOff, Info, Recycle, Trash2 } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import CleanupDockerActions from './CleanupDockerActions.vue'
