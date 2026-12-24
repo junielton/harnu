@@ -320,6 +320,50 @@ export function buildLinkIndex(sources: readonly PageSource[], now: number): Lin
   return assembleIndex(entries, new Date(now).toISOString())
 }
 
+// ---- The file ---------------------------------------------------------------
+
+/** The bytes of `links.json`: the same for the same index. */
+export const renderLinkIndex = (index: LinkIndex): string => `${JSON.stringify(index, null, 2)}\n`
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isLink = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.raw === 'string' &&
+  typeof value.line === 'number' &&
+  typeof value.section === 'number'
+
+const isEntry = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.mtimeMs === 'number' &&
+  typeof value.size === 'number' &&
+  typeof value.kind === 'string' &&
+  typeof value.title === 'string' &&
+  Array.isArray(value.links) &&
+  value.links.every(isLink) &&
+  Array.isArray(value.headings) &&
+  value.headings.every((line) => typeof line === 'number')
+
+/** A stored index, or null when the text is not one this module can build on. */
+export function parseLinkIndex(text: string): LinkIndex | null {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const usable =
+    isRecord(value) &&
+    value.schema === LINK_INDEX_SCHEMA &&
+    typeof value.builtAt === 'string' &&
+    isRecord(value.pages) &&
+    Object.values(value.pages).every(isEntry) &&
+    Array.isArray(value.edges) &&
+    Array.isArray(value.unresolved)
+  return usable ? (value as unknown as LinkIndex) : null
+}
+
 // ---- Neighbours -------------------------------------------------------------
 
 /** The section a line sits in: how many headings stand at or above it. */
