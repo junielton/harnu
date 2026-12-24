@@ -108,7 +108,9 @@ beforeAll(async () => {
     'git@gitlab.com:lumen/web/customer-portal.git'
   )
 
+  const accented = 'docs/relat\u00F3rios/cliente.md'
   const files = [
+    accented,
     'src/billing/invoice-export.ts',
     'src/main/index.ts',
     'docs/clients/brightwater/notes.md',
@@ -149,6 +151,8 @@ describe('accidents that must not reach an accepted page', () => {
       'Look in docs/clients/brightwater/ before shipping.',
       'See [the notes](docs/clients/brightwater/notes.md).',
       'It was gone/from/disk.ts before.',
+      'Leia docs/relat\u00F3rios/cliente.md antes.',
+      'Or docs/relatorio\u0301s/ without the file.',
       'The file local/only-here.txt is not committed.',
       'Do not follow linked/secret-folder/file.txt.',
       'Read /docs/clients/brightwater/notes.md.'
@@ -269,7 +273,8 @@ describe('accidents that must not reach an accepted page', () => {
       'Read https://git-scm.com/docs/git-stash and https://docs.github.com/en/actions/reference.',
       'Create the token at github.com/settings/tokens.',
       'The registry is https://registry.npmjs.org/electron.',
-      'Read https://www.postgresql.org/docs/current/sql-createindex.html.'
+      'Read https://www.postgresql.org/docs/current/sql-createindex.html.',
+      'The manual is https://cli.github.com/manual/gh_pr_create.'
     ]) {
       expect(await inShop(body), body).toBe('ok')
     }
