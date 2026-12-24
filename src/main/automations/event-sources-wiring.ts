@@ -28,7 +28,7 @@ import {
   type EventSourceDeps
 } from './event-sources'
 import { fileTriggerMatches } from './events-core'
-import type { JobSourceDeps } from './jobs-sources'
+import { settleMissionSteps, type JobSourceDeps } from './jobs-sources'
 import { heldByMessagedTurn, tickSessions } from './tick-sessions'
 
 /** A card rewrite (temp + rename) settles inside this. */
@@ -253,19 +253,25 @@ export const workerLocalDeps: Pick<
   },
   // Read only: unlike the observer's pass it records nothing, and it needs no pinned folder.
   readSteps: async (root, also) => {
-    const { records } = await listMissionRecords(root)
+    const { records, unreadable } = await listMissionRecords(root)
     const facts = await realFactsDeps(root)
-    const wanted = records.filter((v) => v.record.status === 'open' || v.record.id === also)
-    return Promise.all(
-      wanted.map(async ({ record }) => {
+    const wanted = new Map(
+      records
+        .map((v) => v.record)
+        .filter((r) => r.status === 'open' || r.id === also)
+        .map((r) => [r.id, r])
+    )
+    return settleMissionSteps(
+      [...wanted.keys()],
+      async (id) => {
+        const record = wanted.get(id)!
         const inputs = await gatherStepInputs(root, record, facts)
-        return {
-          missionId: record.id,
-          states: Object.fromEntries(
-            record.steps.map((s) => [s.id, deriveStepState(s, inputs[s.id]).state])
-          )
-        }
-      })
+        return Object.fromEntries(
+          record.steps.map((s) => [s.id, deriveStepState(s, inputs[s.id]).state])
+        )
+      },
+      also,
+      unreadable
     )
   },
   now: () => Date.now(),
