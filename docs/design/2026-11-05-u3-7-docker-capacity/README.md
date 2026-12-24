@@ -1,16 +1,16 @@
 # U3.7 mockup report — mission mnt-b6156a2c · step stp-7
 
-Status: **approved by the operator on 2026-11-05** (all three screens), with the orchestrator's answers to the 10 open questions applied (below). Source mockup: `.harnu/out/u37/`.
+Status: **approved by the operator on 2026-11-05** (all three screens), with the orchestrator's answers to the 10 open questions applied (below). Source mockup: `docs/design/2026-11-05-u3-7-docker-capacity/`.
 
-Start at `.harnu/out/u37/index.html` (serve the folder: `cd .harnu/out/u37 && python3 -m http.server 8137`).
+Start at `docs/design/2026-11-05-u3-7-docker-capacity/index.html` (serve the folder: `cd docs/design/2026-11-05-u3-7-docker-capacity && python3 -m http.server 8137`).
 
 ## Screens (approve one by one)
 
-| #   | Screen                           | File                                                | States                                                                                                                         |
-| --- | -------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Cleanup → Docker card            | `.harnu/out/u37/screens/docker-card.html`           | default, capacity-low, capacity-zero, unknown-desktop, unknown-rootless, unknown-remote, no-actions, report-only, advice-offer |
-| 2   | Address-pool advice (shown once) | `.harnu/out/u37/screens/docker-pool-advice.html`    | default, copied                                                                                                                |
-| 3   | Activity → stale-volume warning  | `.harnu/out/u37/screens/activity-stale-volume.html` | default, several                                                                                                               |
+| #   | Screen                           | File                                 | States                                                                                                                         |
+| --- | -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Cleanup → Docker card            | `screens/docker-card.html`           | default, capacity-low, capacity-zero, unknown-desktop, unknown-rootless, unknown-remote, no-actions, report-only, advice-offer |
+| 2   | Address-pool advice (shown once) | `screens/docker-pool-advice.html`    | default, copied                                                                                                                |
+| 3   | Activity → stale-volume warning  | `screens/activity-stale-volume.html` | default, several                                                                                                               |
 
 Flow: `capacity-squeeze` — card (advice-offer) → dialog → Copy → Dismiss → card (low, offer gone). Walk it from `docker-card.html?state=advice-offer`.
 

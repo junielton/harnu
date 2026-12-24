@@ -50,6 +50,7 @@ afterEach(() => {
 function mountCard(leftovers: StackLeftoverItem[]): VueWrapper {
   wrapper = mount(CleanupDockerCard, {
     props: {
+      now: Date.now(),
       orphanVolumes: { count: 0, bytes: 0 },
       volumes: [],
       docker: { buildCacheReclaimableBytes: null, danglingImages: null, orphanVolumesHidden: null },

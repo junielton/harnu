@@ -1251,6 +1251,7 @@ async function confirmExhaust(): Promise<void> {
 
           <CleanupDockerCard
             :orphan-volumes="model.totals.orphanVolumes"
+            :now="now.getTime()"
             :volumes="gc.snapshot?.orphanVolumes ?? []"
             :docker="model.docker"
             :last-cycle="gc.snapshot?.lastCycle ?? null"

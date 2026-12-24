@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useNow } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { Container, EyeOff, Info, Recycle, Trash2 } from 'lucide-vue-next'
 import Button from './ui/Button.vue'
@@ -29,6 +28,8 @@ import type { PausedStack, Tombstone } from '../../../main/containers/containers
  */
 const props = defineProps<{
   orphanVolumes: { count: number; bytes: number }
+  /** The screen's clock (epoch ms); the card's ages follow it. */
+  now: number
   /** What Docker could reclaim now; each figure is null when Docker did not answer for it. */
   docker: GcDockerCard
   volumes: OrphanVolumeItem[]
@@ -62,9 +63,6 @@ const emit = defineEmits<{
   openAdvice: []
 }>()
 const { t } = useI18n()
-
-const nowMs = computed(() => now.value.getTime())
-const now = useNow({ interval: 30_000 })
 
 /** The first Docker cycle only reports; the card says so and lists what it WOULD do. */
 const reporting = computed(
@@ -269,7 +267,7 @@ const splitSegments = computed(() =>
     <!-- Auto-fit columns, each block as tall as its own content: no stretching to the tallest sibling. -->
     <div class="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] items-start gap-2 px-3 pb-3">
       <CleanupDockerSlots :state="slots" :mark="prefs.docker.lowWaterSlots" />
-      <CleanupDockerPaused :paused="paused ?? []" :now="nowMs" :would-pause="wouldPause" />
+      <CleanupDockerPaused :paused="paused ?? []" :now="now" :would-pause="wouldPause" />
 
       <div :class="blockClass(prefs.categories.dockerCache)" data-testid="docker-cache">
         <div class="flex items-center gap-2">
@@ -489,7 +487,7 @@ const splitSegments = computed(() =>
       <CleanupDockerActions
         :groups="actionGroups"
         :reporting="reporting && !!report"
-        :now="nowMs"
+        :now="now"
         @show-all="emit('showAll')"
       />
     </div>

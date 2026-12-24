@@ -39,6 +39,7 @@ const cycle = (over: Partial<CycleRecord> = {}): CycleRecord => ({
 function mountCard(over: Record<string, unknown> = {}) {
   return mount(CleanupDockerCard, {
     props: {
+      now: Date.now(),
       orphanVolumes: { count: 0, bytes: 0 },
       volumes: [],
       docker: { buildCacheReclaimableBytes: null, danglingImages: null },

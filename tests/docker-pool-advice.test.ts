@@ -178,6 +178,7 @@ describe('the callout on the card', () => {
   const mountCard = (over: Record<string, unknown>) =>
     mount(CleanupDockerCard, {
       props: {
+        now: Date.now(),
         orphanVolumes: { count: 0, bytes: 0 },
         volumes: [],
         docker: {

@@ -64,6 +64,7 @@ const networkLine = (minAgo: number, name: string): Tombstone => ({
 function mountCard(over: Record<string, unknown> = {}) {
   return mount(CleanupDockerCard, {
     props: {
+      now: NOW,
       orphanVolumes: { count: 0, bytes: 0 },
       volumes: [],
       docker: { buildCacheReclaimableBytes: null, danglingImages: null, orphanVolumesHidden: null },
@@ -173,6 +174,11 @@ describe('Paused stacks block', () => {
     expect(w.get('[data-testid="docker-paused-more"]').text()).toBe('+ 2 more in Inspect stacks')
     await rows[0]!.get('[data-testid="docker-paused-copy"]').trigger('click')
     expect(writeText).toHaveBeenCalledWith('docker compose -p proj-17 up -d')
+  })
+
+  it("ages follow the screen's clock, not one of the card's own", () => {
+    const w = mountCard({ paused: [paused('proj-12', 24)], now: NOW + 24 * HOUR })
+    expect(w.get('[data-testid="docker-paused-row"]').text()).toContain('idle 2 d')
   })
 
   it('says "None paused" when nothing is paused', () => {
