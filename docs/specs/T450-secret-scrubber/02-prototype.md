@@ -699,6 +699,8 @@ Known after PR review, kept as run (W1 fixes each, `00-spec.md` §16.4):
   it and `tool.call` failures never trip the breaker. W1 counts per hook (`00-spec.md` §9.2).
 - When the `tool.call` hook fails before `next`, `.catch` returns a bare `next(e)`, so the output is
   stored unscrubbed. W1 withholds it (`00-spec.md` §9.2).
+- The repo's file is read from the session's `cwd`, which also anchors `resolveInto`, so a subfolder
+  session misses it. W1 uses the git root (`00-spec.md` §6.3).
 
 ### 2.5 `claude plugin validate .` (2.1.296)
 

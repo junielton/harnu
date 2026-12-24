@@ -181,7 +181,10 @@ A repo commits `.claude/secret-scrubber.json`:
 - **`resolveInto`** takes repo-relative paths that a resolved placeholder may be written into without a
   question, for a secrets file the repo does not gitignore (`00-spec.md` §6.2). Test `resolution > a
 path the repo lists under resolveInto resolves with no question`.
-- The mod reads the file at `session.start` from the session's `cwd` (`$.fs.read`, `d.ts:3223-3241`).
+- The mod reads the file at `session.start` (`$.fs.read`, `d.ts:3223-3241`). The prototype reads it from
+  the session's `cwd`, so a session opened in a subfolder gets the defaults. W1 finds the root with
+  `git rev-parse --show-toplevel` run in that `cwd` (the `cwd` itself outside a repo), and uses it both
+  for this file and as the base of its `resolveInto` entries.
   No file means defaults. A file that is not JSON logs one line ("every rule stays on") and changes
   nothing. A broken allowlist never turns redaction off.
 - The test `repo config > a value the repo allowlists by digest, and a rule it turns off, pass
