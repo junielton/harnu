@@ -257,11 +257,14 @@ export async function commitFileStats(folder: string, hashes: string[]): Promise
   return [...byFile.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
 }
 
-/** Whether `<memoryDir>/sessions/` holds a digest of `sessionId` (spec "Has a digest"). */
+/**
+ * Whether the memory holds a digest of `sessionId` (spec "Has a digest"): in `sessions/`, or in
+ * `archive/`, where a weekly rollup moves an old one.
+ */
 export async function hasSessionDigest(memoryDir: string, sessionId: string): Promise<boolean> {
-  try {
-    return hasDigestFile(await fs.readdir(join(memoryDir, 'sessions')), sessionId)
-  } catch {
-    return false
+  for (const dir of ['sessions', 'archive']) {
+    const names = await fs.readdir(join(memoryDir, dir)).catch((): string[] => [])
+    if (hasDigestFile(names, sessionId)) return true
   }
+  return false
 }

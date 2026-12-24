@@ -9,13 +9,13 @@ import {
 import { scanFolders } from './claude-reader'
 import {
   readMemoryForFolder,
+  digestPagesOf,
   readMemoryPage,
   resolveMemoryLocation,
   type MemoryPaneData
 } from './mcp/memory-store'
 import {
   acceptProposal,
-  digestPageOf,
   laneCounts,
   listLane,
   onProposalsChanged,
@@ -127,9 +127,12 @@ async function waitingRepos(): Promise<WaitingRepo[]> {
 /** A typed page or a digest of a repository's memory, and nothing else. */
 async function readEvidencePage(memoryDir: string, page: string): Promise<MemoryPageResult> {
   if (typeof page !== 'string' || !/^(pages|sessions)\/[^/\\]+$/.test(page)) return { ok: false }
-  const at = page.startsWith('sessions/') ? await digestPageOf(memoryDir, page) : page
-  const read = at ? await readMemoryPage(memoryDir, at) : null
-  return read?.ok ? { ok: true, content: read.content } : { ok: false }
+  // Only a file that is there: a link under a digest's name is not followed.
+  if (page.startsWith('sessions/') && (await digestPagesOf(memoryDir, page)).length === 0) {
+    return { ok: false }
+  }
+  const read = await readMemoryPage(memoryDir, page)
+  return read.ok ? { ok: true, content: read.content } : { ok: false }
 }
 
 /** One lane call: the folder confined, then the repository's memory. */

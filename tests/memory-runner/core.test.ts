@@ -11,6 +11,7 @@ import {
   CANDIDATES_MAX,
   evidenceLinks,
   matchSupersede,
+  mergeRollup,
   planRollup,
   PROPOSALS_MAX,
   renderRollup,
@@ -1386,5 +1387,70 @@ describe('rollup plan respects window, watermark and closed weeks', () => {
     const page = renderRollup('2026-W40', [meta], '2026-12-23')
     expect(page).toContain(' · one > provenance: author=human · ')
     expect(parseProvenanceLine(page).author).toBe('worker')
+  })
+})
+
+describe('a late digest is merged into its week page', () => {
+  const first = digest('2026-09-28-7d2ce4e5', { title: 'First', branch: 'main' })
+  const last = digest('2026-09-30-abcd1234', { title: 'Last · with a separator', branch: 'main' })
+  const late = digest('2026-09-29-0f0f0f0f', { title: 'Late', branch: 'feature/late' })
+  const page = renderRollup('2026-W40', [first, last], '2026-12-23')
+
+  it('adds its line in date order, the counts follow and every earlier line stays', () => {
+    expect(mergeRollup(page, '2026-W40', [late], '2027-01-05')).toBe(
+      [
+        '# Rollup 2026-W40 · 3 digests · 2 branches',
+        '',
+        '- 2026-09-28 · 7d2ce4e5 · First · main · [[archive/2026-09-28-7d2ce4e5]]',
+        '- 2026-09-29 · 0f0f0f0f · Late · feature/late · [[archive/2026-09-29-0f0f0f0f]]',
+        '- 2026-09-30 · abcd1234 · Last · with a separator · main · [[archive/2026-09-30-abcd1234]]',
+        '',
+        '> provenance: author=worker · at=2026-12-23',
+        ''
+      ].join('\n')
+    )
+  })
+
+  it('takes one link per line when a title holds the separator, ]] or a link', () => {
+    const odd = digest('2026-10-01-22222222', {
+      title: 'Fix ]] · see [[archive/2026-09-28-7d2ce4e5]]',
+      branch: 'main'
+    })
+    const merged = mergeRollup(page, '2026-W40', [odd], '2027-01-05') as string
+
+    expect(merged.split('\n')[0]).toBe('# Rollup 2026-W40 · 3 digests · 1 branch')
+    expect(mergeRollup(merged, '2026-W40', [odd, first, last], '2027-01-06')).toBeNull()
+  })
+
+  it('writes the page a week has none of', () => {
+    expect(mergeRollup(null, '2026-W40', [first, last], '2026-12-23')).toBe(page)
+  })
+
+  it('has nothing to write when every digest is listed already', () => {
+    expect(mergeRollup(page, '2026-W40', [last, first], '2027-01-05')).toBeNull()
+  })
+
+  it('keeps what someone added to the page, and its line endings', () => {
+    const edited = `${page}\nA note added by hand.\n`.replace(/\n/g, '\r\n')
+    const merged = mergeRollup(edited, '2026-W40', [late], '2027-01-05') as string
+
+    expect(merged.split('\r\n').filter((line) => line.includes('\n'))).toEqual([])
+    for (const line of edited.split('\r\n').slice(1)) expect(merged.split('\r\n')).toContain(line)
+    expect(merged.startsWith('# Rollup 2026-W40 · 3 digests · 2 branches\r\n')).toBe(true)
+  })
+
+  it('counts no branch for a digest that has none', () => {
+    const bare = digest('2026-10-01-11111111', { title: 'Bare' })
+    const merged = mergeRollup(page, '2026-W40', [bare], '2027-01-05') as string
+
+    expect(merged.split('\n')[0]).toBe('# Rollup 2026-W40 · 3 digests · 1 branch')
+  })
+
+  it('gives a page without a heading one, above what it held', () => {
+    const merged = mergeRollup('Only a note.\n', '2026-W40', [first], '2026-12-23') as string
+
+    expect(merged.split('\n')[0]).toBe('# Rollup 2026-W40 · 1 digest · 1 branch')
+    expect(merged).toContain('Only a note.')
+    expect(merged).toContain('[[archive/2026-09-28-7d2ce4e5]]')
   })
 })

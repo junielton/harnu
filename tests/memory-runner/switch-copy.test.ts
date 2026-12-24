@@ -66,6 +66,37 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(translated).not.toBe(text)
   })
 
+  it('says that old digests move into weekly pages, where to, and that nothing is deleted', () => {
+    const text = (en.folderMenu as Menu).memoryConsolidationRollupDisclosure
+    expect(text).toMatch(/older than 30 days into weekly pages/i)
+    expect(text).toMatch(/moves the originals to the archive folder/i)
+    expect(text).toMatch(/nothing is deleted/i)
+    expect(text).toMatch(/turning it off moves nothing back/i)
+
+    const translated = (ptBR.folderMenu as Menu).memoryConsolidationRollupDisclosure
+    expect(translated).toMatch(/\b30\b/)
+    // The paragraph above says another provider means it does not run; this part does.
+    expect(text).toMatch(
+      /calls no model, so it also happens with another provider, except for digests still waiting to be read\.$/i
+    )
+    expect(translated).not.toBe(text)
+    expect(`${text}${translated}`).not.toContain('`')
+  })
+
+  it('says in the guide that a repo with another provider still gets its rollups', () => {
+    expect(file('docs/user/project-memory.md')).toMatch(
+      /Weekly rollups still happen there, since they call no model/
+    )
+  })
+
+  it('shows that sentence in the same dialog, inside what a screen reader is told', () => {
+    const menu = file('src/renderer/src/components/FolderMenu.vue')
+    const body = menu.slice(menu.indexOf(':id="consolidationBodyId"'))
+    expect(body.slice(0, body.indexOf('<template #footer>'))).toContain(
+      "$t('folderMenu.memoryConsolidationRollupDisclosure')"
+    )
+  })
+
   it('writes the disclosure as plain text, with no markup the dialog would show as characters', () => {
     for (const locale of [en, ptBR]) {
       expect((locale.folderMenu as Menu).memoryConsolidationDisclosure).not.toContain('`')

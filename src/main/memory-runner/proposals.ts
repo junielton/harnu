@@ -21,6 +21,7 @@ import { retractedIds, normalizeWatch } from '../mcp/memory-entries'
 import { parseTypedPage, type TypedPage, type TypedPageKind } from '../mcp/memory-pages-core'
 import {
   appendMemoryEntry,
+  digestPagesOf,
   findMemoryEntry,
   finishSupersede,
   readTypedPages,
@@ -520,16 +521,6 @@ export interface Lane {
   unreadable?: string
 }
 
-/** The file of a digest, which a weekly rollup may have moved to `archive/`; null when gone. */
-export async function digestPageOf(memoryDir: string, digest: string): Promise<string | null> {
-  const name = digest.slice(digest.indexOf('/') + 1)
-  for (const dir of ['sessions', 'archive']) {
-    const at = await fs.lstat(path.join(memoryDir, dir, `${name}.md`)).catch(() => null)
-    if (at?.isFile()) return `${dir}/${name}`
-  }
-  return null
-}
-
 /** The revertible ones, newest first: written, their page still there and standing. */
 function written(
   proposals: Iterable<Proposal>,
@@ -544,6 +535,14 @@ function written(
     })
     .slice(0, APPLIED_MAX)
 }
+
+/** The log can stop being readable between its check and a read: the answer is the check's. */
+const unreadableAs =
+  <T>(answer: (file: string) => T) =>
+  (err: unknown): T => {
+    if (err instanceof LogUnreadable) return answer(err.file)
+    throw err
+  }
 
 export function listLane(memoryDir: string): Promise<Lane> {
   return locked(memoryDir, async () => {
@@ -562,7 +561,7 @@ export function listLane(memoryDir: string): Promise<Lane> {
     ): Promise<Pick<LaneRow, 'id' | 'digest' | 'digestMissing' | 'spans'>> => ({
       id: p.id,
       digest: p.content.digest!,
-      digestMissing: (await digestPageOf(memoryDir, p.content.digest!)) === null,
+      digestMissing: (await digestPagesOf(memoryDir, p.content.digest!)).length === 0,
       spans: p.content.spans ?? []
     })
 
@@ -613,15 +612,15 @@ export function listLane(memoryDir: string): Promise<Lane> {
       })
     }
     return { parked, applied }
-  })
+  }).catch(unreadableAs((unreadable): Lane => ({ parked: [], applied: [], unreadable })))
 }
 
 /** What waits for the operator (`since`: the oldest of it), and what they can still take back. */
 export function laneCounts(
   memoryDir: string
 ): Promise<{ waiting: number; applied: number; since: number; unreadable: string | null }> {
+  const none = { waiting: 0, applied: 0, since: 0, unreadable: null }
   return locked(memoryDir, async () => {
-    const none = { waiting: 0, applied: 0, since: 0, unreadable: null }
     const unreadable = await logProblem(memoryDir)
     if (unreadable) return { ...none, unreadable }
     const read = await reconcile(memoryDir)
@@ -635,7 +634,7 @@ export function laneCounts(
       applied: written(proposals, of).length,
       since: parked.length ? Math.min(...parked.map((p) => Date.parse(p.content.at))) : 0
     }
-  })
+  }).catch(unreadableAs((unreadable) => ({ ...none, unreadable })))
 }
 
 // ---- what the operator does ---------------------------------------------------------

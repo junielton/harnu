@@ -18,12 +18,24 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { retractedIds } from '../mcp/memory-entries'
 import { markPageSuperseded, parseTypedPage } from '../mcp/memory-pages-core'
-import { regenerateIndex, resolveMemoryLocation, withPageFileLock } from '../mcp/memory-store'
+import { parseDigestMeta, type DigestMeta } from '../mcp/memory-core'
+import {
+  archiveDigest,
+  archiveName,
+  readyArchive,
+  regenerateIndex,
+  resolveMemoryLocation,
+  updateRollupPage,
+  withPageFileLock
+} from '../mcp/memory-store'
 import {
   PROPOSALS_MAX,
   applyDecision,
   bodyHash,
   matchSupersede,
+  mergeRollup,
+  planRollup,
+  rollupLinks,
   validateProposal,
   type RawProposal,
   type StagedInput,
@@ -88,12 +100,15 @@ const BACKFILL_DAYS = 30
 const RESERVE_TOKENS = 500_000
 const REPO_DAILY_TOKENS = 4_000_000
 const GLOBAL_DAILY_TOKENS = 10_000_000
+/** The most digests one rollup pass moves; the rest move the next day. */
+export const ROLLUP_PASS_MAX = 5_000
 /** Past this much output, what a call prints is not a reply. */
 const MAX_REPLY_CHARS = 5_000_000
 
 const BUDGET_NOTICE = 'Memory consolidation paused for today: daily budget reached'
 const STATE_NOTICE = 'Memory consolidation paused for today: its saved state could not be read'
 const LOG_NOTICE = 'Memory consolidation paused: its proposal log cannot be read or written'
+const ROLLUP_NOTICE = 'Old session digests moved into weekly pages'
 
 export type SkipReason =
   | 'nothing-new'
@@ -159,6 +174,8 @@ export interface ConsolidationView {
   pending: number
   /** The part of the proposal log that cannot be read or written. */
   unreadable: string | null
+  /** A file or folder that keeps old digests from moving, until a pass gets past it. */
+  rollupStuck: string | null
 }
 
 interface Counted {
@@ -182,6 +199,17 @@ interface RepoState {
   heldDate?: string
   /** The sessions left out: not answered by Anthropic directly, or their transcript unreadable. */
   otherModel?: string[]
+  /** The day of the last rollup pass that finished and moved something: at most one a day. */
+  rolledUp?: string
+  /** Set from a pass's first write until the index is rebuilt. */
+  unindexed?: boolean
+  /** The weeks a rollup could not move: the day it tried, and the file or folder in the way. */
+  rollupStuck?: Record<string, { date: string; at: string }>
+  /**
+   * The size each consolidated digest had when it was read, until it rolls up. A larger one gained
+   * text nobody has read, and stays in `sessions/`.
+   */
+  consolidated?: Record<string, number>
 }
 
 interface RunnerState {
@@ -202,6 +230,7 @@ export interface NoticeBridge {
 
 interface Pending {
   name: string
+  bytes: number
   signals: TickSignals
 }
 
@@ -209,6 +238,8 @@ interface Job {
   repo: string
   location: Location
   digest: string
+  /** The digest's size as read for this call. */
+  bytes: number
   sessionId: string
   staged: StagedInput
   binary: string
@@ -219,6 +250,8 @@ let timer: ReturnType<typeof setInterval> | null = null
 let unobserve: (() => void) | null = null
 let polling: Promise<void> | null = null
 let running: { repo: string; done: Promise<void>; stop: (why: StopReason) => void } | null = null
+/** The rollup pass under way, so that turning its repository off stops it between two files. */
+let rolling: { repo: string; off: boolean } | null = null
 /** Repository → when its next tick is due (epoch ms). */
 const due = new Map<string, number>()
 /** Digest file of before turn-on → whether it was left out, so no pass judges it a second time. */
@@ -895,8 +928,11 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   const settle = (repo: RepoState): void => {
     // Turned off or blocked: the digest waits.
     if (halted) return
-    if (ok) advance(repo, job.digest)
-    else if (ran && status !== 'stopped') {
+    if (ok) {
+      advance(repo, job.digest)
+      // What was read, so that a rollup leaves a digest that grew after it.
+      repo.consolidated = { ...repo.consolidated, [job.digest]: job.bytes }
+    } else if (ran && status !== 'stopped') {
       const count = repo.failures?.digest === job.digest ? repo.failures.count + 1 : 1
       if (count >= 2) advance(repo, job.digest)
       else repo.failures = { digest: job.digest, count }
@@ -949,6 +985,203 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   return more ? DRAIN_MS : BEAT_MS
 }
 
+// ---- weekly rollups ----------------------------------------------------------
+
+/** What a pass moves: each eligible week and its digests, oldest first, up to the bound. */
+async function rollupWeeks(
+  at: Location,
+  repo: RepoState,
+  skipped: (week: string) => boolean
+): Promise<Array<{ week: string; stems: string[] }>> {
+  const metas = (await listDigests(at.memoryDir)).map((name) => parseDigestMeta(name, ''))
+  const weeks = planRollup(metas, {
+    today: localDate(Date.now()),
+    watermark: repo.lastDigest,
+    backfillFrom: repo.backfillFrom
+  })
+  const out: Array<{ week: string; stems: string[] }> = []
+  let room = ROLLUP_PASS_MAX
+  for (const { week, digests } of weeks) {
+    const stems = digests.map((page) => page.slice('sessions/'.length))
+    // Behind the watermark by name, yet written late on its date: it still waits for its call.
+    const waits = stems.some(
+      (stem) => stem.slice(0, 10) >= repo.backfillFrom && isPending(`${stem}.md`, repo)
+    )
+    if (waits || room === 0 || skipped(week)) continue
+    out.push({ week, stems: stems.slice(0, room) })
+    room -= out[out.length - 1].stems.length
+  }
+  return out
+}
+
+/** A path as the operator knows it: from the repository's checkout when it is inside. */
+function shownPath(at: Location, file: string): string {
+  const inside = path.relative(at.checkout, file)
+  return inside.startsWith('..') ? file : inside
+}
+
+/**
+ * The digests the weekly pages list that are in `archive/`, and the pages listing them. Read off
+ * the disk, so that a pass that was stopped is counted too.
+ */
+async function rolledSoFar(at: Location): Promise<{ digests: number; pages: number }> {
+  const dir = path.join(at.memoryDir, 'sessions')
+  const archived = new Set(await markdownIn(path.join(at.memoryDir, 'archive')))
+  let digests = 0
+  let pages = 0
+  for (const name of await markdownIn(dir)) {
+    if (!name.startsWith('rollup-')) continue
+    const listed = rollupLinks((await readOrNull(path.join(dir, name))) ?? '').filter((link) =>
+      archived.has(`${link.slice('archive/'.length)}.md`)
+    ).length
+    digests += listed
+    if (listed > 0) pages++
+  }
+  return { digests, pages }
+}
+
+/** The one word about the move, after a repository's first. */
+async function tellRollup(
+  folder: string,
+  at: Location,
+  moved: { digests: number; pages: number }
+): Promise<void> {
+  const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+  await notices
+    ?.dispatch('notify.push', {
+      folderPath: folder,
+      title: ROLLUP_NOTICE,
+      description: `${count(moved.digests, 'session digest')} went into ${count(moved.pages, 'weekly page')}. Nothing was deleted; the originals are in ${shownPath(at, path.join(at.memoryDir, 'archive'))}.`,
+      kind: 'info'
+    })
+    .catch(() => undefined)
+}
+
+/** A digest's text, or null when it is gone or is no file. Any other failure is the week's. */
+const digestOrGone = (file: string): Promise<string | null> =>
+  fs.readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT' || err.code === 'EISDIR') return null
+    throw err
+  })
+
+/**
+ * The file or folder a failed week points the operator to: what the error names, or `working` when
+ * it names none. A name that was never made stands for the folder it could not be made in.
+ */
+async function inTheWay(at: Location, err: unknown, working: string): Promise<string> {
+  const { dest, path: source } = err as NodeJS.ErrnoException & { dest?: string }
+  const file = dest ?? source ?? working
+  const there = await fs.lstat(file).catch(() => null)
+  return shownPath(at, there ? file : path.dirname(file))
+}
+
+/**
+ * Folds old digests into their week's page and moves them to `archive/`, with no call. The page
+ * is written before its first move, so a pass that stops anywhere is finished by the next one.
+ * It answers why it stopped early, and null otherwise.
+ */
+async function rollUp(folder: string, at: Location): Promise<SkipReason | 'quit' | null> {
+  // Made when missing: a repository held back from its call may have no entry yet.
+  const before = await updateState(at.memoryDir, (repo) => repo)
+  const today = localDate(Date.now())
+  // As with the budgets, a clock set back a day still counts as the same day.
+  if (before.rolledUp === today || before.rolledUp === dayAfter(today)) return null
+
+  const pass = (rolling = { repo: folder, off: false })
+  let checked = Date.now()
+  /** Why the pass must stop before its next file. */
+  const halted = async (): Promise<SkipReason | 'quit' | null> => {
+    await nextTurn()
+    if (!timer) return 'quit'
+    if (pass.off) return 'consolidation-off'
+    if (Math.abs(Date.now() - checked) < CANCEL_CHECK_MS) return null
+    checked = Date.now()
+    return (await refusal(folder)) ?? (await repoActivity(at.checkout, Date.now()))
+  }
+
+  // A week that failed is tried again the next day, and holds nothing else back.
+  const failedToday = (date: string): boolean => date === today || date === dayAfter(today)
+
+  const gone: string[] = []
+  let stopped: SkipReason | 'quit' | null = null
+  try {
+    const plan = await rollupWeeks(at, before, (week) =>
+      failedToday(before.rollupStuck?.[week]?.date ?? '')
+    )
+    weeks: for (const { week, stems } of plan) {
+      let working = path.join(at.memoryDir, 'sessions')
+      try {
+        const found: Array<{ name: string; stem: string; as: string; meta: DigestMeta }> = []
+        for (const stem of stems) {
+          if ((stopped = await halted())) break weeks
+          const name = `${stem}.md`
+          working = digestFile(at, name)
+          const text = await digestOrGone(working)
+          // Grown since it was consolidated: what was added has not been read.
+          if (
+            text === null ||
+            Buffer.byteLength(text) > (before.consolidated?.[name] ?? Infinity)
+          ) {
+            continue
+          }
+          const as = await archiveName(at.memoryDir, stem)
+          const meta = { ...parseDigestMeta(name, text), file: `sessions/${as}.md` }
+          found.push({ name, stem, as, meta })
+        }
+        if (found.length > 0) {
+          working = path.join(at.memoryDir, 'archive')
+          await readyArchive(at.memoryDir)
+          await updateState(at.memoryDir, (repo) => {
+            repo.unindexed = true
+          })
+          const metas = found.map((d) => d.meta)
+          working = path.join(at.memoryDir, 'sessions', `rollup-${week}.md`)
+          await updateRollupPage(at.memoryDir, week, (page) =>
+            mergeRollup(page, week, metas, today)
+          )
+          for (const { name, stem, as } of found) {
+            if ((stopped = await halted())) break weeks
+            working = path.join(at.memoryDir, 'archive', `${as}.md`)
+            await archiveDigest(at.memoryDir, stem, as)
+            gone.push(name)
+          }
+        }
+        await updateState(at.memoryDir, (repo) => {
+          delete repo.rollupStuck?.[week]
+        })
+      } catch (err) {
+        console.warn(`[memory-runner] rollup of ${week} failed:`, (err as Error).message)
+        const blocked = { date: today, at: await inTheWay(at, err, working) }
+        await updateState(at.memoryDir, (repo) => {
+          repo.rollupStuck = { ...repo.rollupStuck, [week]: blocked }
+        })
+      }
+    }
+
+    const wrote = (await readState()).repos[at.memoryDir].unindexed === true
+    if (wrote) await regenerateIndex(at.memoryDir, Date.now())
+    // A pass that moved nothing leaves no day behind: `rolledUp` is unset until a first move.
+    const moved = wrote && !stopped ? await rolledSoFar(at) : null
+    const done = moved !== null && moved.digests > 0
+    if (done && before.rolledUp === undefined) await tellRollup(folder, at, moved)
+    await updateState(at.memoryDir, (repo) => {
+      delete repo.unindexed
+      for (const name of gone) delete repo.consolidated?.[name]
+      if (done) repo.rolledUp = today
+      // After a whole pass, a week not tried today is one that is no longer to be moved.
+      for (const [week, { date }] of Object.entries(repo.rollupStuck ?? {})) {
+        if (!stopped && !failedToday(date)) delete repo.rollupStuck?.[week]
+      }
+    })
+  } catch (err) {
+    // A pass that fails is tried again at the next look; it must not keep the ticks from running.
+    console.warn('[memory-runner] rollup failed:', (err as Error).message)
+  } finally {
+    rolling = null
+  }
+  return stopped
+}
+
 /** Everything that comes before a call: the reasons not to make one, then the staged input. */
 async function prepare(folder: string, at: Location): Promise<Job | null> {
   const no = await refusal(folder)
@@ -982,9 +1215,16 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, left.halted)
     return null
   }
+  // A rollup calls nothing and sends nothing, so it does not wait for what only the call needs.
+  const rolled = async (): Promise<boolean> => {
+    const stopped = await rollUp(folder, at)
+    if (stopped && stopped !== 'quit') await skip(at, stopped)
+    return !stopped
+  }
   // After what takes no call: with another provider only the call stops.
   const other = await usesAnotherProvider(folder, at.checkout)
   if (other) {
+    if (!(await rolled())) return null
     const held = heldAs(other)
     await skip(at, held.why, held.where)
     return null
@@ -1015,7 +1255,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
         break
       }
       if (origin === 'direct') {
-        next = { name, signals: signalsOf(text, await board()) }
+        next = { name, bytes: Buffer.byteLength(text), signals: signalsOf(text, await board()) }
         break
       }
       elsewhere.push(session)
@@ -1030,6 +1270,8 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
       }
     })
   }
+  // Old weeks fold into their page whether or not there is anything to call about.
+  if (!(await rolled())) return null
   if (closed) {
     await skip(at, 'transcripts-unreadable', { folder: closed })
     return null
@@ -1089,6 +1331,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     repo: folder,
     location: at,
     digest: next.name,
+    bytes: next.bytes,
     sessionId: staged.sessionId,
     staged: staged.input,
     binary
@@ -1221,6 +1464,7 @@ export async function setMemoryConsolidation(folder: string, on: boolean): Promi
   } else {
     for (const repo of due.keys()) if (!repos.includes(repo)) due.delete(repo)
     if (running && !repos.includes(running.repo)) running.stop('consolidation-off')
+    if (rolling && !repos.includes(rolling.repo)) rolling.off = true
   }
   return getUserProjectMemoryConsolidation(folder)
 }
@@ -1244,6 +1488,7 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
     unreadable,
     lastReport: last && otherModel ? { ...last, otherModel } : last,
     oldestPending: pending[0]?.slice(0, 10) ?? null,
-    pending: pending.length
+    pending: pending.length,
+    rollupStuck: (enabled && Object.values(repo?.rollupStuck ?? {})[0]?.at) || null
   }
 }

@@ -211,6 +211,7 @@ describe('the disclosure dialog of the folder menu', () => {
   it('shows what is sent before anything is switched on, and Cancel leaves it off', async () => {
     const wrapper = await asked()
     expect(dialog()?.textContent).toContain(en.folderMenu.memoryConsolidationDisclosure)
+    expect(dialog()?.textContent).toContain(en.folderMenu.memoryConsolidationRollupDisclosure)
     expect(set).not.toHaveBeenCalled()
 
     await press('consolidation-cancel')
@@ -224,5 +225,37 @@ describe('the disclosure dialog of the folder menu', () => {
     await press('consolidation-confirm')
     expect(set).toHaveBeenCalledWith(REPO, true)
     wrapper.unmount()
+  })
+})
+
+describe('old digests that could not be moved', () => {
+  async function stuckLine(
+    rollupStuck: string | null,
+    locale: 'en' | 'pt-BR'
+  ): Promise<string | null> {
+    consolidation({ rollupStuck })
+    i18n.global.locale.value = locale
+    const wrapper = await pane()
+    const name = (locale === 'en' ? en : ptBR).memoryPane.tab.proposed
+    const [tab] = wrapper.findAll('button').filter((b) => b.text() === name)
+    await tab.trigger('click')
+    await flushPromises()
+    const line = wrapper.find('[data-testid="memory-rollup-stuck"]')
+    const text = line.exists() ? line.text() : null
+    wrapper.unmount()
+    i18n.global.locale.value = 'en'
+    return text
+  }
+
+  it.each(['en', 'pt-BR'] as const)('names the file or folder, in %s', async (locale) => {
+    const words = (locale === 'en' ? en : ptBR).memoryPane.sweep.rollupStuck
+
+    expect(await stuckLine('.harnu/memory/archive', locale)).toBe(
+      words.replace('{path}', '.harnu/memory/archive')
+    )
+  })
+
+  it('has no line when every week moved', async () => {
+    expect(await stuckLine(null, 'en')).toBeNull()
   })
 })

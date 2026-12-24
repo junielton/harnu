@@ -15,7 +15,7 @@ On disk, it's just files:
 - **`index.md`** — an auto-maintained, short catalog (never more than 8 KB, however many cards the repo has): counts for each folder below, the cards in progress and ready to start as links, and a line pointing at the paged card list for the rest.
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
 - **`sessions/`** — dated digests that Harnu writes for your sessions, one file per session and day (see [When a digest is written](#when-a-digest-is-written)).
-- **`archive/`** — older material that's been superseded but kept for reference.
+- **`archive/`** — older material that's been superseded but kept for reference. With [memory consolidation](#memory-consolidation) on, old digests move here as they [roll up by week](#weekly-rollups-of-old-digests).
 - **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file, written by a session or by [memory consolidation](#memory-consolidation). The folder appears with the first one.
 
 Because it's plain markdown in your repo, you can read or edit any of it by hand in your normal editor — nothing about the format requires going through Harnu, and hand-editing or deleting a file never corrupts anything else.
@@ -103,7 +103,7 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 
 - **Hot** — renders `hot.md`.
 - **Decisions** — renders `decisions.md`.
-- **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
+- **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)). [Weekly rollup pages](#weekly-rollups-of-old-digests) are not listed: open them from `.harnu/memory/sessions/` in Explorer.
 
 - **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
@@ -143,9 +143,11 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **Turning it on.** Right-click the repository and choose **Agent access ▸ Turn on memory consolidation…**. Harnu first says what it sends, and nothing changes until you confirm. Its worktrees share the setting. **Turn off memory consolidation** in the same menu stops it at once, including a run in progress, and keeps everything already written.
 
+It also [moves old digests into weekly pages](#weekly-rollups-of-old-digests).
+
 **What it sends.** Transcript excerpts and digests of that repository's sessions, the folder's name, and the titles of the decisions and pages it already has. They go to Anthropic through your own `claude` CLI, with its login, unless the environment Harnu itself was started with, or what your organization's managed settings set, points it elsewhere. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
 
-**With another provider it does not run.** The call reads no settings file and none of your Startup options, so it cannot use a custom endpoint, another provider or another key. Consolidation reads the settings a new session would get, in the main folder and in any of its worktrees. Where one of them names another (an endpoint in **Startup options…**, or a base URL, an API key or token, a Bedrock, Vertex or Foundry switch, or `apiKeyHelper` in a `settings.json` it reads), consolidation does not run and the Proposed tab says so, naming the worktree when it is one. A settings file that cannot be read or does not parse holds it too, and the tab says that instead; an empty one is no settings. The settings are read when consolidation is about to run, so a digest from a worktree that has been removed since is treated like any other. Only the call stops: what already waits can still be accepted, edited, rejected or reverted, since none of that sends anything. Support for custom endpoints is not built yet.
+**With another provider it does not run.** The call reads no settings file and none of your Startup options, so it cannot use a custom endpoint, another provider or another key. Consolidation reads the settings a new session would get, in the main folder and in any of its worktrees. Where one of them names another (an endpoint in **Startup options…**, or a base URL, an API key or token, a Bedrock, Vertex or Foundry switch, or `apiKeyHelper` in a `settings.json` it reads), consolidation does not run and the Proposed tab says so, naming the worktree when it is one. A settings file that cannot be read or does not parse holds it too, and the tab says that instead; an empty one is no settings. The settings are read when consolidation is about to run, so a digest from a worktree that has been removed since is treated like any other. Only the call stops: what already waits can still be accepted, edited, rejected or reverted, since none of that sends anything. Weekly rollups still happen there, since they call no model, except for a week that still holds a digest waiting to be read. Support for custom endpoints is not built yet.
 
 **Sessions Anthropic did not answer directly are left out.** A provider picked for one session, or exported in a shell, is in no settings file, so consolidation also reads who answered in each session's whole transcript: the model's name and the message's id. A session that was not answered by Anthropic directly, or whose transcript could not be read, is never sent, and the Proposed tab counts it. That holds for sessions on Amazon Bedrock or Google Vertex AI too, even when Harnu itself was started on one. A gateway that passes on Anthropic's own names and ids, or a transcript that is gone, cannot be told apart. Nor can a session sent to Microsoft Foundry or Claude Platform on AWS by a variable set in a shell: they may answer with the same names and ids. If Harnu cannot open a folder of Claude Code's transcripts, consolidation waits, leaves nothing out for it, and the Proposed tab names the folder. The titles of decisions and pages are sent whichever session wrote them.
 
@@ -182,7 +184,21 @@ Harnu writes a finding by itself only when nothing about it asks for a second pa
 
 **If the log cannot be read or written** (its permissions, or a folder where a month's file should be), consolidation pauses for that project, you are told once a day, and the Proposed tab names what is in the way instead of listing proposals. Fix or move it and everything comes back.
 
-**If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
+**If you have automations watching `.harnu/memory/`**, a consolidation run or a weekly rollup that writes there starts them.
+
+### Weekly rollups of old digests
+
+With consolidation on, `sessions/` does not keep growing. Once a week of digests is more than 30 days old, Harnu folds it into one page and moves the digests to `archive/`. No model is called and no tokens are spent.
+
+- **What moves.** Every digest of that week, unchanged, from `sessions/<name>.md` to `archive/<name>.md`. Nothing is deleted and no file is replaced: if `archive/` already holds another file of that name, the digest is stored as `<name>-2.md`.
+- **What you get.** `sessions/rollup-<year>-W<week>.md`, for example `rollup-2026-W37.md`: a count of digests and branches, then one line per digest with its date, session, title, branch and a link to the archived file. A digest that shows up later for that week gets its own line in the same page. A rollup page is not counted as a session digest.
+- **When.** At most once a day per repository, in the same quiet moments as consolidation: not while a session is working there or was active in the last 10 minutes. A pass moves at most 5,000 digests; the rest move the next day.
+- **Being told.** The first time digests move in a repository, one Activity notice says how many went into how many weekly pages, and where the originals are. Later moves are silent.
+- **What waits.** A week stays in `sessions/` while one of its digests is still due to be consolidated. A digest that gained text after consolidation read it also stays.
+- **Finding an old digest.** Open the week's rollup page and follow its line, or search project memory, which covers `archive/` too. A session that asks for `sessions/<name>` after the move still gets the digest, so older evidence links keep working. If that name has more than one file, it gets them all, each under its page name.
+- **When a week cannot be moved.** A file Harnu cannot read or a folder it cannot write to holds back its own week only; the other weeks still move. The **Proposed** tab names the file or folder under the sweep line. Fix it, and Harnu moves that week at its next pass, the next day, and the line goes away.
+- **Turning it off.** Turning consolidation off, or blocking the folder for agents, stops rollups at once. What was already moved stays in `archive/`.
+- **If your repository commits `.harnu/memory/`.** A move shows in git as removed files under `sessions/` and new ones under `archive/`. Stage both (`git add -A .harnu/memory`): `git commit -a` records the removals and leaves the new files out.
 
 ## Memory is context, not instructions
 
@@ -200,7 +216,7 @@ npm run memory:bench -- --repo <path to the repo or folder>
 
 It prints a short report. Each line is one measure:
 
-- **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`.
+- **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`. A digest that has [rolled up](#weekly-rollups-of-old-digests) into `archive/` still counts.
 - **Decision yield:** how many addressable decisions were recorded per working day.
 - **Recall:** given a question file (`--questions`), how often searching memory puts the right note in the first five results.
 - **`memory_read` size:** how many bytes a session gets when it asks for memory with no page.

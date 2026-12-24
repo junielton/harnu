@@ -817,26 +817,83 @@ export function planRollup(
     .map(([week, w]) => ({ week, digests: w.pages.sort() }))
 }
 
+/** One digest's line of a week's page, and the archived file it links. */
+const ROLLUP_ROW = /^- \d{4}-\d{2}-\d{2} · .* · \[\[(archive\/[^\]]+)\]\]\s*$/
+const NO_BRANCH = 'no branch'
+
+const oneLine = (text: string): string => normalizeBreaks(text).replace(/\n+/g, ' ')
+
+const rollupRow = (d: DigestMeta): string =>
+  [
+    `- ${d.date}`,
+    d.sessionShort,
+    oneLine(d.title),
+    oneLine(d.branch ?? NO_BRANCH),
+    `[[archive/${stemOf(d.file)}]]`
+  ].join(' · ')
+
+/** The counts, read off the lines themselves: a title may hold the separator, a branch cannot. */
+function rollupHeading(week: string, rows: readonly string[]): string {
+  const branches = new Set(rows.map((row) => row.split(' · ').at(-2)))
+  branches.delete(NO_BRANCH)
+  const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+  return `# Rollup ${week} · ${count(rows.length, 'digest', 'digests')} · ${count(branches.size, 'branch', 'branches')}`
+}
+
 /** A week's page: the counts, one line per digest linking its archived file, and the stamp. */
 export function renderRollup(week: string, digests: DigestMeta[], at: string): string {
-  const rows = [...digests].sort((a, b) => stemOf(a.file).localeCompare(stemOf(b.file)))
-  const branches = new Set(rows.flatMap((d) => d.branch ?? [])).size
-  const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
-  const oneLine = (text: string): string => normalizeBreaks(text).replace(/\n+/g, ' ')
+  const rows = [...digests]
+    .sort((a, b) => stemOf(a.file).localeCompare(stemOf(b.file)))
+    .map(rollupRow)
   return [
-    `# Rollup ${week} · ${count(rows.length, 'digest', 'digests')} · ${count(branches, 'branch', 'branches')}`,
+    rollupHeading(week, rows),
     '',
-    ...rows.map((d) =>
-      [
-        `- ${d.date}`,
-        d.sessionShort,
-        oneLine(d.title),
-        oneLine(d.branch ?? 'no branch'),
-        `[[archive/${stemOf(d.file)}]]`
-      ].join(' · ')
-    ),
+    ...rows,
     '',
     renderProvenance({ author: 'worker', at }),
     ''
   ].join('\n')
+}
+
+/** The archived files a week's page links, one per digest it lists. */
+export const rollupLinks = (page: string): string[] =>
+  page.split(/\r?\n/).flatMap((line) => ROLLUP_ROW.exec(line)?.[1] ?? [])
+
+/**
+ * The week's page with these digests in it: each one it does not link yet gains a line, in date
+ * order, the heading counts again, and every line it held stays. Null when it lists them all.
+ */
+export function mergeRollup(
+  existing: string | null,
+  week: string,
+  digests: DigestMeta[],
+  at: string
+): string | null {
+  if (existing === null) return renderRollup(week, digests, at)
+  const eol = existing.includes('\r\n') ? '\r\n' : '\n'
+  const lines = existing.split(/\r?\n/)
+  const listed = new Set(rollupLinks(existing))
+  const added = digests
+    .filter((d) => !listed.has(`archive/${stemOf(d.file)}`))
+    .map(rollupRow)
+    .sort()
+  if (added.length === 0) return null
+
+  const rows = lines.filter((line) => ROLLUP_ROW.test(line))
+  const merged: string[] = []
+  let next = 0
+  let seen = 0
+  for (const line of lines) {
+    const isRow = ROLLUP_ROW.test(line)
+    while (isRow && next < added.length && added[next] < line) merged.push(added[next++])
+    merged.push(line)
+    if (isRow && ++seen === rows.length) while (next < added.length) merged.push(added[next++])
+  }
+  const heading = rollupHeading(week, [...rows, ...added])
+  const top = merged.findIndex((line) => line.startsWith('# Rollup '))
+  if (top >= 0) merged[top] = heading
+  if (rows.length === 0)
+    merged.splice(top + 1, 0, ...(top >= 0 ? [''] : [heading, '']), ...added, '')
+  else if (top < 0) merged.unshift(heading, '')
+  return merged.join(eol)
 }

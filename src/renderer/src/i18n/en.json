@@ -783,6 +783,7 @@
     },
     "sweep": {
       "never": "No sweep yet. The first one runs when the repository is quiet.",
+      "rollupStuck": "Old digests could not be moved. Check {path}; Harnu tries again the next day.",
       "ok": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you",
       "okRefused": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you, {refused} refused",
       "error": "Session {session} was not consolidated: the call failed",
@@ -962,6 +963,7 @@
     "memoryConsolidationOff": "Turn off memory consolidation",
     "memoryApprovalOn": "Ask before writing memory",
     "memoryApprovalOff": "Write memory without asking",
+    "memoryConsolidationRollupDisclosure": "It also folds session digests older than 30 days into weekly pages and moves the originals to the archive folder of that memory. Nothing is deleted, and turning it off moves nothing back. This part calls no model, so it also happens with another provider, except for digests still waiting to be read.",
     "memoryConsolidationTitle": "Turn on memory consolidation",
     "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and digests of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, open this menu again and choose Turn off memory consolidation.",
     "memoryConsolidationConfirm": "Turn on"

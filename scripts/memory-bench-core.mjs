@@ -56,6 +56,10 @@ export const PAGE_DIRS = ['roadmap', 'sessions', 'archive', 'learning']
 
 const DAY_MS = 86_400_000
 const DIGEST_NAME = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]+)\.md$/
+// In archive/ a digest whose own name was taken is stored as `-2`, `-3`…
+const ARCHIVED_DIGEST_NAME = /^\d{4}-\d{2}-\d{2}-([A-Za-z0-9]+)(?:-\d+)?\.md$/
+// MIRRORS memory-store.ts: a week's rollup page is not a session digest.
+const ROLLUP_PAGE = /^rollup-\d{4}-W\d{2}\.md$/
 const ENTRY_ID = /^e-[0-9a-f]{8}$/
 
 // ---- concurrency (CLAUDE.md CPU budget) -------------------------------------------------------
@@ -425,7 +429,7 @@ export function memoryReadDefaultPayload({ hot, decisions, names, cards }) {
         (a, b) => statusRank(a[0]) - statusRank(b[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
       )
     ),
-    sessions: md(names?.sessions).length,
+    sessions: md(names?.sessions).filter((n) => !ROLLUP_PAGE.test(n)).length,
     decisions: decisions ? parseBlocks(decisions).filter((b) => b.entryId).length : 0,
     archive: md(names?.archive).length,
     learning: md(names?.learning).length
@@ -637,7 +641,11 @@ export function computeScorecard(input) {
 
   const digestNames = (memory?.names.sessions ?? []).filter((n) => n.endsWith('.md')).sort()
   const digests = digestNames.map((n) => parseDigestName(n)).filter(Boolean)
-  const digestShorts = new Set(digests.map((d) => d.short))
+  // A weekly rollup moves an old digest to archive/: the session was captured all the same.
+  const archived = (memory?.names.archive ?? []).flatMap(
+    (n) => ARCHIVED_DIGEST_NAME.exec(n)?.[1].toLowerCase() ?? []
+  )
+  const digestShorts = new Set([...digests.map((d) => d.short), ...archived])
   const hasDigest = (s) => digestShorts.has(s.sessionId.slice(0, 8).toLowerCase())
 
   // M1 capture coverage.
