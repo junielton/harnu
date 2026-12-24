@@ -44,7 +44,7 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 ## Reading the board
 
 - **Boxes** are labelled rounded rectangles. **Ellipses** and **diamonds** are labelled too, and look like boxes with a different outline: use an ellipse for a state or a start/end point, and a diamond for a decision in a flow. **Text** nodes are bare labels with no frame, for annotations. **Image** nodes show a picture stored next to the canvas in `assets/`.
-- **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least. Moving a shape routes them again.
+- **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least. Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
 - A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both.
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
 

@@ -7047,6 +7047,11 @@ the cheapest line wins, where a longer one costs more. Where one side both recei
 sends, arrivals sit a third along it and departures two thirds. When every shape would cross a
 node or a frame name, the arrow is drawn by X6's search router with 8px turns.
 
+**While a shape is dragged**, the board is not routed again: that is one pass over every arrow,
+too slow for each step of a drag. The arrows of each shape that moves draw as straight lines
+between the two shapes, every other arrow stays where it is, and the whole board is routed on
+release.
+
 - **Lanes.** Each horizontal or vertical segment has a lane of its own, 0 to 5, 18px apart. In
   the gap between two rows the lanes start at the spec's position and go away from the row, the
   third one back towards it, and stay 16px from both rows, so a 96px gap holds four.

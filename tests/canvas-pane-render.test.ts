@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { Graph, Registry } from '@antv/x6'
+import { Graph, Registry, type Edge, type Node } from '@antv/x6'
 import DiagramPane from '../src/renderer/src/components/DiagramPane.vue'
 import {
   CANVAS_MAX_SCALE,
@@ -516,5 +516,94 @@ describe('canvas-graph — a graph that draws at once routes each arrow once', (
     for (const edge of g.getEdges()) {
       expect(edge.getRouter(), edge.id).toMatchObject({ name: 'manhattan' })
     }
+  })
+})
+
+describe('canvas-graph — a drag routes the board once, on release', () => {
+  let graph: Graph | null = null
+  afterEach(() => {
+    graph?.dispose()
+    graph = null
+  })
+
+  const box = (id: string, x: number, y: number): CanvasDocument['nodes'][number] => ({
+    id,
+    shape: 'box',
+    x,
+    y,
+    width: 132,
+    height: 52,
+    origin: 'agent'
+  })
+  /** `a → b` across the top; `c → d` along a row that `a` is dragged into. */
+  const board = (ax: number, ay: number): CanvasDocument => ({
+    ...DOC,
+    nodes: [box('a', ax, ay), box('b', 600, 40), box('c', 40, 300), box('d', 600, 300)],
+    edges: [
+      { id: 'ab', source: 'a', target: 'b', origin: 'agent' },
+      { id: 'cd', source: 'c', target: 'd', origin: 'agent' }
+    ]
+  })
+
+  const drawn = (doc: CanvasDocument): Graph => {
+    const palette = readCanvasPalette()
+    graph?.dispose()
+    graph = createCanvasGraph({
+      container: host(),
+      palette,
+      width: 800,
+      height: 600,
+      drawNow: true
+    })
+    renderCanvasDocument(graph, doc, palette)
+    return graph
+  }
+  const route = (g: Graph, id: string): unknown => {
+    const edge = g.getCellById(id) as Edge
+    return {
+      source: edge.getSource(),
+      target: edge.getTarget(),
+      vertices: edge.getVertices(),
+      router: edge.getRouter(),
+      connector: edge.getConnector()
+    }
+  }
+  const node = (g: Graph, id: string): Node => g.getCellById(id) as Node
+  const drag = async (g: Graph, x: number, y: number): Promise<void> => {
+    g.trigger('node:move', { node: node(g, 'a') })
+    node(g, 'a').setPosition(x, y)
+    await Promise.resolve()
+  }
+
+  it('straightens the arrows of the dragged node and leaves the others until release', async () => {
+    const fresh = drawn(board(320, 300))
+    const released = { ab: route(fresh, 'ab'), cd: route(fresh, 'cd') }
+    const g = drawn(board(40, 40))
+    const untouched = route(g, 'cd')
+
+    await drag(g, 320, 300)
+    expect(route(g, 'ab')).toMatchObject({
+      source: { cell: 'a' },
+      target: { cell: 'b' },
+      vertices: []
+    })
+    expect((g.getCellById('ab') as Edge).getSource()).not.toHaveProperty('anchor')
+    expect(route(g, 'cd')).toEqual(untouched)
+
+    g.trigger('node:moved', { node: node(g, 'a') })
+    await Promise.resolve()
+    expect({ ab: route(g, 'ab'), cd: route(g, 'cd') }).toEqual(released)
+    expect(released.cd).not.toEqual(untouched)
+  })
+
+  it('routes at once when nothing is being dragged, a render having ended the drag', async () => {
+    const g = drawn(board(40, 40))
+    await drag(g, 40, 60)
+    renderCanvasDocument(g, board(40, 40), readCanvasPalette())
+    const untouched = route(g, 'cd')
+
+    node(g, 'a').setPosition(320, 300)
+    await Promise.resolve()
+    expect(route(g, 'cd')).not.toEqual(untouched)
   })
 })

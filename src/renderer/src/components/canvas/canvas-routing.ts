@@ -106,6 +106,8 @@ interface Settings {
   order: readonly string[]
 }
 const settings = new WeakMap<Graph, Settings>()
+/** The graphs with a node being dragged by the pointer. */
+const dragging = new WeakSet<Graph>()
 
 /** An end pinned to the point the router chose, as an offset from its node's corner. */
 function pinned(node: RouteNode, end: RouteEnd): Edge.TerminalCellData {
@@ -220,6 +222,29 @@ function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): voi
 }
 
 /**
+ * Draw the arrows of `node` as straight lines until the next full pass. Only arrows that pass
+ * routes: a loop, an arrow to a frame and an arrow with its own router are left as they are,
+ * because nothing would put them back.
+ */
+function straighten(graph: Graph, node: Node): void {
+  const routable = (id: string): boolean => {
+    const cell = graph.getCellById(id)
+    return !!cell?.isNode() && cell.shape !== FRAME_CELL_SHAPE
+  }
+  for (const edge of graph.getConnectedEdges(node)) {
+    const source = edge.getSourceCellId()
+    const target = edge.getTargetCellId()
+    if (dataOf(edge).router !== undefined || source === target) continue
+    if (!routable(source) || !routable(target)) continue
+    edge.setTerminal('source', { cell: source }, undefined, DERIVED)
+    edge.setTerminal('target', { cell: target }, undefined, DERIVED)
+    edge.setVertices([], DERIVED)
+    edge.setRouter({ name: 'normal' }, DERIVED)
+    edge.setConnector({ name: 'normal' }, DERIVED)
+  }
+}
+
+/**
  * Route `graph` now, and remember how for the changes that follow. The pane calls this once
  * the cells of a document are in.
  */
@@ -230,6 +255,8 @@ export function routeRenderedCanvas(graph: Graph, doc: CanvasDocument, fontFamil
     order: doc.edges.map((e) => e.id)
   }
   settings.set(graph, next)
+  // A render in the middle of a drag replaces the dragged node, which then never reports its end.
+  dragging.delete(graph)
   routeCanvas(graph, next)
 }
 
@@ -239,7 +266,10 @@ export function setCanvasFileOrder(graph: Graph, doc: CanvasDocument): void {
   if (now) settings.set(graph, { ...now, order: doc.edges.map((e) => e.id) })
 }
 
-/** Route again, once per turn of the event loop, after anything an arrow depends on changes. */
+/**
+ * Route again, once per turn of the event loop, after anything an arrow depends on changes.
+ * A node dragged by the pointer is the exception: its arrows only follow it until release.
+ */
 export function installCanvasRouting(graph: Graph): void {
   let queued = false
   const schedule = (): void => {
@@ -263,9 +293,18 @@ export function installCanvasRouting(graph: Graph): void {
     'edge:connected',
     'edge:change:data'
   ]) {
-    graph.on(event, ({ options }: { options?: Record<string, unknown> }) => {
+    graph.on(event, ({ node, options }: { node?: Node; options?: Record<string, unknown> }) => {
       // Our own restyles repaint; they move nothing.
-      if (!options?.[CANVAS_DERIVED_CHANGE]) schedule()
+      if (options?.[CANVAS_DERIVED_CHANGE]) return
+      // Every node the drag moves, the others of a selection included.
+      if (event === 'node:change:position' && node && dragging.has(graph)) straighten(graph, node)
+      else schedule()
     })
   }
+  graph.on('node:move', () => {
+    dragging.add(graph)
+  })
+  graph.on('node:moved', () => {
+    if (dragging.delete(graph)) schedule()
+  })
 }
