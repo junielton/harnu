@@ -132,6 +132,8 @@ export interface JobEngine {
   /** The live worker of a PR, if one has it. */
   workerForPr(pr: { repo: string; number: number }): WorkerJob | undefined
   end(jobId: string): Promise<ActAnswer>
+  /** Cut the turn in progress: its process ends, the worker stays and sleeps. */
+  stop(jobId: string): Promise<ActAnswer>
   wakeNow(jobId: string): Promise<ActAnswer>
   /** Give it 5 more wakes. */
   extend(jobId: string): Promise<ActAnswer>
@@ -783,6 +785,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     },
     workerForPr: (pr) => live().find((j) => prOf(j) && samePr(prOf(j)!, pr)),
     end: (id) => act(id, { type: 'end' }),
+    stop: (id) => act(id, { type: 'stop' }),
     wakeNow: (id) => act(id, { type: 'wake-now' }),
     extend: (id) => act(id, { type: 'extend' }),
     tryAgain: (id) => act(id, { type: 'try-again' }),
