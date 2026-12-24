@@ -141,15 +141,35 @@ While it runs it shows how far it is, and **Stop** ends it after the session bei
 
 ## The memory pane
 
-Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs, and a fourth where [memory consolidation](#memory-consolidation) is on:
+Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with four tabs, and a fifth where [memory consolidation](#memory-consolidation) is on:
 
 - **Hot** — renders `hot.md`, under one line saying what a session was last given: the time, how it started, the size and the session (plus the branch when that branch's own page was used, and `+ prompts` after a compaction), or that nothing was given yet, or that it is off for this folder.
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)). [Weekly rollup pages](#weekly-rollups-of-old-digests) are not listed: open them from `.harnu/memory/sessions/` in Explorer.
+- **Graph** — a picture of the pages that link to each other (see [The graph tab](#the-graph-tab)).
 
 - **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
 The other tabs are a viewer, with no edit or save controls. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
+
+### The graph tab
+
+A memory page points at another by writing `[[page-name]]`. The graph tab draws those links: one box for each page that has at least one (plus `hot` and `decisions`), and one arrow from a page to each page it links to. The box's colour says what kind of page it is:
+
+| Colour of the box | Page                                                              |
+| ----------------- | ----------------------------------------------------------------- |
+| Accent colour     | `decisions`, and the typed pages: decision, gotcha, rule, concept |
+| Green             | `hot`, where you left off                                         |
+| Plain             | a card                                                            |
+| Grey              | history: session digests, archive and learning pages              |
+
+Hover a box to read its kind and whole title. Drag the board to move around and use **Ctrl** (**⌘** on a Mac) with the wheel to zoom. Click a box to open its page. Nothing on the board can be moved or edited.
+
+- A page with no link to or from it is not drawn, so a memory without links shows an empty note.
+- With more than 300 linked pages, the 300 with the most links are drawn and a line above the board says how many there are.
+- The header's reload button reads every page again.
+- A large memory is easier to read zoomed in: fitted to a narrow pane, the titles are too small to read.
+- With [central storage](#where-it-lives-and-the-move-from-capy), a page opened from the graph is read only, because it lives outside your folders.
 
 ## Searching memory
 
