@@ -59,6 +59,14 @@ const STANDARDS = new Set(
   list(`
   aes ansi bcp cp css crc cve cwe des ecma es fips ghsa html http https iec ieee ipv iso jsr md nist
   pci pep rfc rs rsa sha soc std tls usb utf wcag arm base cat rj ed
+
+  utc gmt brt est edt cst cdt mst pst pdt cet cest bst ist jst aest
+
+  jdk jre jep psr tc ndk abi esm gcc llvm cuda
+
+  hdmi ddr din en nbr lgpd cpf cnpj cep covid aria
+
+  hmac dsa ecdsa ecdh pbkdf bcrypt scrypt chacha poly ssl quic
 `)
 )
 
@@ -84,6 +92,68 @@ const COUNTABLE = new Set([
   `)
 ])
 
+/** Delta 4: the usual places of a machine, by family. */
+const PLACES = list(`
+  boot lib32 libx32 libexec include man info locale icons fonts themes applications autostart
+  udev rules modprobe firmware skel profiles keyrings alternatives security pam
+  network netplan interfaces hostname timezone localtime mime polkit xdg x11 logrotate
+  tmpfiles sysctl limits inotify fs spool mail audit overlay overlay2 state swapfile
+
+  developer frameworks launchagents launchdaemons deriveddata coresimulator keychains receipts
+
+  syswow64 programdata fonts drivers inetpub wwwroot prefetch winsxs recycle startup menu start
+
+  homebrew linuxbrew cellar caskroom cask snap snapd flatpak nix asdf mise pyenv rbenv sdkman
+  chocolatey scoop dnf pacman rpm dpkg
+
+  syslog messages auth kern dmesg cups dbus launchd rsyslog journald wtmp btmp lastlog faillog
+  spooler unattended upgrades init cloudinit
+`)
+
+/** Delta 4: software a developer names every week, one per product and never a company alone. */
+const SOFTWARE = list(`
+  mssql sqlserver cockroachdb cassandra scylladb couchdb neo4j influxdb timescaledb
+  clickhouse duckdb dynamodb firestore memcached elasticsearch opensearch solr meilisearch
+  milvus rocksdb leveldb etcd zookeeper kafka rabbitmq activemq mosquitto pgbouncer
+  pgadmin phpmyadmin adminer flyway liquibase sqlalchemy hibernate knex sequelize typeorm
+
+  apache2 httpd caddy traefik haproxy tomcat jetty undertow gunicorn uvicorn lighttpd openresty
+  varnish postfix dovecot sendmail exim dnsmasq openssh openssl openvpn wireguard certbot
+  letsencrypt fail2ban iptables nftables ufw firewalld supervisor supervisord pm2 nodemon
+
+  golang clojure groovy erlang haskell ocaml fsharp csharp dotnet objc dart perl lua
+  fortran cobol solidity zig nim elm powershell awk sed sass wasm
+  webassembly graphql protobuf grpc markdown latex openjdk graalvm jdk jre gcc
+  clang llvm cuda ndk
+
+  sveltekit jquery lodash koa hapi hanami symfony wordpress drupal magento joomla
+  codeigniter quarkus micronaut ktor actix axum gin tauri capacitor xamarin qt
+  gtk tkinter wxwidgets bootstrap bulma redux pinia vuex mobx zustand urql trpc nextjs nuxtjs
+  vuepress vitepress docusaurus jekyll eleventy hexo
+
+  playwright puppeteer selenium appium pytest unittest tox nox rspec minitest capybara phpunit
+  junit testng mockito xunit nunit gotest testcafe webdriver stylelint flake8 pylint
+  mypy isort rubocop phpstan golangci clippy rustfmt shellcheck hadolint sonarqube
+
+  gradle sbt ant bazel cmake make meson scons msbuild xcodebuild esbuild swc turbopack
+  turborepo lerna tsc tsup gulp snowpack rspack pipenv poetry conda bundler rubygems cocoapods
+  carthage gradlew mvnw lefthook commitlint changesets renovate dependabot
+
+  jenkins teamcity argocd terraform ansible saltstack vagrant
+  cloudformation serverless kubectl kustomize minikube microk8s k3s k8s openshift istio
+  linkerd containerd podman buildah skopeo celery sidekiq resque dagster zipkin kibana
+  logstash filebeat fluentd fluentbit opentelemetry otel
+
+  aws gcp ec2 s3 rds iam ecs eks gke gce bigquery cloudwatch cloudfront cloudrun sqs sns firebase
+  route53 fargate
+
+  vim neovim nvim emacs intellij pycharm webstorm phpstorm goland clion rubymine
+  datagrip androidstudio xcode netbeans postman insomnia dbeaver tableplus wireshark curl wget
+  httpie tmux iterm wezterm alacritty ghostty
+`)
+
+for (const word of [...PLACES, ...SOFTWARE]) ORDINARY.add(word)
+
 /** A version on its own, or at the end of an ordinary word: `18`, `v2`, `python3`. */
 const VERSION = /^v?\d+$/
 
@@ -96,7 +166,8 @@ function isWord(word: string): boolean {
  * The caller has already folded accents and invisible characters.
  */
 export function isOrdinaryName(name: string): boolean {
-  const whole = name.replace(/^[.$%{]+|[.:!?$%}]+$/g, '')
+  // `conf.d`, `sources.list.d`: a folder of fragments.
+  const whole = name.replace(/^[.$%{]+|[.:!?$%}]+$/g, '').replace(/\.d$/, '')
   if (whole === '' || isWord(whole.toLowerCase())) return true
   const words = whole
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
