@@ -259,6 +259,13 @@ describe('hand-off prefill', () => {
       expect(allowed()).not.toContain('Approvals still come to you')
     })
 
+    it('nothing set: says auto, in the red note of an explicit auto', async () => {
+      await openWith(() => Promise.resolve({ kind: 'mode', mode: 'auto', unset: true }))
+      expect(allowed()).toContain('No permission mode is set')
+      expect(allowed()).toContain('decides which actions run without asking')
+      expect(body().get('[data-test=allowed] > div').classes()).toContain('bg-red-soft')
+    })
+
     it.each([
       ['acceptEdits', 'File edits are approved without asking'],
       ['auto', 'decides which actions run without asking'],
@@ -270,7 +277,6 @@ describe('hand-off prefill', () => {
     })
 
     it.each([
-      ['nothing sets one', () => Promise.resolve({ kind: 'own-default' }), 'own default'],
       ['the read is pending', () => new Promise(() => {}), 'Reading the permission mode'],
       ['the read fails', () => Promise.reject(new Error('nope')), 'may act without asking'],
       ['a file is unreadable', () => Promise.resolve({ kind: 'unknown' }), 'may act without asking']

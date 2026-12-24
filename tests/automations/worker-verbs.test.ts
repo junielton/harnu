@@ -1053,6 +1053,21 @@ describe('under "Ask before agent actions"', () => {
     expect(h.adopted).toEqual([])
   })
 
+  it.each([
+    ['an explicit auto', { permissionMode: 'auto' }, 'permission mode (auto)'],
+    ['nothing set', {}, 'auto, because nothing sets one']
+  ])('says what auto means in the confirm: %s', async (_name, config, words) => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', await fs.mkdtemp(path.join(realTmpdir(), 'harnu-no-settings-')))
+    await engine({ window: false })
+    h.config = config
+    asked.length = 0
+    await call('start_worker', deal())
+    expect(asked[0]!.prompt).toContain(words)
+    expect(asked[0]!.prompt).toContain('decides which actions run without asking')
+    expect(asked[0]!.permissionMode).toBe('auto')
+    vi.unstubAllEnvs()
+  })
+
   it('still reads no blocked transcript on the confirmed path', async () => {
     const e = await engine({ window: false })
     const source = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'

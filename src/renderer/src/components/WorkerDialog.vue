@@ -394,10 +394,10 @@ const allowed = computed<{ text: string; mode?: string; warn?: boolean }>(() => 
   if (!form.value.folder) return { text: t(`${words}modeNoProject`) }
   if (!read) return { text: t(`${words}modePending`) }
   if (read.kind === 'unknown') return { text: t(`${words}modeUnknown`), warn: true }
-  if (read.kind === 'own-default') return { text: t(`${words}modeOwnDefault`) }
   const { mode } = read
   if (mode === 'bypassPermissions') return { text: t(`${words}bypass`), warn: true }
   if (mode === 'acceptEdits') return { text: t(`${words}modeAcceptEdits`), mode }
+  if (read.unset) return { text: t(`${words}modeUnset`), mode, warn: true }
   if (mode === 'auto') return { text: t(`${words}modeAuto`), mode, warn: true }
   if (mode === 'dontAsk') return { text: t(`${words}modeDontAsk`), mode }
   // Only a mode that asks may say approvals come to the operator.
