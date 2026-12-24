@@ -1,8 +1,8 @@
-# ADR-draft: the mission step rail is host-resolved band content, and a press is an event Harnu acts on
+# ADR-0032 — the mission step rail is host-resolved band content, and a press is an event Harnu acts on
 
-- **Status:** proposed (numbered on merge)
+- **Status:** proposed
 - **Date:** 2026-10-09 (round 5); amended 2026-10-22 (amendment 1)
-- **Card:** T454 · Spec: [`00-spec.md`](00-spec.md), [`02-host.md`](02-host.md)
+- **Card:** T454 · Spec: [`00-spec.md`](../specs/T454-mission-step-rail/00-spec.md), [`02-host.md`](../specs/T454-mission-step-rail/02-host.md)
 - **Related:** ADR-0018 (the Harnu mod as integration substrate), ADR-0019 (the `$.harnu` noun's
   transport), T389 P4W2 (the terminal band), T257 (the review-selection band that shipped on the same slot), T447 (the `$.harnu` noun and its D-A)
 

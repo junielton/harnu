@@ -1,14 +1,14 @@
 # T454 — Mission step rail above the prompt
 
 **Status:** specified (not implemented) · **Date:** 2026-10-09 (round 5); amended 2026-10-22 (amendment 1, §17) · **Card:** T454 ·
-**Mission:** `mnt-f92b3961` · **ADR:** [`ADR-draft.md`](ADR-draft.md) (proposed; numbered on merge)
+**Mission:** `mnt-f92b3961` · **ADR:** [`ADR-0032`](../../adr/0032-mission-step-rail-host-resolved-band.md) (proposed)
 
 Files: this spec; [`01-prototype.md`](01-prototype.md) (the prototype, its `validate` / `test`
 / `tsc` output and the live session transcripts); [`02-host.md`](02-host.md) (the Harnu side:
 which step is this session's, freshness and cost, the route of a press, security and provenance);
 [`03-prototype-source.md`](03-prototype-source.md) and [`04-prototype-tests.md`](04-prototype-tests.md) (the prototype's files);
 [`05-shared-band-and-status.md`](05-shared-band-and-status.md) (amendment 1: the slot shared with T257's review-selection band, the status
-line, the opt-in); [`ADR-draft.md`](ADR-draft.md).
+line, the opt-in); [`ADR-0032`](../../adr/0032-mission-step-rail-host-resolved-band.md).
 
 ## 0. Summary
 
