@@ -385,6 +385,8 @@ export function fileTriggerMatches(triggerPath: string, changedRel: string): boo
   const changed = normalPath(changedRel)
   const parts = changed.split('/')
   if (parts.includes('.git') || parts.includes('node_modules')) return false
+  // The link cache a `memory_query` writes: an automation that searches would start itself again.
+  if (`/${changed}/`.includes('/.harnu/memory/.index/')) return false
   const path = normalPath(triggerPath)
   return path === '.' || changed === path || changed.startsWith(path + '/')
 }
