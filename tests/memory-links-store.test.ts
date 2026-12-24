@@ -1,8 +1,9 @@
 /**
  * T624 S-1 — the shell of the memory link index (`memory-store.ts`): which files are pages, the
- * derived `.index/links.json`, refreshing and rebuilding it. Real fs under a tmp dir; no mocks.
+ * derived `.index/links.json`, refreshing and rebuilding it. Real fs under a tmp dir; the one wrapper
+ * counts the pages parsed and passes each call through.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -18,6 +19,16 @@ import {
 } from '../src/main/mcp/memory-store'
 import { resolveMemoryDir } from '../src/main/mcp/memory-core'
 import { realTmpdir } from './helpers/tmp'
+
+const parses = vi.hoisted(() => ({ count: 0 }))
+vi.mock('../src/main/mcp/memory-links-core', async (original) => {
+  const core = await original<typeof import('../src/main/mcp/memory-links-core')>()
+  const parsePage: typeof core.parsePage = (source) => {
+    parses.count++
+    return core.parsePage(source)
+  }
+  return { ...core, parsePage }
+})
 
 const NOW = Date.parse('2026-01-10T12:00:00Z')
 const LATER = NOW + 60_000
@@ -300,25 +311,22 @@ describe('AC-9 — refresh', () => {
       )
     }
 
-    let turns = 0
-    let longest = 0
-    let last = performance.now()
+    // The most pages parsed in one stretch, between two turns of the event loop.
+    let most = 0
     let running = true
     const beat = (): void => {
-      const now = performance.now()
-      longest = Math.max(longest, now - last)
-      last = now
-      turns++
+      most = Math.max(most, parses.count)
+      parses.count = 0
       if (running) setImmediate(beat)
     }
+    parses.count = 0
     setImmediate(beat)
     const res = await rebuildLinkIndex(dir, NOW)
     running = false
 
     expect(res.parsed).toBe(3_800)
-    expect(turns).toBeGreaterThan(3_800 / 64)
-    // The target is 50 ms (measured in the report); this bound only catches one long stretch.
-    expect(longest).toBeLessThan(250)
+    expect(most).toBeGreaterThan(0)
+    expect(most).toBeLessThanOrEqual(64)
   }, 60_000)
 })
 
