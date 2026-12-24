@@ -98,6 +98,14 @@ describe('hand-off prefill', () => {
     expect(applyBrief(moved, 's-1', 'late').brief).toBe('')
   })
 
+  it('sends "no brief" for a brief the user typed and cleared, and not for an untouched one', () => {
+    const untouched = applyBranchPr(handOff(), PR, goalOf)
+    expect(draftOf(untouched, [PR])).not.toHaveProperty('noBrief')
+    const cleared = { ...untouched, brief: '', touched: { ...untouched.touched, brief: true } }
+    expect(draftOf(cleared, [PR])).toMatchObject({ noBrief: true, sourceSessionId: 's-1' })
+    expect(draftOf(cleared, [PR])).not.toHaveProperty('brief')
+  })
+
   it('reads owner/name from the pull requests address', () => {
     expect(repoOfPullsUrl('https://github.com/org/portal/pulls')).toBe('org/portal')
     expect(repoOfPullsUrl(null)).toBeNull()
@@ -188,6 +196,18 @@ describe('hand-off prefill', () => {
     brief('late')
     await flushPromises()
     expect(value('#worker-brief')).toBe('Keep the form as it is.')
+  })
+
+  it('a brief typed and then cleared stays cleared, and Start asks for none', async () => {
+    const api = await open()
+    await body().get('#worker-brief').setValue('x')
+    await body().get('#worker-brief').setValue('')
+    brief('late')
+    await flushPromises()
+    expect(value('#worker-brief')).toBe('')
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    expect(api.workersStart).toHaveBeenCalledWith(expect.objectContaining({ noBrief: true }))
   })
 
   it('discloses the permission mode', async () => {

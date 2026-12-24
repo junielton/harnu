@@ -219,6 +219,8 @@ export interface WorkerJob extends WorkerJobExtra, WorkerJobRun {
   pr?: { repo: string; number: number }
   /** The session that handed it off. */
   sourceSessionId?: string
+  /** The user cleared the brief: none is written from the source session. */
+  noBrief?: boolean
 }
 
 /** What `createJob` needs. */
@@ -234,6 +236,7 @@ export interface NewJob {
   limits?: Limits
   pr?: { repo: string; number: number }
   sourceSessionId?: string
+  noBrief?: boolean
 }
 
 /** What decides whether a queued wake may be delivered now. */
