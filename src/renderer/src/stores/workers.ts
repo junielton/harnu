@@ -16,6 +16,10 @@ export const useWorkersStore = defineStore('workers', () => {
   // Shallow: main sends whole lists.
   const items = shallowRef<WorkerView[]>([])
   const loaded = ref(false)
+  /** Why no worker can be changed, when `workers.json` cannot be written. */
+  const readOnly = ref<string | null>(null)
+  /** Each section's "Show all" and fold, so they are as they were after a detail (PRD §7.17). */
+  const folds = ref<Record<string, { showAll: boolean; finishedOpen: boolean }>>({})
   /** The jobs that just finished and are still drawn as cards. */
   const lingering = ref<ReadonlySet<string>>(new Set())
   /** What each of them was, so its card stays in place. */
@@ -58,6 +62,7 @@ export const useWorkersStore = defineStore('workers', () => {
   function onPush(list: WorkersList): void {
     pushes++
     apply(list.workers)
+    readOnly.value = list.readOnly ?? null
     loaded.value = true
   }
 
@@ -69,6 +74,7 @@ export const useWorkersStore = defineStore('workers', () => {
       // A push that landed while this read was in flight is main's newer word.
       if (!Array.isArray(list?.workers) || from !== pushes) return
       apply(list.workers)
+      readOnly.value = list.readOnly ?? null
       loaded.value = true
     } catch (err) {
       console.warn('[workers] could not read the list:', err)
@@ -114,6 +120,15 @@ export const useWorkersStore = defineStore('workers', () => {
   const confirm = (id: string, yes: boolean): Promise<void> =>
     ask(() => window.api.workersConfirm(id, yes))
 
+  function fold(scope: string): { showAll: boolean; finishedOpen: boolean } {
+    folds.value[scope] ??= { showAll: false, finishedOpen: false }
+    return folds.value[scope]
+  }
+  /** The takeover closed: the next one opens closed. */
+  function resetFolds(): void {
+    folds.value = {}
+  }
+
   /** **End it** asks once. */
   function askEnd(id: string): void {
     endingId.value = id
@@ -131,6 +146,9 @@ export const useWorkersStore = defineStore('workers', () => {
   return {
     items,
     loaded,
+    readOnly,
+    fold,
+    resetFolds,
     lingering,
     before,
     endingId,

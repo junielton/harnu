@@ -22,6 +22,8 @@ const props = defineProps<{
   finishedFor: number
   /** The fold's words: "Finished this week" on the main screen. */
   finishedLabel: string
+  /** Whose "Show all" and fold these are: the main screen's, or a project's. */
+  scope: string
   /** Say so when no job is in progress (the main screen). */
   showEmpty?: boolean
 }>()
@@ -29,8 +31,8 @@ const emit = defineEmits<{ open: [id: string] }>()
 
 const store = useWorkersStore()
 
-const showAll = ref(false)
-const finishedOpen = ref(false)
+// Made once here: a computed must not write to the store.
+const fold = store.fold(props.scope)
 /** The ids in the order they were drawn when the pointer came over the grid. */
 const held = ref<readonly string[] | null>(null)
 
@@ -40,7 +42,7 @@ const overview = computed(() =>
     lingering: store.lingering,
     before: store.before,
     held: held.value,
-    showAll: showAll.value
+    showAll: fold.showAll
   })
 )
 const finished = computed(() =>
@@ -110,7 +112,7 @@ function release(): void {
       type="button"
       data-dsqa-part="workers-more"
       class="section-fold flex h-8 w-full items-center px-0.5 text-left text-[12px] text-text-3 transition-colors hover:text-text"
-      @click="showAll = true"
+      @click="fold.showAll = true"
     >
       {{ $t('automations.workers.showAll', { n: overview.total }) }}
     </button>
@@ -120,11 +122,11 @@ function release(): void {
         type="button"
         data-dsqa-part="finished-fold"
         class="section-fold flex h-8 w-full items-center gap-2 px-0.5 text-left text-[12px] text-text-3 transition-colors hover:text-text"
-        :aria-expanded="finishedOpen"
-        @click="finishedOpen = !finishedOpen"
+        :aria-expanded="fold.finishedOpen"
+        @click="fold.finishedOpen = !fold.finishedOpen"
       >
         <component
-          :is="finishedOpen ? ChevronDown : ChevronRight"
+          :is="fold.finishedOpen ? ChevronDown : ChevronRight"
           :size="13"
           :stroke-width="1.7"
           class="flex-none"
@@ -134,7 +136,7 @@ function release(): void {
         <span class="font-mono text-[11px] leading-4">{{ finished.length }}</span>
       </button>
       <div
-        v-if="finishedOpen"
+        v-if="fold.finishedOpen"
         data-dsqa-part="finished-card"
         class="finished-card min-w-0 overflow-hidden rounded-[var(--radius-lg)] border border-border bg-sidebar"
       >

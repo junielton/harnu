@@ -97,6 +97,7 @@ onBeforeUnmount(() => {
   store.closeDialog()
   store.dispose()
   workers.cancelEnd()
+  workers.resetFolds()
   workers.dispose()
 })
 
@@ -119,6 +120,7 @@ const searching = computed(() => store.appliedQuery.trim() !== '')
 const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
 
 // ── Workers (phase 6) ────────────────────────────────────────────────────────────────────────
+const workerReadOnlyTip = computed(() => (workers.readOnly ? t('automations.readOnly') : undefined))
 const visibleWorkers = computed(() => filterWorkers(workers.items, store.appliedQuery, nameOf))
 /** A job to show: one in progress, or one finished this week. */
 const shows = (w: (typeof workers.items)[number]): boolean =>
@@ -225,8 +227,8 @@ const mainBody = ref<HTMLElement | null>(null)
 const OPENERS =
   '[data-dsqa-part=project-header], [data-dsqa-part=automation-row], ' +
   '[data-dsqa-part=worker-card], [data-dsqa-part=finished-row]'
-/** Where the main screen was when a detail opened: its scroll and the opener's place. */
-let returnTo: { scrollTop: number; opener: number } | null = null
+/** Where the main screen was when a detail opened: its scroll and the opener's place or job. */
+let returnTo: { scrollTop: number; opener: number; worker?: string } | null = null
 
 /** Note the opener before its click opens the detail (capture phase, so it runs first). */
 function noteOpener(e: Event): void {
@@ -235,7 +237,8 @@ function noteOpener(e: Event): void {
   if (!body || !opener) return
   returnTo = {
     scrollTop: body.scrollTop,
-    opener: [...body.querySelectorAll(OPENERS)].indexOf(opener)
+    opener: [...body.querySelectorAll(OPENERS)].indexOf(opener),
+    worker: opener.getAttribute('data-worker-id') ?? undefined
   }
 }
 
@@ -248,7 +251,11 @@ async function goBack(): Promise<void> {
   const body = mainBody.value
   if (!body || !back) return
   body.scrollTop = back.scrollTop
-  const opener = body.querySelectorAll<HTMLElement>(OPENERS)[back.opener]
+  // A job's card moves as its state does, so it is found by its id.
+  const openers = [...body.querySelectorAll<HTMLElement>(OPENERS)]
+  const opener = back.worker
+    ? openers.find((el) => el.getAttribute('data-worker-id') === back.worker)
+    : openers[back.opener]
   opener?.focus({ preventScroll: true })
 }
 
@@ -332,7 +339,7 @@ const detailName = computed(() => {
     @keydown="onListKey"
   >
     <div
-      v-if="store.readOnly"
+      v-if="store.readOnly || workers.readOnly"
       role="status"
       data-dsqa-part="read-only-strip"
       class="flex flex-none items-start gap-2 border-b border-border bg-surface px-3 py-2 text-[11.5px] leading-normal text-text-2"
@@ -345,7 +352,7 @@ const detailName = computed(() => {
       />
       <span
         ><strong class="font-semibold text-text">{{ $t('automations.readOnly') }}</strong>
-        {{ store.readOnly }}</span
+        {{ store.readOnly || workers.readOnly }}</span
       >
     </div>
     <div
@@ -455,6 +462,7 @@ const detailName = computed(() => {
           :workers="visibleWorkers"
           :name-of="nameOf"
           :now="now.getTime()"
+          scope="main"
           :finished-for="WEEK_MS"
           :finished-label="$t('automations.workers.finished')"
           :show-empty="!searching"
@@ -759,6 +767,8 @@ const detailName = computed(() => {
             variant="ghost"
             size="xs"
             data-action="wake-now"
+            :disabled="!!workers.readOnly"
+            :title="workerReadOnlyTip"
             @click="workers.wakeNow(detailWorker.id)"
           >
             <Zap :size="12" :stroke-width="1.7" aria-hidden="true" />{{
@@ -770,6 +780,8 @@ const detailName = computed(() => {
             variant="danger"
             size="xs"
             data-action="end-worker"
+            :disabled="!!workers.readOnly"
+            :title="workerReadOnlyTip"
             @click="workers.askEnd(detailWorker.id)"
             >{{ $t('automations.worker.end') }}</Button
           >

@@ -85,7 +85,14 @@ const expanded = ref(false)
 const shown = computed(() => (expanded.value ? store.needs : store.needs.slice(0, SHOWN)))
 const hidden = computed(() => store.needs.length - shown.value.length)
 
-const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
+/** Opening a worker's page or its session changes nothing. */
+const LOOKS: readonly NeedsAction[] = ['open', 'answer', 'reviewPrompt']
+
+/** A worker's row answers to `workers.json`, every other row to `automations.json`. */
+function blocked(row: NeedsRow, action: NeedsAction): boolean {
+  if (!row.worker) return !!store.readOnly
+  return !!workers.readOnly && !LOOKS.includes(action)
+}
 
 const question = (row: NeedsRow): string => questionOf(row, t as Translate)
 
@@ -153,7 +160,7 @@ async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
     if (row.worker?.sessionId) sessions.activateSession(row.worker.sessionId)
     return
   }
-  if (store.readOnly) return
+  if (blocked(row, action)) return
   if (action === 'open') {
     const id = row.subjects[0]?.automationId
     if (id) store.open('automation', id)
@@ -238,8 +245,8 @@ async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
             :data-variant="i === row.actions.length - 1 ? 'soft' : 'ghost'"
             size="xs"
             :data-action="action"
-            :disabled="!!store.readOnly || store.acting.has(row.id)"
-            :title="readOnlyTip"
+            :disabled="blocked(row, action) || store.acting.has(row.id)"
+            :title="blocked(row, action) ? $t('automations.readOnly') : undefined"
             @click="press(row, action)"
           >
             <Terminal
