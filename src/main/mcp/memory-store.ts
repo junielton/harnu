@@ -1153,6 +1153,75 @@ async function writeLinkIndex(dir: string, file: string, text: string): Promise<
   await atomicWriteFile(file, text, 0o644)
 }
 
+// ---- The graph read (memory U4) ---------------------------------------------
+
+/** One page of the graph. `file` is relative to the memory dir. */
+export interface MemoryGraphNode {
+  id: string
+  kind: string
+  title: string
+  /** Links with this page at one end, counted as unique `{ from, to }` pairs. */
+  degree: number
+  scope: 'repo'
+  file: string
+}
+
+export interface MemoryGraph {
+  memoryDir: string
+  nodes: MemoryGraphNode[]
+  edges: { from: string; to: string }[]
+  /** Pages that qualified, kept or not. */
+  totalNodes: number
+  truncated: boolean
+  unresolved: number
+}
+
+export const MEMORY_GRAPH_CAP = 300
+
+/** Pages drawn with or without a link. */
+const ALWAYS_IN_GRAPH = new Set(['decisions', 'hot'])
+
+/**
+ * The pages that link to each other: every page with a link, plus `hot` and `decisions`, at most
+ * {@link MEMORY_GRAPH_CAP} of them, the most linked first and then by id.
+ */
+export async function readMemoryGraph(
+  memoryDir: string,
+  opts: { now: number; rebuild?: boolean }
+): Promise<MemoryGraph> {
+  const refresh = opts.rebuild ? rebuildLinkIndex : refreshLinkIndex
+  const { index } = await refresh(memoryDir, opts.now)
+
+  const pairs = new Map<string, { from: string; to: string }>()
+  for (const { from, to } of index.edges) {
+    if (from !== to) pairs.set(`${from}\n${to}`, { from, to })
+  }
+  const degree = new Map<string, number>()
+  for (const { from, to } of pairs.values()) {
+    degree.set(from, (degree.get(from) ?? 0) + 1)
+    degree.set(to, (degree.get(to) ?? 0) + 1)
+  }
+
+  const qualified = Object.keys(index.pages)
+    .filter((id) => degree.has(id) || ALWAYS_IN_GRAPH.has(id))
+    .map((id) => ({ id, degree: degree.get(id) ?? 0 }))
+    .sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : 1))
+  const nodes = qualified.slice(0, MEMORY_GRAPH_CAP).map(({ id, degree }): MemoryGraphNode => {
+    const { kind, title } = index.pages[id]
+    return { id, kind, title, degree, scope: 'repo', file: `${id}.md` }
+  })
+  const kept = new Set(nodes.map((n) => n.id))
+
+  return {
+    memoryDir,
+    nodes,
+    edges: [...pairs.values()].filter((e) => kept.has(e.from) && kept.has(e.to)),
+    totalNodes: qualified.length,
+    truncated: qualified.length > nodes.length,
+    unresolved: index.unresolved.length
+  }
+}
+
 // ---- Query ------------------------------------------------------------------
 
 /** Read every page of the memory into {@link MemoryFile}s for grep. */
