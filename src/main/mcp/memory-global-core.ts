@@ -325,15 +325,20 @@ const WORKSPACE_DIR = /Workspace[/\\-][A-Za-z0-9_.-]+/
 
 /**
  * Two digits are a key in capitals, and only the name of a standard excuses it; in any other case
- * it takes three, and any word a number normally follows excuses it.
+ * it takes three, and any word a number normally follows excuses it. A file name writes a title's
+ * date with dashes, so there a word, a year and two more digits are a date.
  */
-function hasTrackerKey(text: string): boolean {
-  for (const m of text.replace(UUID, ' ').matchAll(KEY_SHAPE)) {
+function hasTrackerKey(text: string, fileName = false): boolean {
+  const plain = text.replace(UUID, ' ')
+  for (const m of plain.matchAll(KEY_SHAPE)) {
     const [whole, word, number] = m
     const capitals = word === word.toUpperCase()
+    const dated =
+      /^(?:19|20)\d\d$/.test(number) && /^-\d\d(?!\d)/.test(plain.slice(m.index + whole.length))
+    if (fileName && !capitals && dated) continue
     if (capitals ? isStandard(word, number) : isCountable(word)) continue
     if (capitals) return true
-    const next = text[m.index + whole.length] ?? ''
+    const next = plain[m.index + whole.length] ?? ''
     if (number.length >= 3 && !/[A-Za-z]/.test(next)) return true
   }
   return false
@@ -439,8 +444,6 @@ function isRepoAddress(token: string): boolean {
 
 /** A path from the root of the machine that no repository is meant by. */
 const SYSTEM_ROOT = /^\/(?:bin|dev|etc|proc|sys|tmp|usr|var)(?:\/|$)/
-/** `:12`, `:12:3` or `:12-20` after a file name. */
-const LINE_REF = /:\d+(?:[:-]\d+)?$/
 
 /** A file name as the check reads a text, so an accent or a look-alike dash does not hide it. */
 export const foldedName = (name: string): string => seen(name)
@@ -456,39 +459,30 @@ function inside(path: string): string | null {
   return out.length > 0 ? out.join('/') : null
 }
 
-/** What the end of a path says about a place in the file, not which file: taken off. */
+/** The end marks of one piece: `?raw`, `#L12`, a full stop, `@method`. */
 function withoutSuffix(path: string): string {
   let out = path
-  for (const mark of ['::', '?', '#']) {
+  for (const mark of ['?', '#']) {
     const at = out.indexOf(mark)
     if (at >= 0) out = out.slice(0, at)
   }
   out = trimmed(out, '.:!?,')
-  const ref = LINE_REF.exec(out.slice(-24))
-  if (ref) out = trimmed(out.slice(0, out.length - ref[0].length), '.:!?,')
   // `Controllers/OrderController@total`.
   const method = out.lastIndexOf('@')
   return method > out.lastIndexOf('/') && method > 0 ? out.slice(0, method) : out
 }
 
-/** `./`, any run of `../`, `@/`, `~/`, `#/`, and the `@` or `#` of a package or an alias. */
-const FRONT = /^(?:(?:\.{1,2}|[@~#])\/+)+|^[@#]/
-
 /**
- * The plain paths a token may name inside a repository, read the way people write them, in lower
- * case. `/…` names a file only, since a route looks the same. `../name` is one name said from a
- * folder nobody named (`../x`, `./x`, `@/x`), so it is looked for anywhere in the repository.
+ * `./`, any run of `../`, `@/`, `~/`, `#/`, a variable (`$ROOT/`, `%APPDATA%/`), and the `@` or `#`
+ * of a package or an alias.
  */
-export function pathsOf(token: string): string[] {
-  if (!/[/\\]/.test(token) || token.includes('://') || /^(?:[$%]|~(?!\/))/.test(token)) return []
-  let path = token.replace(/\\/g, '/')
-  if (/^[A-Za-z]:|^\/\//.test(path)) return []
-  path = withoutSuffix(path.replace(/^#(?!\/)/, ''))
-  // A revision before the path: `main:src/x`, `HEAD~1:src/x`.
-  const colon = path.indexOf(':')
-  if (colon >= 0 && path.indexOf('/', colon) > colon) path = path.slice(colon + 1)
-  const front = FRONT.exec(path)?.[0] ?? ''
-  path = path.slice(front.length)
+const FRONT = /^(?:(?:\.{1,2}|[@~#]|\$\w+|%\w+%)\/+)+|^[@#]/
+
+/** The readings of one piece between colons, in lower case. */
+function readPiece(piece: string): string[] {
+  if (!piece.includes('/')) return []
+  const front = FRONT.exec(piece)?.[0] ?? ''
+  const path = withoutSuffix(piece.slice(front.length))
   const relative = front.endsWith('/')
   const rooted = front === '' && path.startsWith('/')
   if (rooted && SYSTEM_ROOT.test(path)) return []
@@ -503,24 +497,112 @@ export function pathsOf(token: string): string[] {
   })
 }
 
+/** Every piece of `text` between colons: a line number, a test name or a key is a piece of its own. */
+const piecesOf = (text: string): string[] => text.split(/:+/).flatMap(readPiece)
+
+/** The `http` or `https` before a `://`: a site, not a tool that names its source files. */
+const WEB_SCHEME = /(?<![a-z0-9+.-])https?$/i
+const WITH_EXTENSION = /\.[a-z0-9]+$/
+
+/** The readings of what follows `scheme://`. */
+function readAddress(scheme: string, rest: string): string[] {
+  const slash = rest.indexOf('/')
+  const afterHost = slash < 0 ? '' : rest.slice(slash + 1)
+  if (!WEB_SCHEME.test(scheme)) return [...piecesOf(rest), ...piecesOf(afterHost)]
+  // A page of a site is no file of the list, so only a file named with its extension counts.
+  return piecesOf(afterHost.replace(/[?#].*$/, ''))
+    .filter((path) => WITH_EXTENSION.test(path))
+    .map((path) => `/${path.replace(/^(?:\.\.)?\//, '')}`)
+}
+
+/**
+ * Every plain path a token may name inside a repository. Several readings, never one: a form nobody
+ * listed must not give a wrong reading alone, and a reading too many costs nothing, since it counts
+ * only when the list holds it. `/…` names a file only, since a route looks the same. `../name` is
+ * one name said from a folder nobody named, so it is looked for anywhere in the repository.
+ */
+export function pathsOf(token: string): string[] {
+  const path = token.replace(/\\/g, '/')
+  const at = path.indexOf('://')
+  const found = at < 0 ? piecesOf(path) : readAddress(path.slice(0, at), path.slice(at + 3))
+  return [...new Set(found)]
+}
+
 /** A text as a path with a space in it is looked for: one line, `/`, `%20` read, lower case. */
 const asSaid = (view: string): string =>
   view.replace(/%20/g, ' ').replace(/\\/g, '/').replace(/\s+/g, ' ').toLowerCase()
 
-/** A token ends at a space, so a listed path holding one is looked for in the text, two names up. */
-export function spacedPathsIn(parts: readonly string[], isFile: boolean, said: string): string[] {
-  const out: string[] = []
-  const stemmed = [...parts]
-  if (isFile) stemmed[parts.length - 1] = parts[parts.length - 1].replace(/(?<=.)\.[^.]*$/, '')
-  if (!stemmed.some((part) => part.includes(' ') && said.includes(part))) return out
-  for (let start = 0; start < stemmed.length; start++) {
-    for (let end = start + 2; end <= stemmed.length; end++) {
-      const some = stemmed.slice(start, end)
-      const path = some.join('/')
-      if (path.includes(' ') && namesSomeone(some) && said.includes(path)) out.push(path)
+/** True when the sorted list holds a string that begins with `start`. */
+function holdsStart(sorted: readonly string[], start: string): boolean {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (sorted[middle] < start) low = middle + 1
+    else high = middle
+  }
+  return sorted[low]?.startsWith(start) ?? false
+}
+
+/** What stands right after each `/` of `text`, up to `length` characters, sorted. */
+function afterSlashes(text: string, length: number): string[] {
+  const out = new Set<string>()
+  for (let at = text.indexOf('/'); at >= 0; at = text.indexOf('/', at + 1)) {
+    out.add(text.slice(at + 1, at + 1 + length))
+  }
+  return [...out].sort()
+}
+
+const backwards = (text: string): string => text.split('').reverse().join('')
+
+/** A listed file or folder: its path in parts, in lower case. */
+export interface ListedPath {
+  parts: readonly string[]
+  isFile: boolean
+}
+
+/**
+ * A token ends at a space, so a listed path holding one is looked for in the text, two names up.
+ * Each name is looked for once, however many files hold it: a path can only be in the text when
+ * every name of it stands beside a `/` there.
+ */
+export function spacedPathsIn(files: readonly ListedPath[], said: string): string[] {
+  const names = files.map(({ parts, isFile }) => {
+    const out = [...parts]
+    // A file is also named without its extension, and that reading is inside the full one.
+    if (isFile) out[out.length - 1] = out[out.length - 1].replace(/(?<=.)\.[^.]*$/, '')
+    return out
+  })
+  const longest = names.reduce((max, parts) => Math.max(max, ...parts.map((p) => p.length)), 0)
+  const after = afterSlashes(said, longest)
+  const before = afterSlashes(backwards(said), longest)
+  const known = new Map<string, boolean>()
+  const once = (at: string, look: () => boolean): boolean => {
+    let there = known.get(at)
+    if (there === undefined) known.set(at, (there = look()))
+    return there
+  }
+  const beside = (name: string): boolean =>
+    once(name, () => holdsStart(after, name) || holdsStart(before, backwards(name)))
+  const out = new Set<string>()
+  for (const parts of names) {
+    if (!parts.some((part) => part.includes(' ') && beside(part))) continue
+    for (let start = 0; start < parts.length; start++) {
+      if (!beside(parts[start])) continue
+      for (let end = start + 2; end <= parts.length && beside(parts[end - 1]); end++) {
+        const some = parts.slice(start, end)
+        const path = some.join('/')
+        // A longer path holds this one, so it is not there either.
+        if (!once(path, () => said.includes(path))) break
+        // Found: a longer path would add nothing, since the text that holds it holds this one.
+        if (path.includes(' ') && namesSomeone(some)) {
+          out.add(path)
+          break
+        }
+      }
     }
   }
-  return out
+  return [...out]
 }
 
 // Links to pages of the source repository.
@@ -634,15 +716,20 @@ export function pageNeeds(page: PageText): {
  * The kinds of identifying text in `text`, empty when it may leave its repository. Only the kinds
  * come back: the matched text is what must not travel.
  */
-export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKind[] {
+export function checkGlobalPrivacy(
+  text: string,
+  ctx: PrivacyContext,
+  fileName = false
+): PrivacyKind[] {
   const { plain, shown, all } = viewsOf(text)
   const found = new Set<PrivacyKind>()
   if (!lintSecrets(text).ok || !lintSecrets(plain).ok) found.add('secret')
+  const spaced = [...ctx.ownPaths].filter((path) => path.includes(' '))
 
   for (const view of all) {
     const low = view.toLowerCase()
     if (hasFullPath(view)) found.add('absolute-path')
-    if (hasTrackerKey(view)) found.add('tracker-key')
+    if (hasTrackerKey(view, fileName)) found.add('tracker-key')
     if (CARD_ID.test(view)) found.add('card-id')
     if (hasEmail(view)) found.add('email')
     if (hasInsideHost(view)) found.add('internal-host')
@@ -658,9 +745,9 @@ export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKi
       found.add('repo-path')
     }
     // Only a path with a space is looked for in the text itself: no token holds one.
-    const said = asSaid(view)
-    for (const path of ctx.ownPaths) {
-      if (path.includes(' ') && said.includes(path)) found.add('repo-path')
+    if (spaced.length > 0) {
+      const said = asSaid(view)
+      if (spaced.some((path) => said.includes(path))) found.add('repo-path')
     }
     if (ctx.remotes.some(holds) || GIT_REMOTE.test(view) || tokens.some(isRepoAddress)) {
       found.add('remote-url')
@@ -695,7 +782,7 @@ export function locatePrivacy(
     ['note', page.note ?? '']
   ]
   for (const [field, text] of fields) {
-    const kinds = checkGlobalPrivacy(text, ctx)
+    const kinds = checkGlobalPrivacy(text, ctx, field === 'file name')
     if (field === 'file name' && hasCapitalKey(page.slug, page.title)) kinds.push('tracker-key')
     if (kinds.length > 0) where.push(field)
     for (const kind of kinds) found.add(kind)

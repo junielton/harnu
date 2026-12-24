@@ -133,6 +133,8 @@ const PLACES = list(`
 
   syslog messages auth kern dmesg cups dbus launchd rsyslog journald wtmp btmp lastlog faillog
   spooler unattended upgrades init cloudinit
+
+  live archive renewal accounts csr keys
 `)
 
 /** Delta 4: software a developer names every week, one per product and never a company alone. */

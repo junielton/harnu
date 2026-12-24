@@ -46,6 +46,7 @@ import {
   normalizedTitle,
   pageNeeds,
   spacedPathsIn,
+  type ListedPath,
   parseGlobalPage,
   readAcceptedPage,
   readPendingPage,
@@ -393,14 +394,12 @@ async function ownPathsOf(
     same.push({ asked, parts, fileOnly, anywhere })
     wanted.set(last, same)
   }
+  const spaced: ListedPath[] = []
   for (const folder of folders) {
     for (const name of await filesOf(folder)) {
       // git ends an untracked repository inside this one with a `/`.
       const parts = foldedName(name.replace(/\/$/, '')).toLowerCase().split('/')
-      if (name.includes(' ')) {
-        const isFile = !name.endsWith('/')
-        for (const path of spacedPathsIn(parts, isFile, said)) out.add(path)
-      }
+      if (name.includes(' ')) spaced.push({ parts, isFile: !name.endsWith('/') })
       // A folder with an index file is imported by the folder's name.
       const indexed = !name.endsWith('/') && /^index\./.test(parts[parts.length - 1])
       for (let at = 0; at < parts.length; at++) {
@@ -422,6 +421,7 @@ async function ownPathsOf(
       }
     }
   }
+  for (const path of spacedPathsIn(spaced, said)) out.add(path)
   return out
 }
 
