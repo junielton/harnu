@@ -1871,6 +1871,22 @@ describe('a folder with session digests off sends nothing', () => {
     expect(calls()[0].stdin).not.toContain('heron')
   })
 
+  it('sends the digest alone where only the second of two folders went off and on again', async () => {
+    const r = await ready()
+    const second = worktree(r, 'second')
+    digest(r, TODAY, 1)
+    spoke(r, 1, START - 2 * HOUR)
+    fleet.folders.push({ ...(fleet.folders[0] as object), path: second, alias: 'second' })
+    await setSessionDigests(second, false, START - DAY)
+    await setSessionDigests(second, true, START - HOUR)
+
+    await turn(r, true)
+    await beat(r)
+
+    expect(calls()[0].stdin).toContain('the notes store writes one file per note')
+    expect(calls()[0].stdin).not.toContain('heron')
+  })
+
   it('sends no words of a session when digests go off and on between staging and the call', async () => {
     const r = await ready()
     digest(r, TODAY, 1)
