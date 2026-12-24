@@ -190,14 +190,14 @@ A rule or a gotcha learned in one project often holds in the others. The global 
 
 **Nothing in it may say where it came from.** Harnu checks the title, the text, the note and the file name, when the page is proposed and again when you accept it. It refuses a page that holds:
 
-- a secret, or a full file path;
-- a ticket key (`PROJ-231`) or a Harnu card id;
-- a workspace folder, or a path of files that exist in the source repository;
-- a repository address, or a link to a repository page;
-- the project's name, its folder names, or its remote's organisation and repository names;
+- a secret, or a full file path: one under a folder where projects usually live (`/app`, `/home`, `/Users`, `/srv`, `/var`, `/tmp` and the like, or `/etc` below its first level), a Windows drive, a network share, a `file://` address, or a path under your home folder that does not go into a dot file or folder (`~/.npmrc` passes). This includes a path inside a container, such as `/app/data`. `/etc/hosts`, `/dev/null`, `/tmp` alone and a few places every machine has, such as `/var/run/docker.sock`, pass;
+- a ticket key in capitals (`PROJ-231`; names of standards such as `UTF-8` or `SHA-256` pass), a Harnu card id, or, in any letter case, the id of a card of the source project;
+- a workspace folder, the source project's own folder, or a path with a `/` that names one of its files or folders, on disk or in git. A few folders nearly every project has, such as `src/main`, `.github/workflows` and `node_modules/.bin`, pass when nothing follows them;
+- a repository address, also without `https://` or on a server of its own, or a `[[link]]` to a page of the source project's memory (inside code, only to a page that exists);
+- the project's name, the folders above it, and the host, organisation and repository names of its remote. An everyday or technology word in one of those (`web`, `server`, `electron`) is not forbidden on its own, only as part of the longer name;
 - any word you list in the source project's `.harnu/private-denylist.txt`, one per line (lines starting with `#` are comments). Put your client names there, in each project that works for one. The list is read from the project the page comes from, so it stops that project's names from leaving it. A line is matched whole: `Globex Corp` does not stop `Globex` on its own, so list each name you mean.
 
-The refusal names what kind of thing it found, never the text. Edit the source page and have it proposed again. If Harnu cannot ask git about the project or cannot read your denylist, it refuses the page. The check catches names it can know about; it cannot recognise a name you never told it, or a story that identifies a client without naming one. **Read the whole page before you accept it**: the tab shows all of it.
+The refusal names what kind of thing it found, never the text. Edit the source page and have it proposed again. If Harnu cannot ask git about the project, or cannot read its folders, its memory or your denylist, it refuses the page. The check catches names it can know about; it cannot recognise a name you never told it, one spelled with spaces or dots between its letters or glued to other letters, a path with a space in it, or a story that identifies a client without naming one. **Read the whole page before you accept it**: the tab shows all of it.
 
 **The tab.** Under **Waiting for you**, each proposal shows its whole title and text, the project it came from, the id it will be read by, and **Accept** and **Reject**. Under **Accepted**, each page can be opened (read only) or retired. Nothing is deleted: a rejected proposal moves to `~/.harnu/global/rejected/` and a retired page to `~/.harnu/global/retired/`.
 
