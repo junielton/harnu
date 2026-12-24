@@ -497,8 +497,18 @@ function readPiece(piece: string): string[] {
   })
 }
 
-/** Every piece of `text` between colons: a line number, a test name or a key is a piece of its own. */
-const piecesOf = (text: string): string[] => text.split(/:+/).flatMap(readPiece)
+/** `grep -C` writes a line near a hit as the file, a dash, the number and a dash. */
+const CONTEXT_LINE = /(?<=\.[A-Za-z0-9]{1,12})-\d+-/
+
+/**
+ * Every piece of `text` between colons: a line number, a test name or a key is a piece of its own.
+ * A `grep -C` line is read both cut and whole, since a file name may hold such a run.
+ */
+const piecesOf = (text: string): string[] =>
+  text.split(/:+/).flatMap((piece) => {
+    const cut = piece.split(CONTEXT_LINE)
+    return (cut.length > 1 ? [piece, ...cut] : cut).flatMap(readPiece)
+  })
 
 /** The `http` or `https` before a `://`: a site, not a tool that names its source files. */
 const WEB_SCHEME = /(?<![a-z0-9+.-])https?$/i
@@ -526,6 +536,22 @@ export function pathsOf(token: string): string[] {
   const at = path.indexOf('://')
   const found = at < 0 ? piecesOf(path) : readAddress(path.slice(0, at), path.slice(at + 3))
   return [...new Set(found)]
+}
+
+/**
+ * A reading and its leading folders of two names or more: the folder in front is a place of the
+ * repository whatever the last part says (a variable, a glob, a file that is not there yet). None is
+ * longer than `deepest`, the list's deepest path. `/…` and `../name` keep their own rule.
+ */
+export function leadingParts(path: string, deepest: number): string[] {
+  if (path.startsWith('/') || path.startsWith('../')) return [path]
+  const parts = path.split('/')
+  const out = parts.length <= deepest ? [path] : []
+  for (let end = Math.min(parts.length - 1, deepest); end >= 2; end--) {
+    const some = parts.slice(0, end)
+    if (namesSomeone(some)) out.push(some.join('/'))
+  }
+  return out
 }
 
 /** A text as a path with a space in it is looked for: one line, `/`, `%20` read, lower case. */
@@ -724,7 +750,13 @@ export function checkGlobalPrivacy(
   const { plain, shown, all } = viewsOf(text)
   const found = new Set<PrivacyKind>()
   if (!lintSecrets(text).ok || !lintSecrets(plain).ok) found.add('secret')
-  const spaced = [...ctx.ownPaths].filter((path) => path.includes(' '))
+  const own = [...ctx.ownPaths]
+  const spaced = own.filter((path) => path.includes(' '))
+  const deepest = own.reduce((max, path) => Math.max(max, path.split('/').length), 0)
+  const isOwn = (token: string): boolean =>
+    pathsOf(token).some((path) =>
+      leadingParts(path, deepest).some((part) => ctx.ownPaths.has(part))
+    )
 
   for (const view of all) {
     const low = view.toLowerCase()
@@ -740,10 +772,8 @@ export function checkGlobalPrivacy(
     const holds = (value: string): boolean =>
       value !== '' && low.includes(seen(value).toLowerCase())
     if (holds(ctx.checkout) || holds(ctx.centralFolderName)) found.add('repo-path')
-    const tokens = tokensOf(view)
-    if (tokens.some((t) => pathsOf(t).some((path) => ctx.ownPaths.has(path)))) {
-      found.add('repo-path')
-    }
+    const tokens = [...new Set(tokensOf(view))]
+    if (own.length > 0 && tokens.some(isOwn)) found.add('repo-path')
     // Only a path with a space is looked for in the text itself: no token holds one.
     if (spaced.length > 0) {
       const said = asSaid(view)

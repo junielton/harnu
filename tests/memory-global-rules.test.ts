@@ -19,6 +19,7 @@ import {
 import {
   checkGlobalPrivacy,
   denyTermsFor,
+  leadingParts,
   locatePrivacy,
   pathsOf,
   spacedPathsIn,
@@ -432,7 +433,8 @@ describe('the readings of a token', () => {
     ['a shell variable', '$ROOT/src/a/b.ts', 'src/a/b.ts'],
     ['a Windows variable', '%APPDATA%/zorblat/b.ts', 'zorblat/b.ts'],
     ['the #/ alias', '#/clients/brightwater', 'clients/brightwater'],
-    ['a grep -C line', `src/a/b.${key('ts', 41)}-`, 'src/a/b.ts']
+    ['a grep -C line', `src/a/b.${key('ts', 41)}-`, 'src/a/b.ts'],
+    ['a file name that holds such a run', 'docs/notes.v-2-final.md', 'docs/notes.v-2-final.md']
   ]
 
   it.each(TOKENS)('reads %s', (_form, token, path) => {
@@ -442,6 +444,17 @@ describe('the readings of a token', () => {
   it('takes a page of a site for no file', () => {
     expect(pathsOf('http://zorblat.example/clients/brightwater')).toEqual([])
     expect(pathsOf('https://zorblat.example/clients/brightwater?file=a.ts#b.ts')).toEqual([])
+  })
+})
+
+describe('the leading folders of a reading', () => {
+  it('are two names or more, longest first, and no deeper than the list', () => {
+    expect(leadingParts('src/zorblat/brightwater/$', 3)).toEqual([
+      'src/zorblat/brightwater',
+      'src/zorblat'
+    ])
+    expect(leadingParts('brightwater/$', 3)).toEqual(['brightwater/$'])
+    expect(leadingParts('/clients/brightwater/x', 3)).toEqual(['/clients/brightwater/x'])
   })
 })
 
