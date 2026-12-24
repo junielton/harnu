@@ -1072,6 +1072,16 @@ async function startHarnu(base, noted) {
   }
 }
 
+/** What Claude Code kept of the throwaway repositories of this run, which no one will resume. */
+function dropTranscripts(base) {
+  const projects = path.join(os.homedir(), '.claude/projects')
+  if (!fs.existsSync(projects)) return
+  const slug = path.basename(base).replace(/[^a-zA-Z0-9]/g, '-')
+  for (const n of fs.readdirSync(projects)) {
+    if (n.includes(`${slug}-`)) fs.rmSync(path.join(projects, n), { recursive: true, force: true })
+  }
+}
+
 async function interactive() {
   const parent = path.join(os.homedir(), '.cache')
   fs.mkdirSync(parent, { recursive: true })
@@ -1250,12 +1260,7 @@ async function interactive() {
       await sleep(500)
       await harnu.stop()
     }
-    // The transcripts of the throwaway project, which no one will resume.
-    const projects = path.join(os.homedir(), '.claude/projects')
-    const slug = path.basename(base).replace(/[^a-zA-Z0-9]/g, '-')
-    for (const n of fs.readdirSync(projects)) {
-      if (n.includes(slug)) fs.rmSync(path.join(projects, n), { recursive: true, force: true })
-    }
+    dropTranscripts(base)
     if (out) console.log(`kept for --from: ${out} and ${base}; delete both after`)
     if (out && fs.existsSync(noted)) fs.copyFileSync(noted, out)
     else if (!has('keep')) fs.rmSync(base, { recursive: true, force: true })
@@ -1376,6 +1381,7 @@ async function main() {
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
+    dropTranscripts(base)
     if (!has('keep')) fs.rmSync(base, { recursive: true, force: true })
   }
   if (has('record')) {
