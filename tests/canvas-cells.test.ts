@@ -597,6 +597,45 @@ describe('toX6Node — node styles (T536 U3)', () => {
   })
 })
 
+describe('toX6Node — icon colour (canvas map S-2)', () => {
+  type Attrs = Record<string, Record<string, unknown>>
+  const boxWith = (style?: Record<string, unknown>): Attrs =>
+    toX6Node(
+      node({
+        props: { icon: 'target', subtitle: 'approved by you', ...(style ? { style } : {}) }
+      }),
+      PALETTE
+    ).attrs as Attrs
+
+  it.each([
+    ['no style', undefined],
+    ['tone default', { tone: 'default' }],
+    ['a style with no tone', { strokeWidth: 'bold' }],
+    ['a tone this build does not know', { tone: 'teal' }]
+  ])('with %s the icon draws in --text-2', (_, style) => {
+    const attrs = boxWith(style)
+    expect(attrs.icon.stroke).toBe('#text2')
+    // Only the icon changes: the outline, the name and the subtitle stay as they were.
+    expect(attrs.body.stroke).toBe('#border2')
+    expect(attrs.text.fill).toBe('#text')
+    expect(attrs.sub.fill).toBe('#text3')
+  })
+
+  it.each([
+    ['accent', '#accent'],
+    ['green', '#green'],
+    ['amber', '#warning'],
+    ['red', '#red'],
+    ['blue', '#blue'],
+    ['purple', '#purple'],
+    ['muted', '#border']
+  ])('tone %s: the icon keeps the outline colour', (tone, colour) => {
+    const attrs = boxWith({ tone })
+    expect(attrs.icon.stroke).toBe(colour)
+    expect(attrs.body.stroke).toBe(colour)
+  })
+})
+
 describe('toX6Cells stacking (T536 U4)', () => {
   const box = (id: string, zIndex?: number): CanvasNode => ({
     id,

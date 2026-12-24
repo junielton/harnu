@@ -7003,12 +7003,12 @@ with none of the new keys keeps its nodes exactly as they were. Components: `can
 `canvas-icons.ts`) and `subtitle` (one line). A session sets them; renaming a box by hand keeps
 both.
 
-| Part      | Treatment                                                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| icon      | 24px, 2px stroke in the box's outline colour. Box under 120px high: 12px from the left edge, centred vertically. From 120px up: 14px from the top, centred |
-| text area | beside a left icon it starts 12px after it (48px from the edge); under a top icon it starts 46px from the top; 12px from the other sides                   |
-| name      | weight 600 when the box has an icon or a subtitle. Left-aligned beside a left icon unless `align` is `center` or `right`; centred otherwise                |
-| subtitle  | 11px, `--text-3`, line height 1.4, directly under the name, same alignment. Never wraps: `…`                                                               |
+| Part      | Treatment                                                                                                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| icon      | 24px, 2px stroke in the box's outline colour; on a box with no `tone` (or `default`), in `--text-2`, because its outline is a border token. Box under 120px high: 12px from the left edge, centred vertically. From 120px up: 14px from the top, centred |
+| text area | beside a left icon it starts 12px after it (48px from the edge); under a top icon it starts 46px from the top; 12px from the other sides                                                                                                                 |
+| name      | weight 600 when the box has an icon or a subtitle. Left-aligned beside a left icon unless `align` is `center` or `right`; centred otherwise                                                                                                              |
+| subtitle  | 11px, `--text-3`, line height 1.4, directly under the name, same alignment. Never wraps: `…`                                                                                                                                                             |
 
 The name and the subtitle are centred together in the text area. When space is short the name
 loses lines first; when only one line fits, the name keeps it and the subtitle is not drawn. A
