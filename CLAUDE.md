@@ -303,6 +303,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Needs you row (question + memory rows, §6)          | `src/renderer/src/components/NeedsYouRow.vue`                                    |
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
 | Memory pane — Import older sessions (§6)            | `src/renderer/src/components/MemoryImportStrip.vue` + `stores/memory-import.ts`  |
+| Memory pane — graph tab (§6 — U4 S-3)               | `src/renderer/src/components/MemoryGraphView.vue` + `lib/memory-graph.ts`        |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |
