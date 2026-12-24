@@ -666,12 +666,14 @@ export type AppendResult =
  * (card frontmatter mutation is T80). `author` is derived from the authenticated
  * caller — NEVER from the entry content. Serialized through the main process, so
  * concurrent writers can't corrupt the file. Regenerates `index.md` and refreshes the link index on
- * success.
+ * success, unless the caller refreshes it itself.
  */
 export async function appendMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> {
   const result = await writeMemoryEntry(input)
   // Awaited, so it is over when the write is; it never turns a write that landed into a failure.
-  if (result.ok) await refreshLinkIndex(input.memoryDir, input.now).catch(warnLinkIndex)
+  if (result.ok && input.linkIndex !== 'later') {
+    await refreshLinkIndex(input.memoryDir, input.now).catch(warnLinkIndex)
+  }
   return result
 }
 
@@ -704,6 +706,8 @@ export interface MemoryEntryInput {
   proposal?: string
   /** Memory U3, typed pages: set when Harnu computed taint. */
   taint?: 'tool-output'
+  /** The caller brings the link index up to date: an import does it once for all its pages. */
+  linkIndex?: 'later'
 }
 
 async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> {
