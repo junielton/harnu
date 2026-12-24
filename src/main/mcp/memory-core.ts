@@ -794,8 +794,11 @@ export interface GlobalSummary {
 }
 
 export const GLOBAL_SUMMARY_PAGES_MAX = 5
-/** What the list may add to an answer, in bytes of JSON. */
-const GLOBAL_SUMMARY_MAX_BYTES = 1_024
+/**
+ * The list's own JSON, in bytes. An answer may grow by 1,024: the rest is for the `"global":` key
+ * with its comma, and a digit the answer's own size field can gain.
+ */
+const GLOBAL_SUMMARY_MAX_BYTES = 1_000
 const GLOBAL_TITLE_MAX_CHARS = 80
 
 /** A global title as a list or the start block shows it: the page itself keeps the whole one. */
