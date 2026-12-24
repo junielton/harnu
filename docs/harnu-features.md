@@ -1,4 +1,4 @@
-<!-- harnu-features v191 (2026-12-23) -->
+<!-- harnu-features v192 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -210,7 +210,7 @@ unreachable). Use the extension that matches the
 content. After opening, say ONE line pointing at it; never also paste its contents.
 
 **Draw a diagram the operator can edit back — `draw_canvas`.**
-`draw_canvas({ folder, path?, ops, images?, open? })` draws on a Harnu canvas: an infinite
+`draw_canvas({ folder, path?, ops?, layout?, images?, open? })` draws on a Harnu canvas: an infinite
 whiteboard in a pane beside the session that the operator can move, relabel, connect and
 delete on, then Save. Use it when a picture is the deliverable (architecture map, flow,
 dependency graph, plan) instead of ASCII art. `path` defaults to
@@ -221,7 +221,7 @@ end in `.harnucanvas.json` and live under `.harnu/out/canvas/` or `docs/canvas/`
 normally the only way the operator sees the board, so leave it on.
 
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
-ALL-OR-NOTHING: `add_node{shape,x,y,width?,height?,label?,props?,style?,zIndex?}` (returns the id it
+ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it
 assigned), `add_edge{source,target,label?,router?,style?}`, `update_node{id, any of
 x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,router,style}`,
 `remove_node{id}` — which CASCADES to every edge touching it — `remove_edge{id}`, and
@@ -229,6 +229,28 @@ x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,route
 what it was: you never have to reason about how far a rejected batch got. Reference an
 id you minted earlier in the SAME call and it resolves; reference one you removed
 earlier and it is `UNKNOWN_ID`.
+
+**Send no coordinates: Harnu sizes and places.** Give each node a `key` (a name you pick), and
+`source`, `target` and a frame's `around` in the same call accept it, after the op that defines
+it. A key is never saved; `keys` in the answer maps it to the id. A repeated key, or one equal to
+an id on the board, is `BAD_ARGS`. So a whole diagram is ONE call:
+`add_node{shape:'box',key:'a',label:'Plan'}`, `add_node{…,key:'b'}`, `add_edge{source:'a',target:'b'}`.
+
+- `x` and `y`: both or neither. `width`/`height` left out come from the label, subtitle, icon and
+  shape, so do not send them either. `update_node` never resizes or moves anything else.
+- On a board with only your new nodes, Harnu lays it all out: one row left to right if the flow
+  fits, else top to bottom if that fits 1470 x 1470, else rows of 1200 px. Frames get lanes of
+  their own and never cover a node they do not name.
+- On a board with nodes already, a new node is slotted in next to what its arrows join (after,
+  beside as a branch, or before) and never covers one. Only what it meets moves, with its column
+  (a folded frame moves as one); in free space nothing moves. A new node with no arrow to the
+  board goes underneath. Always send its arrow.
+- `layout: 'auto' | 'rows' | 'down'` places EVERY node again, the operator's included, and takes
+  no op with `x` or `y` (`ops` may be left out). Use it to tidy a board, never on one the
+  operator arranged by hand unless they ask. The direction is kept in `meta.layout`. With no ops it runs every time you call it (a call with ops
+  that repeats within 10 minutes is answered from the first one, as for other writes).
+- The answer's `moved` lists ids that were on the board and moved, `overlaps` pairs of nodes that
+  cover one another (empty when clean). With overlaps, fix them or run `layout`.
 
 **The canvas has two authors.** Every node and edge carries
 `origin: "agent" | "operator"`. The server stamps `"agent"` on what this verb creates and
@@ -246,7 +268,7 @@ re-read before building on it.
 
 **Shape names come from the ACK, never from guessing.** Every `draw_canvas` ACK carries
 `shapes` — the full catalog as `{ name, description, defaultSize, style }` — and
-`edgeStyle` (the `style` an arrow takes), plus `path`,
+`edgeStyle` (the `style` an arrow takes), plus `path`, `keys`, `moved`, `overlaps`,
 `nodeCount`, `edgeCount`, `applied` (one entry per op, with the id each `add_*`
 assigned) and `opened`. An unknown shape is refused `UNKNOWN_SHAPE` listing the valid
 set, so one call teaches you the vocabulary: `box`, `ellipse` (states, start/end
@@ -257,8 +279,8 @@ declared keys: a key the shape does not read is `BAD_PROPS`, not silent junk in 
 file.
 
 **Icons, subtitles and frames make a board readable.** A `box` takes `props.subtitle` (one line
-under the name, cut with an ellipsis; give the box a height of 72 so it fits, a 56 px box shows the
-name only) and `props.icon`, one of the names in the `icons` list of its catalog entry; anything else
+under the name, cut with an ellipsis; leave the size out and Harnu makes room for it, a box you
+size yourself needs 57 px of height to show it) and `props.icon`, one of the names in the `icons` list of its catalog entry; anything else
 is `BAD_PROPS`. The icon sits left of the text on a box under 120 px high, above it from 120 px.
 `add_node{shape:'frame',label?,props:{around:[ids]},style?}` draws a named dashed frame around a
 phase: Harnu sizes it (18 px around the nodes, 34 px above) on every call, so `x`, `y`, `width`,
@@ -267,7 +289,7 @@ only, and an arrow to or from a frame is `BAD_ARGS`. A frame's only style is `to
 
 **Leave `router` out: Harnu routes the arrows** around other nodes and frame names, and picks a spot
 for each label. Arrows between steps on one line are soft curves; rows count as separate only with a
-clear band of 84 px or more between them, so leave that much between rows.
+clear band of 84 px or more between them (Harnu leaves 96; keep it if you place rows yourself).
 
 **Style a node or an arrow with `style`, never inside `props`.** Each catalog entry's `style` lists
 the style keys that shape takes, each with its allowed values (`box` takes `tone`,
