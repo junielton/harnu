@@ -297,7 +297,7 @@ describe('mail addresses and hosts of an inside network', () => {
   })
 })
 
-/** Delta 4: the lists are filled by family. Each row is one family, never one word. */
+/** The lists are filled by family. Each row is one family, never one word. */
 describe('the word lists, family by family', () => {
   const capitals = (...names: [string, number | string][]): string[] =>
     names.map(([letters, n]) => `We follow ${letters}-${n} here.`)
@@ -367,7 +367,6 @@ describe('the word lists, family by family', () => {
   })
 })
 
-/** Delta 4, items 4 to 6. */
 describe('a standard that is also an everyday word or a tracker prefix', () => {
   const words =
     'BASE CAT ED ARM RJ CP CR EN TC DES ES RS MD STD SOC CSS HTML ARIA ABI POLY CHACHA CEP'.split(
@@ -412,7 +411,7 @@ describe('a standard that is also an everyday word or a tracker prefix', () => {
   })
 })
 
-/** Delta 5: a token gives every reading it can be cut into; one that is listed is enough. */
+/** A token gives every reading it can be cut into; one that is listed is enough. */
 describe('the readings of a token', () => {
   const TOKENS: [string, string, string][] = [
     ['grep -n', 'src/a/b.ts:41:export', 'src/a/b.ts'],
@@ -617,7 +616,7 @@ afterAll(async () => {
   await fs.rm(home, { recursive: true, force: true })
 })
 
-/** Delta 5: every listed path, wrapped in twelve ways. */
+/** Every listed path, wrapped in twelve ways. */
 describe('a listed path inside other text', () => {
   const FILES = [
     'src/customers/vintervale/pricing.ts',
@@ -655,7 +654,7 @@ describe('a listed path inside other text', () => {
   }, 60_000)
 })
 
-/** Delta 6: the folder in front names the client, whatever the last part says. */
+/** The folder in front names the client, whatever the last part says. */
 describe('a path that ends in something no file carries', () => {
   const FILES = [
     'src/customers/vintervale/pricing.ts',
@@ -823,7 +822,7 @@ const PLAIN_SENTENCES = [
   'Keep a branch per fix; its provenance is the commit.',
   `Provenance: compare the ${key('SHA', 256)} of the image with the published one.`
 ]
-/** Delta 4: a stamp in a table row, or inside HTML tags. */
+/** A stamp in a table row, or inside HTML tags. */
 const BOXED_STAMPS = [
   '| provenance: | branch feat/marlin |',
   '| entry: e-0a1b2c3d | marlin |',
@@ -877,7 +876,7 @@ describe('a stamp in any Markdown dress', () => {
   })
 })
 
-/** Delta 4: one row per way a developer writes a path. */
+/** One row per way a developer writes a path. */
 const PATH_FORMS: [string, string][] = [
   ['dot slash', './src/clients/brightwater.ts'],
   ['dot dot', '../clients/brightwater.ts'],

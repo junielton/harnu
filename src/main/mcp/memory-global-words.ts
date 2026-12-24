@@ -27,12 +27,12 @@ const ORDINARY = new Set(
   spec specs e2e script scripts index bin build dist out public resources vendor assets static
   components composables stores helpers types styles i18n locales preload renderer database
   migrations migration seeders seeds storage logs log cache tmp fixtures mocks mock stubs stub samples
-  sample data error errors access workflows workflow hooks hook husky vscode harnu dev ops devops deploy release releases
+  sample error errors access workflows workflow hooks hook husky vscode harnu dev ops devops deploy release releases
   builds builder images image backups backup runner runners worker workers queue jobs job cli plugin
   plugins extension extensions debug testing coverage output input cjs esm
 
-  root opt srv var mnt private usr etc share lib64 proc sys null stdout stderr stdin shm run enabled
-  available sites conf confd ssh sshd ssl certs certificates keys key authorized known id rsa ed25519
+  root opt srv var mnt usr etc share lib64 proc sys null stdout stderr stdin shm run enabled
+  available conf confd ssh sshd ssl certs certificates keys key authorized known id rsa ed25519
   sock socket modules module kernel library application support preferences caches containers
   container programs program files x86 x64 arm64 windows system32 appdata roaming locallow pictures
   music videos wsl systemd journal cron crontab sudoers apt yum hosts passwd fstab resolv daemon
@@ -43,21 +43,21 @@ const ORDINARY = new Set(
 
   angular browser customer docker electron eslint express flutter jest kotlin laravel linux monorepo
   native next nuxt postcss prettier python react rust swift tailwind typescript vite vitest vue
-  webpack windows ubuntu debian alpine macos darwin win32 android ios java jvm php composer cargo
+  webpack ubuntu debian alpine macos darwin win32 android ios java jvm php composer cargo
   gem gems rails ruby django flask fastify nest spring svelte go deno bun rustup pip venv python3
-  nodejs webpack rollup babel tsconfig vuejs reactjs javascript
+  nodejs rollup babel tsconfig vuejs reactjs javascript
 
-  ts tsx js jsx mjs json md mdx yml yaml toml cfg ini txt xml html css scss vue py rb rs java kt sql
+  ts tsx js jsx mjs json md mdx yml yaml toml cfg ini txt xml html css scss py rb rs kt sql
   d list properties png jpg jpeg svg gif ico csv pdf zip gz tar
 
   setup environment version versions settings secrets secret
-  host docker kubernetes svc cluster threading self this localhost
+  kubernetes svc cluster threading self this localhost
   `)
 )
 
 /**
- * A word here excuses a key in capitals, so none is an everyday word or a likely tracker prefix
- * (delta 4). The ones that are both a standard and that stay countable, in lower case only.
+ * A word here excuses a key in capitals, so none is an everyday word or a likely tracker prefix:
+ * those of them that name a standard too are in {@link PAIRS} and, in lower case, {@link COUNTABLE}.
  */
 const STANDARDS = new Set(
   list(`
@@ -75,7 +75,7 @@ const STANDARDS = new Set(
 /** A time zone is followed by its offset, never by a larger number. */
 const ZONES = new Set(list('utc gmt brt est edt cst cdt mst pst pdt cet cest bst ist jst aest'))
 
-/** Delta 4: the real uses of a word too common to excuse alone, by the numbers it takes. */
+/** The real uses of a word too common to excuse alone, by the numbers it takes. */
 const PAIRS: Record<string, string> = {
   rj: '11 45',
   base: '32 58 64',
@@ -98,7 +98,7 @@ const COUNTABLE = new Set([
   during within without around near past through between against off onto into desde durante sem sob
   contra quando como porque pois mas nem ja so
 
-  a an the and or of in on at to by as is be if it no not for with from into over under than then
+  a an the and or of in on at to by as is be if it no not for with from over under than then
   until after before since about above below max min top all any new old one two use uses used set
   get got run runs add put has have had was are can may per via exit code port error status line page
   step day year pid uid gid mode chmod chown umask signal bits bit byte bytes size limit batch wait
@@ -112,12 +112,12 @@ const COUNTABLE = new Set([
   pink rose
 
   de da do das dos em nos na nas com por para ate ou e o os um uma apos antes depois cada mais menos
-  que se ao aos erro porta codigo linha passo dia ano saida usa usar use rode mata passa acima abaixo
+  que se ao aos erro porta codigo linha passo dia ano saida usa usar rode mata passa acima abaixo
   entre sobre tem
   `)
 ])
 
-/** Delta 4: the usual places of a machine, by family. */
+/** The usual places of a machine, by family. */
 const PLACES = list(`
   boot lib32 libx32 libexec include man info locale icons fonts themes applications autostart
   udev rules modprobe firmware skel profiles keyrings alternatives security pam
@@ -126,7 +126,7 @@ const PLACES = list(`
 
   developer frameworks launchagents launchdaemons deriveddata coresimulator keychains receipts
 
-  syswow64 programdata fonts drivers inetpub wwwroot prefetch winsxs recycle startup menu start
+  syswow64 programdata drivers inetpub wwwroot prefetch winsxs recycle startup menu start
 
   homebrew linuxbrew cellar caskroom cask snap snapd flatpak nix asdf mise pyenv rbenv sdkman
   chocolatey scoop dnf pacman rpm dpkg
@@ -137,7 +137,7 @@ const PLACES = list(`
   live archive renewal accounts csr keys
 `)
 
-/** Delta 4: software a developer names every week, one per product and never a company alone. */
+/** Software a developer names every week, one per product and never a company alone. */
 const SOFTWARE = list(`
   mssql sqlserver cockroachdb cassandra scylladb couchdb neo4j influxdb timescaledb
   clickhouse duckdb dynamodb firestore memcached elasticsearch opensearch solr meilisearch
