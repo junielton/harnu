@@ -41,6 +41,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A memory location edited by hand no longer breaks memory.** A project record that says `central` and names no folder made reading that project's memory fail, and its location dialog with it. Harnu now treats it as stored inside the project, and the dialog opens with the folder empty so you can fill it in.
 - **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the secondary text colour on a box with no tone, and a quieter text colour on a muted one
 
 ## 2026-12-23

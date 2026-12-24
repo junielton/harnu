@@ -1038,6 +1038,14 @@ export async function listMemoryPages(memoryDir: string): Promise<string[]> {
   return (await listPagesInReadOrder(memoryDir)).sort()
 }
 
+/**
+ * The pages the graph is drawn from, and so the only ones a node can name: every page of a memory
+ * but the catalog and the backlink. The read exception of central storage admits the same list.
+ */
+export async function listGraphPages(memoryDir: string): Promise<string[]> {
+  return (await listMemoryPages(memoryDir)).filter(isGraphPage)
+}
+
 // ---- Link index (memory U4) -------------------------------------------------
 
 /** The derived `.index/links.json` and how this call got it. */
@@ -1089,7 +1097,7 @@ async function updateLinkIndex(
     full || !there?.isDirectory() ? null : await fs.readFile(file, 'utf8').catch(() => null)
   const stored = text === null ? null : parseLinkIndex(text)
 
-  const ids = (await listMemoryPages(memoryDir)).filter(isGraphPage)
+  const ids = await listGraphPages(memoryDir)
   const entries = new Map<string, PageEntry>()
   let parsed = 0
   for (let i = 0; i < ids.length; i += LINK_READ_BATCH) {

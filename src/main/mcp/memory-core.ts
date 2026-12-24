@@ -191,7 +191,7 @@ export function resolveMemoryDir(
   config: MemoryLocationConfig = DEFAULT_MEMORY_CONFIG
 ): string {
   const checkout = resolveMemoryCheckout(folder, repoId)
-  if (config.mode === 'central' && config.root.trim()) {
+  if (config.mode === 'central' && config.root?.trim()) {
     const root = stripTrailingSep(path.normalize(config.root))
     return path.join(root, centralMemoryFolderName(checkout))
   }
