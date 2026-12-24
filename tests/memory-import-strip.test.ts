@@ -89,6 +89,30 @@ describe('the import strip against a double-click', () => {
   })
 })
 
+describe('the second click of a double-click', () => {
+  it('presses no button of the strip, Cancel included', async () => {
+    const sent: string[] = []
+    ;(window as unknown as { api: { memoryImport: unknown } }).api.memoryImport = async (
+      action: unknown,
+      folder: unknown
+    ) => {
+      sent.push(JSON.stringify([action, folder]))
+      return { ok: true, checkout: FOLDER, state: READY }
+    }
+    await push(READY)
+    for (const button of wrapper.findAll('button')) await button.trigger('click', { detail: 2 })
+    expect(sent.filter((c) => /start|dismiss|stop|scan/.test(c))).toEqual([])
+  })
+
+  it('says how many sessions git could not check, in both languages', async () => {
+    await push({ phase: 'nothing', skipped: { unchecked: 2 } })
+    expect(wrapper.text()).toContain('2 git could not check')
+    i18n.global.locale.value = 'pt-BR'
+    await push({ phase: 'nothing', skipped: { unchecked: 1 } })
+    expect(wrapper.text()).toContain(ptOne('skip', 'unchecked'))
+  })
+})
+
 /** The singular form of a Brazilian sentence, as the locale file words it. */
 function ptOne(...path: string[]): string {
   const found = path.reduce<unknown>(
