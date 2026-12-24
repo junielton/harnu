@@ -166,6 +166,7 @@ interface Setup {
   mayRead?: JobEngineDeps['mayReadTranscript']
   summarize?: JobEngineDeps['summarize']
   readChanges?: JobEngineDeps['readChanges']
+  folderBlocked?: JobEngineDeps['folderBlocked']
 }
 
 async function world(seed: WorkerJob[], setup: Setup = {}): Promise<World> {
@@ -231,6 +232,7 @@ async function world(seed: WorkerJob[], setup: Setup = {}): Promise<World> {
     schedule: () => undefined,
     mayReadTranscript: setup.mayRead ?? (async () => true),
     summarize: setup.summarize ?? ((req) => summarizer.summarize(req)),
+    ...(setup.folderBlocked ? { folderBlocked: setup.folderBlocked } : {}),
     ...(setup.readChanges ? { readChanges: setup.readChanges } : {}),
     log: () => undefined
   })
@@ -642,6 +644,36 @@ describe('a summary that the worker outlives no longer', () => {
     await w.engine.idle()
     expect(w.messages).toEqual(['Hi'])
     expect(w.turns).toHaveLength(1)
+  })
+
+  it.each([
+    ['a fresh session', () => sleeping(61)],
+    ['the first prompt again', withMessage]
+  ])('hands nothing over when the folder is blocked during the summary of %s', async (_n, seed) => {
+    const model = held()
+    let blocked = false
+    const w = await world([seed()], {
+      summarize: model.summarize,
+      transcripts: { ...transcripts, 'old-w-1': TRANSCRIPT },
+      folderBlocked: async () => blocked
+    })
+    await w.engine.apply('w-1', red)
+    w.now += MIN
+    await w.engine.beat()
+    await model.called(1)
+    blocked = true
+    model.calls[0].release()
+    await w.engine.idle()
+    expect([w.starts, w.turns, w.messages]).toEqual([[], [], []])
+    expect(w.job('w-1')).toMatchObject({ state: 'asleep', waiting: 'blocked', wakeCount: 0 })
+    expect(w.job('w-1').backoff).toBeUndefined()
+
+    blocked = false
+    await w.engine.beat()
+    await model.called(2)
+    model.calls[1].release()
+    await w.engine.idle()
+    expect(w.starts.length + w.turns.length).toBe(1)
   })
 
   it('ends the child at once and starts nothing when End it comes before a fresh session', async () => {

@@ -453,6 +453,8 @@ async function onStart(): Promise<void> {
   else if (answer.code === 'WORKER_EXISTS' && answer.workerId && draft.pr) {
     // Said here, so what was typed is not lost.
     existing.value = { id: answer.workerId, pr: prKey(draft.pr), number: draft.pr.number }
+  } else if (answer.code === 'FOLDER_NOT_ALLOWED') {
+    startError.value = t('automations.worker.form.blocked')
   } else startError.value = answer.error ?? answer.code
 }
 

@@ -2320,7 +2320,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_workers',
     description:
-      "List workers and interval automations, optionally scoped to one folder. Each row has `kind`. `kind: 'worker'` (started with start_worker): id, folderAlias, goal, state (`working`, `asleep`, `needs-you`, `stopped`, `finished`), finish, wakes and `waiting`. `kind: 'automation'` (create_worker or create_automation): id, name, folderAlias, mode, everyMinutes, enabled and the last run. Folders are redacted to an alias, like other fleet reads; `agentControllable` is false for one whose folder the operator blocked. Only interval automations are listed, each under its first folder (a `folder` scope matches that first folder only); use list_automations for days-and-times automations and every project of an automation.",
+      "List workers and interval automations, optionally scoped to one folder. Each row has `kind`. `kind: 'worker'` (started with start_worker): id, folderAlias, goal, state (`working`, `asleep`, `needs-you`, `stopped`, `finished`), finish, wakes and `waiting` (also `blocked`: the operator blocked its folder, so its wakes are held until they unblock it). `kind: 'automation'` (create_worker or create_automation): id, name, folderAlias, mode, everyMinutes, enabled and the last run. Folders are redacted to an alias, like other fleet reads; `agentControllable` is false for one whose folder the operator blocked. Only interval automations are listed, each under its first folder (a `folder` scope matches that first folder only); use list_automations for days-and-times automations and every project of an automation.",
     inputSchema: z.object({
       folder: z.string().min(1).optional().describe('Absolute path to scope the listing.')
     }),

@@ -14781,7 +14781,8 @@ the job needs you the ring is `--color-warning`, when it is stopped `--color-red
 three green points, the last three when more are asked for.
 
 **Now-lines** (the card's two lines, and the detail's neutral strip for a wait), the first that
-applies: the question or problem (needs you, stopped) · "Waiting for Harnu's window" · "Waiting for
+applies: the question or problem (needs you, stopped) · "Held: this folder is blocked for agents. It
+goes on when you unblock it." · "Waiting for Harnu's window" · "Waiting for
 its turn" · "Waiting for another session in this folder" · "Waiting for the usage limit to reset" ·
 "Asked another session about its uncommitted changes" · "Waiting to read its pull request" (or its
 mission step) · "Waking up" · "Woke: {why}" · what an asleep job waits for, by how it ends

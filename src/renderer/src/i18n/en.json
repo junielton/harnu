@@ -5480,7 +5480,8 @@
           "window": "Waiting for Harnu's window",
           "slot": "Waiting for its turn",
           "folder": "Waiting for another session in this folder",
-          "usage-limit": "Waiting for the usage limit to reset"
+          "usage-limit": "Waiting for the usage limit to reset",
+          "blocked": "Held: this folder is blocked for agents. It goes on when you unblock it."
         },
         "talk": "Asked another session about its uncommitted changes",
         "prUnread": "Waiting to read its pull request",

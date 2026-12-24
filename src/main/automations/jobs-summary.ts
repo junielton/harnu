@@ -178,10 +178,13 @@ export function createTranscriptGate(deps: {
 }): (sessionId: string, folder?: string) => Promise<boolean> {
   return async (sessionId, folder) => {
     const where = folder ?? (await deps.folderOf(sessionId))
-    if (!where) return false
-    const denied = await deps.deniedFolders()
-    const home = os.homedir()
-    const real = await realPathLookup([where, ...denied], home)
-    return !isFolderDenied(real(where), denied.map(real), home)
+    return !!where && !(await isBlockedBy(where, await deps.deniedFolders()))
   }
+}
+
+/** Whether a blocked folder is this one, one above it, or what a symlink of it points to. */
+export async function isBlockedBy(folder: string, denied: readonly string[]): Promise<boolean> {
+  const home = os.homedir()
+  const real = await realPathLookup([folder, ...denied], home)
+  return isFolderDenied(real(folder), denied.map(real), home)
 }

@@ -1,4 +1,4 @@
-<!-- harnu-features v195 (2026-12-24) -->
+<!-- harnu-features v196 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -500,7 +500,8 @@ sidebar under "Show {n} workers".
   that already has that PR, `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (an
   automation's run). `WORKERS_NOT_READY` just after Harnu starts: retry shortly.
 - `list_workers` shows them (`kind: 'worker'`: `id`, `folderAlias`, `goal`, `state`, `finish`,
-  `wakes`, `waiting`, `agentControllable`). The operator watches them on the Automations screen
+  `wakes`, `waiting`, `agentControllable`). `waiting: 'blocked'`: the operator blocked its folder,
+  so its wakes are held, not lost, until they unblock it. The operator watches them on the Automations screen
   (**Workers**; a worker's page has Open session, Wake now and End it). A worker's question,
   permission prompt, limit, stop or "is it done?" reaches them there as a Needs you row and a Your
   move card, so do not raise it again with `notify` or `your_move`.

@@ -380,6 +380,12 @@ function wakeAtOnce(d: WorkerJob, label: string, now: number): void {
 /** Take the head of the queue if nothing holds it back (spec § One wake, steps 1 to 3). */
 function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): void {
   const head = d.queue[0]
+  // Held, not lost and not counted. A turn already running goes on.
+  if (env.blocked && d.state === 'asleep' && !d.sending) {
+    if (!d.waiting) park(d, effects)
+    d.waiting = 'blocked'
+    return
+  }
   if (d.state !== 'asleep' || !head) {
     delete d.waiting
     return

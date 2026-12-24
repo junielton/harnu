@@ -53,7 +53,7 @@ import {
 } from './jobs-shell'
 import { createJobSources } from './jobs-sources'
 import { openJobsStore } from './jobs-store'
-import { createSummarizer, createTranscriptGate } from './jobs-summary'
+import { createSummarizer, createTranscriptGate, isBlockedBy } from './jobs-summary'
 import type { Limits, WorkerJob } from './jobs-types'
 import { observeTools } from './run-ledger'
 import { isTickSession } from './tick-sessions'
@@ -255,11 +255,10 @@ async function folderOfSession(sessionId: string): Promise<string | undefined> {
 }
 
 /** Read from disk each time: the operator can block a folder while a worker runs. */
-const mayReadTranscript = createTranscriptGate({
-  folderOf: folderOfSession,
-  deniedFolders: async () =>
-    (await readUserProjects()).projects.filter((p) => p.agentDenied === true).map((p) => p.path)
-})
+const deniedFolders = async (): Promise<string[]> =>
+  (await readUserProjects()).projects.filter((p) => p.agentDenied === true).map((p) => p.path)
+
+const mayReadTranscript = createTranscriptGate({ folderOf: folderOfSession, deniedFolders })
 
 /** A plain file beside the app (`claude --system-prompt-file` reads it), as Your move's are. */
 const summaryPromptPath = (): string =>
@@ -409,6 +408,7 @@ export function registerWorkers(
       })
     },
     folderExists: (folder) => existsSync(folder),
+    folderBlocked: async (folder) => isBlockedBy(folder, await deniedFolders()),
     startSession,
     async deliverTurn({ sessionId, folder, text }) {
       const out = await deliverUserTurn(

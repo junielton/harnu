@@ -157,13 +157,16 @@ export interface SeenWakeKey {
   at: number
 }
 
-export type WaitingFor = 'window' | 'slot' | 'folder' | 'usage-limit'
+export type WaitingFor = 'window' | 'slot' | 'folder' | 'usage-limit' | 'blocked'
 
 /** The spec's `WorkerJobExtra`. */
 export interface WorkerJobExtra {
   /** Wakes not delivered yet, continuations first, then oldest first. Survives a restart. */
   queue: QueueItem[]
-  /** Why the queue is not moving; the card's "now" line reads it. */
+  /**
+   * Why the queue is not moving; the card's "now" line reads it. `blocked` is said with nothing
+   * queued too: nothing will wake it until the operator unblocks its folder.
+   */
   waiting?: WaitingFor
   seenKeys: SeenWakeKey[]
   /** The uncommitted changes the worker itself made, never another session's. */
@@ -244,6 +247,8 @@ export interface WakeEnv {
   /** A Harnu window is open. */
   window: boolean
   usageLimited: boolean
+  /** The operator blocked the job's folder for agents. */
+  blocked?: boolean
   /** Another session is working in the job's exact folder. */
   folderBusy: boolean
   /** Other jobs holding a slot (`holdsSlot`). */
@@ -294,7 +299,7 @@ export type JobInput = { env?: WakeEnv } & (
   /** Harnu just started, with the first read. Feed it once per job. */
   | ({ type: 'boot' } & JobReading)
   | { type: 'delivered'; key: string; sessionId: string }
-  /** `busy`: nothing was tried, its folder was taken while the prompt was being written. */
+  /** `busy`: nothing was tried, its folder was taken or blocked while the prompt was being written. */
   | { type: 'delivery-failed'; key: string; busy?: true }
   /** A turn of its session started, from a wake, a message or the operator. */
   | { type: 'turn-start'; foreign?: TreeFile[] }

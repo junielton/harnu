@@ -5480,7 +5480,8 @@
           "window": "Esperando a janela do Harnu",
           "slot": "Esperando a vez",
           "folder": "Esperando outra sessão nesta pasta",
-          "usage-limit": "Esperando o limite de uso renovar"
+          "usage-limit": "Esperando o limite de uso renovar",
+          "blocked": "Suspenso: esta pasta está bloqueada para agentes. Continua quando você a desbloquear."
         },
         "talk": "Perguntou a outra sessão sobre as mudanças não commitadas",
         "prUnread": "Esperando para ler o pull request",
