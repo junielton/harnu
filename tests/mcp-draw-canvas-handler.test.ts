@@ -729,8 +729,9 @@ describe('drawCanvasHandler — T536 U5: arrow style', () => {
     )
     expect(res.isError).toBeFalsy()
     expect(payload(res).edgeStyle).toEqual({
-      tone: ['default', 'green', 'amber', 'red', 'muted'],
-      stroke: ['solid', 'dashed', 'dotted']
+      tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
+      stroke: ['solid', 'dashed', 'dotted'],
+      motion: ['none', 'flow']
     })
   })
 

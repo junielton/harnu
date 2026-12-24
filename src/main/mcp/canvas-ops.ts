@@ -18,6 +18,8 @@
  *  - rule 4  1..200 ops;
  *  - rule 5  shape names, refused BY NAME listing the valid set;
  *  - rule 6  `props` keys must be declared by the shape's manifest entry;
+ *  - canvas map S-2: the values of `icon`, `subtitle` and `around`, and the size
+ *            of a `frame`, which only this module sets;
  *  - T536 U3 `style` keys and values must be declared by the manifest entry's
  *            `style` table, and merge per key rather than replacing;
  *  - rule 7  geometry, checked per-op so the refusal names which op;
@@ -46,6 +48,7 @@ import {
 } from '../canvas-core'
 import {
   CANVAS_EDGE_STYLE,
+  CANVAS_ICONS,
   CANVAS_SHAPE_CATALOG,
   canvasShapeNames,
   canvasShapeSpec,
@@ -393,7 +396,132 @@ function checkProps(
         .join(', ')} — it reads ${spec.props.length === 0 ? 'no props' : spec.props.join(', ')}`
     )
   }
+  if ('icon' in props && !CANVAS_ICONS.includes(props.icon as string)) {
+    return deny(
+      'BAD_PROPS',
+      `${at}: "icon" must be one of ${CANVAS_ICONS.join(', ')} — got ${JSON.stringify(props.icon)}`
+    )
+  }
+  // A box's rule only: other shapes declare a `subtitle` of their own.
+  if (spec.name === 'box' && 'subtitle' in props && typeof props.subtitle !== 'string') {
+    return deny('BAD_PROPS', `${at}: "subtitle" must be a string`)
+  }
   return { props }
+}
+
+// ---- canvas map S-2: frames ------------------------------------------------
+
+export const CANVAS_FRAME_SHAPE = 'frame'
+/** Room around the framed nodes: at the sides and bottom, and on top for the name. */
+const FRAME_MARGIN = 18
+const FRAME_MARGIN_TOP = 34
+/** What a frame never takes from a caller: its box comes from its nodes. */
+const FRAME_FORBIDDEN = ['x', 'y', 'width', 'height', 'zIndex'] as const
+
+const isFrame = (node: CanvasNode): boolean => node.shape === CANVAS_FRAME_SHAPE
+
+/** The ids a frame node names, as the file holds them. */
+function aroundOf(node: CanvasNode): string[] {
+  const around = node.props?.around
+  return Array.isArray(around) ? around.filter((id): id is string => typeof id === 'string') : []
+}
+
+function refuseFrameGeometry(raw: Record<string, unknown>, at: string): CanvasVerbErr | undefined {
+  const sent = FRAME_FORBIDDEN.filter((k) => raw[k] !== undefined)
+  if (sent.length === 0) return undefined
+  return deny(
+    'BAD_ARGS',
+    `${at}: a frame does not take ${sent.map((k) => JSON.stringify(k)).join(', ')} — Harnu sizes it from the nodes in props.around`
+  )
+}
+
+/**
+ * `props.around` as a call sends it, against the board as it stands: at least one
+ * node, each on the board (`UNKNOWN_ID`), none a frame, none already framed by
+ * another (`BAD_PROPS`). `self` is the frame being changed. Returns the ids, once each.
+ */
+function checkAround(
+  around: unknown,
+  nodes: readonly CanvasNode[],
+  self: string | undefined,
+  at: string
+): { around: string[] } | CanvasVerbErr {
+  if (
+    !Array.isArray(around) ||
+    around.length === 0 ||
+    !around.every((id) => typeof id === 'string' && id.length > 0)
+  ) {
+    return deny('BAD_PROPS', `${at}: a frame needs "around", a list of at least one node id`)
+  }
+  const ids = [...new Set(around as string[])]
+  for (const id of ids) {
+    const node = nodes.find((n) => n.id === id)
+    if (!node) return deny('UNKNOWN_ID', `${at}: no node ${JSON.stringify(id)} to put in a frame`)
+    if (isFrame(node)) {
+      return deny('BAD_PROPS', `${at}: ${JSON.stringify(id)} is a frame; a frame holds nodes only`)
+    }
+    const holder = nodes.find((n) => n.id !== self && isFrame(n) && aroundOf(n).includes(id))
+    if (holder) {
+      return deny(
+        'BAD_PROPS',
+        `${at}: ${JSON.stringify(id)} is already in frame ${JSON.stringify(holder.id)} — a node belongs to one frame`
+      )
+    }
+  }
+  return { around: ids }
+}
+
+/** The box around the named nodes, or `undefined` when none of them is on the board. */
+function frameBox(
+  around: readonly string[],
+  nodes: readonly CanvasNode[],
+  specFor: (name: string) => CanvasShapeSpec | undefined
+): { x: number; y: number; width: number; height: number } | undefined {
+  const boxes = nodes
+    .filter((n) => !isFrame(n) && around.includes(n.id))
+    .map((n) => {
+      const size = specFor(n.shape)?.defaultSize ?? canvasShapeSpec('box')!.defaultSize
+      return {
+        x: n.x,
+        y: n.y,
+        right: n.x + (n.width ?? size.width),
+        bottom: n.y + (n.height ?? size.height)
+      }
+    })
+  if (boxes.length === 0) return undefined
+  const x = Math.min(...boxes.map((b) => b.x)) - FRAME_MARGIN
+  const y = Math.min(...boxes.map((b) => b.y)) - FRAME_MARGIN_TOP
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.right)) + FRAME_MARGIN - x,
+    height: Math.max(...boxes.map((b) => b.bottom)) + FRAME_MARGIN - y
+  }
+}
+
+/**
+ * What every successful call leaves behind: each frame forgets the nodes that are
+ * gone (a frame left with none keeps its size), is sized again from the rest, has
+ * no `zIndex`, and comes before every other node in the file, so an older Harnu
+ * stacks it underneath too.
+ */
+function settleFrames(
+  nodes: readonly CanvasNode[],
+  specFor: (name: string) => CanvasShapeSpec | undefined
+): CanvasNode[] {
+  if (!nodes.some(isFrame)) return [...nodes]
+  const live = new Set(nodes.filter((n) => !isFrame(n)).map((n) => n.id))
+  const frames = nodes.filter(isFrame).map((frame) => {
+    const around = aroundOf(frame).filter((id) => live.has(id))
+    const { zIndex: _rank, ...rest } = frame
+    void _rank
+    return {
+      ...rest,
+      ...frameBox(around, nodes, specFor),
+      props: { ...frame.props, around }
+    }
+  })
+  return [...frames, ...nodes.filter((n) => !isFrame(n))]
 }
 
 /** The style keys a `table` takes, for a refusal that names them. */
@@ -465,10 +593,13 @@ export function mergeNodeStyle(
 ): Record<string, unknown> | undefined {
   const existing = isRecord(props?.style) ? (props.style as Record<string, unknown>) : undefined
   const merged: Record<string, unknown> = { ...existing }
+  // Beside an icon the text is left-aligned, so `center` is a choice there and is stored.
+  const besideIcon = typeof props?.icon === 'string'
   for (const [key, value] of Object.entries(patch)) {
     const isDefault =
       Object.hasOwn(CANVAS_STYLE_DEFAULTS, key) &&
-      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value
+      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value &&
+      !(key === 'align' && besideIcon)
     if (value === null || isDefault) delete merged[key]
     else {
       // defineProperty, not assignment: a key named `__proto__` must land as data.
@@ -583,9 +714,15 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             `${at}: unknown shape ${JSON.stringify(shape)} — valid shapes are ${shapeNames.join(', ')}`
           )
         }
-        for (const axis of ['x', 'y'] as const) {
-          if (raw[axis] === undefined) {
-            return deny('BAD_ARGS', `${at}: add_node requires "${axis}"`)
+        const frame = spec.name === CANVAS_FRAME_SHAPE
+        if (frame) {
+          const sent = refuseFrameGeometry(raw, at)
+          if (sent) return sent
+        } else {
+          for (const axis of ['x', 'y'] as const) {
+            if (raw[axis] === undefined) {
+              return deny('BAD_ARGS', `${at}: add_node requires "${axis}"`)
+            }
           }
         }
         const geo = checkGeometry(raw, at)
@@ -610,15 +747,24 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (isErr(checked)) return checked
           zIndex = checked.zIndex ?? undefined
         }
+        let box = {
+          x: raw.x as number,
+          y: raw.y as number,
+          width: (raw.width as number | undefined) ?? spec.defaultSize.width,
+          height: (raw.height as number | undefined) ?? spec.defaultSize.height
+        }
+        if (frame) {
+          const checked = checkAround(props?.around, nodes, undefined, at)
+          if (isErr(checked)) return checked
+          props = { ...props, around: checked.around }
+          box = frameBox(checked.around, nodes, specFor)!
+        }
         const id = nextId('n')
         if (isErr(id)) return id
         nodes.push({
           id,
           shape,
-          x: raw.x as number,
-          y: raw.y as number,
-          width: (raw.width as number | undefined) ?? spec.defaultSize.width,
-          height: (raw.height as number | undefined) ?? spec.defaultSize.height,
+          ...box,
           ...(raw.label === undefined ? {} : { label: raw.label as string }),
           origin: 'agent',
           ...(zIndex === undefined ? {} : { zIndex }),
@@ -635,8 +781,12 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             return deny('BAD_ARGS', `${at}: add_edge requires a "${end}"`)
           }
           // Rule 8, against the document AS IT STANDS after the preceding ops.
-          if (!nodes.some((n) => n.id === v)) {
+          const node = nodes.find((n) => n.id === v)
+          if (!node) {
             return deny('UNKNOWN_ID', `${at}: ${end} ${JSON.stringify(v)} is not a node right now`)
+          }
+          if (isFrame(node)) {
+            return deny('BAD_ARGS', `${at}: ${end} is a frame; an arrow goes to a node inside it`)
           }
         }
         if (raw.label !== undefined && typeof raw.label !== 'string') {
@@ -679,6 +829,10 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         if (touched.length === 0) {
           return deny('BAD_ARGS', `${at}: update_node needs at least one field to change`)
         }
+        if (isFrame(nodes[idx])) {
+          const sent = refuseFrameGeometry(raw, at)
+          if (sent) return sent
+        }
         const geo = checkGeometry(raw, at)
         if (geo) return geo
         if (raw.label !== undefined && typeof raw.label !== 'string') {
@@ -712,6 +866,11 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             // is not a prop: the `style` field is its only writer (T536 U3).
             const oldStyle = node.props?.style
             props = oldStyle === undefined ? checked.props : { ...checked.props, style: oldStyle }
+            if (isFrame(node)) {
+              const framed = checkAround(props.around, nodes, node.id, at)
+              if (isErr(framed)) return framed
+              props = { ...props, around: framed.around }
+            }
             propsChanged = true
           }
           if (raw.style !== undefined) {
@@ -848,25 +1007,31 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
   // duplicate ids, dangling edges, label length, node/edge caps). Running it
   // here — rather than re-deriving those rules above — is what guarantees the
   // verb and the pane can never disagree about a document.
-  const validated = validateCanvasDocument({ ...doc, nodes, edges })
+  const validated = validateCanvasDocument({
+    ...doc,
+    nodes: settleFrames(nodes, specFor),
+    edges
+  })
   if (!validated.ok) return deny(canvasVerbCode(validated.code), validated.error)
   return { ok: true, doc: validated.doc, applied }
 }
 
 /** The catalog exactly as the ACK carries it (§8.1) — names, one-line
- *  descriptions, default sizes and (T536 U3) each shape's `style` table, so one
- *  call teaches the whole vocabulary, styling included. */
+ *  descriptions, default sizes, (T536 U3) each shape's `style` table and (canvas
+ *  map S-2) the `icons` of `box`, so one call teaches the whole vocabulary. */
 export function canvasShapeCatalogAck(): {
   name: string
   description: string
   defaultSize: { width: number; height: number }
   style: Record<string, readonly CanvasStyleValue[]>
+  icons?: readonly string[]
 }[] {
   return CANVAS_SHAPE_CATALOG.map((s) => ({
     name: s.name,
     description: s.description,
     defaultSize: s.defaultSize,
-    style: { ...s.style } as Record<string, readonly CanvasStyleValue[]>
+    style: { ...s.style } as Record<string, readonly CanvasStyleValue[]>,
+    ...(s.icons ? { icons: s.icons } : {})
   }))
 }
 
