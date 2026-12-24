@@ -902,7 +902,9 @@ describe('AC-P7 — the rest of the answer keeps its bytes', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       let answer: unknown
-      const asked = queryMemory(memory, 'sticky', { prompts: hang }).then((a) => (answer = a))
+      const asked = queryMemory(memory, 'sticky', { prompts: hang, indexBudgetMs: 60_000 }).then(
+        (a) => (answer = a)
+      )
       await vi.advanceTimersByTimeAsync(1_999)
       await new Promise((resolve) => setImmediate(resolve))
       expect(answer).toBeUndefined()
