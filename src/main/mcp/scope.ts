@@ -265,7 +265,8 @@ const OBSERVER_DEFAULT_FOLDER: ReadonlySet<string> = new Set([
   'list_terminals',
   'list_worktrees',
   'list_containers',
-  'list_cleanup'
+  'list_cleanup',
+  'list_workers'
 ])
 
 export type ScopeCall = { ok: true; args: Record<string, unknown> } | { ok: false; error: string }
