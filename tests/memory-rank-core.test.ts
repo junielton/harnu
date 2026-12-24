@@ -327,6 +327,74 @@ describe('AC-16 — bounds', () => {
   })
 })
 
+describe('delta 1 — linked pages never push every hit out', () => {
+  /** `n` digests holding the words, each linking five cards of its own. */
+  const crowd = (n: number): Record<string, string> => {
+    const files: Record<string, string> = {}
+    for (let d = 0; d < n; d++) {
+      const own = Array.from({ length: 5 }, (_, i) => d * 5 + i + 1)
+      files[`sessions/s${d}`] = `# d\n\nzoom glitch ${own.map((c) => `[[T${c}]]`).join(' ')}\n`
+      for (const c of own) files[`roadmap/T${c}-card`] = `# card ${c}\n`
+    }
+    return files
+  }
+  const hits = (a: RankedAnswer): string[] => ids(a.pages.filter((p) => p.via === 'hit'))
+  const linked = (a: RankedAnswer): number => a.pages.filter((p) => p.via === 'link').length
+
+  it('keeps both digests among ten linked cards, in score order', () => {
+    const answer = rank(crowd(2), 'zoom glitch')
+    expect(answer.pages).toHaveLength(10)
+    expect(hits(answer)).toEqual(['sessions/s0', 'sessions/s1'])
+    // Fewer hit pages than the other half: links fill the room.
+    expect(linked(answer)).toBe(8)
+    const scores = answer.pages.map((p) => p.score)
+    expect(scores).toEqual([...scores].sort((a, b) => b - a))
+    expect(answer.matches.filter((m) => m.via === 'hit').map((m) => m.page)).toEqual([
+      'sessions/s0',
+      'sessions/s1'
+    ])
+    expect(distinct(answer.matches)).toEqual(ids(answer.pages))
+  })
+
+  it('gives the one place of limit 1 to the best hit page', () => {
+    const answer = rank(crowd(2), 'zoom glitch', { limit: 1 })
+    expect(ids(answer.pages)).toEqual(['sessions/s0'])
+    expect(answer.pages[0].via).toBe('hit')
+    expect(answer.truncated).toBe(true)
+  })
+
+  it('rounds half an odd limit down', () => {
+    const three = rank(crowd(2), 'zoom glitch', { limit: 3 })
+    expect([hits(three).length, linked(three)]).toEqual([2, 1])
+    const five = rank(crowd(3), 'zoom glitch', { limit: 5 })
+    expect([hits(five).length, linked(five)]).toEqual([3, 2])
+    // All the hit pages are in, so the cap no longer holds the links back.
+    const room = rank(crowd(2), 'zoom glitch', { limit: 5 })
+    expect([hits(room).length, linked(room)]).toEqual([2, 3])
+  })
+
+  it('splits the answer in halves with as many hit pages as the room, or one more', () => {
+    for (const n of [5, 6]) {
+      const answer = rank(crowd(n), 'zoom glitch')
+      expect([hits(answer).length, linked(answer)], `${n} digests`).toEqual([5, 5])
+    }
+  })
+
+  it('has nothing to add when there is no hit', () => {
+    expect(rank(crowd(2), 'absent words')).toEqual({ pages: [], matches: [], truncated: false })
+  })
+
+  it('counts a page that is a hit and a neighbour as a hit', () => {
+    const files = { ...crowd(2), 'roadmap/T1-card': '# card 1\n\nzoom glitch\n' }
+    const answer = rank(files, 'zoom glitch', { limit: 2 })
+    // Both are also one link from another hit, and neither takes the links' half.
+    expect(answer.pages.map((p) => [p.page, p.via])).toEqual([
+      ['roadmap/T1-card', 'hit'],
+      ['sessions/s0', 'hit']
+    ])
+  })
+})
+
 describe('Q5 — the size of an answer', () => {
   it('cuts a long title, of a hit and of a linked page', () => {
     const long = 'x'.repeat(500)
