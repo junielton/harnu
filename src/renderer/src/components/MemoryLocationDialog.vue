@@ -77,7 +77,7 @@ async function load(): Promise<void> {
     before.value = res
     if (!res.override) overrideMode.value = 'global'
     else overrideMode.value = res.override.mode
-    root.value = res.override?.mode === 'central' ? res.override.root : ''
+    root.value = res.override?.mode === 'central' ? (res.override.root ?? '') : ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
