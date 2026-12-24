@@ -2,7 +2,7 @@
  * Memory U4 S-4 (spec docs/specs/2026-11-04-memory-u4-graph-global/spec.md): the global layer on
  * disk. Real files and real git under a fake home, so nothing here touches the operator's own.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -20,6 +20,23 @@ import { resolveMemoryDir } from '../src/main/mcp/memory-core'
 import { renderTypedPage, type TypedPageKind } from '../src/main/mcp/memory-pages-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { mkRealTmpAsync } from './helpers/tmp'
+import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
+import { appendMemoryEntry, queryMemory, readMemoryGraph } from '../src/main/mcp/memory-store'
+import { parseMemoryPromote, parseMemoryRead, parseMemoryQuery } from '../src/main/mcp/validate'
+import { SAFE_GRANT_VERBS } from '../src/main/mcp/tool-catalog'
+import { OBSERVE_MCP_ALLOW } from '../src/main/scheduler-core'
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => process.env.HOME!,
+    getAppPath: (): string => process.cwd()
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
 
 const NOW = new Date('2026-12-24T10:00:00.000Z')
 const KEY = ['PROJ', '231'].join('-')
@@ -377,5 +394,210 @@ describe('one repository and another', () => {
 
     expect(await Promise.all(dirs.map(snapshot))).toEqual(before)
     expect(await listGlobalPages(root)).toEqual(['global/gotchas/clock-skew'])
+  })
+})
+
+describe('the verbs', () => {
+  const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  // `globalRoot()` with no argument reads the home directory: the fake one.
+  beforeEach(() => {
+    process.env.HOME = home
+    process.env.USERPROFILE = home
+  })
+  afterEach(() => Object.assign(process.env, realHome))
+
+  type Json = Record<string, any>
+
+  async function call(
+    op: string,
+    args: Record<string, unknown>,
+    ctx: Partial<ToolHandlerCtx> = {}
+  ): Promise<Json> {
+    const handler = WIRED_TOOLS.find((t) => t.op === op)!.handler!
+    const res = await handler({ folder: repo.checkout, ...args }, {
+      folder: repo.checkout,
+      folders: [],
+      denyFolders: [],
+      bridge: undefined,
+      ...ctx
+    } as ToolHandlerCtx)
+    return JSON.parse((res.content[0] as { text: string }).text) as Json
+  }
+
+  /** `count` accepted rules, the last one the newest. */
+  async function seed(count: number): Promise<string[]> {
+    const pages: string[] = []
+    for (let i = 0; i < count; i++) {
+      const from = await writePage(repo, `rule-seed-${i}`, `Seed lesson ${i}`)
+      const now = new Date(Date.UTC(2026, 11, 1 + i))
+      const res = await acceptProposal(root, await proposed(repo, from), { now, home })
+      if (!res.ok) throw new Error(res.detail)
+      pages.push(res.page)
+    }
+    return pages
+  }
+
+  it('memory_promote files a proposal through the gate and denies a read-only run', async () => {
+    const page = await writePage(repo, 'rule-retry', 'Retry once')
+    const ack = await call('memory_promote', { page, note: 'seen twice' })
+    expect(ack).toEqual({
+      ok: true,
+      proposalId: expect.stringMatching(/^p-[0-9a-f]{8}$/),
+      kind: 'rule',
+      title: 'Retry once',
+      slug: 'retry-once'
+    })
+    const byRun = await call(
+      'memory_promote',
+      { page: await writePage(repo, 'gotcha-clock', 'Clock skew') },
+      { caller: { kind: 'run', scope: { sessionId: 's' } } as ToolHandlerCtx['caller'] }
+    )
+    const list = await listGlobal(root)
+    expect(list.pending.map((p) => [p.id, p.proposedBy, p.note])).toEqual(
+      expect.arrayContaining([
+        [ack.proposalId, 'agent', 'seen twice'],
+        [byRun.proposalId, 'worker', null]
+      ])
+    )
+    const refused = await call('memory_promote', { page: 'pages/rule-none' })
+    expect(refused).toMatchObject({ ok: false, error: 'PAGE_NOT_FOUND' })
+
+    const tool = MCP_TOOLS.find((t) => t.name === 'memory_promote')!
+    expect(tool).toMatchObject({
+      mutates: true,
+      alwaysAllowable: true,
+      silentAllowInAgentFolder: true,
+      grantable: true
+    })
+    expect(SAFE_GRANT_VERBS).toContain('memory_promote')
+    expect(OBSERVE_MCP_ALLOW.join(' ')).not.toContain('memory_promote')
+    expect(parseMemoryPromote({ folder: '/x', page: 'pages/rule-a' }).ok).toBe(true)
+    expect(parseMemoryPromote({ folder: '/x' }).ok).toBe(false)
+    expect(parseMemoryPromote({ folder: '/x', page: 'p', note: 'a'.repeat(501) }).ok).toBe(false)
+    expect(parseMemoryQuery({ folder: '/x', query: 'q', scope: 'global' }).ok).toBe(true)
+    expect(parseMemoryQuery({ folder: '/x', query: 'q', scope: 'elsewhere' }).ok).toBe(false)
+  })
+
+  it('global pages are readable through their own gate', async () => {
+    // With no memory and no global page, the answer still says so.
+    const empty = await call('memory_read', {})
+    expect(empty).toMatchObject({ ok: true, memory: null, global: { count: 0, pages: [] } })
+
+    const pages = await seed(7)
+    const bare = await makeRepo('code/bare')
+    const without = await call('memory_read', { folder: bare.checkout })
+    expect(without.memory).toBeNull()
+    const newest = [6, 5, 4, 3, 2].map((i) => ({
+      page: pages[i],
+      kind: 'global-rule',
+      title: `Seed lesson ${i}`
+    }))
+    expect(without.global).toEqual({ count: 7, pages: newest })
+
+    const withMemory = await call('memory_read', {})
+    expect(withMemory.memory).not.toBeNull()
+    expect(withMemory.global).toEqual({ count: 7, pages: newest })
+    expect(withMemory.memory.bytes).toBe(Buffer.byteLength(JSON.stringify(withMemory), 'utf8'))
+
+    const read = await call('memory_read', { page: pages[0] })
+    expect(read).toMatchObject({ ok: true, page: pages[0] })
+    expect(read.content).toContain('title: "Seed lesson 0"')
+    for (const bad of ['global/../x', 'global/rules/a/b', 'global/notes/x', 'global/pending/p-1']) {
+      expect(await call('memory_read', { page: bad }), bad).toMatchObject({ error: 'BAD_PAGE' })
+      expect(parseMemoryRead({ folder: '/x', page: bad }).ok).toBe(true)
+    }
+    expect(await call('memory_read', { page: 'global/rules/none' })).toMatchObject({
+      error: 'PAGE_NOT_FOUND'
+    })
+    // The global root is never written through the memory verbs.
+    const append = await appendMemoryEntry({
+      memoryDir: repo.memoryDir,
+      page: pages[0],
+      entry: 'x',
+      author: 'agent',
+      now: NOW.getTime()
+    })
+    expect(append.ok).toBe(false)
+  })
+
+  it('query scope selects the roots and links reach global pages', async () => {
+    const lesson = await writePage(repo, 'rule-walrus', 'Walrus backoff', 'Back off twice.')
+    const accepted = await acceptProposal(root, await proposed(repo, lesson), { now: NOW, home })
+    expect(accepted).toMatchObject({ ok: true, page: 'global/rules/walrus-backoff' })
+    await fs.rm(path.join(repo.memoryDir, 'pages'), { recursive: true })
+    await fs.mkdir(repo.memoryDir, { recursive: true })
+    const decisions = '# Decisions\n\n## Otter cache\n\nSee [[global/rules/walrus-backoff]].\n'
+    await fs.writeFile(path.join(repo.memoryDir, 'decisions.md'), decisions)
+
+    const rows = async (query: string, scope?: 'repo' | 'global' | 'all'): Promise<unknown[]> =>
+      (
+        await queryMemory(repo.memoryDir, query, { globalRoot: root, ...(scope ? { scope } : {}) })
+      ).pages.map((p) => [p.page, p.scope, p.via, p.kind])
+    const repoRow = ['decisions', 'repo', 'hit', 'decisions']
+    const globalRow = ['global/rules/walrus-backoff', 'global', 'hit', 'global-rule']
+
+    expect(await rows('walrus')).toEqual(expect.arrayContaining([globalRow, repoRow]))
+    expect(await rows('walrus', 'repo')).toEqual([repoRow])
+    expect(await rows('walrus', 'global')).toEqual([globalRow])
+    expect(await rows('otter')).toEqual([
+      repoRow,
+      ['global/rules/walrus-backoff', 'global', 'link', 'global-rule']
+    ])
+    expect(await rows('otter', 'repo')).toEqual([repoRow])
+    expect(await rows('otter', 'global')).toEqual([])
+
+    // Through the verb, `all` is the default and prompts stay the repository's.
+    const viaVerb = await call('memory_query', { query: 'walrus' })
+    expect(viaVerb.pages.map((p: Json) => p.scope).sort()).toEqual(['global', 'repo'])
+    const onlyGlobal = await call('memory_query', { query: 'walrus', scope: 'global' })
+    expect(onlyGlobal).not.toHaveProperty('prompts')
+    expect(onlyGlobal).not.toHaveProperty('promptIndex')
+
+    // The repo index keeps the edge, also after a write that knows nothing of the global root.
+    const index = path.join(repo.memoryDir, '.index', 'links.json')
+    const edge = { from: 'decisions', to: 'global/rules/walrus-backoff' }
+    const edges = async (): Promise<unknown[]> => JSON.parse(await fs.readFile(index, 'utf8')).edges
+    expect(await edges()).toEqual([expect.objectContaining(edge)])
+    await appendMemoryEntry({
+      memoryDir: repo.memoryDir,
+      page: 'decisions',
+      entry: 'Another entry.',
+      author: 'agent',
+      now: NOW.getTime()
+    })
+    expect(await edges()).toEqual([expect.objectContaining(edge)])
+    expect((await fs.stat(path.join(root, '.index', 'links.json'))).mode & 0o777).toBe(0o600)
+
+    const graph = await readMemoryGraph(repo.memoryDir, { now: NOW.getTime(), globalRoot: root })
+    expect(graph.nodes).toContainEqual(
+      expect.objectContaining({
+        id: 'global/rules/walrus-backoff',
+        kind: 'global-rule',
+        scope: 'global',
+        file: path.join(root, 'rules', 'walrus-backoff.md')
+      })
+    )
+    expect(graph.edges).toContainEqual(edge)
+  })
+
+  it('answers the same with an empty global root as with none', async () => {
+    await writePage(repo, 'rule-walrus', 'Walrus backoff', 'Back off twice.')
+    await fs.writeFile(
+      path.join(repo.memoryDir, 'decisions.md'),
+      '# Decisions\n\nWalrus, see [[rule-walrus]] and [[global/rules/none]].\n'
+    )
+    const nowhere = path.join(home, 'no-global')
+    for (const query of ['walrus', 'back off twice', 'nothing here']) {
+      const plain = await queryMemory(repo.memoryDir, query, {})
+      expect(await queryMemory(repo.memoryDir, query, { globalRoot: nowhere })).toEqual(plain)
+    }
+    const at = { now: NOW.getTime() }
+    const plain = await readMemoryGraph(repo.memoryDir, at)
+    expect(await readMemoryGraph(repo.memoryDir, { ...at, globalRoot: nowhere })).toEqual(plain)
+    // Reading creates nothing.
+    await expect(fs.stat(nowhere)).rejects.toThrow()
+    await call('memory_query', { query: 'walrus' })
+    await call('memory_read', {})
+    await expect(fs.stat(root)).rejects.toThrow()
   })
 })
