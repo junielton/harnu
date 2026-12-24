@@ -482,7 +482,7 @@ function boardOf(at: Location): () => Promise<Board> {
 }
 
 /** The retrospective signals of a digest's session (memory PRD T265). */
-function signalsOf(digestText: string, board: Board): TickSignals {
+export function signalsOf(digestText: string, board: Board): TickSignals {
   const sessionId = sessionOf(digestText)
   return {
     stopFailure: failed.has(sessionId),
@@ -975,7 +975,10 @@ async function apply(
 }
 
 /** The call of one job, its charge, what it wrote and its report. Returns when the next is due. */
-async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void): Promise<number> {
+export async function tick(
+  job: Job,
+  onStop: (stop: (why: StopReason) => void) => void
+): Promise<number> {
   const { memoryDir } = job.location
   const started = localDate(Date.now())
   // Charged before the call, so a quit or a crash in the middle of it still counts.
