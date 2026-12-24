@@ -162,6 +162,7 @@ const iconOf = (a: AutomationView | undefined): typeof Wrench =>
           :workers="here"
           :name-of="nameOf"
           :now="now"
+          :scope="folder"
           :finished-for="PROJECT_FINISHED_MS"
           :finished-label="$t('automations.workers.finishedEarlier')"
           @open="(id) => emit('openWorker', id)"

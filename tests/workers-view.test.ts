@@ -782,3 +782,102 @@ describe('as drawn', () => {
     ).toBe('Worker “Ship it” in portal · 2h ago')
   })
 })
+
+// ── The detail round trip (PRD §7.17) and read-only files ───────────────────────────────────
+
+const shell = (): DOMWrapper<Element> =>
+  new DOMWrapper(document.querySelector('#takeover-shell-actions') as Element)
+
+describe('round trip and read-only', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+
+  it('returns the focus to the same job, with "Show all" and the fold as they were', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => worker(`w${i}`, { activeAt: NOW - i * MIN }))
+    const w = await mountView([...many, finished('done', Date.now() - HOUR)])
+    await w.get('[data-dsqa-part="workers-more"]').trigger('click')
+    await w.get('[data-dsqa-part="finished-fold"]').trigger('click')
+    await w.get('[data-worker-id="w7"]').trigger('click')
+    await settle()
+    // It moves while its page is open.
+    pushWorkers!({
+      workers: [
+        ...many.slice(0, 7),
+        { ...many[7], state: 'needs-you' },
+        finished('done', Date.now() - HOUR)
+      ]
+    })
+    await shell().get('[data-action="back"]').trigger('click')
+    await settle()
+    expect(w.findAll('[data-dsqa-part="worker-card"]')).toHaveLength(8)
+    expect(w.find('[data-dsqa-part="finished-row"]').exists()).toBe(true)
+    expect(document.activeElement?.getAttribute('data-worker-id')).toBe('w7')
+    w.unmount()
+  })
+
+  const limit = {
+    id: 'worker-limit:one',
+    kind: 'worker-limit',
+    tone: 'amber',
+    since: NOW,
+    subjects: [],
+    actions: ['open', 'extend'],
+    text: { key: 'automations.needs.workerStopped', params: { n: 3 } },
+    worker: { id: 'one', goal: 'Ship', folder: PORTAL }
+  }
+
+  async function mountWith(extra: {
+    workersReadOnly?: string
+    automationsReadOnly?: string
+  }): Promise<VueWrapper> {
+    const job = worker('one', {
+      state: 'needs-you',
+      ask: { kind: 'limit', text: 'wakes', at: NOW }
+    })
+    stubApi([job], [limit])
+    const api = window.api as unknown as Record<string, unknown>
+    api.workersList = async () => ({
+      workers: [job],
+      ...(extra.workersReadOnly ? { readOnly: extra.workersReadOnly } : {})
+    })
+    api.automationsList = async () => ({
+      items: [auto('a')],
+      ...(extra.automationsReadOnly ? { readOnly: extra.automationsReadOnly } : {})
+    })
+    api.automationsNeedsAct = async (...args: unknown[]) => {
+      calls.push(['automationsNeedsAct', args])
+      return { ok: true }
+    }
+    const header = document.createElement('div')
+    header.innerHTML = '<div id="takeover-shell-icon"></div><div id="takeover-shell-actions"></div>'
+    document.body.append(header)
+    const w = mount(AutomationsView, { attachTo: document.body, global: { plugins: [i18n] } })
+    await settle()
+    return w
+  }
+
+  it('leaves a worker’s row working when automations.json is read-only', async () => {
+    const w = await mountWith({ automationsReadOnly: 'automations.json is newer.' })
+    const extend = w.get('[data-dsqa-part="needs-row"] [data-action="extend"]')
+    expect(extend.attributes('disabled')).toBeUndefined()
+    await extend.trigger('click')
+    await settle()
+    expect(calls.some(([name]) => name === 'automationsNeedsAct')).toBe(true)
+    w.unmount()
+  })
+
+  it('offers no change to a worker when workers.json is read-only', async () => {
+    const w = await mountWith({ workersReadOnly: 'workers.json is newer.' })
+    expect(w.get('[data-dsqa-part="read-only-strip"]').text()).toContain('workers.json is newer.')
+    const row = w.get('[data-dsqa-part="needs-row"]')
+    expect(row.get('[data-action="extend"]').attributes('disabled')).toBeDefined()
+    expect(row.get('[data-action="open"]').attributes('disabled')).toBeUndefined()
+    await row.get('[data-action="open"]').trigger('click')
+    await settle()
+    expect(w.get('[data-dsqa-part="strip"] [data-action="extend"]').attributes('disabled')).toBe('')
+    expect(shell().get('[data-action="end-worker"]').attributes('disabled')).toBe('')
+    w.unmount()
+  })
+})

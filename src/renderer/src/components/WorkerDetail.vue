@@ -135,6 +135,9 @@ const ACTION_KEY: Record<StripAction, string> = {
   confirmYes: 'automations.needs.confirmYes'
 }
 
+/** These change nothing, so a read-only file does not stop them. */
+const LOOKS: readonly StripAction[] = ['answer', 'openPr']
+
 function press(action: StripAction): void {
   const w = worker.value
   if (!w) return
@@ -221,6 +224,10 @@ const HAPPENED: Record<HappenedIcon, { icon: typeof Zap; ink: string }> = {
           :variant="i === strip.actions.length - 1 ? 'soft' : 'ghost'"
           size="xs"
           :data-action="action"
+          :disabled="!!workers.readOnly && !LOOKS.includes(action)"
+          :title="
+            !!workers.readOnly && !LOOKS.includes(action) ? $t('automations.readOnly') : undefined
+          "
           @click="press(action)"
         >
           <CircleStop

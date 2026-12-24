@@ -14772,6 +14772,11 @@ mission step) · "Waking up" · "Woke: {why}" · what an asleep job waits for, b
 asks once in an `md` dialog, focus on Cancel: "End this worker?" / its process stops and nothing
 changes on GitHub or git) · close. A finished job has Open session only.
 
+When `workers.json` cannot be written the takeover's read-only strip says why and every button that
+would change a worker is off (End it, Wake now, the strip's and the Needs you row's); opening its
+page or session stays. A read-only `automations.json` leaves worker rows working. Going back to the
+main screen puts the focus on the same job's card, with "Show all" and the fold as they were.
+
 States: `default` (asleep), `working`, `needs-you`, `limit`, `stopped`, `done`.
 
 **Strip** (min 44, radius `--radius`, padding 7 / 8 / 7 / 14, gap 10; a bold line, a second line in

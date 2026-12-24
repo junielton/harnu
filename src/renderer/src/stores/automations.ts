@@ -381,7 +381,8 @@ export const useAutomationsStore = defineStore('automations', () => {
    * folder first and does nothing when the picker is cancelled.
    */
   async function needsAct(row: NeedsRow, action: NeedsAction): Promise<NeedsActResult | null> {
-    if (readOnly.value) return null
+    // A worker's row changes `workers.json`, not the read-only automations.
+    if (readOnly.value && !row.worker) return null
     try {
       if (action === 'chooseFolder') {
         const { path } = await window.api.dialogOpenDirectory()
