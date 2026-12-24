@@ -269,18 +269,19 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
   const pages = keepPages(all, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
 
   // Every listed page keeps one line, so none is listed without a match; the rest of the room goes
-  // to the pages in order.
+  // to the pages in order. While a page holds every word, a page with only some gets no more.
+  const whole = pages.some((page) => page.via === 'hit' && !page.missing)
   let spare = MEMORY_QUERY_MAX_MATCHES - pages.length
   const matches: RankedMatch[] = []
   let returned = 0
-  for (const { page, via, from } of pages) {
+  for (const { page, via, from, missing } of pages) {
     if (via === 'link') {
       const line = titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])
       matches.push({ ...line, via, from, scope: 'repo' })
       continue
     }
     const own = found.get(page)!.hits.matches
-    const extra = Math.min(spare, own.length - 1)
+    const extra = whole && missing ? 0 : Math.min(spare, own.length - 1)
     spare -= extra
     for (const match of own.slice(0, 1 + extra)) matches.push({ ...match, via, scope: 'repo' })
     returned += 1 + extra
