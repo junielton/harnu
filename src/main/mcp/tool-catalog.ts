@@ -1773,7 +1773,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_query',
     description:
-      "Search this project's Harnu memory (`.harnu/memory/`) — good for 'why did we choose X?' (decisions) or 'what's the status of T…?' (roadmap). Returns `pages`, ranked (decisions and typed pages above cards, digests and archive), with the pages one link away from them marked `via: 'link'`, and `matches`: the matching lines, page by page in that order, with their line number. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
+      "Search this project's Harnu memory (`.harnu/memory/`) — good for 'why did we choose X?' (decisions) or 'what's the status of T…?' (roadmap). Returns `pages`, ranked (decisions and typed pages above cards, digests and archive), with the pages one link away from them marked `via: 'link'` (at most half of `limit` while a matching page is left out), and `matches`: the matching lines, page by page in that order, with their line number. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
     inputSchema: z.object({
       folder: z
         .string()
@@ -1793,7 +1793,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .min(1)
         .max(20)
         .optional()
-        .describe('The most pages to return, 1 to 20. Default 10.')
+        .describe('The most pages to return, 1 to 20. Default 10; 20 can nearly double the answer.')
     }),
     mutates: false,
     op: 'memory_query',

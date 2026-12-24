@@ -163,6 +163,16 @@ function titleMatch(page: string, content: string): MemoryMatch {
   return { page, line: at + 1, text: shown }
 }
 
+/**
+ * The first `limit` of the ranked pages. While a page with a hit would be left out, the pages a link
+ * added take at most half of the places (rounded down), so linked pages never hide the words. The
+ * scores and the order stay: this only picks which pages are kept.
+ */
+function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): RankedPage[] {
+  let linkRoom = limit - Math.min(hits, Math.ceil(limit / 2))
+  return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, limit)
+}
+
 export function rankMemoryQuery(input: RankInput): RankedAnswer {
   const lexical = [...input.hits].sort((a, b) => b.weight - a.weight || byText(a.page, b.page))
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
@@ -203,7 +213,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     })
   }
   all.sort((a, b) => b.score - a.score || byText(a.page, b.page))
-  const pages = all.slice(0, input.limit ?? QUERY_LIMIT_DEFAULT)
+  const pages = keepPages(all, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
 
   // Every listed page keeps one line, so none is listed without a match; the rest of the room goes
   // to the pages in order.
