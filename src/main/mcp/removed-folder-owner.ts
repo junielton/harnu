@@ -192,7 +192,17 @@ async function pathsInHistory(
 /** The same question about one path, answered in one line however much is under it. */
 async function hasHistory(root: string, rel: string): Promise<boolean | null> {
   const name = rel.replace(/[*?[\]\\]/g, '\\$&')
-  const out = await git(root, ['log', '--all', '-1', '--format=%H', '--', `:(glob)${name}/**`])
+  // `--full-history`, as the walk has it: without it git drops a side branch whose merge changed
+  // nothing here, and a folder that lived only there was never had.
+  const out = await git(root, [
+    'log',
+    '--all',
+    '--full-history',
+    '-1',
+    '--format=%H',
+    '--',
+    `:(glob)${name}/**`
+  ])
   return typeof out === 'string' ? !!out.trim() : null
 }
 
