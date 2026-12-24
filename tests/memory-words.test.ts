@@ -639,3 +639,41 @@ describe('U4 S-5 delta 3 — a word written with capitals inside is one word', (
     expect(missingOf(answer)).toEqual({ 'pages/rule-path': undefined })
   })
 })
+
+describe('U4 S-5 delta 3 — only letters, digits and their marks make a word', () => {
+  it('ends a word at an emoji, with or without its variation mark', async () => {
+    await write({
+      'pages/rule-e': '# Notes\n\n🚀launch is on friday, ⚠️risk too, the plan follows.\n'
+    })
+    const answer = await queryMemory(dir, 'plan for launch risk')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-e': undefined })
+  })
+
+  it('keeps an astral letter inside its word', async () => {
+    await write({ 'pages/rule-g': '# G\n\nthe 𐌰lpha runs friday\n' })
+    const answer = await queryMemory(dir, 'friday lpha')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-g': ['lpha'] })
+  })
+
+  it('reads İ in a query as an i, shifting nothing', async () => {
+    await write({ 'pages/rule-t': '# T\n\nDeploy to istanbul region.\n' })
+    const answer = await queryMemory(dir, 'İstanbul region deploy')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-t': undefined })
+  })
+
+  it('drops the Latin accents only: a voiced kana and a vowel sign are other words', async () => {
+    await write({ 'pages/rule-k': '# K\n\nかき です\nका खा\n' })
+    expect(await listed(dir, 'がぎ')).toEqual([])
+    expect(await listed(dir, 'की खी')).toEqual([])
+    expect(await listed(dir, 'かき')).toEqual(['pages/rule-k'])
+    expect(await listed(dir, 'का')).toEqual(['pages/rule-k'])
+  })
+
+  it('reads both Unicode forms of a voiced kana as the same', async () => {
+    const word = 'がぎ'
+    await write({ 'pages/rule-k': `# K\n\n${word.normalize('NFD')} です\n` })
+    expect(await listed(dir, `${word} です`)).toEqual(['pages/rule-k'])
+    const answer = await queryMemory(dir, `です ${word}`)
+    expect(missingOf(answer)).toEqual({ 'pages/rule-k': undefined })
+  })
+})
