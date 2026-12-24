@@ -19,6 +19,7 @@ import {
   MAX_CANVAS_OPS_PER_CALL,
   type CanvasIdMinter
 } from '../src/main/mcp/canvas-ops'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import {
   CANVAS_SHAPE_CATALOG,
   canvasShapeSpec,
@@ -2114,5 +2115,39 @@ describe('reports overlaps', () => {
       docWith([boxAt('a', 0, 0), boxAt('b', 200, 0)])
     )
     expect(res.moved).toEqual(['a'])
+  })
+})
+
+// ── Canvas map S-4: the loop a session follows ────────────────────────────────
+
+describe('draw_canvas — canvas map S-4', () => {
+  // The skill is off by default, so the loop has to reach a session through the verb itself.
+  it('the verb carries the loop', () => {
+    const description = MCP_TOOLS.find((t) => t.op === 'draw_canvas')!.description
+    // Look: at the picture and at the list.
+    expect(description).toMatch(/look at the picture and at `?problems`?/i)
+    // Zoom, where the text is too small to read.
+    expect(description).toMatch(/zoom in with `?view_canvas`?/i)
+    expect(description).toMatch(/under 0\.7/)
+    // Fix the structure first, and place by hand only one node.
+    expect(description).toMatch(/fix the structure first/i)
+    expect(description).toMatch(/`layout` again/)
+    expect(description).toMatch(/by hand only a single node/i)
+    expect(description).toMatch(/never delete an arrow or invent a step/i)
+    // An empty list is not a pass.
+    expect(description).toMatch(/empty `?problems`? is not a pass/i)
+    // At most three calls to fix, then name what is left.
+    expect(description).toMatch(/at most three calls (made )?to fix/i)
+    expect(description).toMatch(/name every problem still there/i)
+    // And say when nothing was checked.
+    expect(description).toMatch(/say that the drawing was not checked/i)
+  })
+
+  it('offers no router beside telling the session not to give one', () => {
+    const tool = MCP_TOOLS.find((t) => t.op === 'draw_canvas')!
+    expect(tool.description).toMatch(/do not give arrows a `router`/i)
+    const ops = (tool.inputSchema as unknown as { shape: { ops: { description: string } } }).shape
+      .ops.description
+    expect(ops).not.toMatch(/router/i)
   })
 })

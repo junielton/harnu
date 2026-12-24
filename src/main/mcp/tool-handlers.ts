@@ -242,6 +242,7 @@ import {
   planCanvasAssets,
   resolveCanvasWritePath
 } from './canvas-ops'
+import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from './canvas-picture'
 import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
 import { type ClaudeBootConfig } from '../claude-args'
@@ -612,7 +613,7 @@ const getApprovalHandler: Handler = async (args) => {
   const out: ApprovalStatusResult = { status: rec.status }
   if (rec.result !== undefined) out.result = rec.result
   if (rec.reason !== undefined) out.reason = rec.reason
-  return textResult(out)
+  return { content: [...textResult(out).content, ...(rec.beside ?? [])] }
 }
 
 const memoryReadHandler: Handler = async (args) => {
@@ -2164,7 +2165,10 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     }
   }
 
-  return textResult({
+  // Canvas map S-4: the session sees what it just drew, with no other call. A board that could
+  // not be drawn is still written, so the answer stays ok and says why there is no picture.
+  const picture = await requestCanvasPicture(ctx.bridge, target.path, next)
+  const ack = {
     ok: true,
     op: 'draw_canvas',
     path: target.path,
@@ -2176,9 +2180,54 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     overlaps: applied.overlaps,
     ...(assetSrcs.length > 0 ? { assets: assetSrcs } : {}),
     opened,
+    ...(picture.ok
+      ? { picture: picture.size, problems: picture.problems }
+      : { picture: null, pictureError: picture.code }),
     shapes: canvasShapeCatalogAck(),
     edgeStyle: canvasEdgeStyleAck()
-  })
+  }
+  return picture.ok ? resultWithPicture(ack, picture.data) : textResult(ack)
+}
+
+const viewCanvasHandler: Handler = async (args, ctx) => {
+  // Canvas map S-4: the read half of `draw_canvas`. The same path rules, the saved file (not a
+  // pane's unsaved edits), no pane and no focus.
+  const folder = ctx.folder
+  if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
+  await dataDirReady(folder)
+  const target = resolveCanvasWritePath(folder, strField(args, 'path'))
+  if (!target.ok) return canvasRefused(target.code, target.error)
+  const read = await readCanvasFile(target.path)
+  if (!read.ok) return canvasRefused(canvasVerbCode(read.code), read.error)
+
+  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
+  const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
+  const unknown = ids?.filter((id) => !known.has(id)) ?? []
+  if (unknown.length > 0) {
+    return canvasRefused('UNKNOWN_ID', `not on the board: ${unknown.join(', ')}`)
+  }
+
+  const picture = await requestCanvasPicture(ctx.bridge, target.path, read.doc, ids)
+  if (!picture.ok) {
+    const why = picture.reason ? `: ${picture.reason}` : ''
+    return canvasRefused(picture.code, CANVAS_PICTURE_ERRORS[picture.code] + why)
+  }
+  return resultWithPicture(
+    { ok: true, path: target.path, ...picture.size, problems: picture.problems },
+    picture.data
+  )
+}
+
+/** A refused `view_canvas`: `ok: false` with the code S-4 names, as an error result. */
+function canvasRefused(error: string, message: string): ReturnType<typeof textResult> {
+  return { ...textResult({ ok: false, error, message }), isError: true }
+}
+
+const CANVAS_PICTURE_ERRORS: Record<CanvasPictureCode, string> = {
+  NO_WINDOW: 'no Harnu window can draw the board (none is open, or it is still loading)',
+  PICTURE_TIMEOUT: 'the Harnu window did not answer with a picture in 10 seconds',
+  PICTURE_FAILED: 'the Harnu window could not draw the board',
+  EMPTY_BOARD: 'the board has no node to draw'
 }
 
 const NOTIFICATION_KINDS = new Set(['info', 'success', 'warning', 'danger'])
@@ -4863,6 +4912,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   memory_query: memoryQueryHandler,
   open_file: openFileHandler,
   draw_canvas: drawCanvasHandler,
+  view_canvas: viewCanvasHandler,
   notify: notifyHandler,
   create_card: createCardHandler,
   update_card: updateCardHandler,
