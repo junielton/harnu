@@ -389,7 +389,9 @@ function contentBox(
             icon: {
               harnuBox: part('icon'),
               fill: 'none',
-              stroke: body.stroke,
+              // With no tone the outline is a border token, too faint for a glyph.
+              stroke:
+                style.tone === undefined || style.tone === 'default' ? palette.text2 : body.stroke,
               strokeWidth: 2,
               strokeLinecap: 'round',
               strokeLinejoin: 'round',
