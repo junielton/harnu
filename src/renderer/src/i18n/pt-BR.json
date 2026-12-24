@@ -5658,7 +5658,8 @@
         "modeAcceptEdits": "Edições de arquivo são aprovadas sem perguntar. As outras aprovações ainda chegam a você.",
         "modeAuto": "O Claude Code decide quais ações rodam sem perguntar a você.",
         "modeDontAsk": "Nada é perguntado: o que não estiver liberado é recusado.",
-        "modeUnset": "Nenhum modo de permissão está definido, então a sessão começa em auto: o Claude Code decide quais ações rodam sem perguntar a você."
+        "modeUnset": "Nenhum modo de permissão está definido, então a sessão começa em auto: o Claude Code decide quais ações rodam sem perguntar a você.",
+        "prClosed": "O PR #{n} não está mais aberto."
       }
     },
     "menu": {

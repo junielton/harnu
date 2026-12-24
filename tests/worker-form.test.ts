@@ -357,6 +357,59 @@ describe('hand-off prefill', () => {
     expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'wk-9' })
   })
 
+  describe('a brief that landed for one PR, when another is picked', () => {
+    const other = { number: 90, title: 'Other', branch: 'feat/other', state: 'OPEN' }
+    async function landed() {
+      const api = stubApi()
+      const nodes = [
+        { pr: { number: 412, title: PR.title, branch: PR.branch, state: 'OPEN' } },
+        { pr: other }
+      ]
+      api.prStackLast.mockResolvedValue({ graph: { nodes } })
+      api.prStackLoad.mockResolvedValue({ graph: { nodes }, ghFailure: null })
+      useSessionsStore().folders = [
+        {
+          path: FOLDER,
+          alias: 'portal',
+          gitBranch: 'feat/zip',
+          sessions: [{ sessionId: 's-1', gitBranch: 'feat/zip', firstPrompt: 'Fix the zip' }]
+        }
+      ] as never
+      useWorkersStore().handOff('s-1')
+      wrapper = mount(WorkerDialog, { global: { plugins: [i18n] }, attachTo: document.body })
+      await flushPromises()
+      brief('About 412.')
+      await flushPromises()
+      return api
+    }
+    async function pickOther(): Promise<void> {
+      await body().get('[data-test=target-field]').trigger('click')
+      await body().get('[data-target="90"]').trigger('click')
+      await flushPromises()
+    }
+
+    it("drops it and asks for the picked PR's", async () => {
+      const api = await landed()
+      await pickOther()
+      expect(value('#worker-brief')).toBe('')
+      expect(body().find('[data-test=brief-loading]').exists()).toBe(true)
+      expect(api.workersBrief).toHaveBeenLastCalledWith(
+        expect.objectContaining({ branch: 'feat/other', pr: { repo: 'org/portal', number: 90 } })
+      )
+      brief('About 90.')
+      await flushPromises()
+      expect(value('#worker-brief')).toBe('About 90.')
+    })
+
+    it('keeps a brief the user edited', async () => {
+      const api = await landed()
+      await body().get('#worker-brief').setValue('Mine.')
+      await pickOther()
+      expect(value('#worker-brief')).toBe('Mine.')
+      expect(api.workersBrief).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe("while the branch's PR is being read", () => {
     const snapshot = {
       graph: {
@@ -475,6 +528,30 @@ describe('hand-off prefill', () => {
       answer(snapshot)
       await flushPromises()
       expect(body().get('[data-test=target-field]').text()).toContain('#412')
+    })
+
+    it('reads once on the default branch, which has no PR of its own', async () => {
+      const api = await openReading()
+      answer({ graph: { nodes: [], defaultBranch: PR.branch }, ghFailure: null })
+      await flushPromises()
+      expect(api.prStackLoad).toHaveBeenCalledTimes(1)
+      expect(body().find('[data-test=pr-read]').exists()).toBe(false)
+      expect(checked().map((r) => r.text())).toEqual(['I confirm'])
+    })
+
+    it('a known PR that is no longer open takes its goal back, and says so', async () => {
+      const api = await openReading(snapshot)
+      expect(value('#worker-goal')).toBe('Take #412 to merge')
+      answer(empty)
+      await flushPromises()
+      answer(empty)
+      await flushPromises()
+      expect(value('#worker-goal')).toBe('Fix the zip')
+      expect(checked().map((r) => r.text())).toEqual(['I confirm'])
+      expect(body().get('[data-test=pr-closed]').text()).toBe('PR #412 is no longer open.')
+      expect(api.workersBrief).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ pr: expect.anything() })
+      )
     })
 
     it('is done when the second read finds no PR either', async () => {
