@@ -140,6 +140,21 @@ describe('a fence opened on a list line', () => {
     expect(links(['- ```', '```', '[[in]]'])).toEqual([])
   })
 
+  it('takes a tab to the next column stop of four', () => {
+    expect(links(['-\t```', '\t[[in]]', '\t```', '[[out]]'])).toEqual(['out'])
+    expect(links(['-\t```', '  [[out]]'])).toEqual(['out'])
+  })
+
+  it('lets no number but 1 interrupt a paragraph', () => {
+    expect(links(['w', '2. ```sh', '   [[a]]'])).toEqual(['a'])
+    expect(links(['# H', 'w [[a]]', '   12) ~~~', '      [[b]]'])).toEqual(['a', 'b'])
+    // `1.` may, and any number may after a blank line or another item.
+    expect(links(['w', '1. ```sh', '   [[in]]', '   ```', '[[out]]'])).toEqual(['out'])
+    expect(links(['w', '', '2. ```sh', '   [[in]]', '   ```', '[[out]]'])).toEqual(['out'])
+    expect(links(['1. a', '2. ```sh', '   [[in]]', '   ```', '[[out]]'])).toEqual(['out'])
+    expect(links(['1. a', 'lazy', '2. ```sh', '   [[in]]', '   ```', '[[out]]'])).toEqual(['out'])
+  })
+
   it('leaves a line that only starts like a list as text', () => {
     expect(
       links([
