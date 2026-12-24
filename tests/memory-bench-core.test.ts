@@ -35,6 +35,7 @@ import { promises as fsp } from 'node:fs'
 import { grepMemory } from '../src/main/mcp/memory-core'
 import { queryMemory, readMemoryDefault } from '../src/main/mcp/memory-store'
 import { LARGE, SMALL, writeMemoryTree } from './fixtures/memory-read/fixture'
+import { inventedPages, writeInventedMemory } from './helpers/invented-memory'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -849,4 +850,35 @@ describe('memory-bench and the ranked memory_query (memory U4)', () => {
       'pages/rule-x'
     ])
   }, 60_000)
+})
+
+describe('U4 S-5 — the question written in full', () => {
+  const read = (name: string): string => readFileSync(join(FX, name), 'utf8')
+
+  it('the bench prints its recall beside the short one, and it is not below on an invented memory', async () => {
+    const questions = validateQuestions(JSON.parse(read('questions.harnu.json')))
+    const { gold } = JSON.parse(read('invented-46.json')) as { gold: string[] }
+    expect(gold).toHaveLength(questions.length)
+    const dir = await fsp.mkdtemp(join(realTmpdir(), 'harnu-bench-words-'))
+    try {
+      const memoryDir = join(dir, 'memory')
+      await writeInventedMemory(memoryDir, inventedPages(questions, gold))
+      const args = ['--repo', dir, '--kind', 'non-git', '--memory', memoryDir, '--home', dir]
+      args.push('--questions', join(FX, 'questions.harnu.json'))
+
+      const { metrics, detail } = runJson(args)
+      expect(metrics.recall_questions).toBe(46)
+      expect(detail.recall_unresolved_gold).toEqual([])
+      expect(metrics.recall_hit_at_5).toBeGreaterThan(0)
+      expect(metrics.recall_hit_at_5_verbatim).toBeGreaterThanOrEqual(metrics.recall_hit_at_5)
+
+      const rows = bench(args).stdout.split('\n')
+      const at = rows.findIndex((row) => row.startsWith('| `recall_hit_at_5` |'))
+      expect(rows[at + 1]).toContain(
+        `| \`recall_hit_at_5_verbatim\` | M3 | ${metrics.recall_hit_at_5_verbatim} |`
+      )
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
 })
