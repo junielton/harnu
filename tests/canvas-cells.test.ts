@@ -414,13 +414,18 @@ describe('toX6Node — node styles (T536 U3)', () => {
     expect(attrsOf(styled({ fontSize: 'l' })).text.fontSize).toBe(15)
   })
 
-  it('align left anchors the text at the start with an 8px inset, on both paths', () => {
-    for (const shape of ['box', 'ellipse', 'text']) {
+  // Canvas map S-1: a shape aligns to the edge of its text area, not of its bounding box.
+  it('align left anchors at the left edge of the text area, on both paths', () => {
+    for (const [shape, refX, refX2] of [
+      ['box', '0%', 12],
+      ['ellipse', '15%', 0],
+      ['text', '0%', 8]
+    ] as const) {
       const a = attrsOf(styled({ align: 'left' }, { shape }))
       for (const path of ['text', 'label']) {
         expect(a[path].textAnchor, `${shape}.${path}`).toBe('start')
-        expect(a[path].refX, `${shape}.${path}`).toBe('0%')
-        expect(a[path].refX2, `${shape}.${path}`).toBe(8)
+        expect(a[path].refX, `${shape}.${path}`).toBe(refX)
+        expect(a[path].refX2 ?? 0, `${shape}.${path}`).toBe(refX2)
       }
     }
   })
@@ -430,7 +435,23 @@ describe('toX6Node — node styles (T536 U3)', () => {
     for (const path of ['text', 'label']) {
       expect(a[path].textAnchor).toBe('end')
       expect(a[path].refX).toBe('100%')
-      expect(a[path].refX2).toBe(-8)
+      expect(a[path].refX2).toBe(-12)
+    }
+  })
+
+  it('a box, ellipse, diamond and unknown kind ask for a wrapped label; the rest do not', () => {
+    for (const [shape, wrap] of [
+      ['box', 'box'],
+      ['ellipse', 'ellipse'],
+      ['diamond', 'diamond'],
+      ['harnu/from-a-newer-build', 'box'],
+      ['text', undefined],
+      ['image', undefined]
+    ] as const) {
+      const a = attrsOf(styled({}, { shape }))
+      for (const path of ['text', 'label']) {
+        expect(a[path].harnuWrap, `${shape}.${path}`).toBe(wrap)
+      }
     }
   })
 

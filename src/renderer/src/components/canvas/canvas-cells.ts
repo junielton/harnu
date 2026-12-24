@@ -8,6 +8,7 @@ import {
   toneColors,
   type CanvasStyle
 } from './canvas-style'
+import { areaEdgeRef, LABEL_LINE_HEIGHT, type WrapKind } from './canvas-text'
 import {
   LEGACY_MOCKUP_CARD_SHAPE,
   MOCKUP_CARD_DEFAULT_SIZE,
@@ -173,15 +174,16 @@ const WIDTH_BY_STROKE_WIDTH: Readonly<Record<string, number>> = { thin: 1, regul
 const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
 /** Corner radius of a rounded box, and so of `corners: "round"` (`--radius`). */
 const BOX_RADIUS = 7
-/** How far `align: left | right` sits from the frame's edge, in world units. */
+/** How far `align: left | right` sits from a `text` node's edge, in world units. A shape
+ *  with a wrapped label aligns to its text area instead ({@link areaEdgeRef}). */
 const ALIGN_INSET = 8
-/**
- * A diamond is a point at its bounding box's left and right edges, so an 8px inset
- * there would put a left/right label past the slanted frame. It aligns to its
- * inscribed box instead: a quarter of the width in, where the frame is half its
- * height tall (`design.md` §6 "Node styles").
- */
-const DIAMOND_ALIGN_REF = { left: '25%', right: '75%' } as const
+
+/** The text area a shape's label wraps in, or `undefined` for a kind that does not wrap.
+ *  An unknown kind draws as a box, so it wraps as one. */
+function wrapKindFor(shape: string): WrapKind | undefined {
+  if (shape === 'text' || shape === 'image' || REGISTERED_HTML_SHAPES.has(shape)) return undefined
+  return shape === 'ellipse' || shape === 'diamond' ? shape : 'box'
+}
 
 /**
  * A node's {@link CanvasStyle} as X6 attributes — the ONE place a style value
@@ -221,15 +223,16 @@ function styledAttrs(
     body.ry = radius
   }
   if (typeof style.fontSize === 'string') label.fontSize = FONT_PX[style.fontSize]
-  if (kind === 'diamond' && (style.align === 'left' || style.align === 'right')) {
+  if (style.align === 'left' || style.align === 'right') {
+    const area = wrapKindFor(kind)
+    const inset =
+      style.align === 'left'
+        ? { refX: '0%', refX2: ALIGN_INSET }
+        : { refX: '100%', refX2: -ALIGN_INSET }
     Object.assign(label, {
       textAnchor: style.align === 'left' ? 'start' : 'end',
-      refX: DIAMOND_ALIGN_REF[style.align]
+      ...(area ? areaEdgeRef(area, style.align) : inset)
     })
-  } else if (style.align === 'left') {
-    Object.assign(label, { textAnchor: 'start', refX: '0%', refX2: ALIGN_INSET })
-  } else if (style.align === 'right') {
-    Object.assign(label, { textAnchor: 'end', refX: '100%', refX2: -ALIGN_INSET })
   }
   if (typeof style.opacity === 'number' && style.opacity !== 100) {
     body.opacity = style.opacity / 100
@@ -419,6 +422,12 @@ export function toX6Node(
   // this build does not know would take the whole pane down instead of
   // rendering as an unremarkable box.
   const known = BUILTIN_KINDS.has(node.shape)
+  // Drawn wrapped inside the shape (`canvas-label.ts`); the label itself stays as written.
+  const wrapped = {
+    harnuWrap: wrapKindFor(node.shape),
+    lineHeight: `${LABEL_LINE_HEIGHT}em`,
+    textRendering: 'geometricPrecision'
+  }
   const bodyAttrs = {
     fill: palette.surface,
     stroke: palette.border2,
@@ -431,6 +440,7 @@ export function toX6Node(
       fill: palette.text,
       fontSize: 12,
       fontFamily: palette.fontSans,
+      ...wrapped,
       ...styled.label
     },
     label: {
@@ -438,6 +448,7 @@ export function toX6Node(
       fill: palette.text,
       fontSize: 12,
       fontFamily: palette.fontSans,
+      ...wrapped,
       ...styled.label
     }
   }
