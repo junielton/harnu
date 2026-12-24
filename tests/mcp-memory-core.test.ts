@@ -780,9 +780,11 @@ describe('pages are indexed, grepped and listed', () => {
   it('memory_query greps a typed page', async () => {
     await call('memory_append', typed('Watcher misses a rename'))
     const res = await call('memory_query', { query: 'first event after a rename' })
-    expect(res.body.matches).toEqual([
-      expect.objectContaining({ page: 'pages/gotcha-watcher-misses-a-rename' })
+    // Pages holding only some of the words follow; one page holds them all.
+    expect(res.body.pages!.filter((p) => !p.missing).map((p) => p.page)).toEqual([
+      'pages/gotcha-watcher-misses-a-rename'
     ])
+    expect(res.body.matches[0].page).toBe('pages/gotcha-watcher-misses-a-rename')
   })
 
   const linked = async (): Promise<void> => {
