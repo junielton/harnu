@@ -367,7 +367,7 @@ export const OBSERVE_TOOLS_DENY: readonly string[] = [
  * worker spawn an unrestricted agent, and the native allowlist does not cover
  * the MCP surface at all.
  */
-const OBSERVE_ALLOW_VERBS: readonly string[] = [
+export const OBSERVE_ALLOW_VERBS: readonly string[] = [
   'memory_read',
   'memory_query',
   'get_fleet',
