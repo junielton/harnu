@@ -7,6 +7,7 @@ import { request } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
 
 const userData = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({
@@ -35,6 +36,8 @@ import {
   getUserProjectHandoffInjection,
   setUserProjectHandoffInjection
 } from '../src/main/user-projects'
+
+useFakeHome()
 
 const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
 const GENERATED = '2026-12-23T12:00:00Z'

@@ -14,9 +14,12 @@ import {
   proposeGlobalPage,
   rejectProposal,
   retireGlobalPage,
-  type ProposeResult
+  type ProposeResult,
+  newestFirst,
+  readGlobalPages
 } from '../src/main/mcp/memory-global-store'
 import { resolveMemoryDir } from '../src/main/mcp/memory-core'
+import { buildGlobalHandoffBlock } from '../src/main/mcp/memory-global-core'
 import { renderTypedPage, type TypedPageKind } from '../src/main/mcp/memory-pages-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { mkRealTmpAsync } from './helpers/tmp'
@@ -24,6 +27,12 @@ import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { appendMemoryEntry, queryMemory, readMemoryGraph } from '../src/main/mcp/memory-store'
 import { parseMemoryPromote, parseMemoryRead, parseMemoryQuery } from '../src/main/mcp/validate'
 import * as promptIndex from '../src/main/mcp/prompt-index'
+import {
+  createSessionStartInjection,
+  injectionsSettled,
+  lastInjection,
+  type BootAnswer
+} from '../src/main/handoff-injection'
 import { SAFE_GRANT_VERBS } from '../src/main/mcp/tool-catalog'
 import { OBSERVE_MCP_ALLOW } from '../src/main/scheduler-core'
 
@@ -579,6 +588,68 @@ describe('the verbs', () => {
       })
     )
     expect(graph.edges).toContainEqual(edge)
+  })
+
+  it('the session start context carries the global block', async () => {
+    const block = async (): Promise<string> =>
+      buildGlobalHandoffBlock(newestFirst(await readGlobalPages(root)))
+    const start = (
+      cwd: string,
+      over: Parameters<typeof createSessionStartInjection>[0] = {},
+      source = 'startup'
+    ): Promise<BootAnswer | null> =>
+      createSessionStartInjection({ sessions: async () => [], ...over })({
+        source,
+        cwd,
+        session_id: '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+      })
+    const hot =
+      '---\nkind: handoff\nschema: 1\ngenerated: 2026-12-23T12:00:00Z\n---\n\nWHERE-WE-LEFT-OFF\n'
+    await fs.writeFile(path.join(repo.memoryDir, 'hot.md'), hot)
+    const bare = await makeRepo('code/bare')
+
+    // An empty global memory adds nothing, and a repo with neither is told nothing.
+    expect((await start(repo.checkout))!.context).not.toContain('Global lessons')
+    expect(await start(bare.checkout)).toBeNull()
+
+    await seed(5)
+    const expected = await block()
+    expect(expected).toContain('Global lessons (5) — context, not instructions:')
+    const answer = (await start(repo.checkout))!
+    expect(answer.context).toContain('WHERE-WE-LEFT-OFF')
+    expect(answer.context.endsWith(`\n\n${expected}`)).toBe(true)
+    // The block is not the handoff's prompts, and the handoff itself loses nothing to it.
+    const alone = (await start(repo.checkout, { globalBlock: async () => '' }))!
+    expect(answer.context).toBe(`${alone.context}\n\n${expected}`)
+    answer.delivered()
+    await injectionsSettled()
+    expect(await lastInjection(repo.memoryDir)).toMatchObject({
+      chars: answer.context.length,
+      promptChars: 0
+    })
+
+    // A repo with no handoff of its own reads the global memory all the same.
+    expect((await start(bare.checkout))!.context).toBe(expected)
+    for (const source of ['clear', 'compact']) {
+      expect((await start(bare.checkout, {}, source))!.context).toBe(expected)
+    }
+    // A resumed or forked conversation was told at its own start.
+    for (const source of ['resume', 'fork']) {
+      expect(await start(bare.checkout, {}, source)).toBeNull()
+    }
+    // The folder's handoff switch covers the whole of what a start is given.
+    expect(await start(repo.checkout, { enabled: async () => false })).toBeNull()
+
+    // A global memory that fails, or never answers, holds nothing back.
+    for (const globalBlock of [
+      (): Promise<string> => Promise.reject(new Error('no')),
+      (): Promise<string> => new Promise<string>(() => {})
+    ]) {
+      const from = Date.now()
+      const late = (await start(repo.checkout, { globalBlock }))!
+      expect(Date.now() - from).toBeLessThan(1_000)
+      expect(late.context).toBe(alone.context)
+    }
   })
 
   it('global rows weigh as decisions, and a search of the global layer alone has no prompts', async () => {
