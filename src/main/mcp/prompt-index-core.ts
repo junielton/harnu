@@ -22,7 +22,7 @@ import {
 import { PAGES_PER_PAUSE, queryWords, wordSearch } from './memory-words-core'
 import { sanitizeQuoted } from './secret-patterns'
 
-export const PROMPT_INDEX_SCHEMA = 1
+export const PROMPT_INDEX_SCHEMA = 2
 /** The most characters kept of one prompt. */
 export const PROMPT_MAX_CHARS = 2_000
 /** The most prompts kept of one session, the newest. */
@@ -43,7 +43,9 @@ export interface Prompt {
 export interface SessionRead {
   /** Oldest first, at most {@link SESSION_PROMPTS_MAX}. */
   prompts: Prompt[]
-  /** The time of the last message of a person or of Claude. */
+  /** The time of the first message of a person or of Claude: when the session began. */
+  firstAt: string | null
+  /** The time of the last one. */
   lastAt: string | null
 }
 
@@ -55,6 +57,8 @@ export interface IndexedSession extends SessionRead {
   folder: string
   size: number
   mtimeMs: number
+  /** When the transcript was created. */
+  born: number
   /** Where the next read starts: after the last whole line. */
   offset: number
   /** A fingerprint of what was read, so a rewritten file is not taken for a grown one. */
@@ -129,6 +133,7 @@ export function foldPromptLines(lines: Iterable<string>, into: SessionRead): Ses
     const at = timeOf(entry)
     const message = entry.type === 'user' || entry.type === 'assistant'
     if (at && message && entry.isMeta !== true && entry.isSidechain !== true) {
+      if (into.firstAt === null || at < into.firstAt) into.firstAt = at
       if (into.lastAt === null || at > into.lastAt) into.lastAt = at
     }
     const text = typedText(entry)
@@ -148,8 +153,8 @@ function isSession(v: unknown): v is IndexedSession {
   return (
     isObj(v) &&
     ['sessionId', 'path', 'folder', 'mark'].every((key) => typeof v[key] === 'string') &&
-    ['size', 'mtimeMs', 'offset'].every((key) => typeof v[key] === 'number') &&
-    (v.lastAt === null || typeof v.lastAt === 'string') &&
+    ['size', 'mtimeMs', 'born', 'offset'].every((key) => typeof v[key] === 'number') &&
+    ['firstAt', 'lastAt'].every((key) => v[key] === null || typeof v[key] === 'string') &&
     Array.isArray(v.prompts) &&
     v.prompts.every(isPrompt)
   )
@@ -176,8 +181,10 @@ export async function serializeIndex(
         folder: s.folder,
         size: s.size,
         mtimeMs: s.mtimeMs,
+        born: s.born,
         offset: s.offset,
         mark: s.mark,
+        firstAt: s.firstAt,
         lastAt: s.lastAt,
         ...(s.refused ? { refused: true } : {}),
         prompts: s.prompts.map(({ at, text }) => ({ at, text }))
@@ -225,16 +232,28 @@ export interface FoundPrompt {
 }
 
 /**
- * The best prompt of each session that is close to the query, best first, matched and ordered by
- * the word rule pages are found by. A prompt is close when it lacks at most half of the words that
- * count, or holds the query as written: a list filled with weaker ones is mostly noise. The prompts
- * are weighed among themselves, so no page's score moves.
+ * The session that began first. A fork begins with a copy of its parent's records, times included,
+ * so between the two the transcript created first is the older.
+ */
+const older = (a: IndexedSession, b: IndexedSession): number =>
+  byText(a.firstAt ?? '', b.firstAt ?? '') || a.born - b.born || byText(a.sessionId, b.sessionId)
+
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * The prompts close to the query, best first, matched and ordered by the word rule pages are found
+ * by. A prompt is close when it lacks at most half of the words that count, or holds the query as
+ * written: a list filled with weaker ones is mostly noise. The prompts are weighed among
+ * themselves, so no page's score moves.
+ *
+ * Each entry is one text, however many sessions hold it: its holders, the older session first. A
+ * fork repeats what its parent was asked, and the same question takes one place.
  */
 export async function searchPrompts(
   sessions: readonly IndexedSession[],
   query: string,
   pause: () => Promise<unknown>
-): Promise<FoundPrompt[]> {
+): Promise<FoundPrompt[][]> {
   const search = wordSearch(query)
   const all: { session: IndexedSession; prompt: Prompt }[] = []
   for (const session of sessions) {
@@ -252,22 +271,21 @@ export async function searchPrompts(
     .sort(
       (a, b) =>
         compareFound(a.hit, b.hit) ||
-        (a.prompt.at < b.prompt.at ? 1 : a.prompt.at > b.prompt.at ? -1 : 0) ||
-        (a.session.sessionId < b.session.sessionId ? -1 : 1)
+        byText(b.prompt.at, a.prompt.at) ||
+        byText(a.session.sessionId, b.session.sessionId)
     )
-  const seen = new Set<string>()
-  const out: FoundPrompt[] = []
+  const texts = new Map<string, FoundPrompt[]>()
   for (const { hit, session, prompt } of ranked) {
-    if (seen.has(session.sessionId)) continue
-    seen.add(session.sessionId)
-    out.push({
+    let holders = texts.get(prompt.text)
+    if (!holders) texts.set(prompt.text, (holders = []))
+    holders.push({
       session,
       prompt,
       line: hit.matches[0]?.line ?? 1,
       ...(hit.missing ? { missing: hit.missing } : {})
     })
   }
-  return out
+  return [...texts.values()].map((holders) => holders.sort((a, b) => older(a.session, b.session)))
 }
 
 /** Where in `line` the first word of the query stands, in characters. */

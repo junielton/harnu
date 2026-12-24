@@ -88,7 +88,9 @@ const fileName = (checkout: string): string =>
 const inBotHome = (folder: string): boolean =>
   (folder + sep).includes(`${sep}.harnu${sep}bots${sep}`)
 
-const statOrNull = (path: string): Promise<{ size: number; mtimeMs: number } | null> =>
+const statOrNull = (
+  path: string
+): Promise<{ size: number; mtimeMs: number; birthtimeMs: number } | null> =>
   fs.stat(path).catch(() => null)
 
 async function readOrNull(path: string): Promise<string | null> {
@@ -247,11 +249,13 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     // Taken before the read: what is written meanwhile shows as a change next time.
     const stat = await statOrNull(path)
     if (!stat) return null
-    const about = { sessionId, path, folder, size: stat.size, mtimeMs: stat.mtimeMs }
+    const { size, mtimeMs, birthtimeMs: born } = stat
+    const about = { sessionId, path, folder, size, mtimeMs, born }
     const refusedRecord = (lastAt: string | null): IndexedSession => ({
       ...about,
       offset: 0,
       mark: '',
+      firstAt: null,
       lastAt,
       refused: true,
       prompts: []
@@ -268,8 +272,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       stat.size > same.size &&
       (await markOf(path, same.offset)) === same.mark
     const read: SessionRead = grown
-      ? { prompts: [...same.prompts], lastAt: same.lastAt }
-      : { prompts: [], lastAt: null }
+      ? { prompts: [...same.prompts], firstAt: same.firstAt, lastAt: same.lastAt }
+      : { prompts: [], firstAt: null, lastAt: null }
     const offset = await readTranscriptLines(path, grown ? same.offset : 0, (lines) => {
       foldPromptLines(lines, read)
     })
@@ -410,10 +414,22 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       } else if (!denied?.(session.folder)) allowed.push(session)
     }
     const prompts: PromptHit[] = []
-    for (const found of await searchPrompts(allowed, query, pause)) {
+    const answered = new Set<string>()
+    for (const holders of await searchPrompts(allowed, query, pause)) {
       if (prompts.length === ANSWER_PROMPTS_MAX) break
-      if (await statOrNull(found.session.path)) prompts.push(quotePrompt(found, query))
-      else old = true
+      for (const found of holders) {
+        // A transcript that is gone is not answered; the next holder of the same text is.
+        if (!(await statOrNull(found.session.path))) {
+          old = true
+          continue
+        }
+        // Its session may be in the answer already, with a better text.
+        if (!answered.has(found.session.sessionId)) {
+          answered.add(found.session.sessionId)
+          prompts.push(quotePrompt(found, query))
+        }
+        break
+      }
     }
     if (old && mayBuild) void refresh(checkout)
     const building = pending.has(checkout) || pending.has(EVERY)
