@@ -794,19 +794,33 @@ export interface GlobalSummary {
 }
 
 export const GLOBAL_SUMMARY_PAGES_MAX = 5
+/** What the list may add to an answer, in bytes of JSON. */
+const GLOBAL_SUMMARY_MAX_BYTES = 1_024
+const GLOBAL_TITLE_MAX_CHARS = 80
+
+/** A global title as a list or the start block shows it: the page itself keeps the whole one. */
+export function cutGlobalTitle(title: string, max = GLOBAL_TITLE_MAX_CHARS): string {
+  return clipChars(title, max)
+}
 
 /** `pages` come newest first. */
 export function summarizeGlobalPages(
   pages: readonly { page: string; kind: string; title: string }[]
 ): GlobalSummary {
-  return {
+  const shown = pages.slice(0, GLOBAL_SUMMARY_PAGES_MAX)
+  const summary = (max: number): GlobalSummary => ({
     count: pages.length,
-    pages: pages.slice(0, GLOBAL_SUMMARY_PAGES_MAX).map(({ page, kind, title }) => ({
+    pages: shown.map(({ page, kind, title }) => ({
       page,
       kind: `global-${kind}`,
-      title: clipChars(title, READ_TITLE_MAX_CHARS)
+      title: cutGlobalTitle(title, max)
     }))
-  }
+  })
+  // Wide characters and escapes cost more than one byte: the titles give way, never a row.
+  let max = GLOBAL_TITLE_MAX_CHARS
+  let out = summary(max)
+  while (max > 1 && utf8Bytes(JSON.stringify(out)) > GLOBAL_SUMMARY_MAX_BYTES) out = summary(--max)
+  return out
 }
 
 /** What the shell feeds {@link buildMemoryReadAnswer} after scanning the directory. */

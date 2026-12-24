@@ -4,6 +4,7 @@
  * say which client or project it came from. Every sample that has the shape of a secret or of a
  * tracker key is assembled at run time.
  */
+import { summarizeGlobalPages } from '../src/main/mcp/memory-core'
 import { describe, it, expect } from 'vitest'
 import {
   buildGlobalHandoffBlock,
@@ -340,6 +341,13 @@ describe('the page a promotion writes', () => {
 })
 
 describe('buildGlobalHandoffBlock', () => {
+  it('cuts a title the same way the memory_read list does, at 80 with the ellipsis', () => {
+    const page = { page: 'global/rules/l', kind: 'rule', title: 'x'.repeat(120) }
+    const cut = `${'x'.repeat(79)}…`
+    expect(summarizeGlobalPages([page]).pages[0].title).toBe(cut)
+    expect(buildGlobalHandoffBlock([page]).split('\n')[1]).toBe(`- ${cut} · global/rules/l`)
+  })
+
   it('the block and the blank line that joins it stay within 600 characters', () => {
     let longest = 0
     for (let n = 1; n <= 80; n++) {
