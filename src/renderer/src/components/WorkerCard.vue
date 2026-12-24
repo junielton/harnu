@@ -114,7 +114,9 @@ const open = (): void => emit('open', props.worker.id)
     <span class="flex-none text-[11px] leading-4 text-text-3 @max-[760px]:hidden">{{
       result.text
     }}</span>
-    <span class="flex-none font-mono text-[11px] leading-4 text-text-4">{{ finishedOn }}</span>
+    <span class="w-[62px] flex-none text-right font-mono text-[11px] leading-4 text-text-4">{{
+      finishedOn
+    }}</span>
   </button>
 
   <div

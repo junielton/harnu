@@ -50,7 +50,7 @@ function focusTrigger(): void {
 defineExpose({ focusTrigger })
 
 const ITEM =
-  'flex h-12 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2 text-left hover:bg-surface-2 focus-visible:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40'
+  'flex min-h-12 w-full items-center py-1 gap-2.5 rounded-[var(--radius-sm)] px-2 text-left hover:bg-surface-2 focus-visible:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40'
 </script>
 
 <template>
@@ -88,7 +88,7 @@ const ITEM =
           <span class="text-[12.5px] leading-[18px] text-text">{{
             $t('automations.menu.automationName')
           }}</span>
-          <span class="truncate text-[11px] leading-4 text-text-3">{{
+          <span class="text-[11px] leading-4 text-text-3">{{
             $t('automations.menu.automation')
           }}</span>
         </span>
@@ -107,9 +107,7 @@ const ITEM =
           <span class="text-[12.5px] leading-[18px] text-text">{{
             $t('automations.menu.workerName')
           }}</span>
-          <span class="truncate text-[11px] leading-4 text-text-3">{{
-            $t('automations.menu.worker')
-          }}</span>
+          <span class="text-[11px] leading-4 text-text-3">{{ $t('automations.menu.worker') }}</span>
         </span>
       </button>
     </div>
