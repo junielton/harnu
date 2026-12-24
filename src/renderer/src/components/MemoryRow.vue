@@ -4,11 +4,19 @@ import { ChevronRight } from '@lucide/vue'
 /**
  * One row of a memory proposal or page (design.md §6 — Memory pane, "The proposal row"): the head
  * line and, under it, whatever its tab puts there. A row that cannot be folded has no chevron and
- * shows its whole title.
+ * shows its whole title unless its
+ * tab clips it.
  */
 withDefaults(
-  defineProps<{ title: string; kind: string; open?: boolean; collapsible?: boolean }>(),
-  { open: false, collapsible: true }
+  defineProps<{
+    title: string
+    kind: string
+    open?: boolean
+    collapsible?: boolean
+    /** One line for the title of a row that cannot be folded. A foldable row always has one. */
+    clip?: boolean
+  }>(),
+  { open: false, collapsible: true, clip: false }
 )
 defineEmits<{ toggle: [] }>()
 defineSlots<{ default?: () => unknown; cells?: () => unknown }>()
@@ -36,7 +44,7 @@ defineSlots<{ default?: () => unknown; cells?: () => unknown }>()
         />
         <span
           class="min-w-0 flex-1 text-text"
-          :class="collapsible ? 'truncate' : '[overflow-wrap:anywhere]'"
+          :class="collapsible || clip ? 'truncate' : '[overflow-wrap:anywhere]'"
           style="font-size: 12px"
           >{{ title }}</span
         >

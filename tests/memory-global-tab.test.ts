@@ -59,7 +59,8 @@ beforeEach(() => {
   listed = { accepted: [], pending: [] }
   changed = null
   api = {
-    memoryGlobalList: vi.fn(async () => ({ ok: true, data: listed })),
+    // Over IPC every answer is a copy.
+    memoryGlobalList: vi.fn(async () => ({ ok: true, data: structuredClone(listed) })),
     memoryGlobalAccept: vi.fn(async (id: string) => {
       drop(id)
       return { ok: true, data: { page: 'global/rules/retry-once' } }
