@@ -243,12 +243,12 @@ export interface PageFound extends Found {
 }
 
 export interface WordSearch {
-  /** The words that count, as the query wrote them. */
-  words: string[]
   /** Look at one page. Every page searched must pass here: BM25 counts them all. */
   read: (file: MemoryFile) => void
   /** The pages that hold something of the query, once every page has been read. */
   found: (entryOf: (page: string, content: string) => Outline) => PageFound[]
+  /** The words of the query nowhere on a searched page, as the query wrote them. */
+  missingOf: (page: string) => string[]
 }
 
 /** What a page says of itself: its title, and the line of each heading that starts a section. */
@@ -267,6 +267,9 @@ export function wordSearch(query: string): WordSearch {
   const starts = new Set([...keys, ...pieces].map((word) => word.charCodeAt(0)))
   const substring = substringMatcher(query)
   const scans: Scan[] = []
+  /** Which words each of those pages holds. */
+  const heldBy = new Map<string, number>()
+  const missingIn = (held: number): string[] => shown.filter((_, at) => !(held & (1 << at)))
   const df = new Array<number>(keys.length + wholes.length).fill(0)
   let pages = 0
   let totalLength = 0
@@ -344,7 +347,10 @@ export function wordSearch(query: string): WordSearch {
     scan.count.forEach((count, at) => {
       if (count) df[at]++
     })
-    if (scan.held || scan.asWritten.length) scans.push(scan)
+    if (scan.held || scan.asWritten.length) {
+      scans.push(scan)
+      heldBy.set(scan.page, scan.held)
+    }
   }
 
   const weigh = (scan: Scan, title: string): number => {
@@ -372,7 +378,7 @@ export function wordSearch(query: string): WordSearch {
     const enough = scans.filter((scan) => scan.asWritten.length > 0 || bits(scan.held) >= need)
     return (enough.length ? enough : scans).map((scan) => {
       const asWritten = new Set(scan.asWritten)
-      const missing = asWritten.size ? [] : shown.filter((_, at) => !(scan.held & (1 << at)))
+      const missing = asWritten.size ? [] : missingIn(scan.held)
       // A line with the query as written holds every word.
       const holds = new Map<number, number>()
       for (const [line, mask] of scan.lines) holds.set(line, bits(mask))
@@ -407,5 +413,5 @@ export function wordSearch(query: string): WordSearch {
     })
   }
 
-  return { read, found, words: shown }
+  return { read, found, missingOf: (page) => missingIn(heldBy.get(page) ?? 0) }
 }
