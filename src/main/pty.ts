@@ -53,15 +53,17 @@ import {
 import { linkRunSession } from './automations/run-ledger'
 import {
   checkFinal,
-  nearestReal,
   prepareBotSession,
   refusalText,
   resumeOwner,
+  expectStart,
+  lostStart,
   takeBotChild,
   terminalArgv,
   type BotRefusal,
   type BotStart
 } from './bots/bot-sessions'
+import { nearestReal } from './bots/files'
 import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
@@ -533,6 +535,8 @@ export interface CreateOpts {
    * operator's own session to agent traffic.
    */
   spawnedBy?: SpawnOrigin
+  /** Automations P8 S-3: the id main made for this start (`expectStart`), when main asked for it. */
+  startId?: string
   /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
    * `kind === 'shell'`; the PTY still gets NO `sessionKey`, so hibernation, `pty:list`
@@ -1027,6 +1031,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // `operator`, and the folder is where the PTY actually runs (`cwd`), never a renderer claim.
   // An id the registry holds is refused — unless it is a dead operator record (see
   // `reusableOperatorRecord`), which is what a pane restored after a window reload finds.
+  // For the one session the window itself starts as an agent's (the folder menu's WORKTREE.md prompt).
+  ipcMain.handle('pty:startId', (): string => expectStart().id)
+
   ipcMain.handle('pty:create', async (_e, opts: CreateOpts): Promise<string> => {
     const named = opts.terminal
     let terminal: CreateOpts['terminal'] | undefined
@@ -1907,14 +1914,8 @@ async function botCommandLine(
   const from = opts.claudeSessionId
   let start: Pick<BotStart, 'botId' | 'kind' | 'resumes' | 'parent'>
   if (kind === 'claude-new') {
-    const child = agent
-      ? takeBotChild({
-          sessionKey: opts.sessionKey,
-          cwd: opts.cwd ?? '',
-          agentControlled: !!opts.agentControlled,
-          prompt
-        })
-      : undefined
+    const child = takeBotChild({ sessionKey: opts.sessionKey, startId: opts.startId, agent })
+    if (child === 'lost') return { refusal: lostStart() }
     if (!child) return null
     start = { botId: child.botId, kind: 'child', parent: child.parent }
   } else {

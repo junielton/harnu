@@ -235,6 +235,7 @@ export function registerManifestDrain(
           {
             folderPath: folder,
             prompt,
+            startId: undoNote.startId,
             bootOverride: { model: routing.model, effort: routing.effort },
             // BUG-63: present ONLY for a worktree-substrate dispatch — the
             // renderer handler registers this folder (`registerFolderImmediate`,

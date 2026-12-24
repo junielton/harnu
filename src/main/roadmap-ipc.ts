@@ -33,6 +33,7 @@
  * (parse / column / write / boot-prompt / dispatch-gate) live in pure `roadmap-core.ts`.
  */
 
+import { botCanWriteCards } from './bots/git-guard'
 import { ipcMain, app } from 'electron'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -45,6 +46,7 @@ import { snapshotGrants, reserve, release, remainingFor } from './mcp/grant-regi
 import { readMcpAsk } from './mcp/prefs'
 import { registerRoutingPolicyHandlers } from './routing-policy'
 import {
+  UNKNOWN_BOT,
   approvalHashMatches,
   ARTIFACT_CONVENTION_DIRS,
   buildBootPrompt,
@@ -65,6 +67,7 @@ import {
   isColumnStatus,
   lintCardReadiness,
   mintNextCardId,
+  newCardProblem,
   parseCard,
   COLUMN_ORDER,
   replaceCardBody,
@@ -87,7 +90,7 @@ import {
   type RoadmapCard
 } from './roadmap-core'
 import { createRoadmapWatcher, scanRoadmapDir, type RoadmapWatcherHandle } from './roadmap-watcher'
-import { dropCardChild } from './bots/bot-sessions'
+import { confirmStart } from './bots/bot-sessions'
 import { pokeManifestDrain } from './manifest-drain'
 import {
   asksForVerifier,
@@ -129,6 +132,8 @@ export type RoadmapDispatchPlan =
       grantBudgetRemaining: number | null
       /** The bot whose mark the card had when this prompt was read from it. */
       botWrote?: string
+      /** What the window names when it starts this session (`expectStart`). */
+      startId?: string
     }
   | {
       ok: true
@@ -139,6 +144,7 @@ export type RoadmapDispatchPlan =
       /** T104: set only for `reason: 'manifest-stale'` — the "summarized diff". */
       staleFields?: ApprovalStaleField[]
       botWrote?: string
+      startId?: string
     }
   | { ok: false; code: RoadmapWriteCode }
 
@@ -1024,26 +1030,26 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
       // Missions v4 S-26: a card that is the work of a step spawns a session holding that step's verbs.
       if (plan.ok && typeof args?.slug === 'string') {
         await noteBoardCardSpawn(args?.folder ?? '', args.slug, undefined, plan.prompt)
-        noteCardChild(plan.botWrote, plan.prompt)
       }
-      return plan
+      return withStart(plan)
     }
   )
 
   // Automations P8 S-3: the operator confirmed Dispatch (or Generate) of a card a bot wrote, so what starts
-  // is theirs. Until this is said, the prompt starts the bot's child. The mark goes only if the card still
+  // is theirs. Until this is said, the plan starts the bot's child. The mark goes only if the card still
   // says what the operator read; Generate starts a side task and leaves it.
   ipcMain.handle(
     'roadmap:confirmDispatch',
     async (
       _e,
-      args: { folder: string; slug: string; prompt: string; generate?: boolean }
+      args: { folder: string; slug: string; startId: string; generate?: boolean }
     ): Promise<{ ok: true }> => {
-      if (typeof args?.prompt !== 'string') return { ok: true }
-      const read = boardPlans.get(args.prompt)
+      const startId = args?.startId
+      if (typeof startId !== 'string') return { ok: true }
+      const read = boardPlans.get(startId)
       if (!read) return { ok: true }
-      boardPlans.delete(args.prompt)
-      dropCardChild(args.prompt)
+      boardPlans.delete(startId)
+      confirmStart(startId)
       if (!args.generate) {
         await writeCardFields(
           args.folder ?? '',
@@ -1062,12 +1068,7 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
   ipcMain.handle(
     'roadmap:planGenerate',
     (_e, args: { folder: string; slug: string; artifact: string; labels: GeneratorPromptLabels }) =>
-      planGenerateCore(args?.folder ?? '', args?.slug, args?.artifact, args?.labels).then(
-        (plan) => {
-          if (plan.ok) noteCardChild(plan.botWrote, plan.prompt)
-          return plan
-        }
-      )
+      planGenerateCore(args?.folder ?? '', args?.slug, args?.artifact, args?.labels).then(withStart)
   )
 
   // Refund a unit reserved by `planDispatch` when the renderer's spawn failed —
@@ -1288,9 +1289,20 @@ async function buildDispatchPrompt(
   } catch {
     return { ok: false, code: 'not-found' }
   }
-  const card = parseCard(content, String(slug))
+  const card = await dispatchedCard(roadmapDir, content, slug)
   if (!lintSecrets(card.body).ok) return { ok: false, code: 'contains-secret' }
   return { ok: true, prompt: buildBootPrompt(card, labels), card }
+}
+
+/** The card about to start a session. Where a bot can write the file itself, a missing mark says nothing. */
+async function dispatchedCard(
+  roadmapDir: string,
+  content: string,
+  slug: unknown
+): Promise<RoadmapCard> {
+  const card = parseCard(content, String(slug))
+  if (card.botWrote || !(await botCanWriteCards(path.dirname(roadmapDir)))) return card
+  return { ...card, botWrote: UNKNOWN_BOT }
 }
 
 /**
@@ -1416,18 +1428,25 @@ export async function planDispatchCore(
  * confirm is what makes it the operator's (`roadmap:confirmDispatch`), so what they read is kept.
  */
 function askForBotCard(card: RoadmapCard, prompt: string): RoadmapDispatchPlan {
-  boardPlans.set(prompt, computeCardApprovalHash(card))
+  const startId = noteCardChild(card.botWrote).id
+  boardPlans.set(startId, computeCardApprovalHash(card))
   return {
     ok: true,
     mode: 'confirm',
     prompt,
     provenanceAuthor: card.provenance.author,
     reason: 'agent-provenance',
-    botWrote: card.botWrote
+    botWrote: card.botWrote,
+    startId
   }
 }
 
-/** By the prompt shown to the operator: the fingerprint of the card it was built from. */
+/** A plan with the id of its start: the one made with the question, or an ordinary session's. */
+function withStart(plan: RoadmapDispatchPlan): RoadmapDispatchPlan {
+  return plan.ok && !plan.startId ? { ...plan, startId: noteCardChild(plan.botWrote).id } : plan
+}
+
+/** By the id of the start the operator is asked about: the fingerprint of the card they read. */
 const boardPlans = new Map<string, string>()
 
 /**
@@ -1453,7 +1472,7 @@ async function buildGeneratePrompt(
   } catch {
     return { ok: false, code: 'not-found' }
   }
-  const card = parseCard(content, String(slug))
+  const card = await dispatchedCard(roadmapDir, content, slug)
   if (!lintSecrets(card.body).ok) return { ok: false, code: 'contains-secret' }
   return { ok: true, prompt: buildGeneratorPrompt(card, artifact, labels), card }
 }
@@ -1652,7 +1671,7 @@ export async function createCardCore(
   input: CreateCardInput
 ): Promise<{ ok: true; slug: string; card: RoadmapCard } | { ok: false; code: RoadmapWriteCode }> {
   const title = typeof input.title === 'string' ? input.title.trim() : ''
-  if (!title) return { ok: false, code: 'bad-args' }
+  if (!title || newCardProblem({ title })) return { ok: false, code: 'bad-args' }
   const kind = typeof input.kind === 'string' ? input.kind : ''
   if (!isCardKind(kind)) return { ok: false, code: 'bad-args' }
   const complexity = typeof input.complexity === 'string' ? input.complexity : ''

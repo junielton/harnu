@@ -45,7 +45,7 @@ import {
 } from '../roadmap-core'
 import { registerCardSpawn, type Scope } from '../mcp/scope'
 import { noteRunSpawn } from '../automations/tick-sessions'
-import { dropCardChild, noteBotChild } from '../bots/bot-sessions'
+import { expectStart, type ExpectedStart } from '../bots/bot-sessions'
 import { awaitSessionBoot, spawnedSessionId, type BootedSession } from '../mcp/session-boot'
 import { findStepCard, planStepCard, type CardFile } from './cards'
 import type { StepV4 } from './model'
@@ -698,14 +698,11 @@ async function noteSpawnOfCard(at: CardSpawn, boardArg?: BoardIo): Promise<(() =
 }
 
 /**
- * Automations P8 S-3: the session about to start with `prompt` is a child of `bot`, whose mark was on the
- * card the prompt was read from; with no mark, a note an earlier plan of the card left is taken back.
- * Returns the undo. Never fails quietly: without the note the session would start with no gate.
+ * Automations P8 S-3: the start of a card's session, a child of `bot` when its mark was on the card the
+ * prompt was read from. Its id goes to the window with the prompt.
  */
-export function noteCardChild(bot: string | undefined, prompt: string): () => void {
-  if (bot) return noteBotChild({ botId: bot, prompt }).drop
-  dropCardChild(prompt)
-  return () => {}
+export function noteCardChild(bot: string | undefined): ExpectedStart {
+  return expectStart(bot ? { botId: bot } : undefined)
 }
 
 async function noteStepOfCard(
@@ -816,7 +813,7 @@ export function createDrainBinder(): {
   botAt(spawnFolder: string): string | undefined
   cut(worktreePath: string, home: string, slug: string): void
   /** Take the card waiting for `spawnFolder` and leave its note. The returned function undoes the note. */
-  beforeSpawn(spawnFolder: string, prompt?: string): Promise<() => void>
+  beforeSpawn(spawnFolder: string, prompt?: string): Promise<(() => void) & { startId: string }>
 } {
   const dispatching = new Map<string, { home: string; slug: string; botWrote?: string }>()
   const botOf = (folder: string, slug: string): string | undefined => {
@@ -838,11 +835,12 @@ export function createDrainBinder(): {
       const undo = card
         ? await noteSpawnOfCard({ home: card.home, slug: card.slug, spawnFolder, prompt })
         : null
-      const undoChild = noteCardChild(card?.botWrote, prompt ?? '')
-      return () => {
+      const start = noteCardChild(card?.botWrote)
+      const undoBoth = (): void => {
         undo?.()
-        undoChild()
+        start.drop()
       }
+      return Object.assign(undoBoth, { startId: start.id })
     }
   }
 }

@@ -193,8 +193,11 @@ export function useFolderMenuActions(): FolderMenuActions {
    * the repo and PROPOSE a WORKTREE.md (T87 option C). Reuses the T80
    * card-dispatch engine; the human still reviews and commits.
    */
-  function askAgentWorktreeMd(folderPath: string): void {
-    sessions.dispatchCardSession(folderPath, t('folderMenu.worktreeMdAgentPrompt'))
+  async function askAgentWorktreeMd(folderPath: string): Promise<void> {
+    const startId = await window.api.ptyStartId()
+    sessions.dispatchCardSession(folderPath, t('folderMenu.worktreeMdAgentPrompt'), undefined, {
+      startId
+    })
   }
 
   /**

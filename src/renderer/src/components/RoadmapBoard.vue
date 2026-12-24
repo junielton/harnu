@@ -668,9 +668,12 @@ async function onDrop(col: ColumnKey): Promise<void> {
 }
 
 // ---- Dispatch (auto under grant, else human-confirmed) ---------------------
+/** What main answered a dispatch with: the prompt, and the id of the start it is of. */
+type StartPlan = { prompt: string; startId?: string }
 interface DispatchConfirm {
   card: RoadmapCard
   prompt: string
+  startId?: string
   provenanceAuthor: 'human' | 'agent'
   /** Why this dispatch asks a human instead of auto-running (S2 disclosure copy). */
   reason: DispatchConfirmReason
@@ -740,7 +743,7 @@ function writeError(code: RoadmapWriteCode): string {
  */
 async function spawnAndBind(
   card: RoadmapCard,
-  prompt: string,
+  plan: StartPlan,
   routing: ResolvedRouting,
   substrateOverride?: string,
   bind = true
@@ -780,7 +783,9 @@ async function spawnAndBind(
     }
   }
 
-  const dispatch = sessions.dispatchCardSession(spawnFolder, prompt, routing)
+  const dispatch = sessions.dispatchCardSession(spawnFolder, plan.prompt, routing, {
+    startId: plan.startId
+  })
   if (!dispatch.ok) {
     // BUG-40 §3.2: surface the real cause instead of a bare `null`.
     ui.pushToast({
@@ -835,12 +840,13 @@ async function offerDispatch(card: RoadmapCard): Promise<void> {
   // the confirm dialog need the same resolution, kind → table → default.
   const routing = await roadmap.resolveRouting(card.kind)
   if (res.mode === 'auto') {
-    await autoDispatch(card, res.prompt, res.grantId, res.grantBudgetRemaining, routing)
+    await autoDispatch(card, res, res.grantId, res.grantBudgetRemaining, routing)
     return
   }
   dispatchConfirm.value = {
     card,
     prompt: res.prompt,
+    startId: res.startId,
     provenanceAuthor: res.provenanceAuthor,
     reason: res.reason,
     ...(res.staleFields ? { staleFields: res.staleFields } : {}),
@@ -857,7 +863,7 @@ async function offerDispatch(card: RoadmapCard): Promise<void> {
  */
 async function autoDispatch(
   card: RoadmapCard,
-  prompt: string,
+  plan: StartPlan,
   grantId: string | null,
   budgetLeft: number | null,
   routing: ResolvedRouting
@@ -865,7 +871,7 @@ async function autoDispatch(
   if (dispatching.value) return
   dispatching.value = true
   try {
-    const sessionId = await spawnAndBind(card, prompt, routing)
+    const sessionId = await spawnAndBind(card, plan, routing)
     if (!sessionId) {
       if (grantId) await roadmap.releaseDispatch(grantId) // refund the reserved unit
       ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
@@ -923,12 +929,13 @@ async function offerGenerate(card: RoadmapCard, artifact: ArtifactKey): Promise<
   }
   const routing = await roadmap.resolveRouting(card.kind)
   if (res.mode === 'auto') {
-    await autoGenerate(card, res.prompt, res.grantId, res.grantBudgetRemaining, routing)
+    await autoGenerate(card, res, res.grantId, res.grantBudgetRemaining, routing)
     return
   }
   dispatchConfirm.value = {
     card,
     prompt: res.prompt,
+    startId: res.startId,
     provenanceAuthor: res.provenanceAuthor,
     reason: res.reason,
     ...(res.staleFields ? { staleFields: res.staleFields } : {}),
@@ -943,7 +950,7 @@ async function offerGenerate(card: RoadmapCard, artifact: ArtifactKey): Promise<
  *  never binds the spawned session to the card (`spawnAndBind`'s `bind: false`). */
 async function autoGenerate(
   card: RoadmapCard,
-  prompt: string,
+  plan: StartPlan,
   grantId: string | null,
   budgetLeft: number | null,
   routing: ResolvedRouting
@@ -951,7 +958,7 @@ async function autoGenerate(
   if (dispatching.value) return
   dispatching.value = true
   try {
-    const sessionId = await spawnAndBind(card, prompt, routing, undefined, false)
+    const sessionId = await spawnAndBind(card, plan, routing, undefined, false)
     if (!sessionId) {
       if (grantId) await roadmap.releaseDispatch(grantId)
       ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
@@ -1020,23 +1027,19 @@ async function confirmDispatch(): Promise<void> {
       return
     }
     // Before the spawn: until main hears it, a card a bot wrote starts that bot's child.
-    await window.api.roadmapConfirmDispatch({
-      folder: roadmap.folderPath,
-      slug: dc.card.slug,
-      prompt: dc.prompt,
-      ...(dc.isGenerate ? { generate: true } : {})
-    })
+    if (dc.startId) {
+      await window.api.roadmapConfirmDispatch({
+        folder: roadmap.folderPath,
+        slug: dc.card.slug,
+        startId: dc.startId,
+        ...(dc.isGenerate ? { generate: true } : {})
+      })
+    }
     // dc.routing/dc.substrate carry whatever the operator left in the override
     // pickers — prefilled from the routing table / the card's substrate,
     // editable before Allow (T97/T102). `!dc.isGenerate` (T130 S4): a Generate
     // confirm never binds the spawned session to the card.
-    const sessionId = await spawnAndBind(
-      dc.card,
-      dc.prompt,
-      dc.routing,
-      dc.substrate,
-      !dc.isGenerate
-    )
+    const sessionId = await spawnAndBind(dc.card, dc, dc.routing, dc.substrate, !dc.isGenerate)
     if (!sessionId) {
       ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
       return
