@@ -53,7 +53,7 @@ export interface BotRow {
   proposals: BotProposal[]
   /** Proposal files that break a rule. */
   unread: number
-  blocked?: 'badHome' | 'storeUnread'
+  blocked?: 'badHome' | 'homeFailed' | 'storeUnread'
 }
 
 /** What the automation dialog sends to create an automation, without folder and owner. */
@@ -100,7 +100,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     if (Buffer.byteLength(text) > PROPOSAL_LIMIT || parseProposal(text) === null) unread++
   }
   const useful = lastUseful([...runs.values()].flat())
-  const blocked = stored.readOnly ? 'storeUnread' : found.ok ? undefined : 'badHome'
+  const blocked = stored.readOnly ? 'storeUnread' : found.ok ? undefined : found.error
   return {
     bot,
     path: home,
@@ -133,6 +133,7 @@ async function get(id: unknown): Promise<{ row: BotRow; who: string } | BotRefus
   const bot = stored.bots.find((b) => b.id === id)
   if (!bot) return refuse('gone')
   const row = await rowOf(bot, stored)
+  if (row.blocked === 'homeFailed') return refuse('homeFailed', 'home')
   const rules = path.join(row.path, 'bot.md')
   const who = row.blocked === 'badHome' ? '' : readInHome(row.path, rules, WHOLE_FILE)
   return { row, who: await Promise.resolve(who).catch(() => '') }

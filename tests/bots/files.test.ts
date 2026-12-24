@@ -411,7 +411,44 @@ describe('reads a bounded number of suggestions', () => {
         fs.writeFile(path.join(dir, `p${i}.json`), good(`t${i}`))
       )
     )
+    // The oldest breaks a rule. It is one of the five that are not read, so it does not count twice.
+    await fs.writeFile(path.join(dir, 'fits.json'), '{}')
+    await fs.utimes(path.join(dir, 'fits.json'), 1000, 1000)
     expect(await unread()).toBe(5)
+  })
+})
+
+// An administrator reads everything, so there is nothing to see as one.
+describe.skipIf(process.getuid?.() === 0)('a home that cannot be read', () => {
+  it.each([
+    ['.', 0o000],
+    ['memory', 0o000],
+    ['journal', 0o000],
+    ['proposals', 0o000],
+    // Its names can be listed, but nothing about them can be read.
+    ['memory', 0o444]
+  ])('blocks only its own bot: %s with mode %i', async (part, mode) => {
+    const { bot, path: home } = await save()
+    const eve = await save({ name: 'Eve' })
+    for (const at of [home, eve.path]) await fs.writeFile(path.join(at, 'memory', 'a.md'), 'x')
+    const folder = path.join(home, part)
+    await fs.chmod(folder, mode)
+    try {
+      const rows = await call<BotRow[]>('bots:list')
+      expect(rows.map((r) => [r.bot.name, r.blocked, r.notes])).toEqual([
+        ['Ada', 'homeFailed', 0],
+        ['Eve', undefined, 1]
+      ])
+      const refused = { ok: false, field: 'home', error: 'homeFailed' }
+      expect(await call('bots:get', bot.id)).toEqual(refused)
+      expect(await call('bots:save', draft({ id: bot.id, name: 'New' }))).toEqual(refused)
+      expect((await storedBots()).map((b) => b.name)).toEqual(['Ada', 'Eve'])
+      await expect(readBotContext(bot, [], '2026-12-24')).rejects.toThrow('HOME_FAILED')
+      expect(await call('bots:get', eve.bot.id)).toMatchObject({ who: 'Plans my day.\n' })
+    } finally {
+      await fs.chmod(folder, 0o755)
+    }
+    expect((await call<BotRow[]>('bots:list'))[0].blocked).toBeUndefined()
   })
 })
 
