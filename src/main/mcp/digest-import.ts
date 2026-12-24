@@ -7,19 +7,13 @@
 
 import { homedir } from 'node:os'
 import { promises as fs } from 'node:fs'
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
-import { ownerRepoFor } from '../gc/gc-orphan-digest'
+import { ownersOfRemovedFolders } from './removed-folder-owner'
 import { DIGEST_GATE, digestTargetAllowed } from './digest-core'
 import { LONG_IDLE_MS, type ImportArgs, type ImportOutcome } from './digest-engine'
 import { readLastMessageAt } from './digest-import-date'
-import {
-  listDigestNames,
-  listSubagentTranscripts,
-  readTranscriptFacts,
-  repoHadPath
-} from './digest-io'
+import { listDigestNames, listSubagentTranscripts, readTranscriptFacts } from './digest-io'
 import { hasDigestFile } from './digest-state'
 import type { TranscriptFacts } from './digest-transcript'
 import { formatMemoryDate, resolveMemoryCheckout } from './memory-core'
@@ -57,7 +51,14 @@ export function importSessions(folders: readonly FolderEntry[]): ImportSession[]
 }
 
 /** Why a session of this memory is not imported. */
-export type ImportSkip = 'has-digest' | 'running' | 'too-short' | 'off' | 'busy'
+export type ImportSkip =
+  | 'has-digest'
+  | 'running'
+  | 'too-short'
+  | 'off'
+  | 'busy'
+  /** Git did not answer whether its removed folder was this repository's. */
+  | 'unchecked'
 
 export interface ImportCounts {
   written: number
@@ -139,26 +140,6 @@ async function checkoutOf(folder: string): Promise<string> {
   return resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId)
 }
 
-/**
- * The checkout a removed folder was part of, or null where nothing on disk tells. A folder below a
- * repository may have been a repository, or a worktree of one, with a memory and a switch of its own.
- */
-async function checkoutThatHad(owner: string, folder: string): Promise<string | null> {
-  // A plain folder is no owner: each folder below it had a memory of its own.
-  const repoId = (await probeGitMeta(owner)).repoId
-  if (!repoId) return null
-  const checkout = resolveMemoryCheckout(owner, repoId)
-  const rel = relative(owner, folder)
-  // Kept beside the repository: its place in a `<repo>-worktrees` folder named the owner.
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return checkout
-  let anchor = dirname(folder)
-  while (!(await exists(anchor)) && dirname(anchor) !== anchor) anchor = dirname(anchor)
-  // What is left of the path stands in another repository.
-  if ((await checkoutOf(anchor)) !== checkout) return null
-  if (rel.startsWith(join('.claude', 'worktrees') + sep)) return checkout
-  return (await repoHadPath(owner, rel)) ? checkout : null
-}
-
 /** Whether the session, or a subagent of it, ran a git command that can change history. */
 async function ranGit(s: ImportSession, facts: TranscriptFacts): Promise<boolean> {
   const inFacts = (f: TranscriptFacts): boolean =>
@@ -172,7 +153,7 @@ async function ranGit(s: ImportSession, facts: TranscriptFacts): Promise<boolean
 
 /** Whether no session is left that a later import could still give its digest. */
 const nothingLeft = (skipped: ImportCounts['skipped']): boolean =>
-  !skipped.running && !skipped.busy && !skipped.off
+  !skipped.running && !skipped.busy && !skipped.off && !skipped.unchecked
 
 const add = (to: ImportCounts['skipped'], why: ImportSkip): void => {
   to[why] = (to[why] ?? 0) + 1
@@ -220,30 +201,17 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     const all = await deps.sessions()
     const live = await deps.liveIds()
 
-    // One look per folder: many sessions share one.
-    const folders = new Map<string, Promise<{ gone: boolean; checkout: string | null }>>()
-    const known = new Set<string>([checkout])
-    const present = new Map<string, boolean>()
+    // One look per folder: many sessions share one. The removed ones are all asked about together,
+    // so that a repository's history is walked once.
+    const present = new Map<string, Promise<string>>()
+    const gone: string[] = []
     for (const folder of new Set(all.map((s) => s.folder))) {
-      const there = await exists(folder)
-      present.set(folder, there)
-      if (there) known.add(await checkoutOf(folder))
+      if (job.stop) break
+      if (await exists(folder)) present.set(folder, checkoutOf(folder))
+      else gone.push(folder)
     }
-    const place = (folder: string): Promise<{ gone: boolean; checkout: string | null }> => {
-      let found = folders.get(folder)
-      if (!found) {
-        found = (async () => {
-          if (present.get(folder)) return { gone: false, checkout: await checkoutOf(folder) }
-          const owner = await ownerRepoFor(folder, [...known], {
-            exists,
-            isCheckout: async (p) => !!(await probeGitMeta(p)).repoId
-          })
-          return { gone: true, checkout: owner ? await checkoutThatHad(owner, folder) : null }
-        })()
-        folders.set(folder, found)
-      }
-      return found
-    }
+    const owners = await ownersOfRemovedFolders(gone, { of: checkout, cancelled: () => job.stop })
+    if (job.stop) return set(checkout, { phase: 'idle' })
 
     // Listed once for the whole count; the engine asks again right before each write.
     const digests = await listDigestNames((await resolveMemoryLocation(checkout)).memoryDir)
@@ -256,16 +224,24 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       setting: { enabled: boolean; since?: string }
     }[] = []
     for (const s of all) {
+      if (job.stop) break
       if (s.sidechain || seen.has(s.sessionId)) continue
-      const at = await place(s.folder)
-      if (at.checkout !== checkout) continue
+      const owner = owners.get(s.folder)
+      const removed = !!owner
+      // Git did not say: counted here, where it may belong, and imported nowhere this time.
+      const unchecked = owner?.kind === 'unchecked' && owner.checkouts.includes(checkout)
+      const mine = removed
+        ? owner.kind === 'owner' && owner.checkout === checkout
+        : (await present.get(s.folder)) === checkout
+      if (!mine && !unchecked) continue
       seen.add(s.sessionId)
       if (hasDigestFile(digests, s.sessionId)) add(skipped, 'has-digest')
+      else if (unchecked) add(skipped, 'unchecked')
       else if (isRunning(s, live)) add(skipped, 'running')
       else {
-        const setting = await deps.setting(s.folder, at.gone ? checkout : undefined)
+        const setting = await deps.setting(s.folder, removed ? checkout : undefined)
         if (!setting.enabled) add(skipped, 'off')
-        else toRead.push({ s, gone: at.gone, setting })
+        else toRead.push({ s, gone: removed, setting })
       }
     }
 
