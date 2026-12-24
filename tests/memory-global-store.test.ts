@@ -23,6 +23,7 @@ import { mkRealTmpAsync } from './helpers/tmp'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { appendMemoryEntry, queryMemory, readMemoryGraph } from '../src/main/mcp/memory-store'
 import { parseMemoryPromote, parseMemoryRead, parseMemoryQuery } from '../src/main/mcp/validate'
+import * as promptIndex from '../src/main/mcp/prompt-index'
 import { SAFE_GRANT_VERBS } from '../src/main/mcp/tool-catalog'
 import { OBSERVE_MCP_ALLOW } from '../src/main/scheduler-core'
 
@@ -578,6 +579,29 @@ describe('the verbs', () => {
       })
     )
     expect(graph.edges).toContainEqual(edge)
+  })
+
+  it('global rows weigh as decisions, and a search of the global layer alone has no prompts', async () => {
+    // Nothing accepted yet: no rows, and nothing failed.
+    const none = { scope: 'global' as const, globalRoot: root }
+    expect(await queryMemory(repo.memoryDir, 'walrus', none)).toMatchObject({
+      graph: 'on',
+      pages: []
+    })
+    const lesson = await writePage(repo, 'rule-walrus', 'Walrus backoff', 'Back off twice.')
+    await acceptProposal(root, await proposed(repo, lesson), { now: NOW, home })
+    await fs.rm(path.join(repo.memoryDir, 'pages'), { recursive: true })
+
+    // The first hit of its kind scores the whole of 1 / (60 + 1), as a decision would.
+    const answer = await queryMemory(repo.memoryDir, 'walrus', none)
+    expect(answer.pages.map((p) => p.score)).toEqual([Number((1 / 61).toFixed(4))])
+
+    const prompts = vi.spyOn(promptIndex, 'searchPromptIndex').mockResolvedValue({})
+    await call('memory_query', { query: 'walrus', scope: 'global' })
+    expect(prompts).not.toHaveBeenCalled()
+    await call('memory_query', { query: 'walrus' })
+    expect(prompts).toHaveBeenCalledOnce()
+    prompts.mockRestore()
   })
 
   it('answers the same with an empty global root as with none', async () => {
