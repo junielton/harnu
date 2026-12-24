@@ -54,11 +54,16 @@ const LANE_GAP = 72
 const ROW_GAP = 96
 const LEVEL_GAP = 48
 const FRAMED_LEVEL_GAP = 68
-/** A clear band this wide ends a row: more than a lane gap, less than a row gap. */
-const ROW_BAND = 84
+/**
+ * A clear band this wide ends a row: more than a lane gap, less than a row gap. The pane's
+ * router reads it too, so the layout and the arrows agree on what a row is.
+ */
+export const ROW_BAND = 84
 const TEXT_GAP = 12
 const TEXT_ABOVE_GAP = 48
 const PILL_CLEARANCE = 40
+/** An arrow label's pill is this much wider than its text, here and as the pane draws it. */
+export const PILL_PADDING = 22
 /** What a frame's outline adds around the nodes it names; more on top, for its name. */
 export const FRAME_MARGIN = 18
 export const FRAME_MARGIN_TOP = 34
@@ -155,7 +160,7 @@ export function nodeSize(input: NodeSizeInput): { width: number; height: number 
 
 /** The width of an arrow label's pill. */
 function pillWidth(label: string): number {
-  return even(Math.max(...lineLengths(label, Infinity)) * CHAR_WIDTH * SMALL_FONT + 22)
+  return even(Math.max(...lineLengths(label, Infinity)) * CHAR_WIDTH * SMALL_FONT + PILL_PADDING)
 }
 
 // ── shared ──────────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@
  * Wrapping is DRAWING ONLY. Nothing here, and nothing that calls it, writes the lines back into
  * a label, so a Save writes the label as typed.
  */
+import { PILL_PADDING } from '../../../../main/canvas-layout'
 
 /** The shapes whose label wraps. An unknown kind draws as a box and wraps as one. */
 export type WrapKind = 'box' | 'ellipse' | 'diamond'
@@ -158,8 +159,7 @@ export function wrapLabel(
 
 export const PILL_FONT_SIZE = 11
 export const PILL_HEIGHT = 24
-/** A pill is this much wider than its text. */
-export const PILL_PADDING = 22
+export { PILL_PADDING }
 
 /** A fully round pill around a text `textWidth` wide, centred on 0,0. */
 export function pillPath(textWidth: number): string {
