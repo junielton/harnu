@@ -739,6 +739,37 @@ describe('what the detail discloses about permissions', () => {
     await settle()
     expect(allowed().text()).toContain('permission checks off')
   })
+
+  it('an unrelated change of the worker reads nothing again', async () => {
+    const read = says('default')
+    await openWith(read)
+    pushWorkers!({ workers: [worker('one', { contextPercent: 41 })] })
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(allowed().text()).toContain('Approvals still come to you')
+  })
+
+  it('a red note stays while the mode is read again', async () => {
+    const read = vi.fn<() => Promise<unknown>>(async () => ({
+      kind: 'mode',
+      mode: 'bypassPermissions'
+    }))
+    await openWith(read)
+    read.mockReturnValue(new Promise(() => {}))
+    pushWorkers!({ workers: [worker('one', { wakeCount: 4 })] })
+    await settle()
+    expect(red()).toBe(true)
+    expect(allowed().text()).toContain('permission checks off')
+  })
+
+  it('a mild line does not stay while the mode is read again', async () => {
+    const mild = vi.fn<() => Promise<unknown>>(async () => ({ kind: 'mode', mode: 'default' }))
+    await openWith(mild)
+    mild.mockReturnValue(new Promise(() => {}))
+    pushWorkers!({ workers: [worker('one', { wakeCount: 4 })] })
+    await settle()
+    expect(allowed().text()).toBe('Checking…')
+  })
 })
 
 describe('find', () => {
