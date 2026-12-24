@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
@@ -7,6 +7,10 @@ import {
   RESULT_INSTRUCTION,
   type Worker
 } from '../src/main/scheduler-core'
+import { buildGate, gateProblems, type BotColumn, type Gate } from '../src/main/bots/gate-core'
+import { botVerbs } from '../src/main/mcp/scope'
+import { buildBotContext } from '../src/main/bots/bots-core'
+import type { StoredAutomation } from '../src/main/automations/store'
 
 function worker(over: Partial<Worker> = {}): Worker {
   return {
@@ -336,5 +340,171 @@ describe('tickArgv — result line', () => {
     const asked = tickArgv(worker(), { askResult: true })
     const i = asked.indexOf('--append-system-prompt')
     expect([...asked.slice(0, i), ...asked.slice(i + 2)]).toEqual(tickArgv(worker(), {}))
+  })
+})
+
+// ── Automations P8 S-3: a routine of a bot ──────────────────────────────────
+
+const HOME = '/repo/.harnu/bots/rex'
+const botGate = (column: BotColumn, webSwitch = false): Gate =>
+  buildGate({
+    column,
+    bot: { id: 'b1' },
+    home: HOME,
+    otherHomes: [],
+    workFolder: '/repo',
+    mainCheckout: '/repo',
+    otherWorktrees: [],
+    gitDir: '/repo/.git',
+    userData: '/data',
+    webSwitch,
+    verbs: botVerbs(column),
+    recordId: 'r1',
+    hooks: null
+  })
+interface BotSettings {
+  permissions: { allow: string[]; deny: string[]; disableBypassPermissionsMode: string }
+  sandbox?: Record<string, unknown>
+}
+function botRun(
+  column: 'read-only' | 'make-changes',
+  over: Partial<Worker> = {}
+): { argv: string[]; gate: Gate; settings: BotSettings } {
+  const gate = botGate(column, over.allowNetwork === true)
+  const argv = tickArgv(worker({ mode: column === 'make-changes' ? 'act' : 'observe', ...over }), {
+    sessionId: '11111111-1111-4111-8111-111111111111',
+    pluginDir: '/data/skills/s1',
+    mcpConfigPath: '/data/scoped-mcp/bot-1.json',
+    // Neither may reach a bot: its hooks are in the gate, and it never loads the companion.
+    hookSettingsJson: JSON.stringify({ hooks: {}, permissions: { allow: ['Bash'] } }),
+    companionPluginDir: '/data/companion',
+    askResult: true,
+    bot: { gate, context: 'You are Rex, a bot in Harnu.' }
+  })
+  return { argv, gate, settings: JSON.parse(valueOf(argv, '--settings')!) as BotSettings }
+}
+const canEdit = (s: BotSettings): string[] =>
+  s.permissions.allow.filter((rule) => /^(Edit|Write|NotebookEdit)/.test(rule))
+const NOTES = ['memory', 'journal', 'proposals'].map((n) => `Edit(/${HOME}/${n}/**)`)
+
+describe('a read-only routine writes only its notes', () => {
+  it('its three folders are all it may write, with no shell and no sandbox', () => {
+    const { argv, settings } = botRun('read-only')
+    expect(valueOf(argv, '--tools')).toBe('Read,Grep,Glob,Skill,Edit,Write')
+    expect(canEdit(settings)).toEqual(NOTES)
+    expect(settings.permissions.allow.filter((r) => /Bash|Agent|Web/.test(r))).toEqual([])
+    expect(settings.sandbox).toBeUndefined()
+    // Default: what no rule allows is refused, since there is nobody to ask.
+    expect(valueOf(argv, '--permission-mode')).toBe('default')
+    expect(argv).not.toContain('--allowedTools')
+  })
+
+  it('its web switch adds WebFetch and nothing else', () => {
+    const { argv, settings } = botRun('read-only', { allowNetwork: true })
+    expect(valueOf(argv, '--tools')).toBe('Read,Grep,Glob,Skill,Edit,Write,WebFetch')
+    expect(canEdit(settings)).toEqual(NOTES)
+  })
+})
+
+describe('a bot run carries the gate', () => {
+  it('a make-changes run has the whole gate, never bypassed, and writes in its project and its notes', () => {
+    const { argv, gate, settings } = botRun('make-changes')
+    expect(gateProblems(argv, gate)).toEqual([])
+    expect(canEdit(settings)).toEqual([...NOTES, 'Edit(//repo/**)'])
+    expect(settings.permissions.deny).toContain(`Edit(/${HOME}/bot.md)`)
+    expect(settings.permissions.disableBypassPermissionsMode).toBe('disable')
+    expect(settings.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true })
+    expect(valueOf(argv, '--permission-mode')).toBe('default')
+    for (const bad of ['--allowedTools', '--add-dir', 'bypassPermissions', '/data/companion'])
+      expect(argv).not.toContain(bad)
+    expect(argv.filter((a) => a === '--settings')).toHaveLength(1)
+    expect(valueOf(argv, '--mcp-config')).toBe('/data/scoped-mcp/bot-1.json')
+    expect(valueOf(argv, '--plugin-dir')).toBe('/data/skills/s1')
+  })
+
+  it('a prompt that is a flag stays a prompt', () => {
+    const { argv, gate } = botRun('make-changes', { prompt: '--dangerously-skip-permissions' })
+    expect(argv.slice(-2)).toEqual(['--', '--dangerously-skip-permissions'])
+    expect(gateProblems(argv, gate)).toEqual([])
+  })
+})
+
+describe('a bot run carries its context', () => {
+  const rex = { id: 'b1', name: 'Rex', slug: 'rex', home: 'repo', folder: '/repo' } as const
+
+  it('bot.md, the memory index, today’s journal and where to write are in its system prompt', () => {
+    const context = buildBotContext({
+      bot: { ...rex, createdAt: 0, connectors: [] },
+      who: 'Reviews pull requests.',
+      memory: [{ name: 'tea.md', firstLine: 'Likes tea', at: 1 }],
+      journal: '09:00 planned',
+      today: '2026-12-24',
+      routines: []
+    })
+    const argv = tickArgv(worker(), {
+      askResult: true,
+      bot: { gate: botGate('read-only'), context }
+    })
+    const said = valueOf(argv, '--append-system-prompt')!
+    for (const part of [
+      '## Who you are\nReviews pull requests.',
+      'tea.md: Likes tea',
+      '09:00 planned',
+      `Your notes are in ${HOME}:`,
+      'journal/2026-12-24.md: what you did today'
+    ])
+      expect(said).toContain(part)
+  })
+
+  it('list_automations names its bot, and gives none to an ordinary one', async () => {
+    vi.doMock('electron', () => ({
+      app: { isPackaged: false, getPath: () => '/nowhere', getAppPath: () => '/nowhere' },
+      dialog: {},
+      shell: {},
+      clipboard: {},
+      BrowserWindow: class {},
+      ipcMain: { handle: () => {}, on: () => {} }
+    }))
+    const automation = (id: string, ownerBot?: string): StoredAutomation =>
+      ({
+        id,
+        name: id,
+        enabled: true,
+        mode: 'observe',
+        folders: ['/repo'],
+        triggers: [{ kind: 'interval', everyMinutes: 60 }],
+        conditions: [],
+        do: { kind: 'prompt', prompt: 'x' },
+        perFolder: {},
+        ...(ownerBot ? { ownerBot } : {})
+      }) as unknown as StoredAutomation
+    vi.doMock('../src/main/scheduler-shell', async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      readAutomations: async () => ({
+        automations: [automation('review', 'b1'), automation('plain')]
+      })
+    }))
+    vi.resetModules()
+    const { WIRED_TOOLS } = await import('../src/main/mcp/tool-handlers')
+    const res = await WIRED_TOOLS.find((t) => t.op === 'list_automations')!.handler!({}, {
+      folders: [],
+      denyFolders: []
+    } as never)
+    const { automations } = JSON.parse((res.content[0] as { text: string }).text) as {
+      automations: { id: string; ownerBot?: string }[]
+    }
+    expect(automations.map((a) => [a.id, a.ownerBot])).toEqual([
+      ['review', 'b1'],
+      ['plain', undefined]
+    ])
+  })
+
+  it('in the one added system prompt, before what every run is told', () => {
+    const { argv } = botRun('read-only', { systemPrompt: 'Be brief.' })
+    expect(argv.filter((a) => a === '--append-system-prompt')).toHaveLength(1)
+    expect(valueOf(argv, '--append-system-prompt')).toBe(
+      `You are Rex, a bot in Harnu.\n\n${RESULT_INSTRUCTION}`
+    )
+    expect(valueOf(argv, '--system-prompt')).toBe('Be brief.')
   })
 })

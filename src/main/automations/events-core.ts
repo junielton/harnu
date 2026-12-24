@@ -7,6 +7,7 @@
 
 import { globToRegExp, matchesGlob } from '../review-core'
 import type { TaskState } from '../hook-state'
+import { holdsRuns } from '../scheduler-failure-core'
 import { checkState } from '../pr-stack-core'
 import { GITHUB_LOGIN_RE, type ReaderIssue, type ReaderPr } from './github-reader-core'
 import type { Automation, Condition, OwnProbe, Trigger, Trust } from './types'
@@ -453,7 +454,7 @@ export function wantedSources(
   for (const a of automations) {
     if (!a.enabled) continue
     for (const folder of a.folders) {
-      if (a.perFolder[folder]?.paused) continue
+      if (holdsRuns(a.perFolder[folder]?.paused)) continue
       for (const t of a.triggers) {
         if (t.kind === 'session') wanted.session = true
         else if (t.kind === 'mission') wanted.missionFolders.add(folder)
@@ -670,7 +671,7 @@ export function wantedGithub(
   for (const a of automations) {
     if (!a.enabled) continue
     for (const folder of a.folders) {
-      if (a.perFolder[folder]?.paused) continue
+      if (holdsRuns(a.perFolder[folder]?.paused)) continue
       for (const t of a.triggers) {
         if (t.kind === 'pr') {
           wanted.pr.add(folder)

@@ -14,20 +14,25 @@ import { randomUUID } from 'node:crypto'
 import {
   automationDays,
   automationProjectState,
+  checkBotSandbox,
   deleteAutomation,
   dropAutomationDays,
+  lastSandboxCheck,
   moveAutomationDays,
   onAutomationsChange,
   putAutomation,
   readAutomations,
+  readBots,
   removeUnmigrated,
   rewriteAutomations,
+  routineRefusals,
   runAutomationNow,
   stopAutomationRun,
   tryAgain,
   unmigratedNeed,
   WorkerNotFoundError
 } from '../scheduler-shell'
+import { sandboxLine, sandboxText, type BotRefusal, type BotRefusalKey } from '../bots/bot-sessions'
 import { loadRuns } from '../scheduler-store'
 import { isProjectPath, needsPeople } from './events-core'
 import { githubReader, type CollaboratorsRead } from './github-reader'
@@ -74,6 +79,8 @@ export type AutomationView = StoredAutomation & {
    */
   offAt?: number
   projects: AutomationProject[]
+  /** Automations P8: a bot's routine that does not start, and why, as a key of `automations.bot.*`. */
+  blocked?: { key: BotRefusalKey; params: Record<string, string> }
   days: DaySummary['days']
   lastUsefulAt?: number
   usefulThisWeek: number
@@ -93,7 +100,7 @@ export interface AutomationsChange {
 
 const PUSH_EVERY_MS = 250
 
-function view(a: StoredAutomation): AutomationView {
+function view(a: StoredAutomation, no?: BotRefusal): AutomationView {
   const counted = automationDays(a.id)
   return {
     ...a,
@@ -107,6 +114,7 @@ function view(a: StoredAutomation): AutomationView {
         ...(missingSkills.length > 0 ? { missingSkills } : {})
       }
     }),
+    ...(no ? { blocked: { key: no.key, params: no.params } } : {}),
     days: counted.days,
     ...(counted.lastUsefulAt !== undefined ? { lastUsefulAt: counted.lastUsefulAt } : {}),
     usefulThisWeek: counted.usefulThisWeek
@@ -115,7 +123,8 @@ function view(a: StoredAutomation): AutomationView {
 
 async function list(): Promise<AutomationList> {
   const { automations, readOnly } = await readAutomations()
-  return { items: automations.map(view), ...(readOnly ? { readOnly } : {}) }
+  const no = await routineRefusals(automations)
+  return { items: automations.map((a) => view(a, no.get(a.id))), ...(readOnly ? { readOnly } : {}) }
 }
 
 async function get(id: string): Promise<AutomationView | null> {
@@ -371,13 +380,26 @@ export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
   refreshNeeds()
 }
 
+/** What the last check of the sandbox leaves the operator to do. */
+function sandboxAdvice(): NeedsInput['sandbox'] {
+  const check = lastSandboxCheck()
+  if (!check || check.ok) return undefined
+  const line = sandboxLine(check.why, check.command)
+  if (!line) return undefined
+  return {
+    note: { key: `automations.bot.${line.key}`, params: line.params },
+    english: sandboxText(line),
+    ...(check.command ? { command: check.command } : {})
+  }
+}
+
 async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: number }> {
-  const { automations } = await readAutomations()
+  const { automations, bots } = await readBots()
   const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
   const owed = await unmigratedNeed()
   // The old file's time orders the row; read only when there is a row to order.
   const unmigrated = owed ? { ...owed, since: await oldFileTime() } : null
-  return { automations, watchdogs, unmigrated, now: Date.now() }
+  return { automations, bots, sandbox: sandboxAdvice(), watchdogs, unmigrated, now: Date.now() }
 }
 
 /**
@@ -594,6 +616,8 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
   // read at boot and that is deleted before the first push is still known here, so `removed` names it.
   const sent = new Map<string, string>()
   ipcMain.handle('automations:list', async () => {
+    // The screen opens: a bot's routine may be held, or free again.
+    void checkBotSandbox().catch((e) => console.warn('[bots] the sandbox was not checked', e))
     const read = await list()
     for (const a of read.items) sent.set(a.id, JSON.stringify(a))
     return read

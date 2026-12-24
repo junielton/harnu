@@ -3517,6 +3517,8 @@ const listAutomationsHandler: Handler = async (args, ctx) => {
           id: a.id,
           name: a.name,
           kind: 'automation' as const,
+          // Automations P8: the bot it is a routine of.
+          ...(a.ownerBot !== undefined ? { ownerBot: a.ownerBot } : {}),
           mode: a.mode,
           enabled: a.enabled,
           ...(interval?.kind === 'interval' ? { everyMinutes: interval.everyMinutes } : {}),
@@ -4798,6 +4800,8 @@ function actorOf(
   // Missions v4 S-25: a session Harnu spawned IS the session id in its credential. An argument never
   // names it (so a verifier that built its step stays a builder), and the observe worker of a folder is
   // a Harnu worker bound to that folder: it reads any mission of it and never writes.
+  // A bot reads the missions of its folder the same way (Automations P8); no verb of its list writes one.
+  if (ctx.caller?.kind === 'bot') return { ok: true, actor: { kind: 'worker' } }
   if (ctx.caller?.kind === 'scoped') {
     const scope = ctx.caller.scope
     return scope.role === 'observer'

@@ -5055,6 +5055,18 @@
     "new": "Nova",
     "newHere": "Nova aqui",
     "caption": "Roda no relógio e em eventos do GitHub, de sessões, missões, cards e arquivos. Nada roda com o Harnu fechado.",
+    "bot": {
+      "noSandbox": "{routine} está pausada: este computador não consegue proteger as regras de {bot} enquanto executa comandos",
+      "noSandboxLinux": "Instale o que falta: {command}",
+      "cannotStart": "O bubblewrap está instalado, mas este sistema não permite que ele inicie.",
+      "badHome": "{path} é um link para outro lugar, por isso {bot} não executa.",
+      "homeGone": "{path} não existe, por isso {bot} não executa. Salve as instruções para criar de novo.",
+      "homeFailed": "O Harnu não consegue ler nem criar {path}, por isso {bot} não executa.",
+      "storeUnread": "O Harnu não conseguiu ler as automações, por isso os bots não iniciam.",
+      "gateLost": "{bot} não iniciou, porque a proteção das regras não estava ativa. Reinicie o Harnu e avise se acontecer de novo.",
+      "gone": "O bot desta rotina foi removido, por isso ela não executa.",
+      "noResume": "As sessões daqui não podem ser retomadas: não foi possível ler um registro de sessão de {bot}, e o Harnu não sabe quais são dele. Inicie uma nova."
+    },
     "needs": {
       "title": "Precisa de você",
       "signIn": "O login do {service} expirou, então {name} está pausada",

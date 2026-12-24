@@ -14,6 +14,7 @@ import { injectHookSettings } from './hook-settings-blob'
 import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
+import { withGate, type Gate } from './bots/gate-core'
 import type { WorkerPause } from './scheduler-failure-core'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
@@ -485,6 +486,11 @@ export interface TickContext {
    */
   sessionId?: string
   /**
+   * Automations P8 S-3: this is a bot's run. Its gate decides every tool, permission, setting and hook
+   * of the line, and `context` is what the bot is told (`bots/bot-sessions.ts#prepareBotSession`).
+   */
+  bot?: { gate: Gate; context: string }
+  /**
    * Automations P5 S-4 (R-6): the event run's `Trigger:` line, put before the prompt. Built only from
    * enum values and ids (`events-core.ts`); anything that is not one line starting `Trigger: ` is
    * dropped here too.
@@ -545,14 +551,15 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
 
   const flags: string[] = []
 
-  if (ctx.companionPluginDir) flags.push(...headlessFlag.pluginDir(ctx.companionPluginDir))
+  const { bot } = ctx
+  if (ctx.companionPluginDir && !bot) flags.push(...headlessFlag.pluginDir(ctx.companionPluginDir))
   if (ctx.pluginDir) flags.push(...headlessFlag.pluginDir(ctx.pluginDir))
 
   // Born lean: the user's MCP servers and settings are dropped, and the Harnu
   // preamble is never injected — it describes UI a headless tick cannot use.
-  flags.push(...headlessFlag.strictMcpConfig())
+  if (!bot) flags.push(...headlessFlag.strictMcpConfig())
   if (ctx.mcpConfigPath) flags.push(...headlessFlag.mcpConfig(ctx.mcpConfigPath))
-  flags.push(...headlessFlag.settingSources(''))
+  if (!bot) flags.push(...headlessFlag.settingSources(''))
   flags.push(...headlessFlag.noSessionPersistence())
   if (ctx.sessionId) flags.push(...headlessFlag.sessionId(ctx.sessionId))
   // Always `json` (BUG-115). The alternative branch selected `stream-json` for
@@ -562,7 +569,9 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // that only made the reader wrong is not an option worth keeping.
   flags.push(...headlessFlag.outputFormat('json'))
 
-  if (worker.mode === 'act') {
+  if (bot) {
+    // Nothing here: what a bot may do is in its gate alone, added below.
+  } else if (worker.mode === 'act') {
     flags.push(...headlessFlag.permissionMode('bypassPermissions'))
     if (ctx.mcpConfigPath) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
     flags.push(...headlessFlag.disallowedTools(ACT_TOOLS_DENY))
@@ -589,7 +598,8 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
 
   if (worker.systemPrompt)
     flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
-  if (ctx.askResult) flags.push(...headlessFlag.appendSystemPrompt(RESULT_INSTRUCTION))
+  const added = [...(bot ? [bot.context] : []), ...(ctx.askResult ? [RESULT_INSTRUCTION] : [])]
+  if (added.length > 0) flags.push(...headlessFlag.appendSystemPrompt(added.join('\n\n')))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no
@@ -603,6 +613,8 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
     prompt: { at: 'end', text: prompt },
     flags
   })
+
+  if (bot) return withGate(argv, bot.gate)
 
   // Harnu's own hooks, injected as an inline `--settings` source (BUG-111). A
   // tick runs with `--setting-sources ''`, which drops the user's

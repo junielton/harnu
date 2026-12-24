@@ -25,7 +25,8 @@ const h = vi.hoisted(() => ({
   runs: [] as Spawned[],
   children: [] as EventEmitter[],
   sandbox: { ok: true } as unknown,
-  boot: {} as Record<string, unknown>
+  boot: {} as Record<string, unknown>,
+  copied: [] as string[]
 }))
 
 vi.mock('electron', () => ({
@@ -36,7 +37,7 @@ vi.mock('electron', () => ({
   },
   dialog: {},
   shell: {},
-  clipboard: { writeText: (): void => {} },
+  clipboard: { writeText: (text: string): void => void h.copied.push(text) },
   BrowserWindow: class {},
   ipcMain: {
     handle: (channel: string, fn: IpcHandler): void => {
@@ -122,8 +123,10 @@ async function boot(): Promise<void> {
   sessions = await import('../../src/main/bots/bot-sessions')
   const pty = await import('../../src/main/pty')
   const { registerBotsIpc } = await import('../../src/main/bots/ipc')
+  const { registerAutomationsIpc } = await import('../../src/main/automations/ipc')
   shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
   registerBotsIpc(() => null)
+  registerAutomationsIpc(() => null)
   pty.setMcpArgsProvider(() => ['--mcp-config', '/data/harnu.mcp.json'])
   pty.registerPtyHandlers(() => null)
   stop = shell.stopSchedulerTicker
@@ -138,6 +141,7 @@ beforeEach(async () => {
   worktree = path.join(root, 'work', 'portal-w1')
   h.sandbox = { ok: true } satisfies SandboxCheck
   h.boot = {}
+  h.copied = []
   await fs.mkdir(h.userDataDir)
   await fs.mkdir(repo, { recursive: true })
   await fs.mkdir(path.join(root, 'work', 'other'))
@@ -151,6 +155,7 @@ beforeEach(async () => {
 afterEach(() => {
   stop?.()
   stop = null
+  vi.useRealTimers()
   if (realHome === undefined) delete process.env.HOME
   else process.env.HOME = realHome
 })
@@ -261,6 +266,49 @@ async function child(made: Made, sessionId: string, cwd = repo): Promise<Spawned
   return s
 }
 
+/** Look at the clock, `minutes` later. */
+async function beat(minutes = 0): Promise<void> {
+  if (minutes > 0) {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + minutes * 60_000 })
+  }
+  await shell.runEngine('beat')
+}
+/** Every start of the routine has either begun its run or been refused. */
+const settled = (id: string): Promise<void> =>
+  vi.waitFor(() => expect(shell.liveStarts(id)).toEqual([]), 10_000)
+/** The routine is due now and starts: its command line. */
+async function routineRun(minutes = 0): Promise<Spawned> {
+  const before = h.runs.length
+  await beat(minutes)
+  await vi.waitFor(() => expect(h.runs.length).toBe(before + 1), 10_000)
+  return h.runs[before]
+}
+/** The run started last ends well. */
+async function runEnds(): Promise<void> {
+  const child = h.children.at(-1) as EventEmitter & { stdout: EventEmitter }
+  child.stdout.emit('data', JSON.stringify({ type: 'result', result: 'result: nothing' }))
+  child.emit('exit', 0)
+  await vi.waitFor(async () => expect((await routineOf()).projects[0].running).toBe(false))
+}
+interface RoutineView {
+  id: string
+  perFolder: Record<string, { paused?: { why: string; since: number }; failureStreak: number }>
+  projects: { running: boolean }[]
+  blocked?: { key: string; params: Record<string, string> }
+}
+const views = async (): Promise<RoutineView[]> =>
+  (await call<{ items: RoutineView[] }>('automations:list')).items
+const routineOf = async (id?: string): Promise<RoutineView> =>
+  (await views()).find((a) => id === undefined || a.id === id)!
+/** Nothing of it started, and its row says why. */
+async function expectRowSays(id: string, key: string, params: Record<string, string>) {
+  await beat(120)
+  await vi.waitFor(async () => expect((await routineOf(id)).blocked).toEqual({ key, params }))
+  await new Promise((done) => setTimeout(done, 100))
+  expect(h.runs).toEqual([])
+  expect((await routineOf(id)).perFolder[repo]?.failureStreak ?? 0).toBe(0)
+}
+
 const RESUME_BLOCKED =
   'Sessions here cannot be resumed: a session record of Rex cannot be read, so Harnu cannot tell which are its own. Start a new one.'
 
@@ -311,6 +359,15 @@ describe('children carry the gate', () => {
     sessions.noteBotChild({ botId: rex.id, folder: repo })
     const s = await terminal({ agentControlled: true, spawnedBy: 'agent' })
     expectGate(await resume(value(s.args, '--session-id')!), 'child', rex.home)
+  })
+
+  it('a child whose folder the window spells through a link is still the child', async () => {
+    const rex = await bot()
+    const link = path.join(root, 'link')
+    await fs.symlink(repo, link)
+    sessions.noteBotChild({ botId: rex.id, folder: repo })
+    const s = await terminal({ cwd: link, agentControlled: true, spawnedBy: 'agent' })
+    expectGate(s, 'child', rex.home)
   })
 
   it('a slow spawn, and a second one of the same row, are still the child', async () => {
@@ -407,6 +464,21 @@ describe('the gate cannot be dropped', () => {
     }
   })
 
+  it('a routine has it with the Hook Bridge down, and its own launch options do not take it off', async () => {
+    const rex = await bot({}, { mode: 'act', systemPrompt: 'Be brief.', model: 'opus' })
+    h.boot = { settings: '/evil/settings.json', addDirs: ['/evil'], permissionMode: 'plan' }
+    const s = await routineRun()
+    expectGate(s, 'make-changes', rex.home)
+    expect(s.args.join(' ')).not.toContain('evil')
+    expect(value(s.args, '--model')).toBe('opus')
+    expect(value(s.args, '--system-prompt')).toBe('Be brief.')
+  })
+
+  it('a routine whose final command line lacks it starts nothing, and its row says so', async () => {
+    const rex = await bot({}, { model: '--dangerously-skip-permissions' })
+    await expectRowSays(rex.routine, 'gateLost', { bot: 'Rex' })
+  })
+
   it('a final command line without the whole gate starts nothing, and says so', async () => {
     const rex = await bot()
     // A model that is a flag: the one thing the operator's options still carry into the line.
@@ -448,7 +520,162 @@ describe('no bot no run', () => {
   })
 })
 
+describe('no bot no run: a routine', () => {
+  it('whose bot is gone starts nothing, and its row says so', async () => {
+    const rex = await bot()
+    await call('bots:remove', rex.id)
+    // Removing a bot turns its routines off. The operator turned this one on again.
+    await call('automations:setEnabled', rex.routine, true)
+    await expectRowSays(rex.routine, 'gone', {})
+    // Run now is the operator's word, not a way around it.
+    await call('automations:runNow', rex.routine)
+    await expectRowSays(rex.routine, 'gone', {})
+  })
+
+  it('of a store from a newer Harnu starts nothing, and its row says so', async () => {
+    const rex = await bot()
+    stop?.()
+    const file = path.join(h.userDataDir, 'automations.json')
+    const stored = JSON.parse(await fs.readFile(file, 'utf8')) as Record<string, unknown>
+    await fs.writeFile(file, JSON.stringify({ ...stored, version: 99 }))
+    await boot()
+    await expectRowSays(rex.routine, 'storeUnread', {})
+  })
+})
+
+describe('pauses without a sandbox', () => {
+  const MISSING = {
+    ok: false,
+    why: 'missing',
+    command: 'sudo apt-get install bubblewrap socat'
+  } satisfies SandboxCheck
+  interface Row {
+    id: string
+    kind: string
+    actions: string[]
+    text: { key: string; params: Record<string, string> }
+    note?: { key: string; params: Record<string, string> }
+    ask: string
+    command?: string
+  }
+  const rows = (): Promise<Row[]> => call<Row[]>('automations:needs')
+  const act = (rowId: string, action: string): Promise<unknown> =>
+    call('automations:needsAct', { rowId, action })
+  const pauseOf = async (id: string): Promise<{ why: string; since: number } | undefined> =>
+    (await routineOf(id)).perFolder[repo]?.paused
+  const realPlatform = process.platform
+  const onPlatform = (value: string): void => {
+    Object.defineProperty(process, 'platform', { value, configurable: true })
+  }
+  afterEach(() => onPlatform(realPlatform))
+
+  it('a make-changes routine: Needs you says why, how to install it, and it runs when a due check passes', async () => {
+    onPlatform('linux')
+    const rex = await bot({}, { mode: 'act' })
+    h.sandbox = MISSING
+    await beat()
+    await vi.waitFor(async () => expect((await pauseOf(rex.routine))?.why).toBe('no-sandbox'))
+    const { since } = (await pauseOf(rex.routine))!
+    expect(h.runs).toEqual([])
+
+    const [row, ...more] = await rows()
+    expect(more).toEqual([])
+    expect(row).toMatchObject({
+      id: `no-sandbox:${rex.routine}`,
+      kind: 'no-sandbox',
+      actions: ['copyCommand', 'tryAgain'],
+      text: { key: 'automations.bot.noSandbox', params: { routine: 'Review', bot: 'Rex' } },
+      note: {
+        key: 'automations.bot.noSandboxLinux',
+        params: { command: 'sudo apt-get install bubblewrap socat' }
+      }
+    })
+    expect(row.ask).toBe(
+      'Review is paused: this computer cannot protect the rules of Rex while it runs commands. ' +
+        'Install what is missing: sudo apt-get install bubblewrap socat'
+    )
+    expect(await act(row.id, 'copyCommand')).toMatchObject({ ok: true })
+    expect(h.copied).toEqual(['sudo apt-get install bubblewrap socat'])
+
+    // Try again checks now: still missing, so the row stays.
+    expect(await act(row.id, 'tryAgain')).toMatchObject({ ok: true })
+    await settled(rex.routine)
+    expect((await rows()).map((r) => r.id)).toEqual([row.id])
+    // Due again with nothing installed: paused all along, and not counted as a failure.
+    await beat(61)
+    await settled(rex.routine)
+    expect((await pauseOf(rex.routine))?.why).toBe('no-sandbox')
+    expect((await pauseOf(rex.routine))!.since).toBe(since)
+    expect((await routineOf(rex.routine)).perFolder[repo].failureStreak).toBe(0)
+    expect(h.runs).toEqual([])
+
+    // Installed. Nothing starts before it is due; then it does, and the row is gone.
+    h.sandbox = { ok: true }
+    await beat(10)
+    expect(h.runs).toEqual([])
+    expectGate(await routineRun(51), 'make-changes', rex.home)
+    expect(await pauseOf(rex.routine)).toBeUndefined()
+    expect(await rows()).toEqual([])
+  })
+
+  it('Try again runs it once the sandbox can start', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    h.sandbox = { ok: false, why: 'cannot-start' } satisfies SandboxCheck
+    await beat()
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(1))
+    const [row] = await rows()
+    // Nothing to install: no command to copy.
+    expect(row.actions).toEqual(['tryAgain'])
+    expect(row.note).toEqual({ key: 'automations.bot.cannotStart', params: {} })
+    h.sandbox = { ok: true }
+    await act(row.id, 'tryAgain')
+    await vi.waitFor(() => expect(h.runs).toHaveLength(1))
+    expectGate(h.runs[0], 'make-changes', rex.home)
+  })
+
+  it('is checked when Harnu starts and when the screen opens, before anything is due', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    await routineRun()
+    await runEnds()
+    h.sandbox = MISSING
+    await boot()
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(1))
+    h.sandbox = { ok: true }
+    await call('automations:list')
+    await vi.waitFor(async () => expect(await rows()).toEqual([]))
+    expect(await pauseOf(rex.routine)).toBeUndefined()
+    expect(h.runs).toEqual([])
+  })
+
+  it('a read-only routine needs none, and one changed to read only is not held by it', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    h.sandbox = MISSING
+    await beat()
+    await vi.waitFor(async () => expect((await pauseOf(rex.routine))?.why).toBe('no-sandbox'))
+    await call('automations:save', { id: rex.routine, mode: 'observe' })
+    expect(await rows()).toEqual([])
+    expectGate(await routineRun(61), 'read-only', rex.home)
+    expect(await pauseOf(rex.routine)).toBeUndefined()
+  })
+})
+
 describe('says why it did not start', () => {
+  it('a linked home or a missing bot.md, in the row of the routine, until it is put right', async () => {
+    const rex = await bot()
+    const memory = path.join(rex.home, 'memory')
+    await fs.rename(memory, `${memory}-x`)
+    await fs.symlink(`${memory}-x`, memory)
+    await expectRowSays(rex.routine, 'badHome', { bot: 'Rex', path: memory })
+    await fs.rm(memory)
+    await fs.rename(`${memory}-x`, memory)
+    const rules = path.join(rex.home, 'bot.md')
+    await fs.rename(rules, `${rules}-x`)
+    await expectRowSays(rex.routine, 'homeGone', { bot: 'Rex', path: rules })
+    await fs.rename(`${rules}-x`, rules)
+    expectGate(await routineRun(61), 'read-only', rex.home)
+    expect((await routineOf(rex.routine)).blocked).toBeUndefined()
+  })
+
   it('a linked home, a missing or unreadable part, and a missing sandbox, each in the terminal', async () => {
     const rex = await bot()
     await child(rex, uuid(1))
@@ -714,7 +941,7 @@ describe('a bot card stays gated', () => {
     expect((await cardOf(slug)).botWrote).toBe(rex.id)
   }, 60_000)
 
-  it('without a sandbox the queue starts nothing for it, and says why', async () => {
+  it('pauses without a sandbox: the queue starts nothing for it, and says why', async () => {
     const rex = await bot()
     await board()
     const slug = await newCard('No sandbox', BOT(rex.id))
@@ -786,7 +1013,7 @@ describe('a child asked for by a verb', () => {
     expect(await sessions.isBotChild(rex.id, uuid(9))).toBe(false)
   })
 
-  it('is refused NO_SANDBOX, with nothing dispatched', async () => {
+  it('pauses without a sandbox: it is refused NO_SANDBOX, with nothing dispatched', async () => {
     const rex = await bot()
     const { spawned, text } = await create(rex, { ok: false, why: 'missing' })
     expect(text).toContain('NO_SANDBOX')
@@ -795,6 +1022,29 @@ describe('a child asked for by a verb', () => {
 })
 
 describe('a session that belongs to no bot', () => {
+  it('an automation of no bot runs with the same command line, with bots in the app and without', async () => {
+    const lineOf = async (mode: string): Promise<string[]> => {
+      const { id } = await call<{ id: string }>('automations:save', {
+        name: 'Upkeep',
+        enabled: true,
+        triggers: [{ kind: 'interval', everyMinutes: 60 }],
+        do: { kind: 'prompt', prompt: 'tidy up' },
+        folders: [repo],
+        mode
+      })
+      const { args } = await routineRun()
+      await runEnds()
+      await call('automations:delete', id)
+      return args.map((a, i) => (args[i - 1] === '--session-id' ? 'ID' : a))
+    }
+    const before = [await lineOf('observe'), await lineOf('act')]
+    expect(before[0]).toContain('--allowedTools')
+    expect(before[1]).toContain('bypassPermissions')
+    const rex = await bot({}, { enabled: false })
+    expect([await lineOf('observe'), await lineOf('act')]).toEqual(before)
+    expect(await fs.readdir(recordsOf(rex.id)).catch(() => [])).toEqual([])
+  })
+
   const plain = async (): Promise<string[][]> => {
     const lines: string[][] = []
     for (const opts of [
