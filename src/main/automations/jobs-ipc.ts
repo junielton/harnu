@@ -138,6 +138,8 @@ export interface WorkerDraft {
   limits?: Limits
   pr?: { repo: string; number: number }
   sourceSessionId?: string
+  /** The user cleared the brief: the engine writes none from `sourceSessionId`. */
+  noBrief?: boolean
 }
 
 export type WorkerAnswer =
