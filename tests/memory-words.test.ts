@@ -2,7 +2,7 @@
  * U4 S-5 — `memory_query` finds by words: the words of a plain question, not the question as one
  * string. Driven through `queryMemory` on invented pages under a tmp dir.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { substringMatcher } from '../src/main/mcp/memory-rank-core'
@@ -803,5 +803,21 @@ describe('U4 S-5 delta 3 — rules the verifier found untested', () => {
     await write({ 'pages/rule-a': '# A\n\nvite here\n' })
     const answer = await queryMemory(dir, 'vite e.g')
     expect(missingOf(answer)).toEqual({ 'pages/rule-a': undefined })
+  })
+})
+
+describe('U4 S-5 delta 3 — no stretch grows with the memory', () => {
+  it('gives the process back between pages while it weighs them, as while it reads', async () => {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 200; i++) files[`sessions/s${i}`] = '# s\n\npoller\n'
+    await write(files)
+    const turns = vi.spyOn(globalThis, 'setImmediate')
+    try {
+      await queryMemory(dir, 'poller')
+      // Three turns in 200 pages read, and three in 200 weighed.
+      expect(turns.mock.calls.length).toBeGreaterThanOrEqual(6)
+    } finally {
+      turns.mockRestore()
+    }
   })
 })
