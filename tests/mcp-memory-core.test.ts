@@ -145,8 +145,11 @@ describe('configurable storage location (T89)', () => {
       ).toBe('/home/u/repo/.harnu/memory')
     })
 
-    it('falls back to in-project for a central record with no root at all', () => {
-      const broken = { mode: 'central' } as unknown as MemoryLocationConfig
+    it.each([
+      ['no root at all', { mode: 'central' }],
+      ['a number for its root', { mode: 'central', root: 7 }]
+    ])('falls back to in-project for a central record with %s', (_, record) => {
+      const broken = record as unknown as MemoryLocationConfig
       expect(resolveMemoryDir('/home/u/repo', '/home/u/repo/.git', broken)).toBe(
         resolveMemoryDir('/home/u/repo', '/home/u/repo/.git')
       )

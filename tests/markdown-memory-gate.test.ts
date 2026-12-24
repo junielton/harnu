@@ -176,9 +176,11 @@ describe('a memory page in central storage', () => {
     expect(await refusal(path.join(memory, 'hot.md'))).toBe('outside-roots')
   })
 
-  it('refuses plainly when a per-project override says central and names no root', async () => {
-    const broken = { mode: 'central' } as unknown as (typeof h.overrides)[string]
-    h.overrides[repo] = broken
+  it.each([
+    ['names no root', { mode: 'central' }],
+    ['names a number as its root', { mode: 'central', root: 7 }]
+  ])('refuses plainly when a per-project override says central and %s', async (_, record) => {
+    h.overrides[repo] = record as unknown as (typeof h.overrides)[string]
     expect(await refusal(path.join(memory, 'hot.md'))).toBe('outside-roots')
     // Nor for a path under a root that no setting names, where every record is looked at.
     const elsewhere = path.join(tmp, 'x', centralMemoryFolderName(repo), 'hot.md')
@@ -333,6 +335,88 @@ describe('memory:graph', () => {
         got: 'opens'
       })
     }
+  })
+
+  type Drawn = {
+    ok: true
+    data: {
+      memoryDir: string
+      nodes: { id: string; file: string; title: string }[]
+      edges: { from: string; to: string }[]
+    }
+  }
+
+  /** The graph of `repo`, with its memory in central storage or in the project, and what a click says. */
+  async function drawnIn(
+    storage: 'central' | 'in-project',
+    build: (memoryDir: string, outside: string) => Promise<void>
+  ): Promise<{ ids: string[]; clicks: string[]; result: Drawn }> {
+    if (storage === 'in-project') await writeGlobalMemoryConfig({ mode: 'in-project' })
+    const dir = storage === 'central' ? memory : path.join(repo, '.harnu', 'memory')
+    await write(path.join(dir, 'hot.md'), '# hot\n')
+    await write(path.join(dir, 'decisions.md'), '# D\n')
+    await write(path.join(dir, 'pages', 'gotcha-a.md'), '# A\n\n[[decisions]]\n')
+    await build(dir, path.join(tmp, 'outside'))
+    const result = (await graph(repo)) as Drawn
+    const clicks: string[] = []
+    for (const node of result.data.nodes) {
+      const got = await read(path.join(result.data.memoryDir, node.file))
+      clicks.push(`${node.id}: ${got.ok ? 'opens' : got.code}`)
+    }
+    return { ids: result.data.nodes.map((n) => n.id).sort(), clicks: clicks.sort(), result }
+  }
+
+  const opening = (ids: string[]): string[] => ids.map((id) => `${id}: opens`)
+  const linking = '[[decisions]]\n'
+
+  it.each(['central', 'in-project'] as const)(
+    '%s storage: draws no dot-named page and no linked page',
+    async (storage) => {
+      const { ids, clicks, result } = await drawnIn(storage, async (dir, outside) => {
+        await write(path.join(dir, 'roadmap', '.draft.md'), linking)
+        await write(path.join(dir, '.scratch.md'), linking)
+        const secret = await write(path.join(outside, 'secret.md'), `# Secret title\n\n${linking}`)
+        await fs.symlink(secret, path.join(dir, 'aside.md'))
+        await fs.mkdir(path.join(dir, 'roadmap'), { recursive: true })
+        await fs.symlink(secret, path.join(dir, 'roadmap', 'linked.md'))
+      })
+
+      expect(ids).toEqual(['decisions', 'hot', 'pages/gotcha-a'])
+      expect(clicks).toEqual(opening(ids))
+      expect(JSON.stringify(result)).not.toContain('Secret title')
+    }
+  )
+
+  const linkedFolder = async (dir: string, outside: string): Promise<void> => {
+    await write(path.join(outside, 'T1.md'), `# Card\n\n${linking}`)
+    await fs.symlink(outside, path.join(dir, 'roadmap'))
+  }
+
+  it('central storage: draws no page of a folder that is a link, a click would refuse it', async () => {
+    const { ids, clicks, result } = await drawnIn('central', linkedFolder)
+
+    expect(await refusal(path.join(memory, 'roadmap', 'T1.md'))).toBe('symlink')
+    expect(ids).toEqual(['decisions', 'hot', 'pages/gotcha-a'])
+    expect(clicks).toEqual(opening(ids))
+    expect(result.data.edges).toEqual([{ from: 'pages/gotcha-a', to: 'decisions' }])
+  })
+
+  it('in-project storage: draws the pages of a folder that is a link, they open', async () => {
+    const { ids, clicks } = await drawnIn('in-project', linkedFolder)
+
+    expect(ids).toEqual(['decisions', 'hot', 'pages/gotcha-a', 'roadmap/T1'])
+    expect(clicks).toEqual(opening(ids))
+  })
+
+  it('central storage: draws nothing when the memory folder itself is a link', async () => {
+    const { ids } = await drawnIn('central', async (dir) => {
+      const real = path.join(tmp, 'real-memory')
+      await fs.rename(dir, real)
+      await fs.symlink(real, dir)
+    })
+
+    expect(await refusal(path.join(memory, 'decisions.md'))).toBe('symlink')
+    expect(ids).toEqual([])
   })
 
   it('refuses a folder Harnu does not know', async () => {
