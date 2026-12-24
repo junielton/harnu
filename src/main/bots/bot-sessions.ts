@@ -32,6 +32,7 @@ import {
   type BotColumn,
   type Gate
 } from './gate-core'
+import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
 // ---- Why a session does not start ------------------------------------------------------------
@@ -647,8 +648,8 @@ export function terminalArgv(input: {
   return withGate(
     [
       ...base,
-      ...(model ? ['--model', model] : []),
-      ...(effort ? ['--effort', effort] : []),
+      ...(model ? [CLAUDE_HEADLESS_FLAG.model, model] : []),
+      ...(effort ? [CLAUDE_HEADLESS_FLAG.effort, effort] : []),
       ...(ready.context ? ['--append-system-prompt', ready.context] : []),
       ...(ready.mcpConfigPath ? ['--mcp-config', ready.mcpConfigPath] : []),
       ...(pluginDir ? ['--plugin-dir', pluginDir] : []),
