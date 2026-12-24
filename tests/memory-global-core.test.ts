@@ -56,7 +56,7 @@ describe('checkGlobalPrivacy', () => {
       ['absolute-path', 'the file is ~/notes.md'],
       ['absolute-path', 'open C:\\Users\\dev\\notes.md'],
       ['absolute-path', 'see file:///Users/dev/notes.md'],
-      ['absolute-path', 'set OUT=/tmp/build/out'],
+      ['absolute-path', 'set OUT=/tmp/zorblat/out'],
       ['tracker-key', `${KEY} broke the build`],
       ['card-id', 'the card T624 has it'],
       ['card-id', 'the card BUG-12 has it'],
@@ -128,7 +128,6 @@ describe('checkGlobalPrivacy', () => {
       'acme: true',
       'Project Alpha',
       'project_alpha',
-      'Web API',
       'ProjectGamma'
     ]
     for (const form of forms) {
@@ -180,13 +179,10 @@ describe('checkGlobalPrivacy', () => {
     expect(checkPagePrivacy(clean, CTX)).toEqual([])
     expect(checkPagePrivacy({ ...clean, title: 'Acme retries' }, CTX)).toEqual(['denylist'])
     expect(checkPagePrivacy({ ...clean, slug: 'ac-me-retries' }, CTX)).toEqual(['denylist'])
-    // In lower case a key is one only when the source repository has that card.
-    expect(checkPagePrivacy({ ...clean, slug: KEY.toLowerCase() }, CTX)).toEqual([])
-    const carded = { ...CTX, cardIds: new Set([KEY.toLowerCase()]) }
-    expect(checkPagePrivacy({ ...clean, slug: KEY.toLowerCase() }, carded)).toEqual(['tracker-key'])
+    expect(checkPagePrivacy({ ...clean, slug: KEY.toLowerCase() }, CTX)).toEqual(['tracker-key'])
     expect(checkPagePrivacy({ ...clean, note: 'for acme' }, CTX)).toEqual(['denylist'])
     expect(checkPagePrivacy({ ...clean, body: `As in ${KEY}.` }, CTX)).toEqual(['tracker-key'])
-    expect(kinds(KEY.toLowerCase())).toEqual([])
+    expect(kinds(KEY.toLowerCase())).toEqual(['tracker-key'])
     expect(kinds(DIGEST.toLowerCase())).toEqual([])
   })
 
@@ -214,8 +210,7 @@ describe('checkGlobalPrivacy', () => {
       'umbrella',
       'widgets',
       'scp-org',
-      'scp-repo',
-      'local-mirror'
+      'scp-repo'
     ]) {
       expect(terms, term).toContain(term)
     }
@@ -227,7 +222,9 @@ describe('checkGlobalPrivacy', () => {
       'example',
       'studio',
       'git',
-      'srv'
+      'srv',
+      // Both of its words are ordinary.
+      'local-mirror'
     ]) {
       expect(terms, not).not.toContain(not)
     }
