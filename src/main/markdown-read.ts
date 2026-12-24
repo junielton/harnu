@@ -11,7 +11,11 @@ import {
   resolveEffectiveMemoryConfig,
   sanitizeMemoryConfig
 } from './memory-location'
-import { resolveMemoryCheckout, resolveMemoryDir } from './mcp/memory-core'
+import {
+  isCentralMemoryFolderName,
+  resolveMemoryCheckout,
+  resolveMemoryDir
+} from './mcp/memory-core'
 import { listGraphPages } from './mcp/memory-store'
 import {
   isNotesAssetPath,
@@ -184,9 +188,6 @@ export async function markdownReadGate(
   return { ok: true }
 }
 
-/** `<repo name>--<hash8 of the main checkout>`, the folder of one repo under a central root. */
-const CENTRAL_DIR_NAME = /--[0-9a-f]{8}$/
-
 /** The folders of a memory that hold pages. */
 const PAGE_FOLDERS = new Set(['pages', 'roadmap', 'sessions', 'archive', 'learning'])
 
@@ -195,7 +196,7 @@ function centralPage(resolved: string): { dir: string; id: string } | null {
   if (!resolved.endsWith('.md') || resolved.includes('\0')) return null
   // A page is one or two segments deep: `hot.md`, `pages/<slug>.md`.
   for (const dir of [path.dirname(resolved), path.dirname(path.dirname(resolved))]) {
-    if (!CENTRAL_DIR_NAME.test(path.basename(dir))) continue
+    if (!isCentralMemoryFolderName(path.basename(dir))) continue
     const segments = path.relative(dir, resolved).split(path.sep)
     if (segments.some((s) => s.startsWith('.'))) continue
     if (segments.length === 2 && !PAGE_FOLDERS.has(segments[0])) continue

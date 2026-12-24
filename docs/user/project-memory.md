@@ -131,6 +131,7 @@ Pages that link to each other are drawn together, the biggest group first; group
 - With the keyboard alone you can reach those buttons, but you cannot move the board or open a page from it.
 
 - A page with no link to or from it is not drawn, so a memory without links shows an empty note.
+- A box is only drawn for a page you can open. Hidden files (a name that starts with a dot) and pages that are links to a file somewhere else are left out; search still finds their words. With central storage, so are the pages of a folder that is itself a link.
 - With more than 300 linked pages, the 300 with the most links are drawn and a line above the board says how many there are.
 - The header's reload button reads every page again.
 - **Fit to view** on a large memory shows its shape; the titles are then too small to read.

@@ -69,7 +69,8 @@ import {
   type MemoryFile,
   type MemoryLocationConfig,
   type MemoryStorageMode,
-  type Provenance
+  type Provenance,
+  isCentralMemoryFolderName
 } from './memory-core'
 import {
   markPageRetracted,
@@ -1086,7 +1087,8 @@ async function updateLinkIndex(
       ids.slice(i, i + LINK_READ_BATCH).map(async (page) => {
         try {
           const source = path.join(memoryDir, `${page}.md`)
-          const stat = await fs.stat(source)
+          // `lstat`: a link is not a page of the graph, and what it points to is never read.
+          const stat = await fs.lstat(source)
           if (!stat.isFile()) return
           const known = stored && Object.hasOwn(stored.pages, page) ? stored.pages[page] : null
           if (known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
@@ -1170,9 +1172,26 @@ export const MEMORY_GRAPH_CAP = 300
 /** Pages drawn with or without a link. */
 const ALWAYS_IN_GRAPH = new Set(['decisions', 'hot'])
 
+/** The folder of a page id, `''` for the memory folder itself. */
+const folderOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('/')))
+
+/**
+ * The folders of pages a central memory holds through a link. The read exception follows no link
+ * under the central root, so a click on their pages would be refused. In a project it opens.
+ */
+async function linkedFolders(memoryDir: string, ids: string[]): Promise<Set<string>> {
+  if (!isCentralMemoryFolderName(path.basename(memoryDir))) return new Set()
+  const linked = await Promise.all(
+    [...new Set(['', ...ids.map(folderOf)])].map(async (folder) =>
+      (await lstatMaybe(path.join(memoryDir, folder)))?.isSymbolicLink() ? folder : null
+    )
+  )
+  return new Set(linked.filter((folder) => folder !== null))
+}
+
 /**
  * The pages that link to each other: every page with a link, plus `hot` and `decisions`, at most
- * {@link MEMORY_GRAPH_CAP} of them, the most linked first and then by id.
+ * {@link MEMORY_GRAPH_CAP} of them, the most linked first and then by id. Only pages a click opens.
  */
 export async function readMemoryGraph(
   memoryDir: string,
@@ -1181,9 +1200,13 @@ export async function readMemoryGraph(
   const refresh = opts.rebuild ? rebuildLinkIndex : refreshLinkIndex
   const { index } = await refresh(memoryDir, opts.now)
 
+  const linked = await linkedFolders(memoryDir, Object.keys(index.pages))
+  // A linked memory folder holds every page.
+  const drawn = (id: string): boolean => !linked.has('') && !linked.has(folderOf(id))
+
   const pairs = new Map<string, { from: string; to: string }>()
   for (const { from, to } of index.edges) {
-    if (from !== to) pairs.set(`${from}\n${to}`, { from, to })
+    if (from !== to && drawn(from) && drawn(to)) pairs.set(`${from}\n${to}`, { from, to })
   }
   const degree = new Map<string, number>()
   for (const { from, to } of pairs.values()) {
@@ -1192,7 +1215,7 @@ export async function readMemoryGraph(
   }
 
   const qualified = Object.keys(index.pages)
-    .filter((id) => degree.has(id) || ALWAYS_IN_GRAPH.has(id))
+    .filter((id) => drawn(id) && (degree.has(id) || ALWAYS_IN_GRAPH.has(id)))
     .map((id) => ({ id, degree: degree.get(id) ?? 0 }))
     .sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : 1))
   const nodes = qualified.slice(0, MEMORY_GRAPH_CAP).map(({ id, degree }): MemoryGraphNode => {
