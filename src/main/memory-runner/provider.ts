@@ -131,7 +131,7 @@ async function folderNamesOne(
 }
 
 /** The name the sidebar row of `at` shows: the operator's own for it counts. */
-async function nameOf(at: string, listed: readonly FolderEntry[]): Promise<string> {
+export async function nameOf(at: string, listed: readonly FolderEntry[]): Promise<string> {
   const folder = listed.find((f) => f.path === at)
   const saved = (await readUserProjects()).projects.find((p) => p.path === at)
   const alias = saved?.alias || folder?.alias || path.basename(at)
