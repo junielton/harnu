@@ -100,6 +100,8 @@ export interface WorkerView extends Pick<
 > {
   /** The session it runs in now. */
   sessionId?: string
+  /** Every session it ran in, this one included: the sidebar folds them all away. */
+  sessionIds: string[]
   /** Wakes not delivered yet. */
   queued: number
   /** A wake is on its way to its session: show it as working. */
@@ -166,6 +168,7 @@ export function workerView(job: WorkerJob): WorkerView {
     stoppedWhy: job.stoppedWhy,
     contextPercent: job.contextPercent,
     ...(sessionId ? { sessionId } : {}),
+    sessionIds: job.sessions.map((s) => s.id),
     queued: job.queue.length,
     starting: job.sending !== undefined,
     talking: job.talk !== undefined,

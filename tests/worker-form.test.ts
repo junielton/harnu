@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+/**
+ * Automations P6 S-8 — New worker and "Hand off to a worker…" (spec
+ * `docs/specs/2026-12-22-automations-p6-workers/spec.md`, AC-30, AC-31).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import WorkerDialog from '../src/renderer/src/components/WorkerDialog.vue'
+import { i18n } from '../src/renderer/src/i18n'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useAutomationsStore } from '../src/renderer/src/stores/automations'
+import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useWorkersStore } from '../src/renderer/src/stores/workers'
+import {
+  applyBrief,
+  applyBranchPr,
+  draftOf,
+  newForm,
+  problems,
+  repoOfPullsUrl,
+  setFolder,
+  workerWithPr
+} from '../src/renderer/src/lib/worker-form'
+import type { WorkerView } from '../src/preload'
+
+const FOLDER = '/work/portal'
+const PR = { repo: 'org/portal', number: 412, branch: 'feat/zip', title: 'Checkout address form' }
+const goalOf = (n: number): string => `Take #${n} to merge`
+
+function worker(over: Partial<WorkerView> = {}): WorkerView {
+  return {
+    id: 'wk-1',
+    goal: 'Take #412 to merge',
+    folder: FOLDER,
+    state: 'asleep',
+    finish: { kind: 'pr', repo: 'org/portal', number: 412 },
+    wakes: [],
+    sessionIds: ['s-worker'],
+    ...over
+  } as unknown as WorkerView
+}
+
+const handOff = () =>
+  newForm({ folder: FOLDER, sourceSessionId: 's-1', branch: 'feat/zip', title: 'Fix the zip' })
+
+describe('hand-off prefill', () => {
+  it('fills the goal and the PR finish from the branch, with the three PR wakes', () => {
+    const form = applyBranchPr(handOff(), PR, goalOf)
+    expect(form.goal).toBe('Take #412 to merge')
+    expect(form.finishKind).toBe('pr')
+    expect(form.pr).toEqual(PR)
+    expect(draftOf(form, [PR])).toMatchObject({
+      goal: 'Take #412 to merge',
+      folder: FOLDER,
+      branch: 'feat/zip',
+      finish: { kind: 'pr', repo: 'org/portal', number: 412 },
+      pr: { repo: 'org/portal', number: 412 },
+      wakes: [
+        { kind: 'pr', on: 'check-red' },
+        { kind: 'pr', on: 'review' },
+        { kind: 'pr', on: 'conflict' }
+      ],
+      limits: { days: 7, wakes: 10 },
+      sourceSessionId: 's-1'
+    })
+  })
+
+  it('without a PR takes the session title and ends when I confirm', () => {
+    const form = applyBranchPr(handOff(), null, goalOf)
+    expect(form.goal).toBe('Fix the zip')
+    expect(form.finishKind).toBe('confirm')
+    expect(draftOf(form, [])).toMatchObject({ finish: { kind: 'confirm' }, wakes: [] })
+  })
+
+  it('never writes over a typed goal or brief', () => {
+    let form = handOff()
+    form = { ...form, goal: 'Mine', touched: { ...form.touched, goal: true } }
+    form = applyBranchPr(form, PR, goalOf)
+    expect(form.goal).toBe('Mine')
+    form = { ...form, brief: 'typed', touched: { ...form.touched, brief: true } }
+    expect(applyBrief(form, 's-1', 'late').brief).toBe('typed')
+  })
+
+  it('drops a brief of a source the form no longer has', () => {
+    const moved = setFolder(applyBranchPr(handOff(), PR, goalOf), '/work/web-api')
+    expect(moved.sourceSessionId).toBeUndefined()
+    expect(moved.pr).toBeNull()
+    expect(applyBrief(moved, 's-1', 'late').brief).toBe('')
+  })
+
+  it('reads owner/name from the pull requests address', () => {
+    expect(repoOfPullsUrl('https://github.com/org/portal/pulls')).toBe('org/portal')
+    expect(repoOfPullsUrl(null)).toBeNull()
+  })
+
+  // ── the dialog ──────────────────────────────────────────────────────────
+  let wrapper: VueWrapper | null = null
+  let brief: (text: string) => void = () => {}
+  const body = () => new DOMWrapper(document.body)
+  const value = (sel: string): string => (body().get(sel).element as HTMLInputElement).value
+
+  function stubApi() {
+    const node = {
+      pr: { number: 412, title: PR.title, branch: PR.branch, state: 'OPEN' }
+    }
+    const api = {
+      githubPullsUrl: vi.fn(async () => 'https://github.com/org/portal/pulls'),
+      prStackLast: vi.fn(async () => ({ graph: { nodes: [node] } })),
+      prStackLoad: vi.fn(async () => ({ graph: { nodes: [node] }, ghFailure: null })),
+      missionList: vi.fn(async () => ({ views: [] })),
+      roadmapPeek: vi.fn(async () => ({ active: [] })),
+      claudeConfigGetResolved: vi.fn(async () => ({})),
+      workersBrief: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            brief = resolve
+          })
+      ),
+      workersStart: vi.fn(async () => ({ ok: true, worker: worker() }))
+    }
+    ;(window as unknown as { api: unknown }).api = api
+    return api
+  }
+
+  async function open(): Promise<ReturnType<typeof stubApi>> {
+    const api = stubApi()
+    const sessions = useSessionsStore()
+    sessions.folders = [
+      {
+        path: FOLDER,
+        alias: 'portal',
+        gitBranch: 'feat/zip',
+        expanded: true,
+        pinned: true,
+        sessions: [
+          { sessionId: 's-1', gitBranch: 'feat/zip', firstPrompt: 'Fix the zip', summary: '' }
+        ]
+      }
+    ] as never
+    useWorkersStore().handOff('s-1')
+    wrapper = mount(WorkerDialog, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+    return api
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  it('opens with goal and PR at once, and the brief when it arrives', async () => {
+    const api = await open()
+    expect(value('#worker-goal')).toBe('Take #412 to merge')
+    expect(body().get('[data-test=target-field]').text()).toContain('#412 Checkout address form')
+    expect(value('#worker-brief')).toBe('')
+    expect(body().find('[data-test=brief-loading]').exists()).toBe(true)
+    expect(api.workersBrief).toHaveBeenCalledTimes(1)
+    expect(api.workersBrief).toHaveBeenCalledWith({
+      sessionId: 's-1',
+      goal: 'Take #412 to merge',
+      branch: 'feat/zip',
+      pr: { repo: 'org/portal', number: 412 }
+    })
+    brief('Alex asked for a server check.')
+    await flushPromises()
+    expect(value('#worker-brief')).toBe('Alex asked for a server check.')
+    expect(body().find('[data-test=brief-loading]').exists()).toBe(false)
+  })
+
+  it('a brief that arrives after typing does not replace it', async () => {
+    await open()
+    await body().get('#worker-brief').setValue('Keep the form as it is.')
+    brief('late')
+    await flushPromises()
+    expect(value('#worker-brief')).toBe('Keep the form as it is.')
+  })
+
+  it('discloses the permission mode', async () => {
+    await open()
+    expect(body().get('[data-test=allowed]').text()).toContain('Approvals still come to you')
+    expect(body().get('[data-test=allowed]').text()).toContain('default')
+  })
+
+  it('Start does not wait for the brief, and opens the new worker', async () => {
+    const api = await open()
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    expect(api.workersStart).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceSessionId: 's-1', goal: 'Take #412 to merge' })
+    )
+    expect(useWorkersStore().dialog).toBeNull()
+    expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'wk-1' })
+    expect(useUiStore().schedulerOpen).toBe(true)
+    // A brief that lands after the dialog is gone goes nowhere.
+    brief('late')
+    await flushPromises()
+  })
+})
+
+describe('validation', () => {
+  const env = { workers: [] as WorkerView[], blocked: () => false, prs: [PR] }
+  const base = () => ({ ...newForm({ folder: FOLDER }), goal: 'Do it' })
+
+  it('refuses a form with no goal or no project', () => {
+    expect(problems(newForm({}), env)).toEqual(expect.arrayContaining(['goal', 'project']))
+  })
+
+  it('refuses every finish that has no target', () => {
+    for (const finishKind of ['pr', 'checks', 'step', 'card'] as const) {
+      expect(problems({ ...base(), finishKind }, env)).toContain('target')
+    }
+    expect(problems({ ...base(), finishKind: 'confirm' }, env)).toEqual([])
+  })
+
+  it('refuses limits below 1 and a blocked project', () => {
+    expect(problems({ ...base(), days: 0 }, env)).toContain('limits')
+    expect(problems({ ...base(), maxWakes: 1.5 }, env)).toContain('limits')
+    expect(problems(base(), { ...env, blocked: () => true })).toContain('blocked')
+  })
+
+  it('finds the live worker of a PR, not a finished one', () => {
+    const pr = { repo: 'ORG/portal', number: 412 }
+    expect(workerWithPr([worker()], pr)?.id).toBe('wk-1')
+    expect(workerWithPr([worker({ state: 'finished' })], pr)).toBeUndefined()
+    const form = applyBranchPr(base(), PR, goalOf)
+    expect(problems(form, { ...env, workers: [worker()] })).toContain('exists')
+  })
+
+  describe('the dialog', () => {
+    let wrapper: VueWrapper | null = null
+    const body = () => new DOMWrapper(document.body)
+
+    beforeEach(() => {
+      localStorage.clear()
+      setActivePinia(createPinia())
+    })
+    afterEach(() => {
+      wrapper?.unmount()
+      wrapper = null
+      document.body.innerHTML = ''
+    })
+
+    async function open(prs: unknown[] = []) {
+      const api = {
+        githubPullsUrl: vi.fn(async () => 'https://github.com/org/portal/pulls'),
+        prStackLast: vi.fn(async () => ({ graph: { nodes: prs } })),
+        prStackLoad: vi.fn(async () => ({ graph: { nodes: prs }, ghFailure: null })),
+        missionList: vi.fn(async () => ({ views: [] })),
+        roadmapPeek: vi.fn(async () => ({ active: [] })),
+        claudeConfigGetResolved: vi.fn(async () => ({})),
+        workersBrief: vi.fn(async () => ''),
+        workersStart: vi.fn(async () => ({ ok: true, worker: worker() }))
+      }
+      ;(window as unknown as { api: unknown }).api = api
+      useSessionsStore().folders = [
+        { path: FOLDER, alias: 'portal', gitBranch: 'feat/zip', sessions: [] }
+      ] as never
+      useWorkersStore().openNew(FOLDER)
+      wrapper = mount(WorkerDialog, { global: { plugins: [i18n] }, attachTo: document.body })
+      await flushPromises()
+      return api
+    }
+
+    it('does not start without a finish target, and says why', async () => {
+      const api = await open()
+      await body().get('#worker-goal').setValue('Do it')
+      await body().findAll('[data-test=finish] [role=radio]')[2].trigger('click')
+      await body().get('[data-test=start]').trigger('click')
+      await flushPromises()
+      expect(api.workersStart).not.toHaveBeenCalled()
+      expect(body().get('[data-refusal=target]').text()).toBe('Pick what ends it.')
+    })
+
+    it('a PR that already has a worker links to that worker', async () => {
+      useWorkersStore().items = [worker()]
+      const api = await open([
+        { pr: { number: 412, title: PR.title, branch: PR.branch, state: 'OPEN' } }
+      ])
+      expect(body().get('[data-test=exists]').text()).toContain('PR #412 already has a worker.')
+      await body().get('[data-test=start]').trigger('click')
+      await flushPromises()
+      expect(api.workersStart).not.toHaveBeenCalled()
+      await body().get('[data-test=open-worker]').trigger('click')
+      expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'wk-1' })
+      expect(useWorkersStore().dialog).toBeNull()
+    })
+  })
+})
