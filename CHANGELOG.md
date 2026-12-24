@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-24
 
+### Changed
+
+- **Dragging a shape on a big canvas board is smoother.** While you drag, the shape's arrows follow as straight lines and the board is routed once, when you let go
+
 ### Fixed
 
 - **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the quiet text colour
