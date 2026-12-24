@@ -23,7 +23,7 @@ import { PAGES_PER_PAUSE, queryWords, wordSearch } from './memory-words-core'
 import { maskPrompt } from './prompt-mask-core'
 import { sanitizeQuoted } from './secret-patterns'
 
-export const PROMPT_INDEX_SCHEMA = 3
+export const PROMPT_INDEX_SCHEMA = 4
 /** The most characters kept of one prompt. */
 export const PROMPT_MAX_CHARS = 2_000
 /** The most prompts kept of one session, the newest. */
