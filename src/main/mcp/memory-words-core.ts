@@ -307,7 +307,7 @@ export function wordSearch(query: string): WordSearch {
       count[at]++
       lines.set(line, (lines.get(line) ?? 0) | (1 << at))
     }
-    // A line holds such a word once, however often its parts stand there, and not beside itself.
+    // Once a line, however often its parts stand there, and not again when it also writes it joined.
     const close = (): void => {
       for (const { at } of split) {
         if (inRow & (1 << at) && !((lines.get(line) ?? 0) & (1 << at))) hold(at)
