@@ -67,8 +67,12 @@ function isSecretName(name: string, before: string): boolean {
   )
 }
 
+/**
+ * A name and what assigns to it. After the name, a closing quote (and a bracket, as in
+ * `config['x']`) or the marks of bold; after the sign, bold marks that close before a space.
+ */
 const ASSIGNMENT =
-  /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{2,80})(\\?["'`])?[ \t]*(=>|:=|=(?![=>])|:(?![:=]))[ \t]*/gu
+  /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{2,80})(?:(\\?["'`])\]?|\*{1,3})?[ \t]*(=>|:=|=(?![=>])|:(?![:=]))(?:\*{1,3}(?=[ \t]))?[ \t]*/gu
 const QUOTE = /\\?["'`]/y
 /** The most a quoted value is searched for its closing quote. */
 const QUOTED_MAX = 2_000
@@ -126,7 +130,7 @@ const assignments: Rule = function* (text) {
 // ---- `Authorization:` ----------------------------------------------------------
 
 const AUTHORIZATION =
-  /(?<!\p{L})(?:proxy-)?authorization(?:\\?["'`])?[ \t]*(?:=>|=(?![=>])|:(?![:=]))[ \t]*(?:\\?["'`])?/giu
+  /(?<!\p{L})(?:proxy-)?authorization(?:\\?["'`]\]?|\*{1,3})?[ \t]*(?:=>|=(?![=>])|:(?![:=]))(?:\*{1,3}(?=[ \t]))?[ \t]*(?:\\?["'`])?/giu
 const WORD = /[^\s"'`\\,;<>]+/y
 const NEXT_WORD = /[ \t]+([^\s"'`\\,;<>]+)/y
 const SCHEME = /^(?:basic|bearer|token|digest|apikey|api-key|oauth|key|jwt|negotiate|ntlm|hmac)$/i
@@ -218,23 +222,31 @@ const urlCredentials: Rule = function* (text) {
 
 // ---- Command lines -------------------------------------------------------------
 
-/** `-u user:password`, `--user`, also among other short flags (`-su`). The shared list may have masked the user. */
+/**
+ * `-u user:password`, `--user`, also among other short flags (`-su`). The user is quoted (spaces
+ * inside), bare, or none; the shared list may have masked it. No user starts with `+`, which is
+ * `date -u +%H:%M`, or with `)`, which closes `$(id -u)`; a quoted one starts with no space, so a
+ * closing quote opens none.
+ */
 const CURL_USER =
-  /(?<!\S)(?:--user|-[A-Za-z]{0,5}u)[ \t=]*(["']?)((?:\[redacted:[a-z-]+\]|[A-Za-z0-9_])(?:\[redacted:[a-z-]+\]|[\w.@\\-]){0,127}):/g
+  /(?<!\S)(?:--user|-[A-Za-z]{0,5}u)(?:[ \t=]*(["'])(?![+\- \t])((?:\[redacted:[a-z-]+\]|[^:"'\n[]){0,128})|[ \t=]*((?:\[redacted:[a-z-]+\]|[^\s:"'`=+\-[\]){}/\\])(?:\[redacted:[a-z-]+\]|[^\s:"'`[\]/]){0,127})|[ \t=]+):/g
 
 const curlUser: Rule = function* (text) {
   const re = new RegExp(CURL_USER)
   let m: RegExpExecArray | null
   while ((m = re.exec(text)) !== null) {
-    const [whole, quote, user] = m
+    const [whole, quote, quoted, bare] = m
+    const user = quoted ?? bare ?? ''
     const start = m.index + whole.length
     // Quoted, the password runs to the closing quote, spaces and all.
     let end = quote ? closingQuote(text, start, quote) : -1
     if (end < 0) end = start + at(/[^\s"']*/y, text, start)![0].length
     re.lastIndex = Math.max(end, start)
     const password = text.slice(start, end)
-    // `1000:1000` is a user and group id.
-    if (!password || isMask(password) || (/^\d+$/.test(user) && /^\d+$/.test(password))) continue
+    if (!password || isMask(password)) continue
+    // `1000:1000` and `$(id -u):$(id -g)` are a user and a group id.
+    if (/^\d+$/.test(user) && /^\d+$/.test(password)) continue
+    if (user.startsWith('$') && password.startsWith('$')) continue
     yield [start, end]
   }
 }
@@ -260,7 +272,8 @@ const commandPasswords = PASSWORD_FLAGS.map(
       const commands = new RegExp(command)
       const flags = new RegExp(flag)
       let from = 0
-      for (const line of text.split('\n')) {
+      // A line that ends in `\` goes on: its command's flags may be on the next.
+      for (const line of text.split(/(?<!\\\r?)\n/)) {
         commands.lastIndex = 0
         // Both searches only move on, so a line is read once by each.
         while (commands.exec(line) !== null) {
@@ -355,13 +368,30 @@ const flagValues: Rule = function* (text) {
 
 // ---- "the password is X" -------------------------------------------------------
 
-const PHRASE = /(?<![\p{L}\p{N}_])(?:password|passwd|passphrase|senha)[ \t]+(?:is|é|e)[ \t]+/giu
+const PHRASE =
+  /(?<![\p{L}\p{N}_])(?:password|passwd|passphrase|senha)[ \t]+(?:is|é|e)(?:[ \t]*[:=][ \t]*|[ \t]+)/giu
+/** A digit or a sign. Between quotes a space is no sign: `"too short"` is a sentence's. */
+const NOT_WORDS = /\p{N}|[^\p{L}\p{N}\s'’-]/u
 const phrases: Rule = function* (text) {
+  let done = 0
   for (const m of text.matchAll(PHRASE)) {
-    const from = m.index + m[0].length
-    const value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, from)![0]
-    if (isMask(value) || !NOT_A_WORD.test(core(value))) continue
-    yield [from, from + value.length]
+    let from = m.index + m[0].length
+    // Inside the quotes of the one before.
+    if (from < done) continue
+    const quote = at(QUOTE, text, from)?.[0]
+    const closing = quote ? closingQuote(text, from + quote.length, quote) : -1
+    let value: string
+    if (quote && closing >= 0) {
+      from += quote.length
+      value = text.slice(from, closing)
+      if (!NOT_WORDS.test(value)) continue
+    } else {
+      value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, from)![0]
+      if (!NOT_A_WORD.test(core(value))) continue
+    }
+    if (isMask(value)) continue
+    done = from + value.length
+    yield [from, done]
   }
 }
 
