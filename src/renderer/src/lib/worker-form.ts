@@ -254,7 +254,9 @@ export function draftOf(form: WorkerForm, prs: readonly FormPr[]): WorkerDraft |
     wakes: wakesOf(form),
     limits: { days: form.days, wakes: form.maxWakes },
     ...(pr ? { pr: { repo: pr.repo, number: pr.number } } : {}),
-    ...(form.sourceSessionId ? { sourceSessionId: form.sourceSessionId } : {})
+    ...(form.sourceSessionId ? { sourceSessionId: form.sourceSessionId } : {}),
+    // Cleared by hand: without this the engine would write one at the first start.
+    ...(!brief && form.touched.brief && form.sourceSessionId ? { noBrief: true } : {})
   }
 }
 
