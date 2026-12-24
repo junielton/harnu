@@ -19,6 +19,8 @@ docs/superpowers/
 # No trailing slash: `roadmap` is a symlink to the Obsidian vault (capy/), and a
 # `roadmap/` pattern would only match a real dir, leaving the symlink tracked.
 roadmap
+# The link index test fixtures hold a roadmap/ of their own, which is tracked.
+!tests/fixtures/memory-graph/roadmap
 
 # Scratch / probe scripts — throwaway CDP/e2e probes (underscore-prefixed convention)
 scripts/_*
