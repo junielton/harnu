@@ -149,6 +149,8 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       park(d, effects)
       return
     case 'turn-start':
+      // Stop can have dropped that session while its turn was being noted.
+      if (input.sessionId && currentSession(d)?.id !== input.sessionId) return
       d.turn = { startedAt: now, foreign: input.foreign ?? [] }
       begun(d)
       delete d.waiting
@@ -666,8 +668,8 @@ function dropSession(d: WorkerJob): void {
 function asks(d: WorkerJob, ask: Ask, now: number, beforeTurn?: true): void {
   if (d.state === 'stopped') return
   if (d.state === 'needs-you' && !isPrompt(d.ask)) return
-  if (d.state === 'needs-you' && JSON.stringify(d.ask) === JSON.stringify(ask)) return
   if (!beforeTurn) begun(d)
+  if (d.state === 'needs-you' && JSON.stringify(d.ask) === JSON.stringify(ask)) return
   if (d.ask && !isPrompt(d.ask)) d.heldAsk = d.ask
   d.state = 'needs-you'
   d.ask = ask

@@ -311,8 +311,8 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'delivered'; key: string; sessionId: string }
   /** `busy`: nothing was tried, its folder was taken or blocked while the prompt was being written. */
   | { type: 'delivery-failed'; key: string; busy?: true }
-  /** A turn of its session started, from a wake, a message or the operator. */
-  | { type: 'turn-start'; foreign?: TreeFile[] }
+  /** A turn of its session started, from a wake, a message or the operator. `sessionId`: whose. */
+  | { type: 'turn-start'; sessionId?: string; foreign?: TreeFile[] }
   /**
    * `ran`: the transcript grew since the wake was handed over, so a turn ran whatever the hooks
    * said. `noTranscript`: the session has none on disk.
