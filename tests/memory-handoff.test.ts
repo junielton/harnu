@@ -375,6 +375,8 @@ describe('the last session', () => {
     expect(rows(hot(), 'Last session')).toEqual([
       '> The importer is done. ([[sessions/2026-12-23-0bbbbbbb]]) \u00b7 2 h ago'
     ])
+    // A rollup page is no decision: nothing of it reaches the boot page.
+    expect(hot()).not.toMatch(/rollup/i)
   })
 
   it('is borrowed from the same branch when the ending session concluded nothing', async () => {
