@@ -327,6 +327,24 @@ describe('AC-16 — bounds', () => {
   })
 })
 
+describe('Q5 — the size of an answer', () => {
+  it('cuts a long title, of a hit and of a linked page', () => {
+    const long = 'x'.repeat(500)
+    const answer = rank(
+      {
+        decisions: `# ${long}\n\nneedle [[pages/rule-a]]\n`,
+        'pages/rule-a': `# ${long}\n`
+      },
+      'needle'
+    )
+    for (const page of answer.pages) {
+      expect([...page.title], page.page).toHaveLength(120)
+      expect(page.title.endsWith('…')).toBe(true)
+    }
+    expect(answer.pages).toHaveLength(2)
+  })
+})
+
 describe('AC-17 — stable, and old readers keep their fields', () => {
   const entry = (text: string, meta: string): string =>
     `${text}\n\n> entry: ${meta}\n> provenance: author=agent · at=2026-01-05 · branch=main\n\n`
