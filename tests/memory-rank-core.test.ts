@@ -223,6 +223,60 @@ describe('AC-14 — links', () => {
   })
 })
 
+describe('AC-14 — the line that stands for a linked page', () => {
+  /** The line each of `pages` answers when one decision links them all. */
+  const lineOf = (pages: Record<string, string>): Record<string, [number, string]> => {
+    const links = Object.keys(pages)
+      .map((page) => `[[${page}]]`)
+      .join(' ')
+    const answer = rank({ decisions: `# D\n\nzulu ${links}\n`, ...pages }, 'zulu')
+    return Object.fromEntries(
+      answer.matches.filter((m) => m.via === 'link').map((m) => [m.page, [m.line, m.text]])
+    )
+  }
+
+  it('is its title, at the line that holds it, when it has no # heading', () => {
+    expect(
+      lineOf({
+        'roadmap/T1-plain':
+          '---\nid: T1\ntitle: Plain card\nstatus: backlog\n---\n\n## Summary\n\nText.\n',
+        'roadmap/T2-quoted': '---\ntitle: "Quoted: a card"\n---\n\n## Summary\n',
+        'roadmap/T3-headed': '---\ntitle: Listed name\n---\n\n# The heading\n'
+      })
+    ).toEqual({
+      'roadmap/T1-plain': [3, 'Plain card'],
+      'roadmap/T2-quoted': [2, 'Quoted: a card'],
+      'roadmap/T3-headed': [5, '# The heading']
+    })
+  })
+
+  it('is the first line of its body that is not blank when it has no title either', () => {
+    expect(
+      lineOf({
+        'roadmap/T4-untitled': '---\nstatus: backlog\n---\n\n## Summary\n\nText.\n',
+        'roadmap/T5-folded': '---\ntitle: >\n  folded\n---\n\n\nFirst words.\n',
+        'learning/late': '\n\nLate words.\n'
+      })
+    ).toEqual({
+      'roadmap/T4-untitled': [5, '## Summary'],
+      'roadmap/T5-folded': [7, 'First words.'],
+      'learning/late': [3, 'Late words.']
+    })
+  })
+
+  it('never takes a comment in a code fence for its heading', () => {
+    expect(
+      lineOf({
+        'learning/fenced': '```sh\n# remove the old build first\n```\n\n# The real heading\n',
+        'learning/only-fence': 'Steps.\n\n```sh\n# remove the old build first\n```\n'
+      })
+    ).toEqual({
+      'learning/fenced': [5, '# The real heading'],
+      'learning/only-fence': [1, 'Steps.']
+    })
+  })
+})
+
 describe('AC-15 — every hit is ranked', () => {
   it('ranking is not biased by file order', async () => {
     const files: Record<string, string> = {}
