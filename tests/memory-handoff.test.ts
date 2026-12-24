@@ -12,7 +12,8 @@ import {
   rmSync,
   utimesSync,
   symlinkSync,
-  writeFileSync
+  writeFileSync,
+  renameSync
 } from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -716,6 +717,24 @@ describe('the last session', () => {
     ])
     // A rollup page is no decision: nothing of it reaches the boot page.
     expect(hot()).not.toMatch(/rollup/i)
+  })
+
+  // A weekly rollup moves an old digest to `archive/`. It is the same session's digest all the same.
+  it('still quotes a digest, and lists its branch, after a rollup moved it to archive/', async () => {
+    git('checkout', '-q', '-b', 'feat/quiet')
+    digest('2026-11-02-0bbbbbbb', [{ branch: 'feat/quiet', message: 'The importer is done.' }])
+    digest('2026-11-03-0ccccccc', [{ branch: 'spike/parser', message: 'Parked.' }])
+    mkdirSync(join(memoryDir, 'archive'), { recursive: true })
+    for (const name of ['2026-11-02-0bbbbbbb.md', '2026-11-03-0ccccccc.md']) {
+      renameSync(join(memoryDir, 'sessions', name), join(memoryDir, 'archive', name))
+    }
+
+    await writer()(repo, SID)
+
+    expect(rows(hot(), 'Last session')).toEqual([
+      '> The importer is done. ([[archive/2026-11-02-0bbbbbbb]]) \u00b7 2 h ago'
+    ])
+    expect(hot()).toContain('spike/parser')
   })
 
   it('is borrowed from the same branch when the ending session concluded nothing', async () => {
