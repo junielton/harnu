@@ -140,6 +140,18 @@ describe('a fence opened on a list line', () => {
     expect(links(['- ```', '```', '[[in]]'])).toEqual([])
   })
 
+  it('reads a very long fence run in one pass, whatever follows it', () => {
+    // A lone CR or a line separator stays inside its line, and `.` stops at both.
+    const run = '`'.repeat(60_000)
+    for (const line of [`${run}\u2028`, `${run.replaceAll('`', '~')}\r`, `- ${run}\u2028`]) {
+      const started = performance.now()
+      const found = links([line, '[[in]]'])
+      expect(performance.now() - started).toBeLessThan(200)
+      // And the line is the fence CommonMark reads in it.
+      expect(found).toEqual([])
+    }
+  })
+
   it('takes a tab to the next column stop of four', () => {
     expect(links(['-\t```', '\t[[in]]', '\t```', '[[out]]'])).toEqual(['out'])
     expect(links(['-\t```', '  [[out]]'])).toEqual(['out'])
