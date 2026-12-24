@@ -6555,7 +6555,8 @@ wrapping, `padding 4px 0`) and `Button size="xs"` controls on the right, always 
 bottom (`items-end`) and it is the last thing in the strip, so the controls keep one height on screen while the
 sentences above grow and shrink. Until pressed it is one line ("Older sessions may have no
 digest.") and one ghost button (**Import older sessions**); after a run or a count that left nothing waiting, the
-button alone. **Import** ignores the second click of a double-click, since it appears where the first one landed.
+button alone. No button of the strip takes the second click of a double-click, since **Import** and **Cancel** appear where the
+first one landed.
 Every count in these sentences has its plural forms. Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "No
 model is called and nothing is sent anywhere.", the removed-folder and before-turn-on counts when not zero, what is
 left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} of {total}…", **Stop** `ghost`,
